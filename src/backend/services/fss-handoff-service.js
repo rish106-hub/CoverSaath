@@ -80,7 +80,7 @@ export function createFssHandoffService({
     const { handoff, created } = await repository.queue({
       householdId: holding.householdId, holdingId: holding.id, onlyIfNone, supersede, afterInsert: created => enqueueSend({ holding, consentGrantId, handoff: created }),
     });
-    return { queued: created, requestId: handoff.requestId };
+    return { queued: created, requestId: handoff?.requestId ?? null };
   }
 
   async function send({ householdId, holdingId, requestId }) {
@@ -112,7 +112,13 @@ export function createFssHandoffService({
       else await repository.recordAccepted({ requestId, fssHandoffId: answer.handoffId, state: answer.state });
       return answer.state;
     } catch (error) {
-      if (!(error instanceof ReferenceDataError)) throw error;
+      if (!(error instanceof ReferenceDataError)) {
+        // An unexpected failure (a bug, a database error) still counts as an attempt, so a job that keeps dying ends 'failed' instead of a queued row forever.
+        // A failure to record it never hides the original error.
+        try { await repository.recordSendFailure({ requestId, outcome: 'send_error' }); } catch { /* the original error is rethrown below */ }
+        onEvent({ type: 'fss.handoff_send_failed', outcome: 'send_error', retryable: true });
+        throw error;
+      }
       const outcome = String(error.code).toLowerCase().replace(/^reference_data_/, '').slice(0, 59);
       await repository.recordSendFailure({ requestId, outcome, final: error.retryable !== true });
       onEvent({ type: 'fss.handoff_send_failed', outcome, retryable: error.retryable === true });
@@ -140,7 +146,8 @@ export function createFssHandoffService({
    *      (the pull's 404 pack_not_available then deletes the cached rows and re-collates).
    *   4. holdings with confirmed names and current consent that never got a handoff: queue one (backfill, at most `limit` per window).
    *   5. holdings whose latest handoff is a non-matched final state, decided longer ago than the backoff: queue a NEW handoff (redrive).
-   *   6. queued handoffs untouched for an hour (a lost job): give the send job again (same dedupe key).
+   *   6. queued handoffs untouched for an hour (a lost job): give the send job again (same dedupe key). Each resume counts an attempt; at FSS_MAX_ATTEMPTS the
+   *      row is 'failed' (resume_gave_up), and a row whose document is no longer readable is 'failed' (doc_not_ready); the redrive asks again later.
    * Then one counts-only event, `fss.handoff_states`.
    */
   async function poll({ limit = 20 } = {}) {
@@ -204,12 +211,22 @@ export function createFssHandoffService({
     } catch (error) { rowFailed('redrive_handoff_claim', error); }
     // 6. A queued row with no live job (legacy rows, a dead job): enqueue again; the dedupe key makes a live job a no-op. The job carries the consent grant.
     let resumed = 0;
+    let resumeGaveUp = 0;
     try {
-      const stale = await repository.claimQueuedStale({ olderThanIso: new Date(now - FSS_POLL_AFTER_MS).toISOString(), limit });
-      for (const handoff of stale) {
+      const claim = await repository.claimQueuedStale({ olderThanIso: new Date(now - FSS_POLL_AFTER_MS).toISOString(), limit });
+      resumeGaveUp = claim.gaveUp;
+      for (const handoff of claim.claimed) {
         try {
           const holding = await stillAllowed({ householdId: handoff.householdId, holdingId: handoff.holdingId });
-          if (!holding) continue; // gone, or the document is not readable (revoked, expired, scan pending): looked at again next window
+          if (!holding) {
+            // A holding that is gone cascades its row. A document that is not readable (revoked, expired, scan pending) decides the row at once
+            // ('failed', doc_not_ready): the redrive re-checks eligibility after its backoff, so a queued row never waits for a job that cannot run.
+            if (await holdingRepository.getHolding({ householdId: handoff.householdId, holdingId: handoff.holdingId })) {
+              await repository.recordSendFailure({ requestId: handoff.requestId, outcome: 'doc_not_ready', final: true });
+              onEvent({ type: 'fss.handoff_send_failed', outcome: 'doc_not_ready', retryable: false });
+            }
+            continue;
+          }
           const document = await holdingRepository.holdingDocument({ householdId: holding.householdId, documentId: holding.documentId });
           const { created } = await enqueueSend({ holding, consentGrantId: document?.consentGrantId ?? null, handoff });
           if (created) resumed += 1;
@@ -226,6 +243,7 @@ export function createFssHandoffService({
     if (backfilled > 0) onEvent({ type: 'fss.backfilled', count: backfilled });
     if (redriven > 0) onEvent({ type: 'fss.redriven', count: redriven });
     if (resumed > 0) onEvent({ type: 'fss.send_resumed', count: resumed });
+    if (resumeGaveUp > 0) onEvent({ type: 'fss.resume_gave_up', count: resumeGaveUp });
     return { polled, requeued, gaveUp, backfilled, redriven, resumed, redriveExhausted };
   }
 

@@ -9,6 +9,8 @@ import { ReferenceCacheRepository } from '../src/backend/repositories/reference-
 import { eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 import { ReferenceDataError } from '../src/integrations/insurance-data/index.js';
 import { parsePack } from '../src/integrations/insurance-data/schemas.js';
+import { createServiceEventLogger } from '../src/server/worker.js';
+import { createLogger } from '../src/shared/logging/logger.js';
 
 // FSS handoff redrive (ADR 0037): a non-matched final state is retried after a backoff with a NEW handoff; the send job is enqueued in the same
 // transaction as the row; a send no job will retry is decided at once (never a jobless queued row); counts by state are emitted. Synthetic data only.
@@ -347,4 +349,136 @@ test('poll: a queued row whose document is not readable (consent revoked) gets n
   await s.db.run('UPDATE consent_grants SET revoked_at = ? WHERE id = ?', [at, h.consent]);
   assert.equal((await s.service.poll()).resumed, 0);
   assert.equal((await sendJobs(s)).length, 0);
+});
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const pending = promise => { const state = { done: false }; promise.then(() => { state.done = true; }, () => { state.done = true; }); return state; };
+
+test('race: a late matched notice waits for an in-flight redrive claim, then is ignored (never matched + queued side by side)', opts, async t => {
+  const s = await setup(t);
+  const h = await seedHolding(s, 'raceA');
+  await addRow(s, h, { state: 'failed', days: 5 });
+  const old = await s.db.one('SELECT id, request_id FROM fss_handoffs WHERE holding_id = ?', [h.holdingId]);
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  let entered; const inside = new Promise(resolve => { entered = resolve; });
+  // The claim has read the latest row and inserted the new one; its transaction is held open here.
+  const claim = s.services.fssHandoffs.queue({ householdId: h.household, holdingId: h.holdingId, supersede: old.id, afterInsert: async () => { entered(); await gate; } });
+  await inside;
+  const notice = s.services.fssHandoffs.applyNotice({ requestId: old.request_id, fssHandoffId: 'h-late', state: 'matched', versionId: 'v-late' });
+  const state = pending(notice);
+  await sleep(300);
+  assert.equal(state.done, false, 'the notice waits for the household lock the claim holds');
+  release();
+  const [claimed, applied] = await Promise.all([claim, notice]);
+  assert.equal(claimed.created, true);
+  assert.equal(applied.result, 'ignored');
+  assert.deepEqual((await rows(s, h.holdingId)).map(r => r.state), ['failed', 'queued'], 'one outcome: the superseded row stays failed');
+});
+
+test('race: an in-flight matched notice wins over a redrive claim that starts meanwhile (the claim sees matched and queues nothing)', opts, async t => {
+  const s = await setup(t);
+  const h = await seedHolding(s, 'raceB');
+  await addRow(s, h, { state: 'failed', days: 5 });
+  const old = await s.db.one('SELECT id, request_id FROM fss_handoffs WHERE holding_id = ?', [h.holdingId]);
+  let release; const gate = new Promise(resolve => { release = resolve; });
+  let entered; const inside = new Promise(resolve => { entered = resolve; });
+  const notice = s.services.fssHandoffs.applyNotice({ requestId: old.request_id, fssHandoffId: 'h-late', state: 'matched', versionId: 'v-late', afterApply: async () => { entered(); await gate; } });
+  await inside;
+  const claim = s.services.fssHandoffs.queue({ householdId: h.household, holdingId: h.holdingId, supersede: old.id });
+  const state = pending(claim);
+  await sleep(300);
+  assert.equal(state.done, false, 'the claim waits for the household lock the notice holds');
+  release();
+  const [applied, claimed] = await Promise.all([notice, claim]);
+  assert.equal(applied.result, 'applied');
+  assert.equal(claimed.created, false);
+  assert.deepEqual((await rows(s, h.holdingId)).map(r => r.state), ['matched']);
+});
+
+test('notice: accepted or working for a failed row that a newer open row superseded is a clean no-op (no unique violation)', opts, async t => {
+  const s = await setup(t);
+  const h = await seedHolding(s, 'superseded');
+  await addRow(s, h, { state: 'failed', days: 5 });
+  await addRow(s, h, { state: 'queued', days: 1 });
+  const [old] = await s.db.many('SELECT request_id FROM fss_handoffs WHERE holding_id = ? ORDER BY created_at, id', [h.holdingId]);
+  for (const state of ['accepted', 'working', 'matched', 'no_match']) {
+    assert.deepEqual(await s.services.fssHandoffs.applyNotice({ requestId: old.request_id, fssHandoffId: 'h-old', state, ...(state === 'matched' ? { versionId: 'v-1' } : {}) }), { result: 'ignored' });
+  }
+  assert.deepEqual((await rows(s, h.holdingId)).map(r => r.state), ['failed', 'queued']);
+  // The latest failed row (nothing newer) may still be decided by a late notice.
+  const k = await seedHolding(s, 'latestfailed');
+  await addRow(s, k, { state: 'failed', days: 5 });
+  const [only] = await s.db.many('SELECT request_id FROM fss_handoffs WHERE holding_id = ?', [k.holdingId]);
+  assert.equal((await s.services.fssHandoffs.applyNotice({ requestId: only.request_id, fssHandoffId: 'h-k', state: 'accepted' })).result, 'applied');
+  assert.equal((await s.services.fssHandoffs.applyNotice({ requestId: 'req-does-not-exist', fssHandoffId: 'h-k', state: 'accepted' })).result, 'unknown');
+});
+
+test('queue: supersede on a holding with no handoff row never throws and queues nothing', opts, async t => {
+  const s = await setup(t);
+  const h = await seedHolding(s, 'norows');
+  assert.deepEqual(await s.services.fssHandoffs.queue({ householdId: h.household, holdingId: h.holdingId, supersede: 'fssh-gone' }), { handoff: null, created: false });
+  assert.deepEqual(await s.service.queueForHolding({ holding: { id: h.holdingId, householdId: h.household, documentId: h.document }, consentGrantId: h.consent, supersede: 'fssh-gone' }), { queued: false, requestId: null });
+  assert.equal((await rows(s, h.holdingId)).length, 0);
+});
+
+test('send: an unexpected (non-FSS) error counts an attempt and rethrows; a dead job stops at the resume cap with resume_gave_up', opts, async t => {
+  const s = await setup(t);
+  const h = await seedHolding(s, 'dead');
+  await s.service.poll();
+  const [row] = await rows(s, h.holdingId);
+  const crashing = s.make({ client: { create: async () => { throw new TypeError('synthetic bug'); } } });
+  await assert.rejects(crashing.send({ householdId: h.household, holdingId: h.holdingId, requestId: row.request_id }), { name: 'TypeError' });
+  const after = await s.db.one('SELECT state, attempts, last_outcome FROM fss_handoffs WHERE holding_id = ?', [h.holdingId]);
+  assert.deepEqual([after.state, after.attempts, after.last_outcome], ['queued', 1, 'send_error']);
+  // The job is dead: only the hourly resume looks at the row. Two more resumes (attempts 2, 3), then it gives up.
+  const stale = () => s.db.run('UPDATE fss_handoffs SET updated_at = ? WHERE holding_id = ?', [ago(1), h.holdingId]);
+  for (const expected of [2, 3]) {
+    await stale();
+    const result = await s.service.poll();
+    assert.ok(!s.events.some(e => e.type === 'fss.resume_gave_up'));
+    assert.equal((await s.db.one('SELECT attempts FROM fss_handoffs WHERE holding_id = ?', [h.holdingId])).attempts, expected);
+  }
+  await stale();
+  const last = await s.service.poll();
+  assert.equal(last.resumed, 0);
+  assert.ok(s.events.some(e => e.type === 'fss.resume_gave_up' && e.count === 1));
+  const done = await s.db.one('SELECT state, last_outcome, decided_at FROM fss_handoffs WHERE holding_id = ?', [h.holdingId]);
+  assert.deepEqual([done.state, done.last_outcome, done.decided_at !== null], ['failed', 'resume_gave_up', true]);
+  await stale();
+  assert.equal((await s.service.poll()).resumed, 0, 'a failed row is not resumed again');
+  const counts = s.events.filter(e => e.type === 'fss.handoff_states').at(-1);
+  assert.ok(counts.states.some(r => r.state === 'failed' && r.outcome === 'resume_gave_up'), 'the outcome is in the closed counted list');
+});
+
+test('poll: a queued row whose document stays unreadable is decided failed doc_not_ready, not resumed forever', opts, async t => {
+  const s = await setup(t);
+  const h = await seedHolding(s, 'expiring');
+  await addRow(s, h, { state: 'queued', days: 1 });
+  // An expired consent keeps the holding but makes its document unreadable (a real revoke erases the holding and its rows, covered elsewhere).
+  await s.db.run("UPDATE consent_grants SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?", [h.consent]);
+  const result = await s.service.poll();
+  assert.equal(result.resumed, 0);
+  assert.deepEqual((await rows(s, h.holdingId)).map(r => [r.state, r.last_outcome]), [['failed', 'doc_not_ready']]);
+  assert.equal((await sendJobs(s)).length, 0);
+  assert.ok(s.events.some(e => e.type === 'fss.handoff_send_failed' && e.outcome === 'doc_not_ready' && e.retryable === false));
+  assert.equal((await s.service.poll()).redriven, 0, 'not eligible while the consent is expired: the redrive re-checks');
+});
+
+test('worker log: service events go through the logger allow-list (closed fields only, counts per state, nothing else survives)', async () => {
+  const lines = [];
+  const logger = createLogger({ env: {}, level: 'info', destination: { write: line => lines.push(JSON.parse(line)) } });
+  const log = createServiceEventLogger(logger, { workerId: 'w-1' });
+  log({ type: 'fss.handoff_states', states: [{ state: 'failed', outcome: 'resume_gave_up', count: 2 }, { state: 'no_match', outcome: null, count: 1 }], exhausted: 1 });
+  log({ type: 'fss.poll_row_failed', stage: 'resume', code: 'FSS_X', holdingId: 'hold-secret', name: 'Synthetic Person' });
+  log({ event: 'chat_turn_failed', code: 'ROUTER_FAILED', errorName: 'Asha', latencyMs: 12, text: 'free text' });
+  log({ type: 'fss.redriven', count: 3 });
+  const text = JSON.stringify(lines);
+  assert.ok(!text.includes('hold-secret') && !text.includes('Synthetic Person') && !text.includes('free text') && !text.includes('Asha'));
+  assert.deepEqual(lines.filter(l => l.event === 'fss_handoff_state').map(l => [l.state, l.outcome, l.count]), [['failed', 'resume_gave_up', 2], ['no_match', null, 1]]);
+  assert.equal(lines.find(l => l.event === 'fss_handoff_states').exhausted, 1);
+  const row = lines.find(l => l.event === 'fss_poll_row_failed');
+  assert.deepEqual([row.stage, row.code, row.droppedFields, row.workerId], ['resume', 'FSS_X', 2, 'w-1']);
+  const chat = lines.find(l => l.event === 'chat_turn_failed');
+  assert.deepEqual([chat.code, chat.latencyMs, chat.droppedFields], ['ROUTER_FAILED', 12, 1]);
+  assert.equal(lines.find(l => l.event === 'fss_redriven').count, 3);
 });

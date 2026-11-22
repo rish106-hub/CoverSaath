@@ -100,6 +100,18 @@ export function createLogger({ env = process.env, destination, level, service = 
     port: value => safeInt(value, 1, 65_535),
     attempts: value => safeInt(value, 0, 1e6),
     count: value => safeInt(value, 0, 1e9),
+    // Worker and service events (FSS handoff, chat): closed codes, counts, one boolean and a latency; never an id of a person, a name or text.
+    stage: value => (typeof value === 'string' && /^[a-z][a-z0-9_]{0,40}$/.test(value) ? value : null),
+    state: value => (typeof value === 'string' && /^[a-z][a-z0-9_]{0,40}$/.test(value) ? value : null),
+    outcome: value => (typeof value === 'string' && /^[a-z][a-z0-9_]{0,59}$/.test(value) ? value : null),
+    retryable: value => (typeof value === 'boolean' ? value : null),
+    latencyMs: value => safeInt(value, 0, 86_400_000),
+    errorName: value => (typeof value === 'string' && ERROR_CLASSES.has(value) ? value : null),
+    workerId: value => (typeof value === 'string' && /^[A-Za-z0-9_.:-]{1,128}$/.test(value) ? value : null),
+    polled: value => safeInt(value, 0, 1e9),
+    exhausted: value => safeInt(value, 0, 1e9),
+    facts: value => safeInt(value, 0, 1e9),
+    chunks: value => safeInt(value, 0, 1e9),
   };
   const levelOf = name => (LEVELS.has(name) && name !== 'silent' ? name : 'info');
   // The one place a line is written. Reserved keys are never taken from fields; `event` is written last and validated.

@@ -11,6 +11,12 @@ import { fail, str } from './holdings-common.js';
 // current handoff. A non-matched final state is not forever: redriveCandidates lists holdings whose latest row is non-matched and decided long enough
 // ago (backoff 1, 3, 7, then 14 days by the count of non-matched rows; hard cap FSS_REDRIVE_MAX_ROWS rows), and queue({ supersede }) adds a NEW row
 // (new request id) under the household lock, only when that decided row is still the latest. Old rows stay as history; nothing else is deleted.
+//
+// Serialisation: queue() and applyNotice() both run under the HOUSEHOLD lock (lock order: household, then row locks), so a redrive claim and a late
+// notice for the same holding never interleave. A notice for a row that is NOT the holding's latest row and is 'failed' (a superseded row) is IGNORED,
+// whatever its state: the newer row carries the holding forward, and a late 'matched' on the old row would otherwise leave matched + queued side by side
+// (or a late accepted/working would break the one-open-row index). Simplest correct choice: FSS decides the newer request itself. recordSendFailure
+// takes only a row lock (household lock is never taken after a row lock), so the order stays household -> row everywhere.
 
 export const FSS_OPEN_STATES = Object.freeze(['queued', 'accepted', 'working']);
 export const FSS_FINAL_STATES = Object.freeze(['matched', 'no_match', 'needs_review', 'unavailable', 'rights_blocked', 'failed']);
@@ -47,7 +53,7 @@ export const FSS_PULL_TERMINAL_OUTCOMES = Object.freeze(['pulled', 'pack_not_ava
 // names. Anything else (FSS may add reasons) is counted as 'other', so the event carries a closed vocabulary only.
 export const FSS_COUNTED_OUTCOMES = Object.freeze(new Set([
   'auth_failed', 'conflict', 'disabled', 'endpoint_not_allowed', 'not_configured', 'not_found', 'no_usable_facts', 'rate_limited', 'request_invalid', 'request_rejected',
-  'response_invalid', 'response_too_large', 'unavailable', 'doc_not_ready', 'names_missing', 'handoff_not_matched', ...FSS_PULL_TERMINAL_OUTCOMES, 'product_unknown', 'wording_missing',
+  'response_invalid', 'response_too_large', 'unavailable', 'doc_not_ready', 'names_missing', 'handoff_not_matched', 'resume_gave_up', 'send_error', ...FSS_PULL_TERMINAL_OUTCOMES, 'product_unknown', 'wording_missing',
 ]));
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const FSS_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
@@ -86,8 +92,9 @@ export class FssHandoffRepository {
       const open = await db.one(`SELECT * FROM fss_handoffs WHERE holding_id = ? AND household_id = ? AND state IN ('queued', 'accepted', 'working')`, [holdingId, householdId]);
       if (open) return { handoff: this.#dto(open), created: false };
       if (onlyIfNone || supersede) {
-        const any = await db.one('SELECT * FROM fss_handoffs WHERE holding_id = ? AND household_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [holdingId, householdId]);
+        const any = await db.one('SELECT * FROM fss_handoffs WHERE holding_id = ? AND household_id = ? ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE', [holdingId, householdId]);
         if (onlyIfNone && any) return { handoff: this.#dto(any), created: false };
+        // No row at all (an erased holding) or a row that is no longer the decided latest: nothing to supersede. handoff is null when there is no row.
         if (supersede && (!any || any.id !== supersede || !FSS_REDRIVE_STATES.includes(any.state))) return { handoff: this.#dto(any), created: false };
       }
       const id = `fssh-${randomUUID()}`;
@@ -182,15 +189,20 @@ export class FssHandoffRepository {
 
   /**
    * Claims 'queued' handoffs untouched since `olderThanIso`, for the poll to give a send job again (a crash, a dead job or a legacy row can leave a
-   * queued row with no job; the send job's dedupe key keeps a live job from doubling). One statement, FOR UPDATE SKIP LOCKED; a claimed row's
-   * updated_at moves to now, so it leaves the window.
+   * queued row with no job; the send job's dedupe key keeps a live job from doubling). One statement per step, FOR UPDATE SKIP LOCKED; a claimed row's
+   * updated_at moves to now (it leaves the window) and its attempts goes up by one, so a row whose jobs keep dying is not resumed forever: a row already at
+   * FSS_MAX_ATTEMPTS is not claimed but marked 'failed' (outcome 'resume_gave_up'; the redrive asks again later). Resolves { claimed: [handoff], gaveUp: number }.
    */
   async claimQueuedStale({ olderThanIso, limit = 20 }) {
     const at = this.clock().toISOString();
-    const rows = await this.database.many(`UPDATE fss_handoffs SET updated_at = ? WHERE id IN (
-        SELECT id FROM fss_handoffs WHERE state = 'queued' AND updated_at <= ? ORDER BY updated_at ASC LIMIT ? FOR UPDATE SKIP LOCKED
-      ) RETURNING *`, [at, olderThanIso, Math.min(Math.max(limit, 1), 100)]);
-    return rows.map(row => this.#dto(row));
+    const cap = Math.min(Math.max(limit, 1), 100);
+    const gaveUp = await this.database.many(`UPDATE fss_handoffs SET state = 'failed', last_outcome = 'resume_gave_up', decided_at = ?, updated_at = ? WHERE id IN (
+        SELECT id FROM fss_handoffs WHERE state = 'queued' AND updated_at <= ? AND attempts >= ? ORDER BY updated_at ASC LIMIT ? FOR UPDATE SKIP LOCKED
+      ) RETURNING id`, [at, at, olderThanIso, FSS_MAX_ATTEMPTS, cap]);
+    const rows = await this.database.many(`UPDATE fss_handoffs SET updated_at = ?, attempts = attempts + 1 WHERE id IN (
+        SELECT id FROM fss_handoffs WHERE state = 'queued' AND updated_at <= ? AND attempts < ? ORDER BY updated_at ASC LIMIT ? FOR UPDATE SKIP LOCKED
+      ) RETURNING *`, [at, olderThanIso, FSS_MAX_ATTEMPTS, cap]);
+    return { claimed: rows.map(row => this.#dto(row)), gaveUp: gaveUp.length };
   }
 
   /**
@@ -225,6 +237,9 @@ export class FssHandoffRepository {
     if (!FSS_ID.test(String(fssHandoffId ?? '')) || (versionId !== null && !FSS_ID.test(String(versionId))) || (versionId !== null && state !== 'matched')) invalid('fssHandoffId or versionId is invalid.');
     const at = this.clock().toISOString();
     const db = this.database;
+    // The household lock first (the holding's redrive claim takes it too), so the household is read before the transaction; the row is re-read under both locks.
+    const owner = await db.one('SELECT household_id FROM fss_handoffs WHERE request_id = ?', [requestId]);
+    if (!owner) return { result: 'unknown' };
     return db.transaction(async () => {
       const row = await db.one('SELECT * FROM fss_handoffs WHERE request_id = ? FOR UPDATE', [requestId]);
       if (!row) return { result: 'unknown' };
@@ -232,6 +247,11 @@ export class FssHandoffRepository {
       if (row.state === state && (row.fss_version_id ?? null) === versionId) return { result: 'duplicate' };
       // A decided handoff never changes ('failed' is local: a late final notice may still decide it).
       if (FSS_FINAL_STATES.includes(row.state) && row.state !== 'failed') return { result: 'ignored' };
+      // A failed row that a newer row superseded (the redrive) is history: a late notice for it, of any state, is a clean no-op (see the header).
+      if (row.state === 'failed') {
+        const latest = await db.one('SELECT id FROM fss_handoffs WHERE holding_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [row.holding_id]);
+        if (latest && latest.id !== row.id) return { result: 'ignored' };
+      }
       if (row.state === 'working' && state === 'accepted') return { result: 'ignored' };
       const final = FSS_FINAL_STATES.includes(state);
       const outcome = typeof reason === 'string' && OUTCOME.test(reason) && state !== 'matched' ? reason : row.last_outcome;
@@ -240,7 +260,7 @@ export class FssHandoffRepository {
       const handoff = this.#dto(await db.one('SELECT * FROM fss_handoffs WHERE id = ?', [row.id]));
       if (typeof afterApply === 'function') await afterApply(handoff);
       return { result: 'applied', handoff };
-    });
+    }, { locks: [householdLock(owner.household_id)] });
   }
 
   /**
