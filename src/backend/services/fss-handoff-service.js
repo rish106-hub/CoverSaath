@@ -12,6 +12,7 @@ import { packCacheKey, signatureFor } from './reference-data-port.js';
 //                    after FSS_MAX_ATTEMPTS the handoff is 'failed' (support list). Permanent failure -> counted, not rethrown.
 //   receiveNotice    signed webhook: signature and replay window first, then an idempotent, monotonic apply. Unknown request id -> dropped.
 //   poll             hourly fallback for open handoffs that never got a notice. Claims rows with FOR UPDATE SKIP LOCKED (two machines never share one).
+//                    Also backfills holdings that never got a handoff (confirmed names, current consent, no handoff row), at most `limit` per window.
 //
 // The first time a handoff becomes `matched` (send answer, signed notice or poll: one path, `decide`) one outbox job `holding.fss_pull` is queued IN THE
 // SAME TRANSACTION as the state change (repository.applyNotice `afterApply`): a crash or a failed enqueue rolls the state change back, so FSS's notice
@@ -63,9 +64,9 @@ export function createFssHandoffService({
     });
   }
 
-  async function queueForHolding({ holding, consentGrantId = null }) {
+  async function queueForHolding({ holding, consentGrantId = null, onlyIfNone = false }) {
     if (!enabled()) return { queued: false };
-    const { handoff, created } = await repository.queue({ householdId: holding.householdId, holdingId: holding.id });
+    const { handoff, created } = await repository.queue({ householdId: holding.householdId, holdingId: holding.id, onlyIfNone });
     if (created) {
       await jobQueue.enqueue({
         kind: FSS_HANDOFF_JOB_KIND, householdId: holding.householdId, documentId: holding.documentId, consentGrantId,
@@ -79,8 +80,16 @@ export function createFssHandoffService({
     if (!enabled()) throw coded('FSS_HANDOFF_DISABLED', 'FSS handoff is disabled.', 503);
     const handoff = await repository.byRequestId(requestId);
     if (!handoff || handoff.state !== 'queued' || handoff.householdId !== householdId || handoff.holdingId !== holdingId) return 'skipped';
-    const holding = await holdingRepository.getHolding({ householdId, holdingId });
-    if (!holding) return 'skipped';
+    // The holding and its document's processing consent are re-read right before the provider call. A holding that is gone ends quietly (its row
+    // cascades with it). A document that is not readable YET (scan pending, consent expired) is a counted, retryable failure: FSS is never called,
+    // the job is retried, and after FSS_MAX_ATTEMPTS the handoff is 'failed'. It is never failed at once, because a scan still running is normal.
+    const holding = await stillAllowed({ householdId, holdingId });
+    if (!holding) {
+      if (!(await holdingRepository.getHolding({ householdId, holdingId }))) return 'skipped';
+      await repository.recordSendFailure({ requestId, outcome: 'doc_not_ready' });
+      onEvent({ type: 'fss.handoff_send_failed', outcome: 'doc_not_ready', retryable: true });
+      throw coded('FSS_DOC_NOT_READY', 'The document is not readable yet.', 503);
+    }
     const names = (await holdingRepository.confirmedNames({ householdId, holdings: [holding] })).get(holding.id);
     if (!names?.insurerName || !names?.productName) {
       await repository.recordSendFailure({ requestId, outcome: 'names_missing' });
@@ -120,6 +129,7 @@ export function createFssHandoffService({
    *      FSS_PULL_REDRIVE_MAX times, then the outcome 'pull_gave_up'.
    *   3. matched handoffs already pulled, whose cached facts are no longer fresh (24 h): re-queue the pull, so a rights gate that closed is noticed
    *      (the pull's 404 pack_not_available then deletes the cached rows and re-collates).
+   *   4. holdings with confirmed names and current consent that never got a handoff: queue one (backfill, at most `limit` per window).
    */
   async function poll({ limit = 20 } = {}) {
     if (!enabled()) return { polled: 0 };
@@ -155,8 +165,22 @@ export function createFssHandoffService({
         }
       } catch (error) { rowFailed('refresh_claim', error); }
     }
+    // 4. Backfill: holdings that never got a handoff (created before the flag was on, or whose queue step failed). At most `limit` per window,
+    // oldest first. The candidate query checks names, status and current consent; queue({ onlyIfNone }) re-checks "no row" under the household
+    // lock, and send re-checks consent before FSS is called. The job carries the consent grant, so a revocation deletes it.
+    let backfilled = 0;
+    try {
+      const candidates = await repository.backfillCandidates({ limit });
+      for (const row of candidates) {
+        try {
+          const result = await queueForHolding({ holding: { id: row.holdingId, householdId: row.householdId, documentId: row.documentId }, consentGrantId: row.consentGrantId, onlyIfNone: true });
+          if (result.queued) backfilled += 1;
+        } catch (error) { rowFailed('backfill', error); }
+      }
+    } catch (error) { rowFailed('backfill_claim', error); }
     if (gaveUp > 0) onEvent({ type: 'fss.pull_gave_up', count: gaveUp });
-    return { polled, requeued, gaveUp };
+    if (backfilled > 0) onEvent({ type: 'fss.backfilled', count: backfilled });
+    return { polled, requeued, gaveUp, backfilled };
   }
 
   // Re-reads the holding and the current document consent. Null when either is gone (an erased holding, a revoked or expired consent).

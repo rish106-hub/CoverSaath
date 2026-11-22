@@ -203,10 +203,31 @@ Backend, merged to main:
 
 The app and BFF live in `CoverSaath-Frontend`; their features are tracked in that repository.
 
+### Closed beta run (2026-11-22)
+
+Real HDFC ERGO "my Optima Secure" policy PDF, signed in with Google on the production app, checked in the browser against the prod and FSS logs. No new upload: the holding was already on the account (created 2026-11-15), and a second one costs Rs 199.
+
+| Step | Result |
+| --- | --- |
+| Sign in (Google, passkey) | Works |
+| Own-document read | Sum insured and seller name read, each with a page quote. Policy period, premium and policy number not found. 69 details not found |
+| Insurer wording from FSS (ADR 0037) | **Not attached.** Prod has 12 holdings and zero `fss_handoffs` rows. The handoff is queued only when a holding is created (`holdings-service.js`), and this holding predates `FSS_HANDOFF_ENABLED`. The policy page shows "Insurer terms not attached yet". Nothing re-queues old holdings |
+| Prod and FSS health | Both Fly apps healthy, 3 machines up, flags on, FSS worker idle and polling. The pipeline jobs `fetch_reference`, `collate` and `memorise` ran and succeeded |
+| Chat, practical questions | 10 asked. Answers cite the user's own terms: waiting period (p16), non-payable items and ambulance (p15, p6), post-hospital days (p10). Where nothing is printed it says so (cataract cost, room rent, adding a parent). Knee surgery: "no confirmed terms yet" |
+| Chat latency | Backend 0.5 to 16 s per turn, all 200. One 16 s turn showed "That took too long. Try again." in the app; the retry worked |
+
+Findings, in order:
+
+1. Old holdings never get a handoff. Needs a backfill (in progress, not merged).
+2. The holding already carries its confirmed UIN (`HDFHLIP26058V082526`, V08), so the handoff will be sent with it. That matters: FSS holds two products named "my Optima Secure" (the other is `HDFHLIP25041V062425`), and a name-only request would end `needs_review`.
+3. The app gives up on a slow chat turn that the backend finishes. The client timeout should match the backend.
+4. Hosted FSS checked (read-only): V08 has the CoverSaath tenant's `allow_export`, one approved and verified source document and 69 stored pages, so a handoff with this UIN can reach `matched`. V06 has no document.
+
 ### What is left
 
 - [ ] The frontend must call the link-wording route (`POST /api/v1/holdings/{id}/documents`) after a wording upload
-- [ ] Closed beta: one real "my Optima Secure" holding must be added in prod to prove the handoff end to end (prod and FSS are ready)
+- [ ] Closed beta follow-up: deploy the backfill so holdings that predate the handoff get one, then re-run and watch it reach `matched` (see the run above)
+- [ ] Chat client timeout is shorter than the slowest backend turn (about 16 s)
 - [ ] FSS coverage is partial: about 211 insurer documents are registered against roughly 5,800 catalogue PDFs; a UIN outside them ends `no_match` or `unavailable`
 - [ ] FSS facts are `extracted_unverified`; the human fact check and the paid 68-UIN extraction run are not done
 - [ ] FSS runs on a free Supabase plan (idle projects pause) with no backups or alerting yet
