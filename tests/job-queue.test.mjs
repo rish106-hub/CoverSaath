@@ -344,3 +344,19 @@ test('the queue table holds no copy of anything the erasure paths miss: no colum
   assert.deepEqual(columns, ['id', 'kind', 'household_id', 'document_id', 'consent_grant_id', 'payload_json', 'dedupe_key', 'status', 'attempts',
     'max_attempts', 'run_after', 'locked_by', 'lease_expires_at', 'last_error_code', 'created_at', 'updated_at', 'finished_at']);
 });
+
+test('reschedule puts a held job back after the delay without counting the attempt, and never dead-letters it; a lost lease is refused', pg, async t => {
+  const { queue, advance } = await world(t);
+  const { job } = await enqueue(queue, { maxAttempts: 2 });
+  for (let round = 0; round < 5; round += 1) {
+    const claimed = await queue.claim({ workerId: 'worker-a', kinds: [KIND] });
+    assert.equal(claimed.attempt, 1, 'the attempt number never grows through reschedules');
+    const moved = await queue.reschedule({ id: job.id, workerId: 'worker-a', attempt: claimed.attempt, errorCode: 'FSS_PULL_BUSY', delayMs: 6_000 });
+    assert.equal(moved.state, 'rescheduled');
+    assert.equal(await queue.claim({ workerId: 'worker-a', kinds: [KIND] }), null, 'not due before the delay');
+    advance(6_000);
+  }
+  assert.equal((await queue.get(job.id)).status, 'queued');
+  const claimed = await queue.claim({ workerId: 'worker-a', kinds: [KIND] });
+  assert.equal(await queue.reschedule({ id: job.id, workerId: 'worker-b', attempt: claimed.attempt, delayMs: 1_000 }), null, 'another worker cannot move it');
+});

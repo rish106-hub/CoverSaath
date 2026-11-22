@@ -207,6 +207,23 @@ export class JobQueueRepository {
     });
   }
 
+  /**
+   * Puts a job this worker holds back in the queue after `delayMs` WITHOUT counting the attempt (contention is not a failure: it must never
+   * walk a job toward its dead letter). Fenced like fail(). Returns { state: 'rescheduled', runAfter } or null when the lease was lost.
+   */
+  async reschedule({ id, workerId, attempt, errorCode, delayMs }) {
+    const code = typeof errorCode === 'string' && ERROR_CODE.test(errorCode) ? errorCode : 'JOB_RESCHEDULED';
+    positiveInteger(delayMs, 'delayMs', 3_600_000);
+    const now = this.clock();
+    const at = now.toISOString();
+    const runAfter = new Date(now.getTime() + delayMs).toISOString();
+    const row = await this.database.one(
+      `UPDATE job_queue SET status = 'queued', locked_by = NULL, lease_expires_at = NULL, last_error_code = ?, attempts = GREATEST(attempts - 1, 0),
+         run_after = CAST(? AS timestamptz), updated_at = CAST(? AS timestamptz)
+       WHERE id = ? AND status = 'running' AND locked_by = ? AND attempts = ? RETURNING id`, [code, runAfter, at, id, workerId, attempt]);
+    return row ? { state: 'rescheduled', runAfter } : null;
+  }
+
   async get(id) {
     const row = await this.database.one(`SELECT ${COLUMNS} FROM job_queue WHERE id = ?`, [id]);
     return row ? present(row) : null;
