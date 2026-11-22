@@ -193,6 +193,8 @@ export class FssHandoffRepository {
    * updated_at moves to now (it leaves the window) and its attempts goes up by one, so a row whose jobs keep dying is not resumed forever: a row already at
    * FSS_MAX_ATTEMPTS is not claimed but marked 'failed' (outcome 'resume_gave_up'; the redrive asks again later). Resolves { claimed: [handoff], gaveUp: number }.
    */
+  // Each resume claim counts an attempt (that is what caps a dead job), and a resumed send that fails counts another, so a resumed row gets
+  // fewer FSS retries than a fresh one before it is 'failed'. Accepted: the redrive asks again after its backoff.
   async claimQueuedStale({ olderThanIso, limit = 20 }) {
     const at = this.clock().toISOString();
     const cap = Math.min(Math.max(limit, 1), 100);
@@ -249,7 +251,7 @@ export class FssHandoffRepository {
       if (FSS_FINAL_STATES.includes(row.state) && row.state !== 'failed') return { result: 'ignored' };
       // A failed row that a newer row superseded (the redrive) is history: a late notice for it, of any state, is a clean no-op (see the header).
       if (row.state === 'failed') {
-        const latest = await db.one('SELECT id FROM fss_handoffs WHERE holding_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [row.holding_id]);
+        const latest = await db.one('SELECT id FROM fss_handoffs WHERE holding_id = ? AND household_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [row.holding_id, row.household_id]);
         if (latest && latest.id !== row.id) return { result: 'ignored' };
       }
       if (row.state === 'working' && state === 'accepted') return { result: 'ignored' };
