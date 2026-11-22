@@ -99,7 +99,11 @@ export function createBackendServices(database, options = {}) {
     const grant = await database.one(`SELECT grant_row.id FROM document_uploads upload JOIN consent_grants grant_row ON grant_row.id = upload.consent_grant_id
       WHERE upload.id = ? AND upload.household_id = ? AND grant_row.household_id = upload.household_id AND grant_row.revoked_at IS NULL
         AND (grant_row.expires_at IS NULL OR julianday(grant_row.expires_at) > julianday(?))`, [documentId, householdId, (options.clock?.() ?? new Date()).toISOString()]);
-    if (!grant) return null;
+    if (!grant) {
+      // Code only: no household, document or grant id (ADR 0016).
+      try { options.onWarn?.({ event: 'holding.consent_inactive', code: 'HOLDING_CONSENT_INACTIVE' }); } catch { /* logging never stops work */ }
+      return null;
+    }
     // A document already linked to a policy's holding (its wording) never gets a holding of its own: one policy, one holding.
     const holding = await policyHoldings.create({ householdId, adultId: null, documentId, kind: 'retail_health', unlessLinked: true });
     if (!holding) return null;
