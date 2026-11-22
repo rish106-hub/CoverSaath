@@ -43,7 +43,7 @@ export function createHoldingHandlers({ service }) {
 /**
  * `holding.create`: re-runs holding creation (and insurer-detection queuing) for a document whose first attempt failed after OCR.
  * `ensure({ householdId, documentId, consentGrantId })` is idempotent, so a retry or a duplicate delivery never makes a second holding; it reads
- * the document kind itself, scoped to the household, and resolves null when the document is gone or inactive or the flag is off (a permanent end). Any other failure: a retryable error coded HOLDING_CREATE_FAILED (never the driver message); the queue retries with
+ * the document kind itself, scoped to the household, and resolves null when the document is gone or inactive, the flag is off, or the document's consent is revoked or expired (a permanent end, logged as HOLDING_CONSENT_INACTIVE). Any other failure: a retryable error coded HOLDING_CREATE_FAILED (never the driver message); the queue retries with
  * backoff and, after the last attempt, keeps the job dead with that code, which the holdings list shows to the client.
  */
 export function createHoldingCreateHandler({ ensure }) {

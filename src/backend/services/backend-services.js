@@ -95,6 +95,21 @@ export function createBackendServices(database, options = {}) {
   // Idempotent: one holding per document (unique household + document), one live detect job per holding (dedupe key). Safe to retry or deliver twice.
   const ensureHolding = async ({ householdId, documentId, documentKind, consentGrantId = null }) => {
     if (!holdingsEnabled(options.env ?? process.env) || !HOLDING_DOCUMENT_KINDS.includes(documentKind)) return null;
+    // Consent is re-checked before every commit (AI.md invariant 2): a document whose grant is revoked, expired, of another household or not
+    // for document processing gets no holding, and no retry. A passed OCR provider grant (can differ from the upload grant in live mode) must be live too.
+    // The check runs before policyHoldings.create, not inside its locked transaction: the revoke path erases derived data under the household lock
+    // (the lifecycle re-check is the backstop for a revoke racing this call), and an expiry inside that short window is accepted.
+    const nowIso = (options.clock?.() ?? new Date()).toISOString();
+    const activeGrant = `grant_row.household_id = ? AND grant_row.revoked_at IS NULL AND (grant_row.expires_at IS NULL OR julianday(grant_row.expires_at) > julianday(?))`;
+    const grant = await database.one(`SELECT grant_row.id FROM document_uploads upload JOIN consent_grants grant_row ON grant_row.id = upload.consent_grant_id
+      WHERE upload.id = ? AND upload.household_id = ? AND grant_row.purpose = 'document_processing' AND ${activeGrant}`, [documentId, householdId, householdId, nowIso]);
+    const ocrGrant = !grant || !consentGrantId ? true : await database.one(`SELECT grant_row.id FROM consent_grants grant_row WHERE grant_row.id = ? AND ${activeGrant}`,
+      [consentGrantId, householdId, nowIso]);
+    if (!grant || !ocrGrant) {
+      // Code only: no household, document or grant id (ADR 0016).
+      try { options.onWarn?.({ event: 'holding_consent_inactive', code: 'HOLDING_CONSENT_INACTIVE' }); } catch { /* logging never stops work */ }
+      return null;
+    }
     // A document already linked to a policy's holding (its wording) never gets a holding of its own: one policy, one holding.
     const holding = await policyHoldings.create({ householdId, adultId: null, documentId, kind: 'retail_health', unlessLinked: true });
     if (!holding) return null;
