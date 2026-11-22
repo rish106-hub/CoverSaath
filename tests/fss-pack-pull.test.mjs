@@ -623,6 +623,8 @@ test('re-pull 404 pack_not_available: the cached rows of that version go, collat
   assert.equal((await cacheRows(s)).length, 2);
   assert.deepEqual(s.collated, [s.holding.id]);
   gone = true;
+  // The poll re-queues the pull once the cached facts are no longer fresh; a fresh cache is linked from without any fetch.
+  await s.db.run("UPDATE reference_cache SET status = 'stale', stale_after = now() - interval '1 hour' WHERE key = ?", [packCacheKey('facts', VERSION)]);
   assert.equal(await s.service.pull(s.args), 'pack_not_available');
   assert.equal((await cacheRows(s)).length, 0, 'facts and pages rows are deleted');
   assert.deepEqual(s.collated, [s.holding.id, s.holding.id], 're-collated so the ida_wording rows written from the pack drop');

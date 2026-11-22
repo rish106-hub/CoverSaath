@@ -34,6 +34,8 @@ export const FSS_HANDOFF_JOB_KIND = 'holding.fss_handoff';
 export const FSS_PULL_JOB_KIND = 'holding.fss_pull';
 // Queue backoff is 5 s doubling (15 min cap): 8 attempts span about ten minutes, enough for a 409 (FSS not yet matched) to settle.
 export const FSS_PULL_MAX_ATTEMPTS = 8;
+// A busy per-version lease puts the pull job back this long (plus up to the same again, as jitter), without counting an attempt.
+export const FSS_PULL_BUSY_DELAY_MS = 5_000;
 export const FSS_POLL_AFTER_MS = 60 * 60_000;
 // A pulled pack's cache rows live EXPORT_TTL_MS (24 h); the poll re-pulls a linked holding's pack once its cached facts are no longer fresh.
 export const FSS_PACK_REFRESH_AFTER_MS = EXPORT_TTL_MS;
@@ -256,6 +258,39 @@ export function createFssHandoffService({
   }
   const drop = reason => { onEvent({ type: 'fss.pull_dropped', reason }); return 'dropped'; };
 
+  // The cached public rows of a version (facts and pages), only when both are fresh and are of that very version. Never reads household data.
+  async function freshCachedPack(versionId) {
+    const [facts, pages] = await Promise.all([referenceCache.get(packCacheKey('facts', versionId)), referenceCache.get(packCacheKey('pages', versionId))]);
+    if (!facts?.fresh || !pages?.fresh) return null;
+    const productId = pages.body?.product?.productId;
+    if (typeof productId !== 'string' || facts.body?.versionId !== versionId || pages.body?.version?.versionId !== versionId) return null;
+    if (!Array.isArray(facts.body.facts) || !Array.isArray(pages.body.chunks)) return null;
+    return { productId, stored: { facts: facts.body.facts.length, chunks: pages.body.chunks.length } };
+  }
+
+  // The consent re-check and the link are one transaction under the household lock: a revocation takes the same lock, so it commits wholly before
+  // (the link is never written) or wholly after (its erasure removes the link). The pull can take seconds, so this re-read is not the first one.
+  // Ids only. Matched by FSS's own handoff match (the pack is of the version FSS matched, checked by the caller): high.
+  async function finishLink({ householdId, holdingId, requestId, productId, versionId, stored, cached = false }) {
+    const holding = await repository.withHousehold(householdId, async () => {
+      const current = await stillAllowed({ householdId, holdingId });
+      if (!current) return null;
+      try {
+        await repository.link({ householdId, holdingId, productId, versionId, matchedBy: 'uin', confidence: 'high' });
+      } catch (error) {
+        if (error?.code === 'HOLDING_NOT_FOUND') return null;
+        throw error;
+      }
+      return current;
+    });
+    if (!holding) return drop('holding_or_consent_gone');
+    await repository.recordOutcome({ requestId, outcome: 'pulled' });
+    // Collate reads the cached facts through the link and writes the ida_wording rows (consent re-checked in its own transaction).
+    await onPulled({ holding });
+    onEvent({ type: 'fss.pull_stored', facts: stored.facts, chunks: stored.chunks, ...(cached ? { cached: true } : {}) });
+    return 'pulled';
+  }
+
   async function pull({ householdId, holdingId, requestId }) {
     if (!enabled()) throw coded('FSS_HANDOFF_DISABLED', 'FSS handoff is disabled.', 503);
     if (!referenceCache) throw new TypeError('The pull needs the reference cache.');
@@ -266,8 +301,19 @@ export function createFssHandoffService({
     if (!handoff.fssHandoffId) { await repository.recordOutcome({ requestId, outcome: 'no_handoff_id' }); return 'no_handoff_id'; }
 
     const factsKey = packCacheKey('facts', handoff.versionId);
+    // Cache hit: the version's facts and pages are cached and fresh (another holding of the same version pulled them): no pack fetch, no lease. Only
+    // the consent re-check and the link remain, and they are the same transaction as after a pack read (see finishLink), so this never weakens the gate.
+    const hit = await freshCachedPack(handoff.versionId);
+    if (hit) return finishLink({ householdId, holdingId, requestId, productId: hit.productId, versionId: handoff.versionId, stored: hit.stored, cached: true });
     const owner = `fp-${randomUUID()}`;
-    if (!await referenceCache.acquireLease({ key: factsKey, owner })) throw Object.assign(coded('FSS_PULL_BUSY', 'The pack is being pulled by another worker.', 503), { retryable: true });
+    if (!await referenceCache.acquireLease({ key: factsKey, owner })) {
+      // Another worker holds this version's lease (all holdings of one version pull together). The holder may have finished meanwhile: use its rows.
+      const late = await freshCachedPack(handoff.versionId);
+      if (late) return finishLink({ householdId, holdingId, requestId, productId: late.productId, versionId: handoff.versionId, stored: late.stored, cached: true });
+      // Contention is not a failure: the worker puts the job back after a short wait WITHOUT counting an attempt (`reschedule`), so it never dead-letters.
+      onEvent({ type: 'fss.pull_busy' });
+      throw Object.assign(coded('FSS_PULL_BUSY', 'The pack is being pulled by another worker.', 503), { retryable: true, reschedule: { delayMs: FSS_PULL_BUSY_DELAY_MS + Math.floor(Math.random() * FSS_PULL_BUSY_DELAY_MS) } });
+    }
     try {
       let pack;
       try {
@@ -308,26 +354,7 @@ export function createFssHandoffService({
         chunks: chunkExport(pack.documents),
       };
       await referenceCache.put({ key: packCacheKey('pages', handoff.versionId), etag: null, body: pagesBody, signature: signatureFor(pagesBody), ttlMs: EXPORT_TTL_MS });
-      // The consent re-check and the link are one transaction under the household lock: a revocation takes the same lock, so it commits wholly before
-      // (the link is never written) or wholly after (its erasure removes the link). The pull can take seconds, so this re-read is not the first one.
-      // Ids only. Matched by FSS's own handoff match (the pack is of the version FSS matched, checked above): high.
-      const holding = await repository.withHousehold(householdId, async () => {
-        const current = await stillAllowed({ householdId, holdingId });
-        if (!current) return null;
-        try {
-          await repository.link({ householdId, holdingId, productId: pack.product.productId, versionId: pack.version.versionId, matchedBy: 'uin', confidence: 'high' });
-        } catch (error) {
-          if (error?.code === 'HOLDING_NOT_FOUND') return null;
-          throw error;
-        }
-        return current;
-      });
-      if (!holding) return drop('holding_or_consent_gone');
-      await repository.recordOutcome({ requestId, outcome: 'pulled' });
-      // Collate reads the cached facts through the link and writes the ida_wording rows (consent re-checked in its own transaction).
-      await onPulled({ holding });
-      onEvent({ type: 'fss.pull_stored', facts: pack.facts.length, chunks: pagesBody.chunks.length });
-      return 'pulled';
+      return await finishLink({ householdId, holdingId, requestId, productId: pack.product.productId, versionId: pack.version.versionId, stored: { facts: pack.facts.length, chunks: pagesBody.chunks.length } });
     } finally {
       await referenceCache.releaseLease({ key: factsKey, owner }).catch(() => {});
     }

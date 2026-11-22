@@ -109,6 +109,8 @@ export function startAnalyticsDrain({ services, env = process.env, client = crea
   };
 }
 
+export const FSS_POLL_START_DELAY_MS = 60_000;
+
 /**
  * FSS handoff poll (ADR 0037): every FSS_POLL_INTERVAL_MS (default 1 h) calls the service's poll(), the fallback for open handoffs that never
  * got a signed notice. Off unless handoffEnabled(env) (FSS_HANDOFF_ENABLED and REFERENCE_DATA_ENABLED are exactly "true"); otherwise no timer
@@ -117,7 +119,7 @@ export function startAnalyticsDrain({ services, env = process.env, client = crea
  * never poll the same handoff within the hour; no second lease is kept here.
  * Returns { tick, stop } or null.
  */
-export function startFssPollScheduler({ service, env = process.env, intervalMs = readFssPollConfig(env).intervalMs, log = () => {} } = {}) {
+export function startFssPollScheduler({ service, env = process.env, intervalMs = readFssPollConfig(env).intervalMs, startDelayMs = FSS_POLL_START_DELAY_MS, log = () => {} } = {}) {
   if (!handoffEnabled(env) || !service) return null;
   let busy = false;
   let stopped = false;
@@ -139,12 +141,16 @@ export function startFssPollScheduler({ service, env = process.env, intervalMs =
   };
   const timer = setInterval(() => { tick(); }, intervalMs);
   timer.unref?.();
+  // One tick shortly after boot (default 60 s), so a deploy does not wait a whole interval for the first redrive. `startDelayMs: null` turns it off.
+  const first = Number.isInteger(startDelayMs) && startDelayMs >= 0 ? setTimeout(() => { tick(); }, startDelayMs) : null;
+  first?.unref?.();
   return {
     tick,
     // No new tick after stop; waits for the in-flight poll (at most stopWaitMs) so shutdown does not cut a database write.
     async stop({ stopWaitMs = 10_000 } = {}) {
       stopped = true;
       clearInterval(timer);
+      if (first) clearTimeout(first);
       if (current) {
         let waitTimer;
         await Promise.race([current, new Promise(resolve => { waitTimer = setTimeout(resolve, stopWaitMs); })]);

@@ -5,6 +5,7 @@ import { DEFAULT_LEASE_MS } from '../repositories/job-queue-repository.js';
 // `async ({ job, signal }) => void`, receives identifiers only, and must itself re-check household ownership and current
 // consent before it calls a provider or commits (AI.md invariants 1 and 2).
 //
+// A handler that throws an error with `reschedule: { delayMs }` puts the job back after the delay without counting the attempt.
 // A handler that throws fails the attempt (retried with backoff until max_attempts, then dead-lettered). Throw an error with
 // `retryable: false` to dead-letter at once. Only `error.code` (A-Z, 0-9, _) is stored, never the message. When a heartbeat is
 // refused the lease is lost (another worker holds the job, or the job was erased by a revocation): `signal` aborts, and the
@@ -60,6 +61,16 @@ export function createJobWorker({
       const done = await queue.complete(fence);
       emit({ type: done ? 'job.succeeded' : 'job.lease_lost', jobId: job.id, kind: job.kind, attempt: job.attempt });
       return { jobId: job.id, outcome: done ? 'succeeded' : 'lease_lost' };
+    }
+    // `error.reschedule = { delayMs }` (a busy shared lease): back in the queue after the delay, attempt not counted.
+    if (Number.isInteger(failure?.reschedule?.delayMs) && failure.reschedule.delayMs > 0 && typeof queue.reschedule === 'function') {
+      const moved = await queue.reschedule({ ...fence, errorCode: failure?.code, delayMs: failure.reschedule.delayMs });
+      if (!moved) {
+        emit({ type: 'job.lease_lost', jobId: job.id, kind: job.kind, attempt: job.attempt });
+        return { jobId: job.id, outcome: 'lease_lost' };
+      }
+      emit({ type: 'job.rescheduled', jobId: job.id, kind: job.kind, attempt: job.attempt, code: typeof failure?.code === 'string' ? failure.code : 'JOB_RESCHEDULED' });
+      return { jobId: job.id, outcome: 'rescheduled' };
     }
     const result = await queue.fail({ ...fence, errorCode: failure?.code, retryable: failure?.retryable !== false });
     if (!result) {
