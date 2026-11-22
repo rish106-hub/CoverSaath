@@ -87,6 +87,7 @@ sequenceDiagram
 ```
 
 - A handoff ends `matched`, `no_match`, `needs_review`, `unavailable` or `rights_blocked`. Only `matched` yields a pack. An hourly poll re-drives handoffs whose notice was lost (migration 070).
+- No non-matched end is final: the same poll queues a NEW handoff (new request id, old rows kept as history) for a holding whose latest handoff is `no_match`, `needs_review`, `unavailable`, `rights_blocked` or `failed`, after 1, 3, 7, then every 14 days, at most 8 handoffs per holding. A send that cannot proceed (names missing, a permanent FSS error) is decided `failed` at once, the send job is written in the same transaction as its row, and the poll emits counts by state (`fss.handoff_states`, no ids or names).
 - Insurer facts are shown labelled "not checked" ([ADR 0036](docs/adr/0036-unchecked-insurer-facts.md)); a guarded prose pass rewrites wording only ([ADR 0039](docs/adr/0039-policy-md-insurer-tier.md)).
 - Code: `src/backend/services/fss-handoff-service.js`, `fss-reference-facts.js`, `reference-data-port.js`.
 

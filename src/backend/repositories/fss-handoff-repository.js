@@ -6,6 +6,11 @@ import { fail, str } from './holdings-common.js';
 // a holding to the FSS product it matched. Identifiers, closed enums, a counter and times only: never an insurer name, product name or UIN.
 // Callers are jobs and the signed-notice receiver (no person behind them), so the household scope is the holding's own household, enforced
 // by the migration's scope trigger. A repeated notice is idempotent; a final state never changes; an unknown request id is dropped.
+//
+// A holding may have SEVERAL rows over time (history, one per request id); at most one is open, and the LATEST row (created_at, id) is the holding's
+// current handoff. A non-matched final state is not forever: redriveCandidates lists holdings whose latest row is non-matched and decided long enough
+// ago (backoff 1, 3, 7, then 14 days by the count of non-matched rows; hard cap FSS_REDRIVE_MAX_ROWS rows), and queue({ supersede }) adds a NEW row
+// (new request id) under the household lock, only when that decided row is still the latest. Old rows stay as history; nothing else is deleted.
 
 export const FSS_OPEN_STATES = Object.freeze(['queued', 'accepted', 'working']);
 export const FSS_FINAL_STATES = Object.freeze(['matched', 'no_match', 'needs_review', 'unavailable', 'rights_blocked', 'failed']);
@@ -13,10 +18,37 @@ const FSS_NOTICE_STATES = Object.freeze(['accepted', 'working', 'matched', 'no_m
 export const FSS_MATCHED_BY = Object.freeze(['alias', 'uin', 'manual']);
 export const FSS_CONFIDENCE = Object.freeze(['high', 'medium', 'low']);
 export const FSS_MAX_ATTEMPTS = 3;
+// Non-matched final states: FSS data changes (wording ingested, rights cleared, aliases added), so these are retried (redrive), never final forever.
+export const FSS_REDRIVE_STATES = Object.freeze(['no_match', 'needs_review', 'unavailable', 'rights_blocked', 'failed']);
+// Wait after a decision before the next handoff, by the number of non-matched rows the holding already has (1, 2, 3, then every 14 days).
+export const FSS_REDRIVE_BACKOFF_DAYS = Object.freeze([1, 3, 7, 14]);
+// Hard cap on handoff rows per holding; at the cap the redrive stops (counted as 'exhausted' in handoffCounts).
+export const FSS_REDRIVE_MAX_ROWS = 8;
+const DAY_MS = 86_400_000;
+const REDRIVE_IN = FSS_REDRIVE_STATES.map(state => `'${state}'`).join(', ');
+// Latest row of a holding: the one with the greatest (created_at, id), the same order forHolding uses.
+const LATEST_ROW = `(SELECT latest.id FROM fss_handoffs latest WHERE latest.holding_id = holding.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)`;
+// Holding, profile, document and consent that make a holding eligible to be handed to FSS (backfill and redrive share it). One `?`: the current time.
+const ELIGIBLE_FROM = `FROM policy_holdings holding
+      JOIN policy_profiles profile ON profile.id = holding.policy_profile_id AND profile.household_id = holding.household_id
+      JOIN document_uploads document ON document.id = holding.document_id AND document.household_id = holding.household_id
+      JOIN consent_grants consent ON consent.id = document.consent_grant_id`;
+const ELIGIBLE_WHERE = `holding.status NOT IN ('uploaded', 'insurer_pending')
+        AND profile.insurer_state = 'reported' AND profile.insurer_name_enc IS NOT NULL
+        AND profile.policy_name_state = 'reported' AND profile.policy_name_enc IS NOT NULL
+        AND document.lifecycle_state = 'active' AND document.malware_status IN ('clean', 'not_scanned_fixture')
+        AND consent.purpose = 'document_processing' AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR julianday(consent.expires_at) > julianday(CAST(? AS text)))`;
 // A matched handoff whose pull never finished (its job died) is re-queued by the hourly poll, at most this many times (about three days), then
 // the outcome 'pull_gave_up' stops it. These outcomes end the redrive: the pull is done or can never succeed (a gate no longer holds, a wrong version).
 export const FSS_PULL_REDRIVE_MAX = 72;
 export const FSS_PULL_TERMINAL_OUTCOMES = Object.freeze(['pulled', 'pack_not_available', 'version_mismatch', 'no_handoff_id', 'pull_gave_up']);
+// last_outcome codes that may appear in the counts event: the send errors, the local send outcomes, the pull outcomes and the FSS reasons the contract
+// names. Anything else (FSS may add reasons) is counted as 'other', so the event carries a closed vocabulary only.
+export const FSS_COUNTED_OUTCOMES = Object.freeze(new Set([
+  'auth_failed', 'conflict', 'disabled', 'endpoint_not_allowed', 'not_configured', 'not_found', 'no_usable_facts', 'rate_limited', 'request_invalid', 'request_rejected',
+  'response_invalid', 'response_too_large', 'unavailable', 'doc_not_ready', 'names_missing', 'handoff_not_matched', ...FSS_PULL_TERMINAL_OUTCOMES, 'product_unknown', 'wording_missing',
+]));
 const REQUEST_ID = /^[A-Za-z0-9_-]{8,64}$/;
 const FSS_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 const OUTCOME = /^[a-z][a-z0-9_]{1,59}$/;
@@ -41,17 +73,22 @@ export class FssHandoffRepository {
    * Queues a handoff for a holding, or returns the open one (at most one open handoff per holding). Resolves { handoff, created }.
    * `onlyIfNone` (the backfill): no new handoff when the holding has ANY handoff row, open or decided; checked under the household lock, so two
    * pollers working from the same stale list never hand one holding off twice, and a decided holding (matched, no_match, failed) is never re-sent.
+   * `supersede` (the redrive; a decided row's id): a new handoff only when that row is STILL the holding's latest row and still a non-matched
+   * final state, checked under the household lock, so two pollers never queue twice and a late notice that matched it is respected.
+   * `afterInsert(handoff)` runs INSIDE the same transaction, only when a row was created (the outbox hook: the send job is enqueued here, so a crash
+   * can never leave a queued handoff without its job). If it throws, the new row rolls back too.
    */
-  async queue({ householdId, holdingId, onlyIfNone = false }) {
+  async queue({ householdId, holdingId, onlyIfNone = false, supersede = null, afterInsert = null }) {
     str(householdId, 'householdId'); str(holdingId, 'holdingId');
     const db = this.database;
     const at = this.clock().toISOString();
     return db.transaction(async () => {
       const open = await db.one(`SELECT * FROM fss_handoffs WHERE holding_id = ? AND household_id = ? AND state IN ('queued', 'accepted', 'working')`, [holdingId, householdId]);
       if (open) return { handoff: this.#dto(open), created: false };
-      if (onlyIfNone) {
+      if (onlyIfNone || supersede) {
         const any = await db.one('SELECT * FROM fss_handoffs WHERE holding_id = ? AND household_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [holdingId, householdId]);
-        if (any) return { handoff: this.#dto(any), created: false };
+        if (onlyIfNone && any) return { handoff: this.#dto(any), created: false };
+        if (supersede && (!any || any.id !== supersede || !FSS_REDRIVE_STATES.includes(any.state))) return { handoff: this.#dto(any), created: false };
       }
       const id = `fssh-${randomUUID()}`;
       try {
@@ -61,7 +98,9 @@ export class FssHandoffRepository {
         if (/fss row must name a holding/.test(String(error?.message))) fail('HOLDING_NOT_FOUND', 'Holding not found.', 404);
         throw error;
       }
-      return { handoff: this.#dto(await db.one('SELECT * FROM fss_handoffs WHERE id = ?', [id])), created: true };
+      const handoff = this.#dto(await db.one('SELECT * FROM fss_handoffs WHERE id = ?', [id]));
+      if (typeof afterInsert === 'function') await afterInsert(handoff);
+      return { handoff, created: true };
     }, { locks: [householdLock(householdId)] });
   }
 
@@ -92,33 +131,82 @@ export class FssHandoffRepository {
    */
   async backfillCandidates({ limit = 20 }) {
     const rows = await this.database.many(`SELECT holding.id AS holding_id, holding.household_id, holding.document_id, document.consent_grant_id
-      FROM policy_holdings holding
-      JOIN policy_profiles profile ON profile.id = holding.policy_profile_id AND profile.household_id = holding.household_id
-      JOIN document_uploads document ON document.id = holding.document_id AND document.household_id = holding.household_id
-      JOIN consent_grants consent ON consent.id = document.consent_grant_id
-      WHERE holding.status NOT IN ('uploaded', 'insurer_pending')
-        AND profile.insurer_state = 'reported' AND profile.insurer_name_enc IS NOT NULL
-        AND profile.policy_name_state = 'reported' AND profile.policy_name_enc IS NOT NULL
-        AND document.lifecycle_state = 'active' AND document.malware_status IN ('clean', 'not_scanned_fixture')
-        AND consent.purpose = 'document_processing' AND consent.revoked_at IS NULL
-        AND (consent.expires_at IS NULL OR julianday(consent.expires_at) > julianday(CAST(? AS text)))
+      ${ELIGIBLE_FROM}
+      WHERE ${ELIGIBLE_WHERE}
         AND NOT EXISTS (SELECT 1 FROM fss_handoffs handoff WHERE handoff.holding_id = holding.id)
       ORDER BY holding.created_at ASC, holding.id ASC LIMIT ?`, [this.clock().toISOString(), Math.min(Math.max(limit, 1), 100)]);
     return rows.map(row => Object.freeze({ householdId: row.household_id, holdingId: row.holding_id, documentId: row.document_id, consentGrantId: row.consent_grant_id }));
   }
 
   /**
-   * A failed send: counts the attempt; the third failure marks the handoff 'failed' (listed for support). Resolves the new state or null.
+   * Holdings whose LATEST handoff is a non-matched final state, decided long enough ago, for the hourly redrive. Ids only, oldest decision first, at
+   * most `limit`. Backoff by the holding's count of non-matched rows: 1 day, 3, 7, then 14 days since decided_at; a holding at FSS_REDRIVE_MAX_ROWS
+   * rows is never listed, nor is one that has any matched row (an older row a late notice matched; its link stands). Same eligibility as backfillCandidates (names confirmed, past insurer_pending, active clean document, current consent).
+   * Reads only; the claim is queue({ supersede: decidedId }) under the household lock. Resolves { householdId, holdingId, documentId, consentGrantId, decidedId }.
    */
-  async recordSendFailure({ requestId, outcome }) {
+  async redriveCandidates({ limit = 20 }) {
+    const now = this.clock().getTime();
+    const cutoffs = FSS_REDRIVE_BACKOFF_DAYS.map(days => new Date(now - days * DAY_MS).toISOString());
+    const rows = await this.database.many(`SELECT holding.id AS holding_id, holding.household_id, holding.document_id, document.consent_grant_id, latest.id AS decided_id
+      ${ELIGIBLE_FROM}
+      JOIN fss_handoffs latest ON latest.id = ${LATEST_ROW}
+      WHERE ${ELIGIBLE_WHERE}
+        AND latest.state IN (${REDRIVE_IN}) AND latest.decided_at IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM fss_handoffs matched WHERE matched.holding_id = holding.id AND matched.state = 'matched')
+        AND (SELECT count(*) FROM fss_handoffs total WHERE total.holding_id = holding.id) < ?
+        AND latest.decided_at <= CASE (SELECT count(*) FROM fss_handoffs bad WHERE bad.holding_id = holding.id AND bad.state IN (${REDRIVE_IN}))
+          WHEN 1 THEN ? WHEN 2 THEN ? WHEN 3 THEN ? ELSE ? END
+      ORDER BY latest.decided_at ASC, holding.id ASC LIMIT ?`,
+    [new Date(now).toISOString(), FSS_REDRIVE_MAX_ROWS, ...cutoffs, Math.min(Math.max(limit, 1), 100)]);
+    return rows.map(row => Object.freeze({ householdId: row.household_id, holdingId: row.holding_id, documentId: row.document_id, consentGrantId: row.consent_grant_id, decidedId: row.decided_id }));
+  }
+
+  /**
+   * Counts for the poll's observability event, no ids: handoff rows by state and last_outcome (closed codes; unknown ones count as 'other'), and `exhausted`, the holdings whose
+   * latest row is non-matched and that sit at the row cap (the redrive stopped for them). Resolves { byState: [{ state, outcome, count }], exhausted }.
+   */
+  async handoffCounts() {
+    const rows = await this.database.many('SELECT state, last_outcome, count(*) AS count FROM fss_handoffs GROUP BY state, last_outcome ORDER BY state, last_outcome');
+    const capped = await this.database.one(`SELECT count(*) AS count FROM fss_handoffs latest
+      WHERE latest.id = (SELECT x.id FROM fss_handoffs x WHERE x.holding_id = latest.holding_id ORDER BY x.created_at DESC, x.id DESC LIMIT 1)
+        AND latest.state IN (${REDRIVE_IN}) AND (SELECT count(*) FROM fss_handoffs total WHERE total.holding_id = latest.holding_id) >= ?
+        AND NOT EXISTS (SELECT 1 FROM fss_handoffs matched WHERE matched.holding_id = latest.holding_id AND matched.state = 'matched')`, [FSS_REDRIVE_MAX_ROWS]);
+    const merged = new Map();
+    for (const row of rows) {
+      const outcome = row.last_outcome === null || row.last_outcome === undefined ? null : (FSS_COUNTED_OUTCOMES.has(row.last_outcome) ? row.last_outcome : 'other');
+      const key = `${row.state}|${outcome}`;
+      merged.set(key, { state: row.state, outcome, count: (merged.get(key)?.count ?? 0) + Number(row.count) });
+    }
+    return { byState: [...merged.values()], exhausted: Number(capped?.count ?? 0) };
+  }
+
+  /**
+   * Claims 'queued' handoffs untouched since `olderThanIso`, for the poll to give a send job again (a crash, a dead job or a legacy row can leave a
+   * queued row with no job; the send job's dedupe key keeps a live job from doubling). One statement, FOR UPDATE SKIP LOCKED; a claimed row's
+   * updated_at moves to now, so it leaves the window.
+   */
+  async claimQueuedStale({ olderThanIso, limit = 20 }) {
+    const at = this.clock().toISOString();
+    const rows = await this.database.many(`UPDATE fss_handoffs SET updated_at = ? WHERE id IN (
+        SELECT id FROM fss_handoffs WHERE state = 'queued' AND updated_at <= ? ORDER BY updated_at ASC LIMIT ? FOR UPDATE SKIP LOCKED
+      ) RETURNING *`, [at, olderThanIso, Math.min(Math.max(limit, 1), 100)]);
+    return rows.map(row => this.#dto(row));
+  }
+
+  /**
+   * A failed send: counts the attempt; the third failure marks the handoff 'failed' (the redrive asks again later). `final` marks it 'failed' at
+   * once (a send that no job will retry: names missing, a permanent FSS error), so a queued row never waits for a job that is gone. Resolves the
+   * new state or null.
+   */
+  async recordSendFailure({ requestId, outcome, final = false }) {
     if (!OUTCOME.test(String(outcome ?? ''))) invalid('outcome is invalid.');
     const at = this.clock().toISOString();
     const db = this.database;
     return db.transaction(async () => {
       const row = await db.one(`SELECT * FROM fss_handoffs WHERE request_id = ? AND state = 'queued' FOR UPDATE`, [requestId]);
       if (!row) return null;
-      const attempts = row.attempts + 1;
-      const failed = attempts >= FSS_MAX_ATTEMPTS;
+      const attempts = Math.min(row.attempts + 1, FSS_MAX_ATTEMPTS);
+      const failed = final || attempts >= FSS_MAX_ATTEMPTS;
       await db.run('UPDATE fss_handoffs SET attempts = ?, last_outcome = ?, state = ?, decided_at = ?, updated_at = ? WHERE id = ?',
         [attempts, outcome, failed ? 'failed' : 'queued', failed ? at : null, at, row.id]);
       return failed ? 'failed' : 'queued';

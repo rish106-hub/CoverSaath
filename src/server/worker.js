@@ -126,6 +126,7 @@ export function startFssPollScheduler({ service, env = process.env, intervalMs =
       const result = await service.poll();
       if (result?.polled) log({ type: 'fss.polled', polled: result.polled });
       if (result?.backfilled) log({ type: 'fss.backfilled', backfilled: result.backfilled });
+      if (result?.redriven) log({ type: 'fss.redriven', redriven: result.redriven });
     } catch (error) {
       log({ type: 'fss.poll_failed', code: typeof error?.code === 'string' ? error.code.slice(0, 60) : 'FSS_POLL_FAILED' });
     } finally { busy = false; }
@@ -158,7 +159,8 @@ export function startFssPollScheduler({ service, env = process.env, intervalMs =
 export function startWorker({ env = process.env, handlers = null, log = line => console.log(JSON.stringify(line)) } = {}) {
   const config = readWorkerConfig(env);
   const database = createDatabase(createPostgresPool(postgresPoolOptionsFromEnv(env)));
-  const services = createBackendServices(database, { env });
+  // onWarn carries the services' counted events (fss.handoff_states, fss.redriven, fss.poll_row_failed ...) to the log: identifiers and counts only.
+  const services = createBackendServices(database, { env, onWarn: event => log({ ...event, workerId: config.workerId }) });
   const registered = handlers ?? buildJobHandlers(services, env);
   const worker = createJobWorker({ queue: new JobQueueRepository(database), handlers: registered, onEvent: event => log({ ...event, workerId: config.workerId }), ...config });
   worker.start();
