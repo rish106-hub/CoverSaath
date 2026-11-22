@@ -133,8 +133,9 @@ test('grant of another household: the guard skips, no holding, no detect job, wa
   const guarded = createBackendServices(app.database, { env: { ...app.env, ...ON }, onWarn: w => warns.push(w) });
   const other = await scenario(app, { name: 'Other' });
   const otherGrant = (await app.database.one('SELECT consent_grant_id FROM document_uploads WHERE id = ?', [other.documentId])).consent_grant_id;
-  await app.database.run('UPDATE document_uploads SET consent_grant_id = ? WHERE id = ?', [otherGrant, s.documentId]);
-  assert.equal(await guarded.ensureHoldingForDocument({ householdId: s.householdId, documentId: s.documentId }), null);
+  // The upload's own grant cannot be moved to another household (document_uploads_household_refs_immutable trigger), so the
+  // cross-household case reaches the guard as a passed OCR provider grant.
+  assert.equal(await guarded.ensureHoldingForDocument({ householdId: s.householdId, documentId: s.documentId, consentGrantId: otherGrant }), null);
   assert.equal(await n(app, 'SELECT count(*) AS n FROM policy_holdings WHERE household_id = ?', [s.householdId]), 0);
   assert.equal(await n(app, "SELECT count(*) AS n FROM job_queue WHERE kind = 'holding.detect_insurer' AND document_id = ?", [s.documentId]), 0);
   assert.deepEqual(warns, [{ event: 'holding_consent_inactive', code: 'HOLDING_CONSENT_INACTIVE' }], 'exactly event and code, no ids');
