@@ -7,12 +7,17 @@ import { packCacheKey, signatureFor } from './reference-data-port.js';
 // FSS handoff service (ADR 0037, docs/contracts/fss-handoff-v1.md). Identifiers only leave this process: an opaque request id, the insurer and
 // product name the owner confirmed, and the confirmed UIN (to FSS's server only). No document, person, policy number or text.
 //
-//   queueForHolding  after the product is confirmed: one open handoff per holding, one outbox job `holding.fss_handoff` per handoff.
+//   queueForHolding  after the product is confirmed: one open handoff per holding, one outbox job `holding.fss_handoff` per handoff. The row and the
+//                    job are written in ONE transaction (repository.queue afterInsert): a failed enqueue rolls the row back, so a queued row never lacks its job.
 //   send             JOB ONLY: posts the handoff to FSS (idempotent on the request id). Retryable failure -> counted, rethrown (queue backoff);
-//                    after FSS_MAX_ATTEMPTS the handoff is 'failed' (support list). Permanent failure -> counted, not rethrown.
+//                    after FSS_MAX_ATTEMPTS the handoff is 'failed'. A send no job will retry (names missing, a permanent FSS error) marks it 'failed' AT ONCE
+//                    (last_outcome says why), never leaves it 'queued' without a job: the redrive below asks again later (names confirmed, FSS fixed).
 //   receiveNotice    signed webhook: signature and replay window first, then an idempotent, monotonic apply. Unknown request id -> dropped.
 //   poll             hourly fallback for open handoffs that never got a notice. Claims rows with FOR UPDATE SKIP LOCKED (two machines never share one).
-//                    Also backfills holdings that never got a handoff (confirmed names, current consent, no handoff row), at most `limit` per window.
+//                    Also backfills holdings that never got a handoff (confirmed names, current consent, no handoff row), at most `limit` per window,
+//                    REDRIVES holdings whose latest handoff is a non-matched final state (no_match, needs_review, unavailable, rights_blocked, failed) by
+//                    queueing a NEW handoff after a backoff (1, 3, 7, then 14 days; at most 8 rows per holding; FSS data changes, so no state is forever),
+//                    gives a send job again to a queued row that lost its job, and emits counts by state (`fss.handoff_states`; no ids, names or UINs).
 //
 // The first time a handoff becomes `matched` (send answer, signed notice or poll: one path, `decide`) one outbox job `holding.fss_pull` is queued IN THE
 // SAME TRANSACTION as the state change (repository.applyNotice `afterApply`): a crash or a failed enqueue rolls the state change back, so FSS's notice
@@ -64,16 +69,18 @@ export function createFssHandoffService({
     });
   }
 
-  async function queueForHolding({ holding, consentGrantId = null, onlyIfNone = false }) {
+  const enqueueSend = ({ holding, consentGrantId, handoff }) => jobQueue.enqueue({
+    kind: FSS_HANDOFF_JOB_KIND, householdId: holding.householdId, documentId: holding.documentId, consentGrantId,
+    payload: { holdingId: holding.id, requestId: handoff.requestId }, dedupeKey: `fss-handoff:${handoff.requestId}`, maxAttempts: FSS_MAX_ATTEMPTS,
+  });
+
+  // The job is enqueued inside the repository's transaction (outbox), so the handoff row and its send job commit together or not at all.
+  async function queueForHolding({ holding, consentGrantId = null, onlyIfNone = false, supersede = null }) {
     if (!enabled()) return { queued: false };
-    const { handoff, created } = await repository.queue({ householdId: holding.householdId, holdingId: holding.id, onlyIfNone });
-    if (created) {
-      await jobQueue.enqueue({
-        kind: FSS_HANDOFF_JOB_KIND, householdId: holding.householdId, documentId: holding.documentId, consentGrantId,
-        payload: { holdingId: holding.id, requestId: handoff.requestId }, dedupeKey: `fss-handoff:${handoff.requestId}`, maxAttempts: FSS_MAX_ATTEMPTS,
-      });
-    }
-    return { queued: created, requestId: handoff.requestId };
+    const { handoff, created } = await repository.queue({
+      householdId: holding.householdId, holdingId: holding.id, onlyIfNone, supersede, afterInsert: created => enqueueSend({ holding, consentGrantId, handoff: created }),
+    });
+    return { queued: created, requestId: handoff?.requestId ?? null };
   }
 
   async function send({ householdId, holdingId, requestId }) {
@@ -92,7 +99,9 @@ export function createFssHandoffService({
     }
     const names = (await holdingRepository.confirmedNames({ householdId, holdings: [holding] })).get(holding.id);
     if (!names?.insurerName || !names?.productName) {
-      await repository.recordSendFailure({ requestId, outcome: 'names_missing' });
+      // Final at once: the job ends here and nothing retries it, so a 'queued' row would wait for a job that is gone. The redrive asks again later.
+      await repository.recordSendFailure({ requestId, outcome: 'names_missing', final: true });
+      onEvent({ type: 'fss.handoff_send_failed', outcome: 'names_missing', retryable: false });
       return 'names_missing';
     }
     const uin = holding.policyProfileId ? await holdingRepository.confirmedUin({ householdId, policyProfileId: holding.policyProfileId }) : null;
@@ -103,9 +112,15 @@ export function createFssHandoffService({
       else await repository.recordAccepted({ requestId, fssHandoffId: answer.handoffId, state: answer.state });
       return answer.state;
     } catch (error) {
-      if (!(error instanceof ReferenceDataError)) throw error;
+      if (!(error instanceof ReferenceDataError)) {
+        // An unexpected failure (a bug, a database error) still counts as an attempt, so a job that keeps dying ends 'failed' instead of a queued row forever.
+        // A failure to record it never hides the original error.
+        try { await repository.recordSendFailure({ requestId, outcome: 'send_error' }); } catch { /* the original error is rethrown below */ }
+        onEvent({ type: 'fss.handoff_send_failed', outcome: 'send_error', retryable: true });
+        throw error;
+      }
       const outcome = String(error.code).toLowerCase().replace(/^reference_data_/, '').slice(0, 59);
-      await repository.recordSendFailure({ requestId, outcome });
+      await repository.recordSendFailure({ requestId, outcome, final: error.retryable !== true });
       onEvent({ type: 'fss.handoff_send_failed', outcome, retryable: error.retryable === true });
       if (error.retryable) throw error;
       return 'failed_send';
@@ -130,6 +145,10 @@ export function createFssHandoffService({
    *   3. matched handoffs already pulled, whose cached facts are no longer fresh (24 h): re-queue the pull, so a rights gate that closed is noticed
    *      (the pull's 404 pack_not_available then deletes the cached rows and re-collates).
    *   4. holdings with confirmed names and current consent that never got a handoff: queue one (backfill, at most `limit` per window).
+   *   5. holdings whose latest handoff is a non-matched final state, decided longer ago than the backoff: queue a NEW handoff (redrive).
+   *   6. queued handoffs untouched for an hour (a lost job): give the send job again (same dedupe key). Each resume counts an attempt; at FSS_MAX_ATTEMPTS the
+   *      row is 'failed' (resume_gave_up), and a row whose document is no longer readable is 'failed' (doc_not_ready); the redrive asks again later.
+   * Then one counts-only event, `fss.handoff_states`.
    */
   async function poll({ limit = 20 } = {}) {
     if (!enabled()) return { polled: 0 };
@@ -178,9 +197,54 @@ export function createFssHandoffService({
         } catch (error) { rowFailed('backfill', error); }
       }
     } catch (error) { rowFailed('backfill_claim', error); }
+    // 5. Redrive: a non-matched final state is not forever. The candidate query checks backoff, the row cap and eligibility; queue({ supersede }) re-checks
+    // under the household lock that the decided row is still the latest (two pollers never queue twice). A new request id is a normal new handoff for FSS.
+    let redriven = 0;
+    try {
+      const candidates = await repository.redriveCandidates({ limit });
+      for (const row of candidates) {
+        try {
+          const result = await queueForHolding({ holding: { id: row.holdingId, householdId: row.householdId, documentId: row.documentId }, consentGrantId: row.consentGrantId, supersede: row.decidedId });
+          if (result.queued) redriven += 1;
+        } catch (error) { rowFailed('redrive_handoff', error); }
+      }
+    } catch (error) { rowFailed('redrive_handoff_claim', error); }
+    // 6. A queued row with no live job (legacy rows, a dead job): enqueue again; the dedupe key makes a live job a no-op. The job carries the consent grant.
+    let resumed = 0;
+    let resumeGaveUp = 0;
+    try {
+      const claim = await repository.claimQueuedStale({ olderThanIso: new Date(now - FSS_POLL_AFTER_MS).toISOString(), limit });
+      resumeGaveUp = claim.gaveUp;
+      for (const handoff of claim.claimed) {
+        try {
+          const holding = await stillAllowed({ householdId: handoff.householdId, holdingId: handoff.holdingId });
+          if (!holding) {
+            // A holding that is gone cascades its row. A document that is not readable (revoked, expired, scan pending) decides the row at once
+            // ('failed', doc_not_ready): the redrive re-checks eligibility after its backoff, so a queued row never waits for a job that cannot run.
+            if (await holdingRepository.getHolding({ householdId: handoff.householdId, holdingId: handoff.holdingId })) {
+              await repository.recordSendFailure({ requestId: handoff.requestId, outcome: 'doc_not_ready', final: true });
+              onEvent({ type: 'fss.handoff_send_failed', outcome: 'doc_not_ready', retryable: false });
+            }
+            continue;
+          }
+          const document = await holdingRepository.holdingDocument({ householdId: holding.householdId, documentId: holding.documentId });
+          const { created } = await enqueueSend({ holding, consentGrantId: document?.consentGrantId ?? null, handoff });
+          if (created) resumed += 1;
+        } catch (error) { rowFailed('resume', error); }
+      }
+    } catch (error) { rowFailed('resume_claim', error); }
+    let redriveExhausted = 0;
+    try {
+      const counts = await repository.handoffCounts();
+      redriveExhausted = counts.exhausted;
+      onEvent({ type: 'fss.handoff_states', states: counts.byState, exhausted: counts.exhausted });
+    } catch (error) { rowFailed('counts', error); }
     if (gaveUp > 0) onEvent({ type: 'fss.pull_gave_up', count: gaveUp });
     if (backfilled > 0) onEvent({ type: 'fss.backfilled', count: backfilled });
-    return { polled, requeued, gaveUp, backfilled };
+    if (redriven > 0) onEvent({ type: 'fss.redriven', count: redriven });
+    if (resumed > 0) onEvent({ type: 'fss.send_resumed', count: resumed });
+    if (resumeGaveUp > 0) onEvent({ type: 'fss.resume_gave_up', count: resumeGaveUp });
+    return { polled, requeued, gaveUp, backfilled, redriven, resumed, redriveExhausted };
   }
 
   // Re-reads the holding and the current document consent. Null when either is gone (an erased holding, a revoked or expired consent).

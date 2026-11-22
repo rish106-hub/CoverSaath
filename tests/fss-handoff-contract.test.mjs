@@ -57,4 +57,7 @@ test('the client is off by default, sends only the allow-listed body with an ide
   await assert.rejects(auth.get('h-1'), { code: 'REFERENCE_DATA_AUTH_FAILED' });
   await assert.rejects(createHandoffClient({ env: { ...env, REFERENCE_DATA_BASE_URL: 'http://example.com' }, fetchImpl }).get('h-1'), { code: 'REFERENCE_DATA_NOT_CONFIGURED' });
   await assert.rejects(createHandoffClient({ env: { ...env, REFERENCE_DATA_ALLOWED_BASE_URLS: '' }, fetchImpl }).get('h-1'), { code: 'REFERENCE_DATA_NOT_CONFIGURED' });
+  // A bare-origin allow-list entry (no trailing slash) matches the same base; another host still does not.
+  assert.equal((await createHandoffClient({ env: { ...env, REFERENCE_DATA_ALLOWED_BASE_URLS: 'http://127.0.0.1:9' }, fetchImpl }).get('h-1')).handoffId, 'h-1');
+  await assert.rejects(createHandoffClient({ env: { ...env, REFERENCE_DATA_ALLOWED_BASE_URLS: 'http://127.0.0.1:10, not a url' }, fetchImpl }).get('h-1'), { code: 'REFERENCE_DATA_NOT_CONFIGURED' });
 });

@@ -15,6 +15,7 @@ import { FSS_HANDOFF_JOB_KIND, FSS_PULL_JOB_KIND } from '../backend/services/fss
 import { createFssHandoffHandler, createFssPullHandler } from '../backend/jobs/fss-handoff-handler.js';
 import { createPosthogClient, handoffEnabled } from '../integrations/index.js';
 import { readFssPollConfig } from './config.js';
+import { createLogger } from '../shared/logging/logger.js';
 import { HOLDING_CREATE_JOB_KIND } from '../contracts/holdings.js';
 import { DETECT_INSURER_JOB_KIND, REFERENCE_IMPORT_JOB_KIND } from '../backend/services/holding-product-service.js';
 
@@ -125,7 +126,6 @@ export function startFssPollScheduler({ service, env = process.env, intervalMs =
     try {
       const result = await service.poll();
       if (result?.polled) log({ type: 'fss.polled', polled: result.polled });
-      if (result?.backfilled) log({ type: 'fss.backfilled', backfilled: result.backfilled });
     } catch (error) {
       log({ type: 'fss.poll_failed', code: typeof error?.code === 'string' ? error.code.slice(0, 60) : 'FSS_POLL_FAILED' });
     } finally { busy = false; }
@@ -154,11 +154,29 @@ export function startFssPollScheduler({ service, env = process.env, intervalMs =
   };
 }
 
+/**
+ * Routes the services' counted events (FSS handoff, chat; `{ type }` or `{ event }` plus fields) through the logger's allow-list, like the server does:
+ * only closed-value and count fields survive, every other key is dropped and counted (droppedFields). Event names lose their dots (the logger's name
+ * pattern). fss.handoff_states carries a list, so it is logged one line per state row ({ state, outcome, count }) plus one line with `exhausted`.
+ */
+export function createServiceEventLogger(logger, extra = {}) {
+  return ({ type, event, ...fields }) => {
+    const name = String(event ?? type ?? 'service_event').replace(/\./g, '_');
+    if (name === 'fss_handoff_states') {
+      for (const row of Array.isArray(fields.states) ? fields.states : []) logger.warn('fss_handoff_state', { state: row?.state, outcome: row?.outcome, count: row?.count, ...extra });
+      logger.warn(name, { exhausted: fields.exhausted, ...extra });
+      return;
+    }
+    logger.warn(name, { ...fields, ...extra });
+  };
+}
+
 /** Builds and starts a worker on the database from `env`. Returns { worker, stop }. */
-export function startWorker({ env = process.env, handlers = null, log = line => console.log(JSON.stringify(line)) } = {}) {
+export function startWorker({ env = process.env, handlers = null, log = line => console.log(JSON.stringify(line)), logger = null } = {}) {
   const config = readWorkerConfig(env);
   const database = createDatabase(createPostgresPool(postgresPoolOptionsFromEnv(env)));
-  const services = createBackendServices(database, { env });
+  // onWarn carries the services' counted events (fss.handoff_states, fss.redriven, fss.poll_row_failed ...) to the log through the logger's field allow-list.
+  const services = createBackendServices(database, { env, onWarn: createServiceEventLogger(logger ?? createLogger({ env, service: 'knowvia-worker' }), { workerId: config.workerId }) });
   const registered = handlers ?? buildJobHandlers(services, env);
   const worker = createJobWorker({ queue: new JobQueueRepository(database), handlers: registered, onEvent: event => log({ ...event, workerId: config.workerId }), ...config });
   worker.start();
