@@ -130,7 +130,7 @@ export const criticalIndexes = Object.freeze([
   'person_records_unique', 'person_records_household_type_idx', 'household_members_mobile_unique',
   'policy_holdings_household_status_idx', 'household_memory_facts_current_slot', 'household_memory_facts_read_idx', 'memory_conflicts_household_idx',
   'memory_conflicts_one_pending', 'member_declarations_household_idx', 'premium_payments_household_idx', 'policy_slot_payments_household_idx', 'premium_dues_household_idx',
-  'fss_handoffs_household_idx', 'fss_handoffs_one_open_per_holding', 'fss_handoffs_open_poll_idx', 'fss_handoffs_matched_poll_idx', 'holding_fss_links_household_idx', 'memory_chunks_household_idx', 'memory_chunks_source_slot', 'memory_chunks_embedding_hnsw', 'chat_threads_household_idx', 'chat_turns_thread_order', 'retrieval_traces_turn_idx',
+  'fss_handoffs_household_idx', 'fss_handoffs_one_open_per_holding', 'fss_handoffs_open_poll_idx', 'fss_handoffs_matched_poll_idx', 'fss_handoffs_holding_latest_idx', 'fss_handoffs_queued_stale_idx', 'holding_fss_links_household_idx', 'memory_chunks_household_idx', 'memory_chunks_source_slot', 'memory_chunks_embedding_hnsw', 'chat_threads_household_idx', 'chat_turns_thread_order', 'retrieval_traces_turn_idx',
 ]);
 
 export const requiredColumns = Object.freeze({

@@ -25,6 +25,7 @@ async function world(t, { client, names = { insurerName: 'Test Insurer', product
     confirmedNames: async () => new Map([[holding.id, names]]),
     confirmedUin: async () => null,
     holdingDocument: async () => ({ id: a.document, consentGrantId: a.consent }),
+    readableDocuments: args => services.holdingPipelineRepository.readableDocuments(args),
   };
   const calls = [];
   const events = [];

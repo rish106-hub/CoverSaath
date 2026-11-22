@@ -244,7 +244,7 @@ test('the poll path queues one pull job on the first matched answer only; a fina
   const sendClient = { create: async r => ({ handoffId: 'h-2', requestId: r.requestId, state: 'matched', versionId: VERSION }) };
   const withSend = createFssHandoffService({
     repository: send.services.fssHandoffs, jobQueue: send.services.jobQueue, env: ENV, client: sendClient, reader: send.reader, onEvent: () => {},
-    holdingRepository: { getHolding: async a => ({ ...(await send.services.holdingPipelineRepository.getHolding(a)), policyProfileId: null }), holdingDocument: a => send.services.holdingPipelineRepository.holdingDocument(a), confirmedNames: async () => new Map([[send.holding.id, { insurerName: 'Test Insurer', productName: 'Test Plan' }]]), confirmedUin: async () => null },
+    holdingRepository: { getHolding: async a => ({ ...(await send.services.holdingPipelineRepository.getHolding(a)), policyProfileId: null }), holdingDocument: a => send.services.holdingPipelineRepository.holdingDocument(a), readableDocuments: a => send.services.holdingPipelineRepository.readableDocuments(a), confirmedNames: async () => new Map([[send.holding.id, { insurerName: 'Test Insurer', productName: 'Test Plan' }]]), confirmedUin: async () => null },
   });
   const queued = await withSend.queueForHolding({ holding: send.holding });
   assert.equal(await withSend.send({ householdId: send.a.household, holdingId: send.holding.id, requestId: queued.requestId }), 'matched');
@@ -428,7 +428,7 @@ test('outbox: the matched state and its pull job commit together; a failed enque
     repository: polled.services.fssHandoffs, holdingRepository: polled.services.holdingPipelineRepository, jobQueue: { enqueue: async () => { throw new Error('queue down'); } },
     env: ENV, reader: polled.reader, client: { get: async () => ({ handoffId: 'h-1', requestId: id, state: 'matched', versionId: VERSION }) }, onEvent: event => events.push(event),
   });
-  assert.deepEqual(await logged.poll(), { polled: 0, requeued: 0, gaveUp: 0 }, 'a failing row is caught, not thrown');
+  assert.deepEqual(await logged.poll(), { polled: 0, requeued: 0, gaveUp: 0, backfilled: 0, redriven: 0, resumed: 0, redriveExhausted: 0 }, 'a failing row is caught, not thrown');
   assert.deepEqual(events.filter(e => e.type === 'fss.poll_row_failed').map(e => [e.stage, e.code]), [['open', 'FSS_POLL_ROW_FAILED']], 'the code only is reported');
   assert.ok(!JSON.stringify(events).includes('queue down'));
   assert.equal((await polled.services.fssHandoffs.byRequestId(id)).state, 'accepted');
@@ -569,7 +569,7 @@ test('poll redrive: a matched handoff whose pull job died is re-queued after an 
   const cap = (await import('../src/backend/repositories/fss-handoff-repository.js')).FSS_PULL_REDRIVE_MAX;
   assert.equal((await pullJobs(s)).length, 1);
   // Not an hour old yet: nothing happens.
-  assert.deepEqual(await s.service.poll(), { polled: 0, requeued: 0, gaveUp: 0 });
+  assert.deepEqual(await s.service.poll(), { polled: 0, requeued: 0, gaveUp: 0, backfilled: 0, redriven: 0, resumed: 0, redriveExhausted: 0 });
   // An hour later with the job still queued: claimed, but the dedupe key keeps one job.
   await s.db.run('UPDATE fss_handoffs SET updated_at = ? WHERE request_id = ?', [OLD, s.requestId]);
   assert.equal((await s.service.poll()).requeued, 1);
@@ -593,11 +593,11 @@ test('poll redrive: a matched handoff whose pull job died is re-queued after an 
   await s.db.run("UPDATE job_queue SET status = 'dead', finished_at = now() WHERE kind = ?", [FSS_PULL_JOB_KIND]);
   await g.db.run("UPDATE job_queue SET status = 'dead', finished_at = now() WHERE kind = ?", [FSS_PULL_JOB_KIND]);
   await g.db.run('UPDATE fss_handoffs SET updated_at = ?, pull_attempts = ? WHERE request_id = ?', [OLD, cap, g.requestId]);
-  assert.deepEqual(await g.service.poll(), { polled: 0, requeued: 0, gaveUp: 1 });
+  assert.deepEqual(await g.service.poll(), { polled: 0, requeued: 0, gaveUp: 1, backfilled: 0, redriven: 0, resumed: 0, redriveExhausted: 0 });
   assert.equal((await handoffRow(g, g.requestId)).lastOutcome, 'pull_gave_up');
   assert.deepEqual((await pullJobs(g)).map(job => job.status), ['dead']);
   await g.db.run('UPDATE fss_handoffs SET updated_at = ? WHERE request_id = ?', [OLD, g.requestId]);
-  assert.deepEqual(await g.service.poll(), { polled: 0, requeued: 0, gaveUp: 0 });
+  assert.deepEqual(await g.service.poll(), { polled: 0, requeued: 0, gaveUp: 0, backfilled: 0, redriven: 0, resumed: 0, redriveExhausted: 0 });
 });
 
 test('poll refresh: a pulled pack whose cached facts are stale is pulled again; a fresh one is left alone', opts, async t => {

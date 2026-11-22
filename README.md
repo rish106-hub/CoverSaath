@@ -87,6 +87,7 @@ sequenceDiagram
 ```
 
 - A handoff ends `matched`, `no_match`, `needs_review`, `unavailable` or `rights_blocked`. Only `matched` yields a pack. An hourly poll re-drives handoffs whose notice was lost (migration 070).
+- No non-matched end is final: the same poll queues a NEW handoff (new request id, old rows kept as history) for a holding whose latest handoff is `no_match`, `needs_review`, `unavailable`, `rights_blocked` or `failed`, after 1, 3, 7, then every 14 days, at most 8 handoffs per holding. A send that cannot proceed (names missing, a permanent FSS error) is decided `failed` at once, the send job is written in the same transaction as its row, and the poll emits counts by state (`fss.handoff_states`, no ids or names).
 - Insurer facts are shown labelled "not checked" ([ADR 0036](docs/adr/0036-unchecked-insurer-facts.md)); a guarded prose pass rewrites wording only ([ADR 0039](docs/adr/0039-policy-md-insurer-tier.md)).
 - Code: `src/backend/services/fss-handoff-service.js`, `fss-reference-facts.js`, `reference-data-port.js`.
 
@@ -219,14 +220,14 @@ Real HDFC ERGO "my Optima Secure" policy PDF, signed in with Google on the produ
 Findings, in order:
 
 1. Old holdings never get a handoff. Needs a backfill (in progress, not merged).
-2. Name-only handoff will not match this product: FSS holds two products named "my Optima Secure" (UIN `HDFHLIP25041V062425` and `HDFHLIP26058V082526`), so a name-only request ends `needs_review`. The holding needs its UIN, which the own-document read did not find.
+2. The holding already carries its confirmed UIN (`HDFHLIP26058V082526`, V08), so the handoff will be sent with it. That matters: FSS holds two products named "my Optima Secure" (the other is `HDFHLIP25041V062425`), and a name-only request would end `needs_review`.
 3. The app gives up on a slow chat turn that the backend finishes. The client timeout should match the backend.
-4. Whether FSS has approved, verified pages for that UIN in the hosted data is unverified; the repo only shows parsed golden data.
+4. Hosted FSS checked (read-only): V08 has the CoverSaath tenant's `allow_export`, one approved and verified source document and 69 stored pages, so a handoff with this UIN can reach `matched`. V06 has no document.
 
 ### What is left
 
 - [ ] The frontend must call the link-wording route (`POST /api/v1/holdings/{id}/documents`) after a wording upload
-- [ ] Closed beta follow-up: backfill the handoff for holdings that predate it, get the UIN onto the holding, then re-run and watch it reach `matched` (see the run above)
+- [ ] Closed beta follow-up: deploy the backfill so holdings that predate the handoff get one, then re-run and watch it reach `matched` (see the run above)
 - [ ] Chat client timeout is shorter than the slowest backend turn (about 16 s)
 - [ ] FSS coverage is partial: about 211 insurer documents are registered against roughly 5,800 catalogue PDFs; a UIN outside them ends `no_match` or `unavailable`
 - [ ] FSS facts are `extracted_unverified`; the human fact check and the paid 68-UIN extraction run are not done
