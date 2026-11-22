@@ -37,14 +37,22 @@ export class FssHandoffRepository {
     }) : null;
   }
 
-  /** Queues a handoff for a holding, or returns the open one (at most one open handoff per holding). Resolves { handoff, created }. */
-  async queue({ householdId, holdingId }) {
+  /**
+   * Queues a handoff for a holding, or returns the open one (at most one open handoff per holding). Resolves { handoff, created }.
+   * `onlyIfNone` (the backfill): no new handoff when the holding has ANY handoff row, open or decided; checked under the household lock, so two
+   * pollers working from the same stale list never hand one holding off twice, and a decided holding (matched, no_match, failed) is never re-sent.
+   */
+  async queue({ householdId, holdingId, onlyIfNone = false }) {
     str(householdId, 'householdId'); str(holdingId, 'holdingId');
     const db = this.database;
     const at = this.clock().toISOString();
     return db.transaction(async () => {
       const open = await db.one(`SELECT * FROM fss_handoffs WHERE holding_id = ? AND household_id = ? AND state IN ('queued', 'accepted', 'working')`, [holdingId, householdId]);
       if (open) return { handoff: this.#dto(open), created: false };
+      if (onlyIfNone) {
+        const any = await db.one('SELECT * FROM fss_handoffs WHERE holding_id = ? AND household_id = ? ORDER BY created_at DESC, id DESC LIMIT 1', [holdingId, householdId]);
+        if (any) return { handoff: this.#dto(any), created: false };
+      }
       const id = `fssh-${randomUUID()}`;
       try {
         await db.run(`INSERT INTO fss_handoffs (id, household_id, holding_id, request_id, state, attempts, created_at, updated_at) VALUES (?, ?, ?, ?, 'queued', 0, ?, ?)`,
@@ -75,7 +83,33 @@ export class FssHandoffRepository {
     return changed.changes > 0;
   }
 
-  /** A failed send: counts the attempt; the third failure marks the handoff 'failed' (listed for support). Resolves the new state or null. */
+  /**
+   * Holdings that never got a handoff (created before FSS_HANDOFF_ENABLED, or whose queue step failed), for the hourly backfill. Ids only, oldest
+   * first, at most `limit`. Eligible: the owner confirmed both names (state 'reported' and a sealed value present; the sealed values are never read
+   * or searched here), the holding is past insurer_pending, its document is active and clean, and the document's processing consent is current
+   * (the same test as HoldingPipelineRepository.readableDocuments). No fss_handoffs row of any state: a decided holding is never handed off again.
+   * Reads only; the claim is the insert in queue({ onlyIfNone }) under the household lock. An erased holding has no row, so it is never seen.
+   */
+  async backfillCandidates({ limit = 20 }) {
+    const rows = await this.database.many(`SELECT holding.id AS holding_id, holding.household_id, holding.document_id, document.consent_grant_id
+      FROM policy_holdings holding
+      JOIN policy_profiles profile ON profile.id = holding.policy_profile_id AND profile.household_id = holding.household_id
+      JOIN document_uploads document ON document.id = holding.document_id AND document.household_id = holding.household_id
+      JOIN consent_grants consent ON consent.id = document.consent_grant_id
+      WHERE holding.status NOT IN ('uploaded', 'insurer_pending')
+        AND profile.insurer_state = 'reported' AND profile.insurer_name_enc IS NOT NULL
+        AND profile.policy_name_state = 'reported' AND profile.policy_name_enc IS NOT NULL
+        AND document.lifecycle_state = 'active' AND document.malware_status IN ('clean', 'not_scanned_fixture')
+        AND consent.purpose = 'document_processing' AND consent.revoked_at IS NULL
+        AND (consent.expires_at IS NULL OR julianday(consent.expires_at) > julianday(CAST(? AS text)))
+        AND NOT EXISTS (SELECT 1 FROM fss_handoffs handoff WHERE handoff.holding_id = holding.id)
+      ORDER BY holding.created_at ASC, holding.id ASC LIMIT ?`, [this.clock().toISOString(), Math.min(Math.max(limit, 1), 100)]);
+    return rows.map(row => Object.freeze({ householdId: row.household_id, holdingId: row.holding_id, documentId: row.document_id, consentGrantId: row.consent_grant_id }));
+  }
+
+  /**
+   * A failed send: counts the attempt; the third failure marks the handoff 'failed' (listed for support). Resolves the new state or null.
+   */
   async recordSendFailure({ requestId, outcome }) {
     if (!OUTCOME.test(String(outcome ?? ''))) invalid('outcome is invalid.');
     const at = this.clock().toISOString();

@@ -125,6 +125,7 @@ export function startFssPollScheduler({ service, env = process.env, intervalMs =
     try {
       const result = await service.poll();
       if (result?.polled) log({ type: 'fss.polled', polled: result.polled });
+      if (result?.backfilled) log({ type: 'fss.backfilled', backfilled: result.backfilled });
     } catch (error) {
       log({ type: 'fss.poll_failed', code: typeof error?.code === 'string' ? error.code.slice(0, 60) : 'FSS_POLL_FAILED' });
     } finally { busy = false; }
