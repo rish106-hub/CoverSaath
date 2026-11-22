@@ -75,3 +75,16 @@ test('holding creation keeps failing: attempts are bounded and the end state is 
   assert.ok(!JSON.stringify(view.creation_issues).includes(s.documentId));
   assert.equal((await app.call(`/api/v1/households/${s.householdId}/holdings`, { token: other.token })).status, 404);
 });
+
+test('holding creation retry with a revoked consent grant: no holding, no further retry', opts, async t => {
+  const { app, s, issues, runCreateJobs } = await failingWorld(t);
+  assert.deepEqual(await runCreateJobs(), ['retry']);
+  // The grant is revoked directly (the job is kept) to prove the handler re-checks consent itself before it commits.
+  await app.database.run(`UPDATE consent_grants SET revoked_at = ? WHERE id = (SELECT consent_grant_id FROM document_uploads WHERE id = ?)`, [new Date().toISOString(), s.documentId]);
+  await app.database.run('DROP TRIGGER fail_holding_insert ON policy_holdings');
+  assert.deepEqual(await runCreateJobs(), ['succeeded'], 'ends quietly: nothing to retry');
+  assert.equal(await n(app, 'SELECT count(*) AS n FROM policy_holdings WHERE household_id = ?', [s.householdId]), 0);
+  assert.equal(await n(app, "SELECT count(*) AS n FROM job_queue WHERE kind = 'holding.detect_insurer' AND document_id = ?", [s.documentId]), 0);
+  assert.deepEqual(await runCreateJobs(), [], 'no further attempt');
+  assert.deepEqual(await issues(), []);
+});
