@@ -95,6 +95,9 @@ export function createHandoffClient({ env = process.env, fetchImpl = globalThis.
     const allowedBaseUrls = String(env.REFERENCE_DATA_ALLOWED_BASE_URLS || '')
       .split(',')
       .map(v => v.trim())
+      .filter(Boolean)
+      // Normalise like the base URL (WHATWG adds a trailing slash to a bare origin), so "https://x" and "https://x/" match.
+      .map(v => { try { return new URL(v).toString(); } catch { return null; } })
       .filter(Boolean);
     const baseUrl = base ? base.toString() : '';
     const isAllowedBaseUrl = allowedBaseUrls.includes(baseUrl);
