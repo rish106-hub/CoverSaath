@@ -4,7 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { assertValidQuestionSet, formatTable, matchAnswer, parseNumber, scoreQuestion, scoreResults, validateQuestionSet } from '../../scripts/lib/policy-question-eval.mjs';
-import { chatToResult, createRealPipeline, readRealConfig } from '../../scripts/lib/real-policy-pipeline.mjs';
+import { chatToResult, createRealPipeline, createSseParser, readRealConfig, readTurnStream } from '../../scripts/lib/real-policy-pipeline.mjs';
 import { DEFAULT_SET, parseArgs, runEval } from '../../scripts/eval-policy-questions.mjs';
 
 const item = (overrides = {}) => ({
@@ -140,7 +140,7 @@ test('real mode refuses without the opt-in flag, before any file or network acce
 });
 
 test('real mode adapter: existing routes only, token sent but never in errors, sources mapped to document kinds', async () => {
-  const env = { RUN_POLICY_QUESTIONS_LIVE: '1', EVAL_BASE_URL: 'http://127.0.0.1:8787', EVAL_BEARER_TOKEN: 'secret-token-value-123456', EVAL_HOUSEHOLD_ID: 'hh1', EVAL_DOCUMENT_IDS: 'schedule=docA,terms=docB' };
+  const env = { RUN_POLICY_QUESTIONS_LIVE: '1', EVAL_BASE_URL: 'http://127.0.0.1:8787', EVAL_BEARER_TOKEN: 'secret-token-value-123456', EVAL_HOUSEHOLD_ID: 'hh1', EVAL_DOCUMENT_IDS: 'schedule=docA,terms=docB', EVAL_CHAT_ROUTE: 'legacy' };
   const config = readRealConfig(env);
   const calls = [];
   const fetchImpl = async (url, init) => {
@@ -155,4 +155,61 @@ test('real mode adapter: existing routes only, token sent but never in errors, s
   const failing = createRealPipeline(config, { fetchImpl: async () => ({ ok: false, status: 500 }) });
   await assert.rejects(failing.run([item()]), error => !error.message.includes('secret-token'));
   assert.equal(chatToResult(item(), { answerStatus: 'unknown', sources: [{ tier: 'none' }] }, config.documents, null).answer.value, null);
+});
+
+const sse = (...events) => events.map(([name, data]) => `event: ${name}\ndata: ${typeof data === 'string' ? data : JSON.stringify(data)}\n\n`).join('');
+const v1Env = { RUN_POLICY_QUESTIONS_LIVE: '1', EVAL_BASE_URL: 'http://127.0.0.1:8787', EVAL_BEARER_TOKEN: 'secret-token-value-123456', EVAL_HOUSEHOLD_ID: 'hh1', EVAL_HOLDING_ID: 'hold1', EVAL_DOCUMENT_IDS: 'schedule=docA,terms=docB' };
+
+test('SSE parser: normal, split chunks, multi-line data, CRLF, comments', () => {
+  const body = sse(['meta', { a: 1 }], ['answer', { status: 'evidence_found' }], ['done', {}]);
+  const whole = createSseParser();
+  assert.deepEqual([...whole.push(body), ...whole.end()].map(e => e.event), ['meta', 'answer', 'done']);
+  const split = createSseParser();
+  const got = [];
+  for (let i = 0; i < body.length; i += 3) got.push(...split.push(body.slice(i, i + 3)));
+  got.push(...split.end());
+  assert.deepEqual(got.map(e => e.event), ['meta', 'answer', 'done']);
+  assert.deepEqual(JSON.parse(got[1].data), { status: 'evidence_found' });
+  const multi = createSseParser();
+  const out = [...multi.push(': keepalive\r\nevent: answer\r\ndata: {"a":\r\ndata: 1}\r\n\r\n'), ...multi.end()];
+  assert.equal(out[0].data, '{"a":\n1}');
+});
+
+test('turn stream: error event is a coded LIVE_API_ERROR without the body', async () => {
+  const response = { ok: true, text: async () => sse(['meta', {}], ['error', { code: 'SECRET_CODE_XYZ' }]) };
+  await assert.rejects(readTurnStream(response), error => error.code === 'LIVE_API_ERROR' && !error.message.includes('SECRET_CODE_XYZ'));
+  await assert.rejects(readTurnStream({ ok: true, text: async () => sse(['meta', {}]) }), error => error.code === 'LIVE_API_ERROR');
+});
+
+test('real mode chat v1: thread per question, call shape, own and insurer sources, unknown status', async () => {
+  const config = readRealConfig(v1Env);
+  assert.equal(config.holdingId, 'hold1');
+  assert.throws(() => readRealConfig({ ...v1Env, EVAL_HOLDING_ID: 'bad id!' }), error => error.code === 'LIVE_CONFIG_INVALID');
+  const calls = [];
+  let n = 0;
+  const answers = [
+    { status: 'evidence_found', answer: 'Waiting period is 30 days', sources: [{ kind: 'insurer_wording', tier: 'insurer_wording', page: 7, ref: 'insurer:abc' }, { kind: 'wording', document_id: 'docB', page: 3, ref: 'clause:x' }, { kind: 'fact', document_id: 'other', page: 1 }, { kind: 'insurer_wording', tier: 'insurer_wording', page: null }] },
+    { status: 'unknown', answer: 'not found', sources: [] },
+  ];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url, method: init.method ?? 'GET', body: init.body ? JSON.parse(init.body) : null, auth: init.headers.authorization });
+    if (url.endsWith('/policy-facts')) return { ok: true, json: async () => ({ facts: [] }) };
+    if (url.endsWith('/chat/threads')) return { ok: true, json: async () => ({ thread: { id: `t${++n}` } }) };
+    return { ok: true, text: async () => sse(['meta', {}], ['delta', { text: 'x' }], ['answer', answers[n - 1]], ['done', {}]) };
+  };
+  const rows = await createRealPipeline(config, { fetchImpl }).run([item({ id: 'a', expectedFactKey: null }), item({ id: 'b', expectedFactKey: null })]);
+  assert.deepEqual(rows[0].answer.citations, [{ documentKind: 'insurer_wording', page: 7 }, { documentKind: 'terms', page: 3 }]);
+  assert.equal(rows[0].answer.value, 'Waiting period is 30 days');
+  assert.equal(rows[1].answer.value, null);
+  const threads = calls.filter(c => c.url.endsWith('/chat/threads'));
+  assert.equal(threads.length, 2);
+  assert.deepEqual(threads[0].body, { household_id: 'hh1', holding_id: 'hold1' });
+  assert.equal(threads[0].method, 'POST');
+  const turns = calls.filter(c => /\/chat\/threads\/t\d\/turns$/.test(c.url));
+  assert.deepEqual(turns.map(c => c.url.match(/t\d/)[0]), ['t1', 't2']);
+  assert.deepEqual(turns[0].body, { message: 'What is the sum insured?' });
+  assert.ok(calls.every(c => c.url.startsWith('http://127.0.0.1:8787/api/v1/') && c.auth === 'Bearer secret-token-value-123456'));
+  assert.equal(chatToResult(item(), { status: 'out_of_scope', answer: 'x', sources: [{ kind: 'insurer_wording', page: 2 }] }, config.documents, null).answer.value, null);
+  const failing = createRealPipeline(config, { fetchImpl: async url => url.endsWith('/policy-facts') ? { ok: true, json: async () => ({ facts: [] }) } : { ok: false, status: 500 } });
+  await assert.rejects(failing.run([item()]), error => error.code === 'LIVE_API_ERROR' && !error.message.includes('secret-token'));
 });

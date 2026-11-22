@@ -37,11 +37,13 @@ Documents and question sets with real content stay outside this repository and a
 2. Write a question set outside the repo (for example `~/eval-private/my-policy.json`) in the same schema as the synthetic set. Each item: `id`, `question`, `category`, `expectedAnswer` (value or `"unknown"`), `expectedFactKey` (a policy fact type, or null), `expectedSource` (`{ "documentKind", "page" }` or null for unknown), `matchRule` (`{ "type": "exact" | "numeric" | "contains" | "unknown", "tolerance"? }`). Malformed sets are rejected with a list of problems before anything is called. Use `contains` for facts whose stored value is not a plain string.
 3. Set environment variables (names only here; values are never printed or logged):
    - `RUN_POLICY_QUESTIONS_LIVE=1` (explicit opt-in; real mode refuses without exactly `1`)
-   - `EVAL_BASE_URL`, `EVAL_BEARER_TOKEN`, `EVAL_HOUSEHOLD_ID`
+   - `EVAL_BASE_URL` (loopback only; for the deployed API run `fly proxy 8787:8080 -a knowvia-api` and use `http://127.0.0.1:8787`), `EVAL_BEARER_TOKEN`, `EVAL_HOUSEHOLD_ID`
+   - `EVAL_HOLDING_ID` (optional; scopes each chat thread to one holding, as the app does)
+   - `EVAL_CHAT_ROUTE` (optional; default `v1`; `legacy` uses the old household chat route)
    - `EVAL_DOCUMENT_IDS` as `schedule=<documentId>,terms=<documentId>` (the kind names must match `documentKind` in your set)
 4. Run: `node scripts/eval-policy-questions.mjs --mode real --set ~/eval-private/my-policy.json --out ~/eval-private/report.json`
 
-Real mode calls only existing routes: `GET /api/v1/documents/{id}/policy-facts` and `POST /api/v1/households/{id}/chat`. Keep the report outside the repo too. It lists question ids and counts, not answers or document text.
+Real mode calls only existing routes: `GET /api/v1/documents/{id}/policy-facts` and chat v1, the route the app uses (`POST /api/v1/chat/threads`, then `POST /api/v1/chat/threads/{id}/turns`, one new thread per question). Citations of FSS insurer T&C wording score as `documentKind` `insurer_wording` (page only), so use that kind in `expectedSource` for such questions. Keep the report outside the repo too. It lists question ids and counts, not answers or document text.
 
 Limits of real mode: the API returns only the sources an answer cited, so "retrieved" is the cited sources and retrieval recall equals citation presence. Fact values come from sealed fact records as the API returns them. Real mode was written against the route code and tested with an injected fetch; it has not been run against a live server. One run on one policy is a measurement of that policy and run, not of the product.
 
