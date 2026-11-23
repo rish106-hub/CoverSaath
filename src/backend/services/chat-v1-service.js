@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { CHAT_INPUT_KINDS, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
+import { CHAT_INPUT_KINDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
@@ -41,6 +41,7 @@ const DELTA_CHARS = 48;
 
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 const invalid = message => coded('CHAT_REQUEST_INVALID', message, 400);
+const boundedMs = (raw, { min, max, fallback }) => { const n = Number(raw); return Number.isInteger(n) && n >= min && n <= max ? n : fallback; };
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 // Provider ids the analytics allowlist knows; anything else is reported as 'none' (ADR 0033).
 const ANALYTICS_PROVIDERS = ANALYTICS_EVENTS.chat_turn.provider.values;
@@ -190,13 +191,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // ADR 0038: one small model call that rewrites the question in plain English and names the sources that could answer it. The question goes
   // through the household privacy gate like an answer turn; the output is validated by the gateway and again by readRoute. Any failure
   // (flag off, no grant, busy, refusal, bad shape) returns null and the keyword path runs unchanged.
-  async function routeQuestion({ householdId, adultId, message, startedAt }) {
+  async function routeQuestion({ householdId, adultId, message, startedAt, signal }) {
     if (!gateway?.enabled || !gateway.callRouted) return null;
     try {
       let memoLoad;
       const gated = (await gateTextForHousehold(message, { householdId, loadKnownIdentifiers: () => (memoLoad ??= loadKnownIdentifiers(householdId)) })).gated;
       const input = sealModelInput('intent_classify', { payload: { text: gated, intents: [...CHAT_INTENTS] } });
-      const result = await gateway.callRouted({ task: 'intent_classify', input, householdId, authorize: chatAuthorizer({ householdId, adultId }) });
+      const result = await gateway.callRouted({ task: 'intent_classify', input, householdId, signal, authorize: chatAuthorizer({ householdId, adultId }) });
       if (result.metadata.calls === 0) return null;
       return readRoute(result.output);
     } catch (error) {
@@ -206,7 +207,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   }
 
   // Words a short answer over redacted facts. Resolves { text, factsUsed, meta } or null (use the deterministic answer).
-  async function modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt }) {
+  async function modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt, signal }) {
     if (!gateway?.enabled) return null;
     let memoLoad;
     const loader = () => (memoLoad ??= loadKnownIdentifiers(householdId));
@@ -256,12 +257,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     let result;
     const authorize = chatAuthorizer({ householdId, adultId });
     try {
-      if (gateway.callRouted) result = await gateway.callRouted({ task: 'chat_answer', input, householdId, authorize });
+      if (gateway.callRouted) result = await gateway.callRouted({ task: 'chat_answer', input, householdId, signal, authorize });
       else {
         // A gateway without a failover chain (a test fixture): one call, still under the anthropic grant.
         const authorization = await authorize('anthropic');
         if (!authorization) return { failed: 'consent_required' };
-        result = { ...(await gateway.call({ task: 'chat_answer', input, householdId })), authorization };
+        result = { ...(await gateway.call({ task: 'chat_answer', input, householdId, signal })), authorization };
       }
     } catch (error) {
       if (error?.code) return { failed: error.code };
@@ -329,7 +330,35 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
 
       return {
+        // Per-turn deadline (#200): CHAT_TURN_DEADLINE_MS. On expiry the model calls are aborted, nothing is stored, and the stream
+        // gets one coded CHAT_TURN_TIMEOUT error event. A heartbeat event keeps the stream visibly alive while the turn works.
         async run(emit) {
+          const deadlineMs = boundedMs(env.CHAT_TURN_DEADLINE_MS, CHAT_TURN_DEADLINE.deadlineMs);
+          const heartbeatMs = boundedMs(env.CHAT_HEARTBEAT_MS, CHAT_TURN_DEADLINE.heartbeatMs);
+          const controller = new AbortController();
+          const state = { closed: false, committing: false };
+          const safeEmit = (event, data) => { if (!state.closed) emit(event, data); };
+          safeEmit('heartbeat', {});
+          const beat = setInterval(() => safeEmit('heartbeat', {}), heartbeatMs);
+          let timer;
+          const expired = new Promise(resolve => {
+            timer = setTimeout(() => {
+              // A commit already underway finishes (it is one short transaction); the answer is then real, not partial.
+              if (state.committing) return;
+              state.closed = true;
+              controller.abort(coded('CHAT_TURN_TIMEOUT', 'The turn took too long.', 504));
+              try { onEvent?.({ event: 'chat_turn_failed', code: 'CHAT_TURN_TIMEOUT', errorName: null, latencyMs: deadlineMs }); } catch { /* logging never breaks a turn */ }
+              emit('error', { code: 'CHAT_TURN_TIMEOUT' });
+              resolve(null);
+            }, deadlineMs);
+          });
+          try {
+            const turn = this.execute(safeEmit, controller.signal, state);
+            turn.catch(() => {});
+            return await Promise.race([turn, expired]);
+          } finally { clearInterval(beat); clearTimeout(timer); state.closed = true; }
+        },
+        async execute(emit, signal, state) {
           const startedAt = Date.now();
           try {
             let { intent, factKeys } = classifyChatMessage(message, { hasProcedure: procedure !== null });
@@ -337,7 +366,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
             if (env.CHAT_ROUTER_ENABLED === 'true' && !isRegistryIdQuestion(message) && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
-              route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt });
+              route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal });
               if (route?.canonical) ({ intent, factKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
             }
             // The plain-English question the retrieval below works on; the stored and shown turn stays the person's own words.
@@ -424,7 +453,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               sourceRef: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`,
             }));
             const model = insurerLines.length === 0 && !nothingRelevant && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
-              ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant, plan, passages: modelPassages, startedAt }) : null;
+              ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant, plan, passages: modelPassages, startedAt, signal }) : null;
 
             let text = deterministic.text;
             let answerSource = 'deterministic';
@@ -471,6 +500,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
               try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
             }
+            // A turn past its deadline (or whose client was told it timed out) is never stored: no partial answer, a retry is a clean turn.
+            if (signal.aborted) throw coded('CHAT_TURN_TIMEOUT', 'The turn took too long.', 504);
+            state.committing = true;
             const stored = await chatRepository.appendExchange({
               householdId, threadId,
               user: { text: message, inputKind, audioDocumentId },

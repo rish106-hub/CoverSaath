@@ -100,11 +100,17 @@ async function scenario(t, { env: override = {}, budget = 1, facts = true, claus
     const out = [];
     const run = await services.chatV1.startTurn({ principal: { adultId }, threadId, body });
     await run.run((event, data) => out.push([event, data]));
+    return out.filter(([event]) => event !== 'heartbeat'); // heartbeat timing has its own tests (chat-turn-deadline.test.mjs)
+  };
+  const rawTurn = async ({ threadId, body, onEvent }) => {
+    const out = [];
+    const run = await services.chatV1.startTurn({ principal: { adultId: a.adult }, threadId, body });
+    await run.run((event, data) => { out.push([event, data]); onEvent?.(event); });
     return out;
   };
   const thread = async (extra = {}) => (await services.chatV1.createThread({ principal: { adultId: a.adult }, body: { household_id: a.household, holding_id: holding.id, ...extra } })).thread;
   const count = async (table, household = a.household) => Number((await db.one(`SELECT count(*) AS c FROM ${table} WHERE household_id = ?`, [household])).c);
-  return { ...fresh, services, a, b, env, sent, embedded, holding, ids, turn, thread, count, providerCalls };
+  return { ...fresh, services, a, b, env, sent, embedded, holding, ids, turn, rawTurn, thread, count, providerCalls };
 }
 const answerOf = out => out.find(([event]) => event === 'answer')[1];
 
@@ -418,7 +424,9 @@ test('routes: threads and an SSE turn; a foreign household is the same 404; off 
   const streamed = await on.call(turnPath, { method: 'POST', token: owners.one.token, body: { message: 'What is the room rent limit?' } });
   assert.equal(streamed.status, 200);
   assert.match(streamed.type, /^text\/event-stream/);
+  assert.ok(streamed.data.startsWith(': heartbeat\n\n'), 'the stream opens with a heartbeat comment');
   const names = [...streamed.data.matchAll(/^event: (\w+)$/gm)].map(match => match[1]);
+  assert.ok(!names.includes('heartbeat'), 'a heartbeat is never a named event on the wire (older clients reject unknown names)');
   assert.deepEqual([names[0], names.at(-2), names.at(-1)], ['meta', 'answer', 'done']);
   assert.match(streamed.data, /"status":"unknown"/, 'no confirmed fact: unknown, decided by code');
   const foreign = await on.call(turnPath, { method: 'POST', token: owners.two.token, body: { message: 'hello' } });
@@ -790,4 +798,78 @@ test('keyword fallback: no vector hit and no keyword hit is "unknown", never an 
   assert.equal(answer.status, 'unknown');
   assert.equal(answer.answer_source, 'deterministic');
   assert.deepEqual(answer.sources, []);
+});
+
+// ---- Per-turn deadline and heartbeat (#200). Local stubs only. ----
+const DEADLINE_ENV = { CHAT_TURN_DEADLINE_MS: '1000', CHAT_HEARTBEAT_MS: '50' };
+// A model agent that never answers by itself: it records the abort signal it was given and settles only when that fires.
+const hangingAgent = seen => sent => settings => ({
+  async generate({ prompt, abortSignal }) {
+    sent.push(`${settings.instructions}\n${prompt}`);
+    seen.push(abortSignal);
+    return new Promise((_, reject) => abortSignal?.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { code: 'aborted' })), { once: true }));
+  },
+});
+const turnCount = s => s.count('chat_turns');
+
+test('deadline: a slow model call ends in CHAT_TURN_TIMEOUT, the call is aborted and nothing is stored', opts, async t => {
+  const seen = [];
+  const s = await scenario(t, { env: DEADLINE_ENV, agent: hangingAgent(seen) });
+  const conversation = await s.thread();
+  const started = Date.now();
+  const out = await s.rawTurn({ threadId: conversation.id, body: { message: 'what is the room rent limit?' } });
+  assert.ok(Date.now() - started < 2500, 'ends near the deadline, not at the model');
+  assert.deepEqual(out.filter(([event]) => event === 'error'), [['error', { code: 'CHAT_TURN_TIMEOUT' }]]);
+  assert.ok(!out.some(([event]) => event === 'answer' || event === 'done' || event === 'delta'), 'no partial answer');
+  assert.equal(seen.length, 1, 'the model was called');
+  assert.equal(seen[0]?.aborted, true, 'the model call received an aborted signal');
+  await new Promise(resolve => setTimeout(resolve, 150)); // a straggling body must not store or emit anything late
+  assert.equal(await turnCount(s), 0);
+  assert.equal(await s.count('retrieval_traces'), 0);
+  assert.equal(out.at(-1)[0], 'error', 'nothing after the error event');
+});
+
+test('deadline: heartbeat is the first event, repeats while waiting, and meta precedes the model call', opts, async t => {
+  const order = [];
+  const agent = sent => settings => ({
+    async generate({ prompt, abortSignal }) {
+      order.push('model');
+      sent.push(`${settings.instructions}\n${prompt}`);
+      await new Promise(resolve => setTimeout(resolve, 200)); // slower than a few heartbeats, faster than the deadline
+      return answerStub([], undefined)(settings).generate({ prompt, abortSignal });
+    },
+  });
+  const s = await scenario(t, { env: { CHAT_TURN_DEADLINE_MS: '5000', CHAT_HEARTBEAT_MS: '50' }, agent });
+  const conversation = await s.thread();
+  const out = await s.rawTurn({ threadId: conversation.id, body: { message: 'what is the room rent limit?' }, onEvent: event => order.push(event) });
+  const names = out.map(([event]) => event);
+  assert.equal(names[0], 'heartbeat');
+  assert.ok(order.indexOf('meta') < order.indexOf('model'), 'meta is written before the model call starts');
+  assert.ok(order.slice(order.indexOf('model')).filter(event => event === 'heartbeat').length >= 2, 'heartbeats continue while the model works');
+  assert.deepEqual(names.filter((event, i, all) => event !== 'heartbeat' && all.indexOf(event) === i), ['meta', 'delta', 'answer', 'done']);
+  assert.ok(names.lastIndexOf('heartbeat') < names.indexOf('done'), 'no heartbeat after done');
+});
+
+test('deadline: the same message sent again after a timeout is a clean turn (one stored exchange, no duplicate)', opts, async t => {
+  let slow = true;
+  const agent = sent => settings => (slow ? hangingAgent([])(sent)(settings) : answerStub(sent)(settings));
+  const s = await scenario(t, { env: DEADLINE_ENV, agent });
+  const conversation = await s.thread();
+  const body = { message: 'what is the room rent limit?' };
+  const first = await s.rawTurn({ threadId: conversation.id, body });
+  assert.equal(first.find(([event]) => event === 'error')[1].code, 'CHAT_TURN_TIMEOUT');
+  assert.equal(await turnCount(s), 0);
+  slow = false;
+  const retry = await s.turn({ threadId: conversation.id, body });
+  assert.equal(answerOf(retry).answer_source, 'model');
+  assert.equal(await turnCount(s), 2, 'one user turn and one assistant turn, from the retry only');
+  assert.equal(await s.count('retrieval_traces'), 1);
+});
+
+test('deadline: out-of-range settings fall back to the default; a fast turn is untouched', opts, async t => {
+  const s = await scenario(t, { env: { CHAT_TURN_DEADLINE_MS: '5', CHAT_HEARTBEAT_MS: 'abc' } });
+  const conversation = await s.thread();
+  const out = await s.turn({ threadId: conversation.id, body: { message: 'what is the room rent limit?' } });
+  assert.equal(out.at(-1)[0], 'done');
+  assert.ok(!out.some(([event]) => event === 'error'));
 });
