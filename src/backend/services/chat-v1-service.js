@@ -6,7 +6,7 @@ import { gateText, gateTextForHousehold, sealModelInput } from '../../features/a
 import { buildDeterministicAnswer } from '../../features/insurance-rules/chat-answer.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, selectClauseAnswer, selectTopicAnswers, exclusionWindows } from '../../features/insurance-rules/clause-answer.js';
 import { SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute } from '../../features/insurance-rules/chat-router.js';
-import { classifyChatMessage, isIdentityQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER } from '../../features/insurance-rules/chat-intent.js';
+import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER } from '../../features/insurance-rules/chat-intent.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
@@ -370,13 +370,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         async execute(emit, signal, state) {
           const startedAt = Date.now();
           try {
-            let { intent, factKeys } = classifyChatMessage(message, { hasProcedure: procedure !== null });
+            let { intent, factKeys, primaryKeys } = classifyChatMessage(message, { hasProcedure: procedure !== null });
             const history = await chatRepository.recentTurns({ householdId, threadId });
             // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
-            if (env.CHAT_ROUTER_ENABLED === 'true' && !isRegistryIdQuestion(message) && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
+            if (env.CHAT_ROUTER_ENABLED === 'true' && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
               route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal });
-              if (route?.canonical) ({ intent, factKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
+              if (route?.canonical) ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
             }
             // The plain-English question the retrieval below works on; the stored and shown turn stays the person's own words.
             const asked = route?.canonical || message;
@@ -387,6 +387,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             if (isRegistryIdQuestion(asked)) holdingLines = [REGISTRY_ID_ANSWER];
+            else if (isClaimDecisionQuestion(asked)) holdingLines = [CLAIM_DECISION_ANSWER];
+            else if (isPersonalDataQuestion(asked)) holdingLines = [PERSONAL_DATA_ANSWER];
             else if (mayReadFacts && isIdentityQuestion(asked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
             else if (isHistoryQuestion(asked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
@@ -402,7 +404,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // A general waiting-period question names three facts (initial, pre-existing, specific disease). The specific-disease one has no
             // extractor, so the facts that ARE known answer it in code and the answer says plainly what was not found (no model, no search).
             const hasFact = key => context.facts.some(fact => fact.factKey === key);
-            const answersTopic = factKeys.some(hasFact);
+            // Only a fact of the topic the question is about answers it (G4): a fact of a neighbouring topic is not an answer.
+            const answersTopic = primaryKeys.some(hasFact);
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
             const generalWaiting = intent === 'waiting_period' && factKeys.includes('waiting_specific') && answersTopic && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
             if (mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning') { // passages embed confirmed facts: owner only (audit F7)
@@ -450,7 +453,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
             emit('meta', { thread_id: thread.id, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', retrieval_mode: mode, facts_available: context.facts.length, open_conflicts: context.conflicts.length });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, missingTopics, holdingLines, generalWaiting });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, missingTopics, holdingLines, generalWaiting });
             const deterministic = insurerLines.length > 0 ? { ...deterministicBase, text: insurerPassageAnswer(insurerLines), usedFacts: [] } : deterministicBase;
             // No current chat grant for any ready provider (purpose + recipient + scope) means no model call: the deterministic answer stands (audit F1).
             // Nothing in the wording or the facts speaks to a coverage question: no model call, the fixed unknown answer stands.
