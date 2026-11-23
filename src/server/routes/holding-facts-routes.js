@@ -1,4 +1,5 @@
 import { readBody } from '../http/request.js';
+import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 
 // Holding facts and conflicts routes (complete.md 3.2 steps 4-5). Off unless HOLDINGS_ENABLED is exactly "true" (503 HOLDINGS_DISABLED). Owner adult only:
 // a missing holding, another household's holding and a household member who is not the owner all answer the same 404
@@ -52,6 +53,11 @@ export async function handleHoldingFactsRoute({ req, url, principal, services })
     // An empty request needs no content type; a JSON body is read so that any field can be refused.
     const sent = req.headers['content-type'] ? await readBody(req) : {};
     const body = await services.holdings.confirmReading({ holding, factId: confirm[2], adultId: principal.adultId, body: sent });
+    // Product analytics (ADR 0033): the fact class only, never the key, id or value. A replay adds nothing. No-op unless enabled and consented.
+    const factClass = getPolicyFactKey(body.factKey)?.factClass;
+    if (!body.replay && (factClass === 'personal_value' || factClass === 'product_term')) {
+      void services.analytics?.track({ householdId: holding.householdId, event: 'reading_confirmed', properties: { fact_class: factClass } });
+    }
     return { status: 200, body };
   }
   if (facts) return { status: 200, body: await services.holdings.facts({ holding }) };
