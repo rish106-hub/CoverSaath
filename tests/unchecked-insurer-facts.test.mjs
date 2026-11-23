@@ -48,12 +48,27 @@ test('parse: no value is kept without a parsed quote (quote_included false, abse
   blanked(fact({ evidence: [evidence({ quote: undefined })] }));
   blanked(fact({ evidence: [evidence({ quote: 'Eleven char' })] }));
   blanked(fact({ evidence: [evidence({ quote: 'x'.repeat(201) })] }));
-  blanked(fact({ evidence: [evidence({ quote: 'A co-payment\nof 10% applies.' })] }));
+  blanked(fact({ evidence: [evidence({ quote: 'A co-payment\u0000of 10% applies.' })] }));
   blanked(fact({ evidence: [] }));
   assert.equal(one(fact({ evidence: [evidence({ quote: 'x'.repeat(12) })] })).outcome, 'unchecked');
   assert.equal(one(fact({ evidence: [evidence({ quote: 'x'.repeat(200) })] })).outcome, 'unchecked');
   // One good item among bad ones is enough; the gate is on the parsed items.
   assert.equal(one(fact({ evidence: [evidence({ quote_included: false }), evidence()] })).outcome, 'unchecked');
+});
+
+test('parse: a quote with line breaks or tabs (FSS OCR lines) is folded to single spaces and kept; other control characters still drop it', () => {
+  for (const [raw, kept] of [
+    ['A co-payment\nof 10% applies.', 'A co-payment of 10% applies.'],
+    ['A co-payment \r\n of 10%\tapplies.', 'A co-payment of 10% applies.'],
+    ['A co-payment of 10%\n\napplies to all claims.', 'A co-payment of 10% applies to all claims.'],
+  ]) {
+    const parsed = one(fact({ evidence: [evidence({ quote: raw })] }));
+    assert.equal(parsed.outcome, 'unchecked', JSON.stringify(raw));
+    assert.equal(parsed.evidence[0].quote, kept);
+  }
+  for (const raw of ['A co-payment\u000bof 10% applies.', 'A co-payment\u2028of 10% applies.', 'A co-payment\u0085of 10% applies.', '\n\n\n\n\n\n\n\n\n\n\n\n']) {
+    assert.equal(one(fact({ evidence: [evidence({ quote: raw })] })).outcome, 'unknown', JSON.stringify(raw));
+  }
 });
 
 test('parse: synthetic versions, a shown:false fact, other statuses and unusable families stay hidden; verified is unchanged', () => {

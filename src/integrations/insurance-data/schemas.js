@@ -106,11 +106,17 @@ function parseEvidence(raw) {
   if (!Number.isInteger(value.page_number) || value.page_number < 1) throw invalid();
   const pageSha256 = value.page_sha256 === undefined || value.page_sha256 === null ? null : text(value.page_sha256, 64);
   if (pageSha256 !== null && !SHA256.test(pageSha256)) throw invalid();
-  return { documentId: text(value.document_id, 100), pageNumber: value.page_number, sha256, pageSha256, quote: parseQuote(value) };
+  // FSS evidence quotes are OCR lines on this endpoint too: fold line breaks and tabs (foldQuoteBreaks) before the CONTROL check, or every
+  // multi-line quote is dropped and its extracted_unverified fact stays unknown. Nothing else is changed: the quote is not trimmed.
+  const quote = parseQuote({ ...value, quote: typeof value.quote === 'string' ? foldQuoteBreaks(value.quote) : value.quote });
+  return { documentId: text(value.document_id, 100), pageNumber: value.page_number, sha256, pageSha256, quote };
 }
 
 // ADR 0036: a verbatim quote of 12..200 characters, kept exactly as sent (never trimmed), only when FSS says quote_included. A quote
 // outside the bounds, with a control character other than a plain space, or without quote_included === true is not kept (null).
+// A run of tabs, newlines or carriage returns (with the plain spaces around it) becomes one space. Only [ \t\n\r] is folded, so bidi, zero-width,
+// U+2028/2029 and other C0/C1 characters still reach the CONTROL check and drop the quote.
+const foldQuoteBreaks = quote => quote.replace(/ *[\t\n\r][\t\n\r ]*/g, ' ');
 const QUOTE_MIN = 12;
 const QUOTE_MAX = 200;
 // Also bidi overrides and isolates (U+202A-202E, U+2066-2069) and zero-width or direction marks (U+200B-200F, U+FEFF): they could make a quote read differently from what was sent.
@@ -475,7 +481,7 @@ function parsePackFact(raw, { pages, pageShas, shaOf }) {
     if (!Number.isInteger(entry.page_number) || entry.page_number < 1 || !SHA256.test(pageSha256)) throw invalid();
     // FSS pack quotes are OCR lines: a newline, carriage return or tab is whitespace here, not a control character. Fold them (and the plain spaces
     // around them) to one space before the bounds and CONTROL checks; only [ \t\n\r] is folded, so bidi, zero-width, U+2028/2029 and other C0/C1 still drop the quote.
-    const quote = parseQuote({ quote_included: true, quote: typeof entry.quote === 'string' ? entry.quote.replace(/ *[\t\n\r][\t\n\r ]*/g, ' ').replace(/^ +| +$/g, '') : entry.quote });
+    const quote = parseQuote({ quote_included: true, quote: typeof entry.quote === 'string' ? foldQuoteBreaks(entry.quote).replace(/^ +| +$/g, '') : entry.quote });
     const sha256 = shaOf.get(documentId) ?? null;
     const page = pages.get(`${documentId}|${entry.page_number}`);
     // The evidence must cite the page it was read from: a page hash that differs from the pack's own page hash is dropped, not trusted.
