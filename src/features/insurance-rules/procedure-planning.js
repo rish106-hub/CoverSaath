@@ -1,5 +1,5 @@
 // Procedure-planning arithmetic for chat (complete.md 3.3, intent procedure_planning). Pure integer arithmetic over resolved facts:
-// the waiting period against the policy start, the sub-limit, the room-rent cap and the co-payment. Code owns every number; a model
+// the waiting period against the policy start, the sub-limit, the sum insured, the room-rent cap and the co-payment. Code owns every number; a model
 // only words them. Every figure is an ESTIMATE from the terms on record, not an approval or a promise of payment (FOR LEGAL REVIEW).
 //
 // facts: { [factKey]: { id, status, value } } for facts that are user_confirmed or reviewed_reference (the caller filters).
@@ -71,6 +71,21 @@ export function planProcedure({ facts = {}, procedure = {} } = {}) {
       const over = estimate > subLimit;
       claimable = Math.min(estimate, subLimit);
       checks.push({ id: 'sub_limit', status: over ? 'attention' : 'ok', detail: over ? `The estimate ${inr(estimate)} is above the sub-limit ${inr(subLimit)} by ${inr(estimate - subLimit)}.` : `The estimate ${inr(estimate)} is within the sub-limit ${inr(subLimit)}.`, factIds: [facts.sub_limit.id], values: { subLimitMinor: subLimit, estimateMinor: estimate, overMinor: Math.max(0, estimate - subLimit) } });
+    }
+  }
+
+  // 2b. Sum insured against the estimate (a confirmed sum insured only; the caller already dropped unconfirmed facts). Does not change the claimable amount.
+  const sumInsured = money(facts.sum_insured);
+  if (sumInsured !== null) {
+    cite(facts.sum_insured);
+    if (estimate === null) { checks.push({ id: 'sum_insured', status: 'unknown', detail: `The sum insured on record is ${inr(sumInsured)}. Tell me the estimated cost to compare.`, factIds: [facts.sum_insured.id], values: { sumInsuredMinor: sumInsured } }); missing.add('estimated_cost'); }
+    else {
+      const over = estimate > sumInsured;
+      checks.push({
+        id: 'sum_insured', status: over ? 'attention' : 'ok',
+        detail: over ? `The estimate ${inr(estimate)} is above the sum insured ${inr(sumInsured)} by ${inr(estimate - sumInsured)}.` : `The estimate ${inr(estimate)} is within the sum insured ${inr(sumInsured)}.`,
+        factIds: [facts.sum_insured.id], values: { sumInsuredMinor: sumInsured, estimateMinor: estimate, overMinor: Math.max(0, estimate - sumInsured) },
+      });
     }
   }
 

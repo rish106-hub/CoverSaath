@@ -448,6 +448,21 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       }
       return { conflictId: result.conflictId, resolvingFactId: result.resolvingFactId, status: 'user_confirmed', holdingStatus: status, replay: result.replay };
     },
+
+    /**
+     * The owner confirms a printed reading (personal value only; issue 217, FOR LEGAL REVIEW). The body carries nothing: a value field is
+     * refused, because the value is copied server-side from the cited reading (repository.confirmReading).
+     */
+    async confirmReading({ holding, factId, adultId, body = {} }) {
+      requireEnabled();
+      if (!body || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).length > 0) throw coded('MEMORY_CONFIRM_BODY_INVALID', 'Send no body: the value is taken from the reading.', 400);
+      const result = await repository.confirmReading({ holding, factId, adultId });
+      if (!result.replay && memory?.enabled?.()) {
+        const fresh = await loadHolding(holding.householdId, holding.id);
+        await enqueue(HOLDING_JOB_KINDS.memorise, fresh, await documentOf(fresh), holdingInputSha([result.factId]));
+      }
+      return { factId: result.factId, factKey: result.factKey, status: 'user_confirmed', replay: result.replay };
+    },
   });
   return api;
 }

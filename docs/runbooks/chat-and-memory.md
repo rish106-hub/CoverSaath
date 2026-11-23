@@ -35,7 +35,7 @@ Bearer session; household ownership is checked on every call (a foreign househol
 - `POST /api/v1/chat/threads` body `{ household_id, holding_id? }` returns 201 `{ thread }`.
 - `POST /api/v1/chat/threads/{id}/turns` body `{ message, input_kind?, audio_document_id?, procedure? }` answers `text/event-stream`: events `meta`, `delta`, `answer`, `done`, or one `error`. The model call is not token-streamed; the finished answer is chunked.
 - `procedure` carries `planned_date`, amounts and `stay_days`; the waiting-period, sub-limit, room-rent and co-payment arithmetic is integer code in `src/features/insurance-rules/procedure-planning.js`, never the model.
-- Holding facts and conflicts: `GET /api/v1/holdings/{id}/facts`, `GET /api/v1/holdings/{id}/conflicts`, `POST /api/v1/holdings/{id}/conflicts/{cid}/resolve`.
+- Holding facts and conflicts: `GET /api/v1/holdings/{id}/facts`, `GET /api/v1/holdings/{id}/conflicts`, `POST /api/v1/holdings/{id}/conflicts/{cid}/resolve`, `POST /api/v1/holdings/{id}/facts/{factId}/confirm` (owner confirms a printed personal-value reading; no body, the server copies the value into a `user_declaration` row with capture_method `box_confirm`; a product term answers 409 `MEMORY_CONFIRM_PRODUCT_TERM_PENDING`; FOR LEGAL REVIEW).
 
 Every answer carries `facts_used` (ids of memory rows). Model output is only `extracted_unverified`, `conflicting` or `unknown`; answer status is set by code.
 
