@@ -340,6 +340,10 @@ test('intent rules and fact formatting are deterministic', () => {
   assert.equal(classifyChatMessage('anything', { hasProcedure: true }).intent, 'procedure_planning');
   assert.equal(classifyChatMessage('   ').intent, 'unknown');
   assert.equal(classifyChatMessage('hello there').intent, 'general');
+  // FSS sends free_look_period as an insurer fact: a free-look or cooling-off question must reach it (#216).
+  for (const question of ['What is the free look period?', 'How long is the free-look window?', 'Is there a cooling off period to cancel?']) {
+    assert.deepEqual(classifyChatMessage(question).factKeys, ['free_look_period'], question);
+  }
   assert.equal(formatFactValue('money', { amountMinor: 500_000 }), 'INR 5,000');
   assert.equal(formatFactValue('percent', { bp: 1250 }), '12.5%');
   assert.equal(formatFactValue('duration', { days: 30 }), '30 days');

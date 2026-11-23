@@ -22,6 +22,7 @@ export const TOPIC_RULES = Object.freeze(rules(
   [/ambulance/, ['ambulance_limit']],
   [/renew|expiry|expire|policy\s*(period|term)|end\s*date/, ['renewal_date', 'end_date', 'policy_period']],
   [/grace/, ['grace_period']],
+  [/free[-\s]?look|cooling[-\s]?off/, ['free_look_period']],
   [/no-?\s?claim|\bncb\b|bonus/, ['ncb_current', 'ncb_max']],
   [/cashless|network\s*hospital/, ['network_type', 'cashless_non_network', 'pre_authorisation_required']],
   [/pre-?\s?auth/, ['pre_authorisation_required']],
