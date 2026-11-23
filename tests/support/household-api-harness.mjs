@@ -155,9 +155,14 @@ export const preview = (app, householdId, body, { token, rawBody } = {}) => app.
 export const scenarioBody = (sources, scenario = {}) => ({ contractVersion: 'household-scenario/v1', sources, scenario: { scenarioType: 'general_benefit', topic: 'room rent', ...scenario } });
 
 /** Row counts of every application table: a read-only route must leave all of them unchanged. */
+// Request bookkeeping, not data a route writes: every HTTP call (the test's own included) bumps a rate-limit bucket, and a call that lands in
+// the next window adds a row, so counting it made "writes no row" tests flaky at a window boundary.
+const REQUEST_BOOKKEEPING = new Set(['rate_limit_buckets']);
+
 export async function tableCounts(database) {
   // Every application table is counted; a table that cannot be counted fails loudly instead of silently comparing equal.
-  const tables = (await database.many("SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).map(row => row.name);
+  const tables = (await database.many("SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename")).map(row => row.name)
+    .filter(name => !REQUEST_BOOKKEEPING.has(name));
   const counts = {};
   for (const name of tables) counts[name] = (await database.one(`SELECT count(*) AS n FROM "${name}"`)).n;
   return counts;
