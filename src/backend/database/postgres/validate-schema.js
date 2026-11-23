@@ -1,6 +1,7 @@
 import {
   criticalIndexes, criticalTriggers, expectedTables, expectedViews, requiredColumns,
 } from './schema-expectations.js';
+import { postgresMigrationFiles } from './migrate.js';
 
 const REQUIRED_COLLATION = 'C';
 const SAFE_LOCALE_PROVIDERS = new Set(['b', 'c']);
@@ -21,6 +22,10 @@ const POSTGRES_ONLY_CRITICAL_TRIGGERS = Object.freeze([
   ...['household_places', 'adult_preferences', 'onboarding_progress', 'tool_scenarios', 'device_permissions'].map(table => `${table}_sync_touch`),
 ]);
 const requiredTriggers = Object.freeze([...criticalTriggers, ...POSTGRES_ONLY_CRITICAL_TRIGGERS]);
+
+// Migration files ship in the image and never change at runtime, so the list is read once per process, not per probe.
+let shippedMigrations;
+const shippedMigrationFiles = () => (shippedMigrations ??= Object.freeze(postgresMigrationFiles()));
 
 const quote = identifier => `"${String(identifier).replaceAll('"', '""')}"`;
 
@@ -72,7 +77,10 @@ async function foreignKeyErrors(pool) {
 // Same shape as the retired SQLite validateSchema (missing*, foreignKeyErrors, migrationCount, valid) plus the
 // PostgreSQL checks: database collation must be C (ADR 0004, D4) and every critical trigger must be
 // enabled (a disabled trigger would silently stop enforcing its invariant).
-export async function validatePostgresSchema(pool) {
+// A migration file on disk with no schema_migrations row means the deploy shipped code ahead of its schema (`fly deploy`
+// does not migrate), so the database is not ready. A row with no file (code rolled back past a migration) is allowed:
+// migrations are additive, and a rollback must stay ready.
+export async function validatePostgresSchema(pool, { expectedMigrations = shippedMigrationFiles() } = {}) {
   const [tables, views, indexes, columns] = await Promise.all([
     relationNames(pool, ['r', 'p']),
     relationNames(pool, ['v']),
@@ -127,14 +135,16 @@ export async function validatePostgresSchema(pool) {
   const collation = databaseLocale.datcollate;
   const localeProvider = databaseLocale.locale_provider;
   const orderingValid = databaseLocale.uppercase_before_lowercase === true;
-  const migrationCount = tables.has('schema_migrations')
-    ? (await pool.query('SELECT count(*)::int AS count FROM schema_migrations')).rows[0].count
-    : 0;
+  const appliedMigrations = tables.has('schema_migrations')
+    ? new Set((await pool.query('SELECT version FROM schema_migrations')).rows.map(row => row.version))
+    : new Set();
+  const migrationCount = appliedMigrations.size;
+  const pendingMigrations = expectedMigrations.filter(version => !appliedMigrations.has(version));
   const foreignKeyProblems = missingTables.length === 0 ? await foreignKeyErrors(pool) : [];
   const collationValid = collation === REQUIRED_COLLATION && SAFE_LOCALE_PROVIDERS.has(localeProvider) && orderingValid;
   const valid = [
     missingTables, missingViews, missingTriggers, missingIndexes, missingColumns, disabledTriggers, foreignKeyProblems,
-    unsafeFunctionSearchPaths, tablesWithoutRls, apiRoleGrants,
+    unsafeFunctionSearchPaths, tablesWithoutRls, apiRoleGrants, pendingMigrations,
   ]
     .every(items => items.length === 0) && collationValid;
   return {
@@ -154,5 +164,6 @@ export async function validatePostgresSchema(pool) {
     tablesWithoutRls,
     apiRoleGrants,
     migrationCount,
+    pendingMigrations,
   };
 }
