@@ -103,7 +103,7 @@ sequenceDiagram
   F-->>A: signed notice: matched
   W->>F: pull UIN pack (facts + wording)
   W->>W: link pack, collate, insurer tier in policy.md
-  Note over A,W: insurer terms land about 5-11 s after ready;<br/>until then the holding reports wordingReason "pending"
+  Note over A,W: insurer terms land about 5-11 s after ready,<br/>until then the holding reports wordingReason "pending"
   U->>B: ask a question in chat
   B->>A: chat turn (SSE stream)
   A->>A: facts, own clauses, insurer lines, then model or deterministic answer
