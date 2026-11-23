@@ -28,11 +28,12 @@ export const CHAT_PROCEDURE_KEYS = Object.freeze(['planned_date', 'estimated_cos
 export const CHAT_INPUT_KINDS = Object.freeze(['text', 'voice']);
 export const CHAT_ANSWER_SOURCES = Object.freeze(['model', 'deterministic']);
 export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_only']);
-// SSE events of a turn, in order: heartbeat (first, and repeated while waiting), meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event
-// { code } and the stream ends. Failures before it opens (validation, ownership) are ordinary JSON errors.
-export const CHAT_SSE_EVENTS = Object.freeze(['heartbeat', 'meta', 'delta', 'answer', 'error', 'done']);
+// SSE events of a turn, in order: meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event
+// { code } and the stream ends. Failures before it opens (validation, ownership) are ordinary JSON errors. A heartbeat is not an
+// event: it is the SSE comment line `: heartbeat`, written first and repeated while the turn works, which every SSE client skips.
+export const CHAT_SSE_EVENTS = Object.freeze(['meta', 'delta', 'answer', 'error', 'done']);
 // Per-turn server deadline (#200). CHAT_TURN_DEADLINE_MS ends a slow turn with the coded error event { code: 'CHAT_TURN_TIMEOUT' } (the model
-// call is aborted, nothing is stored, the same message can be sent again). `heartbeat` events ({}) are written at once and every
+// call is aborted, nothing is stored, the same message can be sent again). Heartbeat comments are written at once and every
 // CHAT_HEARTBEAT_MS while the turn works, so the stream never looks hung. Bounds are inclusive; out-of-range values use the fallback.
 export const CHAT_TURN_DEADLINE = Object.freeze({
   deadlineMs: Object.freeze({ min: 1000, max: 120000, fallback: 25000 }),

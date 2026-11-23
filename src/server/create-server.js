@@ -428,7 +428,12 @@ export function createApiServer({
           res.setHeader('X-Accel-Buffering', 'no');
           res.writeHead(backendResult.status);
           res.flushHeaders?.();
-          await backendResult.sse((event, data) => { if (!res.writableEnded && !res.destroyed) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`); });
+          // A heartbeat goes out as an SSE comment line: every SSE client (the BFF included) skips comments, so an older client never
+          // sees an unknown event name.
+          await backendResult.sse((event, data) => {
+            if (res.writableEnded || res.destroyed) return;
+            res.write(event === 'heartbeat' ? ': heartbeat\n\n' : `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+          });
           return res.end();
         }
         return send(backendResult.status, backendResult.body);

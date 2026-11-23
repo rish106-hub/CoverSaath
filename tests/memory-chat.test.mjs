@@ -424,9 +424,9 @@ test('routes: threads and an SSE turn; a foreign household is the same 404; off 
   const streamed = await on.call(turnPath, { method: 'POST', token: owners.one.token, body: { message: 'What is the room rent limit?' } });
   assert.equal(streamed.status, 200);
   assert.match(streamed.type, /^text\/event-stream/);
-  const all = [...streamed.data.matchAll(/^event: (\w+)$/gm)].map(match => match[1]);
-  assert.equal(all[0], 'heartbeat', 'the stream opens with a heartbeat');
-  const names = all.filter(name => name !== 'heartbeat');
+  assert.ok(streamed.data.startsWith(': heartbeat\n\n'), 'the stream opens with a heartbeat comment');
+  const names = [...streamed.data.matchAll(/^event: (\w+)$/gm)].map(match => match[1]);
+  assert.ok(!names.includes('heartbeat'), 'a heartbeat is never a named event on the wire (older clients reject unknown names)');
   assert.deepEqual([names[0], names.at(-2), names.at(-1)], ['meta', 'answer', 'done']);
   assert.match(streamed.data, /"status":"unknown"/, 'no confirmed fact: unknown, decided by code');
   const foreign = await on.call(turnPath, { method: 'POST', token: owners.two.token, body: { message: 'hello' } });
