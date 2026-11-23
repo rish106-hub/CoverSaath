@@ -473,7 +473,9 @@ function parsePackFact(raw, { pages, pageShas, shaOf }) {
     const documentId = text(entry.document_id, 100);
     const pageSha256 = text(entry.page_sha256, 64);
     if (!Number.isInteger(entry.page_number) || entry.page_number < 1 || !SHA256.test(pageSha256)) throw invalid();
-    const quote = parseQuote({ quote_included: true, quote: entry.quote });
+    // FSS pack quotes are OCR lines: a newline, carriage return or tab is whitespace here, not a control character. Fold them (and the plain spaces
+    // around them) to one space before the bounds and CONTROL checks; only [ \t\n\r] is folded, so bidi, zero-width, U+2028/2029 and other C0/C1 still drop the quote.
+    const quote = parseQuote({ quote_included: true, quote: typeof entry.quote === 'string' ? entry.quote.replace(/ *[\t\n\r][\t\n\r ]*/g, ' ').replace(/^ +| +$/g, '') : entry.quote });
     const sha256 = shaOf.get(documentId) ?? null;
     const page = pages.get(`${documentId}|${entry.page_number}`);
     // The evidence must cite the page it was read from: a page hash that differs from the pack's own page hash is dropped, not trusted.

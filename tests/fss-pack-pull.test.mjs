@@ -89,6 +89,30 @@ test('parsePack: shown false and unchecked-without-a-quote facts are absent; ver
   assert.equal(pack.documents[0].sourcePages[0].pageNumber, 4);
 });
 
+// Quotes under test sit on one page whose line breaks differ from the quote's (OCR lines vs the pack's text).
+const wrapPack = (quote, pageText = 'Waiting period: 30 days from the policy start\nfor any illness except accident.') => rawPack({
+  documents: [{ document_id: 'doc_pack_1', sha256: SHA_DOC, pages: [{ page_number: 4, text: pageText, page_sha256: SHA_PAGE }] }],
+  facts: [packFact('pf-w', 'waiting_initial', { kind: 'duration', duration: { value: 30, unit: 'days' }, text: '30 days' }, 'extracted_unverified', { evidence: [{ document_id: 'doc_pack_1', page_number: 4, quote, page_sha256: SHA_PAGE }] })],
+});
+
+test('parsePack: a quote with newlines is whitespace, not control: kept and stored single-spaced', () => {
+  for (const quote of ['Waiting period: 30 days\nfrom the policy start\r\nfor any illness', 'Waiting period:\t30 days \n from the policy start\n']) {
+    const pack = parsePack(wrapPack(quote));
+    assert.equal(pack.facts.length, 1, JSON.stringify(quote));
+    assert.equal(pack.facts[0].evidence[0].quote, quote.includes('\t') ? 'Waiting period: 30 days from the policy start' : 'Waiting period: 30 days from the policy start for any illness');
+  }
+});
+
+test('parsePack: bidi override, zero-width and U+2028 in a quote still drop the evidence', () => {
+  for (const bad of ['\u202e', '\u200b', '\u2028', '\u0007']) assert.equal(parsePack(wrapPack(`Waiting period: 30 days${bad} from the policy start`, `Waiting period: 30 days${bad} from the policy start`)).facts.length, 0, JSON.stringify(bad));
+});
+
+test('parsePack: the 12 character minimum counts the quote after whitespace is folded', () => {
+  const page = 'abcd efg ij and more text follows here';
+  assert.equal(parsePack(wrapPack('abcd\n\n\nefg\n\n\nij', page)).facts.length, 0, '14 raw characters, 11 folded');
+  assert.equal(parsePack(wrapPack('abcd\n\n\nefg\n\n\nijk', 'abcd efg ijk and more')).facts.length, 1, '12 folded');
+});
+
 test('parsePack: wrong shapes and the contract bounds fail the whole pack closed (unknown keys are ignored, not rejected)', () => {
   const bad = body => assert.throws(() => parsePack(body), { code: 'REFERENCE_DATA_RESPONSE_INVALID' });
   bad(null);
