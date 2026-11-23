@@ -38,8 +38,8 @@ const stubClient = () => {
   return { sent, send: async input => { sent.push(input); } };
 };
 
-test('the nine events are exactly the plan section 4 list', () => {
-  assert.deepEqual([...ANALYTICS_EVENT_NAMES].sort(), ['chat_turn', 'conflict_resolved', 'cover_uploaded', 'declaration_added', 'hospital_search', 'insurer_confirmed', 'parse_completed', 'premium_recorded', 'voice_turn']);
+test('the ten events are exactly the plan section 4 list plus reading_confirmed', () => {
+  assert.deepEqual([...ANALYTICS_EVENT_NAMES].sort(), ['chat_turn', 'conflict_resolved', 'cover_uploaded', 'declaration_added', 'hospital_search', 'insurer_confirmed', 'parse_completed', 'premium_recorded', 'reading_confirmed', 'voice_turn']);
 });
 
 test('the allowlist vocabularies mirror the code that produces them (drift)', () => {
