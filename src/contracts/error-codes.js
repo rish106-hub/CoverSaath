@@ -130,7 +130,6 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   MEMORY_CONFLICT_STALE: entry(409, 'conflict', false),
   MEMORY_FACT_NOT_FOUND: entry(404, 'not_found', false),
   MEMORY_CONFIRM_NOT_ALLOWED: entry(409, 'conflict', false),
-  MEMORY_CONFIRM_PRODUCT_TERM_PENDING: entry(409, 'conflict', false),
   MEMORY_CONFIRM_BODY_INVALID: entry(400, 'request', false),
   // Document intake (Block 1): upload route, upload service, document repository and the
   // document-intake module errors those surfaces return. ADR 0005.

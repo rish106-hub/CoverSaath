@@ -8,9 +8,11 @@ import { JobQueueRepository } from '../src/backend/repositories/job-queue-reposi
 import { buildJobHandlers } from '../src/server/worker.js';
 import { resolvedConfirmedFacts } from '../src/backend/services/memory-service.js';
 import { planProcedure, procedureInputFacts } from '../src/features/insurance-rules/procedure-planning.js';
+import { resolveSlot } from '../src/features/insurance-rules/collate.js';
 
-// Slice A of issue 217: the owner confirms a printed reading of a personal value (policy_period, sum_insured). The server copies the
-// value of the cited reading into a user_declaration row (box_confirm, user_confirmed); the client sends no value. Product terms are 409.
+// Issues 217 and 218 (ADR 0032 amendment): the owner confirms a printed reading of a personal value or a product term. The server copies
+// the value of the cited reading into a user_declaration row (reading_confirm, citing that one row, user_confirmed); the client sends no
+// value. An insurer (ida_wording) reading needs a quote.
 // Synthetic data only. Needs TEST_DATABASE_URL (REQUIRE_POSTGRES=1 turns a skip into a failure).
 
 const opts = postgresTestOptions();
@@ -40,7 +42,7 @@ async function world(t) {
   return { app, s, services, rows, own, confirm, declarations };
 }
 
-test('confirm: copies the reading into a user_declaration (box_confirm), refuses a client value, is idempotent, resolveSlot serves user_confirmed', opts, async t => {
+test('confirm: copies the reading into a user_declaration (reading_confirm), refuses a client value, is idempotent, resolveSlot serves user_confirmed', opts, async t => {
   const { app, s, rows, own, confirm, declarations } = await world(t);
   const sum = await own('sum_insured');
   assert.equal(sum.status, 'extracted_unverified');
@@ -57,13 +59,13 @@ test('confirm: copies the reading into a user_declaration (box_confirm), refuses
   assert.equal(first.status, 200, JSON.stringify(first.data));
   assert.deepEqual([first.data.status, first.data.factKey, first.data.replay], ['user_confirmed', 'sum_insured', false]);
   const declaration = (await rows()).find(row => row.id === first.data.factId);
-  assert.deepEqual([declaration.tier, declaration.status, declaration.captureMethod], ['user_declaration', 'user_confirmed', 'box_confirm']);
+  assert.deepEqual([declaration.tier, declaration.status, declaration.captureMethod], ['user_declaration', 'user_confirmed', 'reading_confirm']);
   assert.deepEqual(declaration.value, sum.value);
   const raw = await app.database.one('SELECT * FROM household_memory_facts WHERE id = ?', [declaration.id]);
   assert.equal(raw.declared_by_adult_id, s.adultId);
   assert.equal(raw.consent_grant_id, sum.consentGrantId);
   assert.match(raw.value_enc, /^enc2\./, 'the value is sealed');
-  assert.deepEqual(raw.resolves_fact_ids, []);
+  assert.deepEqual(raw.resolves_fact_ids, [sum.id], 'the declaration cites the one reading it confirms');
   assert.equal((await rows()).find(row => row.id === sum.id)?.status, 'extracted_unverified', 'the machine reading stays');
 
   // Repeat: same row, no second one (empty JSON object this time).
@@ -79,7 +81,7 @@ test('confirm: copies the reading into a user_declaration (box_confirm), refuses
   assert.equal(facts.data.facts.find(item => item.factKey === 'sum_insured').status, 'user_confirmed');
 });
 
-test('confirm: ownership and refusals (foreign household, non-owner member, unknown fact, product term, declaration row)', opts, async t => {
+test('confirm: ownership and refusals (foreign household, non-owner member, unknown fact, declaration row)', opts, async t => {
   const { app, s, services, rows, own, confirm, declarations } = await world(t);
   const sum = await own('sum_insured');
   const foreign = await app.call('/api/v1/households', { method: 'POST', token: bootstrapToken, body: { displayName: 'Foreign household', owner: { displayName: 'Other Synthetic' } } });
@@ -96,10 +98,6 @@ test('confirm: ownership and refusals (foreign household, non-owner member, unkn
 
   const missing = await confirm('hmf-does-not-exist');
   assert.deepEqual([missing.status, missing.data.error.code], [404, 'MEMORY_FACT_NOT_FOUND']);
-  const ped = await own('waiting_ped');
-  assert.equal(ped.factClass, 'product_term');
-  const term = await confirm(ped.id);
-  assert.deepEqual([term.status, term.data.error.code], [409, 'MEMORY_CONFIRM_PRODUCT_TERM_PENDING']);
   assert.equal(await declarations(), 0);
 
   const done = await confirm(sum.id);
@@ -140,6 +138,70 @@ test('confirm to plan: a confirmed policy period and sum insured reach procedure
   assert.equal(check.status, 'attention');
   assert.equal(check.values.overMinor, 10_000_000);
   assert.ok(plan.factIds.includes(facts.sum_insured.id));
+});
+
+test('confirm a product term: an own-PDF waiting period becomes user_confirmed and the planner dates it (issue 218)', opts, async t => {
+  const { app, rows, own, confirm, declarations } = await world(t);
+  const served = async () => resolvedConfirmedFacts(await rows(), { includeUnverified: true });
+  const inputs = async () => Object.fromEntries(procedureInputFacts(await served()).map(item => [item.factKey, { id: item.sourceIds[0], status: item.status, value: item.value }]));
+  const ped = await own('waiting_ped');
+  assert.equal(ped.factClass, 'product_term');
+  const done = await confirm(ped.id);
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  const raw = await app.database.one('SELECT fact_class, capture_method, resolves_fact_ids FROM household_memory_facts WHERE id = ?', [done.data.factId]);
+  assert.deepEqual([raw.fact_class, raw.capture_method, raw.resolves_fact_ids], ['product_term', 'reading_confirm', [ped.id]]);
+  assert.equal((await confirm(ped.id)).data.replay, true);
+  assert.equal(await declarations(), 1);
+
+  // Waiting dates need the policy start: before it is confirmed the check is unknown, after it the planner gives a date.
+  let plan = planProcedure({ facts: await inputs(), procedure: { plannedDate: '2026-06-01' } });
+  assert.equal(plan.checks.find(item => item.id === 'waiting:waiting_ped').status, 'unknown');
+  assert.equal((await confirm((await own('policy_period')).id)).status, 200);
+  plan = planProcedure({ facts: await inputs(), procedure: { plannedDate: '2026-06-01' } });
+  const check = plan.checks.find(item => item.id === 'waiting:waiting_ped');
+  assert.equal(check.status, 'info', 'the PED waiting period is information, not a verdict');
+  assert.equal(check.values.policyStart, '2026-01-01');
+  assert.ok(check.values.daysShort > 0);
+  assert.ok(check.factIds.includes(done.data.factId));
+});
+
+test('confirm an insurer reading: needs a quote; one with a quote is confirmed and cited', opts, async t => {
+  const { app, s, services, own, confirm, declarations } = await world(t);
+  const grant = (await services.consents.grant({ householdId: s.householdId, subjectAdultId: s.adultId, purpose: 'coverage_reconstruction',
+    scopes: [{ resourceType: 'case', resourceId: s.caseId, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+  const ida = async (factKey, referenceRef) => (await services.memoryFacts.insertFact({
+    householdId: s.householdId, holdingId: s.holdingId, factKey, tier: 'ida_wording', status: 'extracted_unverified', value: { value: { days: 30 }, alternatives: [] },
+    consentGrantId: grant, provenance: { sourceDocumentId: s.documentId }, referenceRef,
+  })).fact.id;
+  const quoted = await ida('waiting_initial', { refId: 'ref-1', cacheKey: 'cache-1', version: '1', quote: 'a waiting period of 30 days from the first policy start' });
+  const bare = await ida('waiting_specific', { refId: 'ref-2', cacheKey: 'cache-1', version: '1' });
+  const refused = await confirm(bare);
+  assert.deepEqual([refused.status, refused.data.error?.code], [409, 'MEMORY_CONFIRM_NOT_ALLOWED']);
+  assert.equal(await declarations(), 0);
+  const done = await confirm(quoted);
+  assert.equal(done.status, 200, JSON.stringify(done.data));
+  const raw = await app.database.one('SELECT capture_method, resolves_fact_ids FROM household_memory_facts WHERE id = ?', [done.data.factId]);
+  assert.deepEqual([raw.capture_method, raw.resolves_fact_ids], ['reading_confirm', [quoted]]);
+});
+
+test('memory facts: a reading_confirm declaration must cite exactly one row', opts, async t => {
+  const { s, services, own } = await world(t);
+  const ped = await own('waiting_ped');
+  const base = { householdId: s.householdId, holdingId: s.holdingId, factKey: 'waiting_ped', tier: 'user_declaration', status: 'user_confirmed', value: { value: { days: 1095 }, alternatives: [] },
+    consentGrantId: ped.consentGrantId, adultId: s.adultId, captureMethod: 'reading_confirm' };
+  for (const resolvesFactIds of [[], [ped.id, ped.id]]) await assert.rejects(services.memoryFacts.insertFact({ ...base, resolvesFactIds }));
+  await assert.rejects(services.memoryFacts.insertFact({ ...base, captureMethod: 'typed', resolvesFactIds: [] }), error => error.code === 'MEMORY_KEY_NOT_DECLARABLE');
+});
+
+test('collate: a reading_confirm covers the row it cites; a later reading with another value makes the slot conflicting again', () => {
+  const own = { id: 'own-1', status: 'extracted_unverified', value: { days: 1095 } };
+  const declaration = { id: 'dec-1', status: 'user_confirmed', value: { days: 1095 }, captureMethod: 'reading_confirm', resolvesFactIds: ['own-1'] };
+  assert.equal(resolveSlot({ factKey: 'waiting_ped', own, declaration }).status, 'user_confirmed');
+  const later = { id: 'ida-2', status: 'reviewed_reference', value: { days: 730 } };
+  assert.equal(resolveSlot({ factKey: 'waiting_ped', own, ida: later, declaration }).status, 'conflicting');
+  assert.equal(resolveSlot({ factKey: 'waiting_ped', own, ida: { ...later, value: { days: 1095 } }, declaration }).status, 'user_confirmed');
+  // An unchecked insurer reading never reopens the slot (ADR 0036).
+  assert.equal(resolveSlot({ factKey: 'waiting_ped', own, ida: { ...later, status: 'extracted_unverified' }, declaration }).status, 'user_confirmed');
 });
 
 // ---- planner: sum insured vs estimate (pure) -------------------------------------------------------------------------------------

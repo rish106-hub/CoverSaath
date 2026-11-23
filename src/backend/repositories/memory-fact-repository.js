@@ -89,7 +89,8 @@ export class MemoryFactRepository {
     if (tier === 'user_declaration') {
       if (!adultId) fail('MEMORY_DECLARER_REQUIRED', 'A household adult must state this.', 403);
       if (!CAPTURE_METHODS.includes(captureMethod)) invalid('captureMethod is invalid.');
-      if (entry.factClass === 'product_term' && captureMethod !== 'conflict_resolution') fail('MEMORY_KEY_NOT_DECLARABLE', 'A product term cannot be declared; it can only resolve a conflict.', 400);
+      if (entry.factClass === 'product_term' && !['conflict_resolution', 'reading_confirm'].includes(captureMethod)) fail('MEMORY_KEY_NOT_DECLARABLE', 'A product term cannot be declared; it can only resolve a conflict or confirm a printed reading.', 400);
+      if (captureMethod === 'reading_confirm' && (!Array.isArray(resolvesFactIds) || resolvesFactIds.length !== 1)) invalid('A confirmed reading cites exactly one row.');
     } else if (captureMethod !== null) invalid('captureMethod belongs to declarations.');
     if ((status === 'unknown') !== (value === null)) invalid('value must be null exactly when the status is unknown.');
     if (value !== null && canonical(value).length > MAX_VALUE_CHARS) invalid('value is too large.');

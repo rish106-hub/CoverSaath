@@ -38,12 +38,14 @@ Status: accepted for the prototype. Wording and effect are **FOR LEGAL REVIEW**.
 
 Context: waiting periods, room rent and co-pay are `product_term` keys. D3 let a user write a product term only to resolve a conflict, so an owner with one printed reading and no conflict had no way to confirm it, and planning (ADR 0036 D6) reads only `reviewed_reference` and `user_confirmed` rows.
 
-**A1. A user may confirm a printed reading.** A household adult may confirm a product-term or personal-value reading shown from their own policy: an `own_pdf` row or an `ida_wording` row that carries a quote. The confirmation is a new `user_declaration` row, status `user_confirmed`, `capture_method = reading_confirm`. Machine rows stay (append-only).
+**A1. A user may confirm a printed reading.** A household adult may confirm a product-term or personal-value reading shown from their own policy: an `own_pdf` row, or an `ida_wording` row that carries a quote. The confirmation is a new `user_declaration` row, status `user_confirmed`, `capture_method = reading_confirm`. Machine rows stay (append-only).
 
-**A2. The value is never typed.** The client sends only the `factId` of the cited row. The server loads that row inside the caller's household, checks it is current, from `own_pdf` or `ida_wording`, has a value and a quote, and copies the value into the new row. A value, quote or status in the request is ignored or rejected. One confirm cites exactly one row: `resolves_fact_ids` has cardinality 1 (database CHECK, migration 073).
+**A2. The value is never typed.** The client sends only the `factId` of the cited row. The server loads that row inside the caller's household, checks it is current, from `own_pdf` or `ida_wording`, has a value and (for `ida_wording`) a quote, and copies the value into the new row. A value, quote or status in the request is ignored or rejected. One confirm cites exactly one row: `resolves_fact_ids` has cardinality 1 (database CHECK, migration 073).
 
 **A3. Constraint change (073).** `capture_method` gains `reading_confirm`. For a user row: `product_term` needs `conflict_resolution` or `reading_confirm`; `conflict_resolution` still needs at least one resolved id; `reading_confirm` needs exactly one; every other method needs none. Existing rows already satisfy this. A product term still cannot be typed or voiced.
 
 **A4. Planner boundary.** ADR 0036 D6 is unchanged: the planner uses only `reviewed_reference` and `user_confirmed` rows. An unconfirmed own-PDF or unchecked insurer reading stays `extracted_unverified` and is never shown or used as a decided value or a verdict. Confirming is the owner's statement that the printed reading is right, not a finding by CoverSaath.
 
-**A5. Consent and erasure.** The confirmation needs the acting adult's `profile_intake` grant and goes with the holding, the document, the member, the household or a revoked grant, like every declaration. No new store.
+**A5. Consent and erasure.** The confirmation rests on the consent grant and document of the reading it cites, so revoking that grant, deleting the document, the holding or the household removes it with the reading. No new store.
+
+**A6. Resolution.** A `reading_confirm` row covers the row it cites, like a conflict resolution: a later machine reading with a different value makes the slot `conflicting` again; an unchecked insurer reading never does (ADR 0036).
