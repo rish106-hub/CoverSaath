@@ -196,6 +196,66 @@ export function insurerPackLines({ body, match, limit }) {
   return found;
 }
 
+const WINDOW_MAX = 300;
+// A line that ends a sentence, an item or a heading line; the next line starts something new.
+const LINE_END = /[.;:?!]\s*$/;
+// A line that opens a new item (numbered, lettered or bulleted) is never the continuation of the line above it.
+const ITEM_START = /^\s*(?:\d+(?:\.\d+)*[.)]\s|\(?[a-z]\)\s|\(?[ivx]+\)\s|[a-z]\.\s|[-*\u2022]\s)/i;
+
+/**
+ * Sentence windows of one hard-wrapped chunk text (G3): consecutive lines are joined while a line does not end a sentence and the next one continues
+ * it (starts in lower case, or the line above is a full-width wrapped line), so a PDF line cut mid-sentence never stands alone. A window longer than
+ * WINDOW_MAX is cut at a sentence end, else at a word. Pure. Returns [{ text, startLine }] in reading order.
+ */
+export function sentenceWindows(text, { max = WINDOW_MAX } = {}) {
+  const lines = String(text ?? '').split('\n').map(line => line.trim()).filter(Boolean);
+  const groups = [];
+  for (const line of lines) {
+    const last = groups[groups.length - 1];
+    const continues = last && !LINE_END.test(last.text) && !ITEM_START.test(line) && (/^[a-z(]/.test(line) || last.lastLength >= 45);
+    if (continues) { last.text = `${last.text} ${line}`; last.lastLength = line.length; } else groups.push({ text: line, startLine: groups.length, lastLength: line.length });
+  }
+  const out = [];
+  for (const group of groups) {
+    if (group.text.length <= max) { out.push({ text: group.text }); continue; }
+    let rest = group.text;
+    while (rest.length > max) {
+      const cut = rest.slice(0, max);
+      const ends = [...cut.matchAll(/[.;]\s+(?=[A-Z(])/g)];
+      const at = ends.length ? ends[ends.length - 1].index + 1 : cut.lastIndexOf(' ');
+      const end = at > max / 3 ? at : max;
+      out.push({ text: rest.slice(0, end).trim() });
+      rest = rest.slice(end).trim();
+    }
+    if (rest) out.push({ text: rest });
+  }
+  return out;
+}
+
+/**
+ * Like insurerPackLines but over sentence windows instead of raw lines: for chat v1 (ADR 0039 D9), where a cut-off PDF line is no answer. The
+ * window is the evidence text a quote is cut from, so a quote of it is exact. The passages route keeps using insurerPackLines.
+ */
+export function insurerPackWindows({ body, match, limit }) {
+  const found = [];
+  if (!(limit > 0)) return found;
+  const shaOf = new Map();
+  for (const document of Array.isArray(body.documents) ? body.documents : []) {
+    for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256);
+  }
+  for (const chunk of body.chunks) {
+    if (typeof chunk?.text !== 'string' || !Number.isSafeInteger(chunk.pageNumber) || chunk.pageNumber < 1) continue;
+    const pageSha256 = shaOf.get(`${chunk.documentId}|${chunk.pageNumber}`);
+    if (typeof pageSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(pageSha256)) continue;
+    for (const { text: line } of sentenceWindows(chunk.text)) {
+      if (!match(line) || looksLikeSchedule('', line) || holdsIdentityLabel(line)) continue;
+      found.push({ chunkId: String(chunk.id), documentId: String(chunk.documentId), page: chunk.pageNumber, pageSha256, line });
+      if (found.length === limit) return found;
+    }
+  }
+  return found;
+}
+
 // Up to MAX_SNIPPET_LENGTH characters of `text` centred on the first query word, cut at word boundaries.
 function snippetAround(text, query) {
   const flat = squash(text);

@@ -10,6 +10,7 @@ import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
+import { INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js';
 import { checkProseLine } from '../src/features/chat-answer-guard/index.js';
 import { parsePack } from '../src/integrations/insurance-data/schemas.js';
 import { mapFssFacts } from '../src/features/policy-facts/fss-fact-map.js';
@@ -385,8 +386,11 @@ test('chat v1: insurer text is never called "your documents", and the label is b
   const s = await chatWorld(t);
   const answer = answerOf(await s.turn(s.a, QUESTION));
   for (const text of [answer.answer, answer.card.headline, answer.card.explanation, answer.card.answer]) assert.equal(/\byour (own )?documents?\b/i.test(text), false, text);
-  assert.match(answer.answer, /^The documents you uploaded don't say\./);
-  assert.match(answer.answer, /general product text for your linked plan, not read from the documents you uploaded/);
+  // G2: the old opener ("The documents you uploaded don't say.") then an answer contradicted itself and the draft tag leaked; the answer comes first and one source line follows.
+  assert.match(answer.answer, /^From the insurer's wording for your plan:/);
+  assert.equal(answer.answer.endsWith(INSURER_SOURCE_LINE), true);
+  assert.equal(answer.answer.split(INSURER_SOURCE_LINE).length - 1, 1, 'the source line appears once');
+  assert.equal(/don't say|FOR LEGAL REVIEW|Draft wording/i.test(answer.answer), false);
   assert.equal(/read from your (policy )?(document|schedule)/i.test(answer.answer), false);
 });
 
@@ -480,9 +484,10 @@ test('chat v1 + model: a wording-only answer goes to the model with the insurer 
   assert.equal(s.sent.length, 1, 'one model call');
   assert.match(s.sent[0], /Insurer wording for the linked plan/);
   assert.equal(s.sent[0].includes('Synthetic Person'), false, 'the identity-labelled line never reaches the model');
-  assert.match(answer.answer, /^The documents you uploaded don't say\./);
-  assert.ok(answer.answer.includes(INSURER_UNCHECKED_LABEL));
-  assert.match(answer.answer, /general product text for your linked plan/);
+  assert.match(answer.answer, /^The insurer's wording says: "Cataract surgery is covered after a waiting period of 24 months/);
+  assert.equal(answer.answer.endsWith(INSURER_SOURCE_LINE), true);
+  assert.equal(/don't say|FOR LEGAL REVIEW|Draft wording/i.test(answer.answer), false);
+  assert.ok(answer.card.answer.includes(INSURER_UNCHECKED_LABEL), 'the card still carries the canonical label (ADR 0036 D7)');
   assert.match(answer.answer, /24 months/);
   const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');
   assert.equal(insurerSources.length, 1);
@@ -498,7 +503,8 @@ test('chat v1 + model: a model answer that cites nothing keeps the deterministic
   assert.equal(answer.answer_source, 'deterministic');
   assert.equal(answer.model_status, 'model_unknown');
   assert.equal(answer.sources.filter(item => item.kind === 'insurer_wording').length, 1);
-  assert.match(answer.answer, /^The documents you uploaded don't say\. /);
+  assert.match(answer.answer, /^From the insurer's wording for your plan:/);
+  assert.equal(/don't say/i.test(answer.answer), false);
 });
 
 test('insurer lines: "room rent" never matches a bare "room", and the best line wins over the first one printed', opts, async t => {

@@ -1,6 +1,6 @@
-import { clearsRelevanceFloor, relevanceRank } from '../../features/insurance-rules/clause-answer.js';
+import { clearsRelevanceFloor, isExclusionText, isNoisyWindow, relevanceRank } from '../../features/insurance-rules/clause-answer.js';
 import { containsContactValue, containsIdentifier } from '../../features/chat-answer-guard/index.js';
-import { insurerPackLines, readInsurerPack } from './policy-evidence-service.js';
+import { insurerPackWindows, readInsurerPack } from './policy-evidence-service.js';
 
 // Insurer wording for chat v1 (ADR 0039 D9): lines of the cached FSS pack pages of the version a holding is linked to (holding_fss_links), for a
 // question the person's own documents did not answer. Read only, deterministic, no model, nothing stored, never embedded and never put into
@@ -34,14 +34,25 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
         if (!readable.has(holding.documentId)) continue;
         const body = await readInsurerPack({ referenceCache, versionId: link.versionId });
         if (!body) continue;
-        const match = line => line.length >= 20 && line.length <= LINE_MAX && clearsRelevanceFloor(question, line) && !containsContactValue(line) && !containsIdentifier(line);
-        for (const hit of insurerPackLines({ body, match, limit: CANDIDATES_MAX })) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
+        // A candidate is a sentence window (hard-wrapped PDF lines re-joined), never table, heading or template residue (G3).
+        const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && clearsRelevanceFloor(question, line) && !containsContactValue(line) && !containsIdentifier(line);
+        for (const hit of insurerPackWindows({ body, match, limit: CANDIDATES_MAX })) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
       }
       // Ranked across every linked pack: the best lines win, not the first holding's or the first ones printed.
       candidates.sort((a, b) => b.rank.matched - a.rank.matched || a.rank.firstHit - b.rank.firstHit || a.order - b.order);
-      for (const { hit, versionId, holdingId } of candidates) {
-        if (found.length >= limit) break;
-        if (!found.some(item => item.chunkId === hit.chunkId && item.line === hit.line)) found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line });
+      const seen = new Set();
+      const unique = candidates.filter(({ hit }) => { const key = `${hit.chunkId}|${hit.line}`; if (seen.has(key)) return false; seen.add(key); return true; });
+      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line) });
+      for (const candidate of unique) { if (found.length >= limit) break; found.push(view(candidate)); }
+      // G9: one benefit line and one exclusion line that carry the question's terms equally say opposite things. Both are kept (the best of each kind),
+      // so the answer never silently picks one side; the caller words the conflict.
+      if (found.length >= 2 && unique.length > found.length) {
+        const kinds = new Set(found.map(item => item.excluded));
+        if (kinds.size === 1) {
+          const top = unique[0].rank.matched;
+          const other = unique.find(candidate => isExclusionText(candidate.hit.line) !== found[0].excluded && candidate.rank.matched >= top);
+          if (other) found[found.length - 1] = view(other);
+        }
       }
       return found;
     },

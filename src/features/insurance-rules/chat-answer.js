@@ -27,7 +27,7 @@ const topicList = keys => [...new Set(keys.map(topicName))];
  * conflictKeys: Set of fact keys with an open conflict. clauses: [{ id, page, text }] keyword hits (used only when no fact answers).
  * Resolves { text, usedFacts, status } with status evidence_found | unknown.
  */
-export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, missingTopics = [], holdingLines = [], generalWaiting = false }) {
+export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, topicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
@@ -73,6 +73,11 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
         }
         for (const topic of missingTopics) lines.push(`- I did not find "${topic}" in your policy documents. It may simply not be printed there.`);
         lines.push('These are passages as printed; they are not a confirmed term.');
+      } else if (insurerSearched) {
+        // Nothing in the person's documents or the insurer's wording answers: say so plainly, naming the topic (G3).
+        const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
+        const label = named.length > 0 ? named.join(' or ') : topicPhrase ? `anything about ${topicPhrase}` : 'this';
+        lines.push(`I could not find ${label} in your documents or the insurer's wording for your plan. Please check with your insurer.`);
       } else if (searchedClauses) {
         const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0

@@ -14,13 +14,16 @@ about under over per each every other tell say says said mean means please also 
 include included includes insurer insurance claim claims eligible eligibility allowed allow
 pay pays paid whole long fast take must before after rupee rupees rs percentage percent spend define defined defines definition number total full
 earn earns want know need needs like happen happens
+kab tak hai hain kya kitna kitni kitne ka ki ke mera meri mere nahi
 `.split(/\s+/).filter(Boolean));
 
 // Frame words that appear in most policies: they never decide relevance alone. A question needs its specific (other) terms to match.
-const WEAK = new Set(['wait', 'period', 'treatment', 'year', 'day', 'month', 'week', 'hour', 'last', 'time', 'benefit', 'expense', 'cost', 'procedure', 'condition', 'paid', 'much']);
+const WEAK = new Set(['wait', 'period', 'treatment', 'year', 'day', 'month', 'week', 'hour', 'last', 'time', 'benefit', 'expense', 'cost', 'procedure', 'condition', 'paid', 'much', 'section', 'insur', 'person', 'hospital', 'stay', 'injury', 'risk', 'oral']);
 
 // Insurance vocabulary folded to one canonical token on both the question and the clause text. Generic domain terms, not tied to one policy.
 const CANON = Object.freeze([
+  // "pre and post hospitalisation" names both benefits (G5); a line that prints either one is a candidate.
+  [/\bpre\s*(?:and|&|\/|or)\s*post[-\s]?hospitali[sz]ations?\b/g, 'prehospitalisation posthospitalisation'],
   [/\bpre[-\s]?hospitali[sz]ation\b/g, 'prehospitalisation'],
   [/\bpost[-\s]?hospitali[sz]ation\b/g, 'posthospitalisation'],
   [/\bco[-\s]?pay(?:ment)?s?\b/g, 'copayment'],
@@ -28,7 +31,14 @@ const CANON = Object.freeze([
   [/\broom[\s\-/]*(?:,\s*|and\s+)?(?:rent|charges?|tariff|cap|limit|boarding|categor(?:y|ies))s?\b/g, 'roomrent'],
   [/\b(?:single|private|shared|twin|deluxe|ac|air-conditioned)(?:\s+(?:private|sharing|ac))?\s+rooms?\b/g, 'roomrent'],
   [/\bcosmetic\b|\baesthetic\b|\bplastic\b/g, 'cosmetic'],
+  [/\bdomiciliary(?:\s+hospitali[sz]ations?)?\b|\b(?:home|house)\s+(?:care\s+)?(?:treatments?|hospitali[sz]ations?|nursing)\b|\btreatments?\s+at\s+home\b/g, 'domiciliary'],
   [/\bhospitali[sz]ations?\b|\bhospitali[sz]ed\b/g, 'hospitalisation'],
+  // A caesarean is one benefit however it is spelt; "C-section" must not fall apart into "c" and "section" (G3).
+  [/\bc[-\s]?sections?\b|\b(?:caesarean|cesarean|caesarian)(?:\s+sections?)?\b/g, 'csection'],
+  [/\b(?:knee|hip|joint)\s+replacements?\b/g, 'jointreplacement'],
+  [/\bchemo(?:therapy)?\b/g, 'chemotherapy'],
+  [/\balcohol(?:ism|ic)?(?:\s+(?:abuse|use|consumption|addiction|dependence))?\b|\bsubstance\s+abuse\b|\bdrug\s+abuse\b|\baddiction\b/g, 'alcohol'],
+  [/\b(?:what|which)\s+(?:type\s+of\s+|kind\s+of\s+)?rooms?\b/g, 'roomrent'],
   [/\bcheck[-\s]?ups?\b|\bhealth\s+check\b/g, 'checkup'],
   // A bare "room" is NOT room rent ("consultation room", "non-availability of room"): only the phrases above fold to it.
   [/\bdoctors?\s+visits?\b|\bconsult\w*/g, 'consultation'],
@@ -39,15 +49,15 @@ const CANON = Object.freeze([
   [/\bintensive\s+care\b|\bicu\b/g, 'icu'],
   [/\bsum\s+insured\b|\bcover(?:age)?\s+amount\b/g, 'suminsured'],
   [/\bayush\b|\bayurved\w*|\bhomeopath\w*|\bunani\b/g, 'ayush'],
-  [/\bweight[-\s]?loss\b|\bbariatric\b|\bobesity\b/g, 'weightloss'],
+  [/\bweight[-\s]?(?:loss|control|management)\b|\bbariatric\b|\bobesity\b/g, 'weightloss'],
   [/\beyesight\b|\brefractive\b|\blasik\b|\bspectacles?\b/g, 'eyesight'],
   [/\bmaternity\b|\bchildbirth\b|\bdelivery\b|\bpregnan\w*/g, 'maternity'],
   [/\binfertil\w*|\bivf\b|\bassisted\s+reproduction\b/g, 'infertility'],
   [/\bdental\b|\bteeth\b|\btooth\b/g, 'dental'],
   [/\boutpatient\b|\bopd\b/g, 'outpatient'],
-  [/\bself[-\s]?(?:inflicted|harm)\b|\bsuicid\w*/g, 'selfharm'],
+  [/\bself[-\s]?(?:inflicted|harm|injur\w*)\b|\bintentional\s+self\b|\bsuicid\w*/g, 'selfharm'],
   [/\bnuclear\b|\bwar\b/g, 'war'],
-  [/\bexpire[sd]?\b|\bexpiry\b|\bend\s+date\b|\bvalid\s+until\b/g, 'policyend'],
+  [/\bexpire[sd]?\b|\bexpiry\b|\bend\s+date\b|\bvalid\s+until\b|\bvalid(?:ity)?\b/g, 'policyend'],
   [/\bintimat\w*|\binform\b/g, 'notify'],
   [/\bnotif\w*/g, 'notify'],
   [/\bcumulative\s+bonus\b|\bno[-\s]?claim\s+bonus\b|\bncb\b|\bclaim[-\s]?free\b/g, 'bonus'],
@@ -59,14 +69,22 @@ const CANON = Object.freeze([
 const EXPANSIONS = Object.freeze({
   cosmetic: 'aesthetic plastic cosmetic', preexisting: 'pre-existing', copayment: 'co-payment', roomrent: 'room rent room charges',
   weightloss: 'weight-loss bariatric obesity', eyesight: 'refractive eyesight', maternity: 'maternity delivery childbirth',
+  prehospitalisation: 'pre-hospitalisation before admission', posthospitalisation: 'post-hospitalisation after discharge', csection: 'caesarean cesarean maternity delivery',
+  chemotherapy: 'chemotherapy day care radiotherapy', jointreplacement: 'joint replacement knee replacement specific waiting period', domiciliary: 'domiciliary hospitalisation treatment at home',
+  selfharm: 'self-inflicted intentional self-injury suicide', alcohol: 'alcohol alcoholism substance abuse', war: 'war invasion hostilities nuclear radiation',
+  policyend: 'policy period end date expiry validity',
 });
 
 const EXCLUSION = /\b(?:excluded|exclusions?|not\s+(?:covered|payable|admissible|eligible)|shall\s+not\s+be\s+(?:liable|payable)|we\s+will\s+not\s+(?:pay|cover)|no\s+cover)\b/i;
 
+/** True when a wording text says something is excluded or not payable. */
+export const isExclusionText = text => EXCLUSION.test(String(text ?? ''));
+
 function canonical(text) {
   let out = String(text ?? '').normalize('NFKC').toLowerCase();
   for (const [pattern, token] of CANON) out = out.replace(pattern, ` ${token} `);
-  return out;
+  // One spelling for -ise/-ize words ("authorization" and "authorisation"), so a question and a clause never miss on spelling (G5).
+  return out.replace(/\b(\p{L}{3,}?)iz(ation|ations|ing|ed|e|es)\b/gu, '$1is$2');
 }
 
 function stem(word) {
@@ -91,6 +109,16 @@ export function contentTerms(question) {
     out.push(term);
   }
   return out;
+}
+
+/**
+ * The question's own topic words for a plain "not found" sentence (G3): the words that name something, in the order asked, at most four, as asked
+ * ("C-section", "dialysis"). Letters and hyphens only; '' when nothing names a topic.
+ */
+export function topicPhrase(question) {
+  const words = String(question ?? '').normalize('NFKC').split(/\s+/).map(word => word.replace(/^[^\p{L}]+|[^\p{L}]+$/gu, '')).filter(word => /^[\p{L}][\p{L}-]{1,24}$/u.test(word));
+  const kept = words.filter(word => { const lower = word.toLowerCase(); return !STOPWORDS.has(lower) && !WEAK.has(stem(lower)) && !WEAK.has(lower); });
+  return kept.slice(0, 4).join(' ');
 }
 
 /** Capitalised words inside the question (a place or a name, e.g. "Pune"): the clause must carry each of them or it does not answer. */
@@ -154,6 +182,35 @@ export function relevanceRank(question, text) {
 
 /** A heading: at most five words, no digit, no sentence punctuation. */
 export const isHeading = text => { const t = String(text ?? '').trim(); return t.length > 0 && t.split(/\s+/).length <= 5 && !/\d/.test(t) && !/[.:;]$/.test(t); };
+
+const FUNCTION_WORDS = new Set(['the', 'of', 'a', 'an', 'to', 'in', 'and', 'or', 'is', 'be', 'for', 'by', 'on', 'as', 'at', 'with', 'any', 'such', 'that', 'this']);
+const LIST_ROW = /^\s*\d+\s+[A-Z][^.]*\s\d+\s+[A-Z]/;
+
+/**
+ * True when a wording window is table, heading or template residue and not a sentence a person can read (G3): a heading or a very short
+ * line, mostly capitals, a numeric table row, the same number twice, a phrase repeated back to back ("upto sum upto sum"), or a list row
+ * ("3 Kidney failure ... 29 Cardiomyopathy"). Pure; the windows it keeps are still ranked by relevance.
+ */
+export function isNoisyWindow(text) {
+  const clean = String(text ?? '').replace(/\s+/g, ' ').trim();
+  const words = clean.split(' ').filter(Boolean);
+  if (words.length < 6) return true;
+  const sectionHead = /^(?:section\s+\w+|\d+(?:\.\d+)*\.?)\s/i.test(clean);
+  if (sectionHead && words.length < 8) return true;
+  const letters = clean.replace(/[^\p{L}]/gu, '');
+  if (letters.length > 0 && clean.replace(/[^\p{Lu}]/gu, '').length / letters.length > 0.6) return true;
+  const numeric = words.filter(word => /^[\d,.%]+$/.test(word));
+  if (numeric.length / words.length > 0.3) return true;
+  const counts = new Map();
+  for (const number of numeric.map(word => word.replace(/[,.%]+$/, '')).filter(Boolean)) counts.set(number, (counts.get(number) ?? 0) + 1);
+  if ([...counts.values()].some(count => count >= 2) ) return true;
+  const lower = words.map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
+  for (let at = 0; at + 3 < lower.length; at += 1) {
+    const [a, b, c, d] = lower.slice(at, at + 4);
+    if (a && b && a === c && b === d && !(FUNCTION_WORDS.has(a) && FUNCTION_WORDS.has(b))) return true;
+  }
+  return LIST_ROW.test(clean);
+}
 
 const clip = (text, max) => (text.length <= max ? text : `${text.slice(0, max - 1).trimEnd()}…`);
 

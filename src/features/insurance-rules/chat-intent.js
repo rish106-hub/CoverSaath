@@ -16,8 +16,10 @@ export const TOPIC_RULES = Object.freeze(rules(
   [/sub-?\s?limit/, ['sub_limit']],
   [/pre-?\s?existing|\bped\b|had\s+(?:it|this|that)\s+before|before\s+(?:buying|i\s+bought|taking\s+the\s+policy)/, ['waiting_ped'], { id: 'preexisting' }],
   [/maternity|delivery|pregnan|c-?\s?section|caesarean|cesarean/, ['waiting_maternity', 'maternity_covered'], { id: 'maternity' }],
+  // A named procedure with a waiting period is a specific-disease waiting question: the initial and pre-existing periods do not answer it (G4).
+  [/cataract|hernia|knee|joint\s*replacement|hip\s*replacement|hysterectomy|piles|tonsil/, ['waiting_specific'], { id: 'specific' }],
   [/initial\s*waiting|30[-\s]?day|first\s*30|first\s*month|immediately\s+after\s+buying|from\s+day\s*(?:one|1)/, ['waiting_initial'], { id: 'initial' }],
-  [/waiting/, ['waiting_initial', 'waiting_ped', 'waiting_specific'], { yieldsTo: ['maternity', 'preexisting', 'initial'] }],
+  [/waiting/, ['waiting_initial', 'waiting_ped', 'waiting_specific'], { yieldsTo: ['maternity', 'preexisting', 'initial', 'specific'] }],
   [/sum\s*insured|cover\s*amount|coverage\s*amount/, ['sum_insured'], { yieldsTo: ['restoration'] }],
   [/deductible/, ['deductible']],
   [/restor|recharge|reload|reinstat|exhaust|refill/, ['restoration_available', 'clause_restoration'], { id: 'restoration' }],
