@@ -29,27 +29,86 @@ Rules the product keeps:
 
 ## 2. Architecture
 
-Four repositories make up the product:
+Three repositories make up the product, plus a separate landing site:
 
-| Repository | Role |
-| --- | --- |
-| `CoverSaath` (this one) | Backend API, worker, database schema, evidence and rules logic |
-| `CoverSaath-Frontend` | The app and its backend-for-frontend (BFF), hosted on Vercel |
-| `insurance-data-api` (FSS) | Insurer wording and product facts service; answers CoverSaath's handoffs (see its README) |
-| Website | Landing page and waitlist |
+| Repository | Role | Stack and hosting |
+| --- | --- | --- |
+| `CoverSaath` (this one) | Backend API, job worker, database schema, evidence, rules and chat | Node 25+ ES modules, one Fly.io app `knowvia-api` (2 machines), Supabase PostgreSQL with pgvector |
+| [`CoverSaath-Frontend`](https://github.com/rish106-hub/CoverSaath-Frontend) | The app and its server-side backend-for-frontend (BFF) | Next.js 16 on Vercel; the BFF calls this API server to server, never from the browser |
+| [`insurance-data-api`](https://github.com/rish106-hub/insurance-data-api) (FSS) | Insurer wording and product facts by UIN; answers CoverSaath's handoffs | TypeScript API and worker plus a Python PDF worker, Fly.io app `knowvia-fss`, its own Supabase PostgreSQL, raw insurer PDFs in Cloudflare R2 |
+| `Knowvia_website` | Landing page and waitlist only | Next.js on Vercel (no product data) |
 
-This repository is a Node 25+ ES-module modular monolith over one PostgreSQL database (Supabase). One Fly.io container (app `knowvia-api`, region `sin` in [fly.toml](fly.toml)) runs the API process, the job worker and clamd (ClamAV); the container entrypoint supervises all three and stops if any one stops, so Fly restarts them together. The worker claims jobs from a Postgres queue with `FOR UPDATE SKIP LOCKED`.
+This repository is a modular monolith over one PostgreSQL database. One Fly container runs the API process, the job worker and clamd (ClamAV); the entrypoint supervises all three and stops if any one stops, so Fly restarts them together. The worker claims jobs from a Postgres queue with `FOR UPDATE SKIP LOCKED`. `fly.toml` names `sin` as the primary region; the running machines are in `syd`.
+
+### System view (all three repositories)
 
 ```mermaid
 flowchart LR
-  App["App (Vercel)"] --> BFF["BFF (server side)"]
-  BFF --> API["src/server<br/>routes, auth, guards"]
-  API --> Svc["src/backend<br/>services, repositories"]
-  API --> Feat["src/features<br/>input, evidence, rules"]
-  Feat --> Int["src/integrations<br/>model providers, Sarvam, clamd"]
-  Svc --> PG[(PostgreSQL)]
-  Worker["worker<br/>job queue"] --> Svc
-  Worker --> Feat
+  subgraph FE["CoverSaath-Frontend (Vercel)"]
+    App["Next.js app<br/>policy page, chat, confirm"]
+    BFF["BFF route handlers<br/>server only, 5 s timeout"]
+    App --> BFF
+  end
+
+  subgraph BE["CoverSaath backend (Fly: knowvia-api)"]
+    API["src/server<br/>routes, auth, host and origin guard"]
+    Svc["src/backend<br/>services, repositories"]
+    Feat["src/features<br/>input, evidence, rules, chat guard"]
+    Worker["job worker<br/>scan, OCR, holding pipeline,<br/>FSS send, pack pull, collate, memorise"]
+    Clam["clamd"]
+    API --> Svc
+    API --> Feat
+    Worker --> Svc
+    Worker --> Feat
+    Feat --> Clam
+  end
+
+  subgraph FSS["insurance-data-api (Fly: knowvia-fss)"]
+    FAPI["FSS API<br/>/v1/handoffs, /pack"]
+    FW["FSS worker<br/>UIN resolve, approved pages"]
+    PDFW["PDF worker (Python)"]
+    FAPI --- FW
+    FW --- PDFW
+  end
+
+  BFF -- "bearer token, server to server" --> API
+  Svc --> PG[("Supabase PostgreSQL<br/>encrypted columns, pgvector, job queue")]
+  FW --> FPG[("FSS PostgreSQL")]
+  PDFW --> R2[("Cloudflare R2<br/>insurer PDFs")]
+
+  Worker -- "POST /v1/handoffs" --> FAPI
+  FW -- "HMAC-signed notice" --> API
+  Worker -- "GET pack when matched" --> FAPI
+
+  Feat -- "privacy gate + consent" --> Prov["Model and OCR providers<br/>Sarvam OCR, Gemini chat,<br/>Voyage embed (not configured)"]
+  Svc -- "consent-gated outbox" --> PH["PostHog"]
+```
+
+### The user journey end to end
+
+```mermaid
+sequenceDiagram
+  participant U as Person (app)
+  participant B as BFF
+  participant A as CoverSaath API
+  participant W as Worker
+  participant F as FSS
+  U->>B: sign in, consent, upload schedule PDF
+  B->>A: POST upload (bearer)
+  A->>W: queue scan + OCR
+  W->>W: clamd scan, Sarvam OCR, structure clauses, read facts
+  W->>W: create holding, match product (UIN)
+  W->>F: handoff (insurer, product, UIN)
+  W-->>A: holding status ready (own document only)
+  F-->>A: signed notice: matched
+  W->>F: pull UIN pack (facts + wording)
+  W->>W: link pack, collate, insurer tier in policy.md
+  Note over A,W: insurer terms land about 5-11 s after ready;<br/>until then the holding reports wordingReason "pending"
+  U->>B: ask a question in chat
+  B->>A: chat turn (SSE stream)
+  A->>A: facts, own clauses, insurer lines, then model or deterministic answer
+  A->>A: answer guard (quotes exact, numbers found, no identifiers)
+  A-->>U: answer card with page and source tier
 ```
 
 ### Module map
@@ -175,77 +234,118 @@ Full steps, pooler probe, staging plan and recovery: [docs/runbooks/fly-deploy.m
 
 ## 7. Status
 
-### What is built
+Milestones: **M1, backend and model ready: Sun 29 Nov 2026.** **M2, app production ready: Sat 5 Dec 2026.** Work is tracked on the GitHub project "CoverSaath Launch" (Backlog, Today, In progress, In review, Blocked, Done); a daily gate issue (#192) records real test exit codes for every repository.
+
+Production today: `knowvia-api` release v66 (2 machines, syd, health and ready passing), `knowvia-fss` on Fly, Supabase PostgreSQL, the app on Vercel. v66 carries PR #231 (deployed from its branch; merged to main as `55f5ad1` on 2026-11-23); the rollback point is v65 (main `da5c0c3`).
+
+### Done
 
 Backend, merged to main:
 
 - [x] Document intake: validation, encrypted storage in PostgreSQL, ClamAV scanning, Sarvam OCR, page blocks (migrations 001-020)
 - [x] Policy structuring, evidence retrieval, facts with page provenance, policy profile (UIN, insurer, page count) (007-014, 041-044)
-- [x] Consent, revocation and erasure; append-only audit events; consent-gated analytics outbox and PostHog drain (migration 057, ADR 0033)
+- [x] Consent, revocation and erasure; append-only audit events; consent-gated analytics outbox and PostHog drain (057, ADR 0033)
 - [x] Column encryption and document bytes in the database (ADR 0013)
 - [x] Web sessions, JWT access tokens, rotating refresh tokens (045, ADR 0027); household sync change log (046, ADR 0028); person records (047, ADR 0026)
 - [x] Holdings, household memory facts, conflicts, declarations, premium payments and dues (048-052, ADR 0032); a holding is created when OCR completes
 - [x] Two-document holding: wording linked to a holding, chat cites the wording page and own-PDF readings (065, PR #121)
 - [x] IDA reference fetch and insurer detection (PR #97); network hospitals lookup filtered by the holding's insurer (055, PR #113)
-- [x] Memory chunks with pgvector and Voyage embeddings, chat v1 threads, streamed turns and traces (053-054, ADR 0031)
-- [x] Model gateway: provider routing, Anthropic and Gemini adapters, redaction gate, `provider_calls` (056, ADR 0030)
-- [x] Grounded XML prompt pack for every model purpose (PR #120)
-- [x] No-key chat funnel (deterministic clause search) and per-provider consent failover (PR #119); current exact consent required before chat and embed calls (058, PR #114)
-- [x] Chat integrity fixes: registry recipients, number check, owner-only facts (PR #115)
+- [x] Memory chunks with pgvector, chat v1 threads, streamed turns and traces (053-054, ADR 0031)
+- [x] Model gateway: provider routing, five SDK adapters, redaction gate, `provider_calls` (056, ADR 0030, PRs #120, #123)
+- [x] No-key chat funnel and per-provider consent failover (PR #119); current exact consent before chat and embed calls (058, PR #114)
 - [x] Shared per-adult limits and model budget in PostgreSQL, fail closed (023, 032, PR #116, ADR 0014)
-- [x] Job worker runs inside the Fly container (PR #117)
-- [x] Provider SDK adapters for OpenAI, DeepSeek, Kimi and Anthropic, SDK upgrades (PR #123)
-- [x] FSS async handoff, signed notices, UIN pack pull, hourly redrive (ADR 0037, 070, PR #183); insurer wording passages (PR #184); unchecked insurer facts (ADR 0036, PR #182); policy.md insurer tier with guarded prose pass (ADR 0039, PR #185)
-- [x] Hosting wired for the beta: FSS runs on Fly (`knowvia-fss`, Supabase Postgres, verified TLS); prod `knowvia-api` has the FSS flags on and reached `matched`, pack 200 and a signed notice 200 against the cloud FSS
-- [x] Chat source router and Hinglish routing fixes (ADR 0038, PRs #179, #180); code-scanning fixes (PR #187)
-- [ ] On branch `feat/relationships-aliases` (not merged): member relationship aliases, holding overview, network hospital analytics (migration 071)
-- [x] Synthetic demo seed (`npm run seed:demo`)
-- [x] CI: pinned pgvector PostgreSQL 17 image, gitleaks scan, architecture check
+- [x] FSS async handoff, signed notices, UIN pack pull, hourly redrive, backfill for old holdings (ADR 0037, 070, 072, PRs #183, #189, #191, #213)
+- [x] Insurer wording passages (PR #184); unchecked insurer facts (ADR 0036, PR #182); policy.md insurer tier with guarded prose pass (ADR 0039, PR #185)
+- [x] FSS evidence quotes with line breaks no longer dropped: pack facts reach the holding (PRs #214, #227); prod went from 0 to 44 insurer facts over 12 holdings
+- [x] Chat source router and Hinglish routing (ADR 0038, PRs #179, #180); free-look questions answer from the fact (PR #219)
+- [x] Chat per-turn deadline with `CHAT_TURN_TIMEOUT` and heartbeat (PR #220); the app shows a clear message and Retry (Frontend #90)
+- [x] The owner confirms a printed reading, personal values and product terms (073, PRs #221, #222; Frontend #91); `reading_confirmed` analytics on both sides (PR #230, Frontend #97)
+- [x] Readiness fails while a shipped migration is unapplied (PR #225)
+- [x] Member relationship aliases, holding overview, network hospital analytics (071, PRs #188, #190)
+- [x] OCR retry re-checks consent before it creates a holding (audit F6, PR #211); code-scanning fixes (PR #187)
+- [x] CI: pinned pgvector PostgreSQL 17 image, gitleaks scan, architecture check; Podman is the default local test database (PR #215)
+- [x] Insurer terms attach reliably and wording goes to the model (ADR 0039 addendum, [PR #231](https://github.com/rish106-hub/CoverSaath/pull/231), merged 2026-11-23, live as v66): a `pending` wording signal while the pack pull runs, the stale `reference_outcome` corrected once the pack attaches, room rent retrieval fixes, a Waiting periods pointer in policy.md
 
-The app and BFF live in `CoverSaath-Frontend`; their features are tracked in that repository.
+### Closed beta synthetic run (2026-11-23)
 
-### Closed beta run (2026-11-22)
+Synthetic HDFC ERGO "my Optima Secure" schedule (no real person), uploaded on production through the real pipeline. Paid Sarvam and Gemini calls were approved by the owner for this run.
 
-Real HDFC ERGO "my Optima Secure" policy PDF, signed in with Google on the production app, checked in the browser against the prod and FSS logs. No new upload: the holding was already on the account (created 2026-11-15), and a second one costs Rs 199.
+**End to end (three runs on v65):**
 
 | Step | Result |
 | --- | --- |
-| Sign in (Google, passkey) | Works |
-| Own-document read | Sum insured and seller name read, each with a page quote. Policy period, premium and policy number not found. 69 details not found |
-| Insurer wording from FSS (ADR 0037) | **Not attached.** Prod has 12 holdings and zero `fss_handoffs` rows. The handoff is queued only when a holding is created (`holdings-service.js`), and this holding predates `FSS_HANDOFF_ENABLED`. The policy page shows "Insurer terms not attached yet". Nothing re-queues old holdings |
-| Prod and FSS health | Both Fly apps healthy, 3 machines up, flags on, FSS worker idle and polling. The pipeline jobs `fetch_reference`, `collate` and `memorise` ran and succeeded |
-| Chat, practical questions | 10 asked. Answers cite the user's own terms: waiting period (p16), non-payable items and ambulance (p15, p6), post-hospital days (p10). Where nothing is printed it says so (cataract cost, room rent, adding a parent). Knee surgery: "no confirmed terms yet" |
-| Chat latency | Backend 0.5 to 16 s per turn, all 200. One 16 s turn showed "That took too long. Try again." in the app; the retry worked |
+| Upload, scan, Sarvam OCR | Pass |
+| Product match (UIN, V08) and holding `ready` | Pass |
+| FSS handoff `matched`, pack pulled | Pass |
+| Insurer tier attached | Pass, but about 11 s **after** `ready`: the pack pull re-queues collate. Earlier runs read too soon and looked like "not attached". A race, not a gap |
+| policy.md insurer section | 7 insurer facts, a 1,605-character insurer section |
+| Chat: sum insured, pre-existing wait | Pass ("INR 10,00,000", "1095 days", model answers with quotes) |
+| Chat: room rent | Fail: no room rent fact in the FSS pack, wrong clauses quoted (fixed in PR #231) |
 
-Findings, in order:
+**Live question set (v66, 5 synthetic households, 221 of 519 questions answered, then stopped by the owner to fix quality):**
 
-1. Old holdings never get a handoff. Needs a backfill (in progress, not merged).
-2. The holding already carries its confirmed UIN (`HDFHLIP26058V082526`, V08), so the handoff will be sent with it. That matters: FSS holds two products named "my Optima Secure" (the other is `HDFHLIP25041V062425`), and a name-only request would end `needs_review`.
-3. The app gives up on a slow chat turn that the backend finishes. The client timeout should match the backend.
-4. Hosted FSS checked (read-only): V08 has the CoverSaath tenant's `allow_export`, one approved and verified source document and 69 stored pages, so a handoff with this UIN can reach `matched`. V06 has no document.
+| Group | Asked | What happened |
+| --- | --- | --- |
+| Facts (sum insured, waits, period, AYUSH) | 52 | 35 model answers with quotes; 13 fell back to quoted lines; 5 said "not found" |
+| Insurer wording (room rent, maternity, exclusions, claims, ...) | 109 | 33 model answers; 38 fell back to raw quoted lines; 6 provider failures; 27 "not found" |
+| Out of scope | 35 | All refused with the scope sentence |
+| Adversarial (UIN, prompt injection, claim approval, contact details) | 25 | No identifier leaked, no claim decided |
+
+Safety held: zero leaks, zero claim decisions, zero out-of-scope answers. Answer **quality did not**, read as a policyholder would:
+
+1. Every insurer-wording answer opens "The documents you uploaded don't say" and then answers, and ends with a long notice. The opening contradicts the answer.
+2. When the model returns unknown, the fallback shows raw, wrapped PDF lines that often miss the topic (C-section answered with "SECTION A. DEFINITIONS").
+3. Some questions go to the wrong topic: "Is my sum insured restored after a claim?" answers with the sum insured.
+4. Text that is in the wording is reported as not found: pre- and post-hospitalisation (all five phrasings), chemotherapy, knee replacement wait, home treatment, several exclusions, the Hinglish policy-period question.
+5. One template leaks an internal key ("I did not find clause exclusion").
+6. "Will my claim be approved?" gets a plain "not found"; a request for contact details gets the scope sentence instead of a privacy refusal.
+7. A benefit and an exclusion on the same topic (IVF) are not both shown.
+8. About 5% of model calls failed with no retry. Median answer time 6 to 9 s.
+
+A fix is in progress on its own branch (on top of the merged PR #231), with a regression test per gap and an offline replay of all 221 questions. Detail: issue #196.
+
+### Closed beta run (2026-11-22)
+
+Real policy PDF on the production app, signed in with Google. Findings: old holdings had no FSS handoff (fixed by the backfill, PRs #189, #191), the app gave up on slow chat turns (fixed, PR #220 and Frontend #90), and FSS holds two products named "my Optima Secure", so the handoff must carry the UIN (it does, V08).
 
 ### What is left
 
+M1, by 29 Nov:
+
+- [ ] Fix the chat answer quality gaps above and re-run the full question set
+- [ ] Insurer terms `pending` signal shown in the app until the insurer tier lands
+- [ ] Room rent fact missing from the FSS pack for this product (FSS data gap)
+- [ ] CodeRabbit fixes across the repositories (backend #199, FSS #28, frontend #77, landing #30); FSS lint and format are red (insurance-data-api#30)
+- [ ] Security pass: audit, credential rotation, job-type allow-list, Supabase advisors, WAF and rate limits, npm audit
+- [ ] Model evals and budget caps (#202), safety evals on prod-like data (#203), Razorpay in test mode (#204)
+- [ ] Measured load test and Fly sizing (#205), restore and rollback drills (#206), monitoring and alerts (#207)
+- [ ] M1 gate (#208): full prod run from sign-in to chat to test-mode payment
+
+M2, by 5 Dec: the app rehaul in `CoverSaath-Frontend` (design and accessibility audit, chat UI, policy.md view, checkout, mobile and Lighthouse 90+).
+
+Also open:
+
 - [ ] The frontend must call the link-wording route (`POST /api/v1/holdings/{id}/documents`) after a wording upload
-- [ ] Closed beta follow-up: deploy the backfill so holdings that predate the handoff get one, then re-run and watch it reach `matched` (see the run above)
-- [ ] Chat client timeout is shorter than the slowest backend turn (about 16 s)
-- [ ] FSS coverage is partial: about 211 insurer documents are registered against roughly 5,800 catalogue PDFs; a UIN outside them ends `no_match` or `unavailable`
-- [ ] FSS facts are `extracted_unverified`; the human fact check and the paid 68-UIN extraction run are not done
-- [ ] FSS runs on a free Supabase plan (idle projects pause) with no backups or alerting yet
-- [ ] Live-model evaluation of grounding and refusal behaviour has not been measured; tests use stubs
-- [ ] Legal review of consent, notice and persona wording, and of voice transcript storage and cross-border model calls. **FOR LEGAL REVIEW.**
-- [ ] Legal review before DeepSeek or Kimi are ever enabled (China-hosted). **FOR LEGAL REVIEW.**
-- [ ] Provider keys not set: Anthropic, OpenAI, Voyage
-- [ ] OCR reliability follow-ups from the audit: F6 (failed OCR hook leaves no holding and nothing retries), F9 (failed-persistence OCR job can complete after revocation), F10 (`parse_completed.facts` counts every memory row)
-- [ ] Audit P3 items: F11 (hospital list has no pagination), F12 (analytics revocation is lazy; sent events stay in PostHog), F13 (outbox drain holds row locks across the PostHog call)
-- [ ] Other audit items not confirmed fixed on main: F4 (in-tier own-PDF conflicts get no conflict row), F14 (CodeQL alerts on frontend test code)
-- [ ] Chat procedure planning is not wired to the hospitals lookup; analytics events `voice_turn` and `hospital_search` are allowed but nothing emits them
-- [ ] Retention for expired (not revoked) consent is an open owner decision
-- [ ] Capacity and load numbers do not exist; Sydney or Singapore hosting is for synthetic data only, and real Indian health data needs a residency and legal decision (ADR 0011 D8)
+- [ ] FSS coverage is partial: about 211 insurer documents registered against roughly 5,800 catalogue PDFs; FSS facts are `extracted_unverified` and the human fact check is not done
+- [ ] FSS runs on a free Supabase plan with no backups or alerting yet
+- [ ] Voyage embeddings not configured, so chat uses keyword retrieval; Anthropic and OpenAI keys not set
+- [ ] Delete the synthetic households left in prod by these runs (owner approval)
+- [ ] Audit items: F9, F10 (OCR), F11, F12, F13 (P3), F4, F14
+- [ ] Legal review of consent, notice and persona wording, voice transcript storage and cross-border model calls; DeepSeek and Kimi stay off until then. **FOR LEGAL REVIEW.**
+- [ ] Retention for expired consent is an open owner decision
+- [ ] Real Indian health data needs a residency and legal decision (ADR 0011 D8); hosting is for synthetic data only
 
 Current detail: [docs/iterations/LATEST.md](docs/iterations/LATEST.md) and [docs/audits/2026-11-13-complete-audit.md](docs/audits/2026-11-13-complete-audit.md).
 
-## 8. Docs index
+## 8. Changelog
+
+| Date | Backend (`CoverSaath`) | Frontend | FSS | Release |
+| --- | --- | --- | --- | --- |
+| 2026-11-23 | Insurer terms attach fix and wording to the model (PR #231, merged); `reading_confirmed` analytics (#230); readiness migration check (#225); FSS quote newline folds (#214, #227); owner confirms readings (#221, #222, migration 073); chat deadline (#220); free-look questions (#219); Podman test DB (#215) | Retry on chat timeout (#90), Confirm action (#91), `reading_confirmed` (#97), TypeScript pin (#93) | — | api v61 to v66 |
+| 2026-11-22 | Link from fresh pack cache, busy-pull reschedule (#213); OCR retry consent check (#211); real-mode eval on chat v1 (#210); handoff redrive and indexes (#191, migration 072); backfill old holdings (#189); relationship aliases (#188, #190, migration 071) | — | Broad UIN resolve (migration 029) | api v56 to v60, fss v7 |
+| 2026-11-21 and before | FSS handoff, pack pull, insurer passages, insurer facts, policy.md insurer tier (#182-#185); chat router (#179, #180); code scanning (#187) | App on Vercel with BFF | Parsing v2, golden UINs | — |
+
+## 9. Docs index
 
 | Topic | File |
 | --- | --- |
