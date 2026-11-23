@@ -23,7 +23,7 @@ export const DECLARATION_KEY_SCHEMA = 'declarations/v1';
 export const FACT_CLASSES = Object.freeze(['personal_value', 'product_term', 'household_declaration']);
 export const MEMBER_SCOPES = Object.freeze(['policy', 'policyholder', 'dependent', 'household']);
 export const SOURCE_TIERS = Object.freeze(['own_pdf', 'ida_wording', 'user_declaration']);
-export const CAPTURE_METHODS = Object.freeze(['typed', 'voice_transcript', 'box_confirm', 'conflict_resolution']);
+export const CAPTURE_METHODS = Object.freeze(['typed', 'voice_transcript', 'box_confirm', 'conflict_resolution', 'reading_confirm']);
 export const KEY_SCHEMAS = Object.freeze([POLICY_FACT_REGISTRY_VERSION, DECLARATION_KEY_SCHEMA]);
 export const FACT_KEY_PATTERN = /^[a-z][a-z0-9_]{2,63}$/;
 

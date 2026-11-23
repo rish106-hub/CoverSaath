@@ -59,7 +59,7 @@ test('status vocabulary: machine rows never reach a user or reference status, an
   assert.equal(isTierStatus('ida_wording', 'reviewed_reference'), true);
   assert.equal(isTierStatus('ida_wording', 'extracted_unverified'), true);
   assert.equal(isTierStatus('ida_wording', 'user_confirmed'), false);
-  assert.deepEqual(CAPTURE_METHODS, ['typed', 'voice_transcript', 'box_confirm', 'conflict_resolution']);
+  assert.deepEqual(CAPTURE_METHODS, ['typed', 'voice_transcript', 'box_confirm', 'conflict_resolution', 'reading_confirm']);
 });
 
 test('lookups', () => {
