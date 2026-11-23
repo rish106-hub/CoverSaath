@@ -1,3 +1,4 @@
+import { FSS_PULL_TERMINAL_OUTCOMES } from './fss-handoff-repository.js';
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
@@ -299,9 +300,11 @@ export class HoldingPipelineRepository {
     return row?.uin ?? null;
   }
 
-  /** Stores the outcome of one reference check (migration 066). A closed code and a timestamp: nothing else. */
-  async recordReferenceOutcome({ householdId, holdingId, outcome }) {
+  /** Stores the outcome of one reference check (migration 066). A closed code and a timestamp: nothing else. `keepCheckedAt` corrects the code
+   * without moving reference_checked_at (no check ran: collate found insurer rows written after a failed check). */
+  async recordReferenceOutcome({ householdId, holdingId, outcome, keepCheckedAt = false }) {
     requireId(householdId, 'householdId'); requireId(holdingId, 'holdingId');
+    if (keepCheckedAt) return (await this.database.run('UPDATE policy_holdings SET reference_outcome = ? WHERE id = ? AND household_id = ?', [outcome, holdingId, householdId])).changes === 1;
     const at = this.clock().toISOString();
     return (await this.database.run('UPDATE policy_holdings SET reference_outcome = ?, reference_checked_at = ? WHERE id = ? AND household_id = ?',
       [outcome, at, holdingId, householdId])).changes === 1;
@@ -309,8 +312,9 @@ export class HoldingPipelineRepository {
 
   /**
    * Per holding, what the wording state is derived from: the last reference check (outcome and time), whether a current insurer-tier
-   * (ida_wording) memory row exists, and whether the owner linked a wording document. Map holding id -> { referenceOutcome, referenceCheckedAt,
-   * hasInsurerRows, hasWordingLink }. Household scoped; reads only.
+   * (ida_wording) memory row exists, whether the owner linked a wording document, and whether the holding's latest FSS handoff is still on its
+   * way (open, or matched with no pull outcome yet). Map holding id -> { referenceOutcome, referenceCheckedAt, hasInsurerRows, hasWordingLink,
+   * handoffPending }. Household scoped; reads only.
    */
   async wordingInputs({ householdId, holdingIds }) {
     requireId(householdId, 'householdId');
@@ -321,12 +325,18 @@ export class HoldingPipelineRepository {
     const insurer = await this.database.many(`SELECT DISTINCT holding_id FROM ${MEMORY} WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[]))
       AND source_tier = 'ida_wording' AND superseded_at IS NULL AND status <> 'unknown'`, [householdId, ids]);
     const wording = await this.database.many("SELECT DISTINCT holding_id FROM holding_documents WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[])) AND kind = 'wording'", [householdId, ids]);
+    // The latest handoff row per holding (same order as FssHandoffRepository.forHolding). Pending while it is open, or matched and not yet pulled.
+    const handoffs = await this.database.many(`SELECT DISTINCT ON (holding_id) holding_id, state, last_outcome FROM fss_handoffs
+      WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[])) ORDER BY holding_id, created_at DESC, id DESC`, [householdId, ids]);
     const withRows = new Set(insurer.map(row => row.holding_id));
     const withLink = new Set(wording.map(row => row.holding_id));
+    // A send-side code (send_error, rate_limited, ...) can still sit on a matched row: only a terminal pull outcome ends the wait.
+    const pullEnded = outcome => outcome != null && [...FSS_PULL_TERMINAL_OUTCOMES, 'handoff_not_matched'].includes(outcome);
+    const pending = new Set(handoffs.filter(row => ['queued', 'accepted', 'working'].includes(row.state) || (row.state === 'matched' && !pullEnded(row.last_outcome))).map(row => row.holding_id));
     for (const row of holdings) {
       out.set(row.id, Object.freeze({
         referenceOutcome: row.reference_outcome ?? null, referenceCheckedAt: isoOrNull(row.reference_checked_at),
-        hasInsurerRows: withRows.has(row.id), hasWordingLink: withLink.has(row.id),
+        hasInsurerRows: withRows.has(row.id), hasWordingLink: withLink.has(row.id), handoffPending: pending.has(row.id),
       }));
     }
     return out;

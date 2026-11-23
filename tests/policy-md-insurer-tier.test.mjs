@@ -40,7 +40,7 @@ const proseAgent = (sent, mode, hook = null) => settings => ({
   },
 });
 
-async function world(t, { env: override = {}, mode = REWORD, hook = null, consent = true } = {}) {
+async function world(t, { env: override = {}, mode = REWORD, hook = null, consent = true, agent = null } = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -53,7 +53,7 @@ async function world(t, { env: override = {}, mode = REWORD, hook = null, consen
   const sent = [];
   const gateway = createChatModelGateway({
     env, router: createModelRouter({ env }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1 }),
-    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: proseAgent(sent, mode, hook ? () => hook({ handle, a }) : null),
+    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent ? agent(sent) : proseAgent(sent, mode, hook ? () => hook({ handle, a }) : null),
   });
   const services = createBackendServices(db, { env, modelGateway: gateway });
   const holdings = {};
@@ -335,8 +335,8 @@ const pack = (versionId = VERSION, lines = PACK_LINES) => ({
   chunks: [{ id: `doc_${versionId}:p7:c0`, documentId: `doc_${versionId}`, pageNumber: 7, text: lines.join('\n') }],
 });
 
-async function chatWorld(t, { link = true, lines = PACK_LINES } = {}) {
-  const s = await world(t, { consent: false });
+async function chatWorld(t, { link = true, lines = PACK_LINES, consent = false, agent = null } = {}) {
+  const s = await world(t, { consent, agent });
   const body = pack(VERSION, lines);
   if (link) await s.services.fssHandoffs.link({ householdId: s.a.household, holdingId: s.a.holding.id, productId: 'prod_c5', versionId: VERSION, matchedBy: 'uin', confidence: 'high' });
   await s.services.referenceCache.put({ key: packCacheKey('pages', VERSION), body, signature: signatureFor(body) });
@@ -454,4 +454,108 @@ test('revocation empties everything: policy.md, chat insurer lines, the link and
     assert.equal(rows.some(row => row.j.includes('Cataract surgery is covered')), false, table);
   }
   void at;
+});
+
+// ---- ADR 0039 addendum (2026-11-23): insurer wording as a model input ----------------------------------------------------------------
+
+// A chat stub: answers from the first document labelled as insurer wording (copying its text), or cites nothing when `cite` is false.
+const chatAgent = ({ cite = true, mode = 'cite' } = {}) => sent => () => ({
+  async generate({ prompt }) {
+    sent.push(prompt);
+    const facts = parseRenderedReference(prompt).payload.facts ?? [];
+    const insurer = facts.find(fact => /^Insurer wording for the linked plan/.test(fact.label));
+    const output = !cite ? { status: 'unknown', answer: 'The supplied text does not say.', factsUsed: [] }
+      : mode === 'none' ? { status: 'extracted_unverified', answer: 'Cataract is covered.', factsUsed: [] }
+      : mode === 'own' ? { status: 'extracted_unverified', answer: `Your policy says: "${insurer.value}"`, factsUsed: [insurer.fact_id] }
+      : { status: 'extracted_unverified', answer: `The insurer's wording says: "${insurer.value}"`, factsUsed: [insurer.fact_id] };
+    return { output, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+  },
+});
+
+test('chat v1 + model: a wording-only answer goes to the model with the insurer label; code frames it and cites only the used line', opts, async t => {
+  const s = await chatWorld(t, { consent: true, agent: chatAgent() });
+  const answer = answerOf(await s.turn(s.a, QUESTION));
+  assert.ok(answer, 'a turn answered');
+  assert.equal(answer.answer_source, 'model');
+  assert.equal(s.sent.length, 1, 'one model call');
+  assert.match(s.sent[0], /Insurer wording for the linked plan/);
+  assert.equal(s.sent[0].includes('Synthetic Person'), false, 'the identity-labelled line never reaches the model');
+  assert.match(answer.answer, /^The documents you uploaded don't say\./);
+  assert.ok(answer.answer.includes(INSURER_UNCHECKED_LABEL));
+  assert.match(answer.answer, /general product text for your linked plan/);
+  assert.match(answer.answer, /24 months/);
+  const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');
+  assert.equal(insurerSources.length, 1);
+  assert.equal(insurerSources[0].page, 7);
+  assert.equal(answer.card.status, 'evidence_found');
+  assert.ok(answer.card.sources.every(item => item.tier === 'ida_wording'));
+});
+
+test('chat v1 + model: a model answer that cites nothing keeps the deterministic insurer quotes', opts, async t => {
+  const s = await chatWorld(t, { consent: true, agent: chatAgent({ cite: false }) });
+  const answer = answerOf(await s.turn(s.a, QUESTION));
+  assert.equal(s.sent.length, 1);
+  assert.equal(answer.answer_source, 'deterministic');
+  assert.equal(answer.model_status, 'model_unknown');
+  assert.equal(answer.sources.filter(item => item.kind === 'insurer_wording').length, 1);
+  assert.match(answer.answer, /^The documents you uploaded don't say\. /);
+});
+
+test('insurer lines: "room rent" never matches a bare "room", and the best line wins over the first one printed', opts, async t => {
+  const lines = [
+    'ii. the patient takes treatment at home on account of non-availability of room in a hospital.',
+    'like a consultation room for diagnosis and treatment based on the advice of a Medical Practitioner.',
+    'Def. 41. Room Rent means the amount charged by a Hospital towards Room and Boarding expenses.',
+    'a. Room Rent, boarding, nursing expenses as provided by the Hospital.',
+  ];
+  const s = await chatWorld(t, { lines });
+  const wording = (await import('../src/backend/services/insurer-wording-service.js')).createInsurerWording({ fssHandoffs: s.services.fssHandoffs, referenceCache: s.services.referenceCache, holdingRepository: s.services.holdingPipelineRepository });
+  const found = await wording.linesFor({ householdId: s.a.household, holdingIds: [s.a.holding.id], question: 'Is there a room rent limit?', limit: 3 });
+  assert.deepEqual(found.map(item => item.line), [lines[3], lines[2]]);
+});
+
+test('policy.md: an empty Waiting periods section points to the insurer block without repeating the value', opts, async t => {
+  const s = await world(t);
+  await s.insurer('waiting_initial', { days: 30 }, 'A waiting period of 30 days applies from the first policy start date.', 9);
+  const text = await s.render();
+  const waiting = sectionOf(text, 'Waiting periods');
+  assert.match(waiting, new RegExp(`see ${INSURER_BLOCK_HEADING}`));
+  assert.equal(/30/.test(waiting), false, 'no value repeated outside the insurer block');
+  assert.match(sectionOf(text, INSURER_BLOCK_HEADING), /30/);
+  assert.match(sectionOf(text, 'Exclusions'), /None recorded/);
+});
+
+test('chat v1 + model: an answer citing nothing, or calling insurer text "your policy", is not served; the call cost is still stored', opts, async t => {
+  for (const mode of ['none', 'own']) {
+    const s = await chatWorld(t, { consent: true, agent: chatAgent({ mode }) });
+    const answer = answerOf(await s.turn(s.a, QUESTION));
+    assert.equal(s.sent.length, 1, mode);
+    assert.equal(answer.answer_source, 'deterministic', mode);
+    // 'none' fails the gateway's own schema check (extracted_unverified needs factsUsed): same fail-closed fallback.
+    assert.equal(answer.model_status, mode === 'none' ? 'provider_failure' : 'no_citation', mode);
+    assert.equal(answer.sources.filter(item => item.kind === 'insurer_wording').length, 1, mode);
+    assert.equal(/your policy/i.test(answer.answer), false, mode);
+    const row = (await s.handle.pool.query("SELECT tokens_in, provider FROM chat_turns WHERE role = 'assistant' ORDER BY created_at DESC LIMIT 1")).rows[0];
+    // A served-then-refused answer keeps its usage on the turn; a schema failure is counted in provider_calls (existing path).
+    if (mode === 'own') assert.ok(row && Number(row.tokens_in) > 0, `${mode}: usage kept`);
+  }
+});
+
+test('chat v1 + model: on the insurer-only path no own fact reaches the model', opts, async t => {
+  const s = await chatWorld(t, { consent: true, agent: chatAgent() });
+  await s.own('sum_insured', { amountMinor: 77_700_000 });
+  const answer = answerOf(await s.turn(s.a, QUESTION));
+  assert.equal(answer.answer_source, 'model');
+  assert.equal(/77,70,000|7,77,00,000|77700000/.test(s.sent[0]), false, 'the own sum insured is not in the prompt');
+  assert.deepEqual(answer.facts_used, []);
+});
+
+test('insurer lines: "room-rent" (hyphen) and "private room" questions find the Room Rent line', opts, async t => {
+  const lines = ['like a consultation room for diagnosis and treatment based on the advice of a Medical Practitioner.', 'a. Room Rent, boarding, nursing expenses as provided by the Hospital.'];
+  const s = await chatWorld(t, { lines });
+  const wording = (await import('../src/backend/services/insurer-wording-service.js')).createInsurerWording({ fssHandoffs: s.services.fssHandoffs, referenceCache: s.services.referenceCache, holdingRepository: s.services.holdingPipelineRepository });
+  for (const question of ['What is the room-rent cap?', 'Can I take a single private room?', 'Which room category is allowed?']) {
+    const found = await wording.linesFor({ householdId: s.a.household, holdingIds: [s.a.holding.id], question, limit: 3 });
+    assert.deepEqual(found.map(item => item.line), [lines[1]], question);
+  }
 });

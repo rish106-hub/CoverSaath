@@ -266,7 +266,7 @@ const PURPOSES = Object.freeze({
   [CHAT_ANSWER_TASK]: {
     version: `${CHAT_ANSWER_TASK}@grounded-v1`,
     work: GATEWAY_INSTRUCTIONS[CHAT_ANSWER_TASK],
-    dos: ['Answer request.question in plain English in at most five short sentences.', 'Copy every number, amount, limit and duration exactly as the cited fact prints it, in double quotes.', 'Use request.history only to understand the question, never as a source.'],
+    dos: ['Answer request.question in plain English in at most five short sentences.', 'Copy every number, amount, limit and duration exactly as the cited fact prints it, in double quotes.', 'Use request.history only to understand the question, never as a source.', 'A document labelled "Insurer wording for the linked plan" is the insurer\'s general product text, not the household\'s uploaded document: answer from it in plain words, keep its conditions, and never call it "your policy" or "your document".'],
     donts: ['Do not state a number, limit or condition that no cited fact prints.', 'Do not tell the household what to buy, claim, choose or do medically.'],
     output: [
       'Return {"status", "answer", "factsUsed"}. factsUsed lists the id attribute of every document you used.',

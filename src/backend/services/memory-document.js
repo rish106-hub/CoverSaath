@@ -88,7 +88,7 @@ const citation = ({ documentKind, pageNumber, clauseLabel }) => {
 };
 
 // A fact line, kept in two parts so the prose pass can reword the sentence and code can re-append the tail unchanged.
-const factLine = (sentence, tail, factClass) => ({ text: `- ${sentence}${tail}`, sentence, tail, factClass });
+const factLine = (sentence, tail, factClass, factKey = null) => ({ text: `- ${sentence}${tail}`, sentence, tail, factClass, factKey });
 const lineText = line => (typeof line === 'string' ? line : line.text);
 
 export function createMemoryDocumentService({ holdingRepository, holdings, repository, declarations, premiums, households, gateway = null, providerConsent = null, loadKnownIdentifiers = null, env = process.env, clock = () => new Date(), proseTimeoutMs = null, onEvent = null }) {
@@ -177,7 +177,15 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
       // FOR LEGAL REVIEW (ADR 0036): an unchecked insurer reading is labelled by tier and status together.
       const status = fact.status === 'extracted_unverified' ? (fact.sourceTier === 'ida_wording' ? ` (${factSourceLabel(fact)})` : ' (read from your document, not verified)') : fact.status === 'reviewed_reference' ? ' (insurer wording)' : fact.status === 'user_confirmed' ? ' (you stated this)' : '';
       const insurerNote = fact.checkWithInsurer ? ' Check with the insurer.' : '';
-      section.push(factLine(`${label} ${text}`, `${status}${insurerNote}${cited.quote ? ` Quote: "${cited.quote}"` : ''} ${cited.text}`, entry?.factClass));
+      section.push(factLine(`${label} ${text}`, `${status}${insurerNote}${cited.quote ? ` Quote: "${cited.quote}"` : ''} ${cited.text}`, entry?.factClass, fact.factKey));
+    }
+    // A topic section with no reading of its own, while the insurer block holds facts of that topic: one pointer line (no value repeated, so the
+    // insurer reading is still shown once, in its own labelled block, ADR 0039 D2). FOR LEGAL REVIEW.
+    for (const topic of ['Waiting periods', 'Exclusions']) {
+      if (sections.get(topic).length > 0) continue;
+      const pointed = factsView.facts.filter(fact => sectionOf(getPolicyFactKey(fact.factKey)?.group) === topic
+        && sections.get(INSURER_BLOCK_HEADING).some(line => typeof line !== 'string' && line.factKey === fact.factKey));
+      if (pointed.length > 0) sections.get(topic).push(`- Your document doesn't state these. The insurer's wording does, see ${INSURER_BLOCK_HEADING}: ${pointed.map(fact => getPolicyFactKey(fact.factKey)?.label ?? fact.factKey).join(', ')}. [unknown]`);
     }
     for (const key of factsView.unknownKeys) {
       const entry = getPolicyFactKey(key);

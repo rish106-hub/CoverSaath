@@ -138,6 +138,8 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
   function wordingView(inputs) {
     if (inputs?.hasInsurerRows) return { wordingState: WORDING_STATES[0], wordingReason: null };
     if (inputs?.hasWordingLink) return { wordingState: WORDING_STATES[1], wordingReason: null };
+    // The handoff pack is still on its way: say so, whatever the earlier live check stored (it ran before the pack could land).
+    if (inputs?.handoffPending) return { wordingState: WORDING_STATES[2], wordingReason: 'pending' };
     const outcome = inputs?.referenceOutcome ?? null;
     return { wordingState: WORDING_STATES[2], wordingReason: outcome && outcome !== 'attached' ? outcome : 'not_checked' };
   }
@@ -233,6 +235,14 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
         holding, sourceVersion: document.sourceVersion, consentGrantId: document.consentGrantId, slots,
         ownByFactId: new Map(own.map(item => [item.factId, item])), linkedDocuments,
       });
+      // The insurer tier can land after fetch_reference stored a failure (the handoff pack is pulled asynchronously and re-queues collate). Once
+      // collate has written insurer-tier rows, the stored outcome says so, so a stale failure code
+      // (no_usable_facts, no_match, ...) never outlives the terms. A holding never checked (NULL) stays NULL.
+      if (reference.length > 0 && holding.referenceOutcome && holding.referenceOutcome !== 'attached') {
+        // Only when insurer rows really are current (own wins every key: no row, the stored code stays). The check time is not moved.
+        const inputs = (await repository.wordingInputs({ householdId, holdingIds: [holdingId] })).get(holdingId);
+        if (inputs?.hasInsurerRows) await repository.recordReferenceOutcome({ householdId, holdingId, outcome: 'attached', keepCheckedAt: true });
+      }
       const status = await step(holding, 'collate', written.openConflicts);
       await enqueue(HOLDING_JOB_KINDS.memorise, holding, document, inputSha);
       return Object.freeze({ status, ...written });

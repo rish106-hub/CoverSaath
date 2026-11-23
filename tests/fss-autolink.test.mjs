@@ -311,3 +311,43 @@ test('another household gets the same 404 and no insurer rows of ours', opts, as
   assert.equal(response.status, 404);
   assert.ok(!JSON.stringify(response.data).includes('fss'));
 });
+
+// 2026-11-23 prod E2E: the handoff pack lands ~11 s after `ready`, after fetch_reference stored a failure from the live facts endpoint.
+test('pending: an open or matched-but-unpulled handoff reads missing/pending; once insurer rows exist it reads fss', opts, async t => {
+  const w = await world(t, { fss: fakeFss({ pages: [fixtureJson('facts-withheld')] }) });
+  await w.run();
+  assert.equal((await w.holdingRow()).reference_outcome, 'no_usable_facts');
+  assert.deepEqual(await w.summary().then(v => [v.wordingState, v.wordingReason]), ['missing', 'no_usable_facts']);
+  const at = new Date().toISOString();
+  const handoff = (state, extra = {}) => ({ id: `h-${state}`, household_id: w.s.householdId, holding_id: w.holdingId, request_id: `req_${state}_0001`, state, created_at: at, updated_at: at, ...extra });
+  const insertHandoff = row => w.app.database.run(`INSERT INTO fss_handoffs (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`, Object.values(row));
+  await insertHandoff(handoff('working'));
+  assert.deepEqual(await w.summary().then(v => [v.wordingState, v.wordingReason]), ['missing', 'pending']);
+  assert.ok(WORDING_REASONS.includes('pending'));
+  // Matched, pull not finished yet: still pending. A pull outcome (any) ends it.
+  await w.app.database.run("UPDATE fss_handoffs SET state = 'matched', fss_version_id = 'ver_synth_1', decided_at = ? WHERE holding_id = ?", [at, w.holdingId]);
+  assert.equal((await w.summary()).wordingReason, 'pending');
+  // A send-side code left on a matched row (a send retry before the match) does not end the wait; only a terminal pull outcome does.
+  await w.app.database.run("UPDATE fss_handoffs SET last_outcome = 'send_error' WHERE holding_id = ?", [w.holdingId]);
+  assert.equal((await w.summary()).wordingReason, 'pending');
+  await w.app.database.run("UPDATE fss_handoffs SET last_outcome = 'pack_not_available' WHERE holding_id = ?", [w.holdingId]);
+  assert.equal((await w.summary()).wordingReason, 'no_usable_facts');
+  // A decided non-matched handoff is not pending either.
+  await w.app.database.run("UPDATE fss_handoffs SET state = 'no_match', fss_version_id = NULL, last_outcome = NULL WHERE holding_id = ?", [w.holdingId]);
+  assert.equal((await w.summary()).wordingReason, 'no_usable_facts');
+});
+
+test('stale outcome: collate that writes insurer rows corrects a failure code to attached; a never-checked holding stays NULL', opts, async t => {
+  const w = await world(t);
+  await w.run();
+  assert.ok((await w.idaRows()).length > 0);
+  // The race: a failure stored by an earlier check while the terms were still on their way.
+  await w.app.database.run("UPDATE policy_holdings SET reference_outcome = 'no_usable_facts' WHERE id = ?", [w.holdingId]);
+  assert.deepEqual(await w.summary().then(v => [v.wordingState, v.wordingReason]), ['fss', null], 'rows win at read time');
+  await w.services.holdings.collate({ householdId: w.s.householdId, holdingId: w.holdingId });
+  assert.equal((await w.holdingRow()).reference_outcome, 'attached');
+  // NULL (never checked) is never turned into attached by collate.
+  await w.app.database.run('UPDATE policy_holdings SET reference_outcome = NULL WHERE id = ?', [w.holdingId]);
+  await w.services.holdings.collate({ householdId: w.s.householdId, holdingId: w.holdingId });
+  assert.equal((await w.holdingRow()).reference_outcome, null);
+});
