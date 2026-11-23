@@ -17,7 +17,7 @@ Every step marked **OWNER APPROVAL REQUIRED** deploys, changes a remote system, 
 
 - The `fly` binary is at `~/.fly/bin/fly` (not on PATH). `fly auth whoami` must succeed.
 - Run from a clean checkout of the branch. Do not put secrets in `fly.toml`.
-- All migrations (the highest file in `src/backend/database/postgres/migrations/`, 065 on main on 2026-11-12; numbers 059 to 064 are not used) are applied to the target database first (see Database connections). A deploy against an unmigrated database fails `/ready`.
+- All migrations (the highest file in `src/backend/database/postgres/migrations/`; numbers 059 to 064 are not used) are applied to the target database first (see Database connections). A deploy against an unmigrated database fails `/ready` (every shipped migration file must have a `schema_migrations` row).
 
 ## Database connections
 
@@ -25,7 +25,7 @@ Two different URLs, two different jobs.
 
 | Job | Connection | Why |
 | --- | --- | --- |
-| API runtime (`DATABASE_URL` Fly secret) | Supabase transaction pooler, port **6543**, user `postgres.<project_ref>` | Two machines with a pool of 10 each (`pool.js` default) is 20 pooler client connections; the Supabase plan limit is not measured. |
+| API runtime (`DATABASE_URL` Fly secret) | Supabase session pooler, port **5432**, user `postgres.<project_ref>` (as set on prod, checked 2026-11-23; the transaction pooler on 6543 stays an option once the probe below passes) | Two machines with a pool of 10 each (`pool.js` default) is 20 pooler client connections; the Supabase plan limit is not measured. |
 | Migrations (`npm run db:init`) | Direct host, or the session pooler on port **5432** | `migrate.js` takes a session-level `pg_advisory_lock` and runs `set_config(..., false)`; both break on a transaction pooler. The direct host is IPv6-only (ADR 0011 D3), so from an IPv4-only machine use the session pooler. |
 
 Why the runtime may use the transaction pooler: every runtime advisory lock is `pg_advisory_xact_lock` inside a transaction (`locks.js`, `db.js`), the pool uses no named prepared statements, no `LISTEN` or `NOTIFY`, and no session state. ADR 0011 D3 required session mode because of earlier lock designs; the migration lock is now the only session lock.
@@ -39,7 +39,16 @@ DATABASE_URL='<pooler URL, port 6543>' DATABASE_SSL_CA_PATH=docker/supabase-ca.c
 
 Pass means `ok: true` with all three settings `applied: true` and `advisoryTransactionLock: true`. If any setting is not applied, do not use port 6543: keep the API on the session pooler (port 5432) and open a change to set the timeouts per transaction (`SET LOCAL`) before revisiting. Connection limits of the Supabase plan are not measured; two machines at pool size 10 is 20 pooler client connections.
 
-Never run `fly ssh console -C "npm run db:init"`: inside the app `DATABASE_URL` is the 6543 URL. Run migrations from an operator machine, passing the direct or session-pooler URL only for that command:
+`fly deploy` does not run migrations. After any release that adds a migration, apply it before trusting the release: `/ready` answers 503 while any migration file in the image has no `schema_migrations` row (`pendingMigrations` in the loopback detail).
+
+While the runtime `DATABASE_URL` is the session pooler (port 5432, as on prod), migrating from inside a machine is fine:
+
+```bash
+# Changes the hosted schema; migrations are expand-only. Run a read-only precheck for the new migration's constraints first.
+~/.fly/bin/fly ssh console -a knowvia-api -C "node scripts/database.mjs"
+```
+
+If the runtime `DATABASE_URL` is ever moved to the transaction pooler (port 6543), never migrate in-machine (the session advisory lock breaks there). Run migrations from an operator machine, passing the direct or session-pooler URL only for that command:
 
 ```bash
 # OWNER APPROVAL REQUIRED (changes the hosted schema; migrations are expand-only)

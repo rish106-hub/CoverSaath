@@ -35,6 +35,7 @@ test('a fresh database migrates, records checksums, validates, and a repeat run 
       valid: true, missingTables: [], missingViews: [], missingTriggers: [], missingIndexes: [], missingColumns: [],
       disabledTriggers: [], foreignKeyErrors: 0, collation: 'C', localeProvider: 'c', orderingValid: true,
       collationValid: true, unsafeFunctionSearchPaths: [], tablesWithoutRls: [], apiRoleGrants: [], migrationCount: 65,
+      pendingMigrations: [],
     },
   );
   const publicTemporary = await one(pool, `SELECT count(*)::int AS n
@@ -163,6 +164,29 @@ test('validatePostgresSchema reports a dropped, disabled or missing critical obj
   const missing = await validatePostgresSchema(pool);
   assert.deepEqual(missing.missingTables, ['integration_webhook_events']);
   assert.equal(missing.valid, false);
+});
+
+test('validatePostgresSchema is not valid while a shipped migration is unapplied', postgresTestOptions(), async t => {
+  const { pool } = await useTestDatabase(t);
+  assert.deepEqual((await validatePostgresSchema(pool)).pendingMigrations, []);
+
+  // Code shipped ahead of its schema: a file on disk with no ledger row.
+  const ahead = await validatePostgresSchema(pool, { expectedMigrations: [...postgresMigrationFiles(), '999_not_applied_yet.sql'] });
+  assert.equal(ahead.valid, false);
+  assert.deepEqual(ahead.pendingMigrations, ['999_not_applied_yet.sql']);
+
+  const last = postgresMigrationFiles().at(-1);
+  await pool.query('DELETE FROM schema_migrations WHERE version = $1', [last]);
+  const unmigrated = await validatePostgresSchema(pool);
+  assert.equal(unmigrated.valid, false);
+  assert.deepEqual(unmigrated.pendingMigrations, [last]);
+  assert.equal(unmigrated.migrationCount, postgresMigrationFiles().length - 1);
+
+  // Code rolled back past an applied migration: a ledger row with no file stays ready.
+  await pool.query("INSERT INTO schema_migrations (version, checksum, applied_at) VALUES ($1, 'x', 'y'), ('999_from_newer_code.sql', 'x', 'y')", [last]);
+  const rolledBack = await validatePostgresSchema(pool);
+  assert.deepEqual(rolledBack.pendingMigrations, []);
+  assert.equal(rolledBack.valid, true);
 });
 
 test('validatePostgresSchema rejects a guard function without the fixed search path', postgresTestOptions(), async t => {
