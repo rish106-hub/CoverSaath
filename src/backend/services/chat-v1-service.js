@@ -82,6 +82,15 @@ function validateProcedure(raw) {
 // ADR 0039 D9. The reply when the person's own documents do not answer but the insurer's wording for the linked plan has a matching line.
 // Deterministic; the label is the canonical one (by tier), and the text never calls insurer wording "your documents". FOR LEGAL REVIEW.
 const INSURER_PASSAGE_NOTICE = 'This is general product text for your linked plan, not read from the documents you uploaded and not a decision on cover, eligibility or claims. (Draft wording, FOR LEGAL REVIEW.)';
+// ADR 0039 addendum (2026-11-23): the label of an insurer line sent to the model. It tells the model the text is the insurer's general product text,
+// not the household's document. FOR LEGAL REVIEW.
+export const INSURER_MODEL_LABEL = "Insurer wording for the linked plan (general product text, not the household's uploaded document, not checked)";
+// A model answer that rests on insurer lines is framed by code, never by the model: the same opening and notice as the deterministic answer.
+// Model text on the insurer-only path that calls insurer text the household's own document is refused (deterministic answer instead).
+const OWN_DOCUMENT_CLAIM = /\byour (?:own )?(?:policy|documents?|schedule|plan document)\b/i;
+export function insurerModelAnswer(text) {
+  return `The documents you uploaded don't say. ${INSURER_UNCHECKED_LABEL}: ${text} ${INSURER_PASSAGE_NOTICE}`;
+}
 export function insurerPassageAnswer(lines) {
   const quotes = lines.map(item => `"${quoteFrom(item.line)}"`).join(' ');
   return `The documents you uploaded don't say. ${INSURER_UNCHECKED_LABEL}: ${quotes} ${INSURER_PASSAGE_NOTICE}`;
@@ -240,7 +249,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           throw error;
         }
         aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
-        slots.push({ fact_id: key, label: gateText('Policy passage', { knownIdentifiers: [] }), value: gated });
+        slots.push({ fact_id: key, label: gateText(passage.scope === 'ida_wording' ? INSURER_MODEL_LABEL : 'Policy passage', { knownIdentifiers: [] }), value: gated });
         continue;
       }
       // Stored passages were redacted at write time; their tokens are renamed so they never rehydrate as this question's people.
@@ -436,7 +445,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let insurerLines = [];
             if (insurerWording && mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning' && clauseHits.length === 0 && passages.length === 0
               && contentTerms(asked).length > 0 && context.holdingIds.length > 0) {
-              insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: asked, limit: 2 });
+              insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: asked, limit: 3 });
             }
 
             emit('meta', { thread_id: thread.id, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', retrieval_mode: mode, facts_available: context.facts.length, open_conflicts: context.conflicts.length });
@@ -445,31 +454,46 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const deterministic = insurerLines.length > 0 ? { ...deterministicBase, text: insurerPassageAnswer(insurerLines), usedFacts: [] } : deterministicBase;
             // No current chat grant for any ready provider (purpose + recipient + scope) means no model call: the deterministic answer stands (audit F1).
             // Nothing in the wording or the facts speaks to a coverage question: no model call, the fixed unknown answer stands.
-            const nothingRelevant = searchedClauses && clauseHits.length === 0 && passages.length === 0 && !answersTopic;
+            const nothingRelevant = searchedClauses && clauseHits.length === 0 && passages.length === 0 && insurerLines.length === 0 && !answersTopic;
             // Without vector passages (no embedding provider or grant), the clause the keyword path picked is the model's wording passage, so a
             // model answer rests on the same printed text the deterministic answer would cite (and is gated like any passage).
-            const modelPassages = passages.length > 0 ? passages : clauseHits.map(clause => ({
+            // ADR 0039 addendum: when only the insurer's wording answers, its lines (public product text, still gated) are the model's passages.
+            const insurerPassages = insurerLines.map(item => ({
+              id: `insurer:${createHash('sha256').update(`${item.chunkId}|${item.line}`).digest('hex').slice(0, 32)}`, text: item.line, scope: 'ida_wording', unredacted: true, line: item,
+            }));
+            const modelPassages = passages.length > 0 ? passages : clauseHits.length > 0 ? clauseHits.map(clause => ({
               id: clause.id, text: clause.window, scope: 'own_pdf', sourceDocumentId: clause.documentId, unredacted: true,
               sourceRef: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`,
-            }));
-            const model = insurerLines.length === 0 && !nothingRelevant && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
-              ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant, plan, passages: modelPassages, startedAt, signal }) : null;
+            })) : insurerPassages;
+            // On the insurer-only path the model gets the insurer lines alone: no own fact, so code's framing ("your documents don't say") stays true.
+            const insurerOnly = modelPassages === insurerPassages && insurerPassages.length > 0;
+            const model = !nothingRelevant && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+              ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal }) : null;
 
             let text = deterministic.text;
             let answerSource = 'deterministic';
             let usedFacts = deterministic.usedFacts;
             let usedChunks = [];
             let assistantMeta = {};
-            if (model && !model.failed) {
+            // A model answer that rests on nothing while insurer lines exist would drop those lines: the deterministic insurer answer stands instead.
+            // Also: a model answer on the insurer-only path that calls the text the household's own ("your policy") is not served.
+            const modelRestsOnNothing = model && !model.failed && insurerOnly && (model.usedFacts.length > 0 || !insurerPassages.some(item => model.usedChunks.includes(item.id)) || OWN_DOCUMENT_CLAIM.test(model.text));
+            if (model && !model.failed && !modelRestsOnNothing) {
               text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks;
+              // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
+              if (insurerPassages.some(item => usedChunks.includes(item.id))) text = insurerModelAnswer(text);
               assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
             } else if (model?.failed) assistantMeta = { modelStatus: model.failed };
+            // A paid call still ran: its usage and cost are kept on the stored turn.
+            else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
 
-            const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id));
+            const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
+            // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
+            const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : insurerLines;
             let sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: answerSource === 'model' ? [] : clauseHits });
             // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
             // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
-            for (const item of insurerLines) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteFrom(item.line), ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}` });
+            for (const item of shownInsurer) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteFrom(item.line), ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}` });
             let status = usedFacts.length > 0 || usedChunks.length > 0 || sources.length > 0 || (plan?.checks.length ?? 0) > 0 ? 'evidence_found' : 'unknown';
             const factIds = [...new Set(usedFacts.map(fact => fact.sourceIds[0]))];
             // Own-document readings the answer rests on, with their verbatim quote, document and page (status stays extracted_unverified).
@@ -485,7 +509,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               ? citedPassages.filter(item => item.sourceDocumentId).map(item => ({ documentId: item.sourceDocumentId, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, ref: item.sourceRef, text: item.text, tier: item.scope }))
               : clauseHits.map(clause => ({ documentId: clause.documentId, page: clause.page, ref: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, text: clause.window, tier: 'own_pdf' }));
             // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
-            for (const item of insurerLines) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording' });
+            for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording' });
             // Computed checks (procedure planning) are code, not wording: their detail counts as evidence of the facts they read.
             const checkDetail = new Map();
             for (const check of plan?.checks ?? []) for (const id of check.factIds ?? []) checkDetail.set(id, [checkDetail.get(id), check.detail].filter(Boolean).join(' '));
@@ -513,7 +537,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 latencyMs: Date.now() - startedAt,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
-              trace: { mode, holdingIds: context.holdingIds, factIds, chunkIds: [...new Set([...passages.map(item => item.id)])], conflictIds: context.conflicts.map(item => item.id) },
+              trace: { mode, holdingIds: context.holdingIds, factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model ? insurerPassages.map(item => item.id) : [])])], conflictIds: context.conflicts.map(item => item.id) },
             });
 
             for (let at = 0; at < text.length; at += DELTA_CHARS) emit('delta', { text: text.slice(at, at + DELTA_CHARS) });

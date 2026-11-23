@@ -9,7 +9,7 @@ const RELEVANCE_FLOOR = 0.5;
 // Words that name nothing in a policy (question frame, generic insurance talk). Not content terms.
 const STOPWORDS = new Set(`a an and are as at be been being by can could do does did for from has have had how i if in is it its me my of on or our
 policy policies plan that the their there this to was were what when where which who whom will with would you your am any get give gets
-cover covered covers coverage covering limit limits amount much many applicable apply applies applied charge charges above below
+cover covered covers coverage covering limit limits cap caps capped ceiling amount much many applicable apply applies applied charge charges above below
 about under over per each every other tell say says said mean means please also than then these those them they some such so not no yes
 include included includes insurer insurance claim claims eligible eligibility allowed allow
 pay pays paid whole long fast take must before after rupee rupees rs percentage percent spend define defined defines definition number total full
@@ -25,11 +25,12 @@ const CANON = Object.freeze([
   [/\bpost[-\s]?hospitali[sz]ation\b/g, 'posthospitalisation'],
   [/\bco[-\s]?pay(?:ment)?s?\b/g, 'copayment'],
   [/\bpre[-\s]?existing(?:\s+(?:diseases?|conditions?|illness(?:es)?))?\b|\bpeds?\b/g, 'preexisting'],
-  [/\broom\s+(?:rent|charges?|tariff|cap|limit)s?\b/g, 'roomrent'],
+  [/\broom[\s\-/]*(?:,\s*|and\s+)?(?:rent|charges?|tariff|cap|limit|boarding|categor(?:y|ies))s?\b/g, 'roomrent'],
+  [/\b(?:single|private|shared|twin|deluxe|ac|air-conditioned)(?:\s+(?:private|sharing|ac))?\s+rooms?\b/g, 'roomrent'],
   [/\bcosmetic\b|\baesthetic\b|\bplastic\b/g, 'cosmetic'],
   [/\bhospitali[sz]ations?\b|\bhospitali[sz]ed\b/g, 'hospitalisation'],
   [/\bcheck[-\s]?ups?\b|\bhealth\s+check\b/g, 'checkup'],
-  [/\broom\b/g, 'roomrent'],
+  // A bare "room" is NOT room rent ("consultation room", "non-availability of room"): only the phrases above fold to it.
   [/\bdoctors?\s+visits?\b|\bconsult\w*/g, 'consultation'],
   [/\bsubmi(?:t|ts|tted|ssion|ssions)\b/g, 'submit'],
   [/\bcancel\w*/g, 'cancellation'],
@@ -140,6 +141,15 @@ function scoreText(terms, text) {
   let matched = 0;
   for (const term of terms) if (have.has(term)) matched += 1;
   return matched;
+}
+
+/**
+ * Rank key of a text for a question: how many distinct content terms it carries (higher first), then how early the first one appears
+ * (lower first). Deterministic. Used to order lines that already cleared the relevance floor.
+ */
+export function relevanceRank(question, text) {
+  const terms = contentTerms(question);
+  return { matched: scoreText(terms, text), firstHit: firstHit(terms, text) };
 }
 
 /** A heading: at most five words, no digit, no sentence punctuation. */
