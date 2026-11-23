@@ -7,15 +7,27 @@ import { factSourceLabel } from './fact-source-label.js';
 // facts: it never states eligibility, claim approval or payable money as a promise; every number comes from the facts or from
 // procedure-planning.js. Wording is DRAFT and FOR LEGAL REVIEW.
 
-const TOPIC_NAME = Object.freeze({ copay_percent: 'a co-payment', copay_zone_percent: 'a co-payment', room_rent_limit: 'a room rent limit', room_category: 'a room rent limit', waiting_ped: 'a waiting period', waiting_initial: 'a waiting period', waiting_specific: 'a waiting period', sub_limit: 'a sub-limit', deductible: 'a deductible' });
-
+// A plain phrase for every key of TOPIC_RULES (chat-intent.js), so no template shows an internal key. A key without a phrase reads as "this" (G6).
+export const TOPIC_NAME = Object.freeze({
+  room_rent_limit: 'a room rent limit', room_rent_text: 'a room rent limit', room_category: 'a room rent limit', icu_limit: 'an ICU limit', icu_limit_text: 'an ICU limit',
+  copay_percent: 'a co-payment', copay_zone_percent: 'a co-payment', sub_limit: 'a sub-limit', deductible: 'a deductible',
+  waiting_ped: 'a waiting period', waiting_initial: 'a waiting period', waiting_specific: 'a waiting period', waiting_maternity: 'a maternity waiting period', maternity_covered: 'maternity cover',
+  sum_insured: 'the sum insured', restoration_available: 'restoration of the sum insured', clause_restoration: 'restoration of the sum insured', day_care_covered: 'day care cover',
+  pre_hospitalisation_days: 'pre-hospitalisation cover', post_hospitalisation_days: 'post-hospitalisation cover', ambulance_limit: 'an ambulance limit',
+  renewal_date: 'the policy period', end_date: 'the policy period', policy_period: 'the policy period', grace_period: 'a grace period', free_look_period: 'a free look period',
+  ncb_current: 'a no-claim bonus', ncb_max: 'a no-claim bonus', network_type: 'cashless treatment', cashless_non_network: 'cashless treatment', pre_authorisation_required: 'pre-authorisation',
+  claim_intimation_window: 'the time to inform the insurer', claim_submission_deadline: 'the claim submission deadline', premium_total: 'the premium', clause_ayush: 'AYUSH treatment',
+  mental_health_covered: 'mental health cover', portability_allowed: 'portability', clause_exclusion: 'the list of what is not covered',
+});
+export const topicName = key => TOPIC_NAME[key] ?? 'this';
+const topicList = keys => [...new Set(keys.map(topicName))];
 
 /**
  * facts: [{ factKey, entry, status, value, sourceIds, sourceTier, checkWithInsurer, holdingId }] (confirmed only).
  * conflictKeys: Set of fact keys with an open conflict. clauses: [{ id, page, text }] keyword hits (used only when no fact answers).
  * Resolves { text, usedFacts, status } with status evidence_found | unknown.
  */
-export function buildDeterministicAnswer({ intent, factKeys, facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, missingTopics = [], holdingLines = [], generalWaiting = false }) {
+export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, topicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
@@ -33,7 +45,9 @@ export function buildDeterministicAnswer({ intent, factKeys, facts, conflictKeys
     if (plan.missingInputs.length > 0) lines.push(`To work this out fully I still need: ${plan.missingInputs.map(item => item.replace(/_/g, ' ')).join(', ')}.`);
     if (plan.checks.length === 0) lines.push('I do not have confirmed terms (waiting period, sub-limit, room rent limit or co-payment) for this policy yet, so I cannot compare your plan.');
   } else {
-    for (const key of factKeys) {
+    // Only the facts of the topic the question is about (G4); a question with no single topic lists every key it names.
+    const topicKeys = primaryKeys.length > 0 ? primaryKeys : factKeys;
+    for (const key of topicKeys) {
       const fact = byKey.get(key);
       if (fact) {
         const value = formatFactValue(fact.entry.type, fact.value);
@@ -41,7 +55,7 @@ export function buildDeterministicAnswer({ intent, factKeys, facts, conflictKeys
         used.push(fact);
         lines.push(`- ${fact.entry.label} ${value} (${factSourceLabel(fact) ?? 'on record'}).${fact.checkWithInsurer ? ' Check with your insurer to be sure.' : ''}`);
       } else if (conflictKeys.has(key)) {
-        lines.push(`- Your policy document and the insurer's wording disagree about this (${key.replace(/_/g, ' ')}). Review the difference and choose which is right.`);
+        lines.push(`- Your policy document and the insurer's wording disagree about this (${topicName(key)}). Review the difference and choose which is right.`);
       }
     }
     // The specific-disease waiting period is not read from any document: say so plainly next to the ones that are known.
@@ -59,13 +73,18 @@ export function buildDeterministicAnswer({ intent, factKeys, facts, conflictKeys
         }
         for (const topic of missingTopics) lines.push(`- I did not find "${topic}" in your policy documents. It may simply not be printed there.`);
         lines.push('These are passages as printed; they are not a confirmed term.');
+      } else if (insurerSearched) {
+        // Nothing in the person's documents or the insurer's wording answers: say so plainly, naming the topic (G3).
+        const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
+        const label = named.length > 0 ? named.join(' or ') : topicPhrase ? `anything about ${topicPhrase}` : 'this';
+        lines.push(`I could not find ${label} in your documents or the insurer's wording for your plan. Please check with your insurer.`);
       } else if (searchedClauses) {
-        const named = factKeys.slice(0, 2).map(key => TOPIC_NAME[key] ?? key.replace(/_/g, ' '));
+        const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0
-          ? `I did not find ${[...new Set(named)].join(' or ')} in your policy documents. It may simply not be printed there. Please check with your insurer.`
+          ? `I did not find ${named.join(' or ')} in your policy documents. It may simply not be printed there. Please check with your insurer.`
           : NOT_IN_DOCUMENTS_TEXT);
-      } else if (factKeys.length > 0) {
-        lines.push(`I do not have ${factKeys.slice(0, 2).map(key => key.replace(/_/g, ' ')).join(' or ')} confirmed for your policy yet.`);
+      } else if (topicKeys.length > 0) {
+        lines.push(`I do not have ${topicList(topicKeys.slice(0, 2)).join(' or ')} confirmed for your policy yet.`);
       } else {
         lines.push('I can answer from the terms confirmed on your policy: for example room rent, waiting periods, co-payment, sub-limits and sum insured. What would you like to know?');
       }

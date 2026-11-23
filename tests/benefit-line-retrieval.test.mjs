@@ -95,11 +95,12 @@ test('a multi-topic question gives one block per topic, including a not-found li
   const { buildDeterministicAnswer } = await import('../src/features/insurance-rules/chat-answer.js');
   const question = 'Is knee replacement covered, room rent limit, co-pay?';
   const { answers, missing } = selectTopicAnswers({ question, clauses });
-  assert.deepEqual(answers.map(pick => pick.clause.id), ['c1']);
-  assert.deepEqual(missing, ['Is knee replacement covered', 'co-pay']);
+  // G5: a knee replacement is a joint replacement, so the joint replacement clause answers it (it used to be reported as not found: the bug).
+  assert.deepEqual(answers.map(pick => pick.clause.id), ['c2', 'c1']);
+  assert.deepEqual(missing, ['co-pay']);
   const built = buildDeterministicAnswer({ intent: 'coverage_question', factKeys: [], facts: [], clauses: answers.map(pick => ({ ...pick.clause, window: pick.text })), searchedClauses: true, missingTopics: missing });
   assert.match(built.text, /Room Rent At Actuals/);
-  assert.match(built.text, /did not find "Is knee replacement covered"/);
+  assert.match(built.text, /Joint replacement surgery/);
   assert.match(built.text, /did not find "co-pay"/);
   assert.deepEqual(selectTopicAnswers({ question: 'Does it cover dental?', clauses }), { answers: [], missing: [] });
 });

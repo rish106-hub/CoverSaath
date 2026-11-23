@@ -28,6 +28,18 @@ const UNAVAILABLE_RESERVATION_USD = 0.000001;
 const NO_FAILOVER = new Set(['ungated_model_input', 'budget_refused', 'budget_not_configured', 'reservation_limit', 'reservation_exceeded', 'input_limit', 'aborted',
   'invalid_gateway_config', 'gateway_busy', 'live_not_configured', 'unsupported_ai_task', 'CONSENT_REQUIRED']);
 
+// G10: a provider failure worth one more try: a network error, a timeout, 408/429/5xx. Never a 4xx, a schema failure or a refusal (those have no status and
+// are not retryable: the same input would fail the same way). The error text and the provider's own message are never read or kept.
+const TRANSIENT_CODES = new Set(['ECONNRESET', 'ETIMEDOUT', 'ECONNREFUSED', 'ECONNABORTED', 'EAI_AGAIN', 'ENOTFOUND', 'EPIPE', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT']);
+export const RETRY_MIN_REMAINING_MS = 3000;
+export function isTransientProviderError(error) {
+  const status = [error?.statusCode, error?.status, error?.lastError?.statusCode, error?.cause?.statusCode].map(Number).find(Number.isInteger);
+  if (status !== undefined) return status === 408 || status === 409 || status === 429 || status >= 500;
+  const code = error?.code ?? error?.cause?.code;
+  if (typeof code === 'string' && TRANSIENT_CODES.has(code)) return true;
+  return error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError';
+}
+
 function flagOn(env) { return env.CHAT_MODEL_ENABLED === 'true'; }
 
 function reservationFor(route, limits) {
@@ -106,8 +118,11 @@ export function createChatModelGateway({ env = process.env, router, providerCall
      * the provider: nothing is sent to it); then the gated input is dispatched to it alone. The chain moves on only when the provider answers
      * a typed unavailable or its call fails; a gate, budget, abort or consent failure stops it. Resolves the first answered call as
      * { output, metadata, authorization } (authorization = what `authorize` returned for the provider that answered), or a typed unknown.
+     * `retryTransient` (G10, chat answers only) allows ONE extra attempt in the whole call after a transient failure (isTransientProviderError), only when
+     * `deadlineAt` (epoch ms) leaves more than RETRY_MIN_REMAINING_MS, after `authorize` has re-checked consent for that provider (a refusal or a throw
+     * ends the chain as it does for a first attempt). The retry is a full call: budget reservation, provider_calls row and cost count like any other.
      */
-    async callRouted({ task, input, householdId = null, signal, authorize } = {}) {
+    async callRouted({ task, input, householdId = null, signal, authorize, retryTransient = false, deadlineAt = null } = {}) {
       if (typeof authorize !== 'function') throw new TypeError('authorize is required.');
       if (!GATEWAY_TASK_LIST.includes(task)) throw Object.assign(new Error(`Task ${task} is not a gateway task.`), { code: 'unsupported_ai_task' });
       if (!enabled) return unknownResult(task, 'flag_off');
@@ -117,16 +132,26 @@ export function createChatModelGateway({ env = process.env, router, providerCall
       let consentSkips = 0;
       let lastUnavailable = null;
       let lastError = null;
+      let retriesLeft = retryTransient ? 1 : 0;
       for (const route of candidates) {
-        const authorization = await authorize(route.provider);
+        let authorization = await authorize(route.provider);
         if (authorization === null || authorization === undefined || authorization === false) { consentSkips += 1; continue; }
-        try {
-          const result = await api.call({ task, input, householdId, signal, provider: route.provider });
-          if (result.metadata.calls === 0) { lastUnavailable = result; continue; }
-          return { ...result, authorization };
-        } catch (error) {
-          if (signal?.aborted || NO_FAILOVER.has(error?.code)) throw error;
-          lastError = error;
+        for (;;) {
+          try {
+            const result = await api.call({ task, input, householdId, signal, provider: route.provider });
+            if (result.metadata.calls === 0) lastUnavailable = result;
+            else return { ...result, authorization };
+            break;
+          } catch (error) {
+            if (signal?.aborted || NO_FAILOVER.has(error?.code)) throw error;
+            lastError = error;
+            const timeLeft = deadlineAt === null ? Infinity : deadlineAt - Date.now();
+            if (retriesLeft === 0 || !isTransientProviderError(error) || timeLeft <= RETRY_MIN_REMAINING_MS) break;
+            retriesLeft -= 1;
+            const again = await authorize(route.provider);
+            if (again === null || again === undefined || again === false) break;
+            authorization = again;
+          }
         }
       }
       // Every consented provider failed: a typed failure (never the provider's own message), so the caller falls back to its deterministic path.

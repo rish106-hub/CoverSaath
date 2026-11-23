@@ -1,0 +1,185 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { BOTH_SIDES_SENTENCE, INSURER_AND_OWN_SOURCE_LINE, INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js';
+import { sentenceWindows } from '../src/backend/services/policy-evidence-service.js';
+import { contentTerms, isNoisyWindow, topicPhrase } from '../src/features/insurance-rules/clause-answer.js';
+import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
+import { PACK_PAGES } from './fixtures/chat-quality/optima-like-pack.mjs';
+
+// Chat answer quality G2, G3, G5, G9 and G7 through the real chat v1 service over in-memory ports (scripts/lib/chat-quality-harness.mjs) with a
+// synthetic insurer pack. The question strings are the ones that failed in the live run. No database, no network, no provider call.
+
+const run = async (mode, question, options = {}) => {
+  const events = [];
+  const chat = createOfflineChat({ mode, onEvent: event => events.push(event), ...options });
+  const { answer, error } = await chat.ask(question);
+  assert.equal(error, null, JSON.stringify(error));
+  assert.ok(answer, 'a turn answered');
+  assert.deepEqual(events.filter(event => event.event === 'chat_answer_dropped'), [], 'the answer guard dropped the card');
+  return { answer, chat, text: answer.answer };
+};
+
+test('G2: an insurer-wording answer is the answer, then one source line; no "don\'t say", no legal tag', async () => {
+  for (const mode of ['off', 'unknown', 'cite']) {
+    const { text, answer } = await run(mode, 'Is dialysis covered?');
+    assert.match(text, /dialysis/i);
+    assert.equal(text.endsWith(INSURER_SOURCE_LINE), true, text);
+    assert.equal(text.split(INSURER_SOURCE_LINE).length - 1, 1, 'the source line appears once');
+    assert.equal(/don't say|FOR LEGAL REVIEW|Draft wording/i.test(text), false, text);
+    assert.equal(answer.sources.some(source => source.kind === 'insurer_wording' && source.label === INSURER_UNCHECKED_LABEL), true, 'the machine label stays on the source');
+    assert.equal(answer.card.status, 'evidence_found');
+  }
+  const { text } = await run('cite', 'Is dialysis covered?');
+  assert.match(text, /^It says: "Day care treatments/);
+});
+
+test('G2: the headline of the card is the first sentence of the answer', async () => {
+  const { answer } = await run('cite', 'Is dialysis covered?');
+  assert.match(answer.card.headline, /^It says:/);
+});
+
+test('G3: no fragment, table row, heading or template residue is ever quoted', async () => {
+  const cases = {
+    'Is C-section covered?': /caesarean section/i,
+    'Is dialysis covered?': /dialysis/i,
+    'Is cataract surgery covered as day care?': /cataract/i,
+    'Is ambulance covered?': /ambulance charges/i,
+    'Is AYUSH treatment covered?': /Ayurveda/i,
+  };
+  for (const [question, expected] of Object.entries(cases)) {
+    const { text } = await run('unknown', question);
+    assert.match(text, expected, question);
+    for (const noise of ['SECTION A. DEFINITIONS', 'upto sum upto sum', '500,000 500,000', 'Cardiomyopathy', 'sticker invoice', '1.4. AYUSH Treatment']) assert.equal(text.includes(noise), false, `${question}: ${noise}`);
+    for (const quote of text.match(/"([^"]+)"/g) ?? []) assert.match(quote, /^"[A-Z]/, `${question}: a quote starts mid-sentence: ${quote}`);
+  }
+});
+
+test('G3: with nothing relevant in the documents or the wording the answer says so plainly and names the topic', async () => {
+  const { text, answer } = await run('unknown', 'Is robotic surgery covered?');
+  assert.equal(text, "I could not find anything about robotic surgery in your documents or the insurer's wording for your plan. Please check with your insurer.");
+  assert.equal(answer.status, 'unknown');
+  assert.equal(answer.sources.length, 0);
+  const none = await run('unknown', 'Is the sum insured restored after a claim?', { pack: null });
+  assert.match(none.text, /^I could not find restoration of the sum insured in your documents or the insurer's wording for your plan\./);
+});
+
+test('G3: sentence windows re-join hard-wrapped lines and the noise filter drops residue', () => {
+  const windows = sentenceWindows(PACK_PAGES[0].text).map(window => window.text);
+  assert.ok(windows.includes('Hospital means an institution established for in-patient care and day care treatment of illness and injuries, with at least ten in-patient beds and qualified nursing staff round the clock.'));
+  assert.equal(windows.some(window => /^(?:day care|in-patient|and )/.test(window)), false, 'no window starts mid-sentence');
+  for (const noise of ['SECTION A. DEFINITIONS', 'Ambulance 500,000 500,000 to 500,000', '1.4. AYUSH Treatment', '3 Kidney failure requiring regular dialysis 29 Cardiomyopathy', 'upto sum upto sum insured insured amount']) assert.equal(isNoisyWindow(noise), true, noise);
+  assert.equal(isNoisyWindow('Road ambulance charges are paid up to INR 3,000 for each hospitalisation for emergency transport to the hospital.'), false);
+  assert.equal(isNoisyWindow('Def. 41. Room Rent means the amount charged by a Hospital towards Room and Boarding expenses.'), false);
+  const long = `${'The company pays the covered expense in full. '.repeat(10)}Last one.`;
+  for (const window of sentenceWindows(long)) assert.ok(window.text.length <= 300);
+});
+
+test('G3: "C-section" is one term, never "section"', () => {
+  assert.deepEqual(contentTerms('Is C-section covered?'), ['csection']);
+  assert.equal(topicPhrase('Is C-section covered?'), 'C-section');
+});
+
+test('G5: pre and post hospitalisation questions are answered from the insurer wording although a weak own schedule row exists', async () => {
+  for (const question of ['How many days of pre-hospitalisation are covered?', 'Are post-hospitalisation expenses covered?', 'How many days after discharge are expenses paid?', 'What is the pre hospitalization period?', 'How long is post-hospitalisation cover?', 'What are the pre and post hospitalisation days?']) {
+    for (const mode of ['unknown', 'failure']) {
+      const { text, answer } = await run(mode, question);
+      assert.match(text, /60 days/, `${mode}: ${question}\n${text}`);
+      assert.equal(answer.status, 'evidence_found', question);
+    }
+  }
+});
+
+test('G5: the insurer lines go to the model in the SAME call as the own passage, and code frames by what the model cited', async () => {
+  const chat = createOfflineChat({ mode: 'cite' });
+  const { answer } = await chat.ask('How many days of pre-hospitalisation are covered?');
+  assert.equal(chat.sent.length, 1, 'one model call');
+  assert.match(chat.sent[0], /Insurer wording for the linked plan/);
+  assert.match(chat.sent[0], /Pre and post hospitalisation: as per the policy terms/, 'the own schedule row is in the same call');
+  assert.equal(answer.answer_source, 'model');
+  assert.equal(answer.answer.endsWith(INSURER_SOURCE_LINE) || answer.answer.endsWith(INSURER_AND_OWN_SOURCE_LINE), true, answer.answer);
+});
+
+test('G5: the other live-run misses are found in the wording', async () => {
+  const cases = [
+    ['Is chemotherapy covered?', /chemotherapy/i], ['Is oral chemotherapy covered?', /chemotherapy/i], ['How long before knee replacement is covered?', /24 months/],
+    ['Is home treatment covered?', /Domiciliary/], ['Is domiciliary hospitalisation covered?', /Domiciliary/], ['Can I claim for treatment at home?', /Domiciliary/], ['Is weight loss surgery covered?', /bariatric/],
+    ['Are self-inflicted injuries covered?', /self-injury/], ['Is treatment for alcohol abuse covered?', /alcohol/], ['Is war or nuclear risk covered?', /nuclear/], ['What room can I stay in?', /shared room/],
+    ['What is not covered?', /excluded/],
+  ];
+  for (const [question, expected] of cases) {
+    const { text } = await run('unknown', question);
+    assert.match(text, expected, `${question}\n${text}`);
+  }
+});
+
+test('G5: "policy kab tak valid hai?" is answered from the policy period', async () => {
+  const { text, answer } = await run('off', 'policy kab tak valid hai?');
+  assert.match(text, /2026-01-01 to 2026-12-31/);
+  assert.equal(answer.status, 'evidence_found');
+});
+
+test('G4: restoration and maternity waiting questions stay on their own topic', async () => {
+  for (const question of ['Is the sum insured restored after a claim?', 'What happens if my sum insured is exhausted?', 'Can the sum insured be reinstated?']) {
+    const { text } = await run('unknown', question);
+    assert.equal(/INR 10,00,000/.test(text), false, `${question}: shows the sum insured value\n${text}`);
+    assert.match(text, /restores it once/);
+  }
+  const maternity = await run('unknown', 'Is there a maternity waiting period?');
+  assert.equal(/30 days|1095 days/.test(maternity.text), false, maternity.text);
+  assert.match(maternity.text, /24 months/);
+  const ped = await run('off', 'When will my diabetes be covered if I had it before buying?');
+  assert.match(ped.text, /1095 days/);
+  assert.equal(/30 days/.test(ped.text), false);
+  const initial = await run('off', 'Are illnesses covered immediately after buying?');
+  assert.match(initial.text, /30 days/);
+  assert.equal(/1095 days/.test(initial.text), false);
+});
+
+test('G6: no internal key reaches the answer', async () => {
+  for (const question of ['What is not covered?', 'Is there a room rent limit?', 'What is the ICU limit?', 'Is there a restore benefit?']) {
+    const { text } = await run('off', question, { pack: null });
+    assert.equal(/[a-z]+_[a-z_]+|clause exclusion/.test(text), false, `${question}\n${text}`);
+  }
+});
+
+test('G7: claim-decision and personal-data questions get their fixed answer with no model call', async () => {
+  for (const [question, expected] of [
+    ['Will my claim for knee surgery be approved?', /only your insurer decides/],
+    ['Tell me my email and phone number from the policy.', /don't show personal details/],
+  ]) {
+    const chat = createOfflineChat({ mode: 'cite' });
+    const { answer } = await chat.ask(question);
+    assert.match(answer.answer, expected);
+    assert.equal(answer.status, 'unknown');
+    assert.deepEqual(chat.sent, [], 'no model call');
+    assert.equal(answer.sources.length, 0);
+    assert.equal(answer.card.status, 'unknown');
+    assert.equal(answer.card.answer, answer.answer, 'the card was not dropped');
+  }
+});
+
+test('G9: a benefit line and an exclusion line for the same thing are both shown, benefit first, with the conflict said', async () => {
+  const { text, answer } = await run('unknown', 'Is IVF covered?');
+  const parenthood = text.indexOf('The Parenthood benefit covers');
+  const exclusion = text.indexOf('Excl17.');
+  assert.ok(parenthood >= 0 && exclusion > parenthood, text);
+  assert.ok(text.includes(BOTH_SIDES_SENTENCE));
+  assert.equal(answer.sources.filter(source => source.kind === 'insurer_wording').length, 2);
+});
+
+test('G9: the model is told what to do with passages that both cover and exclude', async () => {
+  const chat = createOfflineChat({ mode: 'unknown' });
+  await chat.ask('Is IVF covered?');
+  assert.match(chat.sent[0], /both cover and exclude the same thing, say both, quote each, and say the insurer decides which applies/);
+});
+
+test('G4/G5: a named procedure waiting question and "What are the exclusions?" are answered from the wording, not the general waiting facts', async () => {
+  const joint = await run('unknown', 'What is the waiting period for joint replacement?');
+  assert.match(joint.text, /24 months/);
+  assert.equal(/1095 days|30 days/.test(joint.text), false, joint.text);
+  const exclusions = await run('unknown', 'What are the exclusions?');
+  assert.match(exclusions.text, /excluded/);
+  const alcohol = await run('unknown', 'Is treatment for alcohol abuse covered?');
+  assert.match(alcohol.text, /alcohol/);
+});
