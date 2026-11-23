@@ -10,9 +10,9 @@ import { readBody } from '../http/request.js';
 //   GET  /api/v1/holdings/{id}/conflicts                    every conflict of the holding (pending and closed)
 //   POST /api/v1/holdings/{id}/conflicts/{cid}/resolve      body { chosenFactId, alternativeIndex? }: the owner's choice
 //   POST /api/v1/holdings/{id}/facts/{factId}/confirm       no body (any field is refused, 400): the owner confirms a printed reading of a
-//                                                           personal value; the server copies the value of that reading into a user_declaration
-//                                                           row (capture_method box_confirm). Product terms answer 409
-//                                                           MEMORY_CONFIRM_PRODUCT_TERM_PENDING. A missing, superseded or other holding's fact is 404
+//                                                           personal value or product term; the server copies the value of that reading into a
+//                                                           user_declaration row (capture_method reading_confirm, citing the reading). An insurer
+//                                                           reading needs a quote. A missing, superseded or other holding's fact is 404
 //
 // A resolution is stored as a new user_declaration row (capture_method conflict_resolution, status user_confirmed); the machine
 // readings stay. Wording shown to the owner around a choice on a product term (check with the insurer) is FOR LEGAL REVIEW.

@@ -199,8 +199,9 @@ export function resolveSlot({ factKey, own = null, ida = null, declaration = nul
     const fresh = machine.filter(row => !resolved.includes(row.id));
     const freshDiffers = fresh.some(row => row.status === 'conflicting'
       || equalityKey(entry.type, row.value) !== equalityKey(entry.type, declaration.value));
-    if (declaration.captureMethod === 'conflict_resolution') {
-      // A later machine row with a different value makes the slot conflicting again; nothing is overwritten silently.
+    // A conflict resolution, or a confirmed printed reading (reading_confirm, ADR 0032 amendment), covers the rows it cites. A later
+    // machine row with a different value makes the slot conflicting again; nothing is overwritten silently.
+    if (declaration.captureMethod === 'conflict_resolution' || declaration.captureMethod === 'reading_confirm') {
       if (!covered && freshDiffers) return out('conflicting', null, null, [declaration, ...machine], distinctValues(entry.type, [declaration.value, ...machineValues]));
       return out('user_confirmed', declaration.value, 'user_declaration', [declaration, ...machine], productTerm ? distinctValues(entry.type, machineValues) : []);
     }

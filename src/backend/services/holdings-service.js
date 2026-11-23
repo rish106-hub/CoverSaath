@@ -450,7 +450,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
     },
 
     /**
-     * The owner confirms a printed reading (personal value only; issue 217, FOR LEGAL REVIEW). The body carries nothing: a value field is
+     * The owner confirms a printed reading (personal value or product term; issues 217 and 218, FOR LEGAL REVIEW). The body carries nothing: a value field is
      * refused, because the value is copied server-side from the cited reading (repository.confirmReading).
      */
     async confirmReading({ holding, factId, adultId, body = {} }) {

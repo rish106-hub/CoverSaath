@@ -564,11 +564,11 @@ export class HoldingPipelineRepository {
   }
 
   /**
-   * The owner confirms a printed reading of a personal value (issue 217, FOR LEGAL REVIEW). The value is NEVER taken from the client: it is
-   * copied here from the cited current own_pdf / ida_wording row (extracted_unverified) of this holding into a NEW user_declaration row
-   * (capture_method box_confirm, status user_confirmed, resting on the same consent grant and document as the reading, so revocation and
-   * document erasure remove it like any declaration). The machine row stays. Product terms are refused until the product-term slice.
-   * Repeating with the same current value returns the existing row.
+   * The owner confirms a printed reading (issues 217 and 218, ADR 0032 amendment, FOR LEGAL REVIEW). The value is NEVER taken from the
+   * client: it is copied here from the cited current own_pdf row, or ida_wording row that carries a quote (extracted_unverified), of this
+   * holding into a NEW user_declaration row (capture_method reading_confirm, resolves_fact_ids = [the cited row], status user_confirmed,
+   * resting on the same consent grant and document as the reading, so revocation and document erasure remove it like any declaration).
+   * The machine row stays. Personal values and product terms both qualify (migration 073). Repeating with the same value returns the row.
    */
   async confirmReading({ holding, factId, adultId }) {
     const householdId = holding.householdId;
@@ -579,9 +579,10 @@ export class HoldingPipelineRepository {
       if (!cited) throw coded('MEMORY_FACT_NOT_FOUND', 'The reading was not found.', 404);
       const entry = getPolicyFactKey(cited.factKey);
       if (!entry || cited.scopeKey !== '') throw coded('MEMORY_FACT_NOT_FOUND', 'The reading was not found.', 404);
-      if (entry.factClass === 'product_term') throw coded('MEMORY_CONFIRM_PRODUCT_TERM_PENDING', 'A product term cannot be confirmed here yet. Check it with the insurer.', 409);
-      if (entry.factClass !== 'personal_value') throw coded('MEMORY_CONFIRM_NOT_ALLOWED', 'This reading cannot be confirmed here.', 409);
-      if (!['own_pdf', 'ida_wording'].includes(cited.tier) || cited.status !== 'extracted_unverified' || equalityKey(entry.type, cited.value) === null) {
+      if (!['personal_value', 'product_term'].includes(entry.factClass)) throw coded('MEMORY_CONFIRM_NOT_ALLOWED', 'This reading cannot be confirmed here.', 409);
+      const quoted = typeof cited.reference?.quote === 'string' && cited.reference.quote.trim() !== '';
+      if (!['own_pdf', 'ida_wording'].includes(cited.tier) || (cited.tier === 'ida_wording' && !quoted)
+        || cited.status !== 'extracted_unverified' || equalityKey(entry.type, cited.value) === null) {
         throw coded('MEMORY_CONFIRM_NOT_ALLOWED', 'Only a reading that is not yet checked can be confirmed.', 409);
       }
       const previous = current.find(row => row.factKey === cited.factKey && row.scopeKey === '' && row.tier === 'user_declaration');
@@ -595,10 +596,10 @@ export class HoldingPipelineRepository {
         fact_key: cited.factKey, scope_key: '', key_schema: POLICY_FACT_REGISTRY_VERSION, fact_class: entry.factClass, source_tier: 'user_declaration',
         status: 'user_confirmed', value_enc: this.crypto.seal(MEMORY, 'value_enc', id, canonicalJson({ alternatives: [], value: cited.value })),
         consent_grant_id: cited.consentGrantId, source_document_id: holding.documentId, declared_by_adult_id: adultId,
-        capture_method: 'box_confirm', resolves_fact_ids: [], derivation_version: COLLATE_VERSION, supersedes_id: previous?.id ?? null, created_at: at,
+        capture_method: 'reading_confirm', resolves_fact_ids: [cited.id], derivation_version: COLLATE_VERSION, supersedes_id: previous?.id ?? null, created_at: at,
       });
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'memory.declaration_confirmed', resourceType: 'policy_holding', resourceId: holding.id,
-        payload: { captureMethod: 'box_confirm' } });
+        payload: { captureMethod: 'reading_confirm', factClass: entry.factClass } });
       return Object.freeze({ factId: id, factKey: cited.factKey, replay: false });
     }, { locks: [householdLock(householdId)] });
   }
