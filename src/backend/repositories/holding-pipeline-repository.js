@@ -563,6 +563,46 @@ export class HoldingPipelineRepository {
     }, { locks: [householdLock(householdId)] });
   }
 
+  /**
+   * The owner confirms a printed reading of a personal value (issue 217, FOR LEGAL REVIEW). The value is NEVER taken from the client: it is
+   * copied here from the cited current own_pdf / ida_wording row (extracted_unverified) of this holding into a NEW user_declaration row
+   * (capture_method box_confirm, status user_confirmed, resting on the same consent grant and document as the reading, so revocation and
+   * document erasure remove it like any declaration). The machine row stays. Product terms are refused until the product-term slice.
+   * Repeating with the same current value returns the existing row.
+   */
+  async confirmReading({ holding, factId, adultId }) {
+    const householdId = holding.householdId;
+    return this.database.transaction(async () => {
+      const at = this.clock().toISOString();
+      const current = await this.currentMemory({ householdId, holdingId: holding.id });
+      const cited = current.find(row => row.id === factId);
+      if (!cited) throw coded('MEMORY_FACT_NOT_FOUND', 'The reading was not found.', 404);
+      const entry = getPolicyFactKey(cited.factKey);
+      if (!entry || cited.scopeKey !== '') throw coded('MEMORY_FACT_NOT_FOUND', 'The reading was not found.', 404);
+      if (entry.factClass === 'product_term') throw coded('MEMORY_CONFIRM_PRODUCT_TERM_PENDING', 'A product term cannot be confirmed here yet. Check it with the insurer.', 409);
+      if (entry.factClass !== 'personal_value') throw coded('MEMORY_CONFIRM_NOT_ALLOWED', 'This reading cannot be confirmed here.', 409);
+      if (!['own_pdf', 'ida_wording'].includes(cited.tier) || cited.status !== 'extracted_unverified' || equalityKey(entry.type, cited.value) === null) {
+        throw coded('MEMORY_CONFIRM_NOT_ALLOWED', 'Only a reading that is not yet checked can be confirmed.', 409);
+      }
+      const previous = current.find(row => row.factKey === cited.factKey && row.scopeKey === '' && row.tier === 'user_declaration');
+      if (previous && previous.status === 'user_confirmed' && equalityKey(entry.type, previous.value) === equalityKey(entry.type, cited.value)) {
+        return Object.freeze({ factId: previous.id, factKey: cited.factKey, replay: true });
+      }
+      if (previous) await this.#supersede(householdId, previous.id, at);
+      const id = `hmf-${randomUUID()}`;
+      await this.#insertMemory({
+        id, household_id: householdId, holding_id: holding.id, policy_id: holding.policyId, subject_member_id: null, member_scope: 'policy',
+        fact_key: cited.factKey, scope_key: '', key_schema: POLICY_FACT_REGISTRY_VERSION, fact_class: entry.factClass, source_tier: 'user_declaration',
+        status: 'user_confirmed', value_enc: this.crypto.seal(MEMORY, 'value_enc', id, canonicalJson({ alternatives: [], value: cited.value })),
+        consent_grant_id: cited.consentGrantId, source_document_id: holding.documentId, declared_by_adult_id: adultId,
+        capture_method: 'box_confirm', resolves_fact_ids: [], derivation_version: COLLATE_VERSION, supersedes_id: previous?.id ?? null, created_at: at,
+      });
+      await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'memory.declaration_confirmed', resourceType: 'policy_holding', resourceId: holding.id,
+        payload: { captureMethod: 'box_confirm' } });
+      return Object.freeze({ factId: id, factKey: cited.factKey, replay: false });
+    }, { locks: [householdLock(householdId)] });
+  }
+
   #chosenValue(row, alternativeIndex) {
     if (row.status !== 'conflicting') return row.value;
     const alternatives = row.alternatives ?? [];

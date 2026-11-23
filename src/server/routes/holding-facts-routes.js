@@ -9,6 +9,10 @@ import { readBody } from '../http/request.js';
 //                                                           { pageId, blockIndex, documentKind: 'policy_schedule' | 'policy_wording' | ... | null }
 //   GET  /api/v1/holdings/{id}/conflicts                    every conflict of the holding (pending and closed)
 //   POST /api/v1/holdings/{id}/conflicts/{cid}/resolve      body { chosenFactId, alternativeIndex? }: the owner's choice
+//   POST /api/v1/holdings/{id}/facts/{factId}/confirm       no body (any field is refused, 400): the owner confirms a printed reading of a
+//                                                           personal value; the server copies the value of that reading into a user_declaration
+//                                                           row (capture_method box_confirm). Product terms answer 409
+//                                                           MEMORY_CONFIRM_PRODUCT_TERM_PENDING. A missing, superseded or other holding's fact is 404
 //
 // A resolution is stored as a new user_declaration row (capture_method conflict_resolution, status user_confirmed); the machine
 // readings stay. Wording shown to the owner around a choice on a product term (check with the insurer) is FOR LEGAL REVIEW.
@@ -16,6 +20,7 @@ import { readBody } from '../http/request.js';
 const FACTS = /^\/api\/v1\/holdings\/([^/]+)\/facts$/;
 const CONFLICTS = /^\/api\/v1\/holdings\/([^/]+)\/conflicts$/;
 const RESOLVE = /^\/api\/v1\/holdings\/([^/]+)\/conflicts\/([^/]+)\/resolve$/;
+const CONFIRM = /^\/api\/v1\/holdings\/([^/]+)\/facts\/([^/]+)\/confirm$/;
 const ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
 const notFound = () => Object.assign(new Error('The holding was not found.'), { code: 'HOLDING_NOT_FOUND', statusCode: 404 });
@@ -37,10 +42,18 @@ export async function handleHoldingFactsRoute({ req, url, principal, services })
   const facts = url.pathname.match(FACTS);
   const conflicts = url.pathname.match(CONFLICTS);
   const resolve = url.pathname.match(RESOLVE);
-  if (!((facts || conflicts) && req.method === 'GET') && !(resolve && req.method === 'POST')) return null;
+  const confirm = url.pathname.match(CONFIRM);
+  if (!((facts || conflicts) && req.method === 'GET') && !((resolve || confirm) && req.method === 'POST')) return null;
   if (!services.holdings.enabled()) throw Object.assign(new Error('Holdings are disabled.'), { code: 'HOLDINGS_DISABLED', statusCode: 503 });
-  const holdingId = (facts ?? conflicts ?? resolve)[1];
+  const holdingId = (facts ?? conflicts ?? resolve ?? confirm)[1];
   const holding = await requireOwnedHolding({ services, principal, holdingId });
+  if (confirm) {
+    if (!ID.test(confirm[2])) throw Object.assign(new Error('The reading was not found.'), { code: 'MEMORY_FACT_NOT_FOUND', statusCode: 404 });
+    // An empty request needs no content type; a JSON body is read so that any field can be refused.
+    const sent = req.headers['content-type'] ? await readBody(req) : {};
+    const body = await services.holdings.confirmReading({ holding, factId: confirm[2], adultId: principal.adultId, body: sent });
+    return { status: 200, body };
+  }
   if (facts) return { status: 200, body: await services.holdings.facts({ holding }) };
   if (conflicts) return { status: 200, body: await services.holdings.conflicts({ holding }) };
   if (!ID.test(resolve[2])) throw Object.assign(new Error('The conflict was not found.'), { code: 'MEMORY_CONFLICT_NOT_FOUND', statusCode: 404 });
