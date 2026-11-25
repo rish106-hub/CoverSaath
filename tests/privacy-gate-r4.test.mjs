@@ -38,8 +38,8 @@ function assertNoFragments(label, body, fragments) {
 }
 
 test('gate version is v11', () => {
-  assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v11');
-  assert.equal(toModel('Room rent limit is 5000.').audit.gateVersion, 'knowvia-privacy-evidence-v11');
+  assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v12');
+  assert.equal(toModel('Room rent limit is 5000.').audit.gateVersion, 'knowvia-privacy-evidence-v12');
 });
 
 test('N1: whitespace runs do not defeat identifier detection (storage and model)', () => {

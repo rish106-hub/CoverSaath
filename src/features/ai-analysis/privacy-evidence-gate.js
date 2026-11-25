@@ -13,12 +13,12 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // closed on ID-shaped cells and whole-cell dates. Headers split over two rows are
 // read as one header; tab-separated tables (two or more tab rows) are refused as
 // restricted, because collapsing tabs loses the cell boundaries a header needs.
-// v11: a grouped number (spaced, hyphenated or line-broken) after an ID label such as UHID or member no is masked whole (#241).
+// v12: a grouped number (spaced, hyphenated or line-broken) after an ID label such as UHID or member no is masked whole (#241).
 // v10: ABHA numbers (14 digits, labelled or not) become <HEALTH_ID_n>; confusable letters OCR puts inside an Aadhaar, ABHA or
 // phone number are folded to digits before the rules run; combining marks after a digit and a hyphen at a line end inside a
 // number are normalised; labelled Aadhaar and phone values accept every Unicode hyphen and one line break; a PAN split by
 // spaces or dashes is found.
-export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v11';
+export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v12';
 export const EVIDENCE_DATA_CLASSES = Object.freeze(['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED']);
 // The consent-scope recipient that names the live model provider. A document's
 // derive scope must name this exact recipient before its evidence may be sent
