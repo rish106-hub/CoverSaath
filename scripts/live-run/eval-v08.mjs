@@ -18,6 +18,7 @@
 // Disputes (key_ok != heur_ok) go to --disputes <file> (default disputes.jsonl next to --out).
 // Usage: JOURNEY_STATE=<path> node scripts/live-run/eval-v08.mjs --arm deterministic --out <file> [--limit N] [--ids a,b]
 import { readFile, writeFile } from 'node:fs/promises';
+import { resolveAdultId } from './v08-adult-id.mjs';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -79,8 +80,9 @@ if (!rescore) {
   headers = { authorization: `Bearer ${state.token}`, 'content-type': 'application/json' };
   // Chat grant for the model arm (FOR LEGAL REVIEW wording lives in the product; this only creates the synthetic grant).
   if (arm === 'model' || arm === 'digest') {
-    const me = await api(`/api/v1/households/${state.householdId}`);
-    const adultId = me.data?.owner?.id ?? me.data?.household?.ownerAdultId ?? me.data?.adults?.[0]?.id ?? process.env.EVAL_ADULT_ID;
+    // GET /api/v1/households/{id} carries no adult id; the owner id comes from the journey state (see v08-adult-id.mjs).
+    let adultId;
+    try { adultId = resolveAdultId(null, process.env, state); } catch (error) { console.error(error.message); process.exit(2); }
     const g = await api('/api/v1/consents', { householdId: state.householdId, subjectAdultId: adultId, grantedToActor: 'gemini', purpose: 'coverage_reconstruction',
       scopes: [{ resourceType: 'household', action: 'derive', dataCategory: 'insurance_question', recipient: 'gemini' }] });
     console.log('model arm grant', g.status, g.data?.error?.code ?? '');

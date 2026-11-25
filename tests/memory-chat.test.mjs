@@ -163,7 +163,9 @@ test('success: memorise embeds redacted passages, a room-rent question cites the
   assert.deepEqual([turnRows[1].role, turnRows[1].answer_source, turnRows[1].provider, turnRows[1].model], ['assistant', 'model', 'anthropic', 'claude-sonnet-5-5']);
   assert.match(turnRows[1].redacted_prompt_hash, /^[0-9a-f]{64}$/);
   const trace = await services.chatRepository.trace({ householdId: a.household, turnId: answer.turn_id });
-  assert.deepEqual([trace.mode, trace.factIds.includes(ids.room_rent_limit), trace.holdingIds], ['facts_only', true, [holding.id]]);
+  // #254 (F2, spec fix-not-called.md sec 6): "Asha asks: ..." leaves the content terms "asha" and "ask" beyond the stored value, so the turn reaches past code to
+  // retrieval (a cost-only change). The cited fact id and the audited holding below are what this test proves.
+  assert.deepEqual([trace.mode, trace.factIds.includes(ids.room_rent_limit), trace.holdingIds], ['keyword', true, [holding.id]]);
 });
 
 test('procedure planning: waiting period, sub-limit, room rent and co-pay are computed in code; no model needed', opts, async t => {
