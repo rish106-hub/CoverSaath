@@ -143,3 +143,29 @@ test('R2: the question keeps its own terms when the expansion is appended', () =
   for (const term of contentTerms(ask)) assert.ok(widened.includes(term), term);
   assert.ok(widened.length > contentTerms(ask).length);
 });
+
+// ---- R3 safety: the identity/schedule/contact filters still see the joined window
+test('R3: a joined window that holds a schedule, identity or contact label is dropped, not returned', () => {
+  const cases = [
+    'Policy Schedule shows the sum insured chosen by the insured person.',
+    'Name of the insured: Test Person One',
+    'Write to the grievance cell at grievance@insurer.example for help.',
+  ];
+  for (const second of cases) {
+    const body = packOf([
+      { id: 'd1:p1:c0', documentId: 'd1', pageNumber: 1, text: 'The insurer will settle the claim within thirty days of the last document and' },
+      { id: 'd1:p1:c1', documentId: 'd1', pageNumber: 1, text: second },
+    ]);
+    const found = insurerPackWindows({ body, match: line => !/@/.test(line), limit: 10 });
+    assert.ok(found.every(x => !/policy schedule|name of the insured|@/i.test(x.line)), `${second} -> ${JSON.stringify(found.map(x => x.line))}`);
+  }
+});
+
+test('R3: the passages route keeps one chunk per line source; chunk ids are not changed by the join', async () => {
+  const { insurerPackLines } = await import('../src/backend/services/policy-evidence-service.js');
+  const body = packOf([
+    { id: 'd1:p1:c0', documentId: 'd1', pageNumber: 1, text: 'First chunk line of wording about notice.' },
+    { id: 'd1:p1:c1', documentId: 'd1', pageNumber: 1, text: 'Second chunk line of wording about notice.' },
+  ]);
+  assert.deepEqual(insurerPackLines({ body, match: everything, limit: 10 }).map(x => x.chunkId), ['d1:p1:c0', 'd1:p1:c1']);
+});

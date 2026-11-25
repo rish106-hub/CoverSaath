@@ -60,7 +60,9 @@ const WORDING_POLL_MS = 500;
 // WHY / TODO (many linked policies): the budget and the cap are shared across all holdings, and ranked scores come from a per-pack IDF table, so a
 // score on one pack is not comparable with a score on another. Before several policies are linked, give each holding a share of the budget
 // (floor(budget / holdings), at least one line per holding that has any score > 0), normalise scores per pack (rank percentile or a shared IDF over
-// the household's packs), and label each source with its policy name. Own-document passages and insurer packs stay separate tiers.
+// the household's packs), and label each source with its policy name.
+// Also: the ranked dedupe in insurer-wording-service.js (lineDedupeKey) works across packs, so the same IRDAI standard sentence in a second policy is
+// dropped and that policy loses its citation; key the dedupe per holding before several policies are linked. Own-document passages and insurer packs stay separate tiers.
 const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 24, fallback: 24 });
 const INSURER_MODEL_CHARS = Object.freeze({ min: 600, max: 6000, fallback: 2400 });
 const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 0 });

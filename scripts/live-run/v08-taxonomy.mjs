@@ -21,6 +21,8 @@ const rows = readFileSync(runPath, 'utf8').split('\n').filter(Boolean).map(l => 
   .filter(r => !only || split[r.id] === only);
 
 const mod = await import(pathToFileURL(path.join(ROOT, 'src/backend/services/insurer-wording-service.js')).href);
+const chat = await import(pathToFileURL(path.join(ROOT, 'src/backend/services/chat-v1-service.js')).href);
+const synonyms = await import(pathToFileURL(path.join(ROOT, 'src/features/insurance-rules/insurance-synonyms.js')).href);
 const port = await import(pathToFileURL(path.join(ROOT, 'src/backend/services/reference-data-port.js')).href);
 const body = JSON.parse(readFileSync(pagesPath, 'utf8'));
 const versionId = body.version.versionId;
@@ -37,8 +39,11 @@ async function retrievalHit(q) {
   if (quotes.length === 0) return null;
   const args = { householdId: 'h', holdingIds: ['x'], question: q.question };
   const floor = await wording.linesFor({ ...args, limit: 3, mode: 'floor' });
-  const ranked = (await wording.linesFor({ ...args, limit: 8, mode: 'ranked' })).filter(item => item.score >= 4);
-  return hit([...floor, ...ranked], quotes);
+  // Same selection as a chat turn: widened ranked query, character budget, score above the minimum.
+  const budget = chat.insurerBudgetFromEnv({});
+  const lay = synonyms.expandLay(q.question);
+  const ranked = await wording.linesFor({ ...args, question: lay ? `${q.question} ${lay}` : q.question, limit: budget.modelCap, mode: 'ranked' });
+  return hit(chat.selectInsurerModelLines({ floorLines: floor, ranked, ...budget }), quotes);
 }
 
 const CAUSES = ['provider_failure', 'guard_dropped', 'not_called', 'retrieval_miss', 'model_unknown_with_gold', 'model_wrong', 'router_declined', 'scorer_miss', 'gold_wrong'];
