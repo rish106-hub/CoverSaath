@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { BOTH_SIDES_SENTENCE, INSURER_AND_OWN_SOURCE_LINE, INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js';
 import { sentenceWindows } from '../src/backend/services/policy-evidence-service.js';
+import { NOMINEE_ANSWER, OPTIONAL_COVERS_ANSWER, PAYOUT_CALC_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { NOT_FOUND_TEXT, buildDeterministicAnswer } from '../src/features/insurance-rules/chat-answer.js';
 import { contentTerms, isNoisyWindow, topicPhrase } from '../src/features/insurance-rules/clause-answer.js';
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
@@ -198,4 +199,23 @@ test('W4: the not-found line never echoes user words', () => {
   const missing = buildDeterministicAnswer({ ...base, insurerSearched: false, clauses: [{ id: 'c', page: 1, text: 'Some passage as printed here.' }], missingTopics: ['zzqx'] }).text;
   assert.equal(missing.includes('zzqx'), false);
   assert.match(missing, /Some of what you asked is not printed/);
+});
+
+test('schedule pointers: nominee, optional covers and payout maths get the fixed line, no echo', async () => {
+  const nominee = await run('unknown', 'Who is my nominee?');
+  assert.equal(nominee.text, NOMINEE_ANSWER);
+  assert.match(nominee.text, /schedule/);
+  assert.equal(/\d{4,}/.test(nominee.text), false);
+  const covers = await run('unknown', 'Which optional covers are active?');
+  assert.equal(covers.text, OPTIONAL_COVERS_ANSWER);
+  const payout = await run('unknown', 'Calculate how much I get for a 3 lakh bill');
+  assert.equal(payout.text, PAYOUT_CALC_ANSWER);
+  assert.equal(payout.text.includes('3 lakh'), false);
+});
+
+test('schedule pointers: coverage questions are not caught', async () => {
+  for (const question of ['Is cataract covered?', 'What is my sum insured?', 'How much is the room rent limit?']) {
+    const { text } = await run('unknown', question);
+    assert.equal([NOMINEE_ANSWER, OPTIONAL_COVERS_ANSWER, PAYOUT_CALC_ANSWER].includes(text), false, question);
+  }
 });
