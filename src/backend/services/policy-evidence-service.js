@@ -223,7 +223,9 @@ export function sentenceWindows(text, { max = WINDOW_MAX } = {}) {
       const cut = rest.slice(0, max);
       const ends = [...cut.matchAll(/[.;]\s+(?=[A-Z(])/g)];
       const at = ends.length ? ends[ends.length - 1].index + 1 : cut.lastIndexOf(' ');
-      const end = at > max / 3 ? at : max;
+      // No sentence end early enough: cut at the last space so a window never ends mid-word.
+      const space = cut.lastIndexOf(' ');
+      const end = at > max / 3 ? at : (space > max / 3 ? space : max);
       out.push({ text: rest.slice(0, end).trim() });
       rest = rest.slice(end).trim();
     }
@@ -296,8 +298,17 @@ export function insurerPackWindows({ body, match, limit }) {
   for (const document of Array.isArray(body.documents) ? body.documents : []) {
     for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256);
   }
+  // The pack chunker cuts every ~1200 characters, often mid-sentence, so the subject term lands in one window and the rule in the next. Consecutive
+  // chunks of the same document and page are therefore windowed as one text. Never across pages: the page citation and page hash must stay exact.
+  // The group keeps the first chunk's id; nothing re-reads a chunk by id, and the quote is checked against the window text.
+  const groups = [];
   for (const chunk of body.chunks) {
     if (typeof chunk?.text !== 'string' || !Number.isSafeInteger(chunk.pageNumber) || chunk.pageNumber < 1) continue;
+    const last = groups[groups.length - 1];
+    if (last && last.documentId === chunk.documentId && last.pageNumber === chunk.pageNumber) last.text += `\n${chunk.text}`;
+    else groups.push({ id: chunk.id, documentId: chunk.documentId, pageNumber: chunk.pageNumber, text: chunk.text });
+  }
+  for (const chunk of groups) {
     const pageSha256 = shaOf.get(`${chunk.documentId}|${chunk.pageNumber}`);
     if (typeof pageSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(pageSha256)) continue;
     for (const { text: line } of sentenceWindows(chunk.text)) {

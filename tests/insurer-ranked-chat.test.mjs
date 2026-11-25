@@ -71,17 +71,17 @@ async function scenario(t, { lines, env: override = {} }) {
 }
 const answerOf = out => out.find(([event]) => event === 'answer')[1];
 
-test('C1: a weak ranked match (all scores below the minimum) reaches no model prompt; a zero minimum lets it through', opts, async t => {
+test('C1: a weak ranked match reaches no model prompt when CHAT_INSURER_MIN_SCORE is raised; the default minimum lets it through', opts, async t => {
   const question = 'Does my policy cover a helicopter rescue in winter?';
-  const s = await scenario(t, { lines: [COVER, ...WEAK] });
+  const s = await scenario(t, { lines: [COVER, ...WEAK], env: { CHAT_INSURER_MIN_SCORE: '4' } });
   const ranked = await s.linesFor(question, { mode: 'ranked', limit: 8 });
   assert.ok(ranked.length > 0, 'the question must overlap the pack weakly, or the test proves nothing');
   assert.ok(ranked.every(item => item.score < 4 && item.floor === false), JSON.stringify(ranked.map(x => [x.score, x.floor])));
   await s.turn(question);
   const all = [COVER, ...WEAK];
   assert.ok(!s.sent.some(prompt => all.some(line => prompt.includes(line))), 'no pack line in any model prompt');
-  // Control: with the minimum at 0 the same weak line is sent, so the floor above is what kept it out.
-  const open = await scenario(t, { lines: [COVER, ...WEAK], env: { CHAT_INSURER_MIN_SCORE: '0' } });
+  // Control: with the default minimum (above 0, any shared term) the same weak line is sent, so the override above is what kept it out.
+  const open = await scenario(t, { lines: [COVER, ...WEAK] });
   await open.turn(question);
   assert.ok(open.sent.some(prompt => ranked.some(item => prompt.includes(item.line))), 'control: weak line reaches the model at min score 0');
 });

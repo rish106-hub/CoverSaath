@@ -340,7 +340,7 @@ Checks:
   - Covered by tests for tenant, consent, non-owner, deadline and confirm stage.
 - **Ranked insurer retrieval for the model.**
   - Code-quoted answers keep the floor lines exactly as before, including the benefit/exclusion pair.
-  - The model additionally gets up to 8 lines (`CHAT_INSURER_LINES`) ranked by IDF-weighted term overlap across the whole pack, with no floor. Lines scoring below `CHAT_INSURER_MIN_SCORE` (default 4) are dropped.
+  - The model additionally gets ranked lines (IDF-weighted term overlap across the whole pack, no floor) after the floor lines, in score order, within a 2400-character budget (`CHAT_INSURER_CHARS`, 600 to 6000; floor lines count first, the first ranked line is always taken) and at most 24 lines (`CHAT_INSURER_LINES`). A ranked line needs a score strictly above `CHAT_INSURER_MIN_SCORE` (default 0, so one shared query term is enough).
   - Gold line in the model input, offline: **129 → 200 of 370**.
 - **Confirm-plan reply reworded** so the guard keeps it.
 - **No model call for questions the confirmed facts fully answer** (sum insured, pre-existing wait).
