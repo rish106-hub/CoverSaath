@@ -9,7 +9,7 @@ import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js'
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
-import { pageRefFor, styleAnswer } from '../../features/insurance-rules/chat-answer-style.js';
+import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
@@ -398,10 +398,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // Audit F5: code, not the model, decides that the cited evidence supports the numbers. Every number in the answer must appear in
     // the formatted value of a cited fact or passage, or in a computed check; otherwise the deterministic answer stands.
     const allowed = [...result.output.factsUsed.map(key => aliasToFact.get(key)?.text ?? ''), ...(plan?.checks ?? []).map(check => check.detail)];
-    const answerText = question.rehydrate(result.output.answer);
+    // Quote marks around a number are removed before the number check and styling: code only drops characters, never a digit.
+    const answerText = unquoteNumbers(question.rehydrate(result.output.answer));
     if (!numbersSupported(answerText, allowed)) return { failed: 'numbers_unverified', calls, meta: usage };
     // Short form: two sentences, 280 characters, and "(policy wording, page N)." when an insurer line is cited. Numbers are re-checked on the styled text.
-    const pageRef = pageRefFor(usedChunks, passages.filter(item => item.line).map(item => ({ id: item.id, page: item.line.page })));
+    const pageRef = pageRefFor(usedChunks, passages.filter(item => item.line).map(item => ({ id: item.id, page: item.line.page, text: item.text })), answerText);
     const plain = styleAnswer(answerText, { pageRef: null });
     let finalText = answerText;
     if (numbersSupported(plain, allowed)) finalText = pageRef ? styleAnswer(answerText, { pageRef }) : plain;

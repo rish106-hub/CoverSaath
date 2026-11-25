@@ -1,5 +1,7 @@
 // Pure answer styling for a model chat answer: at most two sentences, no long quoted spans, one "(policy wording, page N)." reference,
 // 280 characters at most. Code owns numbers, so styling only removes text and never adds a figure other than the page number.
+import { contentTerms } from './clause-answer.js';
+
 const PAGE_REF_RE = /\s*\(policy wording, page \d+\)/gi;
 const LONG_QUOTE_RE = /"[^"]{61,}"/g;
 const QUOTE_PREFIX_MAX = 60;
@@ -46,11 +48,34 @@ export function styleAnswer(text, { pageRef = null } = {}) {
   return hasRef ? `${body}${suffix}` : (cutOff ? body : `${body}.`);
 }
 
-// Page of the first cited insurer line, else null. insurerLines: [{ id, page }] (id = the chunk id the model cites).
-export function pageRefFor(usedChunkIds, insurerLines) {
-  const byId = new Map((insurerLines ?? []).map(line => [line.id, line.page]));
-  for (const id of usedChunkIds ?? []) {
-    if (byId.has(id)) { const page = byId.get(id); return Number.isInteger(page) && page > 0 ? page : null; }
+// Page of the cited insurer line whose text shares the most content terms with the answer; a tie, no overlap or no answer text keeps the first
+// cited insurer line (the earlier rule), because the model lists ids in any order. insurerLines: [{ id, page, text? }] (id = the chunk id the model cites).
+export function pageRefFor(usedChunkIds, insurerLines, answerText = '') {
+  const byId = new Map((insurerLines ?? []).map(line => [line.id, line]));
+  const cited = [];
+  for (const id of usedChunkIds ?? []) if (byId.has(id) && !cited.includes(byId.get(id))) cited.push(byId.get(id));
+  if (cited.length === 0) return null;
+  const pageOf = line => (Number.isInteger(line.page) && line.page > 0 ? line.page : null);
+  const answerTerms = new Set(contentTerms(String(answerText ?? '')));
+  if (cited.length > 1 && answerTerms.size > 0) {
+    const overlaps = cited.map(line => contentTerms(String(line.text ?? '')).filter(term => answerTerms.has(term)).length);
+    const best = Math.max(...overlaps);
+    if (best > 0 && overlaps.filter(count => count === best).length === 1) return pageOf(cited[overlaps.indexOf(best)]);
   }
-  return null;
+  return pageOf(cited[0]);
+}
+
+// A number, amount, percent or duration the model wrapped in double quotes ("30" days, "30 days", "2%") is unwrapped. Removes quote characters
+// only, so the digits of the answer are unchanged for the number check. Quoted text that is not a bare number-with-unit ("Shared room category")
+// stays quoted. An odd count of quotes means the pairing is unknown, so the text is returned untouched; pairs are read left to right and a
+// quote inside a pair is never treated as the start of a new one (a nested "the "30" day limit" is left alone).
+const QUOTED_NUMBER = /^(?:INR|Rs\.?|₹)?\s?\d[\d,.]*\s?(?:%|lakhs?|crore|(?:consecutive\s+)?(?:days?|weeks?|months?|years?|hours?))?$/i;
+export function unquoteNumbers(text) {
+  const original = String(text ?? '');
+  const parts = original.split('"');
+  if (parts.length % 2 === 0) return original;
+  return parts.map((part, index) => {
+    if (index % 2 === 0) return part;
+    return QUOTED_NUMBER.test(part) ? part : `"${part}"`;
+  }).join('');
 }
