@@ -15,7 +15,7 @@ import { FSS_HANDOFF_JOB_KIND, FSS_PULL_JOB_KIND } from '../backend/services/fss
 import { createFssHandoffHandler, createFssPullHandler } from '../backend/jobs/fss-handoff-handler.js';
 import { createPosthogClient, handoffEnabled } from '../integrations/index.js';
 import { readFssPollConfig } from './config.js';
-import { createLogger } from '../shared/logging/logger.js';
+import { createLogger, serviceEventLevel } from '../shared/logging/logger.js';
 import { HOLDING_CREATE_JOB_KIND } from '../contracts/holdings.js';
 import { DETECT_INSURER_JOB_KIND, REFERENCE_IMPORT_JOB_KIND } from '../backend/services/holding-product-service.js';
 
@@ -169,11 +169,11 @@ export function createServiceEventLogger(logger, extra = {}) {
   return ({ type, event, ...fields }) => {
     const name = String(event ?? type ?? 'service_event').replace(/\./g, '_');
     if (name === 'fss_handoff_states') {
-      for (const row of Array.isArray(fields.states) ? fields.states : []) logger.warn('fss_handoff_state', { state: row?.state, outcome: row?.outcome, count: row?.count, ...extra });
-      logger.warn(name, { exhausted: fields.exhausted, ...extra });
+      for (const row of Array.isArray(fields.states) ? fields.states : []) logger.log(serviceEventLevel(name), 'fss_handoff_state', { state: row?.state, outcome: row?.outcome, count: row?.count, ...extra });
+      logger.log(serviceEventLevel(name), name, { exhausted: fields.exhausted, ...extra });
       return;
     }
-    logger.warn(name, { ...fields, ...extra });
+    logger.log(serviceEventLevel(name, fields), name, { ...fields, ...extra });
   };
 }
 
