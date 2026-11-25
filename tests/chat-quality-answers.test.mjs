@@ -191,7 +191,9 @@ test('G9: a benefit line and an exclusion line for the same thing are both shown
 test('G9: the model is told what to do with passages that both cover and exclude', async () => {
   const chat = createOfflineChat({ mode: 'unknown' });
   await chat.ask('Is IVF covered?');
-  assert.match(chat.sent[0], /both cover and exclude the same thing, say both, quote each, and say the insurer decides which applies/);
+  // W6 (owner D1): the hedge sentence is replaced by "standard cover first, then the named cover as the only route".
+  assert.match(chat.sent[0], /If one passage excludes something and another passage covers it only under a separately named cover, add-on, optional benefit or plan option, answer for the standard cover first/);
+  assert.match(chat.sent[0], /Say that the insurer decides only when two passages about the same cover contradict each other\./);
 });
 
 test('G4/G5: a named procedure waiting question and "What are the exclusions?" are answered from the wording, not the general waiting facts', async () => {

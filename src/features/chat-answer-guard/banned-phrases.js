@@ -21,7 +21,7 @@ function guaranteeRule() {
 }
 
 // medical_diagnosis (fail closed, no allow-list). Blocks the original pattern plus wider "you have" family phrasings. Benign sentences
-// such as "You have 30 days to claim" are a known false positive: the chat prompt (grounded-v4) tells the model to use policy voice
+// such as "You have 30 days to claim" are a known false positive: the chat prompt (grounded-v5) tells the model to use policy voice
 // ("The policy allows 30 days...") instead. Markdown emphasis (* and _) is stripped before matching. Wording is not final: legal review.
 const MEDICAL_DIAGNOSIS = [
   /\b(?:you\s+(?:probably\s+)?have|diagnosed\s+with|your\s+symptoms\s+(?:suggest|indicate))\b/iu,
