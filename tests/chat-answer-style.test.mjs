@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pageRefFor, styleAnswer } from '../src/features/insurance-rules/chat-answer-style.js';
+import { pageRefFor, styleAnswer, unquoteNumbers } from '../src/features/insurance-rules/chat-answer-style.js';
 
 test('three sentences become two', () => {
   assert.equal(styleAnswer('One. Two. Three.', { pageRef: null }), 'One. Two.');
@@ -70,6 +70,46 @@ test('pageRefFor picks the first cited insurer line page', () => {
 test('pageRefFor without an insurer cite is null', () => {
   assert.equal(pageRefFor(['own'], [{ id: 'insurer:a', page: 5 }]), null);
   assert.equal(pageRefFor([], []), null);
+});
+
+test('pageRefFor picks the cited line that overlaps the answer most, whatever the citation order', () => {
+  const lines = [{ id: 'a', page: 13, text: 'organ donor expenses' }, { id: 'b', page: 34, text: 'childbirth expenses excluded' }];
+  assert.equal(pageRefFor(['a', 'b'], lines, 'No, childbirth expenses are excluded'), 34);
+  assert.equal(pageRefFor(['b', 'a'], lines, 'No, childbirth expenses are excluded'), 34);
+});
+test('pageRefFor: a tie, zero overlap or no answer text keeps the first cited line', () => {
+  const tied = [{ id: 'a', page: 5, text: 'dialysis expenses' }, { id: 'b', page: 9, text: 'dialysis charges' }];
+  assert.equal(pageRefFor(['a', 'b'], tied, 'Dialysis is covered'), 5);
+  assert.equal(pageRefFor(['b', 'a'], tied, 'Dialysis is covered'), 9);
+  assert.equal(pageRefFor(['b', 'a'], tied, 'Unrelated zzqx words'), 9);
+  assert.equal(pageRefFor(['b', 'a'], tied), 9);
+});
+test('pageRefFor: no insurer id cited is null; a cited line without a valid page is null', () => {
+  assert.equal(pageRefFor(['own'], [{ id: 'a', page: 5, text: 'x' }], 'anything'), null);
+  assert.equal(pageRefFor([], [], 'anything'), null);
+  assert.equal(pageRefFor(['a'], [{ id: 'a', page: 0, text: 'dialysis' }], 'dialysis'), null);
+});
+
+test('unquoteNumbers removes quote marks around a number with its unit', () => {
+  assert.equal(unquoteNumbers('within "30" days'), 'within 30 days');
+  assert.equal(unquoteNumbers('within "30 days" of discharge'), 'within 30 days of discharge');
+  assert.equal(unquoteNumbers('up to "2%" of'), 'up to 2% of');
+  assert.equal(unquoteNumbers('"INR 5,000"'), 'INR 5,000');
+  assert.equal(unquoteNumbers('at least "24 consecutive hours"'), 'at least 24 consecutive hours');
+});
+test('unquoteNumbers leaves quoted text that is not a number, nested and unbalanced quotes alone', () => {
+  for (const text of ['"Shared room category"', 'Covers "room rent" up to 1%', 'the "30" day "limit', 'a "the "30" day limit" b', 'plain text', '']) {
+    assert.equal(unquoteNumbers(text), text);
+  }
+  assert.equal(unquoteNumbers(undefined), '');
+});
+test('unquoteNumbers is idempotent and never changes a digit', () => {
+  for (const text of ['within "30" days', '"Rs. 1,50,000" and "3 lakhs" and "Shared room"', 'a "45 days" b "2%" c']) {
+    const once = unquoteNumbers(text);
+    assert.equal(unquoteNumbers(once), once);
+    const digits = value => (value.match(/\d/g) ?? []).sort().join('');
+    assert.equal(digits(once), digits(text));
+  }
 });
 
 test('a dropped negating sentence returns the original text unstyled', () => {
