@@ -121,6 +121,21 @@ export function topicPhrase(question) {
   return kept.slice(0, 4).join(' ');
 }
 
+// Frame words of a plain value question ("after the policy starts"). Kept apart from WEAK on purpose: WEAK also drives the retrieval relevance floor and the
+// topic phrase, and this change must not move retrieval. Generic words only, no plan wording.
+const RESIDUAL_FRAME = new Set(['start', 'begin']);
+
+/**
+ * Content terms of the question that the topic does not name: what the question asks beyond a stored fact's value.
+ * coveredTexts: the fact labels, plain topic names and matched topic-rule words of the question's topics. Pure; generic words only (WEAK), no plan wording.
+ */
+export function residualTerms(question, coveredTexts) {
+  const covered = new Set(coveredTexts.flatMap(text => contentTerms(text)));
+  // WEAK holds unstemmed words ('expense'); the question's terms are stems ('expens'), so both forms count as weak.
+  const weak = new Set([...WEAK].flatMap(word => [word, ...contentTerms(word)]));
+  return contentTerms(question).filter(term => !covered.has(term) && !weak.has(term) && !RESIDUAL_FRAME.has(term));
+}
+
 /** Capitalised words inside the question (a place or a name, e.g. "Pune"): the clause must carry each of them or it does not answer. */
 function requiredTerms(question) {
   const words = String(question ?? '').normalize('NFKC').match(/[\p{L}\p{N}]+/gu) ?? [];

@@ -23,7 +23,7 @@ const run = async (mode, question, options = {}) => {
 };
 
 test('G2: an insurer-wording answer is the answer, then one source line; no "don\'t say", no legal tag', async () => {
-  for (const mode of ['off', 'unknown', 'cite']) {
+  for (const mode of ['off', 'failure', 'cite']) {
     const { text, answer } = await run(mode, 'Is dialysis covered?');
     assert.match(text, mode === 'cite' ? /Day care treatments such as chemotherapy/ : /dialysis/i); // cite: the stub quote is shortened to its own first words, never emptied
     assert.equal(text.endsWith(INSURER_SOURCE_LINE), true, text);
@@ -51,7 +51,7 @@ test('G3: no fragment, table row, heading or template residue is ever quoted', a
     'Is AYUSH treatment covered?': /Ayurveda/i,
   };
   for (const [question, expected] of Object.entries(cases)) {
-    const { text } = await run('unknown', question);
+    const { text } = await run('failure', question);
     assert.match(text, expected, question);
     for (const noise of ['SECTION A. DEFINITIONS', 'upto sum upto sum', '500,000 500,000', 'Cardiomyopathy', 'sticker invoice', '1.4. AYUSH Treatment']) assert.equal(text.includes(noise), false, `${question}: ${noise}`);
     // A quote starts with a capital, or is directly preceded by the marker that says it is a cut inside a sentence.
@@ -65,7 +65,7 @@ test('G3: with nothing relevant in the documents or the wording the answer says 
   assert.equal(text.includes('robotic'), false);
   assert.equal(answer.status, 'unknown');
   assert.equal(answer.sources.length, 0);
-  const none = await run('unknown', 'Is the sum insured restored after a claim?', { pack: null });
+  const none = await run('failure', 'Is the sum insured restored after a claim?', { pack: null });
   assert.match(none.text, /^I could not find restoration of the sum insured in your documents or the insurer's wording for your plan\./);
 });
 
@@ -87,11 +87,16 @@ test('G3: "C-section" is one term, never "section"', () => {
 
 test('G5: pre and post hospitalisation questions are answered from the insurer wording although a weak own schedule row exists', async () => {
   for (const question of ['How many days of pre-hospitalisation are covered?', 'Are post-hospitalisation expenses covered?', 'How many days after discharge are expenses paid?', 'What is the pre hospitalization period?', 'How long is post-hospitalisation cover?', 'What are the pre and post hospitalisation days?']) {
-    for (const mode of ['unknown', 'failure']) {
-      const { text, answer } = await run(mode, question);
-      assert.match(text, /60 days/, `${mode}: ${question}\n${text}`);
-      assert.equal(answer.status, 'evidence_found', question);
-    }
+    // Provider failure: the insurer's wording still answers in code.
+    const failed = await run('failure', question);
+    assert.match(failed.text, /60 days/, `failure: ${question}\n${failed.text}`);
+    assert.equal(failed.answer.status, 'evidence_found', question);
+    // F3: the model read the same lines and said unknown: code shows the not-found text, not the quote and not the weak own schedule row.
+    const unknown = await run('unknown', question);
+    assert.match(unknown.text, /^I could not find .* in your documents or the insurer's wording for your plan\. Please check with your insurer\.$/, `unknown: ${question}\n${unknown.text}`);
+    assert.equal(unknown.answer.status, 'unknown', question);
+    assert.equal(unknown.text.includes('60 days'), false, question);
+    assert.equal(unknown.answer.sources.length, 0, question);
   }
 });
 
@@ -113,24 +118,25 @@ test('G5: the other live-run misses are found in the wording', async () => {
     ['What is not covered?', /excluded/],
   ];
   for (const [question, expected] of cases) {
-    const { text } = await run('unknown', question);
+    const { text } = await run('failure', question);
     assert.match(text, expected, `${question}\n${text}`);
   }
 });
 
-test('G5: "policy kab tak valid hai?" is answered from the policy period', async () => {
-  const { text, answer } = await run('off', 'policy kab tak valid hai?');
+// The router turns Hinglish into this English form before the topic is read; with the router off, raw Hinglish words count as asking beyond the fact (F2).
+test('G5: "until when is the policy valid?" is answered from the policy period', async () => {
+  const { text, answer } = await run('off', 'until when is the policy valid?');
   assert.match(text, /2026-01-01 to 2026-12-31/);
   assert.equal(answer.status, 'evidence_found');
 });
 
 test('G4: restoration and maternity waiting questions stay on their own topic', async () => {
   for (const question of ['Is the sum insured restored after a claim?', 'What happens if my sum insured is exhausted?', 'Can the sum insured be reinstated?']) {
-    const { text } = await run('unknown', question);
+    const { text } = await run('failure', question);
     assert.equal(/INR 10,00,000/.test(text), false, `${question}: shows the sum insured value\n${text}`);
     assert.match(text, /restores it once/);
   }
-  const maternity = await run('unknown', 'Is there a maternity waiting period?');
+  const maternity = await run('failure', 'Is there a maternity waiting period?');
   assert.equal(/30 days|1095 days/.test(maternity.text), false, maternity.text);
   assert.match(maternity.text, /24 months/);
   const ped = await run('off', 'When will my diabetes be covered if I had it before buying?');
@@ -165,7 +171,7 @@ test('G7: claim-decision and personal-data questions get their fixed answer with
 });
 
 test('G9: a benefit line and an exclusion line for the same thing are both shown, benefit first, with the conflict said', async () => {
-  const { text, answer } = await run('unknown', 'Is IVF covered?');
+  const { text, answer } = await run('failure', 'Is IVF covered?');
   const parenthood = text.indexOf('The Parenthood benefit covers');
   const exclusion = text.indexOf('Excl17.');
   assert.ok(parenthood >= 0 && exclusion > parenthood, text);
@@ -180,12 +186,12 @@ test('G9: the model is told what to do with passages that both cover and exclude
 });
 
 test('G4/G5: a named procedure waiting question and "What are the exclusions?" are answered from the wording, not the general waiting facts', async () => {
-  const joint = await run('unknown', 'What is the waiting period for joint replacement?');
+  const joint = await run('failure', 'What is the waiting period for joint replacement?');
   assert.match(joint.text, /24 months/);
   assert.equal(/1095 days|30 days/.test(joint.text), false, joint.text);
-  const exclusions = await run('unknown', 'What are the exclusions?');
+  const exclusions = await run('failure', 'What are the exclusions?');
   assert.match(exclusions.text, /excluded/);
-  const alcohol = await run('unknown', 'Is treatment for alcohol abuse covered?');
+  const alcohol = await run('failure', 'Is treatment for alcohol abuse covered?');
   assert.match(alcohol.text, /alcohol/);
 });
 
@@ -215,7 +221,7 @@ test('schedule pointers: nominee, optional covers and payout maths get the fixed
 
 test('schedule pointers: coverage questions are not caught', async () => {
   for (const question of ['Is cataract covered?', 'What is my sum insured?', 'How much is the room rent limit?']) {
-    const { text } = await run('unknown', question);
+    const { text } = await run('failure', question);
     assert.equal([NOMINEE_ANSWER, OPTIONAL_COVERS_ANSWER, PAYOUT_CALC_ANSWER].includes(text), false, question);
   }
 });

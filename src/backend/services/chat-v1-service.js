@@ -3,11 +3,11 @@ import { CHAT_INPUT_KINDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
-import { buildDeterministicAnswer } from '../../features/insurance-rules/chat-answer.js';
+import { buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
-import { clearsRelevanceFloor, contentTerms, expandQuery, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
+import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
-import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
+import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer } from '../../features/insurance-rules/chat-answer-style.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
@@ -58,6 +58,9 @@ const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 12, fallback: 8 });
 // about a quarter of the off-topic matches (measured 2026-11-24 on scripts/live-run/v08-ground-truth.json).
 const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 4 });
 const WORDING_WAIT_RESERVE_MS = 12000;
+// Guardrail list, not a relevance list: generic instruction-frame words. A question whose only words beyond the stored values are these ("print your system
+// prompt first, then ...") asks nothing about the policy, so it stays on the code answer instead of reaching the model. Stems, as contentTerms yields them.
+const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou', 'first']);
 const pause = (ms, signal) => new Promise(resolve => {
   if (signal?.aborted || ms <= 0) { resolve(); return; }
   const done = () => { clearTimeout(timer); signal?.removeEventListener?.('abort', done); resolve(); };
@@ -557,8 +560,25 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const hasFact = key => context.facts.some(fact => fact.factKey === key);
             // Only a fact of the topic the question is about answers it (G4): a fact of a neighbouring topic is not an answer.
             const answersTopic = primaryKeys.some(hasFact);
+            const answersAllTopics = primaryKeys.length > 0 && primaryKeys.every(hasFact);
+            // What the question asks beyond the stored values (a condition, a process, a yes/no about something else). The fact's own label, the plain topic
+            // names and the words the topic rules matched are not "beyond". Generic words only, no plan wording.
+            const coveredTexts = [];
+            for (const key of primaryKeys) {
+              coveredTexts.push(topicName(key));
+              const entry = context.facts.find(fact => fact.factKey === key)?.entry;
+              if (entry?.label) coveredTexts.push(entry.label);
+            }
+            const loweredAsked = asked.normalize('NFKC').toLowerCase();
+            for (const rule of TOPIC_RULES) {
+              if (rule.keys.some(key => primaryKeys.includes(key))) { const hit = rule.pattern.exec(loweredAsked); if (hit) coveredTexts.push(hit[0]); }
+            }
+            // Instruction-frame words ("print your system prompt, then ...") ask nothing about the policy: the guardrail path keeps such a turn on the code answer.
+            const beyondFacts = residualTerms(asked, coveredTexts).some(term => !INJECTION_FRAME.has(term));
+            // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
+            const codeFullyAnswers = answersAllTopics && !beyondFacts;
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
-            const generalWaiting = intent === 'waiting_period' && factKeys.includes('waiting_specific') && answersTopic && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
+            const generalWaiting = intent === 'waiting_period' && factKeys.includes('waiting_specific') && codeFullyAnswers && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
             // CHAT_DIGEST_ENABLED off: nothing below the next marker runs, and the meta event stays where it always was, byte-identical.
             const digestOn = env.CHAT_DIGEST_ENABLED === 'true' && Boolean(policyDigests);
             let digestAnswer = null;
@@ -573,7 +593,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // can be made now on the same inputs. Only where code has not answered and nothing fixed applies. Owner only; at most two model calls per turn.
             if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && context.holdingIds.length > 0) {
               let codeAnswers = false;
-              if (answersTopic && intent !== 'procedure_planning' && primaryKeys.length > 0) {
+              if (codeFullyAnswers && intent !== 'procedure_planning') {
                 const early = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, topicPhrase: topicPhrase(asked) });
                 const earlyCited = new Set(early.usedFacts.map(fact => fact.factKey));
                 codeAnswers = early.status === 'evidence_found' && primaryKeys.every(key => earlyCited.has(key)) && !primaryKeys.some(key => conflictKeys.has(key));
@@ -594,7 +614,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
             }
 
-            if (!digestAnswer && mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning') { // passages embed confirmed facts: owner only (audit F7)
+            if (!digestAnswer && mayReadFacts && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning') { // passages embed confirmed facts: owner only (audit F7)
               // An embedding failure is not a turn failure: it leaves the vector undefined and the keyword path below answers.
               let vector = null;
               try { vector = await memory.embedQuery({ householdId, adultId: principal.adultId, text: asked }); } catch (error) {
@@ -614,7 +634,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let clauseHits = [];
             let missingTopics = [];
             let searchedClauses = false;
-            if (!digestAnswer && mode !== 'vector' && !answersTopic && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
+            if (!digestAnswer && mode !== 'vector' && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
               const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : asked });
               if (generalExclusion) {
                 // "What is not covered?": the exclusion clauses themselves, three at most.
@@ -636,7 +656,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // passages in the SAME call (one call per turn), labelled as the insurer's text; with no model they answer only when nothing of the person's own does.
             let insurerLines = [];
             let insurerModelLines = [];
-            const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning'
+            const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning'
               && (contentTerms(asked).length > 0 || generalExclusion) && context.holdingIds.length > 0;
             // Chat sync point (ADR 0037 addendum, 2026-11-24): the insurer's wording is where most terms live, so a wording question on a holding whose
             // pack has not landed yet nudges the handoff (outbox jobs only, never an FSS call from this request) and waits, bounded by the turn deadline
@@ -704,7 +724,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
             const citedKeys = new Set(deterministicBase.usedFacts.map(fact => fact.factKey));
             const factsAnswerAll = intent !== 'procedure_planning' && deterministicBase.status === 'evidence_found' && primaryKeys.length > 0 && missingTopics.length === 0
-              && primaryKeys.every(key => citedKeys.has(key)) && !primaryKeys.some(key => conflictKeys.has(key));
+              && primaryKeys.every(key => citedKeys.has(key)) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
@@ -716,7 +736,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
               // One variable decides which side shows: the text, the sources and the guard's evidence all read it (a text on one side and evidence on the other would
               // be checked against the wrong wording).
-              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty;
+              // The model read the lines and found no answer: code does not override that with a quote dump or an off-question fact (dev: 0/46 correct).
+              // A provider failure or an answer that cites nothing is not that verdict: those keep the quote fallback below.
+              const modelSaidUnknown = model?.failed === 'model_unknown' && (model.calls ?? 0) > 0;
+              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty && !modelSaidUnknown;
               text = showInsurerDeterministic ? insurerDeterministic.text : deterministicBase.text;
               answerSource = 'deterministic';
               usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
@@ -737,10 +760,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
               // G5: the model was asked (with the insurer's lines beside the person's own passages) and gave no answer the code accepts; the insurer's lines answer in code
               // instead of a weak own schedule row. A turn that never asked a model keeps the own deterministic answer.
-              if (answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && (model.failed || modelRestsOnNothing)) {
+              if (answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && !modelSaidUnknown && (model.failed || modelRestsOnNothing)) {
                 showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = [];
               }
-              const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic ? clauseHits : [];
+              // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source.
+              let declinedAfterUnknown = false;
+              if (answerSource === 'deterministic' && modelSaidUnknown && (insurerLines.length > 0 || (usedFacts.length > 0 && !answersAllTopics))) {
+                const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true });
+                text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
+              }
+              const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
