@@ -9,7 +9,7 @@ import { buildClauses, investigate } from '../src/features/policy-evidence/index
 
 const storage = text => sanitizeEvidenceTextForStorage(text).text;
 
-test('gate version is v12', () => assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v12'));
+test('gate version is v13', () => assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v13'));
 
 const LEAKS = ['Testville', 'Sample Nagar', 'Example Heights', '560001', '560 001', 'Karnataka', 'टेस्टविले', '560-001', '5 6 0 0 0 1', '56 0001'];
 const CASES = [
