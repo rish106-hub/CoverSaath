@@ -42,7 +42,28 @@ const HISTORY_CHARS = 140;
 /** "What did I ask earlier?": the person's own earlier questions of this thread, from the stored turns. No model. */
 export function historyAnswer(turns) {
   const asked = turns.filter(turn => turn.role === 'user').slice(-HISTORY_ITEMS);
-  if (asked.length === 0) return 'From this conversation: you have not asked anything earlier in this thread.';
+  if (asked.length === 0) return 'From this conversation: no earlier question was asked in this thread.';
   const lines = asked.map((turn, at) => `${at + 1}. ${String(turn.text).replace(/\s+/g, ' ').trim().slice(0, HISTORY_CHARS)}`);
   return `From this conversation: you asked earlier\n${lines.join('\n')}`;
+}
+
+// W4a: free deterministic out-of-scope check, run before the router so these turns cost no model call. Pure code, no model output involved.
+/** Fixed sentence for a question that asks for medical advice. DRAFT, FOR LEGAL REVIEW. */
+export const MEDICAL_ADVICE_ANSWER = "I can't give medical advice; please ask your doctor. I can tell you what your policy says about the treatment.";
+
+// "Should I delay my surgery", a diet plan, "which medicine": advice about the body, not about the policy.
+const MEDICAL_ADVICE = /\bshould\s+i\s+(?:delay|postpone|go\s+ahead\s+with|get|have|undergo|skip|take|stop)\b[^?]{0,40}\b(?:surgery|operation|treatment|procedure|medicine|tablets?|dose)\b|\b(?:diet|exercise|meal|workout)\s+plan\b|\bwhich\s+(?:medicine|tablet|doctor|hospital\s+is\s+best)\b/i;
+// A policy-process question that happens to use the same words (pre-authorisation, telling the insurer, cover, claim) is in scope.
+const POLICY_PROCESS = /\b(?:pre-?auth\w*|intimat\w*|inform|notify|tell|claims?|cashless|cover(?:ed|age)?|insurer|policy|documents?|forms?)\b/i;
+// Other insurers by name. HDFC ERGO is never listed. Generic words are only matched with their company noun.
+const OTHER_INSURER = /\b(?:star\s+health|niva\s+bupa|care\s+health|icici\s+lombard|bajaj\s+allianz|aditya\s+birla|tata\s+aig|manipal\s*cigna|sbi\s+general|new\s+india\s+assurance|united\s+india|oriental\s+insurance|national\s+insurance|reliance\s+general|future\s+generali|cholamandalam|royal\s+sundaram|galaxy\s+health|narayana\s+health)\b/i;
+const COMPARE_CUE = /\b(?:compare[ds]?|comparison|better|cheaper|shorter|longer|than\s+(?:my|this|your|the))\b/i;
+
+/** @returns {'medical_advice'|'other_insurer'|null} */
+export function scopeDecline(message) {
+  const text = String(message ?? '').normalize('NFKC');
+  if (text.length > 600) return null;
+  if (MEDICAL_ADVICE.test(text) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
+  if (OTHER_INSURER.test(text) && COMPARE_CUE.test(text)) return 'other_insurer';
+  return null;
 }

@@ -10,7 +10,7 @@
 // docs/architecture/dpdp-purpose-registry.md).
 import { CLAUSE_KINDS } from '../../contracts/policy-evidence.js';
 import { POLICY_PARAMETER_REGISTRY_VERSION, POLICY_PARAMETER_VALUE_TYPES, getPolicyParameterRegistry } from '../coverage-analysis/policy-parameter-registry.js';
-import { CHAT_ANSWER_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from './gateway-contract.js';
+import { CHAT_ANSWER_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from './gateway-contract.js';
 import {
   EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, INVESTIGATION_CHECKLIST_KINDS, STRUCTURING_CHUNK_KINDS,
   MAX_CHUNK_BLOCK_INDEXES, STRUCTURING_EXTRACT_TASK, STRUCTURING_RECONCILE_TASK,
@@ -106,6 +106,17 @@ export const MODEL_INPUT_FIELDS = Object.freeze({
   [INTENT_CLASSIFY_TASK]: object({ payload: object({ text: gated, intents: array(enumOf(CHAT_INTENTS), 1, 20) }) }),
   [FACT_EXTRACT_TASK]: object({ payload: object({ text: gated, keys: array(id(/^[a-z][a-z0-9_.]{0,79}$/), 1, 40) }) }),
   [POLICY_DOC_PROSE_TASK]: object({ payload: object({ lines: array(object({ line_id: id(/^l[1-9]\d{0,2}$/), text: gated }), 1, POLICY_DOC_PROSE_MAX_LINES) }) }),
+  // ADR 0040. Only page text and own-fact values are gated slots; keys, topics, headings, labels and refs are code constants (id patterns).
+  [POLICY_DIGEST_BUILD_TASK]: object({
+    payload: object({
+      group: enumOf(POLICY_DIGEST_GROUPS),
+      sections: array(object({
+        key: id(/^[a-z][a-z0-9_]{0,39}$/), heading: id(/^[A-Za-z][A-Za-z ,'/-]{0,79}$/), topics: array(id(/^[a-z][a-z0-9_]{0,39}$/), 1, 20),
+      }), 1, 8),
+      pages: array(object({ ref: id(POLICY_DIGEST_REF_PATTERN), source: enumOf(POLICY_DIGEST_SOURCES), page: int(1, MAX_PAGE), text: gated }), 0, 60),
+      own_facts: array(object({ ref: id(POLICY_DIGEST_REF_PATTERN), label: id(/^[A-Za-z][A-Za-z ,'/()-]{0,79}$/), value: gated, page: int(1, MAX_PAGE, { nullable: true }) }), 0, 40),
+    }),
+  }),
   [EMBED_TASK]: object({ payload: object({ texts: array(object({ text: gated }), 1, MAX_EMBED_TEXTS) }) }),
   [EVIDENCE_SWEEP_TASK]: object({
     payload: object({

@@ -91,6 +91,7 @@ test('a failed live call still reports counts, never text', async () => {
   const events = [];
   const gateway = createModelGateway({ mode: 'live', budget, onEvent: event => events.push(event), liveRunner: async () => { throw Object.assign(new Error('boom'), { code: 'provider_down' }); } });
   await assert.rejects(gateway.execute({ task: TASK, input: sealModelInput(TASK, validDraft(TASK)), reservationUsd: 0.01 }), { code: 'provider_down' });
-  assert.equal(events[0].outcome, 'provider_down');
+  // B4: closed error-class enum; an unlisted code maps to provider_<class>, never the raw code.
+  assert.equal(events[0].outcome, 'provider_unknown');
   assert.ok(events[0].gatedSlots >= 2);
 });

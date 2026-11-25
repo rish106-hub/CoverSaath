@@ -38,3 +38,9 @@ src/backend/database/postgres/migrations/test-scratch/
 npm-debug.log*
 .tmp/
 .gstack/
+
+# V08 eval golden sets: they hold the held-out questions, so they stay local (public repository).
+scripts/live-run/v08-golden-v2*.json
+scripts/live-run/v08-ground-truth.json
+golden-v08-draft.json
+synthetic-optima-secure-schedule.pdf

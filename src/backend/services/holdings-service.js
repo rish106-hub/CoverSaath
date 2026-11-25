@@ -33,7 +33,7 @@ const permanent = (code, message) => coded(code, message, 409, { retryable: fals
 /** The reference port: values deterministic code read from the IDA reference for a holding. Default: none (reference agent wires it). */
 export const emptyReferenceFacts = Object.freeze({ async forHolding() { return []; } });
 
-export function createHoldingsService({ repository, jobQueue, fssHandoff = null, policyFacts = null, referenceFacts = emptyReferenceFacts, memory = null, analytics = null, env = process.env, clock = () => new Date() }) {
+export function createHoldingsService({ repository, jobQueue, fssHandoff = null, policyFacts = null, referenceFacts = emptyReferenceFacts, memory = null, analytics = null, policyDigest = null, onEvent = () => {}, env = process.env, clock = () => new Date() }) {
   const enabled = () => holdingsEnabled(env);
   const requireEnabled = () => { if (!enabled()) throw coded('HOLDINGS_DISABLED', 'Holdings are disabled.', 503); };
 
@@ -163,6 +163,8 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
   }
 
   const api = Object.freeze({
+    // The policy digest service (ADR 0040), when wired: the worker registers its build job from here.
+    policyDigest,
     enabled,
 
     async startPipeline({ householdId, holdingId }) {
@@ -245,6 +247,10 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       }
       const status = await step(holding, 'collate', written.openConflicts);
       await enqueue(HOLDING_JOB_KINDS.memorise, holding, document, inputSha);
+      // ADR 0040: queues the policy digest build when the own parse, the insurer pack and the inputs make it stale. Identifiers only; a failure here never fails collate.
+      if (policyDigest) {
+        try { await policyDigest.queueIfStale({ householdId, holdingId }); } catch (error) { try { onEvent({ type: 'policy_digest.queue_failed', code: typeof error?.code === 'string' ? error.code.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) : 'UNKNOWN' }); } catch { /* observability never breaks collate */ } }
+      }
       return Object.freeze({ status, ...written });
     },
 

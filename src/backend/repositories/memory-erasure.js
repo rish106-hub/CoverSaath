@@ -10,7 +10,23 @@ async function deleteConflictsOfFacts(db, householdId, factIds) {
     AND (candidate_fact_ids && CAST(? AS text[]) OR resolving_fact_id = ANY(CAST(? AS text[])))`, [householdId, factIds, factIds]));
 }
 
-const empty = () => ({ conflicts: 0, facts: 0, declarations: 0, payments: 0, dues: 0, holdings: 0, chunks: 0, threads: 0 });
+const empty = () => ({ conflicts: 0, facts: 0, declarations: 0, payments: 0, dues: 0, holdings: 0, chunks: 0, threads: 0, digests: 0 });
+
+// Policy digests (migration 074, ADR 0040). A chat turn that cited a digest line stores `digest:<line id>` in retrieval_traces.chunk_ids, so the
+// line ids of a digest (ids only, never sensitive) are read BEFORE the row goes, and the threads that cited them are deleted whole first.
+const digestChunkIds = rows => rows.flatMap(row => row.line_ids.map(id => `digest:${id}`));
+
+/** Digest rows matching `where` (one SQL predicate over policy_digests with its params): { id, household_id, line_ids }. */
+const digestRows = (db, where, params) => db.many(`SELECT id, household_id, line_ids FROM policy_digests WHERE ${where}`, params);
+
+/** Deletes the digests of holdings (and the threads citing their lines). Joins the caller's transaction; resolves { digests, threads }. */
+export async function eraseDigestsForHoldings(db, { householdId, holdingIds }) {
+  if (holdingIds.length === 0) return { digests: 0, threads: 0 };
+  const rows = await digestRows(db, 'household_id = ? AND holding_id = ANY(CAST(? AS text[]))', [householdId, holdingIds]);
+  const threads = await deleteChatDerivedFrom(db, { householdId, chunkIds: digestChunkIds(rows) });
+  const digests = count(await db.run('DELETE FROM policy_digests WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[]))', [householdId, holdingIds]));
+  return { digests, threads };
+}
 
 // Chat threads are derived from the facts, chunks and holdings an answer rested on (migration 054). A thread of an erased holding, or
 // any thread whose retrieval trace names an erased holding, fact or chunk, is deleted whole (turns and traces cascade). Called BEFORE
@@ -28,6 +44,7 @@ async function deleteChatDerivedFrom(db, { householdId = null, holdingIds = [], 
 export async function eraseMemoryForHousehold(db, { householdId }) {
   const counts = empty();
   counts.threads = count(await db.run('DELETE FROM chat_threads WHERE household_id = ?', [householdId]));
+  counts.digests = count(await db.run('DELETE FROM policy_digests WHERE household_id = ?', [householdId]));
   counts.chunks = count(await db.run('DELETE FROM memory_chunks WHERE household_id = ?', [householdId]));
   counts.dues = count(await db.run('DELETE FROM premium_dues WHERE household_id = ?', [householdId]));
   counts.payments = count(await db.run('DELETE FROM premium_payments WHERE household_id = ?', [householdId]));
@@ -66,7 +83,10 @@ export async function eraseMemoryForDocuments(db, { householdId = null, document
   for (const [owner, ids] of byHousehold) counts.conflicts += await deleteConflictsOfFacts(db, owner, [...ids]);
   const holdingIdList = holdings.map(row => row.id);
   const chunkRows = await db.many(`SELECT id FROM memory_chunks WHERE (source_document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]);
-  counts.threads = await deleteChatDerivedFrom(db, { householdId, holdingIds: holdingIdList, factIds: [...byHousehold.values()].flatMap(ids => [...ids]), chunkIds: chunkRows.map(row => row.id) });
+  // A digest is derived from the document (own_document_ids) or belongs to an erased holding: read its line ids, then erase the threads that cited them.
+  const digests = await digestRows(db, `(own_document_ids && CAST(? AS text[]) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]);
+  counts.threads = await deleteChatDerivedFrom(db, { householdId, holdingIds: holdingIdList, factIds: [...byHousehold.values()].flatMap(ids => [...ids]), chunkIds: [...chunkRows.map(row => row.id), ...digestChunkIds(digests)] });
+  counts.digests = count(await db.run(`DELETE FROM policy_digests WHERE (own_document_ids && CAST(? AS text[]) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   counts.chunks = count(await db.run(`DELETE FROM memory_chunks WHERE (source_document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   if (holdings.length > 0) {
     const holdingIds = holdings.map(row => row.id);
@@ -93,7 +113,10 @@ export async function eraseMemoryForConsentGrant(db, { householdId, consentGrant
   const facts = [...new Set([...(await db.many('SELECT id FROM household_memory_facts WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId])).map(row => row.id), ...linkedIds])];
   counts.conflicts = await deleteConflictsOfFacts(db, householdId, facts);
   const chunkIds = (await db.many('SELECT id FROM memory_chunks WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId])).map(row => row.id);
-  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds });
+  // A digest built under this grant (the chat grant, or a document_processing grant of an own document) goes with the threads that cited its lines.
+  const digests = await digestRows(db, 'household_id = ? AND (model_consent_grant_id = ? OR ? = ANY(own_consent_grant_ids))', [householdId, consentGrantId, consentGrantId]);
+  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [...chunkIds, ...digestChunkIds(digests)] });
+  counts.digests = count(await db.run('DELETE FROM policy_digests WHERE household_id = ? AND (model_consent_grant_id = ? OR ? = ANY(own_consent_grant_ids))', [householdId, consentGrantId, consentGrantId]));
   // A thread with a model-worded turn made under this grant (chat_turns.consent_grant_id, migration 058) goes whole (turns, traces cascade).
   counts.threads += count(await db.run('DELETE FROM chat_threads WHERE household_id = ? AND id IN (SELECT thread_id FROM chat_turns WHERE household_id = ? AND consent_grant_id = ?)', [householdId, householdId, consentGrantId]));
   counts.chunks = count(await db.run('DELETE FROM memory_chunks WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));

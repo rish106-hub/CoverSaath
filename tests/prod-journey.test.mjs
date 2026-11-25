@@ -212,15 +212,16 @@ test('journey: schedule and wording uploaded, OCR, structuring, holdings jobs, m
   // Chat (a): a fact question is answered by the model over the redacted fact and cites the memory row.
   const thread = await app.call('/api/v1/chat/threads', { method: 'POST', token: s.token, body: { household_id: s.householdId, holding_id: holdingId } });
   assert.equal(thread.status, 201, JSON.stringify(thread.data));
+  const sentBefore = chatSent.length;
   const answer = await ask(app, s, thread.data.thread.id, 'How long is the waiting period for pre-existing diseases?');
   assert.equal(answer.status, 'evidence_found');
-  assert.equal(answer.answer_source, 'model');
+  // A stored fact answers the whole question: code answers it, no model call (nothing leaves the backend).
+  assert.equal(answer.answer_source, 'deterministic');
   assert.deepEqual(answer.facts_used.map(item => [item.fact_key, item.status]), [['waiting_ped', 'reviewed_reference']]);
   const cited = await app.database.one('SELECT id, holding_id FROM household_memory_facts WHERE id = ?', [answer.facts_used[0].fact_id]);
   assert.equal(cited.holding_id, holdingId, 'the cited fact belongs to the holding');
   assert.match(answer.answer, /1095 days/);
-  assert.equal(chatSent.length, 1);
-  assert.doesNotMatch(chatSent[0], /Journey|Asha/, 'no household name in the prompt');
+  assert.equal(chatSent.length, sentBefore, 'no model prompt for a question the facts answer');
 
   // Chat (c): a question nothing in the household's evidence answers is "unknown", not invented.
   const unknown = await ask(app, s, thread.data.thread.id, 'What colour is my car?');
@@ -231,17 +232,17 @@ test('journey: schedule and wording uploaded, OCR, structuring, holdings jobs, m
 test('chat answers a schedule fact question (sum insured) with the schedule page cited, status kept unverified', opts, async t => {
   const { app, s, holdingId, scheduleId, chatSent } = await journey(t);
   const thread = await app.call('/api/v1/chat/threads', { method: 'POST', token: s.token, body: { household_id: s.householdId, holding_id: holdingId } });
+  const sentBefore = chatSent.length;
   const answer = await ask(app, s, thread.data.thread.id, 'What is my sum insured?');
   assert.equal(answer.status, 'evidence_found');
-  assert.equal(answer.answer_source, 'model');
+  assert.equal(answer.answer_source, 'deterministic');
   assert.deepEqual(answer.facts_used.map(item => [item.fact_key, item.status]), [['sum_insured', 'extracted_unverified']], 'never presented as confirmed');
   const source = answer.sources.find(item => item.kind === 'fact');
   assert.equal(source.status, 'extracted_unverified');
   assert.equal(source.document_id, scheduleId);
   assert.equal(source.page, 1);
   assert.match(source.quote, /Sum Insured: Rs\. 5,00,000/);
-  assert.match(chatSent.at(-1), /not confirmed/, 'the model is told the reading is not confirmed');
-  assert.doesNotMatch(chatSent.at(-1), new RegExp(UIN));
+  assert.equal(chatSent.length, sentBefore, 'no model prompt for a question the facts answer');
 });
 
 test('chat answers a wording clause question citing the wording document and page', opts, async t => {

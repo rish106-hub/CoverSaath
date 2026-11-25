@@ -27,7 +27,10 @@ export const CHAT_TURN_REQUEST_KEYS = Object.freeze(['message', 'input_kind', 'a
 export const CHAT_PROCEDURE_KEYS = Object.freeze(['planned_date', 'estimated_cost_inr', 'room_rent_per_day_inr', 'stay_days']);
 export const CHAT_INPUT_KINDS = Object.freeze(['text', 'voice']);
 export const CHAT_ANSWER_SOURCES = Object.freeze(['model', 'deterministic']);
-export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_only']);
+// Closed set of `model_error_class` on a failed turn's meta and answer events (a provider failure class, or the budget or consent stop). Never provider text.
+export const CHAT_MODEL_ERROR_CLASSES = Object.freeze(['http_408', 'http_429', 'http_4xx', 'http_5xx', 'timeout', 'network', 'schema', 'aborted', 'unknown', 'budget_refused', 'consent_required']);
+export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_only', 'digest']);
+// `digest` is a meta-event value only (ADR 0040): the stored retrieval_traces.mode column keeps the CHECK of migration 054, so a trace stores the underlying mode.
 // SSE events of a turn, in order: meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event
 // { code } and the stream ends. Failures before it opens (validation, ownership) are ordinary JSON errors. A heartbeat is not an
 // event: it is the SSE comment line `: heartbeat`, written first and repeated while the turn works, which every SSE client skips.

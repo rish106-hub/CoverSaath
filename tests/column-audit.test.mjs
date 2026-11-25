@@ -34,6 +34,9 @@ const PLAIN = {
     'the printed page number a passage came from (migration 065), so an answer can cite it; no content': ['source_page'],
     'the embedding is PLAINTEXT by necessity: pgvector cannot index ciphertext. It leaks some of the content it encodes, so own-PDF passages are redacted before embedding and rows are deleted on erasure (ADR 0031)': ['embedding'],
   },
+  policy_digests: {
+    'closed vocabulary and identifiers, no content (the digest text and line index are sealed): digest status, source fingerprint and pack signature (hashes), FSS version id, prompt version, model id, section keys, ids of own documents, consent grants and digest lines, and counts-only build stats (migration 074)': ['status', 'source_fingerprint', 'fss_version_id', 'pack_signature', 'own_document_ids', 'own_consent_grant_ids', 'prompt_version', 'model_id', 'sections_built', 'line_ids', 'build_stats_json'],
+  },
   chat_turns: {
     'closed vocabulary: turn role, input kind, intent label, answer source, provider and model id; no content (content and transcript are sealed)': ['role', 'input_kind', 'intent', 'answer_source', 'provider', 'model'],
   },

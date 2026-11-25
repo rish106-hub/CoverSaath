@@ -1,4 +1,5 @@
 import { FSS_PULL_TERMINAL_OUTCOMES } from './fss-handoff-repository.js';
+import { eraseDigestsForHoldings } from './memory-erasure.js';
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
@@ -130,6 +131,7 @@ export class HoldingPipelineRepository {
       householdId, own.id, householdId, own.id, householdId, own.id]);
     if (acted.acted) throw coded('HOLDING_DOCUMENT_HAS_HOLDING', 'That document already has its own holding that you have worked on.', 409);
     await db.run(`DELETE FROM job_queue WHERE household_id = ? AND document_id = ? AND status = 'queued' AND kind LIKE 'holding.%'`, [householdId, documentId]);
+    await eraseDigestsForHoldings(db, { householdId, holdingIds: [own.id] });
     await db.run('DELETE FROM policy_holdings WHERE id = ? AND household_id = ?', [own.id, householdId]);
     await this.audit?.append({
       householdId, actorType: 'system', actorId: 'holding-pipeline-repository', action: 'holding.absorbed',

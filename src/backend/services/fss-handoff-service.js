@@ -360,5 +360,37 @@ export function createFssHandoffService({
     }
   }
 
-  return Object.freeze({ enabled, queueForHolding, send, receiveNotice, poll, pull });
+  /**
+   * Chat sync point (ADR 0037 addendum, 2026-11-24): a wording question on a holding whose insurer terms are not attached yet. Never calls FSS
+   * from the request: it only uses the existing outbox jobs, so the breaker, the consent re-check and the dedupe stay in the job path.
+   *   'ready'    the holding is linked to an FSS version (its pack is readable now).
+   *   'pending'  a handoff is open, or matched with its pull job queued or running now. Chat never queues a pull itself: the pull job's attempt
+   *              cap, the redrive cap (FSS_PULL_REDRIVE_MAX) and its backoff stay the only paths that call FSS again.
+   *   'queued'   no handoff existed: one is queued now (onlyIfNone), as the confirm step would have done; send() re-checks eligibility.
+   *   'final'    the latest handoff ended without a match, or matched with no pull in flight: the redrive backoff owns it; chat never bypasses it.
+   *   'off'      handoff disabled, or the holding or its document's consent is gone.
+   */
+  async function expedite({ householdId, holdingId }) {
+    if (!enabled()) return 'off';
+    const holding = await stillAllowed({ householdId, holdingId });
+    if (!holding) return 'off';
+    const link = await repository.linkFor(holdingId);
+    if (link && link.householdId === householdId && link.versionId) return 'ready';
+    const handoff = await repository.forHolding(holdingId);
+    if (handoff && handoff.householdId !== householdId) return 'off';
+    if (!handoff) {
+      // Same eligibility as the backfill: the owner confirmed the plan and the holding is past insurer_pending; otherwise nothing to send.
+      if (!holding.policyProfileId || ['uploaded', 'insurer_pending'].includes(holding.status)) return 'off';
+      const document = await holdingRepository.holdingDocument({ householdId, documentId: holding.documentId });
+      const { queued } = await queueForHolding({ holding, consentGrantId: document?.consentGrantId ?? null, onlyIfNone: true });
+      onEvent({ type: 'fss.chat_expedite', outcome: queued ? 'queued' : 'exists' });
+      // A parallel turn or the backfill inserted it first: the handoff is open either way.
+      return queued ? 'queued' : 'pending';
+    }
+    if (['queued', 'accepted', 'working'].includes(handoff.state)) return 'pending';
+    if (handoff.state === 'matched' && typeof jobQueue.liveByDedupeKey === 'function' && await jobQueue.liveByDedupeKey(`fss-pull:${handoff.requestId}`)) return 'pending';
+    return 'final';
+  }
+
+  return Object.freeze({ enabled, queueForHolding, send, receiveNotice, poll, pull, expedite });
 }

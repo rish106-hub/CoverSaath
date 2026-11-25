@@ -8,6 +8,7 @@ import { createMemoryService } from './memory-service.js';
 import { createMemoryDocumentService } from './memory-document.js';
 import { MemoryDocumentRepository } from '../repositories/memory-document-repository.js';
 import { createChatV1Service } from './chat-v1-service.js';
+import { createDigestRetrieval } from './digest-retrieval.js';
 import { createInsurerWording } from './insurer-wording-service.js';
 import { createProviderConsent } from './provider-consent.js';
 import { emergencyInstruction } from '../state/case-state-machine.js';
@@ -19,6 +20,8 @@ import { createPolicyProfileService, policyFactsEnabled } from './policy-profile
 import { createFssHandoffService } from './fss-handoff-service.js';
 import { HoldingPipelineRepository } from '../repositories/holding-pipeline-repository.js';
 import { createHoldingsService } from './holdings-service.js';
+import { createPolicyDigestService } from './policy-digest-service.js';
+import { PolicyDigestRepository } from '../repositories/policy-digest-repository.js';
 import { createFssReferenceFacts } from './fss-reference-facts.js';
 import { createReferenceDataPort } from './reference-data-port.js';
 import { createPolicyFactsService, POLICY_FACTS_JOB_KIND, policyFactsDedupeKey } from './policy-facts-service.js';
@@ -177,11 +180,20 @@ export function createBackendServices(database, options = {}) {
     onPulled: ({ holding }) => holdings.queueCollateFor({ householdId: holding.householdId, holdingId: holding.id }),
     env: options.env ?? process.env, client: options.handoffClient ?? null, reader: options.referenceClient ?? null, clock: options.clock, onEvent: options.onWarn,
   });
-  const holdings = createHoldingsService({ repository: holdingPipelineRepository, jobQueue, fssHandoff, policyFacts, referenceFacts, memory, analytics, env, clock: options.clock });
+  // Policy digest (ADR 0040): one sealed digest per holding, built by one model after collate. The service is always built; queueIfStale does nothing unless
+  // POLICY_DIGEST_ENABLED is exactly "true" and the chat gateway is on.
+  const policyDigestRepository = new PolicyDigestRepository(database, { clock: options.clock, columnCrypto });
+  const policyDigest = createPolicyDigestService({
+    database, repository: policyDigestRepository, holdingRepository: holdingPipelineRepository, fssHandoffs, referenceCache: referenceCacheRepository,
+    jobQueue, clauses, gateway: modelGateway, providerConsent, loadKnownIdentifiers, env, clock: options.clock, onEvent: options.onWarn,
+  });
+  const holdings = createHoldingsService({ repository: holdingPipelineRepository, jobQueue, fssHandoff, policyFacts, referenceFacts, memory, analytics, policyDigest, onEvent: options.onWarn, env, clock: options.clock });
   holdingsHook = holdings;
   const chatRepository = new ChatRepository(database, { ...shared, households });
   const insurerWording = createInsurerWording({ fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository });
-  const chatV1 = createChatV1Service({ onEvent: options.onWarn, insurerWording, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
+  // Chat reads the digest through this reader (ADR 0040, S7); it is used only under CHAT_DIGEST_ENABLED exactly "true".
+  const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
+  const chatV1 = createChatV1Service({ onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
   const householdApp = new HouseholdAppRepository(database, shared);
@@ -224,7 +236,7 @@ export function createBackendServices(database, options = {}) {
   return {
     ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, policySlots, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
-    holdings, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
+    holdings, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,
     // Async: callers await it, so a denial (a rejection) stops the request.
     async requireDocumentProcessingConsent({ consentGrantId, subjectAdultId, documentId = null }) {

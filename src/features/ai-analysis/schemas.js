@@ -1,5 +1,5 @@
 import { assertModelTask } from './responsibility-matrix.js';
-import { CHAT_ANSWER_TASK, CHAT_INTENTS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, isGatewayTask } from './gateway-contract.js';
+import { CHAT_ANSWER_TASK, CHAT_INTENTS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, isGatewayTask } from './gateway-contract.js';
 import { EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, STRUCTURING_EXTRACT_TASK, STRUCTURING_OUTPUT_SCHEMAS, isStructuringTask } from './structuring-contract.js';
 
 const SOURCE_STATES = Object.freeze(['known', 'unknown', 'conflict']);
@@ -258,6 +258,20 @@ function validateGatewayInput(task, input) {
     boundedArray(payload.lines, 1, POLICY_DOC_PROSE_MAX_LINES, 'lines');
     for (const line of payload.lines) { exactObject(line, ['line_id', 'text'], 'prose line'); text(line.line_id, 16, 'line id'); text(line.text, POLICY_DOC_PROSE_LINE_MAX, 'line text'); }
     if (new Set(payload.lines.map(line => line.line_id)).size !== payload.lines.length) fail('invalid_schema', 'Line ids must be unique.');
+  } else if (task === POLICY_DIGEST_BUILD_TASK) {
+    if (!POLICY_DIGEST_GROUPS.includes(payload.group)) fail('invalid_schema', 'Digest group is not in the closed list.');
+    boundedArray(payload.sections, 1, 8, 'sections');
+    for (const entry of payload.sections) { exactObject(entry, ['key', 'heading', 'topics'], 'digest section'); text(entry.key, 40, 'section key'); text(entry.heading, 80, 'section heading'); boundedArray(entry.topics, 1, 20, 'topics'); entry.topics.forEach(topic => text(topic, 40, 'topic')); }
+    boundedArray(payload.pages, 0, 60, 'pages');
+    for (const page of payload.pages) {
+      exactObject(page, ['ref', 'source', 'page', 'text'], 'digest page'); text(page.ref, 120, 'page ref'); text(page.text, 30_000, 'page text');
+      if (!POLICY_DIGEST_SOURCES.includes(page.source) || !Number.isInteger(page.page) || page.page < 1) fail('invalid_schema', 'Digest page source or number is invalid.');
+    }
+    boundedArray(payload.own_facts, 0, 40, 'own_facts');
+    for (const fact of payload.own_facts) { exactObject(fact, ['ref', 'label', 'value', 'page'], 'digest own fact'); text(fact.ref, 120, 'fact ref'); text(fact.label, 80, 'fact label'); text(fact.value, 600, 'fact value'); }
+    if (payload.pages.length + payload.own_facts.length === 0) fail('invalid_schema', 'A digest call needs at least one page or fact.');
+    const refs = [...payload.pages, ...payload.own_facts].map(entry => entry.ref);
+    if (new Set(refs).size !== refs.length) fail('invalid_schema', 'Digest refs must be unique.');
   } else if (task === FACT_EXTRACT_TASK) {
     text(payload.text, 16_000, 'text');
     boundedArray(payload.keys, 1, 40, 'keys');
@@ -298,6 +312,26 @@ function validateGatewayOutput(task, output, input) {
     for (const line of output.lines) { exactObject(line, ['line_id', 'text'], 'prose line'); text(line.text, POLICY_DOC_PROSE_LINE_MAX, 'line text'); if (!known.has(line.line_id)) fail('missing_citation', 'A rewritten line must carry a supplied line id.'); }
     if (new Set(output.lines.map(line => line.line_id)).size !== output.lines.length) fail('invalid_schema', 'Line ids must be unique.');
     if (output.status === 'unknown' && output.lines.length > 0) fail('unknown_not_preserved', 'An unknown rewrite carries no lines.');
+  } else if (task === POLICY_DIGEST_BUILD_TASK) {
+    exactObject(output, ['status', 'lines', 'unknown_topics'], 'policy digest');
+    if (output.status === 'conflicting') fail('invalid_schema', 'A digest build is extracted_unverified or unknown.');
+    if (!Array.isArray(output.lines)) fail('invalid_schema', 'lines must be an array.');
+    boundedArray(output.unknown_topics, 0, 60, 'unknown_topics');
+    output.unknown_topics.forEach(topic => text(topic, 40, 'unknown topic'));
+    // A bad line is dropped and counted (`lines_dropped`), not a reason to lose the whole call; the B6 line validator still re-checks every kept line.
+    // Structural failures (non-object output, conflicting, unknown with lines) still fail the call.
+    const goodLine = line => {
+      try {
+        exactObject(line, ['section', 'sub', 'topic', 'ref', 'quote', 'statement', 'status'], 'digest line');
+        text(line.section, 40, 'section'); text(line.topic, 40, 'topic'); text(line.ref, 120, 'ref');
+        text(line.quote, POLICY_DIGEST_QUOTE_MAX, 'quote'); text(line.statement, POLICY_DIGEST_STATEMENT_MAX, 'statement');
+        if (!MODEL_STATUSES.includes(line.status)) return false;
+        return line.sub === null || POLICY_DIGEST_SUBS.includes(line.sub);
+      } catch { return false; }
+    };
+    if (output.status === 'unknown' && output.lines.length > 0) fail('unknown_not_preserved', 'An unknown digest build carries no lines.');
+    const keptLines = output.lines.filter(goodLine).slice(0, POLICY_DIGEST_MAX_LINES);
+    output = { ...output, lines: keptLines, lines_dropped: output.lines.length - keptLines.length };
   } else if (task === FACT_EXTRACT_TASK) {
     exactObject(output, ['status', 'facts'], 'fact extraction');
     boundedArray(output.facts, 0, 40, 'facts');

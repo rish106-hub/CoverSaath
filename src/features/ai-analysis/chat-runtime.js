@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
+import { providerErrorClass } from './provider-error-class.js';
 import { createAiSdkRunner, createProviderModelLoader } from './ai-sdk-runner.js';
 import { createModelGateway } from './model-gateway.js';
 import { createLedgerScope, createBudgetScope } from './live-coverage-runtime.js';
-import { GATEWAY_TASK_LIST, unknownOutput } from './gateway-contract.js';
+import { GATEWAY_TASK_LIST, POLICY_DIGEST_BUILD_TASK, unknownOutput } from './gateway-contract.js';
 import { createEmbedRunner } from './embed-runner.js';
 import { AI_CONTRACT_VERSION } from './responsibility-matrix.js';
 import { PROMPT_VERSION } from './prompts.js';
@@ -20,6 +21,17 @@ export const CHAT_GATEWAY_LIMITS = Object.freeze({ maxInputBytes: 48_000, maxOut
 export function chatGatewayLimits(env = process.env) {
   const n = Number(env.CHAT_MAX_CONCURRENT_CALLS);
   return Number.isInteger(n) && n >= 1 && n <= 8 ? { ...CHAT_GATEWAY_LIMITS, maxConcurrentCalls: n } : CHAT_GATEWAY_LIMITS;
+}
+/** The digest build writes up to 20 lines plus section JSON: it needs more output room and time than a chat answer (8192 tokens, 120 s). */
+export const DIGEST_GATEWAY_LIMITS = Object.freeze({ maxOutputTokens: 8_192, timeoutMs: 120_000 });
+const clampedInt = (raw, min, max, fallback) => { const n = Number(raw); return raw !== undefined && String(raw).trim() !== '' && Number.isInteger(n) ? Math.min(max, Math.max(min, n)) : fallback; };
+
+/** POLICY_DIGEST_MAX_OUTPUT_TOKENS (1024 to 16384) and POLICY_DIGEST_TIMEOUT_MS (30000 to 300000) override the digest-only limits. A bad value keeps the default. */
+export function digestGatewayLimits(env = process.env) {
+  return {
+    maxOutputTokens: clampedInt(env.POLICY_DIGEST_MAX_OUTPUT_TOKENS, 1_024, 16_384, DIGEST_GATEWAY_LIMITS.maxOutputTokens),
+    timeoutMs: clampedInt(env.POLICY_DIGEST_TIMEOUT_MS, 30_000, 300_000, DIGEST_GATEWAY_LIMITS.timeoutMs),
+  };
 }
 const UNAVAILABLE_RESERVATION_USD = 0.000001;
 
@@ -82,6 +94,7 @@ export function createChatModelGateway({ env = process.env, router, providerCall
         loadModel: loadModel ?? createProviderModelLoader({ provider: route.sdk, apiKey: route.apiKey }),
         provider: route.provider, model: route.model, modelVersion: route.modelVersion,
         inputUsdPerMillion: route.inputUsdPerMillion, outputUsdPerMillion: route.outputUsdPerMillion, createAgent,
+        chatThinking: env.CHAT_MODEL_THINKING === 'default' ? 'default' : 'low',
       }));
     }
     return runners.get(key);
@@ -100,16 +113,31 @@ export function createChatModelGateway({ env = process.env, router, providerCall
     try { await providerCalls.record(event); } catch { /* an audit write failure must not fail the household's answer; the digest is also on the event */ }
   };
   // The gateway's emit is synchronous; collect the row writes of a call and let `call` await them before it returns.
-  const gateway = createModelGateway({
-    mode: 'live', liveRunner,
-    onEvent: event => { pending.push(record(event)); },
-    limits: { ...limits, maxRetries: 0, maxReservationUsd: 0.5 },
-  });
+  // One gateway per distinct limit set, built on first use: the digest build has its own output and time limits; every other task keeps `limits`.
+  const gateways = new Map();
+  const limitsFor = task => (task === POLICY_DIGEST_BUILD_TASK ? { ...limits, ...digestGatewayLimits(env) } : limits);
+  const gatewayFor = task => {
+    const key = task === POLICY_DIGEST_BUILD_TASK ? 'digest' : 'default';
+    if (!gateways.has(key)) {
+      gateways.set(key, createModelGateway({
+        mode: 'live', liveRunner,
+        onEvent: event => { pending.push(record(event)); },
+        limits: { ...limitsFor(task), maxRetries: 0, maxReservationUsd: 0.5 },
+      }));
+    }
+    return gateways.get(key);
+  };
 
   const unknownResult = (task, reason) => ({ output: unknownOutput(task), metadata: { contractVersion: AI_CONTRACT_VERSION, mode: 'live', provider: 'none', model: 'none', modelVersion: 'none', promptVersion: PROMPT_VERSION, inputTokens: 0, outputTokens: 0, totalTokens: 0, calls: 0, latencyMs: 0, costUsd: 0, unavailableReason: reason } });
 
   const api = {
     enabled,
+    /** Worst-case reservation (USD) of ONE call of `task` on `provider`, from the route rates and the task's limits (the amount the gateway reserves). */
+    reservationUsd(task, provider = null) { return reservationFor(provider ? router.resolve(task, { provider }) : router.resolve(task), limitsFor(task)); },
+    /** The dearest reservation across the ready routes of `task` (0 when none is ready). */
+    worstReservationUsd(task) {
+      return Math.max(0, ...(router.candidates?.(task) ?? []).map(({ provider }) => reservationFor(router.resolve(task, { provider }), limitsFor(task))));
+    },
     /** The ready routes for `task` in failover order: [{ provider, model }] (no key, no rate, no SDK or not enabled: absent). */
     candidates(task) { return (router.candidates?.(task) ?? []).map(({ provider, model }) => ({ provider, model })); },
     /**
@@ -133,6 +161,12 @@ export function createChatModelGateway({ env = process.env, router, providerCall
       let lastUnavailable = null;
       let lastError = null;
       let retriesLeft = retryTransient ? 1 : 0;
+      // Real usage that failed calls reported (numbers only, settled by the gateway): returned on the failure or the answer so callers count it.
+      const failedUsage = { costUsd: 0, inputTokens: 0, outputTokens: 0 };
+      const tally = error => {
+        if (Number.isFinite(error?.usageCostUsd) && error.usageCostUsd >= 0) failedUsage.costUsd += error.usageCostUsd;
+        for (const key of ['inputTokens', 'outputTokens']) if (Number.isInteger(error?.usageTokens?.[key]) && error.usageTokens[key] >= 0) failedUsage[key] += error.usageTokens[key];
+      };
       for (const route of candidates) {
         let authorization = await authorize(route.provider);
         if (authorization === null || authorization === undefined || authorization === false) { consentSkips += 1; continue; }
@@ -140,10 +174,11 @@ export function createChatModelGateway({ env = process.env, router, providerCall
           try {
             const result = await api.call({ task, input, householdId, signal, provider: route.provider });
             if (result.metadata.calls === 0) lastUnavailable = result;
-            else return { ...result, authorization };
+            else return { ...result, authorization, ...(failedUsage.costUsd > 0 || failedUsage.inputTokens > 0 || failedUsage.outputTokens > 0 ? { failedUsage: { ...failedUsage } } : {}) };
             break;
           } catch (error) {
-            if (signal?.aborted || NO_FAILOVER.has(error?.code)) throw error;
+            tally(error);
+            if (signal?.aborted || NO_FAILOVER.has(error?.code)) throw Object.assign(error, { failedUsage: { ...failedUsage } });
             lastError = error;
             const timeLeft = deadlineAt === null ? Infinity : deadlineAt - Date.now();
             if (retriesLeft === 0 || !isTransientProviderError(error) || timeLeft <= RETRY_MIN_REMAINING_MS) break;
@@ -155,7 +190,7 @@ export function createChatModelGateway({ env = process.env, router, providerCall
         }
       }
       // Every consented provider failed: a typed failure (never the provider's own message), so the caller falls back to its deterministic path.
-      if (lastError) throw Object.assign(new Error('Every routed model provider failed.'), { code: 'provider_failure' });
+      if (lastError) throw Object.assign(new Error('Every routed model provider failed.'), { code: 'provider_failure', errorClass: providerErrorClass(lastError), failedUsage });
       return lastUnavailable ?? unknownResult(task, 'consent_required');
     },
     /** call({ task, input, householdId, signal }) -> { output, metadata }. `input` must be a sealed model input for `task`. */
@@ -165,9 +200,9 @@ export function createChatModelGateway({ env = process.env, router, providerCall
       const route = provider ? router.resolve(task, { provider }) : router.resolve(task);
       const budget = budgetFor ? budgetFor(householdId) : undefined;
       try {
-        return await gateway.execute({
+        return await gatewayFor(task).execute({
           task, input, householdId, signal, budget,
-          reservationUsd: reservationFor(route, limits), provider: route.provider, model: route.model,
+          reservationUsd: reservationFor(route, limitsFor(task)), provider: route.provider, model: route.model,
         });
       } finally {
         const writes = pending.splice(0);

@@ -155,6 +155,17 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'insurance_document', purposes: ['coverage_reconstruction'], recipients: ['voyage'], sealed: false, retention: 'until_revocation',
     childData: 'possible', crossBorder: 'possible', erasure: ERASE.memory,
   }),
+  // Policy digests (migration 074, ADR 0040). Chat answer grounding derived from the household's own document plus public insurer wording.
+  // recipients (FOR LEGAL REVIEW): the chat provider receives digest lines as chat slots at answer time.
+  table('policy_digests.digest_md_enc', {
+    category: 'insurance_document', purposes: ['coverage_reconstruction'], recipients: [...CHAT_PROVIDERS], sealed: true, retention: 'until_revocation',
+    childData: 'possible', crossBorder: 'possible', erasure: ERASE.memory,
+  }),
+  // FOR LEGAL REVIEW: the line index carries the quoted statements, which reach the chat provider as answer slots.
+  table('policy_digests.line_index_enc', {
+    category: 'insurance_document', purposes: ['coverage_reconstruction'], recipients: [...CHAT_PROVIDERS], sealed: true, retention: 'until_revocation',
+    childData: 'possible', crossBorder: 'possible', erasure: ERASE.memory,
+  }),
   table('chat_turns.content_enc', {
     category: 'insurance_question', purposes: ['coverage_reconstruction'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
@@ -194,6 +205,12 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
   ...['chat_answer.payload.question', 'chat_answer.payload.history[].text', 'chat_answer.payload.facts[].label', 'chat_answer.payload.facts[].value',
     'intent_classify.payload.text', 'fact_extract.payload.text', 'policy_doc_prose.payload.lines[].text'].map(slot => entry({
     field: `model:${slot}`, category: 'insurance_question', purposes: ['coverage_reconstruction'], consentScope: CHAT_PROVIDER_SCOPES[CHAT_PROVIDERS[0]], recipients: CHAT_PROVIDERS, modelEligible: true,
+    retention: 'not_stored_by_this_service', dataClass: 'CONFIDENTIAL', childData: 'possible', crossBorder: 'possible',
+  })),
+  // ADR 0040: the digest build sends gated own-document windows, own facts and insurer pages to the chat provider as a background call under
+  // the chat grant. FOR LEGAL REVIEW: background use of the chat grant, and the same recipients and cross-border flag as the chat slots.
+  ...['policy_digest_build.payload.pages[].text', 'policy_digest_build.payload.own_facts[].value'].map(slot => entry({
+    field: `model:${slot}`, category: 'insurance_document', purposes: ['coverage_reconstruction'], consentScope: CHAT_PROVIDER_SCOPES[CHAT_PROVIDERS[0]], recipients: CHAT_PROVIDERS, modelEligible: true,
     retention: 'not_stored_by_this_service', dataClass: 'CONFIDENTIAL', childData: 'possible', crossBorder: 'possible',
   })),
   entry({

@@ -45,8 +45,13 @@ test('G10: a transient failure then success gives the model answer; both calls a
   assert.equal(result.output.answer, 'The documents do not say.');
   assert.equal(run.state.calls, 2);
   assert.equal(run.rows.filter(row => row.dispatched).length, 2, 'two provider_calls rows, both dispatched');
-  assert.deepEqual(run.rows.map(row => row.outcome).sort(), ['error', 'ok'].sort());
+  assert.deepEqual(run.rows.map(row => row.outcome).sort(), ['provider_http_5xx', 'ok'].sort());
   assert.equal(run.authorizations.length, 2, 'consent was resolved again before the retry');
+});
+
+test('B4: every provider failing with 503 keeps code provider_failure and adds errorClass http_5xx (no message text)', async () => {
+  const run = await routed({ failures: [transient(503), transient(503), transient(503), transient(503)] });
+  await assert.rejects(run.call(), error => error.code === 'provider_failure' && error.errorClass === 'http_5xx' && !JSON.stringify(error).includes('provider unavailable'));
 });
 
 test('G10: a 400 is never retried', async () => {

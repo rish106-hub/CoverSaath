@@ -7,7 +7,7 @@ import { createMoonshotAI } from '@ai-sdk/moonshotai';
 import { PROMPT_VERSION } from './prompts.js';
 import { AI_CONTRACT_VERSION } from './responsibility-matrix.js';
 import { isGatewayRequest } from './model-gateway.js';
-import { samplingFor } from './prompt-pack.js';
+import { providerOptionsFor, samplingFor } from './prompt-pack.js';
 
 // The only place a provider SDK is constructed (check:architecture: only this file may import `ai` or `@ai-sdk/*`).
 // SDK-backed providers only (anthropic, google, openai, deepseek, moonshotai). Which of them may be called is decided by the router
@@ -38,7 +38,7 @@ function rate(value, label) {
   return value;
 }
 
-export function createAiSdkRunner({ loadModel, provider, model, modelVersion, inputUsdPerMillion, outputUsdPerMillion, createAgent = settings => new ToolLoopAgent(settings) } = {}) {
+export function createAiSdkRunner({ loadModel, provider, model, modelVersion, inputUsdPerMillion, outputUsdPerMillion, createAgent = settings => new ToolLoopAgent(settings), chatThinking = 'low' } = {}) {
   if (typeof loadModel !== 'function') throw new TypeError('loadModel is required.');
   for (const [label, value] of Object.entries({ provider, model, modelVersion })) {
     if (typeof value !== 'string' || !value.trim()) throw new TypeError(`${label} is required.`);
@@ -52,6 +52,7 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
     if (!isGatewayRequest(request)) throw Object.assign(new Error('Model input did not come from the privacy gate.'), { code: 'ungated_model_input', modelDispatched: false });
     const { task, prompt, outputSchema, maxOutputTokens, maxRetries, abortSignal } = request;
     const startedAt = Date.now();
+    const providerOptions = providerOptionsFor(provider, task, { chatThinking });
     const languageModel = await loadModel({ provider, model, modelVersion });
     const agent = createAgent({
       id: `knowvia-${task}`,
@@ -63,9 +64,24 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
       maxRetries,
       // Lowest sampling temperature the provider accepts (prompt-pack.js): grounded extraction, not creative text.
       ...samplingFor(provider),
+      // Gemini thinking level (prompt-pack.js providerOptionsFor): thinking tokens count against maxOutputTokens.
+      ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
       output: Output.object({ schema: jsonSchema(outputSchema) }),
     });
-    const result = await agent.generate({ prompt: prompt.evidence, abortSignal });
+    let result;
+    try {
+      result = await agent.generate({ prompt: prompt.evidence, abortSignal });
+    } catch (error) {
+      // NoObjectGeneratedError carries the provider's usage: expose the real cost (numbers only) so the gateway can settle the call at it.
+      // totalUsage sums every step of a multi-step call, so it is preferred when present; usage is the last step only. Both are numbers.
+      const valid = u => [u?.inputTokens, u?.outputTokens].every(value => Number.isInteger(value) && value >= 0);
+      const used = [error?.totalUsage, error?.usage].find(valid);
+      if (error && typeof error === 'object' && used) {
+        error.usageTokens = { inputTokens: used.inputTokens, outputTokens: used.outputTokens };
+        error.usageCostUsd = ((used.inputTokens * inputRate) + (used.outputTokens * outputRate)) / 1_000_000;
+      }
+      throw error;
+    }
     const inputTokens = result.totalUsage?.inputTokens;
     const outputTokens = result.totalUsage?.outputTokens;
     if (![inputTokens, outputTokens].every(value => Number.isInteger(value) && value >= 0)) {

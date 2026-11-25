@@ -155,7 +155,7 @@ const IDENTITY_LABELS = [
   String.raw`\bpremium\b`, String.raw`\b(?:pan|aadhaar|aadhar|abha|uhid)\b`,
 ];
 const IDENTITY_LABEL = new RegExp(IDENTITY_LABELS.join('|'), 'iu');
-const holdsIdentityLabel = (...texts) => texts.some(text => typeof text === 'string' && IDENTITY_LABEL.test(text));
+export const holdsIdentityLabel = (...texts) => texts.some(text => typeof text === 'string' && IDENTITY_LABEL.test(text));
 // What may remain in a clause that holds no label: e-mail addresses and runs of 6 or more digits (numbers, phones, dates).
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu;
 const DIGIT_RUN = /\d(?:[\s\-/]?\d){5,}/g;

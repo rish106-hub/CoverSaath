@@ -10,7 +10,17 @@ export const EMBED_TASK = 'embed';
 export const POLICY_DOC_PROSE_TASK = 'policy_doc_prose';
 export const POLICY_DOC_PROSE_MAX_LINES = 40;
 export const POLICY_DOC_PROSE_LINE_MAX = 400;
-export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK]);
+// ADR 0040: builds the stored policy digest. One call covers one routed page group; code verifies every returned line (line-validator.js).
+export const POLICY_DIGEST_BUILD_TASK = 'policy_digest_build';
+export const POLICY_DIGEST_PROMPT_VERSION = 'policy-digest-v1';
+export const POLICY_DIGEST_MAX_LINES = 20;
+export const POLICY_DIGEST_QUOTE_MAX = 160;
+export const POLICY_DIGEST_STATEMENT_MAX = 240;
+export const POLICY_DIGEST_GROUPS = Object.freeze(['G1', 'G2', 'G3', 'G4', 'G5', 'G6', 'G7', 'G8', 'G9']);
+export const POLICY_DIGEST_SOURCES = Object.freeze(['own_pdf', 'insurer_wording']);
+export const POLICY_DIGEST_SUBS = Object.freeze(['initial', 'ped', 'specific', 'permanent', 'other']);
+export const POLICY_DIGEST_REF_PATTERN = /^(?:ip|op|of):[A-Za-z0-9_.-]{1,100}(?::\d{1,5})?$/;
+export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK]);
 export function isGatewayTask(task) { return GATEWAY_TASK_LIST.includes(task); }
 
 export const MODEL_STATUSES = Object.freeze(['extracted_unverified', 'conflicting', 'unknown']);
@@ -29,6 +39,7 @@ export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
   [FACT_EXTRACT_TASK]: ['text', 'keys'],
   [EMBED_TASK]: ['texts'],
   [POLICY_DOC_PROSE_TASK]: ['lines'],
+  [POLICY_DIGEST_BUILD_TASK]: ['group', 'sections', 'pages', 'own_facts'],
 });
 
 export const GATEWAY_INSTRUCTIONS = Object.freeze({
@@ -37,6 +48,7 @@ export const GATEWAY_INSTRUCTIONS = Object.freeze({
   [FACT_EXTRACT_TASK]: 'You propose values for the requested fact keys from the supplied text. For each fact copy quote verbatim from the text and keep the value as printed. Omit a key the text does not state. status is extracted_unverified, conflicting (the text states two different values) or unknown.',
   [EMBED_TASK]: 'Embedding request for already gated text.',
   [POLICY_DOC_PROSE_TASK]: 'You rewrite short sentences from a household insurance summary in plainer English. For each line return the same line_id with the sentence reworded. Keep every number, amount, duration and name exactly as printed, and keep placeholders such as {{PERSON_1}} as printed. Add no fact, no advice and no opinion, and drop none. status is extracted_unverified or unknown.',
+  [POLICY_DIGEST_BUILD_TASK]: 'You turn policy document pages and facts into short digest lines for the listed sections. Each line states one claim, names its section and topic from the lists in request.sections, cites exactly one ref and copies a quote verbatim from that ref. List a topic the pages do not state in unknown_topics. status is extracted_unverified or unknown.',
 });
 
 const status = { type: 'string', enum: MODEL_STATUSES };
@@ -71,6 +83,24 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
       } },
     },
   },
+  [POLICY_DIGEST_BUILD_TASK]: {
+    type: 'object', additionalProperties: false, required: ['status', 'lines', 'unknown_topics'], properties: {
+      status: { type: 'string', enum: ['extracted_unverified', 'unknown'] },
+      lines: { type: 'array', maxItems: POLICY_DIGEST_MAX_LINES, items: {
+        type: 'object', additionalProperties: false, required: ['section', 'sub', 'topic', 'ref', 'quote', 'statement', 'status'],
+        properties: {
+          section: { type: 'string', minLength: 1, maxLength: 40 },
+          sub: { type: ['string', 'null'], enum: [...POLICY_DIGEST_SUBS, null] },
+          topic: { type: 'string', minLength: 1, maxLength: 40 },
+          ref: { type: 'string', minLength: 1, maxLength: 120 },
+          quote: { type: 'string', minLength: 1, maxLength: POLICY_DIGEST_QUOTE_MAX },
+          statement: { type: 'string', minLength: 1, maxLength: POLICY_DIGEST_STATEMENT_MAX },
+          status,
+        },
+      } },
+      unknown_topics: { type: 'array', maxItems: 60, items: { type: 'string', minLength: 1, maxLength: 40 } },
+    },
+  },
   [EMBED_TASK]: {
     type: 'object', additionalProperties: false, required: ['status', 'dimensions', 'vectors'], properties: {
       status, dimensions: { type: 'integer', minimum: 0, maximum: MAX_EMBED_DIMENSIONS },
@@ -87,6 +117,7 @@ export function unknownOutput(task) {
     case FACT_EXTRACT_TASK: return { status: 'unknown', facts: [] };
     case EMBED_TASK: return { status: 'unknown', dimensions: 0, vectors: [] };
     case POLICY_DOC_PROSE_TASK: return { status: 'unknown', lines: [] };
+    case POLICY_DIGEST_BUILD_TASK: return { status: 'unknown', lines: [], unknown_topics: [] };
     default: throw Object.assign(new Error(`No unknown output for ${task}.`), { code: 'unsupported_ai_task' });
   }
 }
