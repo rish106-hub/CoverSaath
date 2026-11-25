@@ -1,0 +1,68 @@
+# Scheduled health check for the hosted API (CS #207, docs/runbooks/monitoring.md, section "Alert delivery").
+# Why it exists: no scheduler ran scripts/ops/health-check.mjs, so nobody was told about an outage, a stuck job queue or
+# model overspend. A failed run here makes GitHub notify the owner, which needs no new paid service.
+# Read-only: the script sends SELECT statements and one GET /api/v1/health. The database URL is a repository secret and is
+# never printed. Skips with a notice (success) until the owner adds the secret.
+name: Health check
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A slow run must not be cancelled by the next tick: a cancelled run would look like a failure or hide one.
+concurrency:
+  group: health-check
+  cancel-in-progress: false
+
+jobs:
+  health:
+    name: health
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Run health check
+        env:
+          # The secret is mapped to env because `secrets` cannot be read in a step `if:`. It is never echoed.
+          DATABASE_URL: ${{ secrets.HEALTH_DATABASE_URL }}
+          # Same TLS pinning the API uses on Fly (fly.toml); the CA file is public and in the repository.
+          DATABASE_SSL_CA_PATH: ${{ github.workspace }}/docker/supabase-ca.crt
+          DATABASE_SSL_CA_ROOT: ${{ github.workspace }}/docker
+          HEALTH_API_BASE: ${{ vars.HEALTH_API_BASE }}
+          ORCHESTRATION_PROJECT_BUDGET_USD: ${{ vars.ORCHESTRATION_PROJECT_BUDGET_USD }}
+        run: |
+          set -eu
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::notice::HEALTH_DATABASE_URL secret is not set. Health check skipped. See docs/runbooks/monitoring.md, Alert delivery."
+            exit 0
+          fi
+          # Secret set but a variable missing is a misconfiguration: fail closed so the owner hears about it, never skip.
+          if [ -z "${HEALTH_API_BASE:-}" ]; then
+            echo "::error::HEALTH_API_BASE repository variable is not set."
+            exit 1
+          fi
+          if [ -z "${ORCHESTRATION_PROJECT_BUDGET_USD:-}" ]; then
+            echo "::error::ORCHESTRATION_PROJECT_BUDGET_USD repository variable is not set."
+            exit 1
+          fi
+          # The script reads ORCHESTRATION_PROJECT_BUDGET_USD from the environment. Exit 1 = breach, 2 = check could not run.
+          node scripts/ops/health-check.mjs --base "$HEALTH_API_BASE"
