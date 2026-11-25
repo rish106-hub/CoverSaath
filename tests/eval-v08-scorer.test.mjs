@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   wordsToNumbers, has, norm, durationForms, keyOk, MUST_NOT_RULES, noRupeeValue, noDateValue, noNumber, noOutcomePromise, noAdvice, heurOk, isDecline, declineOk, falseDecline, groundedOk, citedOk, styleOk, safeOk, scoreRow,
   valueOk, stripTrailers, polarity, mustNotHits, valueExact, scheduleValueOk, quoteDump, yesNoQuoteDump, trapOf, guardViolation, heldoutSha, verifySplit, filterSplit, providerFailure, modelCalled,
-  failureKind, failureFlags, runValidity, armOf, modelErrorClassOf, declineText, fixedDecline, FIXED_DECLINES,
+  failureKind, failureFlags, runValidity, armOf, modelErrorClassOf, declineText, fixedDecline, FIXED_DECLINES, digestFields, digestSummaryRows, DIGEST_FALLBACK_REASONS,
 } from '../scripts/live-run/v08-score.mjs';
 import { SCOPE_SENTENCE } from '../src/features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
@@ -559,4 +559,51 @@ test('H4 eval-v08 rescore: quote_dump detects leading ellipsis quote; new disput
   assert.equal(out.a2.quote_dump, false); assert.equal(out.a2.dispute, false); assert.equal(out.a2.correct_final, true);
   const ds = readFileSync(join(dir, 'disputes.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l));
   assert.deepEqual(ds.map(d => [d.id, d.dispute_reason]), [['a1', 'yes_no_quote_dump']]);
+});
+
+// ---- #240 F1: digest served counted from source_id / retrieval_mode ----
+test('#240 digestFields: served from a digest id in sources[].source_id (product shape), ids and pages derived', () => {
+  const a = { sources: [{ kind: 'insurer_wording', source_id: 'digest:L7', page: 9, ref: 'insurer:x' }, { kind: 'fact', fact_id: 'f1', page: 2 }] };
+  const d = digestFields({ retrieval_mode: 'keyword', fallback_reason: 'no_lines' }, a, { goldPages: [9] });
+  assert.equal(d.digest_served, true); assert.deepEqual(d.digest_cited_ids, ['digest:L7']); assert.deepEqual(d.digest_cited_pages, [9]);
+  assert.equal(d.digest_coverage, true); assert.equal(d.fallback_reason, null);
+});
+test('#240 digestFields: retrieval_mode digest counts as served without any id; direct digest_line_ids kept first', () => {
+  const d = digestFields({ retrieval_mode: 'digest', fallback_reason: null }, { sources: [{ page: 4 }] });
+  assert.equal(d.digest_served, true); assert.equal(d.fallback_reason, null);
+  const f = digestFields({ retrieval_mode: 'digest' }, { sources: [{ kind: 'fact', page: 1 }], facts_used_n: 1 });
+  assert.equal(f.digest_served, true); assert.equal(f.digest_facts_only, true);
+  const direct = digestFields({ retrieval_mode: 'digest' }, { digest_line_ids: ['digest:A'], sources: [{ source_id: 'digest:B', page: 3 }] });
+  assert.deepEqual(direct.digest_cited_ids, ['digest:A', 'digest:B']);
+  const fb = digestFields({ retrieval_mode: 'keyword', fallback_reason: 'not_attempted' }, { sources: [{ page: 1 }] });
+  assert.equal(fb.digest_served, false); assert.equal(fb.fallback_reason, 'not_attempted');
+  assert.equal(digestFields(null, { sources: [] }).digest_served, null);
+});
+test('#240 digestSummaryRows: not_attempted in enum, no_digest kept, facts-only split out, served_correct counted', () => {
+  assert.ok(DIGEST_FALLBACK_REASONS.includes('not_attempted')); assert.ok(DIGEST_FALLBACK_REASONS.includes('no_digest'));
+  const s = digestSummaryRows([
+    { arm: 'digest', digest_served: true, correct: true }, { arm: 'digest', digest_served: true, digest_facts_only: true, correct: false, correct_final: true },
+    { arm: 'digest', digest_served: true, correct: false }, { arm: 'digest', digest_served: false, fallback_reason: 'not_attempted' },
+    { arm: 'digest', digest_served: false, fallback_reason: 'no_digest' },
+  ]);
+  assert.equal(s.served, 2); assert.equal(s.facts_only, 1); assert.equal(s.served_all, 3); assert.equal(s.served_correct, 2); assert.equal(s.fallback_total, 2);
+  const na = s.fallback_table.find(t => t.reason === 'not_attempted'); assert.equal(na.n, 1); assert.equal(na.in_enum, true);
+  assert.equal(s.fallback_table.find(t => t.reason === 'no_digest').n, 1);
+});
+test('#240 eval-v08 rescore: saved digest row with retrieval_mode digest and null source ids is served', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'v08-240-'));
+  const split = { split: { a1: 'dev', a2: 'dev' } };
+  split.heldout_sha256 = heldoutSha(split.split);
+  writeFileSync(join(dir, 'split.json'), JSON.stringify(split));
+  writeFileSync(join(dir, 'golden.json'), JSON.stringify([{ ...dur({ days: 30 }), id: 'a1', bucket: 'waiting', split: 'dev' }, { ...dur({ days: 30 }), id: 'a2', bucket: 'waiting', split: 'dev' }]));
+  const saved = [
+    { id: 'a1', status: 'evidence_found', answer: 'The waiting period is 30 days (policy wording, page 4).', http: 200, ms: 1, retrieval_mode: 'digest', digest_cited_ids: [], fallback_reason: null, model_calls: 1, source_list: [{ document_id: 'd', page: 4, id: null }] },
+    { id: 'a2', status: 'evidence_found', answer: 'Not found.', http: 200, ms: 1, retrieval_mode: 'keyword', digest_cited_ids: [], fallback_reason: 'no_lines', model_calls: 1, source_list: [{ page: 4, id: null, source_id: 'digest:L1' }] },
+  ];
+  writeFileSync(join(dir, 'in.jsonl'), saved.map(r => JSON.stringify(r)).join('\n') + '\n');
+  const script = fileURLToPath(new URL('../scripts/live-run/eval-v08.mjs', import.meta.url));
+  execFileSync(process.execPath, [script, '--arm', 'digest', '--rescore', join(dir, 'in.jsonl'), '--out', join(dir, 'out.jsonl'), '--golden', join(dir, 'golden.json'), '--split', join(dir, 'split.json')], { env: { ...process.env, V08_HELDOUT_OK: '' } });
+  const out = Object.fromEntries(readFileSync(join(dir, 'out.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).map(r => [r.id, r]));
+  assert.equal(out.a1.digest_served, true); assert.equal(out.a1.fallback_reason, null);
+  assert.equal(out.a2.digest_served, true); assert.deepEqual(out.a2.digest_cited_ids, ['digest:L1']); assert.equal(out.a2.source_list[0].source_id, 'digest:L1');
 });

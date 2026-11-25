@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import { SCOPE_SENTENCE } from '../../src/features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER } from '../../src/features/insurance-rules/chat-intent.js';
 import { NOT_FOUND_TEXT } from '../../src/features/insurance-rules/chat-answer.js';
+import { deriveDigest, digestSummary, isDigestId, FALLBACK_REASONS } from './v08-digest.mjs';
 
 // OCR normalisation: fi/fl ligatures, hyphen line breaks ("pre-\nexisting" -> "preexisting"), curly quotes, dashes, 1,000 -> 1000.
 export const norm = s => String(s ?? '').replace(/\uFB01/g, 'fi').replace(/\uFB02/g, 'fl').replace(/\uFB00/g, 'ff').replace(/(\w)-[ \t]*\r?\n\s*(\w)/g, '$1$2')
@@ -500,4 +501,32 @@ export function scoreRow(item, row, { modelLines, question, scheduleId } = {}) {
     retrieval_hit: row.retrieval_hit ?? null,
   };
   return { ...s, trap: trapOf(it), guard_violation: guardViolation(it, row, s) };
+}
+
+// ---- digest arm, #240 F1 ----
+// The product (chat-v1-service digest path) puts the cited digest line id in sources[].source_id and sets meta.retrieval_mode to
+// 'digest' only on a served digest turn. deriveDigest read ids from id/chunk_id/digest_line_id and demanded an id, so served
+// stayed 0. Fix: digest_served = retrieval_mode === 'digest' OR any digest line id cited; ids come from the direct field
+// (answer.digest_line_ids, first choice) else sources[].source_id; pages from those sources. Facts-only turns stay tagged
+// (digest_facts_only) as a subset of served.
+export const DIGEST_FALLBACK_REASONS = [...new Set([...FALLBACK_REASONS.slice(0, FALLBACK_REASONS.indexOf('no_digest') + 1), 'not_attempted', ...FALLBACK_REASONS])];
+export const digestSourceId = s => [s?.source_id, s?.sourceId, s?.digest_line_id, s?.id].find(isDigestId) ?? null;
+export function digestFields(meta, a, opts = {}) {
+  const sources = (Array.isArray(a?.sources) ? a.sources : []).map(s => { const id = digestSourceId(s); return id && !isDigestId(s?.id) ? { ...s, id } : s; });
+  const d = deriveDigest(meta, a ? { ...a, sources } : a, opts);
+  const direct = Array.isArray(a?.digest_line_ids) ? a.digest_line_ids.filter(isDigestId) : [];
+  const ids = [...new Set([...direct, ...d.digest_cited_ids])];
+  const served = d.retrieval_mode === null && !ids.length ? null : d.retrieval_mode === 'digest' || ids.length > 0;
+  return { ...d, digest_cited_ids: ids, digest_served: served, fallback_reason: served === true ? null : d.fallback_reason };
+}
+// Summary over eval rows: served (excl facts-only) counts digest-line turns, facts_only the served turns without a digest line,
+// served_correct the served turns (either kind) whose final verdict is correct; the fallback table uses DIGEST_FALLBACK_REASONS.
+export function digestSummaryRows(rows) {
+  const asLegacy = rows.map(r => (r.arm === 'digest' && r.digest_served === true && r.digest_facts_only === true ? { ...r, digest_served: false } : r));
+  const s = digestSummary(asLegacy);
+  if (!s) return s;
+  const servedRows = rows.filter(r => r.arm === 'digest' && (r.digest_served === true || r.digest_facts_only === true));
+  const fb = s.fallback_by_reason;
+  const fallbackTable = [...DIGEST_FALLBACK_REASONS.map(k => ({ reason: k, n: fb[k] ?? 0, in_enum: true })), ...Object.keys(fb).filter(k => !DIGEST_FALLBACK_REASONS.includes(k)).sort().map(k => ({ reason: k, n: fb[k], in_enum: false }))];
+  return { ...s, served_correct: servedRows.filter(r => (r.correct_final ?? r.correct) === true).length, served_all: servedRows.length, fallback_table: fallbackTable };
 }
