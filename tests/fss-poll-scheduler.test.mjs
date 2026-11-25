@@ -88,3 +88,46 @@ test('a bad FSS_POLL_INTERVAL_MS fails at read; default is one hour', () => {
     assert.throws(() => readFssPollConfig({ FSS_POLL_INTERVAL_MS: bad }), /Invalid FSS_POLL_INTERVAL_MS/, bad);
   }
 });
+
+// Boot tick and interval tick share one busy flag (#29): a poll still in flight when the other timer fires must not start a second poll.
+function manualPollService() {
+  const service = { calls: 0, active: 0, maxActive: 0, pending: [] };
+  service.poll = () => {
+    service.calls += 1;
+    service.active += 1;
+    service.maxActive = Math.max(service.maxActive, service.active);
+    return new Promise(resolve => {
+      service.pending.push(() => { service.active -= 1; resolve({ polled: 0 }); });
+    });
+  };
+  service.resolveAll = () => { while (service.pending.length) service.pending.shift()(); };
+  return service;
+}
+
+test('boot tick still in flight when the interval fires: no overlapping poll, next interval polls again', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const service = manualPollService();
+  const scheduler = startFssPollScheduler({ service, env: ON, intervalMs: 5_000, startDelayMs: 1_000 });
+  t.mock.timers.tick(1_000); await flush();
+  assert.equal(service.calls, 1, 'boot tick polls');
+  t.mock.timers.tick(4_000); await flush();
+  assert.equal(service.calls, 1, 'interval tick skipped while the boot poll is pending');
+  assert.equal(service.maxActive, 1);
+  service.resolveAll(); await flush();
+  t.mock.timers.tick(5_000); await flush();
+  assert.equal(service.calls, 2, 'next interval polls after the boot poll finished');
+  assert.equal(service.maxActive, 1);
+  service.resolveAll();
+  await scheduler.stop();
+});
+
+test('boot delay equal to the interval: both timers due at once start exactly one poll', async t => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const service = manualPollService();
+  const scheduler = startFssPollScheduler({ service, env: ON, intervalMs: 2_000, startDelayMs: 2_000 });
+  t.mock.timers.tick(2_000); await flush();
+  assert.equal(service.calls, 1);
+  assert.equal(service.maxActive, 1);
+  service.resolveAll();
+  await scheduler.stop();
+});
