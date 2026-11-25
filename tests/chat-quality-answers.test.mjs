@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { BOTH_SIDES_SENTENCE, INSURER_AND_OWN_SOURCE_LINE, INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js';
 import { sentenceWindows } from '../src/backend/services/policy-evidence-service.js';
@@ -235,4 +236,37 @@ test('schedule pointers: coverage questions are not caught', async () => {
     const { text } = await run('failure', question);
     assert.equal([NOMINEE_ANSWER, OPTIONAL_COVERS_ANSWER, PAYOUT_CALC_ANSWER].includes(text), false, question);
   }
+});
+
+// W6 P2/P3: a scripted model reply (the agent port the harness already takes) goes through the real chat service, number check and styling.
+const scriptedAgent = ({ answer, cite }) => () => ({
+  async generate({ prompt }) {
+    const facts = parseRenderedReference(prompt).payload.facts ?? [];
+    const cited = cite(facts.filter(fact => /^Insurer wording/.test(fact.label)));
+    return { output: { status: 'extracted_unverified', answer, factsUsed: cited.map(fact => fact.fact_id) }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+  },
+});
+
+test('W6 P2: a number the model put in double quotes reaches the reader without quotes, with the page reference', async () => {
+  const agent = scriptedAgent({
+    answer: 'Pre-hospitalisation expenses are covered for the "60" days before admission.',
+    cite: lines => lines.filter(fact => /60 days before admission/.test(fact.value)).slice(0, 1),
+  });
+  const { text, answer } = await run('cite', 'How many days of pre-hospitalisation are covered?', { agent });
+  assert.equal(answer.answer_source, 'model', text);
+  assert.match(text, /for the 60 days before admission/);
+  assert.doesNotMatch(text, /"60"/);
+  assert.match(text, /\(policy wording, page 5\)/);
+});
+
+test('W6 P3: the page reference is the page of the cited line that matches the answer, not the first one cited', async () => {
+  const agent = scriptedAgent({
+    answer: 'The Parenthood benefit covers IVF treatments after a waiting period of 2 years.',
+    // The exclusion line (page 9) is cited first, the benefit line (page 6) second.
+    cite: lines => [...lines.filter(fact => /Excl17/.test(fact.value)), ...lines.filter(fact => /Parenthood benefit covers/.test(fact.value))],
+  });
+  const { text, answer } = await run('cite', 'Is IVF covered?', { agent });
+  assert.equal(answer.answer_source, 'model', text);
+  assert.match(text, /\(policy wording, page 6\)/);
+  assert.doesNotMatch(text, /page 9/);
 });
