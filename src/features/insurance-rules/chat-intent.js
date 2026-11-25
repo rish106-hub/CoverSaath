@@ -19,14 +19,14 @@ export const TOPIC_RULES = Object.freeze(rules(
   // A named procedure with a waiting period is a specific-disease waiting question: the initial and pre-existing periods do not answer it (G4).
   [/cataract|hernia|knee|joint\s*replacement|hip\s*replacement|hysterectomy|piles|tonsil/, ['waiting_specific'], { id: 'specific' }],
   [/initial\s*waiting|30[-\s]?day|first\s*30|first\s*month|first\s*waiting|waiting\s*period\s*(?:at|from)\s*the\s*start|initial\s*period\b(?!\s*of\s*hospitali)|immediately\s+after\s+buying|from\s+day\s*(?:one|1)/, ['waiting_initial'], { id: 'initial' }],
-  [/waiting/, ['waiting_initial', 'waiting_ped', 'waiting_specific'], { yieldsTo: ['maternity', 'preexisting', 'initial', 'specific'] }],
+  [/waiting/, ['waiting_initial', 'waiting_ped', 'waiting_specific'], { id: 'waiting', yieldsTo: ['maternity', 'preexisting', 'initial', 'specific'] }],
   [/sum\s*insured|cover\s*amount|coverage\s*amount|how\s*much\s*(?:cover|coverage)\b(?!\s*(?:for|on|of)\b)|how\s*much\s*insurance\b(?!\s*(?:cover\s*)?(?:do|should)\s*(?:i|we)\s*need)(?!\s*(?:for|on|of)\b)|total\s*cover(?:age)?\b(?!\s*(?:for|on|of)\b)|(?:my|the)\s*cover\s*(?:limit|size)/, ['sum_insured'], { yieldsTo: ['restoration'] }],
   [/deductible/, ['deductible']],
   [/restor|recharge|reload|reinstat|exhaust|refill/, ['restoration_available', 'clause_restoration'], { id: 'restoration' }],
   [/day-?\s?care/, ['day_care_covered']],
   [/pre-?\s?hospital|post-?\s?hospital|before\s*admission|after\s*discharge/, ['pre_hospitalisation_days', 'post_hospitalisation_days']],
   [/ambulance/, ['ambulance_limit']],
-  [/renew|expiry|expire|policy\s*(period|term)|end\s*date|\bvalid(?:ity)?\b|kab\s*tak/, ['renewal_date', 'end_date', 'policy_period']],
+  [/renew|expiry|expire|policy\s*(period|term)|end\s*date|\bvalid(?:ity)?\b|kab\s*tak|till\s+when|until\s+when|covered\s+(?:till|until)|policy\s*year\s*(?:start|begin)|start\s*date|commenc/, ['renewal_date', 'end_date', 'policy_period', 'start_date'], { yieldsTo: ['maternity', 'preexisting', 'initial', 'specific', 'waiting'] }],
   [/grace/, ['grace_period']],
   [/free[-\s]?look|cooling[-\s]?off/, ['free_look_period']],
   [/no-?\s?claim|\bncb\b|bonus/, ['ncb_current', 'ncb_max']],
@@ -96,3 +96,21 @@ export const isPersonalDataQuestion = message => {
   return PERSONAL_DATA.test(text) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
 };
 export const PERSONAL_DATA_ANSWER = "I don't show personal details like email, phone, address or name in this chat. They are on your policy schedule.";
+
+// Schedule questions the chat only points to (nominee, optional covers, payout maths): fixed answers, no model, no search, and the message is never echoed.
+// A nominee name, an identity value or the person's own numbers never appear in them. FOR LEGAL REVIEW: draft wording, not final.
+// Lookup phrasings only: "can I change my nominee" or "how do I add a nominee" are process questions, not a pointer to the schedule.
+// The bare "my nominee" form must open the sentence, so a verb before it ("change my nominee") does not match.
+const NOMINEE = /\b(?:who\s+is|who's|name\s+of|details\s+of)\s+(?:my\s+|the\s+)?nominee\b|(?:^|[.?!]\s*)(?:what(?:'s|\s+is)\s+)?my\s+nominee(?:'s)?(?:\s+(?:name|details))?\s*\??$/i;
+// Possessive or "active" phrasings only; a question that names a topic ("optional cover for maternity") belongs to topic classification.
+const OPTIONAL_COVERS = /\b(?:which|what)\s+(?:optional\s*(?:covers?|add[-\s]?ons?|benefits?)|add[-\s]?ons?)\s+(?:are\s+|have\s+i\s+|did\s+i\s+)?(?:active|taken|opt(?:ed)?|chosen|selected|on\s+my\s+policy|i\s+(?:have|took|opted|chose))|(?:^|[.?!]\s*)(?:what\s+are\s+|show\s+)?my\s+(?:optional\s*covers?|add[-\s]?ons?)\b/i;
+const PAYOUT_CALC = /(?:calculate|compute|work\s*out|how\s*much\s*(?:will|would)\s*(?:i|we)\s*get)\b.{0,200}?\b(?:bill|claim|payout|amount|lakh|rs|₹)/i;
+const namesTopic = message => classifyChatMessage(message).factKeys.length > 0;
+export const isNomineeQuestion = message => NOMINEE.test(String(message ?? '').normalize('NFKC'));
+export const isOptionalCoversQuestion = message => OPTIONAL_COVERS.test(String(message ?? '').normalize('NFKC')) && !namesTopic(message);
+export const isPayoutCalcQuestion = message => PAYOUT_CALC.test(String(message ?? '').normalize('NFKC')) && !namesTopic(message);
+export const NOMINEE_ANSWER = "Your nominee is listed on your policy schedule. I don't show names in this chat."; // FOR LEGAL REVIEW
+export const OPTIONAL_COVERS_ANSWER = 'The optional covers you chose are listed on your policy schedule.'; // FOR LEGAL REVIEW
+export const PAYOUT_CALC_ANSWER = "The amount depends on your sum insured, room category and limits in your policy schedule; I can't calculate a payout."; // FOR LEGAL REVIEW
+/** The fixed pointer line for a schedule question, or null. */
+export const schedulePointerAnswer = message => (isNomineeQuestion(message) ? NOMINEE_ANSWER : isOptionalCoversQuestion(message) ? OPTIONAL_COVERS_ANSWER : isPayoutCalcQuestion(message) ? PAYOUT_CALC_ANSWER : null);

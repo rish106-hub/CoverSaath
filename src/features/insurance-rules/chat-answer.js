@@ -14,7 +14,7 @@ export const TOPIC_NAME = Object.freeze({
   waiting_ped: 'a waiting period', waiting_initial: 'a waiting period', waiting_specific: 'a waiting period', waiting_maternity: 'a maternity waiting period', maternity_covered: 'maternity cover',
   sum_insured: 'the sum insured', restoration_available: 'restoration of the sum insured', clause_restoration: 'restoration of the sum insured', day_care_covered: 'day care cover',
   pre_hospitalisation_days: 'pre-hospitalisation cover', post_hospitalisation_days: 'post-hospitalisation cover', ambulance_limit: 'an ambulance limit',
-  renewal_date: 'the policy period', end_date: 'the policy period', policy_period: 'the policy period', grace_period: 'a grace period', free_look_period: 'a free look period',
+  renewal_date: 'the policy period', end_date: 'the policy period', policy_period: 'the policy period', start_date: 'the policy start date', grace_period: 'a grace period', free_look_period: 'a free look period',
   ncb_current: 'a no-claim bonus', ncb_max: 'a no-claim bonus', network_type: 'cashless treatment', cashless_non_network: 'cashless treatment', pre_authorisation_required: 'pre-authorisation',
   claim_intimation_window: 'the time to inform the insurer', claim_submission_deadline: 'the claim submission deadline', premium_total: 'the premium', clause_ayush: 'AYUSH treatment',
   mental_health_covered: 'mental health cover', portability_allowed: 'portability', clause_exclusion: 'the list of what is not covered',
