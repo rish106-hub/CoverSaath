@@ -130,14 +130,14 @@ test('F3: a partial fact after model unknown becomes the decline', async () => {
   assert.equal(answer.status, 'unknown');
 });
 
-// F4 reproduction (q141, p035). Recorded path on main and here: a servable free look fact is answered in code, then the answer guard drops the card
-// (check no_advice) and the person sees "Your documents don't say." The cause is the guard's no_advice check on the fact line, not retrieval and not
-// an unservable fact. Fixing it would touch the guard, which is out of scope: this test pins the current behaviour so a fix has to update it on purpose.
-test('F4 repro: a held free look fact is dropped by the answer guard (no_advice), not routed to retrieval', async () => {
+// F4 (q141, p035, x034). A servable free look fact is answered in code. Before W5 the fact line led with the registry label "How many days do you
+// have to cancel after buying?", which the answer guard dropped (no_advice: should_buy_switch and medical_diagnosis) and the person saw
+// "Your documents don't say." The line now leads with a statement name (FACT_LINE_NAME), so the guard releases it.
+test('F4: a held free look fact is answered in code and released by the answer guard', async () => {
   const served = await ask('cite', 'What is the free look period?', { ownFacts: [...OWN_FACTS, { factKey: 'free_look_period', value: { days: 30 } }] });
   assert.equal(served.chat.sent.length, 0);
   assert.equal(served.answer.answer_source, 'deterministic');
-  assert.deepEqual(served.events.filter(event => event.event === 'chat_answer_dropped').map(event => event.checks), [['no_advice']]);
-  assert.match(served.text, /^Your documents don't say\./);
-  assert.equal(served.answer.status, 'unknown');
+  assert.deepEqual(served.events.filter(event => event.event === 'chat_answer_dropped'), []);
+  assert.match(served.text, /Free look period: 30 days/);
+  assert.equal(served.answer.status, 'evidence_found');
 });

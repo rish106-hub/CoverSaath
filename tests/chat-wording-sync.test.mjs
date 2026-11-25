@@ -230,8 +230,8 @@ test('chat turn: a confirmed plan awaiting the insurer pack is never told to con
   assert.ok(answer.answer.includes(WORDING_PENDING_TEXT), answer.answer);
 });
 
-// The confirm-plan sentence itself is dropped by the answer guard today (src/features/chat-answer-guard, medical_diagnosis false positive on the
-// confirm text), so the user sees the unknown card. These tests therefore pin what is observable: with an OPEN handoff that would otherwise make
+// The confirm-plan sentence was once dropped by the answer guard (medical_diagnosis false positive on "you have"); it is reworded now
+// (insurance-rules/chat-answer.js, awaitingPlan). These tests still pin what is observable: with an OPEN handoff that would otherwise make
 // the turn wait and answer WORDING_PENDING_TEXT, an unconfirmed plan is awaiting: no wait, no pending text, nothing queued.
 test('chat turn: an unconfirmed plan (no profile on the holding) is awaiting, not pending: no wait, no pending text', opts, async t => {
   const w = await world(t, { status: 'product_reported', confirmed: false, env: { CHAT_WORDING_WAIT_MS: '5000', CHAT_TURN_DEADLINE_MS: '30000' }, handoff: { state: 'accepted' } });
