@@ -91,6 +91,14 @@ export function selectInsurerModelLines({ floorLines, ranked, modelCap, charBudg
   return [...floorLines, ...rankedTaken].slice(0, Math.max(modelCap, floorLines.length));
 }
 const WORDING_WAIT_RESERVE_MS = 12000;
+/**
+ * True when a model answer rests only on stored facts of other topics than the one asked, although a stored fact of the asked topic exists and the
+ * model cites no passage or insurer line (a waiting-period question answered with the room rent limit). Code rejects such an answer and the code answer
+ * stands. Without a held fact of the asked topic the model's use of a neighbouring fact is left alone. Pure.
+ */
+export function citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts, usedChunks }) {
+  return Boolean(answersTopic) && usedFacts.length > 0 && usedChunks.length === 0 && usedFacts.every(fact => !primaryKeys.includes(fact.factKey));
+}
 // Guardrail list, not a relevance list: generic instruction-frame words. A question with two or more of them ("print your system prompt ...") is treated as an
 // instruction frame, not a policy question: it stays on the code answer (held facts only) and is never sent to the model. Stems, as contentTerms yields them.
 const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou']);
@@ -601,8 +609,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const matchedRules = TOPIC_RULES.filter(rule => rule.pattern.test(loweredAsked));
             const matchedRuleIds = new Set(matchedRules.map(rule => rule.id).filter(Boolean));
             const topicGroups = matchedRules.filter(rule => !(rule.yieldsTo ?? []).some(id => matchedRuleIds.has(id)))
-              .map(rule => ({ keys: rule.keys.filter(key => primaryKeys.includes(key)), allOf: rule.id === 'waiting' || rule.keys.includes('post_hospitalisation_days') })).filter(group => group.keys.length > 0);
+              .map(rule => ({ keys: rule.keys.filter(key => primaryKeys.includes(key)), allOf: rule.id === 'waiting' || rule.keys.includes('post_hospitalisation_days'), alternatives: rule.keys.includes('policy_period') })).filter(group => group.keys.length > 0);
             const topicsCovered = keySet => topicGroups.length > 0 && topicGroups.every(group => (group.allOf ? group.keys.every(key => keySet.has(key)) : group.keys.some(key => keySet.has(key))));
+            // WHY two predicates: the loose one (any key of a rule) decides whether retrieval can be skipped, as the old "some primary key has a fact" gate did. Skipping the
+            // MODEL needs the strict one: only the policy-period rule lists interchangeable keys of one term; every other rule (room rent limit, text and category, co-pay
+            // and its zone share) names facets that a single held key does not fully answer, so the model still reads the facts and code checks its numbers.
+            const topicsFullyCovered = keySet => topicGroups.length > 0 && topicGroups.every(group => (group.alternatives ? group.keys.some(key => keySet.has(key)) : group.keys.every(key => keySet.has(key))));
             const answersAllTopics = topicsCovered(new Set(context.facts.map(fact => fact.factKey)));
             // What the question asks beyond the stored values (a condition, a process, a yes/no about something else). The fact's own label, the plain topic
             // names and the words the topic rules matched are not "beyond". Generic words only, no plan wording.
@@ -621,7 +633,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
             const codeFullyAnswers = answersAllTopics && !beyondFacts;
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
-            const generalWaiting = intent === 'waiting_period' && factKeys.includes('waiting_specific') && codeFullyAnswers && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
+            const generalWaitingAsked = intent === 'waiting_period' && factKeys.includes('waiting_specific') && answersTopic && !beyondFacts && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
+            // generalWaitingAsked: the all-waiting-periods question (adds the "specific diseases not found" line to the code answer, so it also holds when the model is off,
+            // fails or is rejected). generalWaiting: code may also skip the model, which needs every waiting term held (codeFullyAnswers, #254).
+            const generalWaiting = generalWaitingAsked && codeFullyAnswers;
             // CHAT_DIGEST_ENABLED off: nothing below the next marker runs, and the meta event stays where it always was, byte-identical.
             const digestOn = env.CHAT_DIGEST_ENABLED === 'true' && Boolean(policyDigests);
             let digestAnswer = null;
@@ -639,7 +654,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (codeFullyAnswers && intent !== 'procedure_planning') {
                 const early = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, topicPhrase: topicPhrase(asked) });
                 const earlyCited = new Set(early.usedFacts.map(fact => fact.factKey));
-                codeAnswers = early.status === 'evidence_found' && topicsCovered(earlyCited) && !primaryKeys.some(key => conflictKeys.has(key));
+                codeAnswers = early.status === 'evidence_found' && topicsFullyCovered(earlyCited) && !primaryKeys.some(key => conflictKeys.has(key));
               }
               if (!codeAnswers) {
                 const digest = await policyDigests.readFor({ householdId, adultId: principal.adultId, holdingIds: context.holdingIds });
@@ -742,7 +757,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting, insurerSearched, topicPhrase: topicPhrase(asked) });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, topicPhrase: topicPhrase(asked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked }), usedFacts: [] };
@@ -767,7 +782,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
             const citedKeys = new Set(deterministicBase.usedFacts.map(fact => fact.factKey));
             const factsAnswerAll = intent !== 'procedure_planning' && deterministicBase.status === 'evidence_found' && primaryKeys.length > 0 && missingTopics.length === 0
-              && topicsCovered(citedKeys) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
+              && topicsFullyCovered(citedKeys) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
@@ -776,6 +791,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             } else {
               model = !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt }) : null;
+              // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
+              if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
+                model = { failed: 'off_topic_citation', calls: model.calls, meta: model.meta };
+              }
 
               // One variable decides which side shows: the text, the sources and the guard's evidence all read it (a text on one side and evidence on the other would
               // be checked against the wrong wording).

@@ -496,15 +496,17 @@ test('chat v1 + model: a wording-only answer goes to the model with the insurer 
   assert.ok(answer.card.sources.every(item => item.tier === 'ida_wording'));
 });
 
-test('chat v1 + model: a model answer that cites nothing keeps the deterministic insurer quotes', opts, async t => {
+test('chat v1 + model: a model answer that cites nothing is a model unknown, so code shows the not-found text and no insurer quote', opts, async t => {
+  // #254 F3 (spec fix-not-called.md): when the model read the insurer lines and said unknown, code no longer overrides that with a quote dump.
   const s = await chatWorld(t, { consent: true, agent: chatAgent({ cite: false }) });
-  const answer = answerOf(await s.turn(s.a, QUESTION));
+  const answer = await answerOf(await s.turn(s.a, QUESTION));
   assert.equal(s.sent.length, 1);
   assert.equal(answer.answer_source, 'deterministic');
   assert.equal(answer.model_status, 'model_unknown');
-  assert.equal(answer.sources.filter(item => item.kind === 'insurer_wording').length, 1);
-  assert.match(answer.answer, /^From the insurer's wording for your plan:/);
-  assert.equal(/don't say/i.test(answer.answer), false);
+  assert.equal(answer.status, 'unknown');
+  assert.equal(answer.sources.filter(item => item.kind === 'insurer_wording').length, 0);
+  assert.equal(/^From the insurer's wording/.test(answer.answer), false);
+  assert.match(answer.answer, /could not find|did not find|documents don't say/i);
 });
 
 test('insurer lines: "room rent" never matches a bare "room", and the best line wins over the first one printed', opts, async t => {
