@@ -61,3 +61,11 @@
 - `OWN_NEVER_SENT` uses `age[ds]?\s*\d+` (the review text `\d` fails at a word boundary inside a number).
 - `chat_answer` Gemini thinking level 'low' by default (`CHAT_MODEL_THINKING=default` restores the provider default). Adopted with the digest token fix; a confounder for V08 chat arm comparisons.
 - Digest and chat use separate gateways (concurrency 4+4 per process).
+
+## Addendum 2026-11-25 (#240)
+
+A paid run served the digest on 0 of 419 chat turns. Three changes, no migration, no change to the guard, privacy or consent code.
+
+- **Selection.** A question names a digest section with one lexicon hit (`TERM_HITS` 2 to 1). When no candidate section exists or none scores, every section is ranked by its best line score, and a line must still score above 0, so a question with no overlap still gets no lines. Caps are unchanged: 3 sections, 10 lines, 6,000 bytes. Why: the intents coverage_question, document_help, general and unknown name no section, so with two hits required most questions selected nothing.
+- **Fallback reasons.** `not_attempted` is the initial value: the turn was answered before the digest step (deterministic, facts only, declined) or the step did not run. `no_digest` now means the lookup ran and found no usable row. `no_lines` is unchanged. With `CHAT_DIGEST_ENABLED` off nothing changes in the meta event. Why: `no_digest` hid two different causes.
+- **Per-group build failures.** Each failed build group records one code from a closed set (`provider_failure`, `budget_refused`, `invalid_output`, `input_rejected`, `call_cap`) in the build stats as `group_failures: { g6: { provider_failure: 1 } }` (build stats hold counts only, so the code is a key with a count of 1), and one `policy_digest.group_failed` event is logged with the group and code. A partial digest is still served. Why: a partial or failed row did not say which group failed or why.

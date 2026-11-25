@@ -566,7 +566,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let digestCalls = 0;
             let digestSpent = null;
             let digestErrorClass;
-            let fallbackReason = 'no_digest';
+            let fallbackReason = 'not_attempted';
             let fallbackSkipped = false;
             // ADR 0040 / W2 spec D3 + F5: the digest step runs BEFORE any insurer search, wording wait, embedding, vector or clause retrieval: a served digest turn pays for
             // none of them; those run only on the fallback. Where a stored fact answers every topic, retrieval never runs (it needs !answersTopic), so the code-answer test
@@ -581,7 +581,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (!codeAnswers) {
                 const digest = await policyDigests.readFor({ householdId, adultId: principal.adultId, holdingIds: context.holdingIds });
                 const lines = digest ? selectDigestLines({ digest, question: asked, intent, factKeys }) : [];
-                if (digest && lines.length === 0) fallbackReason = 'no_lines';
+                // The lookup ran: no usable row is 'no_digest'; 'not_attempted' stays for turns answered before this step.
+                if (!digest) fallbackReason = 'no_digest';
+                else if (lines.length === 0) fallbackReason = 'no_lines';
                 else if (digest) {
                   const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt });
                   digestCalls = tried.calls; digestSent = tried.sentIds;
