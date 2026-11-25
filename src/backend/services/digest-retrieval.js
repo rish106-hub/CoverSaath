@@ -15,8 +15,8 @@ export const DIGEST_MAX_SECTIONS = 3;
 export const DIGEST_MAX_LINES = 10;
 export const DIGEST_MAX_BYTES = 6000;
 const MAX_HOLDINGS = 5;
-// A free-text question names a section when at least this many of its group's lexicon stems appear in it.
-const TERM_HITS = 2;
+// A free-text question names a section when at least this many (one hit is enough; the line scorer below keeps weak matches out) of its group's lexicon stems appear in it.
+const TERM_HITS = 1;
 
 // The intents the chat router and classifier emit (CHAT_INTENTS) and the digest sections that can answer each. An intent that names no section
 // (coverage_question, document_help, general, unknown) relies on the question's fact keys and its terms.
@@ -103,19 +103,21 @@ export function candidateSections({ intent, factKeys = [], question }) {
 /**
  * The digest lines to send with a question: at most 3 sections, 10 lines and 6,000 bytes (statement plus quote). A section with no line that scores
  * above 0 drops out; with every selected section empty or not built the result is [] and chat falls back. Best score first, own lines before insurer
- * lines on a tie, then the digest's own order.
+ * lines on a tie, then the digest's own order. When no candidate section scores, every section is ranked by its best line instead.
  */
 export function selectDigestLines({ digest, question, intent, factKeys = [] }) {
   const lines = digest?.lines ?? [];
   if (lines.length === 0 || typeof question !== 'string' || question === '') return [];
   const score = scorer(lines, question);
   const scored = lines.map((line, order) => ({ line, order, score: score(line) }));
-  const candidates = candidateSections({ intent, factKeys, question });
-  const sections = candidates
+  const rankSections = keys => keys
     .map((key, rank) => ({ key, rank, best: Math.max(0, ...scored.filter(item => item.line.section === key).map(item => item.score)) }))
     .filter(item => item.best > 0)
     .sort((a, b) => b.best - a.best || a.rank - b.rank)
     .slice(0, DIGEST_MAX_SECTIONS).map(item => item.key);
+  let sections = rankSections(candidateSections({ intent, factKeys, question }));
+  // No candidate section, or none scoring: rank every section by its best line (a line must still score above 0).
+  if (sections.length === 0) sections = rankSections([...new Set(lines.map(line => line.section))]);
   const pool = scored.filter(item => sections.includes(item.line.section) && item.score > 0)
     .sort((a, b) => b.score - a.score || (a.line.source === 'own_pdf' ? 0 : 1) - (b.line.source === 'own_pdf' ? 0 : 1) || a.order - b.order);
   const out = [];

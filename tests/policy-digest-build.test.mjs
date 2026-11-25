@@ -300,6 +300,18 @@ test('5 of 9 groups: a partial digest is stored; the failed groups read "Not bui
   assert.ok(stored.lineIndex.every(item => stored.sectionsBuilt.includes(item.section)), 'no line of a failed group is kept');
 });
 
+test('one failing group stores { group: { code: 1 } } in the build stats; the other groups are still stored (#240)', opts, async t => {
+  const w = await make(t, { gateway: { fail: payload => payload.group === 'G6' } });
+  await w.queue();
+  assert.equal((await w.run()).outcome, 'partial');
+  const stored = await w.read();
+  assert.deepEqual(stored.buildStats.group_failures, { g6: { provider_failure: 1 } });
+  assert.equal(stored.buildStats.groups_failed, 1);
+  assert.equal(stored.buildStats.groups_ok, 8);
+  assert.ok(stored.sectionsBuilt.includes('waiting') && !stored.sectionsBuilt.includes('bonus_restore'));
+  assert.ok(w.events.some(event => event.type === 'policy_digest.group_failed' && event.group === 'G6' && event.code === 'provider_failure'));
+});
+
 test('a failed call is retried once as two halves before its group is failed', opts, async t => {
   let g3Calls = 0;
   const texts = [...PAGES, 'Waiting for maternity is 24 months and specific disease waiting of 36 months applies.'];

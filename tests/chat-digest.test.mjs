@@ -153,6 +153,13 @@ test('fallback no_digest: no row at all, and a failed row', opts, async t => {
   assert.equal(metaOf(await failed.turn()).fallback_reason, 'no_digest');
 });
 
+test('fallback not_attempted: a turn answered before the digest step never looked the digest up', opts, async t => {
+  const s = await scenario(t, {});
+  const out = await s.turn('Which medicine should I take for fever?');
+  assert.equal(metaOf(out).fallback_reason, 'not_attempted');
+  assert.equal(digestPrompts(s).length, 0);
+});
+
 test('fallback no_lines: a partial digest whose relevant section is not built', opts, async t => {
   const s = await scenario(t, { lines: false });
   await s.seed([roomLine(s.a)], { status: 'partial', sectionsBuilt: ['room_icu'] });

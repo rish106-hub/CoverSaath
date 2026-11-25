@@ -39,6 +39,8 @@ const HOLDING_ID = /^[A-Za-z0-9_.:-]{1,128}$/;
 // Data minimisation (B3): own text about premiums, the policy or proposal number, people, dates of birth, nominees or addresses is never sent.
 const OWN_NEVER_SENT = /\b(?:premium|policy\s*(?:no|number|num)|proposal|nominee|date\s+of\s+birth|d\.?o\.?b|member\s+name|insured\s+name|proposer|address|due\s+date|agent\s+code|uin|self|spouse|son|daughter|father|mother|age[ds]?\s*\d+|years?\s+old|declared|disclosed)\b/i;
 const FATAL_BUDGET = new Set(['budget_refused', 'budget_not_configured', 'reservation_limit', 'reservation_exceeded']);
+// Why a build group failed (stored in build stats as a key, logged as a code). Closed set: no message text.
+export const GROUP_FAILURE_CODES = Object.freeze(['provider_failure', 'budget_refused', 'invalid_output', 'input_rejected', 'call_cap']);
 const GATE_REFUSALS = new Set(['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED']);
 
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -327,11 +329,12 @@ export function createPolicyDigestService({
     stats.overflow_calls = plan.stats.overflow_calls;
     // A group that lost calls to the 24-call cap is failed (its sections read "Not built").
     const failedGroups = new Set();
+    const groupFailures = {};
     if (plan.stats.overflow_calls > 0) {
       for (const group of DIGEST_GROUPS) {
         const alone = planCalls({ routed: { [group]: routedGated[group] }, own: { [group]: ownGated[group] } });
         const inFull = plan.calls.filter(call => call.group === group).length;
-        if (alone.calls.length + alone.stats.overflow_calls > inFull) failedGroups.add(group);
+        if (alone.calls.length + alone.stats.overflow_calls > inFull) { failedGroups.add(group); groupFailures[group.toLowerCase()] = 'call_cap'; }
       }
     }
 
@@ -381,13 +384,15 @@ export function createPolicyDigestService({
       if (Number.isInteger(used.outputTokens) && used.outputTokens > 0) stats.tokens_out += used.outputTokens;
     };
 
-    // One dispatch. { ok, lines } ; throws only to stop the whole build (lease lost, consent withdrawn).
+    // A failed dispatch carries one code from GROUP_FAILURE_CODES; the group's first failure is stored in the build stats (ADR 0040 addendum #240).
+    const failed = code => ({ ok: false, lines: [], code });
+    // One dispatch. { ok, lines, code? } ; throws only to stop the whole build (lease lost, consent withdrawn).
     async function runCall(spec, canSplit) {
       if (lease.lost()) throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
-      if (stopped) return { ok: false, lines: [] };
-      if (stats.usd_micro / 1_000_000 + worstCall > maxUsd + 1e-9) { stopped = true; return { ok: false, lines: [] }; }
+      if (stopped) return failed('budget_refused');
+      if (stats.usd_micro / 1_000_000 + worstCall > maxUsd + 1e-9) { stopped = true; return failed('budget_refused'); }
       const input = sealed(spec);
-      if (!input) return { ok: false, lines: [] };
+      if (!input) return failed('input_rejected');
       if (!(await lease.beat())) throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
       stats.calls += 1;
       let result;
@@ -397,15 +402,16 @@ export function createPolicyDigestService({
         addUsage(error?.failedUsage);
         if (lease.lost()) throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
         if (error?.code === 'CONSENT_REQUIRED') throw Object.assign(new Error('consent withdrawn'), { stopBuild: 'consent_revoked' });
-        if (FATAL_BUDGET.has(error?.code) || error?.code === 'gateway_busy') { stopped = true; return { ok: false, lines: [] }; }
+        if (FATAL_BUDGET.has(error?.code)) { stopped = true; return failed('budget_refused'); }
+        if (error?.code === 'gateway_busy') { stopped = true; return failed('provider_failure'); }
         if (error?.code === 'aborted') throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
         emit({ type: 'policy_digest.call_failed', error_class: PROVIDER_ERROR_CLASSES.includes(error?.errorClass) ? error.errorClass : 'unknown' });
-        return canSplit ? splitRetry(spec) : { ok: false, lines: [] };
+        return canSplit ? splitRetry(spec, 'provider_failure') : failed('provider_failure');
       }
       if (!result || result.metadata?.calls === 0) {
         const reason = result?.metadata?.unavailableReason;
         if (reason === 'consent_required') throw Object.assign(new Error('consent withdrawn'), { stopBuild: 'consent_revoked' });
-        return { ok: false, lines: [] };
+        return failed('provider_failure');
       }
       addUsage(result.failedUsage);
       stats.tokens_in += Number(result.metadata.inputTokens) || 0;
@@ -413,24 +419,25 @@ export function createPolicyDigestService({
       stats.usd_micro += Math.round((Number(result.metadata.costUsd) || 0) * 1_000_000);
       if (typeof result.metadata.model === 'string') modelIds.push(result.metadata.model);
       if (result.authorization?.grantId && result.authorization?.provider) grants.set(result.authorization.provider, new Set([...(grants.get(result.authorization.provider) ?? []), result.authorization.grantId]));
-      if (result.output?.status !== 'extracted_unverified' && result.output?.status !== 'unknown') return canSplit ? splitRetry(spec) : { ok: false, lines: [] };
+      if (result.output?.status !== 'extracted_unverified' && result.output?.status !== 'unknown') return canSplit ? splitRetry(spec, 'invalid_output') : failed('invalid_output');
       // Lines the schema stage dropped (over-long quote or statement, bad label or status) are counted; a call that dropped more lines than it kept is not ok
       // (it is split once; a half that still drops more than it keeps leaves the group not ok).
       const schemaDropped = Number.isInteger(result.output?.lines_dropped) ? result.output.lines_dropped : 0;
       stats.lines_dropped += schemaDropped;
-      if (schemaDropped > (Array.isArray(result.output?.lines) ? result.output.lines.length : 0)) return canSplit ? splitRetry(spec) : { ok: false, lines: [] };
+      if (schemaDropped > (Array.isArray(result.output?.lines) ? result.output.lines.length : 0)) return canSplit ? splitRetry(spec, 'invalid_output') : failed('invalid_output');
       return { ok: true, lines: accept(spec, result.output) };
     }
 
     // One level only: halves of the call's pages and facts. Both halves must succeed.
-    async function splitRetry(spec) {
+    async function splitRetry(spec, code) {
       const entries = [...spec.pages.map(page => ({ page })), ...spec.own_facts.map(fact => ({ fact }))];
-      if (entries.length < 2) return { ok: false, lines: [] };
+      if (entries.length < 2) return failed(code);
       const middle = Math.ceil(entries.length / 2);
       const half = part => ({ group: spec.group, sections: spec.sections, pages: part.filter(item => item.page).map(item => item.page), own_facts: part.filter(item => item.fact).map(item => item.fact) });
       const first = await runCall(half(entries.slice(0, middle)), false);
       const second = first.ok ? await runCall(half(entries.slice(middle)), false) : { ok: false, lines: [] };
-      return { ok: first.ok && second.ok, lines: [...first.lines, ...second.lines] };
+      const ok = first.ok && second.ok;
+      return { ok, lines: [...first.lines, ...second.lines], ...(ok ? {} : { code: first.code ?? second.code ?? code }) };
     }
 
     const groupLines = new Map();
@@ -448,12 +455,18 @@ export function createPolicyDigestService({
           if (error?.stopBuild) return { stop: error.stopBuild };
           throw error;
         }
-        if (!outcome.ok) ok = false;
+        if (!outcome.ok) { ok = false; groupFailures[group.toLowerCase()] = GROUP_FAILURE_CODES.includes(outcome.code) ? outcome.code : 'provider_failure'; }
         collected.push(...outcome.lines);
       }
       if (ok && specs.length > 0) callOk.add(group);
-      if (ok) { okGroups.add(group); groupLines.set(group, collected); stats.groups_ok += 1; } else stats.groups_failed += 1;
+      if (ok) { okGroups.add(group); groupLines.set(group, collected); stats.groups_ok += 1; } else {
+        stats.groups_failed += 1;
+        // One coded operational line per failed group (fixed shape): never a message, a page or an identifier.
+        emit({ type: 'policy_digest.group_failed', group, code: groupFailures[group.toLowerCase()] ?? 'provider_failure' });
+      }
     }
+    // Stored as { gN: { code: 1 } }: build stats hold counts only, so a failure code is a key with a count of 1 (lowercase key, closed code set).
+    stats.group_failures = Object.fromEntries(DIGEST_GROUPS.filter(group => !okGroups.has(group)).map(group => [group.toLowerCase(), { [groupFailures[group.toLowerCase()] ?? 'provider_failure']: 1 }]));
     if (revoked) return { stop: 'consent_revoked' };
 
     const sectionsBuilt = DIGEST_SECTIONS.filter(section => okGroups.has(section.group)).map(section => section.key);
