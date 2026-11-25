@@ -44,16 +44,16 @@ export function stubAgent(mode, sent = []) {
   });
 }
 
-const factRows = () => OWN_FACTS.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
+const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const row = pack ? { body: pack, signature: signatureFor(pack) } : null;
   const referenceCache = { async get(key) { return row && key === packCacheKey('pages', VERSION_ID) ? row : null; } };
   const holdingRepository = {
     async getHolding() { return { id: HOLDING, documentId: DOCUMENT }; },
     async confirmedNames() { return new Map(); },
-    async currentMemory() { return factRows(); },
+    async currentMemory() { return factRows(ownFacts); },
     async ownFactSources() { return new Map(); },
     async listConflicts() { return []; },
     async linkedDocuments() { return []; },
