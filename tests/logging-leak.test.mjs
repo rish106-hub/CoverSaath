@@ -6,7 +6,7 @@ import { createApiServer } from '../src/server/server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { ProviderUnavailableError } from '../src/integrations/index.js';
 import {
-  createLogger, describeError, initSentry, isSensitiveKey, sanitizedError, scrubSentryEvent, scrubText, scrubValue,
+  createLogger, describeError, initSentry, isSensitiveKey, sanitizedError, scrubSentryEvent, scrubText, scrubValue, serviceEventLevel, structuringFailureLevel,
 } from '../src/shared/logging/index.js';
 
 // M1 leak test: synthetic identifiers pushed through every log path (request, error, audit, provider, Sentry) must never be
@@ -299,4 +299,37 @@ test('the real Sentry SDK, wired with the production options, sends no identifie
   assert.equal(raw.exception.values[0].type, 'Error');
   assert.ok(payloads.some(payload => payload.message === '[message removed]'), 'captureMessage text is removed');
   await reporter.close(1_000);
+});
+
+// #201: warn means a real problem. Expected paths log at info, real problems stay at warn; names and fields are unchanged.
+test('log levels: a 4xx failure logs at info, a 5xx at error, a client error keeps its code', () => {
+  const out = sink();
+  const logger = createLogger({ destination: out, level: 'trace' });
+  logger.failure(Object.assign(new Error('x'), { code: 'CONSENT_REQUIRED' }), { requestId: 'req_a', status: 403 });
+  logger.failure(Object.assign(new Error('x'), { code: 'NOT_FOUND' }), { requestId: 'req_b', status: 404 });
+  logger.failure(new Error('x'), { requestId: 'req_c', status: 500 });
+  const lines = out.lines();
+  assert.deepEqual(lines.map(line => line.level), ['info', 'info', 'error']);
+  assert.equal(lines[0].errorCode, 'CONSENT_REQUIRED');
+});
+
+test('log levels: expected provider refusals log at info; a provider failure and a privacy gate bypass stay at warn', () => {
+  const out = sink();
+  const logger = createLogger({ destination: out, level: 'trace' });
+  for (const outcome of ['budget_refused', 'provider_unavailable', 'live_not_configured']) logger.provider({ provider: 'google', task: 't', outcome, code: outcome, latencyMs: 0 });
+  for (const outcome of ['provider_http_5xx', 'ungated_model_input']) logger.provider({ provider: 'google', task: 't', outcome, code: outcome, latencyMs: 0 });
+  assert.deepEqual(out.lines().map(line => line.level), ['info', 'info', 'info', 'warn', 'warn']);
+  assert.equal(out.lines()[0].errorCode, 'budget_refused');
+});
+
+test('log levels: service events for consent gone, feature off and a missing pack log at info; a failed send or digest call stays at warn', () => {
+  assert.equal(serviceEventLevel('holding_consent_inactive'), 'info');
+  assert.equal(serviceEventLevel('document_scanning_disabled'), 'info');
+  assert.equal(serviceEventLevel('fss.pull_failed', { outcome: 'pack_not_available' }), 'info');
+  assert.equal(serviceEventLevel('fss_handoff_send_failed', { outcome: 'doc_not_ready' }), 'info');
+  assert.equal(serviceEventLevel('fss_handoff_send_failed', { outcome: 'send_error' }), 'warn');
+  assert.equal(serviceEventLevel('policy_digest.call_failed'), 'warn');
+  assert.equal(serviceEventLevel('rate_limit_store_unavailable'), 'warn');
+  assert.equal(structuringFailureLevel('STRUCTURING_BUDGET_REFUSED'), 'info');
+  assert.equal(structuringFailureLevel('STRUCTURING_PRIVACY_GATE_REFUSED'), 'warn');
 });

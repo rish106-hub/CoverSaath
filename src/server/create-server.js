@@ -33,7 +33,7 @@ import { INTAKE_CONNECTORS } from '../contracts/index.js';
 import { handleV1BackendRoute } from './routes/v1-backend-routes.js';
 import { createColumnCrypto, readDataEncryptionConfig } from '../backend/security/column-crypto.js';
 import { createAppEventRecorder, deriveEventHmacKey } from '../backend/services/app-event-recorder.js';
-import { isApplicationCode, newRequestId, safeCode, silentLogger } from '../shared/logging/index.js';
+import { isApplicationCode, newRequestId, safeCode, serviceEventLevel, silentLogger, structuringFailureLevel } from '../shared/logging/index.js';
 import { createServerMetrics } from '../shared/metrics/index.js';
 import { createSharedRateLimiter } from './http/shared-rate-limiter.js';
 import { knownRouteTemplate, pathAttribution, requestEventName, routeTemplate } from './http/event-context.js';
@@ -111,7 +111,7 @@ export function createApiServer({
   let closing = false;
   const recordEvent = event => recorder?.record(event);
   // Fixed-shape operational events ({ event, code? }). Free text never goes through here.
-  const logEvent = ({ event: name, ...fields }) => logger.warn(name, fields);
+  const logEvent = ({ event: name, ...fields }) => logger.log(serviceEventLevel(name, fields), name, fields);
   let lastTelemetryWarning = 0;
   const warnTelemetry = event => {
     const now = Date.now();
@@ -192,7 +192,7 @@ export function createApiServer({
       loadKnownIdentifiers,
       createModelCall: createStructuringModelCall,
       env,
-      onError: event => { metrics.recordPrivacyRefusal(event.code); logger.warn('policy_structuring_failed', { errorCode: safeCode(event.code) }); },
+      onError: event => { metrics.recordPrivacyRefusal(event.code); logger.log(structuringFailureLevel(event.code), 'policy_structuring_failed', { errorCode: safeCode(event.code) }); },
     });
     return structuringService;
   };

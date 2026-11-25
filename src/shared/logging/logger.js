@@ -21,6 +21,38 @@ export function newRequestId() {
   return `req_${randomBytes(12).toString('base64url')}`;
 }
 
+// Issue #201: `warn` must mean a real problem an operator should look at, so alerts on it stay quiet. Expected paths (the
+// product doing its job: consent gone, feature off, budget refused, a client error) log at `info`. Level only: the event
+// name, fields and control flow of every caller are unchanged.
+const EXPECTED_SERVICE_EVENTS = new Set([
+  'holding_consent_inactive',
+  'policy_digest_queued', 'policy_digest_superseded', 'policy_digest_no_consent', 'policy_digest_lease_lost', 'policy_digest_consent_revoked',
+  'policy_digest_stored', 'policy_digest_not_stored',
+  'policy_doc_prose_fallback', 'chat_answer_dropped', 'chat_wording_wait',
+  'fss_pull_skipped', 'fss_pull_dropped', 'fss_notice_dropped', 'fss_handoff_states', 'fss_handoff_state', 'fss_backfilled', 'fss_redriven',
+  'fss_send_resumed', 'fss_pull_stored', 'fss_pull_busy', 'fss_chat_expedite',
+  'document_scanning_disabled',
+]);
+// The same event name can be expected or a failure depending on its outcome; only these outcomes are expected.
+const EXPECTED_SERVICE_OUTCOMES = Object.freeze({
+  fss_handoff_send_failed: new Set(['doc_not_ready', 'names_missing']),
+  fss_pull_failed: new Set(['pack_not_available', 'version_mismatch']),
+});
+export function serviceEventLevel(event, fields = {}) {
+  const name = String(event ?? '').replace(/\./g, '_');
+  if (EXPECTED_SERVICE_EVENTS.has(name)) return 'info';
+  return EXPECTED_SERVICE_OUTCOMES[name]?.has(fields?.outcome) ? 'info' : 'warn';
+}
+
+// Provider outcomes that are the gateway refusing or being unconfigured, not a provider failing. `ungated_model_input` (a privacy
+// gate bypass), `reservation_exceeded` (a cost overrun) and every provider_* error class stay at warn.
+const EXPECTED_PROVIDER_OUTCOMES = new Set([
+  'budget_refused', 'budget_not_configured', 'live_not_configured', 'provider_unavailable', 'input_limit', 'gateway_busy', 'reservation_limit', 'aborted', 'provider_aborted',
+]);
+// Structuring failure codes that are a deliberate budget stop.
+const EXPECTED_STRUCTURING_CODES = new Set(['STRUCTURING_BUDGET_REFUSED']);
+export const structuringFailureLevel = code => (EXPECTED_STRUCTURING_CODES.has(code) ? 'info' : 'warn');
+
 export const safeCode = value => (typeof value === 'string' && CODE.test(value) ? value : null);
 const safeId = value => (typeof value === 'string' && SAFE_ID.test(value) ? value : null);
 const safeInt = (value, min, max) => (Number.isInteger(value) && value >= min && value <= max ? value : null);
@@ -148,10 +180,10 @@ export function createLogger({ env = process.env, destination, level, service = 
         status: code, durationMs: safeInt(durationMs, 0, 86_400_000), errorCode: safeCode(errorCode), ...(aborted ? { aborted: true } : {}),
       });
     },
-    /** A failed request or background task: class, code, status; stack frames only for unexpected failures. */
+    /** A failed request or background task: class, code, status; stack frames only for unexpected failures. A 4xx is the client's error and logs at info (#201). */
     failure(error, { requestId, status, event = 'request_failed', level: levelName } = {}) {
       const described = describeError(error, { frames: !(status >= 100 && status < 500) });
-      write(levelName ?? (status >= 500 || !status ? 'error' : 'warn'), event, { requestId: safeId(requestId), ...described, ...(status ? { status: safeInt(status, 100, 599) } : {}) });
+      write(levelName ?? (status >= 500 || !status ? 'error' : 'info'), event, { requestId: safeId(requestId), ...described, ...(status ? { status: safeInt(status, 100, 599) } : {}) });
     },
     /** One line per audit-chain append: what happened to which opaque record. The audit payload is never logged. */
     audit({ action, resourceType, resourceId, actorType, householdId, caseId } = {}) {
@@ -162,7 +194,7 @@ export function createLogger({ env = process.env, destination, level, service = 
     },
     /** One line per model/OCR provider call: outcome and counts only, never prompt, output or provider error text. */
     provider({ provider, task, outcome, code, latencyMs, inputTokens, outputTokens, costMicroUsd, requestId } = {}) {
-      write(outcome === 'ok' ? 'info' : 'warn', 'provider_call', {
+      write(outcome === 'ok' || EXPECTED_PROVIDER_OUTCOMES.has(outcome) ? 'info' : 'warn', 'provider_call', {
         requestId: safeId(requestId), provider: safeId(provider), task: safeId(task), outcome: safeId(String(outcome ?? '')),
         errorCode: safeCode(code), latencyMs: safeInt(Math.round(latencyMs), 0, 86_400_000),
         inputTokens: safeInt(inputTokens, 0, 1e9), outputTokens: safeInt(outputTokens, 0, 1e9), costMicroUsd: safeInt(costMicroUsd, 0, 1e12),

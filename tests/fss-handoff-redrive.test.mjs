@@ -481,4 +481,7 @@ test('worker log: service events go through the logger allow-list (closed fields
   const chat = lines.find(l => l.event === 'chat_turn_failed');
   assert.deepEqual([chat.code, chat.latencyMs, chat.droppedFields], ['ROUTER_FAILED', 12, 1]);
   assert.equal(lines.find(l => l.event === 'fss_redriven').count, 3);
+  // #201: counted gauges and expected paths log at info; a failed poll row and a failed chat turn stay at warn.
+  assert.deepEqual(['fss_handoff_state', 'fss_handoff_states', 'fss_redriven'].map(e => lines.find(l => l.event === e).level), ['info', 'info', 'info']);
+  assert.deepEqual([row.level, chat.level], ['warn', 'warn']);
 });
