@@ -874,3 +874,18 @@ test('deadline: out-of-range settings fall back to the default; a fast turn is u
   assert.equal(out.at(-1)[0], 'done');
   assert.ok(!out.some(([event]) => event === 'error'));
 });
+
+test('a stored fact that answers every topic the question names is answered in code with no model call (cost and latency)', opts, async t => {
+  const s = await scenario(t);
+  const conversation = await s.thread();
+  const answer = answerOf(await s.turn({ threadId: conversation.id, body: { message: 'what is the initial waiting period?' } }));
+  assert.equal(answer.answer_source, 'deterministic');
+  assert.equal(answer.status, 'evidence_found');
+  assert.match(answer.answer, /30 days/);
+  assert.equal(s.sent.length, 0, 'no prompt reached the model');
+  assert.equal((await s.providerCalls.listForHousehold(s.a.household)).filter(row => row.purpose === 'chat_answer').length, 0, 'no chat_answer provider call recorded');
+  // A topic with alternate keys that are not all stored (room rent) still goes to the model, whose numbers code checks.
+  const room = answerOf(await s.turn({ threadId: conversation.id, body: { message: 'what is the room rent limit?' } }));
+  assert.equal(s.sent.length, 1);
+  assert.equal(room.answer_source, 'model');
+});

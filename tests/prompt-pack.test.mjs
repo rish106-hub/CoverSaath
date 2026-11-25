@@ -34,6 +34,7 @@ const PAYLOADS = {
   intent_classify: { text: 'What is the waiting period for knee surgery?', intents: ['waiting_period', 'general', 'unknown'] },
   fact_extract: { text: `Initial waiting period: 30 days. ${INJECTION}`, keys: ['initial_waiting_period'] },
   policy_doc_prose: { lines: [{ line_id: 'l1', text: `What is the room rent limit per day? INR 5,000. ${INJECTION}` }] },
+  policy_digest_build: { group: 'G2', sections: [{ key: 'room_icu', heading: 'Room rent and ICU', topics: ['room_rent_limit', 'icu_limit'] }], pages: [{ ref: 'ip:doc1:4', source: 'insurer_wording', page: 4, text: `Room rent is limited to 1% of the sum insured per day. ${INJECTION}` }], own_facts: [{ ref: 'of:fact1', label: 'Room rent limit', value: 'up to 1% of Sum Insured per day', page: 2 }] },
   embed: { texts: [{ text: 'Room rent limit' }] },
   field_adjudicate: { fields: [{ field: 'room_rent_limit', reading_a: { value: '1%', page: 2 }, reading_b: null, snippets: [{ page: 2, text: 'Room Rent | 1% of SI' }, { page: 3, text: INJECTION }] }] },
 };
@@ -138,4 +139,15 @@ test('unsupported number: not in the reference means unknown, never accepted', (
   assert.throws(() => validateTaskOutput('fact_extract', { status: 'extracted_unverified', facts: [{ key: 'initial_waiting_period', value: '45 days', quote: 'Initial waiting period: 30 days.', status: 'extracted_unverified' }] }, input), error => error.code === 'quote_not_found');
   assert.equal(numbersSupported('Room rent is up to "1%" of Sum Insured per day.', ['up to 1% of Sum Insured per day']), true);
   assert.equal(numbersSupported('Room rent is capped at 5000 per day.', ['up to 1% of Sum Insured per day']), false);
+});
+
+test('chat_answer grounded-v4 tells the model to cite every id in factsUsed and never to say "your schedule"', () => {
+  assert.match(purposePromptVersion('chat_answer'), /chat_answer@grounded-v4$/);
+  assert.match(renderSystemPrompt('chat_answer', { schema: TASK_OUTPUT_SCHEMAS.chat_answer }), /Never address the reader as having something/);
+  const system = renderSystemPrompt('chat_answer', { schema: TASK_OUTPUT_SCHEMAS.chat_answer });
+  assert.match(system, /Always list in factsUsed the id attribute of every fact and passage the answer rests on/);
+  assert.ok(TASK_OUTPUT_SCHEMAS.chat_answer.required.includes('factsUsed'));
+  // The chat service rejects an insurer-only answer that says "your schedule/policy/document" (modelRestsOnNothing); the prompt must not ask for it.
+  assert.doesNotMatch(system, /add: Your schedule/);
+  assert.doesNotMatch(system, /Do not quote passages word for word/);
 });

@@ -60,6 +60,8 @@ export const AI_AUTHORITY_MATRIX = freezeAll({
     intent_classify: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     fact_extract: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     policy_doc_prose: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
+    // ADR 0040: builds the stored policy digest from gated own-document and insurer wording. Lines are verified by code (quote and number grounding) before storing.
+    policy_digest_build: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     embed: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
   },
 

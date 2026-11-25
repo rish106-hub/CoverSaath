@@ -18,7 +18,7 @@ kab tak hai hain kya kitna kitni kitne ka ki ke mera meri mere nahi
 `.split(/\s+/).filter(Boolean));
 
 // Frame words that appear in most policies: they never decide relevance alone. A question needs its specific (other) terms to match.
-const WEAK = new Set(['wait', 'period', 'treatment', 'year', 'day', 'month', 'week', 'hour', 'last', 'time', 'benefit', 'expense', 'cost', 'procedure', 'condition', 'paid', 'much', 'section', 'insur', 'person', 'hospital', 'stay', 'injury', 'risk', 'oral']);
+export const WEAK = new Set(['wait', 'period', 'treatment', 'year', 'day', 'month', 'week', 'hour', 'last', 'time', 'benefit', 'expense', 'cost', 'procedure', 'condition', 'paid', 'much', 'section', 'insur', 'person', 'hospital', 'stay', 'injury', 'risk', 'oral']);
 
 // Insurance vocabulary folded to one canonical token on both the question and the clause text. Generic domain terms, not tied to one policy.
 const CANON = Object.freeze([
@@ -80,7 +80,7 @@ const EXCLUSION = /\b(?:excluded|exclusions?|not\s+(?:covered|payable|admissible
 /** True when a wording text says something is excluded or not payable. */
 export const isExclusionText = text => EXCLUSION.test(String(text ?? ''));
 
-function canonical(text) {
+export function canonical(text) {
   let out = String(text ?? '').normalize('NFKC').toLowerCase();
   for (const [pattern, token] of CANON) out = out.replace(pattern, ` ${token} `);
   // One spelling for -ise/-ize words ("authorization" and "authorisation"), so a question and a clause never miss on spelling (G5).

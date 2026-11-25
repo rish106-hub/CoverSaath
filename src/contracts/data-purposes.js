@@ -312,6 +312,11 @@ export const DATA_REGISTRY = Object.freeze({
   memory_chunks: entry('coverage_reconstruction',
     { health_or_policy_content: ['chunk_text_enc', 'embedding'] },
     ['id', 'household_id', 'holding_id', 'scope', 'source_ref', 'content_sha256', 'embedding_model', 'token_count', 'source_document_id', 'source_page', 'consent_grant_id', 'created_at']),
+  // Policy digests (migration 074, ADR 0040): chat answer grounding derived from the household's own document plus public insurer wording. Text and line
+  // index are sealed; every other column is an id, a hash, a closed-vocabulary label or a count.
+  policy_digests: entry('coverage_reconstruction',
+    { health_or_policy_content: ['digest_md_enc', 'line_index_enc'] },
+    ['id', 'household_id', 'holding_id', 'status', 'source_fingerprint', 'fss_version_id', 'pack_signature', 'own_document_ids', 'own_consent_grant_ids', 'model_consent_grant_id', 'prompt_version', 'model_id', 'sections_built', 'line_ids', 'build_stats_json', 'built_at', 'updated_at']),
   chat_threads: entry('coverage_reconstruction', {},
     ['id', 'household_id', 'holding_id', 'created_by_adult_id', 'created_at', 'updated_at']),
   chat_turns: entry('coverage_reconstruction',

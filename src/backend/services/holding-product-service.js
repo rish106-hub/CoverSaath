@@ -29,6 +29,8 @@ export const EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_REGISTRY_PAGES = 50;
 const MAX_REGISTRY_PRODUCTS = 5000;
 const CHUNK_CHARS = 1200;
+/** Bump when chunking rules change: a cached export built by an older chunker is stale and is pulled again. */
+export const CHUNKER_VERSION = 3;
 const MAX_CHUNKS = 3000;
 const sha256 = value => createHash('sha256').update(value, 'utf8').digest('hex');
 
@@ -43,6 +45,37 @@ export const exportCacheKey = uin => cacheKeyFor('products.exportByUin', { uin }
 
 // UINs on policy documents are letters and digits only; registry rows may carry separators.
 const profileUin = value => (typeof value === 'string' ? value.toUpperCase().replace(/[\s/._-]/g, '') : '');
+
+// No cut after an abbreviation or numbering label ("Rs. 5,00,000", "No. 3", "Sec. 4"), after a list label at line or clause start ("e.", "4.", "iv."),
+// or after a colon that ends a short heading ("Section 3: Exclusions", at most 4 words since line start).
+const LIST_LABEL = String.raw`(?:^|[.;:]\s|\()(?:[a-zA-Z]|[ivxlIVXL]{1,4}|\d{1,2})`;
+const SENTENCE_END = new RegExp(
+  String.raw`(?:(?<!\b(?:Rs|No|Nos|Sr|Sec|Cl|Dr|viz|approx|e\.g|i\.e|etc|vs|Ltd|Pvt|Co|Art|Para|Reg|Fig))(?<!${LIST_LABEL})[.;]|(?<!${LIST_LABEL})(?<!^(?:\S+\s+){0,3}\S+):)\s+(?=[A-Z(\d])`,
+  'gm',
+);
+
+/** Contiguous slices of one paragraph, each at most CHUNK_CHARS: cut at a sentence end past a third of the window, else at whitespace, else hard. */
+function splitParagraph(paragraph) {
+  const parts = [];
+  let start = 0;
+  while (start < paragraph.length) {
+    if (paragraph.length - start <= CHUNK_CHARS) { parts.push(paragraph.slice(start)); break; }
+    const window = paragraph.slice(start, start + CHUNK_CHARS);
+    let end = 0;
+    for (const m of window.matchAll(SENTENCE_END)) {
+      const stop = m.index + m[0].length;
+      if (stop > CHUNK_CHARS / 3) end = stop;
+    }
+    if (end === 0) {
+      const ws = [...window.matchAll(/\s+/g)].at(-1);
+      if (ws && ws.index + ws[0].length > 0 && ws.index > 0) end = ws.index + ws[0].length;
+    }
+    if (end === 0) end = CHUNK_CHARS;
+    parts.push(paragraph.slice(start, start + end));
+    start += end;
+  }
+  return parts;
+}
 
 /** Deterministic chunks of the exported pages (no model, no embedding): paragraphs packed up to CHUNK_CHARS. */
 export function chunkExport(documents) {
@@ -59,8 +92,7 @@ export function chunkExport(documents) {
         current = '';
       };
       for (const paragraph of page.text.split(/\n{2,}|\r\n{2,}/)) {
-        for (let start = 0; start < paragraph.length; start += CHUNK_CHARS) {
-          const part = paragraph.slice(start, start + CHUNK_CHARS);
+        for (const part of splitParagraph(paragraph)) {
           if (current.length + part.length + 1 > CHUNK_CHARS) flush();
           current += `${current ? '\n' : ''}${part}`;
         }
@@ -285,7 +317,7 @@ export function createHoldingProductService({
       if (!uin) return { stored: false, reason: 'no_uin' };
       const key = exportCacheKey(uin);
       const existing = await referenceCache.get(key);
-      if (existing?.fresh && existing.signature === signatureFor(existing.body)) return { stored: false, reason: 'fresh' };
+      if (existing?.fresh && existing.signature === signatureFor(existing.body) && existing.body?.chunkerVersion === CHUNKER_VERSION) return { stored: false, reason: 'fresh' };
       const owner = `ri-${sha256(`${policyProfileId}${Date.now()}`).slice(0, 32)}`;
       if (!await referenceCache.acquireLease({ key, owner })) return { stored: false, reason: 'leased' };
       try {
@@ -299,6 +331,7 @@ export function createHoldingProductService({
         const { exportVersion, product, documents } = result.data;
         const body = {
           exportVersion,
+          chunkerVersion: CHUNKER_VERSION,
           product,
           documents: documents.map(({ sourcePages, ...rest }) => ({ ...rest, pages: sourcePages.map(({ text, ...page }) => page) })),
           chunks: chunkExport(documents),

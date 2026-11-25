@@ -5,14 +5,20 @@ import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { buildDeterministicAnswer } from '../../features/insurance-rules/chat-answer.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
-import { SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute } from '../../features/insurance-rules/chat-router.js';
+import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER } from '../../features/insurance-rules/chat-intent.js';
+import { pageRefFor, styleAnswer } from '../../features/insurance-rules/chat-answer-style.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
-import { guardTurnAnswer, quoteFrom } from './chat-answer-card.js';
+import { guardTurnAnswer } from './chat-answer-card.js';
+import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
+import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
+import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
+import { selectDigestLines } from './digest-retrieval.js';
+import { PROVIDER_ERROR_CLASSES } from '../../features/ai-analysis/provider-error-class.js';
 
 // Chat v1 (complete.md 3.3, ADR 0031): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
 //
@@ -42,6 +48,21 @@ const DELTA_CHARS = 48;
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 const invalid = message => coded('CHAT_REQUEST_INVALID', message, 400);
 const boundedMs = (raw, { min, max, fallback }) => { const n = Number(raw); return Number.isInteger(n) && n >= min && n <= max ? n : fallback; };
+// Chat sync point (ADR 0037 addendum): how long a wording question waits for the insurer pack to land (CHAT_WORDING_WAIT_MS, bounded), how often it
+// re-checks, and how much of the turn deadline it always leaves for the model call and the guard.
+const WORDING_WAIT = Object.freeze({ min: 0, max: 60000, fallback: 12000 });
+const WORDING_POLL_MS = 500;
+const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 12, fallback: 8 });
+// Ranked insurer lines below this score (IDF sum, length-normalised) never reach the model. 4 keeps 207 of 208 gold hits on the V08 set and drops
+// about a quarter of the off-topic matches (measured 2026-11-24 on scripts/live-run/v08-ground-truth.json).
+const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 4 });
+const WORDING_WAIT_RESERVE_MS = 12000;
+const pause = (ms, signal) => new Promise(resolve => {
+  if (signal?.aborted || ms <= 0) { resolve(); return; }
+  const done = () => { clearTimeout(timer); signal?.removeEventListener?.('abort', done); resolve(); };
+  const timer = setTimeout(done, ms);
+  signal?.addEventListener?.('abort', done, { once: true });
+});
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 // Provider ids the analytics allowlist knows; anything else is reported as 'none' (ADR 0033).
 const ANALYTICS_PROVIDERS = ANALYTICS_EVENTS.chat_turn.provider.values;
@@ -91,20 +112,31 @@ export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this; a
 export const INSURER_MODEL_LABEL = "Insurer wording for the linked plan (general product text, not the household's uploaded document, not checked)";
 // A model answer that rests on insurer lines is framed by code, never by the model: the answer, then the source line.
 // Model text that rests on the insurer's lines alone and calls them the household's own document is refused (deterministic answer instead).
-const OWN_DOCUMENT_CLAIM = /\byour (?:own )?(?:policy|documents?|schedule|plan document)\b/i;
+// (OWN_DOCUMENT_CLAIM is the one shared pattern, features/chat-answer-guard/own-document-claim.js; the digest line validator uses it too.)
 export function insurerModelAnswer(text, { withOwn = false } = {}) {
   return `${String(text).trim()}\n\n${withOwn ? INSURER_AND_OWN_SOURCE_LINE : INSURER_SOURCE_LINE}`;
 }
 // Whole sentences of the wording, at most two, the benefit before the exclusion; a quote cut at the card limit says so with an ellipsis.
-export function insurerPassageAnswer(lines) {
+// The question's content terms plus its numbers and percents: where an insurer quote is centred (B5). Same input, same output.
+export const insurerQuoteFocus = question => [...contentTerms(question), ...(String(question ?? '').match(/\d+(?:\.\d+)?%?/g) ?? [])];
+export function insurerPassageAnswer(lines, { focus = [], question = '' } = {}) {
   const shown = lines.slice(0, 2);
   const ordered = [...shown.filter(item => !item.excluded), ...shown.filter(item => item.excluded)];
-  const quotes = ordered.map(item => { const quote = quoteFrom(item.line); return quote.length < String(item.line).replace(/\s+/g, ' ').trim().length ? `"${quote}…"` : `"${quote}"`; }).join('\n');
+  const quotes = ordered.map(item => displayQuote(quoteAround(item.line, focus))).join('\n');
   const conflict = shown.some(item => item.excluded) && shown.some(item => !item.excluded) ? `\n${BOTH_SIDES_SENTENCE}` : '';
-  return `From the insurer's wording for your plan:\n${quotes}${conflict}\n\n${INSURER_SOURCE_LINE}`;
+  // B6: a code-owned polarity line first, only for a yes/no question and a coded exclusion on a shown line. FOR LEGAL REVIEW (wording in yes-no-polarity.js).
+  const polarity = polarityLine({ question, lines: shown }).text;
+  return `${polarity ? `${polarity}\n\n` : ''}From the insurer's wording for your plan:\n${quotes}${conflict}\n\n${INSURER_SOURCE_LINE}`;
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
+// ADR 0040: the labels of a policy digest line sent to the model. A digest line is a model-written summary of a quote, never the document itself.
+// FOR LEGAL REVIEW: draft wording, not final.
+export const DIGEST_OWN_MODEL_LABEL = "Policy summary line from the household's document (not checked)";
+export const DIGEST_INSURER_MODEL_LABEL = "Policy summary line from the insurer's wording for the linked plan (general product text, not checked)";
+// A model answer rests on nothing when it cites no line, passage or fact, or cites only the insurer's text and calls it the household's own document.
+const restsOnNothing = ({ citesInsurer, citesOwn, text }) => (!citesInsurer && !citesOwn) || (citesInsurer && !citesOwn && OWN_DOCUMENT_CLAIM.test(text));
+
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -119,7 +151,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const named = names.get(holding.id);
       if (named?.insurerName || named?.productName) lines.push(`- From the plan you confirmed: ${[named.insurerName, named.productName].filter(Boolean).join(' - ')}.`);
     }
-    return lines.length > 0 ? lines : ['- You have not confirmed which insurer and plan this is yet. Confirm it on the Add a cover page, then ask again.'];
+    // FOR LEGAL REVIEW: wording is policy voice, no "you have" (the answer guard reads it as a diagnosis phrase).
+    return lines.length > 0 ? lines : ['- The insurer and plan are not confirmed yet. Confirm it on the Add a cover page, then ask again.'];
   }
 
   // The facts, conflicts and holdings in scope of a thread.
@@ -154,7 +187,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       for (const linked of await holdingRepository.linkedDocuments({ householdId, holdingId })) documents.push({ holdingId, documentId: linked.documentId });
     }
     // A holding whose plan the person has not confirmed yet has no facts in scope: chat says so instead of searching passages (a heading is not an answer).
-    const awaiting = mayReadFacts && (await database.many(`SELECT id FROM policy_holdings WHERE household_id = ? AND status IN ('uploaded', 'insurer_pending', 'product_reported') ORDER BY created_at, id LIMIT ?`, [householdId, MAX_HOLDINGS])).some(row => !thread.holdingId || row.id === thread.holdingId);
+    // A plan the owner already confirmed is not awaiting: the holding stays product_reported until the insurer pack lands, and that window is the
+    // chat sync point's (wordingPending), never "confirm your plan" (2026-11-24 V08 run: the early question got the confirm-plan text, then the guard's card).
+    const awaiting = mayReadFacts && (await database.many(`SELECT holding.id FROM policy_holdings holding LEFT JOIN policy_profiles profile ON profile.id = holding.policy_profile_id AND profile.household_id = holding.household_id
+      WHERE holding.household_id = ? AND holding.status IN ('uploaded', 'insurer_pending', 'product_reported') AND profile.confirmed_at IS NULL
+      ORDER BY holding.created_at, holding.id LIMIT ?`, [householdId, MAX_HOLDINGS])).some(row => !thread.holdingId || row.id === thread.holdingId);
     return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, awaiting };
   }
 
@@ -257,7 +294,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           throw error;
         }
         aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
-        slots.push({ fact_id: key, label: gateText(passage.scope === 'ida_wording' ? INSURER_MODEL_LABEL : 'Policy passage', { knownIdentifiers: [] }), value: gated });
+        const label = passage.scope === 'ida_wording' ? INSURER_MODEL_LABEL : passage.scope === 'digest_insurer' ? DIGEST_INSURER_MODEL_LABEL : passage.scope === 'digest_own' ? DIGEST_OWN_MODEL_LABEL : 'Policy passage';
+        slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: gated });
         continue;
       }
       // Stored passages were redacted at write time; their tokens are renamed so they never rehydrate as this question's people.
@@ -272,20 +310,28 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const input = sealModelInput('chat_answer', { payload: { question: question.gated, history: historyGated, facts: slots } });
     const redactedPromptHash = sha256(JSON.stringify({ q: question.gated.text, h: historyGated.map(turn => turn.text.text), f: slots.map(slot => [slot.fact_id, slot.label.text, slot.value.text]) }));
     let result;
-    const authorize = chatAuthorizer({ householdId, adultId });
+    // Every authorize that yields a grant is followed by one dispatch (first attempt, failover or the one retry), so this counts the attempts exactly,
+    // including those of a call that ends in a typed failure (the gateway reports no count for those).
+    let attempts = 0;
+    const authorizeFor = chatAuthorizer({ householdId, adultId });
+    const authorize = async provider => { const grant = await authorizeFor(provider); if (grant) attempts += 1; return grant; };
     try {
       if (gateway.callRouted) result = await gateway.callRouted({ task: 'chat_answer', input, householdId, signal, authorize, retryTransient: true, deadlineAt });
       else {
         // A gateway without a failover chain (a test fixture): one call, still under the anthropic grant.
         const authorization = await authorize('anthropic');
-        if (!authorization) return { failed: 'consent_required' };
+        if (!authorization) return { failed: 'consent_required', calls: 0, errorClass: 'consent_required' };
         result = { ...(await gateway.call({ task: 'chat_answer', input, householdId, signal })), authorization };
       }
     } catch (error) {
-      if (error?.code) return { failed: error.code };
+      // A refused budget or consent stopped before any dispatch; a provider_failure ran at least one attempt (retries and failover included).
+      if (error?.code) return { failed: error.code, errorClass: failureClass(error), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
       throw error;
     }
-    if (result.metadata.calls === 0 || result.output.status !== 'extracted_unverified') return { failed: result.metadata.unavailableReason ?? 'model_unknown' };
+    const calls = result.metadata.calls === 0 ? 0 : Math.max(result.metadata.calls ?? 0, attempts);
+    const usage = { provider: result.metadata.provider, model: result.metadata.model, tokensIn: result.metadata.inputTokens, tokensOut: result.metadata.outputTokens, costUsd: result.metadata.costUsd, latencyMs: Date.now() - startedAt };
+    // A call that ran and was refused still cost tokens: `meta` rides on the failure so the stored turn can carry the cost (digest path only reads it).
+    if (calls === 0 || result.output.status !== 'extracted_unverified') return { failed: result.metadata.unavailableReason ?? 'model_unknown', ...(failureClass({ code: result.metadata.unavailableReason }) ? { errorClass: failureClass({ code: result.metadata.unavailableReason }) } : {}), calls, ...(calls > 0 ? { meta: usage } : {}) };
     const usedFacts = [];
     const usedChunks = [];
     for (const key of result.output.factsUsed) {
@@ -298,10 +344,86 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // the formatted value of a cited fact or passage, or in a computed check; otherwise the deterministic answer stands.
     const allowed = [...result.output.factsUsed.map(key => aliasToFact.get(key)?.text ?? ''), ...(plan?.checks ?? []).map(check => check.detail)];
     const answerText = question.rehydrate(result.output.answer);
-    if (!numbersSupported(answerText, allowed)) return { failed: 'numbers_unverified' };
+    if (!numbersSupported(answerText, allowed)) return { failed: 'numbers_unverified', calls, meta: usage };
+    // Short form: two sentences, 280 characters, and "(policy wording, page N)." when an insurer line is cited. Numbers are re-checked on the styled text.
+    const pageRef = pageRefFor(usedChunks, passages.filter(item => item.line).map(item => ({ id: item.id, page: item.line.page })));
+    const plain = styleAnswer(answerText, { pageRef: null });
+    let finalText = answerText;
+    if (numbersSupported(plain, allowed)) finalText = pageRef ? styleAnswer(answerText, { pageRef }) : plain;
+    return { text: finalText, usedFacts, usedChunks, redactedPromptHash, grantId: result.authorization?.grantId ?? null, calls, meta: usage };
+  }
+
+  // The closed class of a failed model call for the answer event: a B4 provider class, or the refusal that stopped it. Never message text.
+  const failureClass = error => (error?.code === 'budget_refused' ? 'budget_refused' : ['consent_required', 'CONSENT_REQUIRED'].includes(error?.code) ? 'consent_required' : PROVIDER_ERROR_CLASSES.includes(error?.errorClass) ? error.errorClass : undefined);
+  // Model calls that really ran (modelAnswer counts them; null means the model was never reached). Counts for the meta event only.
+  const modelCalls = result => result?.calls ?? 0;
+  // The reason a failed digest call gives chat, from the closed set the meta event allows.
+  const DIGEST_FAIL_REASONS = new Map([['numbers_unverified', 'numbers_unverified'], ['budget_refused', 'budget_refused'], ['provider_failure', 'provider_failure'], ['consent_required', 'consent_required'], ['CONSENT_REQUIRED', 'consent_required']]);
+
+  // ADR 0040 / W2 spec D3 to D6. One model call over the selected digest lines (labelled, gated, numbers re-checked in modelAnswer). Accepted only when the
+  // model answered, cited a digest line or fact, did not rest on nothing, and the guard releases the card; the card's evidence is the verbatim quote of
+  // each cited line (never the statement), with the tier explicit. Anything else returns { served: null, reason } and chat takes today's path.
+  async function answerFromDigest({ householdId, adultId, message, history, context, relevant, plan, lines, startedAt, signal, deadlineAt }) {
+    const sha = value => createHash('sha256').update(String(value), 'utf8').digest('hex').slice(0, 32);
+    const passages = lines.map(line => ({
+      id: `digest:${line.id}`, text: `${line.statement} Quote: "${line.quote}"`, scope: line.source === 'own_pdf' ? 'digest_own' : 'digest_insurer', unredacted: true, digestLine: line,
+      ...(line.source === 'own_pdf' ? {} : { line: { page: line.page } }),
+    }));
+    const sentIds = passages.map(item => item.id);
+    const model = await modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt, signal, deadlineAt });
+    const calls = modelCalls(model);
+    const spent = model?.meta ?? null;
+    if (!model || model.failed) return { served: null, reason: DIGEST_FAIL_REASONS.get(model?.failed) ?? 'unknown', calls, sentIds, spent, errorClass: model?.errorClass };
+    const cited = passages.filter(item => model.usedChunks.includes(item.id));
+    const citesInsurer = cited.some(item => item.scope === 'digest_insurer');
+    const citesOwn = cited.some(item => item.scope === 'digest_own') || model.usedFacts.length > 0;
+    if (restsOnNothing({ citesInsurer, citesOwn, text: model.text })) return { served: null, reason: 'rests_on_nothing', calls, sentIds, spent };
+    // Code frames an answer that rests on the insurer's wording; only own lines or facts give no insurer framing.
+    let text = citesInsurer ? insurerModelAnswer(model.text, { withOwn: citesOwn }) : model.text;
+    // A cited own line that is a reading of a stored fact (of:<row id>) shows as that fact; the rest show as wording or insurer wording.
+    const usedFacts = [...model.usedFacts];
+    const sourceOfFact = new Map();
+    for (const item of cited.filter(entry => entry.digestLine.source === 'own_pdf')) {
+      const rowId = /^of:(.+)$/.exec(String(item.digestLine.sourceRef))?.[1];
+      const fact = rowId ? context.facts.find(entry => entry.sourceIds.includes(rowId)) : null;
+      if (fact) { if (!usedFacts.includes(fact)) usedFacts.push(fact); if (!sourceOfFact.has(fact)) sourceOfFact.set(fact, item.id); }
+    }
+    const sources = [];
+    for (const fact of usedFacts) {
+      const place = context.places.get(fact.sourceIds[0]);
+      if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: place.quote, ...(sourceOfFact.has(fact) ? { source_id: sourceOfFact.get(fact) } : {}) });
+    }
+    const shownAsFact = new Set(sourceOfFact.values());
+    for (const item of cited) {
+      const line = item.digestLine;
+      if (shownAsFact.has(item.id)) continue;
+      if (line.source === 'own_pdf') sources.push({ kind: 'wording', source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `clause:${sha(line.sourceRef)}` });
+      else sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `insurer:${sha(line.sourceRef)}` });
+    }
+    const wording = cited.map(item => {
+      const line = item.digestLine;
+      const own = line.source === 'own_pdf';
+      return { documentId: own ? (line.documentId ?? 'own') : `insurer:${line.versionId}`, page: line.page, ref: line.id, text: line.quote, tier: own ? 'own_pdf' : 'ida_wording' };
+    });
+    const checkDetail = new Map();
+    for (const check of plan?.checks ?? []) for (const id of check.factIds ?? []) checkDetail.set(id, [checkDetail.get(id), check.detail].filter(Boolean).join(' '));
+    const evidenceFacts = [...usedFacts, ...context.facts.filter(fact => checkDetail.has(fact.sourceIds[0]) && !usedFacts.includes(fact))];
+    const factEvidence = evidenceFacts.map(fact => {
+      const place = context.places.get(fact.sourceIds[0]);
+      const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
+      return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText };
+    });
+    const guarded = guardTurnAnswer({ status: 'evidence_found', text, wording, facts: factEvidence });
+    if (!guarded.released) {
+      try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
+      return { served: null, reason: 'guard', calls, sentIds, spent };
+    }
     return {
-      text: answerText, usedFacts, usedChunks, redactedPromptHash, grantId: result.authorization?.grantId ?? null,
-      meta: { provider: result.metadata.provider, model: result.metadata.model, tokensIn: result.metadata.inputTokens, tokensOut: result.metadata.outputTokens, costUsd: result.metadata.costUsd, latencyMs: Date.now() - startedAt },
+      calls, sentIds, reason: null, spent,
+      served: {
+        model, text, status: 'evidence_found', sources, usedFacts, factIds: [...new Set(usedFacts.map(fact => fact.sourceIds[0]))], guarded, answerSource: 'model',
+        assistantMeta: { ...model.meta, redactedPromptHash: model.redactedPromptHash },
+      },
     };
   }
 
@@ -382,7 +504,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const history = await chatRepository.recentTurns({ householdId, threadId });
             // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
-            if (env.CHAT_ROUTER_ENABLED === 'true' && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
+            if (env.CHAT_ROUTER_ENABLED === 'true' && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && scopeDecline(message) === null && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
               route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal });
               if (route?.canonical) ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
             }
@@ -397,6 +519,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (isRegistryIdQuestion(asked)) holdingLines = [REGISTRY_ID_ANSWER];
             else if (isClaimDecisionQuestion(asked)) holdingLines = [CLAIM_DECISION_ANSWER];
             else if (isPersonalDataQuestion(asked)) holdingLines = [PERSONAL_DATA_ANSWER];
+            else if (scopeDecline(asked) !== null) holdingLines = [scopeDecline(asked) === 'medical_advice' ? MEDICAL_ADVICE_ANSWER : SCOPE_SENTENCE];
             else if (mayReadFacts && isIdentityQuestion(asked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
             else if (isHistoryQuestion(asked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
@@ -416,7 +539,40 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const answersTopic = primaryKeys.some(hasFact);
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
             const generalWaiting = intent === 'waiting_period' && factKeys.includes('waiting_specific') && answersTopic && !/pre-?\s?existing|\bped\b|initial|30[-\s]?day|first\s*30|maternity|delivery|pregnan/i.test(asked);
-            if (mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning') { // passages embed confirmed facts: owner only (audit F7)
+            // CHAT_DIGEST_ENABLED off: nothing below the next marker runs, and the meta event stays where it always was, byte-identical.
+            const digestOn = env.CHAT_DIGEST_ENABLED === 'true' && Boolean(policyDigests);
+            let digestAnswer = null;
+            let digestSent = [];
+            let digestCalls = 0;
+            let digestSpent = null;
+            let digestErrorClass;
+            let fallbackReason = 'no_digest';
+            let fallbackSkipped = false;
+            // ADR 0040 / W2 spec D3 + F5: the digest step runs BEFORE any insurer search, wording wait, embedding, vector or clause retrieval: a served digest turn pays for
+            // none of them; those run only on the fallback. Where a stored fact answers every topic, retrieval never runs (it needs !answersTopic), so the code-answer test
+            // can be made now on the same inputs. Only where code has not answered and nothing fixed applies. Owner only; at most two model calls per turn.
+            if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && context.holdingIds.length > 0) {
+              let codeAnswers = false;
+              if (answersTopic && intent !== 'procedure_planning' && primaryKeys.length > 0) {
+                const early = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, topicPhrase: topicPhrase(asked) });
+                const earlyCited = new Set(early.usedFacts.map(fact => fact.factKey));
+                codeAnswers = early.status === 'evidence_found' && primaryKeys.every(key => earlyCited.has(key)) && !primaryKeys.some(key => conflictKeys.has(key));
+              }
+              if (!codeAnswers) {
+                const digest = await policyDigests.readFor({ householdId, adultId: principal.adultId, holdingIds: context.holdingIds });
+                const lines = digest ? selectDigestLines({ digest, question: asked, intent, factKeys }) : [];
+                if (digest && lines.length === 0) fallbackReason = 'no_lines';
+                else if (digest) {
+                  const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt });
+                  digestCalls = tried.calls; digestSent = tried.sentIds;
+                  if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass; }
+                  // The fallback model call needs the same reserve the wording wait keeps; without it the deterministic fallback answer stands.
+                  if (!digestAnswer && Date.now() > state.deadlineAt - WORDING_WAIT_RESERVE_MS) { fallbackSkipped = true; fallbackReason = 'deadline'; }
+                }
+              }
+            }
+
+            if (!digestAnswer && mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning') { // passages embed confirmed facts: owner only (audit F7)
               // An embedding failure is not a turn failure: it leaves the vector undefined and the keyword path below answers.
               let vector = null;
               try { vector = await memory.embedQuery({ householdId, adultId: principal.adultId, text: asked }); } catch (error) {
@@ -436,7 +592,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let clauseHits = [];
             let missingTopics = [];
             let searchedClauses = false;
-            if (mode !== 'vector' && !answersTopic && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
+            if (!digestAnswer && mode !== 'vector' && !answersTopic && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
               const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : asked });
               if (generalExclusion) {
                 // "What is not covered?": the exclusion clauses themselves, three at most.
@@ -457,21 +613,57 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // a weak own hit (a schedule row that only names the topic) must not hide the wording that answers it (G5). The lines are the model's extra
             // passages in the SAME call (one call per turn), labelled as the insurer's text; with no model they answer only when nothing of the person's own does.
             let insurerLines = [];
-            const insurerSearched = Boolean(insurerWording) && mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning'
+            let insurerModelLines = [];
+            const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !answersTopic && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning'
               && (contentTerms(asked).length > 0 || generalExclusion) && context.holdingIds.length > 0;
-            if (insurerSearched) {
-              insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: generalExclusion ? 'excluded' : asked, limit: 3 });
+            // Chat sync point (ADR 0037 addendum, 2026-11-24): the insurer's wording is where most terms live, so a wording question on a holding whose
+            // pack has not landed yet nudges the handoff (outbox jobs only, never an FSS call from this request) and waits, bounded by the turn deadline
+            // (a reserve is kept for the model call) and the abort signal, until the pack is readable. Still not there: a "still fetching" answer, never
+            // "your documents don't say".
+            let wordingPending = false;
+            if (insurerSearched && fssHandoff && !(await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds }))) {
+              const states = [];
+              for (const holdingId of context.holdingIds.slice(0, MAX_HOLDINGS)) {
+                // Bounded like the wait: an aborted turn or one too close to its deadline stops nudging (each nudge can take the household lock).
+                if (signal?.aborted || Date.now() >= state.deadlineAt - WORDING_WAIT_RESERVE_MS) break;
+                states.push(await fssHandoff.expedite({ householdId, holdingId }).catch(() => 'off'));
+              }
+              if (states.some(value => value === 'pending' || value === 'queued')) {
+                wordingPending = true;
+                const waitUntil = Math.min(Date.now() + boundedMs(env.CHAT_WORDING_WAIT_MS, WORDING_WAIT), state.deadlineAt - WORDING_WAIT_RESERVE_MS);
+                while (Date.now() < waitUntil && !signal?.aborted) {
+                  await pause(Math.min(WORDING_POLL_MS, Math.max(0, waitUntil - Date.now())), signal);
+                  if (await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds })) { wordingPending = false; break; }
+                }
+                try { onEvent?.({ event: 'chat_wording_wait', outcome: wordingPending ? 'timeout' : 'ready' }); } catch { /* logging never breaks a turn */ }
+              }
+            }
+            if (insurerSearched && !wordingPending) {
+              // Code answers quote only floor-clearing lines (unchanged: floor order, G9 benefit/exclusion pair). The model gets those first, then
+              // ranked lines (no floor, IDF-weighted) that score at least CHAT_INSURER_MIN_SCORE, up to CHAT_INSURER_LINES; a weak match reaches no model.
+              const insurerQuestion = generalExclusion ? 'excluded' : asked;
+              insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3 });
+              const modelCap = boundedMs(env.CHAT_INSURER_LINES, INSURER_MODEL_LINES);
+              const minScore = boundedMs(env.CHAT_INSURER_MIN_SCORE, INSURER_MIN_SCORE);
+              const ranked = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, rawQuestion: message, limit: modelCap, mode: 'ranked' });
+              const lineKey = item => `${item.chunkId}|${item.line}`;
+              const taken = new Set(insurerLines.map(lineKey));
+              insurerModelLines = [...insurerLines, ...ranked.filter(item => item.score >= minScore && !taken.has(lineKey(item)))].slice(0, Math.max(modelCap, insurerLines.length));
             }
 
-            emit('meta', { thread_id: thread.id, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', retrieval_mode: mode, facts_available: context.facts.length, open_conflicts: context.conflicts.length });
+            // Off: the meta event stays here, byte-identical. On: it is sent once the digest step and any fallback call are done, so it can
+            // say how the turn was served (retrieval_mode, fallback_reason, model_calls).
+            const metaBase = { thread_id: thread.id, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown' };
+            const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
+            if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, missingTopics, holdingLines, generalWaiting, insurerSearched, topicPhrase: topicPhrase(asked) });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting, insurerSearched, topicPhrase: topicPhrase(asked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
-            const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines), usedFacts: [] };
+            const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked }), usedFacts: [] };
             // No current chat grant for any ready provider (purpose + recipient + scope) means no model call: the deterministic answer stands (audit F1).
             // Nothing in the wording or the facts speaks to a coverage question: no model call, the fixed unknown answer stands.
-            const nothingRelevant = searchedClauses && clauseHits.length === 0 && passages.length === 0 && insurerLines.length === 0 && !answersTopic;
+            const nothingRelevant = searchedClauses && clauseHits.length === 0 && passages.length === 0 && insurerModelLines.length === 0 && !answersTopic;
             // Without vector passages (no embedding provider or grant), the clause the keyword path picked is the model's wording passage, so a
             // model answer rests on the same printed text the deterministic answer would cite (and is gated like any passage).
             const ownPassages = passages.length > 0 ? passages : clauseHits.map(clause => ({
@@ -479,81 +671,98 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               sourceRef: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`,
             }));
             // ADR 0039 addendum: the insurer's lines (public product text, still gated) join the own passages in the same call.
-            const insurerPassages = insurerLines.map(item => ({
+            const insurerPassages = insurerModelLines.map(item => ({
               id: `insurer:${createHash('sha256').update(`${item.chunkId}|${item.line}`).digest('hex').slice(0, 32)}`, text: item.line, scope: 'ida_wording', unredacted: true, line: item,
             }));
             const modelPassages = [...ownPassages, ...insurerPassages];
             // On the insurer-only path the model gets the insurer lines alone: no own fact, so code's framing (the insurer's wording, not your documents) stays true.
             const insurerOnly = ownPassages.length === 0 && insurerPassages.length > 0;
-            const model = !nothingRelevant && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
-              ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt }) : null;
+            // Every topic the question names is answered by a stored fact with no open conflict: code answers it, no model call (cost, latency,
+            // and the model can only restate the same value). Procedure planning keeps its own path.
+            // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
+            const citedKeys = new Set(deterministicBase.usedFacts.map(fact => fact.factKey));
+            const factsAnswerAll = intent !== 'procedure_planning' && deterministicBase.status === 'evidence_found' && primaryKeys.length > 0 && missingTopics.length === 0
+              && primaryKeys.every(key => citedKeys.has(key)) && !primaryKeys.some(key => conflictKeys.has(key));
+            let model = null;
+            let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
+            if (digestAnswer) {
+              ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
+              model = digestAnswer.model;
+            } else {
+              model = !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+                ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt }) : null;
 
-            // One variable decides which side shows: the text, the sources and the guard's evidence all read it (a text on one side and evidence on the other would
-            // be checked against the wrong wording).
-            let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty;
-            let text = showInsurerDeterministic ? insurerDeterministic.text : deterministicBase.text;
-            let answerSource = 'deterministic';
-            let usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
-            let usedChunks = [];
-            let assistantMeta = {};
-            // A model answer that rests on nothing it was given is not served. On the insurer-only path it must cite an insurer line and must not call that text
-            // the household's own; with an own passage in the call it must cite something.
-            const citesInsurer = model && !model.failed && insurerPassages.some(item => model.usedChunks.includes(item.id));
-            const citesOwn = model && !model.failed && (model.usedFacts.length > 0 || ownPassages.some(item => model.usedChunks.includes(item.id)));
-            const modelRestsOnNothing = model && !model.failed && insurerPassages.length > 0
-              && ((!citesInsurer && !citesOwn) || (citesInsurer && !citesOwn && OWN_DOCUMENT_CLAIM.test(model.text)));
-            if (model && !model.failed && !modelRestsOnNothing) {
-              text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
-              // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
-              if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn });
-              assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
-            } else if (model?.failed) assistantMeta = { modelStatus: model.failed };
-            // A paid call still ran: its usage and cost are kept on the stored turn.
-            else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
-            // G5: the model was asked (with the insurer's lines beside the person's own passages) and gave no answer the code accepts; the insurer's lines answer in code
-            // instead of a weak own schedule row. A turn that never asked a model keeps the own deterministic answer.
-            if (answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && (model.failed || modelRestsOnNothing)) {
-              showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = [];
-            }
-            const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic ? clauseHits : [];
+              // One variable decides which side shows: the text, the sources and the guard's evidence all read it (a text on one side and evidence on the other would
+              // be checked against the wrong wording).
+              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty;
+              text = showInsurerDeterministic ? insurerDeterministic.text : deterministicBase.text;
+              answerSource = 'deterministic';
+              usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
+              let usedChunks = [];
+              assistantMeta = {};
+              // A model answer that rests on nothing it was given is not served. On the insurer-only path it must cite an insurer line and must not call that text
+              // the household's own; with an own passage in the call it must cite something.
+              const citesInsurer = model && !model.failed && insurerPassages.some(item => model.usedChunks.includes(item.id));
+              const citesOwn = model && !model.failed && (model.usedFacts.length > 0 || ownPassages.some(item => model.usedChunks.includes(item.id)));
+              const modelRestsOnNothing = model && !model.failed && insurerPassages.length > 0 && restsOnNothing({ citesInsurer, citesOwn, text: model.text });
+              if (model && !model.failed && !modelRestsOnNothing) {
+                text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
+                // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
+                if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn });
+                assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
+              } else if (model?.failed) assistantMeta = { modelStatus: model.failed, ...(model.errorClass ? { modelErrorClass: model.errorClass } : {}) };
+              // A paid call still ran: its usage and cost are kept on the stored turn.
+              else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
+              // G5: the model was asked (with the insurer's lines beside the person's own passages) and gave no answer the code accepts; the insurer's lines answer in code
+              // instead of a weak own schedule row. A turn that never asked a model keeps the own deterministic answer.
+              if (answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && (model.failed || modelRestsOnNothing)) {
+                showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = [];
+              }
+              const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic ? clauseHits : [];
 
-            const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
-            // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
-            const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? insurerLines.slice(0, 2) : [];
-            let sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses });
-            // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
-            // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
-            for (const item of shownInsurer) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteFrom(item.line), ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}` });
-            let status = usedFacts.length > 0 || usedChunks.length > 0 || sources.length > 0 || (plan?.checks.length ?? 0) > 0 ? 'evidence_found' : 'unknown';
-            const factIds = [...new Set(usedFacts.map(fact => fact.sourceIds[0]))];
-            // Own-document readings the answer rests on, with their verbatim quote, document and page (status stays extracted_unverified).
-            for (const fact of usedFacts) {
-              const place = context.places.get(fact.sourceIds[0]);
-              if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: place.quote });
-            }
+              const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
+              // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
+              const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? insurerLines.slice(0, 2) : [];
+              sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses });
+              // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
+              // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
+              for (const item of shownInsurer) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}` });
+              status = usedFacts.length > 0 || usedChunks.length > 0 || sources.length > 0 || (plan?.checks.length ?? 0) > 0 ? 'evidence_found' : 'unknown';
+              factIds = [...new Set(usedFacts.map(fact => fact.sourceIds[0]))];
+              // Own-document readings the answer rests on, with their verbatim quote, document and page (status stays extracted_unverified).
+              for (const fact of usedFacts) {
+                const place = context.places.get(fact.sourceIds[0]);
+                if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: place.quote });
+              }
 
-            // answer-card/v1 (#138): the card is built from the evidence above and released only through the guard, BEFORE anything is
-            // stored or streamed. A dropped card replaces the text, status and sources everywhere (fail closed); check ids are logged.
-            const pageOf = new Map(sources.filter(item => item.kind === 'wording').map(item => [`${item.document_id}|${item.ref}`, item.page]));
-            const wordingEvidence = answerSource === 'model'
-              ? citedPassages.filter(item => item.sourceDocumentId).map(item => ({ documentId: item.sourceDocumentId, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, ref: item.sourceRef, text: item.text, tier: item.scope }))
-              : shownOwnClauses.map(clause => ({ documentId: clause.documentId, page: clause.page, ref: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, text: clause.window, tier: 'own_pdf' }));
-            // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
-            for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording' });
-            // Computed checks (procedure planning) are code, not wording: their detail counts as evidence of the facts they read.
-            const checkDetail = new Map();
-            for (const check of plan?.checks ?? []) for (const id of check.factIds ?? []) checkDetail.set(id, [checkDetail.get(id), check.detail].filter(Boolean).join(' '));
-            const evidenceFacts = [...usedFacts, ...context.facts.filter(fact => checkDetail.has(fact.sourceIds[0]) && !usedFacts.includes(fact))];
-            const factEvidence = evidenceFacts.map(fact => {
-              const place = context.places.get(fact.sourceIds[0]);
-              const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-              return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText };
-            });
-            const guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence });
-            if (!guarded.released) {
-              text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
-              try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
+              // answer-card/v1 (#138): the card is built from the evidence above and released only through the guard, BEFORE anything is
+              // stored or streamed. A dropped card replaces the text, status and sources everywhere (fail closed); check ids are logged.
+              const pageOf = new Map(sources.filter(item => item.kind === 'wording').map(item => [`${item.document_id}|${item.ref}`, item.page]));
+              const wordingEvidence = answerSource === 'model'
+                ? citedPassages.filter(item => item.sourceDocumentId).map(item => ({ documentId: item.sourceDocumentId, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, ref: item.sourceRef, text: item.text, tier: item.scope }))
+                : shownOwnClauses.map(clause => ({ documentId: clause.documentId, page: clause.page, ref: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, text: clause.window, tier: 'own_pdf' }));
+              // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
+              for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording' });
+              // Computed checks (procedure planning) are code, not wording: their detail counts as evidence of the facts they read.
+              const checkDetail = new Map();
+              for (const check of plan?.checks ?? []) for (const id of check.factIds ?? []) checkDetail.set(id, [checkDetail.get(id), check.detail].filter(Boolean).join(' '));
+              const evidenceFacts = [...usedFacts, ...context.facts.filter(fact => checkDetail.has(fact.sourceIds[0]) && !usedFacts.includes(fact))];
+              const factEvidence = evidenceFacts.map(fact => {
+                const place = context.places.get(fact.sourceIds[0]);
+                const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
+                return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText };
+              });
+              guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence });
+              if (!guarded.released) {
+                text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
+                try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
+              }
             }
+            // A model call failed this turn (the fallback's, else the failed digest call's): its closed class rides on meta (digest on) and the answer event.
+            const modelErrorClass = digestAnswer ? undefined : assistantMeta.modelErrorClass ?? digestErrorClass;
+            if (digestOn) emit('meta', { ...metaBase, retrieval_mode: digestAnswer ? 'digest' : mode, ...metaCounts, fallback_reason: fallbackReason, model_calls: digestCalls + (digestAnswer ? 0 : modelCalls(model)), ...(modelErrorClass ? { model_error_class: modelErrorClass } : {}) });
+            // A digest call that ran but was refused (fallback used) was still paid for: its tokens and cost join the stored turn.
+            const spent = digestAnswer ? null : digestSpent;
             // A turn past its deadline (or whose client was told it timed out) is never stored: no partial answer, a retry is a clean turn.
             if (signal.aborted) throw coded('CHAT_TURN_TIMEOUT', 'The turn took too long.', 504);
             state.committing = true;
@@ -562,18 +771,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               user: { text: message, inputKind, audioDocumentId },
               assistant: {
                 text, intent, answerSource, provider: assistantMeta.provider ?? null, model: assistantMeta.model ?? null, redactedPromptHash: assistantMeta.redactedPromptHash ?? null,
-                tokensIn: assistantMeta.tokensIn ?? 0, tokensOut: assistantMeta.tokensOut ?? 0,
-                costPaise: assistantMeta.costUsd ? Math.ceil(assistantMeta.costUsd * (Number(env.COST_PAISE_PER_USD) > 0 ? Number(env.COST_PAISE_PER_USD) : 9000)) : 0,
+                tokensIn: (assistantMeta.tokensIn ?? 0) + (spent?.tokensIn ?? 0), tokensOut: (assistantMeta.tokensOut ?? 0) + (spent?.tokensOut ?? 0),
+                costPaise: (assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0) ? Math.ceil(((assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0)) * (Number(env.COST_PAISE_PER_USD) > 0 ? Number(env.COST_PAISE_PER_USD) : 9000)) : 0,
                 latencyMs: Date.now() - startedAt,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
-              trace: { mode, holdingIds: context.holdingIds, factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model ? insurerPassages.map(item => item.id) : [])])], conflictIds: context.conflicts.map(item => item.id) },
+              trace: { mode, holdingIds: context.holdingIds, factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent])], conflictIds: context.conflicts.map(item => item.id) },
             });
 
             for (let at = 0; at < text.length; at += DELTA_CHARS) emit('delta', { text: text.slice(at, at + DELTA_CHARS) });
             emit('answer', {
               turn_id: stored.assistantTurnId, status, intent, answer: text, answer_source: answerSource,
               ...(assistantMeta.modelStatus ? { model_status: assistantMeta.modelStatus } : {}),
+              ...(modelErrorClass ? { model_error_class: modelErrorClass } : {}),
               facts_used: usedFacts.map(factView),
               sources,
               card: guarded.card,
@@ -585,7 +795,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // Counts for product analytics (ADR 0033). The route reads this; it is never sent to the client.
             return Object.freeze({
               householdId, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', provider: ANALYTICS_PROVIDERS.includes(assistantMeta.provider) ? assistantMeta.provider : 'none',
-              tokens: (assistantMeta.tokensIn ?? 0) + (assistantMeta.tokensOut ?? 0), ms: Date.now() - startedAt, factsUsed: usedFacts.length,
+              tokens: (assistantMeta.tokensIn ?? 0) + (assistantMeta.tokensOut ?? 0) + (spent?.tokensIn ?? 0) + (spent?.tokensOut ?? 0), ms: Date.now() - startedAt, factsUsed: usedFacts.length,
             });
           } catch (error) {
             const failure = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{2,60}$/.test(error.code) ? error.code : 'CHAT_TURN_FAILED';

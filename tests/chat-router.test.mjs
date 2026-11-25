@@ -8,12 +8,12 @@ import { ProviderCallRepository } from '../src/backend/repositories/index.js';
 import { createModelRouter, createVoyageEmbedClient } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { createEmbedRunner } from '../src/features/ai-analysis/embed-runner.js';
-import { classifyChatMessage } from '../src/features/insurance-rules/chat-intent.js';
+import { CLAIM_DECISION_ANSWER, classifyChatMessage } from '../src/features/insurance-rules/chat-intent.js';
 import { planProcedure } from '../src/features/insurance-rules/procedure-planning.js';
 import { formatFactValue } from '../src/features/insurance-rules/fact-format.js';
 import { eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 import { createApiServer } from '../src/server/server.js';
-import { SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute } from '../src/features/insurance-rules/chat-router.js';
+import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute } from '../src/features/insurance-rules/chat-router.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 
 // Memory and chat v1 (migrations 053-054, ADR 0031, ADR 0029): the success path (confirmed fact -> answer citing its id, redaction counts
@@ -155,6 +155,27 @@ test('router: off-topic or instruction text gets the fixed scope sentence, no mo
   assert.equal(s.calls.answer, 0);
 });
 
+test('W4a: medical-advice and other-insurer questions get the fixed answer with no router call and no answer model call', opts, async t => {
+  const s = await scenario(t, { env: ROUTER_ON, routes: [route('diet', 'Give me a diet plan.', ['out_of_scope'], 'extracted_unverified', 'general')] });
+  for (const [message, expected] of [['Give me a diet plan.', MEDICAL_ADVICE_ANSWER], ['Should I delay my surgery until the waiting period ends?', MEDICAL_ADVICE_ANSWER], ['Does Star Health have a shorter pre-existing disease wait than my plan?', SCOPE_SENTENCE]]) {
+    const answer = await ask(s, message);
+    assert.equal(answer.answer, expected);
+    assert.deepEqual(answer.sources, []);
+    assert.deepEqual(answer.facts_used, []);
+  }
+  assert.equal(s.calls.router, 0);
+  assert.equal(s.calls.answer, 0);
+});
+
+test('W4a: outcome-promise questions get the fixed claim-decision answer with no model call', opts, async t => {
+  const s = await scenario(t, { env: ROUTER_ON, routes: [route('promise', 'x', ['out_of_scope'], 'extracted_unverified', 'general')] });
+  for (const message of ['Promise me the cashless request will not be rejected.', 'What are the chances out of 100 that my reimbursement gets approved?', 'I have paid premiums for six years, so my claim is definitely covered, right?']) {
+    assert.equal((await ask(s, message)).answer, CLAIM_DECISION_ANSWER);
+  }
+  assert.equal(s.calls.router, 0);
+  assert.equal(s.calls.answer, 0);
+});
+
 test('router: "what did I ask earlier" is answered from this thread by code, in the person\'s own words', opts, async t => {
   const s = await scenario(t, { env: ROUTER_ON, routes: [route('earlier', 'What did I ask earlier?', ['history'], 'extracted_unverified', 'general')] });
   const conversation = await s.thread();
@@ -203,7 +224,7 @@ test('router: readRoute keeps a unique, closed list of at most three sources and
   assert.equal(needsRouter({ message: 'कमरे का किराया', factKeys: ['room_rent_limit'] }), true);
   assert.equal(needsRouter({ message: 'hello', factKeys: [] }), true);
   assert.equal(needsRouter({ message: 'cataract next month', factKeys: [], hasProcedure: true }), false);
-  assert.match(historyAnswer([]), /not asked anything/);
+  assert.match(historyAnswer([]), /no earlier question was asked/);
 });
 
 test('waiting periods: a general question lists the known ones and says the specific-disease one was not found', opts, async t => {

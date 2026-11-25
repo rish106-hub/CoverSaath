@@ -84,6 +84,10 @@ export async function seedErasureWorld(pool, services, key, { columnCrypto = ser
   await insert(pool, 'policy_slot_payments', { id: `pslot-${key}`, household_id: ids.household, adult_id: ids.adult, order_id: `order_${key}`, payment_id: `pay_${key}`, status: 'paid', paid_at: '2026-01-01T00:00:00.000Z' });
   // Memory chunks and chat (migrations 053-054, ADR 0031): every store gets a row; sealed columns hold envelope-shaped values carrying the canary.
   await insert(pool, 'memory_chunks', { id: `mchunk-${key}`, household_id: ids.household, holding_id: ids.holding, consent_grant_id: ids.consent, source_document_id: ids.document, chunk_text_enc: `enc2.k1.${canary('chunk-text')}` });
+  // Policy digest (migration 074, ADR 0040): sealed columns hold envelope-shaped values carrying the canary.
+  await q(`INSERT INTO policy_digests (id, household_id, holding_id, status, digest_md_enc, line_index_enc, source_fingerprint, fss_version_id, pack_signature, own_document_ids, own_consent_grant_ids, model_consent_grant_id, prompt_version, model_id, sections_built, line_ids, built_at, updated_at)
+    VALUES ($1, $2, $3, 'ready', $4, $5, $6, 'v-1', $6, $7, $8, $9, 'policy-digest-v1', 'model-x', $10, $11, $12, $12)`,
+  [`pdig-${key}`, ids.household, ids.holding, `enc2.k1.${canary('digest-md')}`, `enc2.k1.${canary('line-index')}`, digest('digest-fp'), [ids.document], [ids.consent], ids.consent, ['sum_insured'], [`dl_${digest('line').slice(0, 16)}`], at]);
   await insert(pool, 'chat_threads', { id: `thread-${key}`, household_id: ids.household, holding_id: ids.holding, created_by_adult_id: ids.adult });
   await insert(pool, 'chat_turns', { id: `turn-${key}`, household_id: ids.household, thread_id: `thread-${key}`, content_enc: `enc2.k1.${canary('turn-content')}`, input_kind: 'voice', transcript_enc: `enc2.k1.${canary('turn-transcript')}` });
   await insert(pool, 'chat_turns', { id: `turn-a-${key}`, household_id: ids.household, thread_id: `thread-${key}`, turn_index: 1, role: 'assistant', content_enc: `enc2.k1.${canary('turn-answer')}` });

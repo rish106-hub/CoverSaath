@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto';
+import { providerErrorClass } from './provider-error-class.js';
+
+// Codes this gateway throws itself; any other error code comes from a provider and is reduced to a closed class.
+const GATEWAY_OUTCOME_CODES = new Set(['aborted', 'budget_not_configured', 'budget_refused', 'fixture_missing', 'gateway_busy', 'input_limit', 'invalid_gateway_config', 'invalid_model_result', 'live_not_configured', 'reservation_exceeded', 'reservation_limit', 'ungated_model_input']);
 import { unknownOutput } from './gateway-contract.js';
 import { buildPromptContract, PROMPT_VERSION } from './prompts.js';
 import { TASK_OUTPUT_SCHEMAS, validateTaskOutput } from './schemas.js';
@@ -185,8 +189,17 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
           // runner refused it before dispatch) releases its reservation; any
           // other failure keeps it reserved, since the provider may have charged.
           const dispatched = acquired && error?.modelDispatched !== false;
-          emit({ task, outcome: error?.code ?? 'error', latencyMs: Date.now() - startedAt, dispatched, inputTokens: 0, outputTokens: 0, costUsd: 0, ...gate, ...audit });
-          await budget.settle(reservation, dispatched ? null : 0, { failed: dispatched });
+          // A failure that still reports real usage (a cut-off or unparsable answer) is settled at that cost; otherwise it stays reserved.
+          // A reported cost above the reservation is settled at the reservation (the ledger never books more than it reserved), the real tokens and
+          // cost go on the audit row, and the call ends as reservation_exceeded (as the success path does): further paid work must stop.
+          const reported = dispatched && Number.isFinite(error?.usageCostUsd) && error.usageCostUsd >= 0 ? error.usageCostUsd : null;
+          const over = reported !== null && reported > reservation.amountUsd;
+          const actual = reported === null ? null : over ? reservation.amountUsd : reported;
+          const tokens = reported === null ? { inputTokens: 0, outputTokens: 0 } : error.usageTokens;
+          emit({ task, outcome: over ? 'reservation_exceeded' : GATEWAY_OUTCOME_CODES.has(error?.code) ? error.code : `provider_${providerErrorClass(error)}`, latencyMs: Date.now() - startedAt, dispatched, inputTokens: tokens.inputTokens, outputTokens: tokens.outputTokens, costUsd: reported ?? 0, ...gate, ...audit });
+          if (actual !== null) await budget.settle(reservation, actual);
+          else await budget.settle(reservation, dispatched ? null : 0, { failed: dispatched });
+          if (over) throw Object.assign(new Error('Actual model cost exceeded the reserved amount. Further paid work must stop.'), { code: 'reservation_exceeded', usageCostUsd: reported, usageTokens: error.usageTokens });
           throw error;
         } finally {
           if (acquired) release();

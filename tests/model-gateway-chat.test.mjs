@@ -150,6 +150,54 @@ test('only gate-minted input passes: a hand-made payload is refused before any p
   assert.equal(row.payload_sha256, null);
 });
 
+test('B4: a provider error without a code is stored as provider_http_429, with the pinned provider and no message text', opts, async t => {
+  const { services, handle } = await freshDatabase(t);
+  const { household } = await seedWorld(handle.pool, 'gw429');
+  const gateway = createChatModelGateway({
+    env: ENV, router: createModelRouter({ env: ENV }), providerCalls: services.providerCalls,
+    budgetFor: createHouseholdDayBudget({ maxUsd: 1 }), loadModel: async () => ({ stub: true }),
+    createAgent: () => ({ generate: async () => { throw Object.assign(new Error('rate limited for Ravi Bearer sk-secret'), { statusCode: 429 }); } }),
+  });
+  const { input } = await chatInput(household);
+  await assert.rejects(gateway.callRouted({ task: 'chat_answer', input, householdId: household, authorize: async () => ({ grantId: 'g' }) }), { code: 'provider_failure', errorClass: 'http_429' });
+  const rows = await services.providerCalls.listForHousehold(household);
+  assert.equal(rows.length, 1);
+  assert.deepEqual([rows[0].status, rows[0].provider], ['provider_http_429', 'anthropic']);
+  assert.doesNotMatch(JSON.stringify(rows[0]), /Ravi|sk-secret|rate limited/);
+});
+
+test('review: provider error codes map to closed classes; unknown codes never leak into status', opts, async t => {
+  const { services, handle } = await freshDatabase(t);
+  const { household } = await seedWorld(handle.pool, 'gwcode');
+  const statusFor = async code => {
+    const gateway = createChatModelGateway({
+      env: ENV, router: createModelRouter({ env: ENV }), providerCalls: services.providerCalls,
+      budgetFor: createHouseholdDayBudget({ maxUsd: 1 }), loadModel: async () => ({ stub: true }),
+      createAgent: () => ({ generate: async () => { throw Object.assign(new Error('x'), { code }); } }),
+    });
+    const { input } = await chatInput(household);
+    await assert.rejects(gateway.callRouted({ task: 'chat_answer', input, householdId: household, authorize: async () => ({ grantId: 'g' }) }));
+    const rows = await services.providerCalls.listForHousehold(household);
+    return rows.map(r => r.status);
+  };
+  const seen = new Set();
+  for (const [code, want] of [['ECONNRESET', 'provider_network'], ['ETIMEDOUT', 'provider_timeout'], ['Some-Code', 'provider_unknown']]) {
+    const all = await statusFor(code);
+    assert.ok(all.includes(want), `${code} -> ${want}, got ${all}`);
+    for (const s of all) seen.add(s);
+  }
+  for (const s of seen) assert.match(s, /^[a-z][a-z0-9_]{1,63}$/);
+});
+
+test('review: repository stores an invalid outcome as error and keeps the row', opts, async t => {
+  const { services, handle } = await freshDatabase(t);
+  const { household } = await seedWorld(handle.pool, 'gwbad');
+  await services.providerCalls.record({ task: 'chat_answer', outcome: 'foo-bar', provider: 'anthropic', model: 'm', householdId: household });
+  const rows = await services.providerCalls.listForHousehold(household);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].status, 'error');
+});
+
 test('routing: deepseek, kimi and openai have SDK adapters but stay unavailable without a key and rates; routes follow purpose and tier', () => {
   for (const [provider, keyEnv] of [['deepseek', 'DEEPSEEK_API_KEY'], ['kimi', 'MOONSHOT_API_KEY'], ['openai', 'OPENAI_API_KEY']]) {
     const env = { MODEL_PROVIDERS: provider, [keyEnv]: 'k' };

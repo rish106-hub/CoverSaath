@@ -8,6 +8,7 @@ import { postgresMigrationDirectory } from '../src/backend/database/postgres/ind
 import { startApp, scenario, HOLDER, fixture } from './support/read-back-harness.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { EvidenceRepository } from '../src/backend/repositories/index.js';
+import { PolicyDigestRepository } from '../src/backend/repositories/policy-digest-repository.js';
 import { createColumnCrypto, readDataEncryptionConfig, sharedColumnCrypto } from '../src/backend/security/column-crypto.js';
 import { ENCRYPTED_COLUMNS, encryptExistingRows } from '../src/backend/security/column-backfill.js';
 import { createApiServer } from '../src/server/server.js';
@@ -84,6 +85,13 @@ async function populate(app, s) {
       factType: 'sum_insured', scopeKey: '', origin: 'deterministic', state: 'extracted_unverified', value: { amountMinor: 50_000_000, currency: 'INR' }, raw: 'Rs. 5,00,000',
       evidence: [{ role: 'primary', quote: 'Sum Insured: Rs. 5,00,000/-', page: 1, blockIndex: 0, clauseId: 'p1-b0' }],
     }],
+  });
+  // Policy digest (migration 074): a ready row written through the repository, so digest_md_enc and line_index_enc are sealed by the real write path.
+  const holding = await services.policyHoldings.create({ householdId: s.householdId, adultId: s.adultId, documentId: s.documentId, kind: 'retail_health' });
+  await new PolicyDigestRepository(app.database, { columnCrypto: services.columnCrypto }).upsertDigest({
+    householdId: s.householdId, holdingId: holding.id, status: 'ready', digestMd: `# Digest ${MARKER}`, lineIndex: [{ id: 'dl_0123456789abcdef', note: MARKER }],
+    sourceFingerprint: 'a'.repeat(64), packSignature: 'b'.repeat(64), fssVersionId: 'v-at-rest', ownDocumentIds: [s.documentId], ownConsentGrantIds: [s.processingGrantId],
+    modelConsentGrantId: null, promptVersion: 'policy-digest-v1', modelId: 'model-at-rest', sectionsBuilt: ['sum_insured'], lineIds: ['dl_0123456789abcdef'], buildStats: { calls: 1 },
   });
   return services;
 }

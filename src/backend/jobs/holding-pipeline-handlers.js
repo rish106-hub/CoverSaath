@@ -1,3 +1,4 @@
+import { POLICY_DIGEST_JOB_KIND } from '../services/policy-digest-service.js';
 import { HOLDING_CREATE_FAILED, HOLDING_CREATE_JOB_KIND, HOLDING_JOB_KINDS } from '../../contracts/holdings.js';
 
 // Job handlers of the holdings pipeline (complete.md 3.2). Each job carries identifiers only: the household and document columns and
@@ -19,9 +20,13 @@ const METHOD = Object.freeze({
   [HOLDING_JOB_KINDS.memorise]: 'memorise',
 });
 
-export function createHoldingHandlers({ service }) {
+// `policyDigest` (ADR 0040) defaults to the one the holdings service carries; the build job is registered only when there is one. It carries { holdingId, fp }, not inputSha.
+export function createHoldingHandlers({ service, policyDigest = service?.policyDigest ?? null }) {
   if (!service || typeof service.collate !== 'function') throw new TypeError('A holdings service is required.');
   const handlers = {};
+  if (policyDigest && typeof policyDigest.handle === 'function') {
+    handlers[POLICY_DIGEST_JOB_KIND] = async function handlePolicyDigestJob({ job, signal } = {}) { await policyDigest.handle({ job, signal }); };
+  }
   for (const [kind, method] of Object.entries(METHOD)) {
     handlers[kind] = async function handleHoldingJob({ job, signal } = {}) {
       const holdingId = job?.payload?.holdingId;

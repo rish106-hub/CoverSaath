@@ -3,6 +3,7 @@ import { householdLock } from '../database/postgres/locks.js';
 import { LIST_LIMIT, fail, invalid, requirePerson, str } from './holdings-common.js';
 import { HOLDING_CREATE_FAILED, HOLDING_CREATE_JOB_KIND, HOLDING_JOB_KIND_LIST, HOLDING_STATUSES } from '../../contracts/holdings.js';
 import { ERASED_NAME } from '../../contracts/data-lifecycle.js';
+import { eraseDigestsForHoldings } from './memory-erasure.js';
 
 // Policy holdings (migration 048, ADR 0032): the thin link of a household's policy to its upload and policy profile. It stores no
 // insurer, plan, UIN or number. Every read and write is scoped to a household the acting adult can see (a foreign household, or a
@@ -185,7 +186,9 @@ export class PolicyHoldingRepository {
     const db = this.database;
     return db.transaction(async () => {
       await this.#access(householdId, adultId, true);
-      const removed = await db.run('DELETE FROM policy_holdings WHERE id = ? AND household_id = ?', [str(holdingId, 'holdingId'), householdId]);
+      // Explicit, in the same transaction: the digest and the chat threads that cited its lines (the foreign key cascade is only the backstop).
+      await eraseDigestsForHoldings(db, { householdId, holdingIds: [str(holdingId, 'holdingId')] });
+      const removed = await db.run('DELETE FROM policy_holdings WHERE id = ? AND household_id = ?', [holdingId, householdId]);
       if (removed.changes === 0) notFound();
       await this.audit?.append({ householdId, actorType: adultId ? 'adult_user' : 'system', actorId: adultId ?? 'policy-holding-repository', action: 'holding.deleted', resourceType: 'policy_holding', resourceId: holdingId, payload: {} });
     }, { locks: [householdLock(householdId)] });

@@ -23,7 +23,7 @@ export const GUARD_CHECK_IDS = Object.freeze({
 const RETRYABLE = new Set([GUARD_CHECK_IDS.citation, GUARD_CHECK_IDS.quote, GUARD_CHECK_IDS.number]);
 const NO_RULE_VERDICTS = new Set(['unknown', 'depends']);
 
-const squash = (text) => String(text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+export const squash = (text) => String(text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 
 const VERDICT_PHRASES = Object.freeze({
   covered: 'Your policy says: covered',

@@ -22,12 +22,18 @@ export const TOPIC_NAME = Object.freeze({
 export const topicName = key => TOPIC_NAME[key] ?? 'this';
 const topicList = keys => [...new Set(keys.map(topicName))];
 
+/** The answer while the insurer's wording for the confirmed plan is still being fetched (FOR LEGAL REVIEW: user-facing wording). */
+export const WORDING_PENDING_TEXT = "I'm still fetching your insurer's policy wording for this plan, which is where most terms are written. Please ask again in a minute.";
+
+// FOR LEGAL REVIEW: fixed not-found wording. Never interpolates user text (W4).
+export const NOT_FOUND_TEXT = "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.";
+
 /**
  * facts: [{ factKey, entry, status, value, sourceIds, sourceTier, checkWithInsurer, holdingId }] (confirmed only).
  * conflictKeys: Set of fact keys with an open conflict. clauses: [{ id, page, text }] keyword hits (used only when no fact answers).
  * Resolves { text, usedFacts, status } with status evidence_found | unknown.
  */
-export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, topicPhrase = '' }) {
+export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, topicPhrase: _ignoredTopicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
@@ -64,20 +70,25 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
     }
     if (used.length === 0 && lines.length === 0) {
       if (awaitingPlan) {
-        lines.push('I have not read the details of your policy yet because you have not confirmed which plan it is. Confirm the plan on the Add a cover page, then ask again.');
+        // No "you have ..." here: the answer guard reads it as a diagnosis phrase (medical_diagnosis) and drops the whole answer.
+        lines.push('I have not read the details of your policy yet because it is not confirmed which plan you hold. Confirm the plan on the Add a cover page, then ask again.');
+      } else if (wordingPending && clauses.length === 0) {
+        // The insurer's wording for the plan is still on its way (chat sync point timed out): never "your documents don't say".
+        lines.push(WORDING_PENDING_TEXT);
       } else if (clauses.length > 0) {
         for (const clause of clauses.slice(0, 3)) {
           const quote = String(clause.window ?? clause.text).replace(/\s+/g, ' ').slice(0, 300);
           const place = clause.page ? ` (page ${clause.page})` : '';
           lines.push(clause.excluded ? `- Your policy wording excludes this${place}: ${quote}` : `- From your policy wording${place}: ${quote}`);
         }
-        for (const topic of missingTopics) lines.push(`- I did not find "${topic}" in your policy documents. It may simply not be printed there.`);
+        if (missingTopics.length > 0) lines.push('- Some of what you asked is not printed in your policy documents.');
         lines.push('These are passages as printed; they are not a confirmed term.');
       } else if (insurerSearched) {
-        // Nothing in the person's documents or the insurer's wording answers: say so plainly, naming the topic (G3).
+        // Nothing in the person's documents or the insurer's wording answers: say so plainly. Only code-owned topic names are used, never user words (W4).
         const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
-        const label = named.length > 0 ? named.join(' or ') : topicPhrase ? `anything about ${topicPhrase}` : 'this';
-        lines.push(`I could not find ${label} in your documents or the insurer's wording for your plan. Please check with your insurer.`);
+        lines.push(named.length > 0
+          ? `I could not find ${named.join(' or ')} in your documents or the insurer's wording for your plan. Please check with your insurer.`
+          : NOT_FOUND_TEXT);
       } else if (searchedClauses) {
         const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0

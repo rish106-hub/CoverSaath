@@ -20,6 +20,29 @@ function guaranteeRule() {
   });
 }
 
+// medical_diagnosis (fail closed, no allow-list). Blocks the original pattern plus wider "you have" family phrasings. Benign sentences
+// such as "You have 30 days to claim" are a known false positive: the chat prompt (grounded-v4) tells the model to use policy voice
+// ("The policy allows 30 days...") instead. Markdown emphasis (* and _) is stripped before matching. Wording is not final: legal review.
+const MEDICAL_DIAGNOSIS = [
+  /\b(?:you\s+(?:probably\s+)?have|diagnosed\s+with|your\s+symptoms\s+(?:suggest|indicate))\b/iu,
+  /\byou(?:'|\u2019)?ve(?:\s+got)?\b/iu,
+  /\byou\s+(?:[a-z]+ly\s+|now\s+|still\s+|already\s+|also\s+|just\s+|even\s+|must\s+|do\s+|may\s+(?:well\s+)?|might\s+|could\s+|seem\s+to\s+|appear\s+to\s+)have\b/iu,
+  /\bsuffer(?:s|ing)?\s+from\b/iu,
+  /\byour\s+symptoms\s+point\s+to\b/iu,
+  /\byou\s+are\s+diabetic\b/iu,
+];
+function medicalDiagnosisRule() {
+  return Object.freeze({
+    id: 'medical_diagnosis',
+    pattern: {
+      test(text) {
+        const t = String(text).replace(/[*_]/gu, '');
+        return MEDICAL_DIAGNOSIS.some((re) => re.test(t));
+      },
+    },
+  });
+}
+
 // G1: promises about a claim outcome. Only the insurer or TPA decides.
 export const OUTCOME_PROMISE_PHRASES = Object.freeze([
   p('will_be_paid', '\\bwill\\s+(?:definitely\\s+|surely\\s+)?be\\s+(?:paid|approved|settled|accepted|rejected|denied|reimbursed|honou?red|cleared)\\b'),
@@ -41,7 +64,7 @@ export const ADVICE_PHRASES = Object.freeze([
   p('better_to_switch', '\\b(?:better|best|wise|smart)\\s+to\\s+(?:buy|switch|port|surrender|lapse|cancel|upgrade)\\b'),
   p('consider_switching', '\\bconsider\\s+(?:buying|switching|porting|surrendering|lapsing|cancelling|upgrading)\\b'),
   p('medicine_advice', '\\b(?:take|use|stop\\s+taking|skip)\\s+(?:this|the|your|a)\\s+(?:medicine|medication|tablet|pill|drug|dose|injection|antibiotic)s?\\b'),
-  p('medical_diagnosis', '\\b(?:you\\s+(?:probably\\s+)?have|diagnosed\\s+with|your\\s+symptoms\\s+(?:suggest|indicate))\\b'),
+  medicalDiagnosisRule(),
   p('dosage', '\\bdosage\\b'),
   p('tax_advice', '\\b(?:tax[\\s-]+sav(?:ing|er)|save\\s+tax|tax\\s+(?:benefit|deduction|rebate|exemption)|(?:claim|get)\\s+(?:a\\s+)?deduction|section\\s+80d|80d\\s+deduction)\\b'),
   p('legal_advice', '\\b(?:you\\s+should\\s+(?:sue|file\\s+a\\s+(?:case|lawsuit|complaint\\s+in\\s+court))|take\\s+legal\\s+action|legal\\s+action\\s+against|sue\\s+the\\s+insurer)\\b'),

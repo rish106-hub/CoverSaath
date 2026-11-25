@@ -224,6 +224,18 @@ export class JobQueueRepository {
     return row ? { state: 'rescheduled', runAfter } : null;
   }
 
+  /** True when a job with this dedupe key is queued or running now (the chat sync point waits only on work already in flight). */
+  async liveByDedupeKey(dedupeKey) {
+    const key = identifier(dedupeKey, 'dedupeKey');
+    return Boolean(await this.database.one(`SELECT 1 AS live FROM job_queue WHERE dedupe_key = ? AND status IN ('queued', 'running') LIMIT 1`, [key]));
+  }
+
+  /** True when a dead-lettered job with this dedupe key finished (updated) at or after `sinceIso` (a retry cooldown reads this). */
+  async deadSince(dedupeKey, sinceIso) {
+    const key = identifier(dedupeKey, 'dedupeKey');
+    return Boolean(await this.database.one(`SELECT 1 AS dead FROM job_queue WHERE dedupe_key = ? AND status = 'dead' AND updated_at >= CAST(? AS timestamptz) LIMIT 1`, [key, sinceIso]));
+  }
+
   async get(id) {
     const row = await this.database.one(`SELECT ${COLUMNS} FROM job_queue WHERE id = ?`, [id]);
     return row ? present(row) : null;

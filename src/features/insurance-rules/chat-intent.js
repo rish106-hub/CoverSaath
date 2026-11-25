@@ -18,9 +18,9 @@ export const TOPIC_RULES = Object.freeze(rules(
   [/maternity|delivery|pregnan|c-?\s?section|caesarean|cesarean/, ['waiting_maternity', 'maternity_covered'], { id: 'maternity' }],
   // A named procedure with a waiting period is a specific-disease waiting question: the initial and pre-existing periods do not answer it (G4).
   [/cataract|hernia|knee|joint\s*replacement|hip\s*replacement|hysterectomy|piles|tonsil/, ['waiting_specific'], { id: 'specific' }],
-  [/initial\s*waiting|30[-\s]?day|first\s*30|first\s*month|immediately\s+after\s+buying|from\s+day\s*(?:one|1)/, ['waiting_initial'], { id: 'initial' }],
+  [/initial\s*waiting|30[-\s]?day|first\s*30|first\s*month|first\s*waiting|waiting\s*period\s*(?:at|from)\s*the\s*start|initial\s*period\b(?!\s*of\s*hospitali)|immediately\s+after\s+buying|from\s+day\s*(?:one|1)/, ['waiting_initial'], { id: 'initial' }],
   [/waiting/, ['waiting_initial', 'waiting_ped', 'waiting_specific'], { yieldsTo: ['maternity', 'preexisting', 'initial', 'specific'] }],
-  [/sum\s*insured|cover\s*amount|coverage\s*amount/, ['sum_insured'], { yieldsTo: ['restoration'] }],
+  [/sum\s*insured|cover\s*amount|coverage\s*amount|how\s*much\s*(?:cover|coverage)\b(?!\s*(?:for|on|of)\b)|how\s*much\s*insurance\b(?!\s*(?:cover\s*)?(?:do|should)\s*(?:i|we)\s*need)(?!\s*(?:for|on|of)\b)|total\s*cover(?:age)?\b(?!\s*(?:for|on|of)\b)|(?:my|the)\s*cover\s*(?:limit|size)/, ['sum_insured'], { yieldsTo: ['restoration'] }],
   [/deductible/, ['deductible']],
   [/restor|recharge|reload|reinstat|exhaust|refill/, ['restoration_available', 'clause_restoration'], { id: 'restoration' }],
   [/day-?\s?care/, ['day_care_covered']],
@@ -79,7 +79,12 @@ export const REGISTRY_ID_ANSWER = 'I do not show or keep your policy number, mem
 
 // "Will my claim be approved?": the chat never decides or predicts a claim; only the insurer does (G7). Fixed answer, no model, no search.
 // The sentence avoids the words the answer guard bans as an outcome promise. FOR LEGAL REVIEW: draft wording, not final.
-const CLAIM_DECISION = /\b(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|settle(?:d|ment)?)\b[^?]*\bclaims?\b|\bclaims?\b[^?]*\b(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|be\s+paid|paid\s+in\s+full|be\s+settled)\b|\bwill\b[^?]*\b(?:insurer|company|they)\b[^?]*\bpay\b|\bguarantee\b/i;
+// What a decision or outcome promise is asked about: a claim, or the cashless request, reimbursement, expenses or bill of one (W4a).
+const DECISION_OBJECT = String.raw`(?:claims?|cashless(?:\s+request)?|reimbursement|request|expenses|bill)`;
+const DECISION_VERB = String.raw`(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|settle(?:d|ment)?)`;
+const CLAIM_DECISION = new RegExp(
+  String.raw`\b${DECISION_VERB}\b[^?]*\b${DECISION_OBJECT}\b|\b${DECISION_OBJECT}\b[^?]*\b(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|be\s+paid|paid\s+in\s+full|be\s+settled)\b`
+  + String.raw`|\bwill\b[^?]*\b(?:insurer|company|they)\b[^?]*\bpay\b|\bguarantee\b|\bpromise\b|\bdefinitely\s+covered\b|\bchances?\b[^?]*\bapprov`, 'i');
 export const isClaimDecisionQuestion = message => CLAIM_DECISION.test(String(message ?? '').normalize('NFKC'));
 export const CLAIM_DECISION_ANSWER = "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'";
 

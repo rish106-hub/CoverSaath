@@ -484,11 +484,11 @@ test('chat v1 + model: a wording-only answer goes to the model with the insurer 
   assert.equal(s.sent.length, 1, 'one model call');
   assert.match(s.sent[0], /Insurer wording for the linked plan/);
   assert.equal(s.sent[0].includes('Synthetic Person'), false, 'the identity-labelled line never reaches the model');
-  assert.match(answer.answer, /^The insurer's wording says: "Cataract surgery is covered after a waiting period of 24 months/);
+  assert.match(answer.answer, /^The insurer's wording says: "Cataract surgery is covered after a waiting period of 24[^"]*…" \(policy wording, page 7\)\./);
   assert.equal(answer.answer.endsWith(INSURER_SOURCE_LINE), true);
   assert.equal(/don't say|FOR LEGAL REVIEW|Draft wording/i.test(answer.answer), false);
   assert.ok(answer.card.answer.includes(INSURER_UNCHECKED_LABEL), 'the card still carries the canonical label (ADR 0036 D7)');
-  assert.match(answer.answer, /24 months/);
+  assert.match(answer.answer, /waiting period of 24/);
   const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');
   assert.equal(insurerSources.length, 1);
   assert.equal(insurerSources[0].page, 7);

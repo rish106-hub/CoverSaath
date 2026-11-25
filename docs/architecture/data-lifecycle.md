@@ -75,6 +75,7 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `policy_facts` | delete | - | Deleted by the document erasure trigger, by case and household erasure, and when processing consent is withdrawn. Exact values are sealed. |
 | `fact_evidence` | delete | - | Deleted with its fact. Quotes are sealed. |
 | `memory_chunks` | delete | - | Deleted with its holding or source document, on consent revocation and household erasure (ADR 0031). Text is sealed; the embedding is plaintext by necessity. |
+| `policy_digests` | delete | - | Deleted with its holding, on household erasure, on document withdrawal and on revocation of the chat or document_processing grant it used; chat threads that cited its lines go first (ADR 0040). Digest text and line index are sealed; the rest is ids, hashes and counts. |
 | `chat_threads` | delete | - | Deleted on household erasure, with its holding, and whenever a retrieval trace names an erased holding, fact or chunk. |
 | `chat_turns` | delete | - | Deleted with its thread. Content and voice transcript are sealed; audio only under VOICE_AUDIO_RETAIN (ADR 0029). |
 | `retrieval_traces` | delete | - | Deleted with its thread. Ids and a retrieval mode only. |

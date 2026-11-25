@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 // Provider call audit (migration 056, ADR 0030). One append-only row per model call that reached the gateway.
 // Counts, a digest of the redacted payload, usage and cost only: never a prompt, a response or any text.
 
-const WORD = /^[a-z][a-z0-9_-]{0,63}$/;
+const WORD = /^[a-z][a-z0-9_-]{0,39}$/; // provider (migration 056 CHECK)
+const SNAKE = /^[a-z][a-z0-9_]{1,63}$/; // purpose and status (migration 056 CHECK)
 const SHA256 = /^[0-9a-f]{64}$/;
 // The only keys a redaction report may carry; each is a number (or the gate version string). Anything else is dropped.
 const REPORT_NUMBER_KEYS = ['gatedSlots', 'placeholders', 'reasonCodes', 'gatedBytes'];
@@ -31,11 +32,11 @@ export class ProviderCallRepository {
 
   /** Records one call from a gateway event ({ task, outcome, provider, model, inputTokens, outputTokens, costUsd, payloadSha256, householdId, ...gate counts }). */
   async record(event) {
-    const purpose = typeof event?.task === 'string' && WORD.test(event.task) ? event.task : null;
+    const purpose = typeof event?.task === 'string' && SNAKE.test(event.task) ? event.task : null;
     if (!purpose) throw Object.assign(new Error('A provider call needs a purpose.'), { code: 'PROVIDER_CALL_INVALID' });
     const provider = typeof event.provider === 'string' && WORD.test(event.provider) ? event.provider : 'none';
     const model = typeof event.model === 'string' && event.model.length > 0 ? event.model.slice(0, 120) : 'none';
-    const status = typeof event.outcome === 'string' && WORD.test(event.outcome.toLowerCase()) ? event.outcome.toLowerCase() : 'error';
+    const status = typeof event.outcome === 'string' && SNAKE.test(event.outcome.toLowerCase()) ? event.outcome.toLowerCase() : 'error';
     const payloadSha256 = typeof event.payloadSha256 === 'string' && SHA256.test(event.payloadSha256) ? event.payloadSha256 : null;
     const householdId = typeof event.householdId === 'string' && event.householdId.length > 0 && event.householdId.length <= 256 ? event.householdId : null;
     const costPaise = Number.isFinite(event.costUsd) && event.costUsd > 0 ? Math.min(Math.ceil(event.costUsd * this.paisePerUsd), 2_147_483_647) : 0;

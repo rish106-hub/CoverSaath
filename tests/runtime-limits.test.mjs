@@ -93,7 +93,7 @@ test('the gateway reports metadata-only provider events and a throwing listener 
   await assert.rejects(refused.execute({ task: 'profile_extraction', input: sealedCoverageInput('profile_extraction', input), reservationUsd: 0.01 }), { code: 'budget_refused' });
   const failing = createModelGateway({ mode: 'live', budget: createMemoryBudget(0.05), liveRunner: async () => { throw new Error('synthetic provider failure'); }, onEvent: event => { events.push(event); throw new Error('listener failure'); } });
   await assert.rejects(failing.execute({ task: 'profile_extraction', input: sealedCoverageInput('profile_extraction', input), reservationUsd: 0.01 }), /synthetic provider failure/);
-  assert.deepEqual(events.map(event => [event.outcome, event.dispatched]), [['budget_refused', false], ['error', true]]);
+  assert.deepEqual(events.map(event => [event.outcome, event.dispatched]), [['budget_refused', false], ['provider_unknown', true]]);
   assert.ok(events.every(event => !JSON.stringify(event).includes('synthetic provider failure')), 'no error text or prompt in an event');
   assert.ok(events.every(event => Number.isFinite(event.latencyMs) && event.costUsd === 0));
 });

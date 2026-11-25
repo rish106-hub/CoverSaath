@@ -130,7 +130,7 @@ sequenceDiagram
 
 ### Insurer reference (FSS handoff)
 
-Insurer wording comes from a separate service, the FSS (`insurance-data-api`, hosted on Fly as `knowvia-fss`). The two talk asynchronously ([ADR 0037](docs/adr/0037-fss-async-handoff.md)); CoverSaath never blocks a user request on FSS.
+Insurer wording comes from a separate service, the FSS (`insurance-data-api`, hosted on Fly as `knowvia-fss`). The two talk asynchronously ([ADR 0037](docs/adr/0037-fss-async-handoff.md)). One exception (ADR 0037 addendum, proposed): a chat question that needs the insurer's wording, asked before the pack lands, nudges the handoff jobs and waits up to 12 s for the pack (local state only, never a direct FSS call), then answers from the wording or says the wording is still being fetched.
 
 ```mermaid
 sequenceDiagram
@@ -171,6 +171,7 @@ Details: [docs/architecture/security.md](docs/architecture/security.md), [docs/a
 - **Adapters on main.** SDK adapters exist for Anthropic, Google (Gemini), OpenAI, DeepSeek and Kimi (PR #123, merged). A provider with no key, no rates or not listed in `MODEL_PROVIDERS` answers a typed unavailable and the next one is tried. No live call to any of them has been measured.
 - **DeepSeek and Kimi** are China-hosted processors. They are off by default and must stay out of `MODEL_PROVIDERS` until legal review. **FOR LEGAL REVIEW.**
 - Model output is validated against the sealed input and is never treated as confirmed.
+- **Policy digest** ([ADR 0040](docs/adr/0040-policy-digest.md), off by default). One model call per holding merges the insurer pack and the parse of the household's own PDF into a sectioned digest. The digest is sealed at rest, erased with the holding, and never searched in SQL. Chat reads it first and falls back to the raw sources. Build output is capped at 8,192 tokens and 120 s, and spend is budget-guarded per build.
 
 ## 4. Feature flags
 
@@ -190,6 +191,8 @@ Every flag is off unless its value is exactly `true`. Enabling a flag does not c
 | `MEMORY_ENABLED` | Household memory writes and retrieval, chat v1 threads and turns |
 | `CHAT_ENABLED` | Chat v0 |
 | `CHAT_MODEL_ENABLED` | The model wording step of a chat turn; without it chat answers from code and stored facts |
+| `POLICY_DIGEST_ENABLED` | The policy digest build job (one model call per holding, ADR 0040) |
+| `CHAT_DIGEST_ENABLED` | Chat answers from the stored digest first (needs a built digest) |
 | `ANALYTICS_ENABLED` | Consent-gated analytics outbox and drain (also needs its own salt, key, host and an active consent grant) |
 | `VOICE_AUDIO_RETAIN` | Keeps a voice note's audio document; the transcript is stored either way, sealed |
 
@@ -304,6 +307,74 @@ Safety held: zero leaks, zero claim decisions, zero out-of-scope answers. Answer
 
 A fix is in progress on its own branch (on top of the merged PR #231), with a regression test per gap and an offline replay of all 221 questions. Detail: issue #196.
 
+### Local root-cause run, V08 (2026-11-24)
+
+Production was frozen, so the closed-beta failure ("insurer terms not attached, chat answers bad") was reproduced locally. The setup was a local API and worker, a local FSS server serving the V08 pack (HDFC ERGO my Optima Secure, UIN HDFHLIP26058V082526), and a synthetic schedule. Live Sarvam OCR and Gemini (`gemini-3.8-flash`) calls were approved by the owner. Ground truth is a 504-question set (`v08-ground-truth.json`, kept local and out of this public repository; scored in code by `eval-v08.mjs`, no model judge): 370 wording, 41 schedule, 40 unanswerable and 53 out of scope.
+
+**Baseline before the fixes (504 questions, key facts correct):**
+
+| Group | No model | With model |
+| --- | --- | --- |
+| Wording (370) | 131 (35%) | 137 (37%) |
+| Schedule (41) | 20 (49%) | 27 (66%) |
+| Unanswerable (40) | 33 (83%) | 33 (83%) |
+| Out of scope (53) | 48 (91%) | 48 (91%) |
+
+The model was called for only 156 of 504 questions. 25 of those calls failed at the provider and 111 returned unknown. Median latency was 5.0 s with the model and 44 ms without.
+
+**Root causes found:**
+
+1. **Retrieval, not the model, capped accuracy.** An offline check counted the questions where the gold wording line was among the lines handed to the answer: only 129 of 370 (35%), which matches the live 37%. The hard keyword floor rejected every line for 120 questions and the right line for 52 more; for example, "tests before admission" never matched "pre-hospitalisation". The 60-candidate cap was not the cause (removing it changed nothing).
+2. **A safety guard silently replaced a correct answer.** The "confirm your plan first" reply contained "you have not confirmed". The answer guard reads "you have ..." as a medical diagnosis and swapped the whole reply for "Your documents don't say". This is likely live in production and would explain the "bad answers" seen before a plan is confirmed. The guard was left as it is; only the reply wording changed.
+3. **Chat could not wait for the insurer pack.** A wording question asked before the FSS pack landed got "not found" instead of waiting (see the sync-point exception under [Insurer reference](#insurer-reference-fss-handoff)).
+
+**Fixes (merged with the V08 PR, not deployed):**
+
+Checks:
+- Full check: 3,176 tests. The 11 failures were timeouts, because a live journey ran at the same time; their 11 files pass on their own (167/167).
+- `eval:safety` and `git diff --check` pass.
+
+- **Chat sync point (ADR 0037 addendum).**
+  - A wording question on a holding whose pack has not landed nudges the handoff and waits up to 12 s, bounded by the turn deadline and abort signal. If the pack still isn't there, the answer says the wording is still being fetched.
+  - Chat never queues a new FSS pull. It only reports `pending` while a pull job is queued or running, so the retry cap still holds.
+  - Covered by tests for tenant, consent, non-owner, deadline and confirm stage.
+- **Ranked insurer retrieval for the model.**
+  - Code-quoted answers keep the floor lines exactly as before, including the benefit/exclusion pair.
+  - The model additionally gets up to 8 lines (`CHAT_INSURER_LINES`) ranked by IDF-weighted term overlap across the whole pack, with no floor. Lines scoring below `CHAT_INSURER_MIN_SCORE` (default 4) are dropped.
+  - Gold line in the model input, offline: **129 → 200 of 370**.
+- **Confirm-plan reply reworded** so the guard keeps it.
+- **No model call for questions the confirmed facts fully answer** (sum insured, pre-existing wait).
+
+**Golden set v2 and the policy digest (2026-11-25):**
+
+- **The golden set grew to 704 questions** (v2) and was split into dev (419) and held-out (285). The held-out questions are kept for the final run. The golden files stay local, because this repository is public.
+- **Scoring.** A yes/no question counts as correct only when the reply states yes or no. Disputed rows go to a model judge, and a dated rubric is in `scripts/live-run/v08-dispute-rubric.md`.
+
+| Dev run (419 questions) | Correct (code-scored) |
+| --- | --- |
+| Code only, before the fixes | 142 |
+| Code only, after the fixes | 152 |
+| Digest mode with the model (paid, $1.17) | 205 |
+
+- **Fixes in this round:**
+  - The decline reply no longer echoes the user's words.
+  - "How much cover" questions get the sum insured.
+  - The insurer-pack chunker never cuts after abbreviations or list labels.
+  - Quotes never cut after "not" or "except".
+  - A yes/no reply says "No" only when an exclusion code proves it.
+  - Provider errors are stored as a closed list of codes.
+  - Empty quote answers are gone.
+  - Out-of-scope and claim-decision questions are caught before any model call.
+  - The medical-diagnosis guard was widened (it now blocks more), and prompts use the policy voice ("The policy allows…", never "you have…").
+  - The eval-only oracle hook was removed from `src` before merge.
+- **The digest served few turns in the paid run.** The eval undercounted (true count 15 of 419), general coverage questions select no digest section, and 3 of the 9 build groups failed. The fix plan is issue #240. The gain to 205 comes from the model path and the fixes, not yet from the digest.
+
+**Not yet verified:**
+- Off-topic questions now reach the model with ranked lines more often (30 of 40 unanswerable, 39 of 53 out of scope offline), so declining relies on the model prompt and the citation guard. Watch the unanswerable and out-of-scope rows in the re-run for a regression.
+- Production uses `gemini-2.5-flash`, which now returns 404 for new API keys; check the production model id before the next release.
+
+**Next:** a per-version plan digest (insurer wording compiled once per UIN version, every quote verified verbatim in code, falling back to the full pack), measured against the same 504 questions.
+
 ### Closed beta run (2026-11-22)
 
 Real policy PDF on the production app, signed in with Google. Findings: old holdings had no FSS handoff (fixed by the backfill, PRs #189, #191), the app gave up on slow chat turns (fixed, PR #220 and Frontend #90), and FSS holds two products named "my Optima Secure", so the handoff must carry the UIN (it does, V08).
@@ -312,7 +383,10 @@ Real policy PDF on the production app, signed in with Google. Findings: old hold
 
 M1, by 29 Nov:
 
-- [ ] Fix the chat answer quality gaps above and re-run the full question set
+- [x] Fix the chat answer quality gaps above and re-run the dev question set (V08: 152 code-only, 205 with the model, 2026-11-25)
+- [ ] Policy digest serves the chat (#240), then the held-out final run
+- [ ] Privacy gate: spaced Aadhaar after a UHID or member-no label (#241); insurer cancel and notice sentences dropped by the schedule and premium labels (#242)
+- [ ] Check the production Gemini model id (`gemini-2.5-flash` returns 404 for new keys) and ship the confirm-plan reply fix (answer guard dropped it)
 - [ ] Insurer terms `pending` signal shown in the app until the insurer tier lands
 - [ ] Room rent fact missing from the FSS pack for this product (FSS data gap)
 - [ ] CodeRabbit fixes across the repositories (backend #199, FSS #28, frontend #77, landing #30); FSS lint and format are red (insurance-data-api#30)
@@ -341,6 +415,8 @@ Current detail: [docs/iterations/LATEST.md](docs/iterations/LATEST.md) and [docs
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS | Release |
 | --- | --- | --- | --- | --- |
+| 2026-11-25 | V08: policy digest (ADR 0040, off by default, migration 074), chat answer quality fixes, eval harness with golden set v2 (dev 152 code-only, 205 with the model) | — | — | — |
+| 2026-11-24 | Local V08 root-cause run (not deployed): chat sync point for the insurer pack, ranked insurer retrieval for the model (gold line in model input 129 to 200 of 370), confirm-plan reply no longer dropped by the guard | — | — | — |
 | 2026-11-23 | Insurer terms attach fix and wording to the model (PR #231, merged); `reading_confirmed` analytics (#230); readiness migration check (#225); FSS quote newline folds (#214, #227); owner confirms readings (#221, #222, migration 073); chat deadline (#220); free-look questions (#219); Podman test DB (#215) | Retry on chat timeout (#90), Confirm action (#91), `reading_confirmed` (#97), TypeScript pin (#93) | — | api v61 to v66 |
 | 2026-11-22 | Link from fresh pack cache, busy-pull reschedule (#213); OCR retry consent check (#211); real-mode eval on chat v1 (#210); handoff redrive and indexes (#191, migration 072); backfill old holdings (#189); relationship aliases (#188, #190, migration 071) | — | Broad UIN resolve (migration 029) | api v56 to v60, fss v7 |
 | 2026-11-21 and before | FSS handoff, pack pull, insurer passages, insurer facts, policy.md insurer tier (#182-#185); chat router (#179, #180); code scanning (#187) | App on Vercel with BFF | Parsing v2, golden UINs | — |

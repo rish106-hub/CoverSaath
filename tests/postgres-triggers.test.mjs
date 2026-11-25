@@ -1119,6 +1119,20 @@ test('holdings and memory triggers (migrations 048-052, ADR 0032)', postgresTest
   await rejects(fssLink({ household_id: b.household }), 'fss row must name a holding of its household');
   await fssLink();
   proves('holding_fss_links_scope_insert');
+  // Policy digests (migration 074): the holding and the model grant belong to the row's household.
+  const digest = (household, holding, grant) => pool.query(`INSERT INTO policy_digests (id, household_id, holding_id, status, source_fingerprint, fss_version_id, pack_signature, own_document_ids, own_consent_grant_ids, model_consent_grant_id, prompt_version, model_id, sections_built, built_at, updated_at)
+    VALUES ('pd-x', $1, $2, 'failed', $4, 'v-1', $4, '{}', '{}', $3, 'policy-digest-v1', 'model-x', '{}', 'now', 'now')`, [household, holding, grant, hex('a')]);
+  await rejects(digest(b.household, 'h-a', null), 'policy digest must match a holding of its household');
+  await rejects(digest(a.household, 'h-b', null), 'policy digest must match a holding of its household');
+  await rejects(digest(a.household, 'h-a', b.consent), 'policy digest must use a consent grant of its household');
+  await digest(a.household, 'h-a', a.consent);
+  proves('policy_digests_scope_insert');
+  const digestUpdate = (column, value) => pool.query(`UPDATE policy_digests SET ${column} = $1 WHERE id = 'pd-x'`, [value]);
+  await rejects(digestUpdate('household_id', b.household), 'policy digest must match a holding of its household');
+  await rejects(digestUpdate('holding_id', 'h-b'), 'policy digest must match a holding of its household');
+  await rejects(digestUpdate('model_consent_grant_id', b.consent), 'policy digest must use a consent grant of its household');
+  await digestUpdate('model_consent_grant_id', a.consent);
+  proves('policy_digests_scope_update');
   // Document erasure removes the holding and everything hanging on it.
   await pool.query(`UPDATE document_uploads SET lifecycle_state = 'deletion_requested' WHERE id = $1`, [a.document]);
   for (const table of ['policy_holdings', 'household_memory_facts', 'memory_conflicts', 'premium_payments', 'premium_dues', 'fss_handoffs', 'holding_fss_links']) {

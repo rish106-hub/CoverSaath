@@ -101,7 +101,9 @@ test('a multi-topic question gives one block per topic, including a not-found li
   const built = buildDeterministicAnswer({ intent: 'coverage_question', factKeys: [], facts: [], clauses: answers.map(pick => ({ ...pick.clause, window: pick.text })), searchedClauses: true, missingTopics: missing });
   assert.match(built.text, /Room Rent At Actuals/);
   assert.match(built.text, /Joint replacement surgery/);
-  assert.match(built.text, /did not find "co-pay"/);
+  // B1 (W4): the missing line is fixed text; user words ("co-pay") are never echoed.
+  assert.match(built.text, /Some of what you asked is not printed in your policy documents/);
+  assert.doesNotMatch(built.text, /co-pay/);
   assert.deepEqual(selectTopicAnswers({ question: 'Does it cover dental?', clauses }), { answers: [], missing: [] });
 });
 
