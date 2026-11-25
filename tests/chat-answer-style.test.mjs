@@ -122,3 +122,11 @@ test('a 280-char cut gets an ellipsis; a cut-off negation returns the original',
   const neg = `${'word '.repeat(60)}but this is not covered at all.`;
   assert.equal(styleAnswer(neg, { pageRef: 12 }), neg);
 });
+
+test('unquoteNumbers never joins two figures into a new number', () => {
+  assert.equal(unquoteNumbers('"2""5" days'), '"2""5" days');
+  assert.equal(unquoteNumbers('Rs 5"10"'), 'Rs 5"10"');
+  assert.equal(unquoteNumbers('wait"30" days'), 'wait"30" days');
+  assert.equal(unquoteNumbers('("30" days)'), '(30 days)');
+  assert.equal(unquoteNumbers('"30" days'), '30 days');
+});
