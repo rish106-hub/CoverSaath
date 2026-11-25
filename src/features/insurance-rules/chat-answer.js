@@ -20,6 +20,11 @@ export const TOPIC_NAME = Object.freeze({
   mental_health_covered: 'mental health cover', portability_allowed: 'portability', clause_exclusion: 'the list of what is not covered',
 });
 export const topicName = key => TOPIC_NAME[key] ?? 'this';
+// A fact line normally leads with the registry label, which is the question as asked of a person. Labels that address the reader as
+// having something ("How many days do you have to cancel after buying?") trip the answer guard (no_advice: medical_diagnosis and
+// should_buy_switch) and drop the whole answer, so these keys print a statement name instead (W5, V08 F4 repro q141 / p035 / x034).
+// tests/chat-answer-fact-lines.test.mjs fails when a registry label would be dropped and has no entry here. FOR LEGAL REVIEW: user-facing wording.
+export const FACT_LINE_NAME = Object.freeze({ free_look_period: 'Free look period:', declared_other_cover: 'Other health cover declared:' });
 const topicList = keys => [...new Set(keys.map(topicName))];
 
 /** The answer while the insurer's wording for the confirmed plan is still being fetched (FOR LEGAL REVIEW: user-facing wording). */
@@ -59,7 +64,7 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
         const value = formatFactValue(fact.entry.type, fact.value);
         if (value === null) continue;
         used.push(fact);
-        lines.push(`- ${fact.entry.label} ${value} (${factSourceLabel(fact) ?? 'on record'}).${fact.checkWithInsurer ? ' Check with your insurer to be sure.' : ''}`);
+        lines.push(`- ${FACT_LINE_NAME[fact.factKey] ?? fact.entry.label} ${value} (${factSourceLabel(fact) ?? 'on record'}).${fact.checkWithInsurer ? ' Check with your insurer to be sure.' : ''}`);
       } else if (conflictKeys.has(key)) {
         lines.push(`- Your policy document and the insurer's wording disagree about this (${topicName(key)}). Review the difference and choose which is right.`);
       }
