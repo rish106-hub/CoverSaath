@@ -194,11 +194,19 @@ function buildFont(fontDict, budget, limits) {
   if (toUnicode instanceof PDFRawStream) {
     const cmap = parseToUnicode(streamBytes(toUnicode, budget, limits));
     if (!cmap) failPage('font_tounicode_unreadable');
+    // A simple (non-Type0) font addresses glyphs with single-byte codes (ISO 32000 9.6). Producers such as the one behind the
+    // Star Health wordings still write the shared two-byte codespace <0000> <FFFF> into its ToUnicode map while listing
+    // one-byte keys (<20> <0020>), so a codespace-driven lookup never matches (issue #253). Read such a font one byte at a
+    // time when it lists at least one one-byte key (a stray two-byte key then stays unreachable and reads as unmapped); the
+    // page then also has to pass the word-quality check below.
+    const simpleFontWithWideCodespace = subtype !== 'Type0' && !cmap.lengths.includes(1) && [...cmap.map.keys()].some(key => key.length === 2);
+    const lengths = simpleFontWithWideCodespace ? [1] : cmap.lengths;
+    if (simpleFontWithWideCodespace) budget.repairedCodespace = true;
     return bytes => {
       let s = '';
       for (let k = 0; k < bytes.length;) {
         let hit = false;
-        for (const len of cmap.lengths) {
+        for (const len of lengths) {
           if (k + len > bytes.length) continue;
           const key = Buffer.from(bytes.subarray(k, k + len)).toString('hex');
           if (cmap.map.has(key)) { s += cmap.map.get(key); k += len; hit = true; break; }
@@ -259,6 +267,18 @@ function buildFont(fontDict, budget, limits) {
     }
     return s;
   };
+}
+
+// Word-quality gate for pages decoded through a repaired font map: no replacement, private-use or control characters, and
+// most non-space characters are letters, digits or ordinary punctuation. A wrongly keyed map yields symbol noise and fails.
+function looksLikeReadableText(text) {
+  const visible = text.replace(/\s/g, '');
+  if (!visible) return true; // emptiness is reported as no_text by the caller
+  if (/[\ufffd\ue000-\uf8ff\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f]/.test(visible)) return false;
+  const ordinary = visible.match(/[\p{L}\p{N}\p{P}\p{Sc}+=<>%]/gu)?.length ?? 0;
+  if (ordinary / visible.length < 0.9) return false;
+  const words = text.match(/\p{L}{2,}/gu) ?? [];
+  return visible.length < 40 || words.length >= visible.length / 20;
 }
 
 // ---- Page walk -------------------------------------------------------------------------------------------------------------
@@ -368,7 +388,10 @@ export async function extractPdfPageTexts(bytes, limitsOverride = {}) {
       });
       // Separate streams of one page are concatenated with whitespace, as the specification requires.
       const joined = Buffer.concat(chunks.flatMap(chunk => [Buffer.from(chunk), Buffer.from('\n')]));
+      budget.repairedCodespace = false;
       const text = pageText(joined, resources, budget, limits);
+      // The repaired lookup reads a map the file declares inconsistently, so its output must look like running prose.
+      if (budget.repairedCodespace && !looksLikeReadableText(text)) failPage('text_quality_low');
       if (!text.trim()) return { page: index + 1, status: 'unestablished', reason: 'no_text' };
       return { page: index + 1, status: 'established', text };
     } catch (error) {
