@@ -150,7 +150,7 @@ Boxes are copied from the issues. Each needs evidence in the issue before it is 
 
 - [ ] Full prod end to end: sign-in, consent, upload, OCR, holding, FSS match, policy.md, chat, payment in test mode. Needs #195 and #196 done. The payment step: OWNER TO CONFIRM how test mode is switched on (not in this repository's runbooks).
 - [ ] All tests and evals green: `npm run check` and `npm run eval:safety` on `main` (source: `AGENTS.md`), and real CI `verify` green.
-- [ ] 0 unresolved CodeRabbit threads. **Conflict to decide:** your standing rule is that AI review bots never gate a merge and their comments are skipped (build lessons, 2026-11-25). OWNER TO CONFIRM whether to drop or keep this box.
+- ~~0 unresolved CodeRabbit threads~~ Dropped (owner decision 2026-11-25): AI review bots never gate a merge; the CodeRabbit issues (#198, #199, FE #77, FE #86, website #30, FSS #28) were closed as not planned. Real CI gates.
 - [ ] 0 high or critical security findings: CodeQL and `gitleaks git .` (source: `AI.md`). OWNER TO CONFIRM where code-scanning alerts are read.
 - [ ] `docs/iterations/LATEST.md` and release notes updated (source: `AGENTS.md`: update it only when durable project state changes). Release notes location: OWNER TO CONFIRM.
 - [ ] Tag the backend release. Command: OWNER TO CONFIRM (no tagging step in the runbooks).
