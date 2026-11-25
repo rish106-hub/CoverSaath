@@ -4,6 +4,7 @@ import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { buildDeterministicAnswer } from '../../features/insurance-rules/chat-answer.js';
+import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
@@ -118,6 +119,16 @@ export function insurerModelAnswer(text, { withOwn = false } = {}) {
 }
 // Whole sentences of the wording, at most two, the benefit before the exclusion; a quote cut at the card limit says so with an ellipsis.
 // The question's content terms plus its numbers and percents: where an insurer quote is centred (B5). Same input, same output.
+// True when text left after identifier removal still asks something: a classified topic, or two real words, and not itself a bare registry-id or personal-data question.
+const hasQuestionTopic = (text, hasProcedure) => !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text)
+  && hasTopicWords(text, hasProcedure);
+const hasTopicWords = (text, hasProcedure) => {
+  const { intent, factKeys } = classifyChatMessage(text, { hasProcedure });
+  const words = contentTerms(text).filter(term => term.length >= 4).length;
+  // "Is LASIK covered?" names one thing and asks about cover: that is a question, though only one word is a content word.
+  return factKeys.length > 0 || words >= 2 || (intent === 'coverage_question' && words >= 1);
+};
+
 export const insurerQuoteFocus = question => [...contentTerms(question), ...(String(question ?? '').match(/\d+(?:\.\d+)?%?/g) ?? [])];
 export function insurerPassageAnswer(lines, { focus = [], question = '' } = {}) {
   const shown = lines.slice(0, 2);
@@ -452,14 +463,22 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       requireEnabled();
       if (typeof threadId !== 'string' || !ID.test(threadId)) throw coded('CHAT_THREAD_NOT_FOUND', 'The chat thread was not found.', 404);
       const input = only(body, CHAT_TURN_REQUEST_KEYS, 'The request');
-      const message = typeof input.message === 'string' ? input.message.normalize('NFKC').trim() : '';
-      if (message === '' || message.length > CHAT_V1_MESSAGE_MAX) throw invalid(`message must be 1 to ${CHAT_V1_MESSAGE_MAX} characters.`);
+      const rawMessage = typeof input.message === 'string' ? input.message.normalize('NFKC').trim() : '';
+      if (rawMessage === '' || rawMessage.length > CHAT_V1_MESSAGE_MAX) throw invalid(`message must be 1 to ${CHAT_V1_MESSAGE_MAX} characters.`);
       const inputKind = input.input_kind ?? 'text';
       if (!CHAT_INPUT_KINDS.includes(inputKind)) throw invalid('input_kind is invalid.');
       if (input.audio_document_id !== undefined && (inputKind !== 'voice' || typeof input.audio_document_id !== 'string' || !ID.test(input.audio_document_id))) throw invalid('audio_document_id belongs to a voice turn.');
       const procedure = validateProcedure(input.procedure);
       const thread = await chatRepository.getThread({ threadId, adultId: principal.adultId, write: true });
       const householdId = thread.householdId;
+      // A pasted identifier beside a real question: the question alone is classified, answered, sent to a model and stored; a fixed privacy line leads the reply.
+      // An identifier with no question of its own keeps today's path (fixed line from the raw message).
+      const stripped = stripIdentifiers(rawMessage, { knownIdentifiers: await (async () => loadKnownIdentifiers(householdId))().catch(() => []) });
+      const strippedQuestion = stripped.removed.length > 0 && hasQuestionTopic(stripped.question, procedure !== null);
+      const message = strippedQuestion ? stripped.question : rawMessage;
+      // Registry ids (policy or member number) and personal details each have their own fixed line; both lead the reply when both were pasted.
+      const privacyLine = !strippedQuestion ? null : stripped.removed.includes('policy_number')
+        ? (stripped.removed.some(kind => kind !== 'policy_number') ? `${REGISTRY_ID_ANSWER} ${PERSONAL_DATA_ANSWER}` : REGISTRY_ID_ANSWER) : PERSONAL_DATA_ANSWER;
       // The audio is kept only under VOICE_AUDIO_RETAIN exactly "true", and only if it is an active document of this household (ADR 0029).
       let audioDocumentId = null;
       if (inputKind === 'voice' && input.audio_document_id && voiceAudioRetained()) {
@@ -766,6 +785,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const spent = digestAnswer ? null : digestSpent;
             // A turn past its deadline (or whose client was told it timed out) is never stored: no partial answer, a retry is a clean turn.
             if (signal.aborted) throw coded('CHAT_TURN_TIMEOUT', 'The turn took too long.', 504);
+            if (privacyLine !== null) text = `${privacyLine}\n\n${text}`;
             state.committing = true;
             const stored = await chatRepository.appendExchange({
               householdId, threadId,
@@ -787,7 +807,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               ...(modelErrorClass ? { model_error_class: modelErrorClass } : {}),
               facts_used: usedFacts.map(factView),
               sources,
-              card: guarded.card,
+              card: privacyLine !== null && typeof guarded.card?.answer === 'string' ? { ...guarded.card, answer: `${privacyLine}\n\n${guarded.card.answer}` } : guarded.card,
               computed: plan ? { version: plan.version, checks: plan.checks.map(check => ({ id: check.id, status: check.status, detail: check.detail, fact_ids: check.factIds })), summary: plan.summary, missing_inputs: plan.missingInputs } : null,
               open_conflicts: context.conflicts.filter(item => byKey.has(item.factKey)).map(item => ({ conflict_id: item.id, fact_key: item.factKey, holding_id: item.holdingId })),
               audio_retained: audioDocumentId !== null, created_at: clock().toISOString(),
