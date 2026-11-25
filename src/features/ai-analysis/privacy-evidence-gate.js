@@ -13,12 +13,13 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // closed on ID-shaped cells and whole-cell dates. Headers split over two rows are
 // read as one header; tab-separated tables (two or more tab rows) are refused as
 // restricted, because collapsing tabs loses the cell boundaries a header needs.
+// v13: grouped ID numbers take groups of 1-8 digits, spaced dashes and up to 11 groups; a paragraph break ends the ID (#250).
 // v12: a grouped number (spaced, hyphenated or line-broken) after an ID label such as UHID or member no is masked whole (#241).
 // v10: ABHA numbers (14 digits, labelled or not) become <HEALTH_ID_n>; confusable letters OCR puts inside an Aadhaar, ABHA or
 // phone number are folded to digits before the rules run; combining marks after a digit and a hyphen at a line end inside a
 // number are normalised; labelled Aadhaar and phone values accept every Unicode hyphen and one line break; a PAN split by
 // spaces or dashes is found.
-export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v12';
+export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v13';
 export const EVIDENCE_DATA_CLASSES = Object.freeze(['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED']);
 // The consent-scope recipient that names the live model provider. A document's
 // derive scope must name this exact recipient before its evidence may be sent
@@ -506,7 +507,11 @@ const PHONE_VALUE = '(\\+?\\d(?:[\\d()\\u2010-\\u2015-]|[ ._/\\u00b7\\n]{1,6}(?=
 const ID_VALUE = '([A-Za-z0-9][A-Za-z0-9\\/._\\u2013\\u2014-]{0,39})';
 const GOV_ID_VALUE = '([\\dXx*\\u2022](?:[\\dXx*\\u2022]|[ .\\n/_\\u00b7\\u2010-\\u2015-](?=[\\dXx*\\u2022])){7,24})';
 
-const SPACED_ID_VALUE = '(\\d{2,6}(?:(?:[ \\u2010-\\u2015-]\\n?|\\n)\\d{2,6}){1,4})(?!\\d)';
+// Candidate grouped number after an ID label: up to 11 groups of 1-8 digits joined by one space, one line break, or a dash
+// with at most one space each side. A blank line (two or more newlines) never matches, so a paragraph break ends the ID:
+// the next paragraph starts a new field and its numbers (amounts, years) are not part of this identifier. The digits before
+// the break are still masked by the plain ID rule. `groupedIdPrefix` then decides how many groups really belong to it.
+const SPACED_ID_VALUE = '(\\d{1,8}(?:(?:[ \\t]|[ \\t]?\\r?\\n[ \\t]?|\\s?[\\u2010-\\u2015-]\\s?)\\d{1,8}){1,10})(?!\\d)';
 const labelPattern = (labels, separator, value, flags = 'giu') => new RegExp(`${LABEL_START}(${labels})${LABEL_END}${separator}${value}`, flags);
 
 const NUMBER_SUFFIX = '(?:\\s*(?:no\\.?|number|num|#))?';
@@ -681,6 +686,17 @@ const numberOnFirstLine = full => value => {
   const kept = countOf(head) >= full ? head : value;
   return countOf(kept) >= 8 ? kept : null;
 };
+// A labelled grouped number is masked whole: every group the regex matched belongs to the ID, and it needs 8 or more digits.
+// Rejected: cutting the ID at a round amount or a trailing run of years so the figures after an ID cell stay readable. Real IDs
+// contain such groups ("1234 25000 2024 2025"), and a cut leaves the digits after it visible, so the gate would unmask
+// identifiers that the previous version masked. A security control may only get stricter on leaks; amounts after an ID cell
+// stay masked until the owner accepts that trade-off. Below 8 digits the plain ID rule still masks the first group.
+const groupedIdPrefix = value => {
+  const groups = [...value.matchAll(/\d+/g)];
+  const totalDigits = groups.reduce((sum, group) => sum + group[0].length, 0);
+  const last = groups.at(-1);
+  return totalDigits >= 8 ? value.slice(0, last.index + last[0].length) : null;
+};
 const minDigits = count => accepting(value => (value.match(/\d/g)?.length ?? 0) >= count);
 
 const PASSPORT_VALUE = '([A-Za-z0-9](?:[ -]?[A-Za-z0-9]){5,9})(?![A-Za-z0-9])';
@@ -711,7 +727,7 @@ const LABELLED_RULES = Object.freeze([
   [labelPattern(ADDRESS_LABELS, '(\\s+)', `${ADDRESS_START}${ADDRESS_CLAUSE}`), 'ADDRESS', 'DIRECT_IDENTIFIER_ADDRESS'],
   // A grouped number ("2345 6789 0123", hyphenated, or broken over a line) after an ID label is taken whole (#241), so the
   // ID rule below cannot stop at its first group and leave the rest for the Aadhaar rule to miss.
-  [labelPattern(ID_LABELS, LOOSE_SEP, SPACED_ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', minDigits(8)],
+  [labelPattern(ID_LABELS, LOOSE_SEP, SPACED_ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', groupedIdPrefix],
   [labelPattern(ID_LABELS, LOOSE_SEP, ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', accepting(value => /\d/.test(value))],
   [labelPattern(`${NAME_LABELS}|${BARE_NAME_LABELS}`, STRICT_SEP, NAME_CLAUSE), 'NAME', 'DIRECT_IDENTIFIER_LABELED_VALUE', clauseNameSpan],
   // "Insured Name ASHA EXAMPLE": whitespace or dash separated, capitalised value.
