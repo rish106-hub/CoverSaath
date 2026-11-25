@@ -121,9 +121,12 @@ export function topicPhrase(question) {
   return kept.slice(0, 4).join(' ');
 }
 
-// Frame words of a plain value question ("after the policy starts"). Kept apart from WEAK on purpose: WEAK also drives the retrieval relevance floor and the
-// topic phrase, and this change must not move retrieval. Generic words only, no plan wording.
-const RESIDUAL_FRAME = new Set(['start', 'begin']);
+// Frame words of a plain value question. Kept apart from WEAK on purpose: WEAK also drives the retrieval relevance floor and the topic phrase, and this must not
+// move retrieval. Generic words only, no plan wording: "after the policy starts"; who the question is about ("for my father": a fact is per policy, not per member,
+// so these words add no content to look up); and Hinglish function words (kab, tak, hai ...) that the English router would have removed.
+const RESIDUAL_FRAME = new Set(['start', 'begin',
+  'father', 'mother', 'wife', 'husband', 'son', 'daughter', 'child', 'children', 'spouse', 'parent', 'member', 'family', 'me', 'my',
+  'kab', 'tak', 'hai', 'hain', 'kya', 'ka', 'ki', 'ke', 'se', 'ko', 'ho', 'hoga', 'hogi', 'hota', 'hote'].flatMap(word => [word, ...contentTerms(word)]));
 
 /**
  * Content terms of the question that the topic does not name: what the question asks beyond a stored fact's value.

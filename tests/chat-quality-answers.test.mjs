@@ -123,11 +123,20 @@ test('G5: the other live-run misses are found in the wording', async () => {
   }
 });
 
-// The router turns Hinglish into this English form before the topic is read; with the router off, raw Hinglish words count as asking beyond the fact (F2).
-test('G5: "until when is the policy valid?" is answered from the policy period', async () => {
-  const { text, answer } = await run('off', 'until when is the policy valid?');
+test('G5: "policy kab tak valid hai?" is answered from the policy period', async () => {
+  const { text, answer } = await run('off', 'policy kab tak valid hai?');
   assert.match(text, /2026-01-01 to 2026-12-31/);
   assert.equal(answer.status, 'evidence_found');
+});
+
+test('G5: expiry and policy period questions show the held policy period in every model mode', async () => {
+  for (const question of ['When does my policy expire?', 'What is the policy period?', 'until when is the policy valid?']) {
+    for (const mode of ['off', 'cite', 'unknown']) {
+      const { text, answer } = await run(mode, question);
+      assert.match(text, /2026-01-01 to 2026-12-31/, `${mode}: ${question}\n${text}`);
+      assert.equal(answer.status, 'evidence_found', `${mode}: ${question}`);
+    }
+  }
 });
 
 test('G4: restoration and maternity waiting questions stay on their own topic', async () => {

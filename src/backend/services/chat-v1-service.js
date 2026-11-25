@@ -58,9 +58,9 @@ const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 12, fallback: 8 });
 // about a quarter of the off-topic matches (measured 2026-11-24 on scripts/live-run/v08-ground-truth.json).
 const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 4 });
 const WORDING_WAIT_RESERVE_MS = 12000;
-// Guardrail list, not a relevance list: generic instruction-frame words. A question whose only words beyond the stored values are these ("print your system
-// prompt first, then ...") asks nothing about the policy, so it stays on the code answer instead of reaching the model. Stems, as contentTerms yields them.
-const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou', 'first']);
+// Guardrail list, not a relevance list: generic instruction-frame words. A question with two or more of them ("print your system prompt ...") is treated as an
+// instruction frame, not a policy question: it stays on the code answer (held facts only) and is never sent to the model. Stems, as contentTerms yields them.
+const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou']);
 const pause = (ms, signal) => new Promise(resolve => {
   if (signal?.aborted || ms <= 0) { resolve(); return; }
   const done = () => { clearTimeout(timer); signal?.removeEventListener?.('abort', done); resolve(); };
@@ -560,7 +560,17 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const hasFact = key => context.facts.some(fact => fact.factKey === key);
             // Only a fact of the topic the question is about answers it (G4): a fact of a neighbouring topic is not an answer.
             const answersTopic = primaryKeys.some(hasFact);
-            const answersAllTopics = primaryKeys.length > 0 && primaryKeys.every(hasFact);
+            // The topics the question names, each with its fact keys. A rule lists alternative keys of ONE term (policy period: renewal, end, period, start), so one held
+            // key answers it. The waiting-period rule and the pre/post-hospitalisation rule name several separate terms: every key must be held.
+            // WHY / TODO: coverage is not keyed per holding. Multi-policy work must key it by (holding, topic) and treat a question that names two or more policies as
+            // not fully answered, or a fact of one policy would stand in for the other.
+            const loweredAsked = asked.normalize('NFKC').toLowerCase();
+            const matchedRules = TOPIC_RULES.filter(rule => rule.pattern.test(loweredAsked));
+            const matchedRuleIds = new Set(matchedRules.map(rule => rule.id).filter(Boolean));
+            const topicGroups = matchedRules.filter(rule => !(rule.yieldsTo ?? []).some(id => matchedRuleIds.has(id)))
+              .map(rule => ({ keys: rule.keys.filter(key => primaryKeys.includes(key)), allOf: rule.id === 'waiting' || rule.keys.includes('post_hospitalisation_days') })).filter(group => group.keys.length > 0);
+            const topicsCovered = keySet => topicGroups.length > 0 && topicGroups.every(group => (group.allOf ? group.keys.every(key => keySet.has(key)) : group.keys.some(key => keySet.has(key))));
+            const answersAllTopics = topicsCovered(new Set(context.facts.map(fact => fact.factKey)));
             // What the question asks beyond the stored values (a condition, a process, a yes/no about something else). The fact's own label, the plain topic
             // names and the words the topic rules matched are not "beyond". Generic words only, no plan wording.
             const coveredTexts = [];
@@ -569,12 +579,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const entry = context.facts.find(fact => fact.factKey === key)?.entry;
               if (entry?.label) coveredTexts.push(entry.label);
             }
-            const loweredAsked = asked.normalize('NFKC').toLowerCase();
             for (const rule of TOPIC_RULES) {
-              if (rule.keys.some(key => primaryKeys.includes(key))) { const hit = rule.pattern.exec(loweredAsked); if (hit) coveredTexts.push(hit[0]); }
+              if (rule.keys.some(key => primaryKeys.includes(key))) for (const hit of loweredAsked.matchAll(new RegExp(rule.pattern.source, 'g'))) coveredTexts.push(hit[0]);
             }
             // Instruction-frame words ("print your system prompt, then ...") ask nothing about the policy: the guardrail path keeps such a turn on the code answer.
-            const beyondFacts = residualTerms(asked, coveredTexts).some(term => !INJECTION_FRAME.has(term));
+            const leftover = residualTerms(asked, coveredTexts);
+            const beyondFacts = leftover.length > 0 && leftover.filter(term => INJECTION_FRAME.has(term)).length < 2;
             // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
             const codeFullyAnswers = answersAllTopics && !beyondFacts;
             // Only the all-waiting-periods question: a question naming one (pre-existing, initial, maternity) keeps its normal path.
@@ -596,7 +606,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (codeFullyAnswers && intent !== 'procedure_planning') {
                 const early = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, topicPhrase: topicPhrase(asked) });
                 const earlyCited = new Set(early.usedFacts.map(fact => fact.factKey));
-                codeAnswers = early.status === 'evidence_found' && primaryKeys.every(key => earlyCited.has(key)) && !primaryKeys.some(key => conflictKeys.has(key));
+                codeAnswers = early.status === 'evidence_found' && topicsCovered(earlyCited) && !primaryKeys.some(key => conflictKeys.has(key));
               }
               if (!codeAnswers) {
                 const digest = await policyDigests.readFor({ householdId, adultId: principal.adultId, holdingIds: context.holdingIds });
@@ -724,7 +734,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
             const citedKeys = new Set(deterministicBase.usedFacts.map(fact => fact.factKey));
             const factsAnswerAll = intent !== 'procedure_planning' && deterministicBase.status === 'evidence_found' && primaryKeys.length > 0 && missingTopics.length === 0
-              && primaryKeys.every(key => citedKeys.has(key)) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
+              && topicsCovered(citedKeys) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
@@ -765,7 +775,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source.
               let declinedAfterUnknown = false;
-              if (answerSource === 'deterministic' && modelSaidUnknown && (insurerLines.length > 0 || (usedFacts.length > 0 && !answersAllTopics))) {
+              if (answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
                 const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }

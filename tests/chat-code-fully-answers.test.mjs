@@ -78,6 +78,34 @@ test('F2: injection text with a fact topic stays on the code path', async () => 
   assert.equal(answer.answer_source, 'deterministic');
 });
 
+test('F2: "first" is not a frame word: a first-year qualifier reaches past code', async () => {
+  const { chat } = await ask('cite', 'Is the sum insured different for the first year?');
+  assert.equal(chat.sent.length, 1);
+});
+
+test('F2: a member word does not send a held-fact question to the model', async () => {
+  for (const question of ['What is the PED waiting period for my father?', 'What is the sum insured for my wife and my son?']) {
+    const { chat, answer } = await ask('cite', question);
+    assert.equal(chat.sent.length, 0, question);
+    assert.equal(answer.answer_source, 'deterministic', question);
+  }
+});
+
+test('F2: one held key answers a topic that lists alternative keys; separate waiting terms still need all', async () => {
+  const { chat, text } = await ask('cite', 'When does my policy expire?');
+  assert.equal(chat.sent.length, 0);
+  assert.match(text, /2026-01-01 to 2026-12-31/);
+  // The waiting rule names three separate terms: without the specific-disease one the question still goes past code.
+  const waiting = await ask('cite', 'What are the waiting periods?');
+  assert.equal(waiting.chat.sent.length, 1);
+});
+
+test('F3: a held fact that covers every topic keeps its fact after model unknown', async () => {
+  const { text, answer } = await ask('unknown', 'What is the policy period?');
+  assert.match(text, /2026-01-01 to 2026-12-31/);
+  assert.equal(answer.status, 'evidence_found');
+});
+
 test('F3: model unknown gives the not-found text, not insurer quotes', async () => {
   for (const question of ['What is the meaning of life?', 'Who is my agent?']) {
     const { text, answer } = await ask('unknown', question);
