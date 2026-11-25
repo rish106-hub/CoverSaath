@@ -13,7 +13,7 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // closed on ID-shaped cells and whole-cell dates. Headers split over two rows are
 // read as one header; tab-separated tables (two or more tab rows) are refused as
 // restricted, because collapsing tabs loses the cell boundaries a header needs.
-// v13: grouped ID numbers take groups of 1-8 digits, spaced dashes and up to 11 groups; a paragraph break, a round amount or trailing years end the ID (#250).
+// v13: grouped ID numbers take groups of 1-8 digits, spaced dashes and up to 11 groups; a paragraph break ends the ID (#250).
 // v12: a grouped number (spaced, hyphenated or line-broken) after an ID label such as UHID or member no is masked whole (#241).
 // v10: ABHA numbers (14 digits, labelled or not) become <HEALTH_ID_n>; confusable letters OCR puts inside an Aadhaar, ABHA or
 // phone number are folded to digits before the rules run; combining marks after a digit and a hyphen at a line end inside a
@@ -686,27 +686,16 @@ const numberOnFirstLine = full => value => {
   const kept = countOf(head) >= full ? head : value;
   return countOf(kept) >= 8 ? kept : null;
 };
-// Takes groups of a labelled grouped number while the running total stays within 16 digits (longer only if every group
-// shares one width, e.g. 2-2-2-2-2-2-2), and stops at the first group that breaks the pattern: a round amount of five or
-// more digits (500000, 25000) or a trailing run of two or more years (2024 2025) is what follows an ID cell in a table row,
-// not part of it. Stopping early only ever leaves the shorter prefix to the plain ID rule, which still masks the first group.
-const MAX_GROUPED_ID_DIGITS = 16;
-const isRoundAmountGroup = group => group.length >= 5 && /[1-9]0{3,}$/.test(group);
-const isYearGroup = group => /^(?:19|20)\d{2}$/.test(group);
+// A labelled grouped number is masked whole: every group the regex matched belongs to the ID, and it needs 8 or more digits.
+// Rejected: cutting the ID at a round amount or a trailing run of years so the figures after an ID cell stay readable. Real IDs
+// contain such groups ("1234 25000 2024 2025"), and a cut leaves the digits after it visible, so the gate would unmask
+// identifiers that the previous version masked. A security control may only get stricter on leaks; amounts after an ID cell
+// stay masked until the owner accepts that trade-off. Below 8 digits the plain ID rule still masks the first group.
 const groupedIdPrefix = value => {
-  const parts = [...value.matchAll(/\d+/g)].map(match => ({ digits: match[0], end: match.index + match[0].length }));
-  const accepted = [];
-  let total = 0;
-  for (let index = 0; index < parts.length; index += 1) {
-    const { digits } = parts[index];
-    if (index > 0 && isRoundAmountGroup(digits)) break;
-    if (index > 0 && parts.slice(index).every(part => isYearGroup(part.digits)) && parts.length - index >= 2) break;
-    const sharesWidth = accepted.every(part => part.digits.length === digits.length);
-    if (total + digits.length > MAX_GROUPED_ID_DIGITS && !sharesWidth) break;
-    accepted.push(parts[index]);
-    total += digits.length;
-  }
-  return total >= 8 ? value.slice(0, accepted.at(-1).end) : null;
+  const groups = [...value.matchAll(/\d+/g)];
+  const totalDigits = groups.reduce((sum, group) => sum + group[0].length, 0);
+  const last = groups.at(-1);
+  return totalDigits >= 8 ? value.slice(0, last.index + last[0].length) : null;
 };
 const minDigits = count => accepting(value => (value.match(/\d/g)?.length ?? 0) >= count);
 

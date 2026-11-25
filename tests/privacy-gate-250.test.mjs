@@ -41,19 +41,20 @@ test('UHID split by a blank line: first-line digits masked, paragraph break ends
   assert.match(out, /\n\n/);
 });
 
-test('amounts after an ID cell survive', () => {
-  const out = gate('Customer ID 123456 500000 25000');
-  assert.ok(out.includes('500000'), out);
-  assert.ok(out.includes('25000'), out);
-  assert.ok(!out.includes('123456'), out);
-});
-
-test('years after a policy number cell survive', () => {
-  const out = gate('Policy No 4321 2024 2025');
-  assert.ok(out.includes('2024'), out);
-  assert.ok(out.includes('2025'), out);
-  assert.ok(!out.includes('4321'), out);
-});
+// A real ID may hold round-looking or year-like groups, so none of these may leave a digit behind (no regression vs v12).
+const MUST_MASK_VALUES = [
+  '12 34 2024 2025', '12 34 50000 7890', '12345 50000 6789', '4321 20000 8765', '123456 654321 98765',
+  '123456 123456 12345 6789', '1234 2024 2025', '5678 1234 2019 2020', '1234 5678 100000', '1234 25000 2024 2025',
+];
+for (const label of ['UHID', 'Policy No', 'Customer ID', 'Member ID']) {
+  for (const value of MUST_MASK_VALUES) {
+    for (const separator of [': ', ' ']) {
+      test(`${label}${separator}${value} leaves no digit`, () => {
+        assert.deepEqual(digitRuns(gate(`${label}${separator}${value} for the insured.`)), []);
+      });
+    }
+  }
+}
 
 test('a real 4-4-4 ID with a year-like middle group is still masked whole', () => {
   assert.deepEqual(digitRuns(gate('UHID 2345 2024 0123')), []);
