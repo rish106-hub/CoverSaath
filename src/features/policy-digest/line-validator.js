@@ -4,7 +4,7 @@
 import { containsContactValue, containsIdentifier, squash } from '../chat-answer-guard/index.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from '../chat-answer-guard/banned-phrases.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from '../chat-answer-guard/number-normaliser.js';
-import { holdsIdentityLabel } from '../../backend/services/policy-evidence-service.js';
+import { holdsIdentityLabel, insurerWindowBlocked } from '../../backend/services/policy-evidence-service.js';
 import { POLICY_DIGEST_QUOTE_MAX as QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX as STATEMENT_MAX } from '../ai-analysis/gateway-contract.js';
 import { OWN_DOCUMENT_CLAIM } from '../chat-answer-guard/own-document-claim.js';
 import { sectionByKey } from './page-router.js';
@@ -50,7 +50,8 @@ export function dropReason(line, ctx) {
     if (firstMatch(OUTCOME_PROMISE_PHRASES, text)) return 'outcome_promise';
     if (containsIdentifier(text)) return 'identifier';
     if (containsContactValue(text)) return 'contact';
-    if (holdsIdentityLabel(text)) return 'identity_label';
+    // Insurer pack lines are public wording: the insurer-tier test lets rule prose ("The Policyholder may cancel ... premium") through. Own PDF lines keep the strict label test.
+    if (source.source === 'insurer_wording' ? insurerWindowBlocked(text) : holdsIdentityLabel(text)) return 'identity_label';
   }
   // 6. statement shape, and no own-document claim on an insurer line
   if (statement.length < 1 || statement.length > STATEMENT_MAX || BAD_STATEMENT_CHARS.test(statement)) return 'statement_format';
