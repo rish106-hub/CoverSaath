@@ -399,7 +399,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // the formatted value of a cited fact or passage, or in a computed check; otherwise the deterministic answer stands.
     const allowed = [...result.output.factsUsed.map(key => aliasToFact.get(key)?.text ?? ''), ...(plan?.checks ?? []).map(check => check.detail)];
     // Quote marks around a number are removed before the number check and styling: code only drops characters, never a digit.
-    const answerText = unquoteNumbers(question.rehydrate(result.output.answer));
+    // Unquoting runs on the model's own text, before rehydration, so a restored value holding a quote cannot change the pairing.
+    const answerText = question.rehydrate(unquoteNumbers(result.output.answer));
     if (!numbersSupported(answerText, allowed)) return { failed: 'numbers_unverified', calls, meta: usage };
     // Short form: two sentences, 280 characters, and "(policy wording, page N)." when an insurer line is cited. Numbers are re-checked on the styled text.
     const pageRef = pageRefFor(usedChunks, passages.filter(item => item.line).map(item => ({ id: item.id, page: item.line.page, text: item.text })), answerText);

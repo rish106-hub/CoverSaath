@@ -74,8 +74,17 @@ export function unquoteNumbers(text) {
   const original = String(text ?? '');
   const parts = original.split('"');
   if (parts.length % 2 === 0) return original;
+  // A pair is unwrapped only when a non-word character (or the text edge) sits on both sides, so removing the quotes can never join
+  // two figures into a new one ("2""5" or Rs 5"10" keep their quotes).
+  const wordChar = /[\p{L}\p{N}]/u;
   return parts.map((part, index) => {
     if (index % 2 === 0) return part;
-    return QUOTED_NUMBER.test(part) ? part : `"${part}"`;
+    const before = parts[index - 1].slice(-1);
+    const after = parts[index + 1].slice(0, 1);
+    // An empty segment between two pairs means the pairs touch ("2""5"), which also counts as joined.
+    const touchesBefore = parts[index - 1] === '' && index - 1 > 0;
+    const touchesAfter = parts[index + 1] === '' && index + 1 < parts.length - 1;
+    const isolated = !wordChar.test(before) && !wordChar.test(after) && !touchesBefore && !touchesAfter;
+    return isolated && QUOTED_NUMBER.test(part) ? part : `"${part}"`;
   }).join('');
 }
