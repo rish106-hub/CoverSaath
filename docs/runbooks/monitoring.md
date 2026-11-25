@@ -2,7 +2,7 @@
 
 Scope: an operator or scheduler running `scripts/ops/health-check.mjs` against a CoverSaath API and its PostgreSQL database. Synthetic data only. Issue: CS #207. It complements the Prometheus rules in [alerts.md](alerts.md); it needs no scraper and adds no HTTP route.
 
-**Delivery is pending owner setup.** The script only checks and exits with a code. Nothing runs it on a schedule and nothing sends a message today. Until the owner wires a scheduler (see "Delivery options"), nobody is alerted.
+**Delivery is pending owner setup.** The script only checks and exits with a code. The scheduled workflow `.github/workflows/health-check.yml` now runs it every 15 minutes, but it skips with a notice until the owner adds the secret in "Alert delivery" below. Until then, nobody is alerted.
 
 ## Run it
 
@@ -63,9 +63,34 @@ Exit `0`: every check ran and no threshold was breached. Exit `1`: at least one 
 
 Health comes from `GET /api/v1/health` (`src/server/routes/v1-backend-routes.js`, a liveness answer with no database access). Database readiness is `GET /api/v1/ready`; this script does not call it because `ready` answers 503 for a missing scanner, which belongs to a separate alert.
 
-## Delivery options (pending owner)
+## Alert delivery
 
-Pick one and set it up; none is configured today.
+Chosen route: a GitHub Actions scheduled run. No new paid service and no new dependency.
+
+How an alert reaches the owner: the workflow `Health check` (`.github/workflows/health-check.yml`) runs the script every 15 minutes. Any exit code other than 0 (breach `1`, check could not run `2`) fails the job, and GitHub sends a notification for the failed scheduled run. Exit `2` fails too, so "unknown" is an alert, as required above.
+
+Who gets the notification (verify in GitHub's docs, not proven here): GitHub sends scheduled-run failures to the user who last edited the cron line in the workflow file (or who last enabled the workflow), not to the repository owner as such. Whoever that is must keep Actions notifications on: GitHub Settings, Notifications, Actions, "Send notifications for failed workflows only" (e-mail and/or web). Check the cron-editing account after any later change to the file.
+
+### Set up (owner)
+
+1. **Read-only database role.** No SELECT-only role exists. `db-roles.md` defines only `knowvia_runtime` (read and write on application tables) and `knowvia_migrator`, and that cutover has not been applied to Supabase. OWNER TO CONFIRM: create a dedicated role limited to `SELECT` on `job_queue` and `model_budget_reservations` (the only tables read, see "Tables and columns read"), and no other privilege. Trap: every table has row level security on, so a new role with no policy sees **zero rows**. The script then reports 0 pending, 0 failed, 0 spend and exits 0, a false "healthy". The role needs a policy for those two tables (db-roles.md, "Adding a table later", describes the same effect), and the owner should confirm the numbers match a count run as the admin. Never put the `postgres` admin URL or the migrator URL into GitHub.
+2. **Add the secret.** Repository, Settings, Secrets and variables, Actions, new repository secret `HEALTH_DATABASE_URL` = that role's pooler URL (same style as `DATABASE_URL` in `db-roles.md`). Type it into GitHub only; never into chat or a file. The workflow sets `DATABASE_SSL_CA_PATH` to `docker/supabase-ca.crt` in the checkout, as `fly.toml` does for the API.
+3. **Add two repository variables** (not secrets; both new names, introduced by this workflow): `HEALTH_API_BASE` = the API origin (the script's `--base`; OWNER TO CONFIRM the public host, none is recorded in this repository) and `ORCHESTRATION_PROJECT_BUDGET_USD` = the same cap the API enforces. With the secret set and either variable missing, the run fails with an `::error::` on purpose: a half-configured check must not look healthy. With the secret empty, the run succeeds and prints a `::notice::` that it was skipped.
+4. **Test that an alert arrives (CS #207 done-when).** Set `HEALTH_API_BASE` to an unreachable URL, run the workflow by hand (Actions, Health check, Run workflow), and expect a failed run (`HEALTH_DOWN`, exit 1) and a notification. Then put the real value back and run it again to see green.
+
+### Limits to know
+
+- Schedules run only from the default branch, so nothing fires until this workflow is merged to `main`.
+- GitHub may delay or drop scheduled runs under load. The 15 minute interval is a target, not a guarantee. If the workflow itself stops, nobody is told: check the Actions tab now and then.
+- GitHub disables scheduled workflows after 60 days with no repository activity. Re-enable it in the Actions tab.
+
+### Pause or stop
+
+Actions tab, Health check, "..." menu, Disable workflow. Enable it the same way. Removing the `HEALTH_DATABASE_URL` secret also stops the checks (runs skip with a notice).
+
+## Other delivery options (not chosen)
+
+The workflow above covers the owner's need. These stay as alternatives.
 
 1. **Cron or a Fly scheduled machine**: run the command every 5 minutes; on a non-zero exit, send the JSON line to e-mail or chat. Needs a place for `DATABASE_URL` and a mail or webhook secret.
 2. **Uptime service** (heartbeat or keyword monitor): call the script from a small runner and ping the service only on exit 0, so a silent runner also alerts.
