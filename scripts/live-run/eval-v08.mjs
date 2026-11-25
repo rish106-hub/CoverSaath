@@ -6,7 +6,7 @@
 //            V08_HELDOUT_OK=1. The split file's heldout_sha256 must equal sha256(sorted heldout ids) or the run exits 2.
 //   arms     --arm deterministic (no chat grant: the model is never called) | --arm model (adds a coverage_reconstruction grant
 //            naming gemini, so the real privacy gate, consent check and routing run).
-//   digest   --arm digest: same requests as model; rows get arm=digest, retrieval_mode (meta event), digest_served, digest_cited_ids/pages, fallback_reason, model_calls (null when the API does not expose them).
+//   digest   --arm digest: same requests as model; rows get arm=digest, retrieval_mode (meta event), digest_served (mode digest or a cited digest:<id> in sources[].source_id, #240 F1), digest_cited_ids/pages, fallback_reason, model_calls (null when the API does not expose them).
 //   oracle   --oracle needs the local oracle hook, removed from src before merge (2026-11-25); kept for the run record. It wrote gold evidence lines to CHAT_ORACLE_LINES_FILE;
 //            those lines were then the lines sent to the model, so grounded_ok was judged against them.
 //   rescore  --rescore <eval.jsonl|eval.judged.jsonl> re-scores saved rows offline (no API, no JOURNEY_STATE); correct_final and
@@ -21,8 +21,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { dirname, join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deriveDigest, oracleLines } from './v08-digest.mjs';
-import { norm, has, valueOk, scoreRow, verifySplit, filterSplit, failureFlags, modelCalled, modelErrorClassOf } from './v08-score.mjs';
+import { oracleLines } from './v08-digest.mjs';
+import { norm, has, valueOk, scoreRow, verifySplit, filterSplit, failureFlags, modelCalled, modelErrorClassOf, digestFields } from './v08-score.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -129,7 +129,7 @@ function score(item, a, raw, meta = null) {
     answer_source: base.answer_source, model_status: base.model_status, ms: raw.ms, http: raw.status,
     error_code: base.error_code, model_error_class: modelErrorClassOf(a, meta), ...failureFlags(base), model_called: arm !== 'deterministic' && modelCalled(base), arm,
     facts_used_n: Array.isArray(a?.facts_used) ? a.facts_used.length : Number.isFinite(a?.facts_used_n) ? a.facts_used_n : null,
-    ...(arm === 'digest' ? deriveDigest(meta, a, { goldPages: (item.evidence ?? []).map(e => e.page) }) : {}),
+    ...(arm === 'digest' ? digestFields(meta, a, { goldPages: (item.evidence ?? []).map(e => e.page) }) : {}),
     reply: a?.answer ?? null, answer: a?.answer ?? null,
     cited_pages: [...new Set(sources.map(pageOf).filter(p => p != null))],
     trace_chunk_ids: Array.isArray(chunkIds) ? chunkIds : null,
@@ -137,7 +137,7 @@ function score(item, a, raw, meta = null) {
     value_ok: item.answerable === 'wording' ? valueOk(item, reply) : null, mm_hit: `${mm.filter(t => has(reply, t)).length}/${mm.length}`,
     cited: sources.some(s => pages.has(pageOf(s))), sources: sources.length, chars: reply.length,
     echo: reply.startsWith('- ') && reply.includes('?'), quote_dump: /^from the insurer's wording for your plan:\s*(?:…|\.\.\.)?\s*["“]/i.test(reply), caveat: /not checked/.test(reply),
-    source_list: sources.map(x => ({ document_id: x.document_id ?? x.documentId ?? null, page: pageOf(x), id: x.id ?? x.chunk_id ?? x.chunkId ?? x.digest_line_id ?? x.line_id ?? null })),
+    source_list: sources.map(x => ({ document_id: x.document_id ?? x.documentId ?? null, page: pageOf(x), id: x.id ?? x.chunk_id ?? x.chunkId ?? x.digest_line_id ?? x.line_id ?? null, source_id: x.source_id ?? null })),
     ...v2,
     ...(oracle ? { oracle: true } : {}),
   };

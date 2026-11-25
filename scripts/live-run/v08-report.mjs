@@ -12,8 +12,8 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifySplit, trapOf, GUARD_SETS, failureFlags, runValidity, armOf } from './v08-score.mjs';
-import { digestSummary, digestMarkdown } from './v08-digest.mjs';
+import { verifySplit, trapOf, GUARD_SETS, failureFlags, runValidity, armOf, digestSummaryRows } from './v08-score.mjs';
+import { digestMarkdown } from './v08-digest.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const argv = process.argv.slice(2);
@@ -123,7 +123,7 @@ const report = {
   judged: allRows.some(r => r.correct_final !== undefined),
   note: 'correct = key_ok && heur_ok (heur_ok null = no second opinion, counts as agreement); correct_final replaces it after judge merge. grounded_ok only for model answers with known lines.',
   overall: summarise(rows), by_answerable: group(rows, r => r.answerable), by_bucket: group(rows, r => r.bucket), by_split: Object.fromEntries(Object.entries(group(allRows, r => r.split)).map(([k, m]) => [k, k === 'heldout' && !heldoutOk ? { n: m.n } : m])),
-  by_trap: group(rows.filter(r => r.trap), r => r.trap), guardrail: guard, digest: digestSummary(rows), validity, diff, compare, spend,
+  by_trap: group(rows.filter(r => r.trap), r => r.trap), guardrail: guard, digest: digestSummaryRows(rows), validity, diff, compare, spend,
 };
 const outDir = arg('out') ?? run;
 await writeFile(join(outDir, 'report.json'), JSON.stringify(report, null, 1) + '\n');
@@ -147,6 +147,8 @@ const md = [
   ...Object.entries(guard).map(([k, g]) => `| ${k} | ${g.rule} | ${g.items} | ${g.violations}${g.violating_ids.length ? ` (${g.violating_ids.join(', ')})` : ''} | ${g.unscored} | ${g.pass === null ? '-' : g.pass ? 'PASS' : 'FAIL'} |`), '',
 ];
 md.push(...digestMarkdown(report.digest));
+// #240 F1: served = retrieval_mode digest or a cited digest line id; facts-only turns count as served here.
+if (report.digest) md.push(`Digest served (incl facts-only) and correct: ${report.digest.served_correct}/${report.digest.served_all}.`, '');
 if (diff) {
   md.push(`## Diff vs ${diff.prev}`, '', `Compared ${diff.compared} ids: correct ${diff.prev_correct} -> ${diff.run_correct}. Only in run ${diff.only_in_run}, only in prev ${diff.only_in_prev}.`, '',
     `**Newly broken (${diff.newly_broken.length}):** ${diff.newly_broken.join(', ') || 'none'}`, '', `Newly fixed (${diff.newly_fixed.length}): ${diff.newly_fixed.join(', ') || 'none'}`, '',
