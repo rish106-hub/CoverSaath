@@ -13,6 +13,7 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // closed on ID-shaped cells and whole-cell dates. Headers split over two rows are
 // read as one header; tab-separated tables (two or more tab rows) are refused as
 // restricted, because collapsing tabs loses the cell boundaries a header needs.
+// v11: a grouped number (spaced, hyphenated or line-broken) after an ID label such as UHID or member no is masked whole (#241).
 // v10: ABHA numbers (14 digits, labelled or not) become <HEALTH_ID_n>; confusable letters OCR puts inside an Aadhaar, ABHA or
 // phone number are folded to digits before the rules run; combining marks after a digit and a hyphen at a line end inside a
 // number are normalised; labelled Aadhaar and phone values accept every Unicode hyphen and one line break; a PAN split by
@@ -505,6 +506,7 @@ const PHONE_VALUE = '(\\+?\\d(?:[\\d()\\u2010-\\u2015-]|[ ._/\\u00b7\\n]{1,6}(?=
 const ID_VALUE = '([A-Za-z0-9][A-Za-z0-9\\/._\\u2013\\u2014-]{0,39})';
 const GOV_ID_VALUE = '([\\dXx*\\u2022](?:[\\dXx*\\u2022]|[ .\\n/_\\u00b7\\u2010-\\u2015-](?=[\\dXx*\\u2022])){7,24})';
 
+const SPACED_ID_VALUE = '(\\d{2,6}(?:(?:[ \\u2010-\\u2015-]\\n?|\\n)\\d{2,6}){1,4})(?!\\d)';
 const labelPattern = (labels, separator, value, flags = 'giu') => new RegExp(`${LABEL_START}(${labels})${LABEL_END}${separator}${value}`, flags);
 
 const NUMBER_SUFFIX = '(?:\\s*(?:no\\.?|number|num|#))?';
@@ -707,6 +709,9 @@ const LABELLED_RULES = Object.freeze([
   [labelPattern('pin\\s?code|pin|postal\\s+code|zip\\s?code', LOOSE_SEP, '([1-9](?:[ -]?\\d){5})(?![\\d]|[,.]\\d)'), 'ADDRESS', 'DIRECT_IDENTIFIER_ADDRESS'],
   [labelPattern(ADDRESS_LABELS, STRICT_SEP, ADDRESS_CLAUSE), 'ADDRESS', 'DIRECT_IDENTIFIER_ADDRESS'],
   [labelPattern(ADDRESS_LABELS, '(\\s+)', `${ADDRESS_START}${ADDRESS_CLAUSE}`), 'ADDRESS', 'DIRECT_IDENTIFIER_ADDRESS'],
+  // A grouped number ("2345 6789 0123", hyphenated, or broken over a line) after an ID label is taken whole (#241), so the
+  // ID rule below cannot stop at its first group and leave the rest for the Aadhaar rule to miss.
+  [labelPattern(ID_LABELS, LOOSE_SEP, SPACED_ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', minDigits(8)],
   [labelPattern(ID_LABELS, LOOSE_SEP, ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', accepting(value => /\d/.test(value))],
   [labelPattern(`${NAME_LABELS}|${BARE_NAME_LABELS}`, STRICT_SEP, NAME_CLAUSE), 'NAME', 'DIRECT_IDENTIFIER_LABELED_VALUE', clauseNameSpan],
   // "Insured Name ASHA EXAMPLE": whitespace or dash separated, capitalised value.
