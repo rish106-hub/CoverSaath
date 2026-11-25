@@ -15,7 +15,7 @@ export const DIGEST_MAX_SECTIONS = 3;
 export const DIGEST_MAX_LINES = 10;
 export const DIGEST_MAX_BYTES = 6000;
 const MAX_HOLDINGS = 5;
-// A free-text question names a section when at least this many (one hit is enough; the line scorer below keeps weak matches out) of its group's lexicon stems appear in it.
+// A free-text question names a section when at least this many of its group's lexicon stems appear in it. One hit is enough: the line scorer below keeps weak matches out.
 const TERM_HITS = 1;
 
 // The intents the chat router and classifier emit (CHAT_INTENTS) and the digest sections that can answer each. An intent that names no section

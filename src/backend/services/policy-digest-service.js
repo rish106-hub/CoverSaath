@@ -342,7 +342,7 @@ export function createPolicyDigestService({
     const grants = new Map();
     const lines = [];
     const modelIds = [];
-    let stopped = false;
+    let stopped = null; // the code of the call that stopped the build; later groups report the same cause
     let revoked = false;
 
     const sealed = spec => {
@@ -384,13 +384,13 @@ export function createPolicyDigestService({
       if (Number.isInteger(used.outputTokens) && used.outputTokens > 0) stats.tokens_out += used.outputTokens;
     };
 
-    // A failed dispatch carries one code from GROUP_FAILURE_CODES; the group's first failure is stored in the build stats (ADR 0040 addendum #240).
+    // A failed dispatch carries one code from GROUP_FAILURE_CODES; the failing call's code is counted per group in the build stats (ADR 0040 addendum #240).
     const failed = code => ({ ok: false, lines: [], code });
     // One dispatch. { ok, lines, code? } ; throws only to stop the whole build (lease lost, consent withdrawn).
     async function runCall(spec, canSplit) {
       if (lease.lost()) throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
-      if (stopped) return failed('budget_refused');
-      if (stats.usd_micro / 1_000_000 + worstCall > maxUsd + 1e-9) { stopped = true; return failed('budget_refused'); }
+      if (stopped) return failed(stopped);
+      if (stats.usd_micro / 1_000_000 + worstCall > maxUsd + 1e-9) { stopped = 'budget_refused'; return failed(stopped); }
       const input = sealed(spec);
       if (!input) return failed('input_rejected');
       if (!(await lease.beat())) throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
@@ -402,8 +402,8 @@ export function createPolicyDigestService({
         addUsage(error?.failedUsage);
         if (lease.lost()) throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
         if (error?.code === 'CONSENT_REQUIRED') throw Object.assign(new Error('consent withdrawn'), { stopBuild: 'consent_revoked' });
-        if (FATAL_BUDGET.has(error?.code)) { stopped = true; return failed('budget_refused'); }
-        if (error?.code === 'gateway_busy') { stopped = true; return failed('provider_failure'); }
+        if (FATAL_BUDGET.has(error?.code)) { stopped = 'budget_refused'; return failed(stopped); }
+        if (error?.code === 'gateway_busy') { stopped = 'provider_failure'; return failed(stopped); }
         if (error?.code === 'aborted') throw Object.assign(new Error('lease lost'), { stopBuild: 'lease_lost' });
         emit({ type: 'policy_digest.call_failed', error_class: PROVIDER_ERROR_CLASSES.includes(error?.errorClass) ? error.errorClass : 'unknown' });
         return canSplit ? splitRetry(spec, 'provider_failure') : failed('provider_failure');
