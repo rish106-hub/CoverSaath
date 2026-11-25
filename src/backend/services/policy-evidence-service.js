@@ -232,6 +232,59 @@ export function sentenceWindows(text, { max = WINDOW_MAX } = {}) {
   return out;
 }
 
+// Insurer wording (public pack text, ADR 0039 D9) uses "the policyholder" as a role in prose ("The policyholder may cancel ..."). That phrase is
+// masked before the identity-label test only when a rule verb follows it and no value-shaped token (4+ digits, e-mail, non-Latin letters,
+// honorific, all-caps run, capitalised name pair) sits within ROLE_NEAR characters; otherwise the line is dropped.
+// Flags are `gu` with no `i` on purpose: with `iu`, \p{Lu} and \p{Ll} match both cases and the checks stop working.
+const ROLE_MODAL = String.raw`(?:who|may|shall|can|cannot|must|will|should|would|could|needs?\s+to|wish(?:es)?\s+to|opts?|chooses?|requests?|fails?|desires?|ports?|cancels?|renews?|seeks?|gives?|submits?|notif(?:y|ies)|intimates?|pays?|receives?)\b`;
+const ROLE_COPULA = String.raw`(?:(?:is|are)\s+(?:not\s+)?(?:required|entitled|liable|eligible|obliged|responsible|deemed|allowed|permitted|advised|free|bound)|(?:has|have)\s+(?:the\s+(?:right|option)|to))\b`;
+const WORDING_ROLE = new RegExp(String.raw`(?<![Nn]ame\s*of\s*(?:the\s*)?)\b(?:[Tt]he|[Aa]n?|[Aa]ny|[Ee]ach|[Ee]very|[Ss]uch|[Tt]hat|[Tt]his|[Ss]aid)\s+[Pp]olicy\s*-?\s*[Hh]olders?\s+(?=(?:(?:also|then|only|not|first)\s+)?(?:${ROLE_MODAL}|${ROLE_COPULA}))`, 'gu');
+const ROLE_NEAR = 60;
+const NEAR_DIGITS = /\d(?:[\s\-/.]?\d){3,}/u;
+const NEAR_EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
+const NEAR_NON_LATIN = /(?=\p{L})\P{Script=Latin}/u;
+const NEAR_HONORIFIC = /\b(?:Mr|Mrs|Ms|Miss|Dr|Shri|Smt|Sri|Kumari|Km)\b\.?\s/u;
+const NEAR_ALL_CAPS = /\b\p{Lu}{3,}\b/gu;
+const ROLE_ACRONYMS = new Set(['IRDAI', 'IRDA', 'TPA', 'AYUSH', 'PED', 'ICU', 'OPD', 'UIN', 'GST', 'KYC', 'NEFT', 'ECS', 'HIV', 'AIDS', 'CIN', 'OTP']);
+const NEAR_NAME_PAIR = /\b(\p{Lu}\p{Ll}+)\s+(\p{Lu}\p{Ll}+)\b/gu;
+const ROLE_DEFINED_TERMS = new Set(['The', 'A', 'An', 'Any', 'Each', 'This', 'That', 'Such', 'Policy', 'Policyholder', 'Policyholders', 'Company', 'Insurer',
+  'Insured', 'Person', 'Persons', 'Sum', 'Period', 'Free', 'Look', 'Grace', 'Waiting', 'Cumulative', 'Bonus', 'Schedule', 'Pre', 'Existing', 'Disease',
+  'Diseases', 'Hospital', 'Network', 'Day', 'Care', 'Proposal', 'Form', 'Section', 'Clause', 'Part', 'Benefit', 'Base', 'Cover', 'Renewal', 'Portability',
+  'Migration', 'Authority', 'Grievance', 'Redressal', 'Officer', 'Ombudsman', 'Insurance', 'Regulations', 'Health', 'Plan', 'Rider', 'Add', 'On']);
+const valueShapedNear = text => NEAR_DIGITS.test(text) || NEAR_EMAIL.test(text) || NEAR_NON_LATIN.test(text) || NEAR_HONORIFIC.test(text)
+  || [...text.matchAll(NEAR_ALL_CAPS)].some(([word]) => !ROLE_ACRONYMS.has(word))
+  || [...text.matchAll(NEAR_NAME_PAIR)].some(([, first, second]) => !ROLE_DEFINED_TERMS.has(first) || !ROLE_DEFINED_TERMS.has(second));
+// W4d: insurer pack text (public product wording, reference_cache, written only by the FSS pull) uses "premium" and "Policy Period" as defined
+// terms in rule prose. Bare "premium" is replaced by value-shaped premium labels, the role phrase "the Policyholder <verb>" is masked (W4c), and the
+// schedule test drops "policy period" and the bare premium/sum-insured fallback. Own-PDF text keeps IDENTITY_LABELS and looksLikeSchedule unchanged.
+const INSURER_LABELS = IDENTITY_LABELS
+  .filter(source => source !== String.raw`\bpremium\b`)
+  .concat([
+    String.raw`policy\s*holder['’]?s?\s*(?:name|id|no|number|address|details|dob|age)\b`,
+    String.raw`\bpremium${SEP}`,
+    String.raw`\bpremium\b[^.;\n]{0,40}?(?:rs\.?|inr|₹)\s*\d`,
+    String.raw`\bpremium\s*(?:amount|paid|payable)?\s*(?:of\s*)?\d`,
+    String.raw`(?:total|annual|net|gross|base|instal?lment)\s+premium\s*(?:amount)?${SEP}`,
+    String.raw`\bpremium\b[^.;\n]{0,80}?\d{1,3}(?:,\d{2,3})+`,
+  ]);
+if (INSURER_LABELS.length !== IDENTITY_LABELS.length + 5) throw new Error('INSURER_LABELS: bare premium label not removed');
+const INSURER_LABEL = new RegExp(INSURER_LABELS.join('|'), 'iu');
+const INSURER_SCHEDULE = /\b(?:policy schedule|schedule of benefits|insured member|policy number|date of (?:commencement|issue))\b/i;
+/**
+ * Insurer-tier block test: true drops the text. Only for insurer pack text (chat windows, digest lines whose source is the insurer pack). It must
+ * never be used on own-document text, which keeps holdsIdentityLabel and looksLikeSchedule.
+ */
+export function insurerWindowBlocked(line) {
+  if (INSURER_SCHEDULE.test(line)) return true;
+  let valueNear = false;
+  const masked = line.replace(WORDING_ROLE, (phrase, offset) => {
+    const around = `${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`;
+    if (valueShapedNear(around)) valueNear = true;
+    return ' ';
+  });
+  return valueNear || INSURER_LABEL.test(masked);
+}
+
 /**
  * Like insurerPackLines but over sentence windows instead of raw lines: for chat v1 (ADR 0039 D9), where a cut-off PDF line is no answer. The
  * window is the evidence text a quote is cut from, so a quote of it is exact. The passages route keeps using insurerPackLines.
@@ -248,7 +301,7 @@ export function insurerPackWindows({ body, match, limit }) {
     const pageSha256 = shaOf.get(`${chunk.documentId}|${chunk.pageNumber}`);
     if (typeof pageSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(pageSha256)) continue;
     for (const { text: line } of sentenceWindows(chunk.text)) {
-      if (!match(line) || looksLikeSchedule('', line) || holdsIdentityLabel(line)) continue;
+      if (!match(line) || insurerWindowBlocked(line)) continue;
       found.push({ chunkId: String(chunk.id), documentId: String(chunk.documentId), page: chunk.pageNumber, pageSha256, line });
       if (found.length === limit) return found;
     }
