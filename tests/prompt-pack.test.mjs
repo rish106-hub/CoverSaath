@@ -141,8 +141,8 @@ test('unsupported number: not in the reference means unknown, never accepted', (
   assert.equal(numbersSupported('Room rent is capped at 5000 per day.', ['up to 1% of Sum Insured per day']), false);
 });
 
-test('chat_answer grounded-v4 tells the model to cite every id in factsUsed and never to say "your schedule"', () => {
-  assert.match(purposePromptVersion('chat_answer'), /chat_answer@grounded-v4$/);
+test('chat_answer grounded-v5 tells the model to cite every id in factsUsed and never to say "your schedule"', () => {
+  assert.match(purposePromptVersion('chat_answer'), /chat_answer@grounded-v5$/);
   assert.match(renderSystemPrompt('chat_answer', { schema: TASK_OUTPUT_SCHEMAS.chat_answer }), /Never address the reader as having something/);
   const system = renderSystemPrompt('chat_answer', { schema: TASK_OUTPUT_SCHEMAS.chat_answer });
   assert.match(system, /Always list in factsUsed the id attribute of every fact and passage the answer rests on/);
@@ -150,4 +150,22 @@ test('chat_answer grounded-v4 tells the model to cite every id in factsUsed and 
   // The chat service rejects an insurer-only answer that says "your schedule/policy/document" (modelRestsOnNothing); the prompt must not ask for it.
   assert.doesNotMatch(system, /add: Your schedule/);
   assert.doesNotMatch(system, /Do not quote passages word for word/);
+});
+
+test('chat_answer grounded-v5 rules: numbers without quotes, standard cover before add-on, add-on text stays on its add-on, no trailing "not stated" sentence', () => {
+  const system = renderSystemPrompt('chat_answer', { schema: TASK_OUTPUT_SCHEMAS.chat_answer });
+  assert.match(system, /without quotation marks/);
+  assert.match(system, /answer for the standard cover first/);
+  assert.match(system, /describes only that add-on, cover, option or plan/);
+  assert.match(system, /do not add a sentence about what the supplied text does not state/);
+  assert.match(system, /answer for each plan separately, start each part with that plan name as the label gives it/);
+  assert.doesNotMatch(system, /in double quotes/);
+  assert.doesNotMatch(system, /say the insurer decides which applies/);
+  // The unchanged anchors stay: the plan-option sentence (owner D4) and the cite-everything rule.
+  assert.match(system, /The plan option can change this\./);
+});
+
+test('chat_answer prompt names no insurer, plan or product (plan-agnostic)', () => {
+  const system = renderSystemPrompt('chat_answer', { schema: TASK_OUTPUT_SCHEMAS.chat_answer });
+  assert.doesNotMatch(system, /Optima|HDFC|Suraksha|Super Secure|Parenthood|\bStar\b|\bNiva\b|\bICICI\b/);
 });
