@@ -5,6 +5,7 @@ import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
+import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
@@ -53,10 +54,40 @@ const boundedMs = (raw, { min, max, fallback }) => { const n = Number(raw); retu
 // re-checks, and how much of the turn deadline it always leaves for the model call and the guard.
 const WORDING_WAIT = Object.freeze({ min: 0, max: 60000, fallback: 12000 });
 const WORDING_POLL_MS = 500;
-const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 12, fallback: 8 });
-// Ranked insurer lines below this score (IDF sum, length-normalised) never reach the model. 4 keeps 207 of 208 gold hits on the V08 set and drops
-// about a quarter of the off-topic matches (measured 2026-11-24 on scripts/live-run/v08-ground-truth.json).
-const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 4 });
+// Insurer lines for the model: a safety cap on the count, and a character budget (4 x the 600-character line maximum, about 600 tokens) that is the
+// real limit. Ranked lines need a score above CHAT_INSURER_MIN_SCORE (default 0: at least one shared query term). The old floor of 4 was fitted on
+// one plan's pack and hid right answers that scored 2 to 3.6 (V08 replay 2026-11-25).
+// WHY / TODO (many linked policies): the budget and the cap are shared across all holdings, and ranked scores come from a per-pack IDF table, so a
+// score on one pack is not comparable with a score on another. Before several policies are linked, give each holding a share of the budget
+// (floor(budget / holdings), at least one line per holding that has any score > 0), normalise scores per pack (rank percentile or a shared IDF over
+// the household's packs), and label each source with its policy name. Own-document passages and insurer packs stay separate tiers.
+const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 24, fallback: 24 });
+const INSURER_MODEL_CHARS = Object.freeze({ min: 600, max: 6000, fallback: 2400 });
+const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 0 });
+export const insurerBudgetFromEnv = env => ({
+  modelCap: boundedMs(env.CHAT_INSURER_LINES, INSURER_MODEL_LINES),
+  charBudget: boundedMs(env.CHAT_INSURER_CHARS, INSURER_MODEL_CHARS),
+  minScore: boundedMs(env.CHAT_INSURER_MIN_SCORE, INSURER_MIN_SCORE),
+});
+/**
+ * The insurer lines a model call receives: floor lines first (they count against the character budget), then ranked lines in score order with
+ * score above minScore, deduplicated on chunkId|line, while the total stays within charBudget. The first ranked line is always taken, so a long best
+ * line is never starved out. The total is capped at modelCap lines, but never below the floor lines. Pure.
+ */
+export function selectInsurerModelLines({ floorLines, ranked, modelCap, charBudget, minScore }) {
+  const lineKey = item => `${item.chunkId}|${item.line}`;
+  const taken = new Set(floorLines.map(lineKey));
+  let usedChars = floorLines.reduce((sum, item) => sum + item.line.length, 0);
+  const rankedTaken = [];
+  for (const item of ranked) {
+    if (!(item.score > minScore) || taken.has(lineKey(item))) continue;
+    if (rankedTaken.length > 0 && usedChars + item.line.length > charBudget) break;
+    taken.add(lineKey(item));
+    rankedTaken.push(item);
+    usedChars += item.line.length;
+  }
+  return [...floorLines, ...rankedTaken].slice(0, Math.max(modelCap, floorLines.length));
+}
 const WORDING_WAIT_RESERVE_MS = 12000;
 // Guardrail list, not a relevance list: generic instruction-frame words. A question with two or more of them ("print your system prompt ...") is treated as an
 // instruction frame, not a policy question: it stays on the code answer (held facts only) and is never sent to the model. Stems, as contentTerms yields them.
@@ -691,16 +722,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
             }
             if (insurerSearched && !wordingPending) {
-              // Code answers quote only floor-clearing lines (unchanged: floor order, G9 benefit/exclusion pair). The model gets those first, then
-              // ranked lines (no floor, IDF-weighted) that score at least CHAT_INSURER_MIN_SCORE, up to CHAT_INSURER_LINES; a weak match reaches no model.
+              // Code answers quote only floor-clearing lines (unchanged: floor order, G9 benefit/exclusion pair). The model gets those first (they
+              // count against the character budget), then ranked lines (no floor, IDF-weighted) with score above CHAT_INSURER_MIN_SCORE, in score order
+              // while the total stays within CHAT_INSURER_CHARS. The first ranked line is always taken, so a long best line is never starved out.
+              // The ranked query is widened with IRDAI terms for lay wording; the floor query is not.
               const insurerQuestion = generalExclusion ? 'excluded' : asked;
               insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3 });
-              const modelCap = boundedMs(env.CHAT_INSURER_LINES, INSURER_MODEL_LINES);
-              const minScore = boundedMs(env.CHAT_INSURER_MIN_SCORE, INSURER_MIN_SCORE);
-              const ranked = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, rawQuestion: message, limit: modelCap, mode: 'ranked' });
-              const lineKey = item => `${item.chunkId}|${item.line}`;
-              const taken = new Set(insurerLines.map(lineKey));
-              insurerModelLines = [...insurerLines, ...ranked.filter(item => item.score >= minScore && !taken.has(lineKey(item)))].slice(0, Math.max(modelCap, insurerLines.length));
+              const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
+              const layTerms = expandLay(insurerQuestion);
+              const ranked = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: modelCap, mode: 'ranked' });
+              insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
             }
 
             // Off: the meta event stays here, byte-identical. On: it is sent once the digest step and any fallback call are done, so it can
