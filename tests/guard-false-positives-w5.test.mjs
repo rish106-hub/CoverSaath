@@ -83,3 +83,29 @@ test('W5: masked rules stay fast on 2 MB inputs', () => {
   const perInput = (performance.now() - t0) / inputs.length;
   assert.ok(perInput < 400, `${perInput} ms per input`);
 });
+
+test('W5 review: claim procedure masks only procedural tails; favourable tails and double negatives still fail', () => {
+  for (const bad of [
+    'Your claim will be processed successfully.',
+    'Your claim will be reviewed favourably.',
+    'Your claim will be processed in your favour.',
+    'Your claim will be processed without any problem.',
+    'Your claim will be processed with no deduction.',
+    'Your claims will be processed and you get the full amount.',
+    'Your claim will be processed quickly and the money credited.',
+    'Your claim will be processed for full payout.',
+    'Your claim will be processed for 100% reimbursement.',
+    'Your claim will be processed: approved.',
+    "You can't not be guaranteed payment.",
+    'It is never not guaranteed.',
+    'The insurer may issue the guarantee of payment, so you are covered.',
+  ]) assert.notEqual(outcome(bad), null, bad);
+  for (const ok of [
+    'The claim will be processed within 15 days.',
+    'The claim will be processed by the TPA within 30 days of the last document.',
+    'Claims will be assessed against the policy terms.',
+    'Your claim will be reviewed once the documents are received.',
+    'I cannot approve or guarantee a claim.',
+    'Cover is not guaranteed.',
+  ]) assert.equal(outcome(ok), null, ok);
+});

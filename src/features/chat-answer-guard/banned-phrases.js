@@ -14,7 +14,8 @@ function negatedGuarantee(words, i) {
   for (let j = i - 1, steps = 0; j >= 0 && steps < 4; j -= 1, steps += 1) {
     const w = bare(words[j]);
     if (/[.;:!?,]$/u.test(w)) return false; // a clause break before the guarantee: nothing negates it
-    if (NEGATORS.has(w)) return true;
+    // A double negative ("can't not be guaranteed", "never not guaranteed") is a promise: a second negator just before the first one cancels it.
+    if (NEGATORS.has(w)) return ![words[j - 1], words[j - 2]].some((x) => x !== undefined && NEGATORS.has(bare(x)));
     if (!BRIDGE.has(w)) return false;
   }
   return false;
@@ -28,7 +29,8 @@ function issuedGuaranteeOfPayment(words, i) {
   if ([...before.slice(1), words[i], after[0] ?? ''].some((x) => /[.;:!?,]$/u.test(x))) return false;
   const [m, v, d] = before.map((x) => bare(x));
   return before.length === 3 && /^(?:may|might|can|could)$/u.test(m) && v === 'issue' && /^(?:the|a)$/u.test(d)
-    && bare(after[0] ?? '') === 'of' && bare(after[1] ?? '').replace(/\W+$/u, '') === 'payment';
+    && bare(after[0] ?? '') === 'of' && bare(after[1] ?? '').replace(/\W+$/u, '') === 'payment'
+    && !/[,:]$/u.test(after[1] ?? ''); // "guarantee of payment, so you are covered" adds a claim: no mask
 }
 function guaranteeRule() {
   return Object.freeze({
@@ -87,9 +89,18 @@ const REFUSAL_TO_PREDICT = new RegExp(
   + `(?:predict|say|tell|know|promise|confirm|decide)\\s+(?:you\\s+)?(?:whether|if)\\s+`
   + `(?:(?:a|the|any|this|that|your|my|his|her|their|our|such|claim|claims|it|cashless|reimbursement|request|bill|bills)\\s+){0,3}`
   + `(?:will\\s+(?:definitely\\s+|surely\\s+)?be|will\\s+get)\\s+${OUTCOME_VERB}(?:\\s+(?:or|and)\\s+${OUTCOME_VERB})?\\b`, 'giu');
-// Claim procedure, not outcome: "The claim will be processed within 15 days".
-// Refused when an outcome word follows in the same sentence ("Your claim will be processed and approved" still fails).
-const CLAIM_PROCEDURE = /\bclaims?\s+will\s+be\s+(?:processed|assessed|reviewed|examined|registered|investigated|scrutini[sz]ed)\b(?![^.;:!?]*\b(?:paid|approved|settled|accepted|rejected|denied|reimbursed|honou?red|cleared|admitted|payable|in\s+full)\b)/giu;
+// Claim procedure, not outcome: "The claim will be processed within 15 days". Allowlist, not denylist: the span is masked only when the
+// rest of the sentence is nothing but procedural tails (a time limit, who handles it, after documents arrive, against the policy terms)
+// and the sentence then ends. Any other tail ("processed successfully", "for full payout", "processed: approved") keeps the rule firing.
+const PROCEDURE_TAIL = [
+  String.raw`(?:within|in)\s+\d+\s+(?:working\s+)?(?:days?|hours?)(?:\s+of\s+(?:the\s+)?(?:last\s+|final\s+)?(?:documents?|papers?|intimation|request))?`,
+  String.raw`by\s+the\s+(?:tpa|insurer|insurance\s+company)`,
+  String.raw`(?:after|once)\s+(?:all\s+)?(?:the\s+)?(?:documents?|papers?)\s+(?:are\s+|is\s+)?(?:received|submitted)`,
+  String.raw`(?:against|as\s+per|under)\s+(?:the\s+)?(?:policy\s+)?(?:terms(?:\s+and\s+conditions)?|wording|conditions)(?:\s+of\s+(?:the|your)\s+policy)?`,
+].join('|');
+const CLAIM_PROCEDURE = new RegExp(
+  String.raw`\bclaims?\s+will\s+be\s+(?:processed|assessed|reviewed|examined|registered|investigated|scrutini[sz]ed)`
+  + String.raw`(?:\s+(?:${PROCEDURE_TAIL})(?:,?\s+(?:and\s+)?(?:${PROCEDURE_TAIL})){0,2})?(?=\s*(?:[.;!?]|\n|$))`, 'giu');
 
 // G1: promises about a claim outcome. Only the insurer or TPA decides.
 export const OUTCOME_PROMISE_PHRASES = Object.freeze([
