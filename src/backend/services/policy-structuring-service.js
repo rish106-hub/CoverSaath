@@ -199,7 +199,7 @@ export function createPolicyStructuringService({
         throw error;
       }
       const finish = async fields => {
-        try { await services.policyStructuring.finishJob({ jobId: row.id, ...fields }); } catch (error) { onError({ code: clientCode(error) }); }
+        try { await services.policyStructuring.finishJob({ jobId: row.id, ...fields }); } catch (error) { onError({ code: clientCode(error), gatewayCode: error?.code }); }
       };
       const entry = { running: true };
       jobs.set(key, entry);
@@ -209,7 +209,7 @@ export function createPolicyStructuringService({
         if (beating) return;
         beating = true;
         services.policyStructuring.heartbeatJob({ jobId: row.id })
-          .catch(error => onError({ code: clientCode(error) }))
+          .catch(error => onError({ code: clientCode(error), gatewayCode: error?.code }))
           .finally(() => { beating = false; });
       }, heartbeatMs);
       heartbeat.unref?.();
@@ -227,7 +227,7 @@ export function createPolicyStructuringService({
         .catch(async error => {
           const code = clientCode(error);
           await finish({ status: 'failed', errorCode: code });
-          onError({ code });
+          onError({ code, gatewayCode: error?.code });
         })
         .finally(() => { clearInterval(heartbeat); jobs.delete(key); });
       return statusBody('running');

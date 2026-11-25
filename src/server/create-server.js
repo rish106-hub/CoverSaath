@@ -150,7 +150,7 @@ export function createApiServer({
   // Metadata-only provider events (outcome, latency, tokens, cost); never prompt or output text.
   const onProviderEvent = event => {
     metrics.recordModelCall({ task: event.task, outcome: event.outcome, latencyMs: event.latencyMs, costUsd: event.costUsd });
-    logger.provider({ provider: 'google', task: event.task, outcome: event.outcome, code: event.outcome === 'ok' ? null : event.outcome, latencyMs: event.latencyMs, inputTokens: event.inputTokens, outputTokens: event.outputTokens, costMicroUsd: Math.round((event.costUsd ?? 0) * 1_000_000) });
+    logger.provider({ provider: 'google', task: event.task, outcome: event.outcome, code: event.outcome === 'ok' ? null : event.outcome, reason: event.reason, latencyMs: event.latencyMs, inputTokens: event.inputTokens, outputTokens: event.outputTokens, costMicroUsd: Math.round((event.costUsd ?? 0) * 1_000_000) });
     const outcome = String(event.outcome ?? '').toLowerCase();
     recordEvent({
       name: 'provider_call', provider: 'google', outcome: /^[a-z0-9_.-]{1,64}$/.test(outcome) ? outcome : 'error',
@@ -192,7 +192,7 @@ export function createApiServer({
       loadKnownIdentifiers,
       createModelCall: createStructuringModelCall,
       env,
-      onError: event => { metrics.recordPrivacyRefusal(event.code); logger.log(structuringFailureLevel(event.code), 'policy_structuring_failed', { errorCode: safeCode(event.code) }); },
+      onError: event => { metrics.recordPrivacyRefusal(event.code); logger.log(structuringFailureLevel(event.gatewayCode), 'policy_structuring_failed', { errorCode: safeCode(event.code) }); },
     });
     return structuringService;
   };
@@ -365,7 +365,7 @@ export function createApiServer({
       // A backend that could not be built is wrapped as BACKEND_UNAVAILABLE; the cause is what an operator needs to see.
       const wrapped = error?.code === 'BACKEND_UNAVAILABLE' && error.cause && typeof error.cause === 'object';
       const subject = wrapped ? error.cause : error;
-      logger.failure(subject, { requestId, status });
+      logger.failure(subject, { requestId, status, ...(unexpected ? { level: 'warn' } : {}) });
       metrics.recordPrivacyRefusal(error?.code);
       // Only unexpected failures are reported: a 500, a 5xx with no application code, an internal error that the route
       // answered with a 4xx, or a backend that failed to build. An expected 503 that carries a deliberate code

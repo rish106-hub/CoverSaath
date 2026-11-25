@@ -28,7 +28,7 @@ const EXPECTED_SERVICE_EVENTS = new Set([
   'holding_consent_inactive',
   'policy_digest_queued', 'policy_digest_superseded', 'policy_digest_no_consent', 'policy_digest_lease_lost', 'policy_digest_consent_revoked',
   'policy_digest_stored', 'policy_digest_not_stored',
-  'policy_doc_prose_fallback', 'chat_answer_dropped', 'chat_wording_wait',
+  'policy_doc_prose_fallback', 'chat_wording_wait',
   'fss_pull_skipped', 'fss_pull_dropped', 'fss_notice_dropped', 'fss_handoff_states', 'fss_handoff_state', 'fss_backfilled', 'fss_redriven',
   'fss_send_resumed', 'fss_pull_stored', 'fss_pull_busy', 'fss_chat_expedite',
   'document_scanning_disabled',
@@ -38,20 +38,41 @@ const EXPECTED_SERVICE_OUTCOMES = Object.freeze({
   fss_handoff_send_failed: new Set(['doc_not_ready', 'names_missing']),
   fss_pull_failed: new Set(['pack_not_available', 'version_mismatch']),
 });
+// Guard checks after which the chat turn retries or falls back to the fixed card (the guard's RETRYABLE set). A drop on any other
+// check (advice, outcome promise, identifier echo, contact, shape) is a model breaking a safety rule and stays at warn. This is a
+// pinned copy because shared code cannot import features; tests/log-levels-201.test.mjs asserts it equals the guard's own set.
+export const RETRYABLE_GUARD_CHECKS = Object.freeze(['citation_present', 'quote_exact', 'number_grounded']);
+const RETRYABLE_GUARD_CHECK_SET = new Set(RETRYABLE_GUARD_CHECKS);
+const onlyRetryableChecks = checks => Array.isArray(checks) && checks.length > 0 && checks.every(check => RETRYABLE_GUARD_CHECK_SET.has(check));
 export function serviceEventLevel(event, fields = {}) {
   const name = String(event ?? '').replace(/\./g, '_');
+  // Conditional on the checks: an unknown or empty list is not proof the drop was routine, so it warns.
+  if (name === 'chat_answer_dropped') return onlyRetryableChecks(fields?.checks) ? 'info' : 'warn';
   if (EXPECTED_SERVICE_EVENTS.has(name)) return 'info';
   return EXPECTED_SERVICE_OUTCOMES[name]?.has(fields?.outcome) ? 'info' : 'warn';
 }
 
 // Provider outcomes that are the gateway refusing or being unconfigured, not a provider failing. `ungated_model_input` (a privacy
 // gate bypass), `reservation_exceeded` (a cost overrun) and every provider_* error class stay at warn.
+// `provider_unavailable` is conditional (see PROVIDER_UNAVAILABLE_WARN_REASONS): a missing key or missing rates is a deployment
+// misconfiguration an operator must fix, so it warns.
 const EXPECTED_PROVIDER_OUTCOMES = new Set([
-  'budget_refused', 'budget_not_configured', 'live_not_configured', 'provider_unavailable', 'input_limit', 'gateway_busy', 'reservation_limit', 'aborted', 'provider_aborted',
+  'budget_refused', 'budget_not_configured', 'live_not_configured', 'input_limit', 'gateway_busy', 'reservation_limit', 'aborted', 'provider_aborted',
 ]);
-// Structuring failure codes that are a deliberate budget stop.
-const EXPECTED_STRUCTURING_CODES = new Set(['STRUCTURING_BUDGET_REFUSED']);
-export const structuringFailureLevel = code => (EXPECTED_STRUCTURING_CODES.has(code) ? 'info' : 'warn');
+const PROVIDER_UNAVAILABLE_WARN_REASONS = new Set(['key_missing', 'rates_missing']);
+export const providerCallLevel = (outcome, reason) => {
+  if (outcome === 'ok') return 'info';
+  if (outcome === 'provider_unavailable') return PROVIDER_UNAVAILABLE_WARN_REASONS.has(reason) ? 'warn' : 'info';
+  return EXPECTED_PROVIDER_OUTCOMES.has(outcome) ? 'info' : 'warn';
+};
+// Structuring failures are levelled from the raw gateway code, not the client code: several gateway codes collapse into
+// STRUCTURING_BUDGET_REFUSED, but only a deliberate budget stop is expected. reservation_exceeded (a cost overrun),
+// reservation_limit and input_limit signal a problem to look at, so they warn.
+const EXPECTED_STRUCTURING_GATEWAY_CODES = new Set(['budget_refused']);
+export const structuringFailureLevel = gatewayCode => (EXPECTED_STRUCTURING_GATEWAY_CODES.has(gatewayCode) ? 'info' : 'warn');
+
+// A 401 or 403 is a credential or permission problem worth seeing in volume; any other 4xx is the client's input and is info.
+const failureLevel = status => (status >= 500 || !status ? 'error' : status === 401 || status === 403 ? 'warn' : 'info');
 
 export const safeCode = value => (typeof value === 'string' && CODE.test(value) ? value : null);
 const safeId = value => (typeof value === 'string' && SAFE_ID.test(value) ? value : null);
@@ -180,10 +201,10 @@ export function createLogger({ env = process.env, destination, level, service = 
         status: code, durationMs: safeInt(durationMs, 0, 86_400_000), errorCode: safeCode(errorCode), ...(aborted ? { aborted: true } : {}),
       });
     },
-    /** A failed request or background task: class, code, status; stack frames only for unexpected failures. A 4xx is the client's error and logs at info (#201). */
+    /** A failed request or background task: class, code, status; stack frames only for unexpected failures. A 401 or 403 logs at warn, any other 4xx at info (#201). */
     failure(error, { requestId, status, event = 'request_failed', level: levelName } = {}) {
       const described = describeError(error, { frames: !(status >= 100 && status < 500) });
-      write(levelName ?? (status >= 500 || !status ? 'error' : 'info'), event, { requestId: safeId(requestId), ...described, ...(status ? { status: safeInt(status, 100, 599) } : {}) });
+      write(levelName ?? failureLevel(status), event, { requestId: safeId(requestId), ...described, ...(status ? { status: safeInt(status, 100, 599) } : {}) });
     },
     /** One line per audit-chain append: what happened to which opaque record. The audit payload is never logged. */
     audit({ action, resourceType, resourceId, actorType, householdId, caseId } = {}) {
@@ -193,8 +214,9 @@ export function createLogger({ env = process.env, destination, level, service = 
       });
     },
     /** One line per model/OCR provider call: outcome and counts only, never prompt, output or provider error text. */
-    provider({ provider, task, outcome, code, latencyMs, inputTokens, outputTokens, costMicroUsd, requestId } = {}) {
-      write(outcome === 'ok' || EXPECTED_PROVIDER_OUTCOMES.has(outcome) ? 'info' : 'warn', 'provider_call', {
+    provider({ provider, task, outcome, code, reason, latencyMs, inputTokens, outputTokens, costMicroUsd, requestId } = {}) {
+      // `reason` only decides the level; it is not written to the line.
+      write(providerCallLevel(outcome, reason), 'provider_call', {
         requestId: safeId(requestId), provider: safeId(provider), task: safeId(task), outcome: safeId(String(outcome ?? '')),
         errorCode: safeCode(code), latencyMs: safeInt(Math.round(latencyMs), 0, 86_400_000),
         inputTokens: safeInt(inputTokens, 0, 1e9), outputTokens: safeInt(outputTokens, 0, 1e9), costMicroUsd: safeInt(costMicroUsd, 0, 1e12),

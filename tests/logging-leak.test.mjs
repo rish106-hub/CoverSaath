@@ -302,10 +302,10 @@ test('the real Sentry SDK, wired with the production options, sends no identifie
 });
 
 // #201: warn means a real problem. Expected paths log at info, real problems stay at warn; names and fields are unchanged.
-test('log levels: a 4xx failure logs at info, a 5xx at error, a client error keeps its code', () => {
+test('log levels: a non-auth 4xx failure logs at info, a 5xx at error, a client error keeps its code', () => {
   const out = sink();
   const logger = createLogger({ destination: out, level: 'trace' });
-  logger.failure(Object.assign(new Error('x'), { code: 'CONSENT_REQUIRED' }), { requestId: 'req_a', status: 403 });
+  logger.failure(Object.assign(new Error('x'), { code: 'CONSENT_REQUIRED' }), { requestId: 'req_a', status: 409 });
   logger.failure(Object.assign(new Error('x'), { code: 'NOT_FOUND' }), { requestId: 'req_b', status: 404 });
   logger.failure(new Error('x'), { requestId: 'req_c', status: 500 });
   const lines = out.lines();
@@ -330,6 +330,6 @@ test('log levels: service events for consent gone, feature off and a missing pac
   assert.equal(serviceEventLevel('fss_handoff_send_failed', { outcome: 'send_error' }), 'warn');
   assert.equal(serviceEventLevel('policy_digest.call_failed'), 'warn');
   assert.equal(serviceEventLevel('rate_limit_store_unavailable'), 'warn');
-  assert.equal(structuringFailureLevel('STRUCTURING_BUDGET_REFUSED'), 'info');
-  assert.equal(structuringFailureLevel('STRUCTURING_PRIVACY_GATE_REFUSED'), 'warn');
+  assert.equal(structuringFailureLevel('budget_refused'), 'info');
+  assert.equal(structuringFailureLevel('ungated_model_input'), 'warn');
 });
