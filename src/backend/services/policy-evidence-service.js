@@ -270,12 +270,15 @@ const INSURER_LABELS = IDENTITY_LABELS
 if (INSURER_LABELS.length !== IDENTITY_LABELS.length + 5) throw new Error('INSURER_LABELS: bare premium label not removed');
 const INSURER_LABEL = new RegExp(INSURER_LABELS.join('|'), 'iu');
 const INSURER_SCHEDULE = /\b(?:policy schedule|schedule of benefits|insured member|policy number|date of (?:commencement|issue))\b/i;
+// Specimen schedule rows in public wording: a schedule-style label directly followed (optional colon or dash, at most 3 characters) by a number or a date.
+// A label in rule prose ("during the Policy Period", "the Sum Insured is payable") has no value next to it and stays.
+const INSURER_SCHEDULE_VALUE = new RegExp(String.raw`\b(?:sum\s+insured|policy\s+period|period\s+of\s+insurance|policy\s+(?:no|number)|premium|date\s+of\s+birth|start\s+date|end\s+date)\b[\s:\-–.]{0,3}(?:rs\.?\s*|inr\s*|₹\s*)?(?:\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d)`, 'i');
 /**
  * Insurer-tier block test: true drops the text. Only for insurer pack text (chat windows, digest lines whose source is the insurer pack). It must
  * never be used on own-document text, which keeps holdsIdentityLabel and looksLikeSchedule.
  */
 export function insurerWindowBlocked(line) {
-  if (INSURER_SCHEDULE.test(line)) return true;
+  if (INSURER_SCHEDULE.test(line) || INSURER_SCHEDULE_VALUE.test(line)) return true;
   let valueNear = false;
   const masked = line.replace(WORDING_ROLE, (phrase, offset) => {
     const around = `${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`;

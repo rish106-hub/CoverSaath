@@ -102,3 +102,28 @@ test('digest validator: insurer line with cancel and premium wording passes, the
   const row = { ...line('ip:d1:39'), quote: 'Policyholder: Example Person Name.', statement: 'Policyholder row.' };
   assert.deepEqual(validateLines([row], schedule).dropped, { identity_label: 1 });
 });
+
+test('insurer tier drops specimen value rows but keeps schedule labels used in rule prose', () => {
+  for (const line of ['Sum Insured: 5,00,000', 'Policy Period: 01/04/2025 to 31/03/2026', 'Policy Period 01-Apr-2025 to 31-Mar-2026 Sum Insured 500000']) {
+    assert.equal(insurerWindowBlocked(line), true, line);
+  }
+  for (const line of [P39A, 'The cover continues at any time during the Policy Period, subject to the terms of this Policy.']) {
+    assert.equal(insurerWindowBlocked(line), false, line);
+  }
+  const rows = insurerPackWindows({ body: body(`${P39A}\nSum Insured: 5,00,000\nPolicy Period: 01/04/2025 to 31/03/2026`), match: () => true, limit: 50 }).map(hit => hit.line).join('\n');
+  assert.match(rows, /7 days’ written notice/);
+  assert.doesNotMatch(rows, /5,00,000|31\/03\/2026/);
+});
+
+test('digest validator: statement is always strict, an insurer quote stays at the insurer tier', () => {
+  const quote = 'The Policyholder may cancel this Policy by giving 7 days’ written notice and the Company shall refund a pro-rata premium.';
+  const ctx = {
+    sections: [{ key: 'waiting', topics: ['initial_waiting'] }],
+    sources: new Map([['ip:d1:39', { source: 'insurer_wording', text: quote, page: 39, documentId: 'd1', versionId: 'v1' }]]),
+  };
+  const line = statement => ({ section: 'waiting', sub: 'initial', topic: 'initial_waiting', ref: 'ip:d1:39', quote, statement, status: 'extracted_unverified' });
+  for (const statement of ['Refund of premium on cancellation.', 'The Policyholder may cancel with 7 days written notice.']) {
+    assert.deepEqual(validateLines([line(statement)], ctx).dropped, { identity_label: 1 }, statement);
+  }
+  assert.deepEqual(validateLines([line('Cancel with 7 days written notice, pro-rata refund.')], ctx).dropped, {});
+});

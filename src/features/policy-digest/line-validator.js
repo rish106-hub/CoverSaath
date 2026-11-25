@@ -50,9 +50,11 @@ export function dropReason(line, ctx) {
     if (firstMatch(OUTCOME_PROMISE_PHRASES, text)) return 'outcome_promise';
     if (containsIdentifier(text)) return 'identifier';
     if (containsContactValue(text)) return 'contact';
-    // Insurer pack lines are public wording: the insurer-tier test lets rule prose ("The Policyholder may cancel ... premium") through. Own PDF lines keep the strict label test.
-    if (source.source === 'insurer_wording' ? insurerWindowBlocked(text) : holdsIdentityLabel(text)) return 'identity_label';
   }
+  // The model-written statement always gets the strict label test, whatever the source: own windows ride in the same call, so own wording could be
+  // paraphrased into a statement under an insurer ref. Only an insurer quote (public wording, verbatim) gets the insurer-tier test; own quotes stay strict.
+  if (holdsIdentityLabel(statement)) return 'identity_label';
+  if (source.source === 'insurer_wording' ? insurerWindowBlocked(quote) : holdsIdentityLabel(quote)) return 'identity_label';
   // 6. statement shape, and no own-document claim on an insurer line
   if (statement.length < 1 || statement.length > STATEMENT_MAX || BAD_STATEMENT_CHARS.test(statement)) return 'statement_format';
   if (source.source !== 'own_pdf' && OWN_DOCUMENT_CLAIM.test(statement)) return 'own_claim_on_insurer';
