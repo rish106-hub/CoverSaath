@@ -23,6 +23,7 @@ import { handlePolicySlotRoute } from './policy-slot-routes.js';
 import { handleHoldingFactsRoute } from './holding-facts-routes.js';
 import { handleHoldingIntakeRoute } from './holding-intake-routes.js';
 import { handleHoldingMemoryDocumentRoute } from './holding-memory-document-routes.js';
+import { handleHouseholdMemoryRoute } from './household-memory-routes.js';
 import { handleHoldingRecordsRoute } from './holding-records-routes.js';
 import { handleChatV1Route } from './chat-v1-routes.js';
 import { handleHoldingProductRoute } from './holding-product-routes.js';
@@ -431,6 +432,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     const holdingFacts = await handleHoldingFactsRoute({ req, url, principal, services }); if (holdingFacts) return holdingFacts;
     const holdingIntake = await handleHoldingIntakeRoute({ req, url, principal, services }); if (holdingIntake) return holdingIntake;
     const holdingMemoryDocument = await handleHoldingMemoryDocumentRoute({ req, url, principal, services }); if (holdingMemoryDocument) return holdingMemoryDocument;
+    const householdMemory = await handleHouseholdMemoryRoute({ req, url, principal, services }); if (householdMemory) return householdMemory;
     const holdingDocuments = await handleHoldingDocumentsRoute({ req, url, principal, services }); if (holdingDocuments) return holdingDocuments;
     const holdingRecords = await handleHoldingRecordsRoute({ req, url, principal, services }); if (holdingRecords) return holdingRecords;
     const chatV1 = await handleChatV1Route({ req, url, principal, services }); if (chatV1) return chatV1;

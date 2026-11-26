@@ -18,25 +18,29 @@ const PINCODE = /^[0-9]{6}$/;
 const coded = (code, message, statusCode, extra = {}) => Object.assign(new Error(message), { code, statusCode, ...extra });
 const notFound = () => coded('HOLDING_NOT_FOUND', 'Holding was not found.', 404);
 
+// Confirmed UIN of the holding's profile -> registry product -> insurer id. Null when any link is missing.
+// Module-level so the household cover memory can resolve a holding's insurer the same way the hospital list does.
+export async function insurerOfHolding(holding, { holdingRepository, referenceCache }) {
+  if (!holding.policyProfileId) return null;
+  const uin = await holdingRepository.confirmedProfileUin({ householdId: holding.householdId, policyProfileId: holding.policyProfileId });
+  if (!uin) return null;
+  const row = await referenceCache.get(REGISTRY_CACHE_KEY);
+  if (!row || row.signature !== signatureFor(row.body) || !Array.isArray(row.body?.products)) return null;
+  const ids = new Set(row.body.products.filter(item => normalUin(item.uinRaw) === uin).map(item => item.insurerId).filter(value => typeof value === 'string' && value.length > 0));
+  return ids.size === 1 ? [...ids][0] : null;
+}
+
 export function createNetworkHospitalService({ repository, holdingRepository, policyHoldings, referenceCache, analytics = null, env = process.env, client = null }) {
   for (const [name, dep] of Object.entries({ repository, holdingRepository, policyHoldings, referenceCache })) if (!dep) throw new TypeError(`createNetworkHospitalService needs ${name}.`);
   let built = client;
   const reference = () => { built ??= createInsuranceDataClient({ env }); return built; };
   const requireEnabled = () => { if (!holdingsEnabled(env)) throw coded('HOLDINGS_DISABLED', 'Holdings are disabled.', 503); };
 
-  // Confirmed UIN of the holding's profile -> registry product -> insurer id. Null when any link is missing.
-  async function insurerOf(holding) {
-    if (!holding.policyProfileId) return null;
-    const uin = await holdingRepository.confirmedProfileUin({ householdId: holding.householdId, policyProfileId: holding.policyProfileId });
-    if (!uin) return null;
-    const row = await referenceCache.get(REGISTRY_CACHE_KEY);
-    if (!row || row.signature !== signatureFor(row.body) || !Array.isArray(row.body?.products)) return null;
-    const ids = new Set(row.body.products.filter(item => normalUin(item.uinRaw) === uin).map(item => item.insurerId).filter(value => typeof value === 'string' && value.length > 0));
-    return ids.size === 1 ? [...ids][0] : null;
-  }
+  const insurerOf = holding => insurerOfHolding(holding, { holdingRepository, referenceCache });
 
   return Object.freeze({
     enabled: () => holdingsEnabled(env),
+    insurerOf,
 
     async importHospitals() {
       requireEnabled();

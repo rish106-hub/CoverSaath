@@ -28,6 +28,8 @@ import { createPolicyFactsService, POLICY_FACTS_JOB_KIND, policyFactsDedupeKey }
 import { NORMALISER_VERSION } from '../../features/policy-facts/normalisers.js';
 import { createNetworkHospitalService } from './network-hospital-service.js';
 import { NetworkHospitalRepository } from '../repositories/network-hospital-repository.js';
+import { createInsurerContacts } from './insurer-contacts.js';
+import { createHouseholdMemoryService } from './household-memory-service.js';
 import { createHoldingProductService, DETECT_INSURER_JOB_KIND } from './holding-product-service.js';
 import { HOLDING_CREATE_JOB_KIND, HOLDING_JOB_MAX_ATTEMPTS } from '../../contracts/holdings.js';
 import { createHash } from 'node:crypto';
@@ -231,10 +233,18 @@ export function createBackendServices(database, options = {}) {
 
   const networkHospitals = createNetworkHospitalService({ repository: new NetworkHospitalRepository(database), holdingRepository: holdingProductRepository, policyHoldings, referenceCache: new ReferenceCacheRepository(database), analytics, env: options.env ?? process.env, client: options.referenceClient ?? null });
 
+  // The household cover memory (ADR 0041): one file across all holdings, rendered on demand, nothing stored (services/household-memory-service.js).
+  const hospitalRepository = new NetworkHospitalRepository(database);
+  const insurerContacts = createInsurerContacts({ referenceCache: referenceCacheRepository, client: options.referenceClient ?? null, env: options.env ?? process.env });
+  const householdMemory = createHouseholdMemoryService({
+    database, holdingRepository: holdingPipelineRepository, holdings, repository: new MemoryDocumentRepository(database, shared), declarations, premiums, households,
+    policyDigests, insurerContacts, networkHospitals, hospitalRepository, personRecordRepository, userDataRepository, env: options.env ?? process.env, clock: options.clock,
+  });
+
   const policySlots = createPolicySlotService({ repository: new PolicySlotRepository(database, { clock: options.clock }), access, env: options.env ?? process.env, client: options.razorpayClient ?? null });
 
   return {
-    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, policySlots, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
+    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, policySlots, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
     holdings, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,
