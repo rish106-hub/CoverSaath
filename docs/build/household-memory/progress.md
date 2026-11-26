@@ -6,3 +6,4 @@
 2026-11-26 F1 built feat/cover-memory-page 8930c28 evals 8/8 (main thread re-ran vitest 52/52 + tsc); R2 Opus review dispatched
 2026-11-26 R2 FIX-FIRST: inline UIN -> 502, ^id anchors break citations, weak 404/503 asserts; fix builder dispatched. Follow-up (not in PR-F): byte cap while reading text bodies in BFF send (shared with memory-document).
 2026-11-26 F1 fix b836eb4 (servableMarkdown: inline UIN + ^anchors), vitest 64/64 re-run by main; PR-F CoverSaath-Frontend#127 opened, CI watching
+2026-11-26 PR-F CoverSaath-Frontend#127 merged 727a46c (CI green; e2e t8-shell E9 flaked once on /home, passed on rerun)
