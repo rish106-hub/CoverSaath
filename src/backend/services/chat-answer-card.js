@@ -44,7 +44,7 @@ export function splitAnswerText(text) {
  *   wording:   [{ documentId, page, ref, text, tier }]  the clause window or passage text the answer rests on
  *   facts:     [{ factId, factKey, status, tier, documentId, page, quote, valueText }]
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [] }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [] }) {
   const evidence = {};
   const sources = [];
   for (const item of wording) {
@@ -88,7 +88,8 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [] }) {
     conditions: [],
     sources: found ? sources : [],
     gaps: [],
-    actions: found ? [] : [{ kind: 'call_insurer', label: 'Call the number on your policy card' }],
+    // A caller-supplied action (a contact reference, never a value) is kept only on a found card; the guard resolves and checks it (C10).
+    actions: found ? actions : [{ kind: 'call_insurer', label: 'Call the number on your policy card' }],
     followups: [],
     speech: null,
     answer,
@@ -98,8 +99,8 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [] }) {
 }
 
 /** Builds, guards and returns { card, released, failedChecks }. `card` is always a guard-released card (never the raw draft). */
-export function guardTurnAnswer(turn) {
+export function guardTurnAnswer(turn, { contacts = {} } = {}) {
   const { card, evidence } = buildTurnCardDraft(turn);
-  const result = guardAnswerCard({ card, evidence, ruleResults: {}, mode: 'text' });
+  const result = guardAnswerCard({ card, evidence, ruleResults: {}, mode: 'text', contacts });
   return { card: result.card, released: result.released, failedChecks: result.released ? [] : result.failedChecks };
 }

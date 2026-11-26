@@ -7,6 +7,7 @@ State of `origin/main` at d1f167c (PR #148 merged), updated 2026-11-15 (first wr
 | PR | What |
 |---|---|
 | #273, CoverSaath-Frontend #127 | Household cover memory route (ADR 0041): one owner-only, code-composed file across all policies (#273); frontend page `/family/memory` (CoverSaath-Frontend #127). Runbook: [chat-and-memory](../runbooks/chat-and-memory.md#household-cover-memory) |
+| PR-B2 | Chat memory-first (off unless `CHAT_MEMORY_FIRST_ENABLED=true`): owner contact, renewal, premium, covered, TPA and hospital questions answered by code from the cover memory, 0 model calls; chat threads citing a changed declaration, payment, due or member are erased |
 
 ## Since 2026-11-12 (PRs #126 to #148)
 

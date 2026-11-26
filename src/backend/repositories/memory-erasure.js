@@ -31,7 +31,7 @@ export async function eraseDigestsForHoldings(db, { householdId, holdingIds }) {
 // Chat threads are derived from the facts, chunks and holdings an answer rested on (migration 054). A thread of an erased holding, or
 // any thread whose retrieval trace names an erased holding, fact or chunk, is deleted whole (turns and traces cascade). Called BEFORE
 // the facts and chunks are deleted so the traces can still be matched; resolves the number of threads removed.
-async function deleteChatDerivedFrom(db, { householdId = null, holdingIds = [], factIds = [], chunkIds = [] }) {
+export async function deleteChatDerivedFrom(db, { householdId = null, holdingIds = [], factIds = [], chunkIds = [] }) {
   if (holdingIds.length === 0 && factIds.length === 0 && chunkIds.length === 0) return 0;
   const scope = householdId ? ' AND household_id = ?' : '';
   const extra = householdId ? [householdId] : [];
@@ -115,7 +115,10 @@ export async function eraseMemoryForConsentGrant(db, { householdId, consentGrant
   const chunkIds = (await db.many('SELECT id FROM memory_chunks WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId])).map(row => row.id);
   // A digest built under this grant (the chat grant, or a document_processing grant of an own document) goes with the threads that cited its lines.
   const digests = await digestRows(db, 'household_id = ? AND (model_consent_grant_id = ? OR ? = ANY(own_consent_grant_ids))', [householdId, consentGrantId, consentGrantId]);
-  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [...chunkIds, ...digestChunkIds(digests)] });
+  // A chat answer that quoted a declaration, payment or due written under this grant must not outlive it: their trace ids are `decl:`, `pay:`, `due:`.
+  const citedRows = async (table, prefix) => (await db.many(`SELECT id FROM ${table} WHERE household_id = ? AND consent_grant_id = ?`, [householdId, consentGrantId])).map(row => `${prefix}${row.id}`);
+  const rowChunkIds = [...await citedRows('member_declarations', 'decl:'), ...await citedRows('premium_payments', 'pay:'), ...await citedRows('premium_dues', 'due:')];
+  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [...chunkIds, ...digestChunkIds(digests), ...rowChunkIds] });
   counts.digests = count(await db.run('DELETE FROM policy_digests WHERE household_id = ? AND (model_consent_grant_id = ? OR ? = ANY(own_consent_grant_ids))', [householdId, consentGrantId, consentGrantId]));
   // A thread with a model-worded turn made under this grant (chat_turns.consent_grant_id, migration 058) goes whole (turns, traces cascade).
   counts.threads += count(await db.run('DELETE FROM chat_threads WHERE household_id = ? AND id IN (SELECT thread_id FROM chat_turns WHERE household_id = ? AND consent_grant_id = ?)', [householdId, householdId, consentGrantId]));
@@ -133,7 +136,9 @@ export async function eraseMemoryForMember(db, { householdId, memberId }) {
   const counts = empty();
   const facts = (await db.many('SELECT id FROM household_memory_facts WHERE household_id = ? AND subject_member_id = ?', [householdId, memberId])).map(row => row.id);
   counts.conflicts = await deleteConflictsOfFacts(db, householdId, facts);
-  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts });
+  // A chat answer that quoted this member (`member:`) or one of their declarations (`decl:`) must not outlive the member.
+  const declarationIds = (await db.many('SELECT id FROM member_declarations WHERE household_id = ? AND member_id = ?', [householdId, memberId])).map(row => `decl:${row.id}`);
+  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [`member:${memberId}`, ...declarationIds] });
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND subject_member_id = ?', [householdId, memberId]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
   await db.run('UPDATE premium_payments SET payer_member_id = NULL WHERE household_id = ? AND payer_member_id = ?', [householdId, memberId]);

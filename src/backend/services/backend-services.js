@@ -195,7 +195,7 @@ export function createBackendServices(database, options = {}) {
   const insurerWording = createInsurerWording({ fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository });
   // Chat reads the digest through this reader (ADR 0040, S7); it is used only under CHAT_DIGEST_ENABLED exactly "true".
   const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
-  const chatV1 = createChatV1Service({ onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
+  const chatV1 = createChatV1Service({ onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
   const householdApp = new HouseholdAppRepository(database, shared);

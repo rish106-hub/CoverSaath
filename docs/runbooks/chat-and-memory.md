@@ -100,6 +100,6 @@ One file for the whole household, across every policy. Decision: [ADR 0041](../a
 - Consistency notes (**FOR LEGAL REVIEW**): open own-vs-declaration conflicts; a condition in a member's health notes that is not declared on the policy (closed condition enum only, never the free-text note; withheld records skipped); a household member on no policy; one person with different stated ages on two policies. The wording is neutral and asks the owner to check with the insurer.
 - Header wording (the file notice) is a draft, **FOR LEGAL REVIEW**.
 - Frontend: page `/family/memory` (CoverSaath-Frontend #127, merged).
-- Chat: not wired here. ADR 0041 puts the chat step in a separate PR behind `CHAT_MEMORY_FIRST_ENABLED`.
+- Chat: off unless `CHAT_MEMORY_FIRST_ENABLED` is exactly `true`. Then an owner's contact, renewal, premium, covered, TPA or network-hospital question is answered by code from the cited memory lines, with no model call. Contact values go out only as card actions resolved by the guard (C10). Personal-data, scope, medical and schedule declines still win, and any other question takes the usual path.
 
 Code: `src/server/routes/household-memory-routes.js`, `src/backend/services/household-memory-service.js`, `src/features/household-memory/compose.js`, `src/contracts/household-memory.js`.

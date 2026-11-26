@@ -188,7 +188,8 @@ export function createHouseholdMemoryService({
       // A capped list may hide the declaration or record that settles a finding; saying nothing is safer than a false alarm.
       const conditionCheck = declarationList.truncated !== true && !recordsTruncated;
 
-      return compose({ householdId, holdings: rows, members, contacts, healthConditions, conditionCheck, clock });
+      // `contacts` rides along so chat can resolve a cited contact line to its value only through the answer guard (C10).
+      return { ...compose({ householdId, holdings: rows, members, contacts, healthConditions, conditionCheck, clock }), contacts };
     },
   });
 }

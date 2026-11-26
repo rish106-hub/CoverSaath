@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
+import { deleteChatDerivedFrom } from './memory-erasure.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { amountBand } from '../../features/policy-facts/normalisers.js';
 import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
@@ -92,6 +93,8 @@ export class PremiumRepository {
       await requirePerson(this.households, householdId, adultId, { write: true });
       const removed = await db.run('DELETE FROM premium_payments WHERE id = ? AND household_id = ?', [str(paymentId, 'paymentId'), householdId]);
       if (removed.changes === 0) notFound();
+      // A chat answer that quoted this payment must not outlive it.
+      await deleteChatDerivedFrom(db, { householdId, chunkIds: [`pay:${paymentId}`] });
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'premium.payment_deleted', resourceType: 'premium_payment', resourceId: paymentId, payload: {} });
     }, { locks: [householdLock(householdId)] });
   }
@@ -132,6 +135,8 @@ export class PremiumRepository {
         if (/premium due/.test(String(error?.message))) notFound();
         throw error;
       }
+      // The due changed state: a chat answer that quoted it as expected or overdue must not outlive that.
+      await deleteChatDerivedFrom(db, { householdId, chunkIds: [`due:${dueId}`] });
       return this.#due(await db.one('SELECT * FROM premium_dues WHERE id = ?', [dueId]));
     }, { locks: [householdLock(householdId)] });
   }
