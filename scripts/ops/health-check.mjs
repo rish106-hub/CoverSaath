@@ -79,7 +79,9 @@ async function checkHealth({ options, fetchImpl }) {
   const started = Date.now();
   // A ref'd timer (not AbortSignal.timeout, whose timer is unref'd) so a hung probe cannot let the process exit silently.
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(Object.assign(new Error('health probe timeout'), { name: 'TimeoutError' })), options.timeoutMs);
+  // Bounded to 1 s..2 min so a mistyped --timeout cannot hang the probe for hours (CodeQL js/resource-exhaustion).
+  const timeoutMs = Math.min(Math.max(Number(options.timeoutMs) || 5000, 1000), 120_000);
+  const timer = setTimeout(() => controller.abort(Object.assign(new Error('health probe timeout'), { name: 'TimeoutError' })), timeoutMs);
   try {
     const response = await fetchImpl(url, { signal: controller.signal, redirect: 'error' });
     const elapsedMs = Date.now() - started;

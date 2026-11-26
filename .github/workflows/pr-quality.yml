@@ -4,6 +4,9 @@ name: pr-quality
 on:
   pull_request:
     types: [opened, edited, synchronize, reopened]
+# Read-only token: the check reads the PR body and diff only.
+permissions:
+  contents: read
 jobs:
   pr-quality:
     runs-on: ubuntu-latest
