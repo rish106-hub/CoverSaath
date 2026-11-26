@@ -20,10 +20,13 @@ export function createInsurerContacts({ referenceCache, client = null, env = pro
   async function contactsFor(insurerId) {
     if (typeof insurerId !== 'string' || !INSURER_ID.test(insurerId.trim())) return [];
     const normalizedId = insurerId.trim();
+    // Hoisted so the catch can still serve a signed stale row when the reference fetch fails.
+    let row = null;
+    let intact = false;
     try {
       const key = `insurer-contacts:${normalizedId.toLowerCase()}`;
-      const row = await referenceCache.get(key);
-      const intact = Boolean(row) && row.signature === signatureFor(row.body);
+      row = await referenceCache.get(key);
+      intact = Boolean(row) && row.signature === signatureFor(row.body);
       if (intact && isReferenceFresh(row)) return validContactsOf(row.body);
       // Reference data off: serve what the cache still holds (stale but signed) instead of nothing.
       if (!referenceDataEnabled(env)) return intact ? validContactsOf(row.body) : [];
@@ -34,7 +37,7 @@ export function createInsurerContacts({ referenceCache, client = null, env = pro
     } catch {
       // Log the insurer id only: never contact values.
       logger?.warn?.(JSON.stringify({ event: 'insurer_contacts_fetch_failed', insurerId: normalizedId }));
-      return [];
+      return intact ? validContactsOf(row.body) : [];
     }
   }
 

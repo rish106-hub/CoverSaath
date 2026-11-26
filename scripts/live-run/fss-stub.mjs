@@ -25,5 +25,8 @@ http.createServer((req, res) => {
   if (url.pathname === '/v1/network-hospitals/export') return send({ data: [], next_cursor: null });
   if (url.pathname === '/v1/products/prod-zephyr') return send(product);
   if (url.pathname === `/v1/products/by-uin/${UIN}/export`) return send(exportBody);
+  if (url.pathname === '/v1/insurers/ins-zephyr/contacts') return send({ insurer_id: 'ins-zephyr', data: [
+    { id: 'zc-1', kind: 'phone', value: '1800-000-0001', purpose: 'claims', documents: 1, verification: 'verified', source: null },
+    { id: 'zc-2', kind: 'email', value: 'grievance@zephyr-mutual.example', purpose: 'grievance', documents: 1, verification: 'verified', source: null }] });
   return send({ error: { code: 'not_found' } }, 404);
 }).listen(port, '127.0.0.1', () => console.log(`fss-stub listening ${port}`));
