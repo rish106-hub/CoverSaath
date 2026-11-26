@@ -96,8 +96,17 @@ const noLeaks = text => {
 test('cover memory: owner gets markdown with 14 sections and JSON in the contract shape, both no-store, nothing sensitive leaks', opts, async t => {
   const s = await world(t);
   await seedFacts(s);
+  for (const [factKey, value] of [['start_date', { iso: '2026-04-01' }], ['end_date', { iso: '2027-03-31' }], ['tpa_name', { text: 'Synthetic TPA Services' }]]) {
+    await s.services.memoryFacts.insertFact({
+      householdId: s.a.household, holdingId: s.a.holding.id, policyId: s.a.policy, consentGrantId: s.a.coverageGrant,
+      provenance: { sourceDocumentId: s.a.document, sourcePageId: s.a.page }, factKey, tier: 'own_pdf', status: 'extracted_unverified', value: { value, alternatives: [] },
+    });
+  }
   const md = await s.app.call(path(s.a.household), { token: s.a.token });
   assert.equal(md.status, 200, md.text);
+  assert.match(md.text, /Period: 2026-04-01 to 2027-03-31/);
+  assert.match(md.text, /TPA: Synthetic TPA Services/);
+  assert.match(md.text, /Renewal date: 2027-04-01/);
   assert.equal(md.headers.get('content-type'), 'text/markdown; charset=utf-8');
   assert.equal(md.headers.get('cache-control'), 'no-store');
   const headings = [...md.text.matchAll(/^## (.+)$/gm)].map(match => match[1]);

@@ -102,12 +102,17 @@ export function createHouseholdMemoryService({
       };
     });
 
+    const factValue = key => facts.find(fact => fact.key === key && fact.status !== 'unknown')?.value ?? null;
+    const str = value => (typeof value === 'string' ? value : null);
+
     return {
       id: holding.id, createdAt: holding.createdAt, unreadable: false, insurerId,
       insurerName: names.get(holding.id)?.insurerName ?? null, productName: names.get(holding.id)?.productName ?? null,
       uin, policyNumber: policy?.policyNumberMasked ?? null,
-      // The policy lookup used here returns no period dates, and a holding has no TPA column: both stay unknown rather than guessed.
-      periodStartIso: null, periodEndIso: null, status: holding.status, tpaName: null,
+      // Period and TPA come from the holding's own facts (start_date/end_date or policy_period, tpa_name); none -> unknown.
+      periodStartIso: str(factValue('start_date')?.iso) ?? str(factValue('policy_period')?.startIso),
+      periodEndIso: str(factValue('end_date')?.iso) ?? str(factValue('policy_period')?.endIso),
+      status: holding.status, tpaName: str(factValue('tpa_name')?.text),
       facts,
       conflicts: conflictsView.conflicts.filter(item => item.resolution === 'pending').map(item => ({ id: item.id, key: item.factKey, reason: item.reason, status: 'open', memberId: null })),
       digestLines: [],
