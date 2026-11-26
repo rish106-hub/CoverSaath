@@ -171,11 +171,13 @@ Details: [docs/architecture/security.md](docs/architecture/security.md), [docs/a
 - **Adapters on main.** SDK adapters exist for Anthropic, Google (Gemini), OpenAI, DeepSeek and Kimi (PR #123, merged). A provider with no key, no rates or not listed in `MODEL_PROVIDERS` answers a typed unavailable and the next one is tried. No live call to any of them has been measured.
 - **DeepSeek and Kimi** are China-hosted processors. They are off by default and must stay out of `MODEL_PROVIDERS` until legal review. **FOR LEGAL REVIEW.**
 - Model output is validated against the sealed input and is never treated as confirmed.
+- **Household Cover Memory** ([ADR 0041](docs/adr/0041-household-cover-memory.md)). One owner-only file per household, composed by code on demand from the stored rows of every policy (up to 20), in 14 fixed sections (policies, people, premiums, limits, waits, exclusions, claims and network, contacts, differences between policies, open questions, sources). Served at `GET /api/v1/households/{householdId}/cover-memory` (markdown, or `?format=json`). No new table, no plaintext at rest, no model call. Chat can answer the owner's personal cover questions from it first (`CHAT_MEMORY_FIRST_ENABLED`, off); product-term questions keep the digest path.
+- **Declines run before any answer path.** Registry ids, claim decisions, personal data, medical advice, other insurers, off-topic money or hospital-shopping questions get a fixed sentence and no insurer wording (`scopeDecline` in `src/features/insurance-rules/chat-router.js`). Ranked insurer lines reach the model only when the household's own facts do not fully answer the question.
 - **Policy digest** ([ADR 0040](docs/adr/0040-policy-digest.md), off by default). One model call per holding merges the insurer pack and the parse of the household's own PDF into a sectioned digest. The digest is sealed at rest, erased with the holding, and never searched in SQL. Chat reads it first and falls back to the raw sources. Build output is capped at 8,192 tokens and 120 s, and spend is budget-guarded per build.
 
 ## 4. Feature flags
 
-Every flag is off unless its value is exactly `true`. Enabling a flag does not call a provider by itself. All settings are in [.env.example](.env.example).
+Every flag is off unless its value is exactly `true`. Enabling a flag does not call a provider by itself. Settings are documented in [.env.example](.env.example); the last four flags in the table are read from the environment but not yet listed there.
 
 | Flag | Gates |
 | --- | --- |
@@ -195,6 +197,10 @@ Every flag is off unless its value is exactly `true`. Enabling a flag does not c
 | `CHAT_DIGEST_ENABLED` | Chat answers from the stored digest first (needs a built digest) |
 | `ANALYTICS_ENABLED` | Consent-gated analytics outbox and drain (also needs its own salt, key, host and an active consent grant) |
 | `VOICE_AUDIO_RETAIN` | Keeps a voice note's audio document; the transcript is stored either way, sealed |
+| `CHAT_ROUTER_ENABLED` | Model source router for chat turns the deterministic paths do not settle (ADR 0038) |
+| `CHAT_MEMORY_FIRST_ENABLED` | Chat answers owner cover questions from the Household Cover Memory first (ADR 0041) |
+| `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over policy.md fact sentences for the owner (ADR 0039); never stored |
+| `PAYMENTS_ENABLED` | Paid policy slot routes (migration 067); off answers 503, status still answers |
 
 `APP_EVENTS_ENABLED` is the one exception: it is on unless set to `false`.
 
@@ -216,10 +222,13 @@ Optional: `npm run worker` runs the job worker alone; `npm run seed:demo` loads 
 | `npm run check` | Architecture boundaries, all tests, entry-point check |
 | `npm test` | Tests only |
 | `npm run eval:safety` | Safety evaluations |
+| `node scripts/eval-chat-quality.mjs` | Offline chat-quality eval: 221 questions x 4 variants over a synthetic pack, stub model, no network; fails on any out-of-scope answer, wrong-topic quote or undeclined unknown |
 | `npm run check:architecture` | Import and naming boundaries |
 | `node --test tests/<file>.test.mjs` | One test file |
 | `git diff --check` | Whitespace |
 | `gitleaks git .` | Secret scan of full history |
+
+CI (`.github/workflows/ci.yml`) runs on every pull request. The required `verify` job runs `npm ci`, `npm run check`, `npm run eval:safety` and the chat-quality eval against a pinned pgvector PostgreSQL 17. Alongside it run `hygiene` (whitespace, append-only migrations), `secret-scan` (gitleaks, checksum-pinned), `node25-permissions`, `pr-quality` (PR body sections) and CodeQL. AI review bots do not gate merges.
 
 Tests need `TEST_DATABASE_URL` pointing at a local PostgreSQL 17 ([local-postgres runbook](docs/runbooks/local-postgres.md)). Set `REQUIRE_POSTGRES=1` to fail instead of skipping when it is missing. Tests use local provider stubs and synthetic data; they do not prove live provider behaviour or OCR accuracy.
 
@@ -239,7 +248,7 @@ Full steps, pooler probe, staging plan and recovery: [docs/runbooks/fly-deploy.m
 
 Milestones: **M1, backend and model ready: Sun 29 Nov 2026.** **M2, app production ready: Sat 5 Dec 2026.** Work is tracked on the GitHub project "CoverSaath Launch" (Backlog, Today, In progress, In review, Blocked, Done); a daily gate issue (#192) records real test exit codes for every repository.
 
-Production today: `knowvia-api` release v66 (2 machines, syd, health and ready passing), `knowvia-fss` on Fly, Supabase PostgreSQL, the app on Vercel. v66 carries PR #231 (deployed from its branch; merged to main as `55f5ad1` on 2026-11-23); the rollback point is v65 (main `da5c0c3`).
+Production (last recorded release): `knowvia-api` v66 (2 machines, syd), `knowvia-fss` on Fly, Supabase PostgreSQL, the app on Vercel. v66 carries PR #231 (merged to main as `55f5ad1` on 2026-11-23); the rollback point is v65 (main `da5c0c3`). Everything merged after 2026-11-23 (listed below) is on `main` only and not deployed; a release needs owner approval.
 
 ### Done
 
@@ -268,6 +277,20 @@ Backend, merged to main:
 - [x] OCR retry re-checks consent before it creates a holding (audit F6, PR #211); code-scanning fixes (PR #187)
 - [x] CI: pinned pgvector PostgreSQL 17 image, gitleaks scan, architecture check; Podman is the default local test database (PR #215)
 - [x] Insurer terms attach reliably and wording goes to the model (ADR 0039 addendum, [PR #231](https://github.com/rish106-hub/CoverSaath/pull/231), merged 2026-11-23, live as v66): a `pending` wording signal while the pack pull runs, the stale `reference_outcome` corrected once the pack attaches, room rent retrieval fixes, a Waiting periods pointer in policy.md
+
+Merged 2026-11-24 to 2026-11-26 (on `main`, not deployed):
+
+- [x] V08 policy digest, chat quality fixes and eval harness (ADR 0040, migration 074, PR #243); digest selection, fallback codes and eval count fixes (#240 F1-F4, PRs #247, #249)
+- [x] Schedule questions answered with pointers (policy dates, nominee, add-ons, payout) (PR #244); identifiers stripped from a question and the rest answered (PR #246)
+- [x] Privacy gate v12 and v13: spaced Aadhaar after ID labels, spaced, dashed and long labelled IDs (PRs #248, #251, #260; issue #241)
+- [x] Insurer cancel and notice sentences reach chat (PR #252; issue #242)
+- [x] Chat retrieval character budget, same-page chunk join, lay-term expansion (PR #255); partly answered questions go past code (PR #254, PG tests restored in #259)
+- [x] Prompt grounded-v5, numbers unquoted only when safe, page cite of the best-matching line; answer guard no longer drops fact lines, refusals or claim procedure (PR #266)
+- [x] Off-topic decline, no stray ranked insurer quotes, offline chat-quality eval in the CI `verify` job (PR #276; issue #203 closed)
+- [x] Household Cover Memory file and route, insurer contacts, chat memory-first behind a flag, sync across wording, digest and own PDF (ADR 0041, PRs #273, #274, #277)
+- [x] Dependency-free local load test with measured results (issue #205, closed); read-only health check, scheduled alerts and owner runbook (PR #267, issue #207 closed); log levels follow what an operator must act on (PR #265)
+- [x] PDF reader: simple-font ToUnicode maps read byte-wise (PR #253)
+- [x] Security pass items closed with evidence: gitleaks clean over full history, 0 high or critical npm advisories across the four repositories, worker job-type allow-list enforced and tested
 
 ### Closed beta synthetic run (2026-11-23)
 
@@ -384,15 +407,17 @@ Real policy PDF on the production app, signed in with Google. Findings: old hold
 M1, by 29 Nov:
 
 - [x] Fix the chat answer quality gaps above and re-run the dev question set (V08: 152 code-only, 205 with the model, 2026-11-25)
-- [ ] Policy digest serves the chat (#240), then the held-out final run
-- [ ] Privacy gate: spaced Aadhaar after a UHID or member-no label (#241); insurer cancel and notice sentences dropped by the schedule and premium labels (#242)
-- [ ] Check the production Gemini model id (`gemini-2.5-flash` returns 404 for new keys) and ship the confirm-plan reply fix (answer guard dropped it)
+- [x] Privacy gate spaced Aadhaar (#241) and insurer cancel and notice sentences (#242)
+- [x] Safety evals and the offline chat-quality gate in CI (#203)
+- [x] Measured local load test (#205); monitoring and alerts (#207); backend CodeRabbit items (#199)
+- [ ] Policy digest serves the chat (#240): code fixes merged, the paid re-measure waits for model credits; then the held-out final run
+- [ ] Model evals and budget caps (#202): offline items T6-T10 remain; paid runs are paused
+- [ ] Prod verify of FSS pack to policy.md to chat (#195, #196): needs an owner-approved deploy and run
+- [ ] Check the production Gemini model id (code default `gemini-2.5-flash`, which returns 404 for new keys)
 - [ ] Insurer terms `pending` signal shown in the app until the insurer tier lands
 - [ ] Room rent fact missing from the FSS pack for this product (FSS data gap)
-- [ ] CodeRabbit fixes across the repositories (backend #199, FSS #28, frontend #77, landing #30); FSS lint and format are red (insurance-data-api#30)
-- [ ] Security pass: audit, credential rotation, job-type allow-list, Supabase advisors, WAF and rate limits, npm audit
-- [ ] Model evals and budget caps (#202), safety evals on prod-like data (#203), Razorpay in test mode (#204)
-- [ ] Measured load test and Fly sizing (#205), restore and rollback drills (#206), monitoring and alerts (#207)
+- [ ] Security pass, owner side: credential rotation, Supabase advisors, WAF
+- [ ] Razorpay in test mode (#204), restore and rollback drills (#206)
 - [ ] M1 gate (#208): full prod run from sign-in to chat to test-mode payment
 
 M2, by 5 Dec: the app rehaul in `CoverSaath-Frontend` (design and accessibility audit, chat UI, policy.md view, checkout, mobile and Lighthouse 90+).
@@ -415,7 +440,8 @@ Current detail: [docs/iterations/LATEST.md](docs/iterations/LATEST.md) and [docs
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS | Release |
 | --- | --- | --- | --- | --- |
-| 2026-11-25 | V08: policy digest (ADR 0040, off by default, migration 074), chat answer quality fixes, eval harness with golden set v2 (dev 152 code-only, 205 with the model) | — | — | — |
+| 2026-11-26 | Household Cover Memory and chat memory-first (ADR 0041, #273, #274, #277); off-topic decline, no stray insurer quotes, chat-quality eval in CI (#276); repo cleanup (#272); Claude Code workflow (#275) | Accessibility: sign-in main landmark, theme toggle name (#128); cover memory page (#127) | — | — |
+| 2026-11-25 | V08: policy digest (ADR 0040, off by default, migration 074), chat answer quality fixes, eval harness with golden set v2 (dev 152 code-only, 205 with the model); privacy gate v12-v13 (#248, #251, #260); digest fixes (#247, #249); schedule pointers (#244); load test (#205); health check and alerts (#267); answer guard (#266) | — | — | — |
 | 2026-11-24 | Local V08 root-cause run (not deployed): chat sync point for the insurer pack, ranked insurer retrieval for the model (gold line in model input 129 to 200 of 370), confirm-plan reply no longer dropped by the guard | — | — | — |
 | 2026-11-23 | Insurer terms attach fix and wording to the model (PR #231, merged); `reading_confirmed` analytics (#230); readiness migration check (#225); FSS quote newline folds (#214, #227); owner confirms readings (#221, #222, migration 073); chat deadline (#220); free-look questions (#219); Podman test DB (#215) | Retry on chat timeout (#90), Confirm action (#91), `reading_confirmed` (#97), TypeScript pin (#93) | — | api v61 to v66 |
 | 2026-11-22 | Link from fresh pack cache, busy-pull reschedule (#213); OCR retry consent check (#211); real-mode eval on chat v1 (#210); handoff redrive and indexes (#191, migration 072); backfill old holdings (#189); relationship aliases (#188, #190, migration 071) | — | Broad UIN resolve (migration 029) | api v56 to v60, fss v7 |
