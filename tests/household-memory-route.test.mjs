@@ -6,6 +6,8 @@ import { createBackendServices } from '../src/backend/services/index.js';
 import { MemoryDocumentRepository } from '../src/backend/repositories/memory-document-repository.js';
 import { createHouseholdMemoryService } from '../src/backend/services/household-memory-service.js';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
+import { at, hex } from './support/postgres-fixtures.mjs';
+import { PolicyDigestRepository } from '../src/backend/repositories/policy-digest-repository.js';
 import { HOUSEHOLD_MEMORY_SECTIONS, HOUSEHOLD_MEMORY_VERSION } from '../src/contracts/household-memory.js';
 import { WITHDRAWN_TEXT } from '../src/features/household-memory/compose.js';
 
@@ -218,4 +220,98 @@ test('cover memory service: insurer contacts, hospitals near the saved pincode a
   noLeaks(memory.markdown);
   noLeaks(JSON.stringify(memory.sections));
   await assert.rejects(service.build({ householdId: s.a.household, adultId: s.b.adult }), error => error.statusCode === 404 && error.code === 'HOLDING_NOT_FOUND');
+});
+
+// ---- Memory sync (spec G1, G2, ages; steps B1 and B2) ----
+// A service over the real repositories with only the digest reader replaced, so each case controls what the digest reader answers.
+function serviceWith(s, policyDigests) {
+  const services = createBackendServices(s.db, { env: ON });
+  return createHouseholdMemoryService({
+    database: s.db, holdingRepository: services.holdingPipelineRepository, holdings: services.holdings, repository: new MemoryDocumentRepository(s.db, { columnCrypto: services.columnCrypto }),
+    declarations: services.declarations, premiums: services.premiums, households: services.households, policyDigests,
+    insurerContacts: { contactsFor: async () => [] }, networkHospitals: { insurerOf: async () => null },
+    hospitalRepository: { countByInsurer: async () => 0, byPincode: async () => [] },
+    personRecordRepository: { list: async () => ({ records: [], withheld: [] }) },
+    userDataRepository: services.userDataRepository, env: ON, clock: () => new Date('2026-11-26T10:00:00Z'),
+  });
+}
+const SYNC_VERSION = 'ver_ms_1';
+const lineOfDigest = (w, over) => ({ id: 'dl_00000000000000f1', section: 'exclusions', sub: 'other', topic: 'specific_exclusion', source: 'own_pdf', sourceRef: 'op:abc:0', documentId: w.document, versionId: null, page: 14,
+  quote: 'Dental treatment is not covered under this policy.', statement: 'Dental treatment is not covered.', status: 'extracted_unverified', ...over });
+
+test('cover memory sync: a stored age band reaches the file as "age band 31-45"', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  await s.handle.pool.query("UPDATE household_members SET age_band = '31-45' WHERE id = $1", [s.a.member]);
+  const md = await s.app.call(path(s.a.household), { token: s.a.token });
+  assert.equal(md.status, 200, md.text);
+  assert.match(md.text, /age band 31-45/);
+  assert.doesNotMatch(md.text, /age not stated.*\^member:member-a/);
+  const none = await world(t);
+  assert.doesNotMatch((await none.app.call(path(none.a.household), { token: none.a.token })).text, /age band/, 'no stored band, none shown');
+});
+
+test('cover memory sync: a readForMemory fake with a stale_reference holding shows the reason, the version and the digest day', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  let asked = null;
+  const service = serviceWith(s, {
+    readFor: async () => { throw new Error('readFor must not be used when readForMemory exists'); },
+    readForMemory: async args => {
+      asked = args;
+      return {
+        lines: [{ ...lineOfDigest(s.a), holdingId: s.a.holding.id }],
+        byHolding: {
+          [s.a.holding.id]: { state: 'served', fssVersionId: SYNC_VERSION, builtAt: new Date('2026-11-20T08:00:00Z') },
+          [s.a.secondHolding.id]: { state: 'stale_reference', fssVersionId: 'ver_ms_2', builtAt: null },
+        },
+      };
+    },
+  });
+  const memory = await service.build({ householdId: s.a.household, adultId: s.a.adult });
+  assert.equal(asked.householdId, s.a.household);
+  assert.equal(asked.adultId, s.a.adult);
+  assert.deepEqual([...asked.holdingIds].sort(), [s.a.holding.id, s.a.secondHolding.id].sort());
+  const sources = memory.sections.find(section => section.key === 'sources').markdown;
+  assert.ok(sources.includes("[Policy B] Insurer wording summary: hidden, the insurer's published wording has a newer version than the one summarised."), sources);
+  assert.match(sources, /\[Policy A\] .*Insurer reference version: ver_ms_1\. Digest built: 2026-11-20\./);
+  assert.match(sources, /\[Policy B\] .*Insurer reference version: ver_ms_2\. Digest built: not stated\./);
+  assert.doesNotMatch(sources, /\[Policy A\] Insurer wording summary/);
+  // The service passes topic, source and quote on, so the own-document digest line keeps its own label.
+  assert.match(memory.markdown, /Dental treatment is not covered\. \(read from your policy schedule, not yet confirmed by you\) \[own_pdf, p\.14\] \^digest:dl_00000000000000f1/);
+});
+
+test('cover memory sync: a digest reader with readFor only (no readForMemory) still builds, with no provenance', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  const service = serviceWith(s, { readFor: async () => ({ lines: [{ ...lineOfDigest(s.a), holdingId: s.a.holding.id }] }) });
+  const memory = await service.build({ householdId: s.a.household, adultId: s.a.adult });
+  assert.equal([...memory.markdown.matchAll(/^## (.+)$/gm)].length, 14);
+  assert.match(memory.markdown, /\^digest:dl_00000000000000f1/);
+  const sources = memory.sections.find(section => section.key === 'sources').markdown;
+  assert.match(sources, /Insurer reference version: not stated\. Digest built: not stated\./);
+  assert.doesNotMatch(sources, /Insurer wording summary/);
+});
+
+test('cover memory sync: a real served digest gives the linked version and "Digest built: YYYY-MM-DD"; an unlinked policy gives its reason', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  const { handle, services, a } = s;
+  await insert(handle.pool, 'policy_profiles', { id: 'profile-ms', household_id: a.household, case_id: a.case, document_id: a.document, source_version: '1', uin: 'ABCHLIP12345V012021', uin_state: 'reported',
+    policy_name_enc: 'enc2.k1.AAAA.BBBB.CCCC', policy_name_state: 'reported', confirmation_source: 'user_statement', confirmed_at: at, confirmed_by_adult_id: a.adult });
+  await handle.pool.query('UPDATE policy_holdings SET policy_profile_id = $1 WHERE id = $2', ['profile-ms', a.holding.id]);
+  await services.fssHandoffs.link({ householdId: a.household, holdingId: a.holding.id, productId: 'prod_ms', versionId: SYNC_VERSION, matchedBy: 'uin', confidence: 'high' });
+  const rows = [lineOfDigest(a)];
+  await new PolicyDigestRepository(s.db).upsertDigest({
+    householdId: a.household, holdingId: a.holding.id, status: 'ready', digestMd: '# Policy digest\n', lineIndex: rows, sourceFingerprint: hex('a'), fssVersionId: SYNC_VERSION, packSignature: hex('b'),
+    ownDocumentIds: [a.document], ownConsentGrantIds: [a.consent], modelConsentGrantId: a.coverageGrant, promptVersion: 'policy-digest-v1', modelId: 'model-x',
+    sectionsBuilt: ['exclusions'], lineIds: rows.map(row => row.id), buildStats: { calls: 1 }, now: '2026-11-24T10:00:00.000Z',
+  });
+  const md = await s.app.call(path(a.household), { token: a.token });
+  assert.equal(md.status, 200, md.text);
+  assert.match(md.text, /Digest built: \d{4}-\d{2}-\d{2}\./);
+  assert.match(md.text, new RegExp(`\\[Policy A\\] .*Insurer reference version: ${SYNC_VERSION}\\. Digest built: 2026-11-24\\.`));
+  assert.match(md.text, /\[own_pdf, p\.14\] \^digest:dl_00000000000000f1/);
+  assert.ok(md.text.includes("[Policy B] Insurer wording summary: not available, this policy is not linked to the insurer's published wording."), md.text);
+  noLeaks(md.text);
 });
