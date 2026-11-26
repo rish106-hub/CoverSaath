@@ -5,7 +5,7 @@ Spec: `docs/build/household-memory/spec.md` (wins on conflict). Branch `feat/hou
 Format: `- [ ] T<n> <outcome> | module | files | model | depends | verify [sec]`
 
 - [x] M0 ADR 0041 and build docs | docs | 4 | main | - | files exist, `git diff --check`
-- [ ] M1 evals for M2, M3, M4, F1 from spec only | docs/build | 4 | crew-evals (Sonnet) | M0 | 3-8 runnable checks each
+- [x] M1 evals for M2, M3, M4 (F1 later) from spec only | docs/build | 4 | crew-evals (Sonnet) | M0 | 3-8 runnable checks each
 - [ ] M2 pure composer: contract, compose, consistency (a-d), differences, benefits lexicon | features/household-memory | 6 + 2 tests | crew-builder (Sonnet) | M1 | evals/M2.md
 - [ ] M3 insurer contacts fetch + cache, exported insurerOf, countByInsurer | integrations, services | 5 + 1 test | crew-builder (Sonnet) | M1 | evals/M3.md
 - [ ] M4 household memory service, route, wiring, data purpose | services, routes | 6 + 1 test | crew-builder (Sonnet) | M2, M3 | evals/M4.md [sec]
