@@ -75,3 +75,21 @@ test('wording is neutral: ends with "Check with the insurer.", no ranking, no le
     assert.deepEqual(Object.keys(finding).sort(), ['memberId', 'policy', 'reason', 'text']);
   }
 });
+
+const declaredAs = (kind, condition) => holding('h1', '1', { declarations: [{ id: 'd1', memberId: 'm1', kind, condition }] });
+const check = (declaring, healthCondition) => findInconsistencies({ holdings: [declaring], members, healthConditions: [{ memberId: 'm1', condition: healthCondition }] });
+
+test('b: free-text labels match the closed enum by synonym', () => {
+  assert.deepEqual(check(declaredAs('pre_existing_disease', 'diabetes_type_2'), 'diabetes'), []);
+  assert.deepEqual(check(declaredAs('prior_condition', 'sugar'), 'diabetes'), []);
+  assert.deepEqual(check(declaredAs('pre_existing_disease', 'high_bp'), 'hypertension'), []);
+});
+
+test('b: enum other never raises a finding; an unmatched label still does', () => {
+  assert.deepEqual(check(holding('h1', '1'), 'other'), []);
+  assert.deepEqual(reasonsOf(check(declaredAs('pre_existing_disease', 'knee_pain'), 'asthma')), ['condition_not_declared']);
+});
+
+test('b: a declaration of another kind never counts as a declared condition', () => {
+  assert.deepEqual(reasonsOf(check(declaredAs('nominee', 'asthma'), 'asthma')), ['condition_not_declared']);
+});

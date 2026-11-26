@@ -104,8 +104,9 @@ test('cover memory: owner gets markdown with 14 sections and JSON in the contrac
   }
   const md = await s.app.call(path(s.a.household), { token: s.a.token });
   assert.equal(md.status, 200, md.text);
-  assert.match(md.text, /Period: 2026-04-01 to 2027-03-31/);
-  assert.match(md.text, /TPA: Synthetic TPA Services/);
+  assert.doesNotMatch(md.text, /Period:/);
+  assert.match(md.text, /Start date: 2026-04-01 \(read from your policy schedule, not yet confirmed by you\)/);
+  assert.match(md.text, /TPA: Synthetic TPA Services \(read from your policy schedule, not yet confirmed by you\)/);
   assert.match(md.text, /Renewal date: 2027-04-01/);
   assert.equal(md.headers.get('content-type'), 'text/markdown; charset=utf-8');
   assert.equal(md.headers.get('cache-control'), 'no-store');

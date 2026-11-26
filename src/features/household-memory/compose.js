@@ -48,11 +48,13 @@ const SECTION_OF_FACT_GROUP = Object.freeze({
   premium: 'premiums_renewals', payment: 'premiums_renewals', members: 'people',
 });
 const POLICIES_SECTION_KEYS = new Set(['sum_insured', 'premium_total', 'renewal_date']);
+const PERIOD_FACT_KEYS = Object.freeze(['start_date', 'end_date', 'policy_period']);
+const CONDITION_KINDS = Object.freeze(['pre_existing_disease', 'prior_condition']);
 const SKIPPED_FACT_GROUPS = new Set(['seller']); // agent names and codes are not part of the household file
 
 const clean = text => String(text ?? '').replace(/\s+/g, ' ').replace(/[[\]^]/g, '').replace(/\d{10,}/g, '[number removed]').trim();
 const words = value => clean(value).replace(/_/g, ' ');
-const humanKey = key => { const text = words(key); return text.charAt(0).toUpperCase() + text.slice(1); };
+const humanKey = key => { if (key === 'tpa_name') return 'TPA'; const text = words(key); return text.charAt(0).toUpperCase() + text.slice(1); };
 const inr = amountMinor => formatFactValue('money', { amountMinor });
 const day = iso => (typeof iso === 'string' ? iso.slice(0, 10) : null);
 
@@ -88,19 +90,22 @@ function renewalOf(holding) {
   if (factIso) return { iso: day(factIso), fact };
   if (typeof holding.periodEndIso === 'string') {
     const end = new Date(`${holding.periodEndIso.slice(0, 10)}T00:00:00Z`);
-    if (!Number.isNaN(end.getTime())) return { iso: new Date(end.getTime() + 86_400_000).toISOString().slice(0, 10), derived: 'period' };
+    // The end fact keeps its own status and source: a value read from the document must not read as an owner statement.
+    const endFact = (holding.facts ?? []).find(candidate => candidate.key === 'end_date' && candidate.status !== 'unknown')
+      ?? (holding.facts ?? []).find(candidate => candidate.key === 'policy_period' && candidate.status !== 'unknown') ?? null;
+    if (!Number.isNaN(end.getTime())) return { iso: new Date(end.getTime() + 86_400_000).toISOString().slice(0, 10), derived: 'period', endFact };
   }
   const due = (holding.dues ?? []).filter(item => item.status !== 'paid' && item.status !== 'cancelled' && day(item.dueIso)).sort((a, b) => day(a.dueIso).localeCompare(day(b.dueIso)))[0];
   if (due) return { iso: day(due.dueIso), due };
   return null;
 }
 
-export function compose({ householdId, holdings = [], members = [], contacts = {}, healthConditions = [], clock = () => new Date() } = {}) {
+export function compose({ householdId, holdings = [], members = [], contacts = {}, healthConditions = [], conditionCheck = true, clock = () => new Date() } = {}) {
   const now = new Date(clock());
   const tags = policyTagsOf(holdings);
   const ordered = [...tags.keys()].map(id => holdings.find(holding => holding.id === id));
   const readable = ordered.filter(holding => !holding.unreadable);
-  const findings = findInconsistencies({ holdings, members, healthConditions });
+  const findings = findInconsistencies({ holdings, members, healthConditions: conditionCheck ? healthConditions : [] });
 
   const bucket = new Map(HOUSEHOLD_MEMORY_SECTIONS.map(section => [section.key, { md: [], lines: [] }]));
   const plain = (key, text) => bucket.get(key).md.push(`- ${text}`);
@@ -129,33 +134,36 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
       continue;
     }
     const facts = holding.facts ?? [];
+    const tpaFact = facts.find(candidate => candidate.key === 'tpa_name' && candidate.status !== 'unknown') ?? null;
     const identity = [
       `Insurer: ${holding.insurerName ? clean(holding.insurerName) : 'not stated'}`,
       `Product: ${holding.productName ? clean(holding.productName) : 'not stated'}`,
       `UIN: ${holding.uin ? clean(holding.uin) : 'not stated'}`,
       `Policy number: ${maskPolicyNumber(holding.policyNumber) ?? 'not stated'}`,
-      `Period: ${day(holding.periodStartIso) && day(holding.periodEndIso) ? `${day(holding.periodStartIso)} to ${day(holding.periodEndIso)}` : 'not stated'}`,
       `Status: ${words(holding.status) || 'not stated'}`,
     ].join('. ');
     cited('policies', { holding, statement: identity, status: 'user_confirmed', factClass: 'personal_value', source: 'owner statement', id: `holding:${holding.id}.identity` });
+    for (const key of PERIOD_FACT_KEYS) {
+      const periodFact = facts.find(candidate => candidate.key === key && candidate.status !== 'unknown');
+      if (periodFact) factLine('policies', holding, periodFact);
+    }
 
     const renewal = renewalOf(holding);
     if (renewal?.fact) factLine('policies', holding, renewal.fact);
     else if (renewal?.due) cited('policies', { holding, statement: `Renewal date: ${renewal.iso}`, status: 'user_confirmed', factClass: 'personal_value', source: 'owner statement', id: `due:${renewal.due.id}` });
-    else if (renewal) cited('policies', { holding, statement: `Renewal date: ${renewal.iso}`, status: 'extracted_unverified', factClass: 'personal_value', source: 'owner statement', id: `holding:${holding.id}.renewal`, label: 'worked out from the policy end date' });
+    else if (renewal) cited('policies', { holding, statement: `Renewal date: ${renewal.iso}`, status: renewal.endFact?.status === 'conflicting' ? 'conflicting' : 'extracted_unverified', factClass: 'personal_value', source: renewal.endFact ? sourceOfFact(renewal.endFact) : 'own_pdf', page: renewal.endFact?.page ?? null, id: `holding:${holding.id}.renewal`, label: 'worked out from the policy end date' });
     else plain('policies', `[${tag}] Renewal date: not stated [unknown]`);
 
     for (const key of ['sum_insured', 'premium_total']) {
       const fact = facts.find(candidate => candidate.key === key);
       if (!fact || !factLine('policies', holding, fact)) plain('policies', `[${tag}] ${humanKey(key)}: not stated [unknown]`);
     }
-    if (holding.tpaName) cited('policies', { holding, statement: `TPA: ${clean(holding.tpaName)}`, status: 'user_confirmed', factClass: 'personal_value', source: 'owner statement', id: `holding:${holding.id}.tpa` });
-    else plain('policies', `[${tag}] TPA: ${TPA_MISSING_TEXT}`);
+    if (!tpaFact || !factLine('policies', holding, tpaFact)) plain('policies', `[${tag}] TPA: ${TPA_MISSING_TEXT}`);
 
     // Facts into their sections.
     for (const fact of facts) {
       const entry = getPolicyFactKey(fact.key);
-      if (POLICIES_SECTION_KEYS.has(fact.key) || fact.key === 'renewal_date') continue;
+      if (POLICIES_SECTION_KEYS.has(fact.key) || fact.key === 'renewal_date' || fact.key === 'tpa_name' || PERIOD_FACT_KEYS.includes(fact.key)) continue;
       if (entry && SKIPPED_FACT_GROUPS.has(entry.group)) continue;
       if (fact.status === 'unknown') { plain('open_questions', `[${tag}] ${humanKey(fact.key)} is not stated in your documents or the insurer's wording. [unknown]`); continue; }
       const target = (entry && SECTION_OF_FACT_GROUP[entry.group]) ?? 'cover_limits';
@@ -201,7 +209,11 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
     // Declarations.
     for (const declaration of holding.declarations ?? []) {
       const member = (holding.members ?? []).find(candidate => candidate.memberId === declaration.memberId);
-      cited('declarations_consistency', { holding, statement: `Declared condition: ${words(declaration.condition)}${member ? ` (${words(member.relationship)})` : ''}`, status: 'user_confirmed', factClass: 'declaration', source: 'owner statement', id: `decl:${declaration.id}` });
+      const isCondition = CONDITION_KINDS.includes(declaration.kind) || declaration.kind === undefined;
+      const kindWords = isCondition ? 'condition' : words(declaration.kind);
+      const label = declaration.label ?? declaration.condition;
+      const shown = containsContactValue(String(label ?? '')) ? 'details hidden' : words(label);
+      cited('declarations_consistency', { holding, statement: `Declared ${kindWords}: ${shown}${member ? ` (${words(member.relationship)})` : ''}`, status: 'user_confirmed', factClass: 'declaration', source: 'owner statement', id: `decl:${declaration.id}` });
     }
 
     // Open conflicts.
@@ -210,7 +222,8 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
     }
 
     // TPA and hospitals.
-    if (holding.tpaName) plain('claims_network', `[${tag}] TPA: ${clean(holding.tpaName)}`);
+    const tpaValue = tpaFact ? formatFactValue(tpaFact.valueType, tpaFact.value) : null;
+    if (tpaValue && !containsContactValue(String(tpaValue))) plain('claims_network', `[${tag}] TPA: ${clean(tpaValue)}`);
     else plain('claims_network', `[${tag}] TPA: ${TPA_MISSING_TEXT}`);
     plain('claims_network', `[${tag}] Hospitals near a pincode: GET /api/v1/holdings/${clean(holding.id)}/hospitals?pincode=`);
 

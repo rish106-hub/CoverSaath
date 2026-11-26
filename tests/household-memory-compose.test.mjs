@@ -17,13 +17,14 @@ const members = [
 
 const holdingA = {
   id: 'h1', createdAt: '2026-01-01T00:00:00Z', insurerName: 'Sample Insurer One', productName: 'Family Floater Plan', uin: 'SAMPLE001V01',
-  policyNumber: 'SYNTH-0000-5678-9012', periodStartIso: '2025-12-01', periodEndIso: '2026-11-30', status: 'ready', tpaName: 'Sample TPA', insurerId: 'ins-one', unreadable: false,
+  policyNumber: 'SYNTH-0000-5678-9012', periodStartIso: '2025-12-01', periodEndIso: '2026-11-30', status: 'ready', insurerId: 'ins-one', unreadable: false,
   facts: [
     { id: 'f1', key: 'sum_insured', valueType: 'money', value: money(50000000), status: 'extracted_unverified', sourceTier: 'own_pdf', page: 1, source: 'own_pdf' },
     { id: 'f2', key: 'premium_total', valueType: 'money', value: money(2400000), status: 'extracted_unverified', sourceTier: 'own_pdf', page: 1, source: 'own_pdf' },
     { id: 'f3', key: 'waiting_ped', valueType: 'duration', value: { days: 1095 }, status: 'extracted_unverified', sourceTier: 'own_pdf', page: 3, source: 'own_pdf' },
     { id: 'f4', key: 'copay_percent', valueType: 'percent', value: { bp: 1000 }, status: 'reviewed_reference', sourceTier: 'ida_wording', page: 7, source: 'insurer' },
     { id: 'f5', key: 'network_type', valueType: 'enum', value: { value: 'wide' }, status: 'extracted_unverified', sourceTier: 'ida_wording', page: 9, source: 'insurer' },
+    { id: 'f9', key: 'tpa_name', valueType: 'text', value: { text: 'Sample TPA' }, status: 'extracted_unverified', sourceTier: 'own_pdf', page: 2, source: 'own_pdf' },
     { id: 'f6', key: 'deductible', valueType: 'money', value: money(0), status: 'unknown', sourceTier: 'own_pdf', page: null, source: 'own_pdf' },
   ],
   conflicts: [{ id: 'c1', key: 'sum_insured', reason: 'own_vs_declaration', memberId: 'm1' }],
@@ -45,7 +46,7 @@ const holdingA = {
 
 const holdingB = {
   id: 'h2', createdAt: '2026-02-01T00:00:00Z', insurerName: 'Sample Insurer Two', productName: 'Senior Plan', uin: 'SAMPLE002V01',
-  policyNumber: 'SENIOR-4455', periodStartIso: '2026-01-10', periodEndIso: '2027-01-09', status: 'ready', tpaName: null, insurerId: 'ins-two', unreadable: false,
+  policyNumber: 'SENIOR-4455', periodStartIso: '2026-01-10', periodEndIso: '2027-01-09', status: 'ready', insurerId: 'ins-two', unreadable: false,
   facts: [
     { id: 'f7', key: 'sum_insured', valueType: 'money', value: money(30000000), status: 'extracted_unverified', sourceTier: 'own_pdf', page: 1, source: 'own_pdf' },
     { id: 'f8', key: 'renewal_date', valueType: 'date', value: { iso: '2027-01-10' }, status: 'extracted_unverified', sourceTier: 'own_pdf', page: 1, source: 'own_pdf' },
@@ -118,7 +119,52 @@ test('fallback: empty OPD reads the exact unknown sentence', () => {
 test('fallback: missing TPA reads "Not stated in your documents"', () => {
   const memory = build();
   assert.match(memory.markdown, /\[Policy B\] TPA: Not stated in your documents/);
-  assert.match(memory.markdown, /\[Policy A\] TPA: Sample TPA/);
+  assert.match(memory.markdown, /\[Policy A\] TPA: Sample TPA \(read from your policy schedule, not yet confirmed by you\) \[own_pdf, p\.2\] \^fact:f9/);
+  assert.equal(memory.lines.find(line => line.id === 'fact:f9').status, 'extracted_unverified');
+  assert.equal(memory.lines.filter(line => line.id === 'fact:f9').length, 1);
+  assert.doesNotMatch(memory.markdown, /TPA: Sample TPA \(confirmed by you\)/);
+  assert.match(memory.markdown, /\[Policy A\] TPA: Sample TPA\n/);
+});
+
+const periodFacts = [
+  { id: 'p1', key: 'start_date', valueType: 'date', value: { iso: '2025-12-01' }, status: 'extracted_unverified', sourceTier: 'own_pdf', page: 1, source: 'own_pdf' },
+  { id: 'p2', key: 'end_date', valueType: 'date', value: { iso: '2026-11-30' }, status: 'conflicting', sourceTier: 'own_pdf', page: 1, source: 'own_pdf' },
+];
+
+test('period: identity line has no Period; period lines carry the fact status; derived renewal keeps the end fact source and status', () => {
+  const memory = build({ holdings: [{ ...holdingA, facts: [...holdingA.facts, ...periodFacts] }] });
+  assert.doesNotMatch(memory.markdown, /Period:/);
+  assert.match(memory.markdown, /Start date: 2025-12-01 \(read from your policy schedule, not yet confirmed by you\) \[own_pdf, p\.1\] \^fact:p1/);
+  assert.equal(memory.lines.find(line => line.id === 'fact:p2').status, 'conflicting');
+  const renewal = memory.lines.find(line => line.id === 'holding:h1.renewal');
+  assert.equal(renewal.status, 'conflicting');
+  assert.equal(renewal.source, 'own_pdf');
+  assert.equal(renewal.page, 1);
+  const noFact = build({ holdings: [holdingA] }).lines.find(line => line.id === 'holding:h1.renewal');
+  assert.notEqual(noFact.source, 'owner statement');
+  assert.equal(noFact.status, 'extracted_unverified');
+});
+
+test('declarations: a nominee is not a condition, a label with a phone number is hidden, conditions keep their wording', () => {
+  const declarations = [
+    { id: 'n1', memberId: 'm1', kind: 'nominee', label: 'Sample Nominee', condition: 'sample_nominee' },
+    { id: 'n2', memberId: 'm1', kind: 'nominee', label: 'Sample Nominee 98765 43210', condition: 'x' },
+    { id: 'c9', memberId: 'm1', kind: 'pre_existing_disease', label: 'Diabetes type 2', condition: 'diabetes_type_2' },
+    { id: 'c8', memberId: 'm1', kind: 'prior_condition', label: 'Call 98765 43210', condition: 'x' },
+  ];
+  const { markdown } = build({ holdings: [{ ...holdingA, declarations }] });
+  assert.match(markdown, /Declared nominee: Sample Nominee \(self\).*\^decl:n1/);
+  assert.doesNotMatch(markdown, /Declared condition: Sample Nominee/);
+  assert.match(markdown, /Declared nominee: details hidden.*\^decl:n2/);
+  assert.match(markdown, /Declared condition: Diabetes type 2 .*\^decl:c9/);
+  assert.match(markdown, /Declared condition: details hidden.*\^decl:c8/);
+  assert.equal(markdown.includes('98765'), false);
+});
+
+test('conditionCheck false: no undeclared-condition finding', () => {
+  const healthConditions = [{ memberId: 'm1', condition: 'asthma' }];
+  assert.match(build({ healthConditions }).markdown, /is in your health notes but not in/);
+  assert.doesNotMatch(build({ healthConditions, conditionCheck: false }).markdown, /is in your health notes but not in/);
 });
 
 test('fallback: no valid contact reads the schedule helpline sentence; invalid contacts are never shown', () => {

@@ -61,7 +61,7 @@ export function createHouseholdMemoryService({
 
   // Closed `condition` enum values from health_context records. The free-text note is never read; withheld record types are ignored.
   async function healthConditionsOf({ householdId, adultId }) {
-    const { records } = await personRecordRepository.list({ householdId, adultId, type: null });
+    const { records, truncated } = await personRecordRepository.list({ householdId, adultId, type: null });
     const out = [];
     for (const record of records) {
       if (record.type !== 'health_context') continue;
@@ -69,7 +69,7 @@ export function createHouseholdMemoryService({
         if (record.memberId && typeof entry?.condition === 'string') out.push({ memberId: record.memberId, condition: entry.condition });
       }
     }
-    return out;
+    return { conditions: out, truncated: truncated === true };
   }
 
   // Everything the composer needs for one readable holding, in the composer's input shape. A missing source stays null or [].
@@ -109,10 +109,10 @@ export function createHouseholdMemoryService({
       id: holding.id, createdAt: holding.createdAt, unreadable: false, insurerId,
       insurerName: names.get(holding.id)?.insurerName ?? null, productName: names.get(holding.id)?.productName ?? null,
       uin, policyNumber: policy?.policyNumberMasked ?? null,
-      // Period and TPA come from the holding's own facts (start_date/end_date or policy_period, tpa_name); none -> unknown.
+      // The period end comes from the holding's own facts (end_date or policy_period); none -> unknown. TPA is read by the composer from its fact.
       periodStartIso: str(factValue('start_date')?.iso) ?? str(factValue('policy_period')?.startIso),
       periodEndIso: str(factValue('end_date')?.iso) ?? str(factValue('policy_period')?.endIso),
-      status: holding.status, tpaName: str(factValue('tpa_name')?.text),
+      status: holding.status,
       facts,
       conflicts: conflictsView.conflicts.filter(item => item.resolution === 'pending').map(item => ({ id: item.id, key: item.factKey, reason: item.reason, status: 'open', memberId: null })),
       digestLines: [],
@@ -126,6 +126,7 @@ export function createHouseholdMemoryService({
         id: item.holdingId === null ? `${item.id}.${holding.id}` : item.id, memberId: item.memberId,
         // The label is the owner's own text; lower-cased with underscores so a label equal to a condition enum compares equal.
         condition: String(item.label ?? '').trim().toLowerCase().replace(/\s+/g, '_'),
+        kind: item.kind, label: String(item.label ?? '').replace(/\s+/g, ' ').trim(),
       })),
       payments: payments.map(item => ({ id: item.id, amountMinor: item.amountPaise, paidIso: isoDay(item.paidOn) })),
       dues: dues.map(item => ({ id: item.id, amountMinor: item.amountPaise, dueIso: isoDay(item.dueOn), status: item.state })),
@@ -142,7 +143,8 @@ export function createHouseholdMemoryService({
       await requireOwner({ householdId, adultId });
 
       const holdingIds = await holdingIdsOf(householdId);
-      const declared = holdingIds.length > 0 ? (await declarations.list({ householdId, adultId })).declarations : [];
+      const declarationList = holdingIds.length > 0 ? await declarations.list({ householdId, adultId }) : { declarations: [], truncated: false };
+      const declared = declarationList.declarations;
       const rows = [];
       for (const holdingId of holdingIds) {
         const holding = await holdingRepository.getHolding({ householdId, holdingId });
@@ -182,9 +184,11 @@ export function createHouseholdMemoryService({
       const members = (await repository.members({ householdId, policyId: null })).map(member => ({
         id: member.id, relationship: member.relationship ?? 'member', memberKind: member.kind === 'dependent' ? 'dependent' : 'policyholder', dobIso: null, ageBand: null,
       }));
-      const healthConditions = await healthConditionsOf({ householdId, adultId });
+      const { conditions: healthConditions, truncated: recordsTruncated } = await healthConditionsOf({ householdId, adultId });
+      // A capped list may hide the declaration or record that settles a finding; saying nothing is safer than a false alarm.
+      const conditionCheck = declarationList.truncated !== true && !recordsTruncated;
 
-      return compose({ householdId, holdings: rows, members, contacts, healthConditions, clock });
+      return compose({ householdId, holdings: rows, members, contacts, healthConditions, conditionCheck, clock });
     },
   });
 }

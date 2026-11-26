@@ -23,6 +23,26 @@ export function policyTagsOf(holdings) {
 
 const words = value => String(value ?? '').replace(/_/g, ' ');
 
+const CONDITION_KINDS = Object.freeze(['pre_existing_disease', 'prior_condition']);
+
+// Owners write free text ("Diabetes type 2", "High BP"); the health enum is closed. Stems are matched at the start of a word.
+export const CONDITION_SYNONYMS = Object.freeze({
+  diabetes: Object.freeze(['diabet', 'sugar', 'dm', 't2dm', 'mellitus']),
+  hypertension: Object.freeze(['hypertens', 'bp', 'htn', 'pressure']),
+  asthma: Object.freeze(['asthma', 'wheez']),
+  heart_disease: Object.freeze(['heart', 'cardiac', 'coronary', 'cad', 'angina']),
+  thyroid: Object.freeze(['thyroid', 'hypothyroid', 'hyperthyroid']),
+  kidney: Object.freeze(['kidney', 'renal', 'ckd']),
+  cancer_history: Object.freeze(['cancer', 'tumour', 'tumor', 'carcinoma', 'oncolog']),
+  mental_health: Object.freeze(['mental', 'depress', 'anxiety', 'bipolar', 'psychiat']),
+});
+
+function declarationMatches(declared, healthCondition) {
+  if (declared === healthCondition) return true;
+  const stems = CONDITION_SYNONYMS[healthCondition] ?? [];
+  return String(declared ?? '').toLowerCase().split('_').some(token => token && stems.some(stem => token.startsWith(stem)));
+}
+
 export function findInconsistencies({ holdings = [], members = [], healthConditions = [] } = {}) {
   const tags = policyTagsOf(holdings);
   const readable = holdings.filter(holding => !holding.unreadable);
@@ -45,11 +65,14 @@ export function findInconsistencies({ holdings = [], members = [], healthConditi
     }
   }
 
-  // (b) enum equality on `condition`; a declaration's note is never read.
+  // (b) closed health enum vs the owner's declared condition labels. Matching is by synonym stem, never by a note. Enum 'other' has no
+  // meaning to compare, and a declaration of another kind (nominee, habit) is not a condition, so neither can raise or clear a finding.
   for (const { memberId, condition } of healthConditions) {
+    if (condition === 'other') continue;
     for (const holding of ordered) {
       if (!(holding.members ?? []).some(member => member.memberId === memberId)) continue;
-      const declared = (holding.declarations ?? []).some(declaration => declaration.memberId === memberId && declaration.condition === condition);
+      const declared = (holding.declarations ?? []).some(declaration => declaration.memberId === memberId
+        && (declaration.kind === undefined || CONDITION_KINDS.includes(declaration.kind)) && declarationMatches(declaration.condition, condition));
       if (declared) continue;
       findings.push({
         reason: 'condition_not_declared', memberId, policy: tags.get(holding.id),
