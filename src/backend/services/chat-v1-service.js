@@ -586,8 +586,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (isRegistryIdQuestion(asked)) holdingLines = [REGISTRY_ID_ANSWER];
             else if (isClaimDecisionQuestion(asked)) holdingLines = [CLAIM_DECISION_ANSWER];
             else if (isPersonalDataQuestion(asked)) holdingLines = [PERSONAL_DATA_ANSWER];
-            else if (scopeDecline(asked) !== null) holdingLines = [scopeDecline(asked) === 'medical_advice' ? MEDICAL_ADVICE_ANSWER : SCOPE_SENTENCE];
+            else if (scopeDecline(asked) === 'medical_advice') holdingLines = [MEDICAL_ADVICE_ANSWER];
+            else if (scopeDecline(asked) === 'other_insurer') holdingLines = [SCOPE_SENTENCE];
             else if (schedulePointerAnswer(asked) !== null) holdingLines = [schedulePointerAnswer(asked)];
+            // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
+            else if (scopeDecline(asked) === 'off_topic') holdingLines = [SCOPE_SENTENCE];
             else if (mayReadFacts && isIdentityQuestion(asked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
             else if (isHistoryQuestion(asked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
@@ -753,10 +756,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3 });
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
               const layTerms = expandLay(insurerQuestion);
-              // WHY ranked lines only when own facts do not fully answer (#255 regression): ranked lines have no floor, so an off-topic question
+              // WHY ranked lines only when own facts do not fully answer (#255 regression; the strict predicate, so room rent and co-pay facets keep them): ranked lines have no floor, so an off-topic question
               // ("home loan EMI", "best hospital in Pune") got a loosely matching quote, and a fully answered one ("illnesses covered immediately",
               // initial wait held) got a war-exclusion quote next to its own fact.
-              const rankedWanted = !answersAllTopics || beyondFacts;
+              const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
               const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: modelCap, mode: 'ranked' }) : [];
               insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
             }

@@ -61,10 +61,12 @@ const COMPARE_CUE = /\b(?:compare[ds]?|comparison|better|cheaper|shorter|longer|
 
 // Money or shopping questions that have nothing to do with the policy (home loan EMI, mutual funds), and "best hospital" shopping.
 // "Premium EMI" and the policy/claim/cover wording keep a question in scope. Tax is deliberately not listed.
-const OFF_TOPIC_FINANCE = /\b(?:home\s+loan|personal\s+loan|car\s+loan|loans?|emis?|mutual\s+funds?|stocks?|shares?|credit\s+cards?)\b/i;
-const FINANCE_POLICY_CUE = /\b(?:policy|premiums?|claims?|cover(?:ed|age)?|insur\w*|hospitali[sz]\w*)\b/i;
+// WHY no bare "share", "stock" or "EMI": "co-pay share", "a stock of medicines" and "pay the premium in EMI" are policy questions.
+const OFF_TOPIC_FINANCE = /\b(?:home\s+loans?|personal\s+loans?|car\s+loans?|loans?|mutual\s+funds?|stock\s+market|share\s+market|share\s+prices?|stock\s+prices?|stock\s+tips|trading|credit\s+cards?)\b/i;
+const FINANCE_POLICY_CUE = /\b(?:policy|plan|premiums?|claims?|cover(?:ed|age)?|insur\w*|hospital\w*|co-?pay\w*|room\s+rent|reimburs\w*|sum\s+insured|opd|bills?|medicines?)\b/i;
 const HOSPITAL_SHOPPING = /\b(?:best|top|good|recommend(?:ed)?)\b[^?]{0,40}\b(?:hospitals?|doctors?|surgeons?)\b|\b(?:hospitals?|doctors?|surgeons?)\b[^?]{0,40}\b(?:best|top|good|recommend(?:ed)?)\b/i;
-const HOSPITAL_POLICY_CUE = /\b(?:network|cashless|empanel\w*|covered|cover|policy|claims?)\b/i;
+// Any policy word keeps a hospital or doctor question in scope ("top hospitals charge more room rent", "recommended doctor list for OPD").
+const HOSPITAL_POLICY_CUE = /\b(?:network|cashless|empanel\w*|covered|cover|policy|plan|claims?|room\s+rent|rooms?|charges?|co-?pay\w*|reimburs\w*|opd|bills?|top-up|sum\s+insured|list|shared|pay\w*)\b/i;
 
 /** @returns {'medical_advice'|'other_insurer'|'off_topic'|null} */
 export function scopeDecline(message) {

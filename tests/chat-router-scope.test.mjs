@@ -20,6 +20,23 @@ test('scopeDecline: policy wording keeps premium EMI and cashless hospital quest
   assert.equal(scopeDecline('Does my policy cover a loan against it?'), null);
 });
 
+test('scopeDecline: policy questions that use share, stock, EMI or best/top/good words stay in scope (review probe)', () => {
+  for (const question of [
+    'What is my co-pay share?',
+    'What share of the hospital bill do I pay?',
+    'Can I pay in EMI?',
+    "What's the best way to get reimbursement for a doctor visit?",
+    'Is a good hospital room rent capped?',
+    'Do top hospitals charge more room rent?',
+    'Does my health plan pay for a stock of medicines after discharge?',
+    'Is a top-up plan good with hospitals?',
+    'Is there a recommended doctor list for OPD?',
+    'Is my cashless hospital network good?',
+    'Can I claim for a hospital shared room?',
+    'How much will I get on a 2 lakh bill at the best hospital?',
+  ]) assert.equal(scopeDecline(question), null, question);
+});
+
 const insurerWordingSent = sent => sent.some(prompt => /Insurer wording/.test(prompt));
 const turn = async question => {
   const sent = [];
