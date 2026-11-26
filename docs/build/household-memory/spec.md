@@ -139,9 +139,14 @@ Subagent rules: XML contract (`<persona>` + Priya, GOAL..REPORT headers, closed,
 ### Stage 2: the page shows it (visible: `/family/memory` on the mock server lists all sections)
 
 **F1: Frontend counterpart** · crew-builder (Sonnet), worktree, port 3211 · depends on the M2 contract shape (frozen)
-- Where: `src/server/backend/cover-memory.ts` (copy the `overview.ts:86-94` pattern: zod, 404/403 → `not_ready`, 503 → `feature_off`, 512 KB, 5 s); `src/app/api/app/cover-memory/route.ts`; `src/adapters/{types.ts,backend.ts,index.ts}` + `src/adapters/mock/{cover-memory.ts,index.ts}`; `src/app/(app)/family/memory/page.tsx` + `src/components/cover/CoverMemory.tsx` (sections via `markdown-sections.ts`, ruled headings, no sample or disclaimer chrome beyond the backend notice).
-- Tests: `tests/server/cover-memory.test.ts`, `tests/components/cover-memory.test.tsx`, `e2e/cover-memory.spec.ts`.
-- Verify: `npm test`, `npm run typecheck`, `npm run lint`, `npx playwright test e2e/cover-memory.spec.ts`.
+- Where (corrected 2026-11-26 from `origin/main`; the earlier `overview.ts` and `markdown-sections.ts` paths do not exist). Mirror the per-holding memory document end to end:
+  - `src/server/backend/covers.ts`: add `getCoverMemory(ctx)` beside `getMemoryDocument` (:62). It calls `GET /api/v1/households/${enc(ctx.session.h)}/cover-memory` with `{ text: true }`, drops `- UIN:` lines, and refuses a body with a UIN anywhere else. That is the same rule `getMemoryDocument` applies, because a UIN is service-only in this app.
+  - `src/adapters/covers-contract.ts`: add `coverMemoryIn = z.object({ markdown })` next to `memoryDocumentIn` (:249).
+  - `src/app/api/app/covers/cover-memory/route.ts` (new): `withCovers`, copying `covers/holdings/[id]/memory-document/route.ts`.
+  - `src/adapters/types.ts` (:206), `src/adapters/covers.ts` (:129) and `src/adapters/mock/covers.ts` (:153): add `coverMemory()`.
+  - `src/app/(app)/family/memory/page.tsx` (new) and `src/components/cover-real/CoverMemory.tsx` (new): render sections the way `cover-real/MemoryDocument.tsx` does, with ruled headings and no sample or disclaimer chrome.
+- Tests: `tests/components/cover-memory.test.tsx` (mirror `tests/components/memory-document.test.tsx`) and `e2e/cover-memory.spec.ts`.
+- Verify: `npm test`, `npm run typecheck`, `npm run lint`, and Playwright on port 3211 only. Repo `playwright.config.ts` pins port 3201 with `reuseExistingServer: true`, so run `npx playwright test e2e/cover-memory.spec.ts --config <scratch>/playwright.3211.config.ts`. That uncommitted override sets port 3211 and `reuseExistingServer: false`. Do not edit the repo config.
 - Fence: no landing repo; no other page edits; never touch `feat/production-ui`.
 
 **R2 + S2: Review and ship PR-F** · crew-reviewer (Opus), then main thread.
