@@ -6,3 +6,4 @@
 2026-11-27 B2 provenance, digest state, age bands
 2026-11-27 R1 fixes: host override guard, pool readOnly option, legal marker
 2026-11-27 B5 compare intent
+2026-11-27 R2 fixes: compare extra veto (outside reference, other people's policies, age, condition, advice, second sentence)

@@ -91,3 +91,43 @@ for (const [number, question, expected] of EXACT) {
     assert.equal(memoryIntent(question), expected);
   });
 }
+
+// R2 fixes: the compare extra veto fails closed on outside references, other people's policies, age, condition, place, advice and a second sentence.
+const R2_MUST_NOT_BE_COMPARE = [
+  "Which of my policies has lower co-pay than Star Health?",
+  "Is the co-pay different in my two policies than in Aditya Birla",
+  "Compare co-pay of my policies against the ones on Policybazaar",
+  "both my policies co-pay compared to industry average",
+  "Compare co-pay in my policies to the IRDAI limit",
+  "difference in co-pay between my policy and my sister's",
+  "Difference in co-pay between my policies and my wife's policy",
+  "Compare the deductible of my policies with my brother's policy",
+  "compare co-pay of my policy and my mom's policy",
+  "Compare co-pay between my policies and my employer group policy",
+  "Compare co-pay of my policies for my mother aged 65",
+  "Which of my policies has lower co-pay for 70 year old",
+  "Which of my policies has the lower co-pay for my father?",
+  "Which of my policies has the lower co-pay for cancer treatment?",
+  "Which of my policies has the lower co-pay in Mumbai hospitals?",
+  "Which of my policies has the lower co-pay so I can drop the other?",
+  "Which of my policies has the lower co-pay, is it good?",
+  "Which of my policies has the lower co-pay? Also who will win the cricket match"
+];
+for (const [index, question] of R2_MUST_NOT_BE_COMPARE.entries()) {
+  test(`compare R2 veto ${index + 1}: "${question}" is not compare`, () => {
+    assert.notEqual(memoryIntent(question), 'compare');
+  });
+}
+
+const R2_MUST_BE_COMPARE = [
+  "Which of my policies has the lower co-pay?",
+  "What's the co-pay difference between my two policies?",
+  "Compare the room rent limit of both my policies",
+  "Which of my policies has the higher sum insured?",
+  "Compare the deductible of my policies with each other"
+];
+for (const [index, question] of R2_MUST_BE_COMPARE.entries()) {
+  test(`compare R2 positive ${index + 1}: "${question}" still compares`, () => {
+    assert.equal(memoryIntent(question), 'compare');
+  });
+}

@@ -29,6 +29,21 @@ export const COMPARE_TOPICS = Object.freeze([
   [/\b(pre-?existing|ped)\b/i, 'Waiting ped'],
 ]);
 
+// Intent: a compare answer lists only the household's own policies' cited lines. Any question that brings an outside reference (another
+// insurer, an average, a regulator limit), someone else's policy, an age, a condition, a place, advice or a second sentence is not a plain
+// compare, so it fails closed to no intent. Kept apart from the entry veto above so that veto and every other intent stay unchanged.
+const COMPARE_EXTRA_VETO = new RegExp([
+  String.raw`\bthan\b`, String.raw`\bagainst\b`, String.raw`\bcompared? to\b`, String.raw`\b(industry|average|irdai|policybazaar)\b`,
+  String.raw`\b(?!(?:what|that|it|there|who|here|where|how)['’]s\b)\w+['’]s\b`, String.raw`\w+s['’](?=\s)`,
+  String.raw`\b(sister|brother|wife|husband|spouse|mom|mum|mother|dad|father|son|daughter|parents?|in-?laws?|employer|group|corporate|agent|family member)\b`,
+  String.raw`\baged?\s*\d+`, String.raw`\b\d+\s*-?\s*(years?|yrs?)\b`,
+  String.raw`\bfor (my|a|an|the|his|her|their) \w+`, String.raw`\b(treatment|surgery|disease|illness|condition|hospitals?|city|cities)\b`, String.raw`\b(drop|cancel|keep|good|bad)\b`,
+  String.raw`[?.!]\s*\S`,
+].join('|'), 'i');
+
+// Compiled once: the composer line prefix for each topic label.
+const COMPARE_LINE_PREFIX = new Map(COMPARE_TOPICS.map(([, label]) => [label, new RegExp(`^\\[[^\\]]+\\] ${label}:`)]));
+
 const compareLabels = text => COMPARE_TOPICS.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
 
 // Which memory sections can hold the answer, and an optional text or id filter that keeps only the lines about the asked topic.
@@ -40,7 +55,7 @@ const INTENT_SOURCES = Object.freeze({
   covered: { sections: ['people'], keep: () => true },
   tpa: { sections: ['policies', 'claims_network'], keep: line => /\bTPA\b/.test(line.text) },
   hospitals: { sections: ['claims_network'], keep: line => line.id.startsWith('hosp:') },
-  compare: { sections: ['policies', 'cover_limits', 'waiting_periods'], keep: (line, ctx) => line.id.startsWith('fact:') && new RegExp(`^\\[[^\\]]+\\] ${ctx.label}:`).test(line.text) },
+  compare: { sections: ['policies', 'cover_limits', 'waiting_periods'], keep: (line, ctx) => line.id.startsWith('fact:') && COMPARE_LINE_PREFIX.get(ctx.label).test(line.text) },
 });
 
 export const MEMORY_SELECT_LIMITS = Object.freeze({ sections: 3, lines: 12, chars: 6000 });
@@ -52,7 +67,7 @@ export function memoryIntent(question) {
   const text = String(question ?? '');
   for (const [intent, pattern, veto] of INTENT_PATTERNS) {
     if (pattern.test(text) && !(veto && veto.test(text))) {
-      if (intent === 'compare' && compareLabels(text).length !== 1) return null;
+      if (intent === 'compare' && (compareLabels(text).length !== 1 || COMPARE_EXTRA_VETO.test(text))) return null;
       return intent;
     }
   }
