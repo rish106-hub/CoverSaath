@@ -39,4 +39,14 @@ export class NetworkHospitalRepository {
        ORDER BY cashless DESC, name, id LIMIT ?`, [pincode, insurerId, insurerId, MAX_LIST]);
     return rows.map(row => ({ id: row.id, name: row.name, address: row.address, city: row.city, pincode: row.pincode, cashless: row.cashless === true }));
   }
+
+  /** Count of cashless hospitals listed today for one insurer (insurer-specific and all-insurer rows), same filter as byPincode. */
+  async countByInsurer({ insurerId }) {
+    if (typeof insurerId !== 'string' || insurerId.length < 1 || insurerId.length > 100) throw invalid();
+    const row = await this.database.one(
+      `SELECT COUNT(*) AS total FROM network_hospitals
+       WHERE (insurer_id IS NULL OR insurer_id = ?) AND cashless
+         AND (valid_from IS NULL OR valid_from <= current_date) AND (valid_to IS NULL OR valid_to >= current_date)`, [insurerId]);
+    return Number(row?.total ?? 0);
+  }
 }

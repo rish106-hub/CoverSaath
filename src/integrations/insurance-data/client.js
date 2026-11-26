@@ -89,6 +89,12 @@ export const REFERENCE_ENDPOINTS = Object.freeze({
 // allow-list above or from any route). Their responses carry the UIN: callers keep it in server-side rows only.
 export const EXPORT_MAX_RESPONSE_BYTES = 8_388_608;
 export const SERVICE_ENDPOINTS = Object.freeze({
+  // Verified insurer helplines and e-mails (FSS insurer-contacts, tagged by purpose). Public data, keyed by insurer id only.
+  'insurers.contacts': {
+    normalize: p => ({ insurerId: normalizeId(p.insurerId) }),
+    request: p => ({ path: `/v1/insurers/${encodeURIComponent(p.insurerId)}/contacts`, query: {} }),
+    parse: schemas.parseInsurerContacts,
+  },
   'registry.insurers': {
     normalize: p => ({ cursor: normalizeCursor(p.cursor) }),
     request: p => ({ path: '/v1/insurers', query: { limit: '100', cursor: p.cursor } }),
