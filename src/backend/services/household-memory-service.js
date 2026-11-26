@@ -119,7 +119,7 @@ export function createHouseholdMemoryService({
       // `state` is null for the fallback "every household member" rows: those are not people covered by this policy.
       members: covered.filter(member => member.state !== null).map(member => ({
         memberId: member.id, relationship: member.relationship ?? 'member', memberKind: member.kind === 'dependent' ? 'dependent' : 'policyholder',
-        statedAge: null, dobIso: null, ageBand: null,
+        statedAge: null, dobIso: null, ageBand: member.ageBand ?? null,
       })),
       declarations: declared.filter(item => item.holdingId === holding.id || item.holdingId === null).map(item => ({
         // A household-wide declaration (no holding) shows under every holding, so its line id carries the holding to stay unique.
@@ -156,11 +156,22 @@ export function createHouseholdMemoryService({
       const readableRows = rows.filter(row => !row.unreadable);
 
       // Digest lines of the readable holdings only, grouped by holding.
-      const digest = readableRows.length > 0
-        ? await policyDigests.readFor({ householdId, adultId, holdingIds: readableRows.map(row => row.id), maxHoldings: MAX_HOLDINGS })
-        : null;
-      for (const line of digest?.lines ?? []) {
-        rows.find(row => row.id === line.holdingId)?.digestLines.push({ id: line.id, section: line.section, text: line.statement, page: line.page ?? null, status: line.status });
+      const digestRequest = { householdId, adultId, holdingIds: readableRows.map(row => row.id), maxHoldings: MAX_HOLDINGS };
+      const digest = readableRows.length === 0 ? { lines: [], byHolding: {} }
+        : typeof policyDigests.readForMemory === 'function'
+          ? await policyDigests.readForMemory(digestRequest)
+          : { lines: (await policyDigests.readFor(digestRequest))?.lines ?? [], byHolding: {} };
+      for (const line of digest.lines) {
+        rows.find(row => row.id === line.holdingId)?.digestLines.push({
+          id: line.id, section: line.section, topic: line.topic ?? null, source: line.source ?? null, quote: line.quote ?? null,
+          text: line.statement, page: line.page ?? null, status: line.status,
+        });
+      }
+      for (const row of readableRows) {
+        const state = digest.byHolding?.[row.id];
+        row.digestState = state?.state ?? null;
+        row.fssVersionId = state?.fssVersionId ?? null;
+        row.digestBuiltAt = state?.builtAt instanceof Date ? state.builtAt.toISOString().slice(0, 10) : (typeof state?.builtAt === 'string' ? state.builtAt.slice(0, 10) : null);
       }
 
       // Insurer reference data once per insurer: a second policy of the same insurer costs no second lookup.
@@ -182,7 +193,7 @@ export function createHouseholdMemoryService({
 
       // Household members (policyId null = every member), for the "member on no policy" finding.
       const members = (await repository.members({ householdId, policyId: null })).map(member => ({
-        id: member.id, relationship: member.relationship ?? 'member', memberKind: member.kind === 'dependent' ? 'dependent' : 'policyholder', dobIso: null, ageBand: null,
+        id: member.id, relationship: member.relationship ?? 'member', memberKind: member.kind === 'dependent' ? 'dependent' : 'policyholder', dobIso: null, ageBand: member.ageBand ?? null,
       }));
       const { conditions: healthConditions, truncated: recordsTruncated } = await healthConditionsOf({ householdId, adultId });
       // A capped list may hide the declaration or record that settles a finding; saying nothing is safer than a false alarm.

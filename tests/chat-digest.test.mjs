@@ -496,7 +496,10 @@ test('readForMemory stale_reference: a relinked version hides the lines but name
 test('readForMemory document_unreadable: a document that can no longer be read hides the lines and says why', opts, async t => {
   const s = await scenario(t);
   const reader = readerOf(s);
-  await s.handle.pool.query("UPDATE document_uploads SET lifecycle_state = 'deleted' WHERE id = $1", [s.a.document]);
+  // Erasing the holding's own document deletes the holding (migration 048), so the unreadable one is a second own document the digest was built from.
+  await insert(s.handle.pool, 'document_uploads', { id: 'document-a-extra', household_id: s.a.household, case_id: s.a.case, uploaded_by_adult_id: s.a.adult, consent_grant_id: s.a.consent });
+  await s.seed(undefined, { ownDocumentIds: [s.a.document, 'document-a-extra'], lineIndex: [lineOf(s.a), insurerLine()] });
+  await s.handle.pool.query("UPDATE document_uploads SET lifecycle_state = 'deleted' WHERE id = $1", ['document-a-extra']);
   const read = await askMemory(s, reader);
   assert.deepEqual(read.lines, []);
   assert.equal(read.byHolding[s.holding.id].state, 'document_unreadable');

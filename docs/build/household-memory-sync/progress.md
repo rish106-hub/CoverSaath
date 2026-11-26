@@ -3,3 +3,4 @@
 2026-11-27 B1 digest/fact sync in compose
 2026-11-27 B3 contacts stale fallback
 2026-11-27 B4 render script
+2026-11-27 B2 provenance, digest state, age bands

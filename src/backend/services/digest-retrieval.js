@@ -37,6 +37,36 @@ const byteLength = text => Buffer.byteLength(text, 'utf8');
 export function createDigestRetrieval({ repository, fssHandoffs, holdingRepository, chatRepository }) {
   for (const [name, dependency] of Object.entries({ repository, fssHandoffs, holdingRepository, chatRepository })) if (!dependency) throw new TypeError(`${name} is required.`);
 
+  // One holding's digest check, in a fixed order so the reported state is the first reason the digest is not shown. Shared by readFor (chat, lines only)
+  // and readForMemory (cover memory, lines and reason).
+  async function inspect({ householdId, holdingId }) {
+    const result = (state, fssVersionId, builtAt = null, lines = []) => ({ state, fssVersionId, builtAt, lines });
+    // A holding that is not in this household (or was erased with its document) has no state to report: the caller omits it.
+    const holding = await holdingRepository.getHolding({ householdId, holdingId });
+    if (!holding) return null;
+    const link = await fssHandoffs.linkFor(holdingId);
+    if (!link || link.householdId !== householdId || !link.versionId) return result('no_reference', null);
+    const fssVersionId = link.versionId;
+    if (!holding.documentId) return result('document_unreadable', fssVersionId);
+    const digest = await repository.getDigest({ householdId, holdingId });
+    if (!digest || digest.householdId !== householdId || digest.holdingId !== holdingId) return result('not_built', fssVersionId);
+    if (digest.status === 'failed') return result('build_failed', fssVersionId);
+    if (!['ready', 'partial'].includes(digest.status) || !Array.isArray(digest.lineIndex)) return result('not_built', fssVersionId);
+    if (digest.fssVersionId !== link.versionId) return result('stale_reference', fssVersionId);
+    const documentIds = [...new Set([holding.documentId, ...digest.ownDocumentIds])];
+    const readable = await holdingRepository.readableDocuments({ householdId, documentIds });
+    if (documentIds.some(id => !readable.has(id))) return result('document_unreadable', fssVersionId);
+    // An own line must point at a document this digest read from (all readable here); one that names any other document is never served.
+    const own = new Set(documentIds);
+    const lines = [];
+    for (const line of digest.lineIndex) {
+      if (!line || typeof line.id !== 'string' || line.status !== 'extracted_unverified') continue;
+      if (line.source === 'own_pdf' && line.documentId && !own.has(line.documentId)) continue;
+      lines.push({ ...line, holdingId });
+    }
+    return result(lines.length > 0 ? 'served' : 'no_lines', fssVersionId, digest.builtAt ?? null, lines);
+  }
+
   return Object.freeze({
     /**
      * The servable digest lines of the holdings, or null. `adultId` is the asking adult: only a reader of holding facts gets a digest.
@@ -48,26 +78,29 @@ export function createDigestRetrieval({ repository, fssHandoffs, holdingReposito
       if (!(await chatRepository.mayReadHoldingFacts({ householdId, adultId }))) return null;
       const lines = [];
       for (const holdingId of holdingIds.slice(0, maxHoldings)) {
-        const link = await fssHandoffs.linkFor(holdingId);
-        if (!link || link.householdId !== householdId || !link.versionId) continue;
-        const holding = await holdingRepository.getHolding({ householdId, holdingId });
-        if (!holding?.documentId) continue;
-        const digest = await repository.getDigest({ householdId, holdingId });
-        if (!digest || digest.householdId !== householdId || digest.holdingId !== holdingId) continue;
-        if (!['ready', 'partial'].includes(digest.status) || !Array.isArray(digest.lineIndex)) continue;
-        if (digest.fssVersionId !== link.versionId) continue;
-        const documentIds = [...new Set([holding.documentId, ...digest.ownDocumentIds])];
-        const readable = await holdingRepository.readableDocuments({ householdId, documentIds });
-        if (documentIds.some(id => !readable.has(id))) continue;
-        // An own line must point at a document this digest read from (all readable here); one that names any other document is never served.
-        const own = new Set(documentIds);
-        for (const line of digest.lineIndex) {
-          if (!line || typeof line.id !== 'string' || line.status !== 'extracted_unverified') continue;
-          if (line.source === 'own_pdf' && line.documentId && !own.has(line.documentId)) continue;
-          lines.push({ ...line, holdingId });
-        }
+        const inspected = await inspect({ householdId, holdingId });
+        if (inspected?.state === 'served') lines.push(...inspected.lines);
       }
       return lines.length > 0 ? Object.freeze({ lines }) : null;
+    },
+
+    /**
+     * Same lines as readFor, plus why each holding's digest is or is not shown (the household cover memory tells the owner the reason).
+     * Resolves { lines, byHolding: { [holdingId]: { state, fssVersionId, builtAt } } }; an adult who may not read holding facts gets no lines and no states.
+     * state is one of no_reference, document_unreadable, not_built, build_failed, stale_reference, no_lines, served; builtAt is set only for served and no_lines.
+     */
+    async readForMemory({ householdId, adultId, holdingIds, maxHoldings = MAX_HOLDINGS }) {
+      if (typeof householdId !== 'string' || typeof adultId !== 'string' || !Array.isArray(holdingIds) || holdingIds.length === 0) return Object.freeze({ lines: [], byHolding: {} });
+      if (!(await chatRepository.mayReadHoldingFacts({ householdId, adultId }))) return Object.freeze({ lines: [], byHolding: {} });
+      const lines = [];
+      const byHolding = {};
+      for (const holdingId of holdingIds.slice(0, maxHoldings)) {
+        const inspected = await inspect({ householdId, holdingId });
+        if (!inspected) continue;
+        byHolding[holdingId] = { state: inspected.state, fssVersionId: inspected.fssVersionId, builtAt: inspected.builtAt };
+        if (inspected.state === 'served') lines.push(...inspected.lines);
+      }
+      return Object.freeze({ lines, byHolding });
     },
   });
 }
