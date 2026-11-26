@@ -59,11 +59,20 @@ const POLICY_PROCESS = /\b(?:pre-?auth\w*|intimat\w*|inform|notify|tell|claims?|
 const OTHER_INSURER = /\b(?:star\s+health|niva\s+bupa|care\s+health|icici\s+lombard|bajaj\s+allianz|aditya\s+birla|tata\s+aig|manipal\s*cigna|sbi\s+general|new\s+india\s+assurance|united\s+india|oriental\s+insurance|national\s+insurance|reliance\s+general|future\s+generali|cholamandalam|royal\s+sundaram|galaxy\s+health|narayana\s+health)\b/i;
 const COMPARE_CUE = /\b(?:compare[ds]?|comparison|better|cheaper|shorter|longer|than\s+(?:my|this|your|the))\b/i;
 
-/** @returns {'medical_advice'|'other_insurer'|null} */
+// Money or shopping questions that have nothing to do with the policy (home loan EMI, mutual funds), and "best hospital" shopping.
+// "Premium EMI" and the policy/claim/cover wording keep a question in scope. Tax is deliberately not listed.
+const OFF_TOPIC_FINANCE = /\b(?:home\s+loan|personal\s+loan|car\s+loan|loans?|emis?|mutual\s+funds?|stocks?|shares?|credit\s+cards?)\b/i;
+const FINANCE_POLICY_CUE = /\b(?:policy|premiums?|claims?|cover(?:ed|age)?|insur\w*|hospitali[sz]\w*)\b/i;
+const HOSPITAL_SHOPPING = /\b(?:best|top|good|recommend(?:ed)?)\b[^?]{0,40}\b(?:hospitals?|doctors?|surgeons?)\b|\b(?:hospitals?|doctors?|surgeons?)\b[^?]{0,40}\b(?:best|top|good|recommend(?:ed)?)\b/i;
+const HOSPITAL_POLICY_CUE = /\b(?:network|cashless|empanel\w*|covered|cover|policy|claims?)\b/i;
+
+/** @returns {'medical_advice'|'other_insurer'|'off_topic'|null} */
 export function scopeDecline(message) {
   const text = String(message ?? '').normalize('NFKC');
   if (text.length > 600) return null;
   if (MEDICAL_ADVICE.test(text) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
   if (OTHER_INSURER.test(text) && COMPARE_CUE.test(text)) return 'other_insurer';
+  if (OFF_TOPIC_FINANCE.test(text) && !FINANCE_POLICY_CUE.test(text)) return 'off_topic';
+  if (HOSPITAL_SHOPPING.test(text) && !HOSPITAL_POLICY_CUE.test(text)) return 'off_topic';
   return null;
 }
