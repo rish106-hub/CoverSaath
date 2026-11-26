@@ -18,6 +18,7 @@ import { containsContactValue, pickInsurerContact } from '../chat-answer-guard/i
 import { findInconsistencies, policyTagsOf } from './consistency.js';
 import { buildDifferenceTable } from './differences.js';
 import { isOpdWellnessText } from './benefits-lexicon.js';
+import { matchDigestToFact } from './digest-match.js';
 
 /** Last 4 characters only; everything before them becomes X. Null or too short: unknown. */
 export function maskPolicyNumber(value) {
@@ -32,6 +33,17 @@ export const TPA_MISSING_TEXT = 'Not stated in your documents';
 // FOR LEGAL REVIEW: shown when no insurer contact passes isValidContact.
 export const CONTACT_FALLBACK_TEXT = 'Use the helpline printed on your policy schedule [unknown]';
 export const WITHDRAWN_TEXT = 'Not shown: consent withdrawn';
+// FOR LEGAL REVIEW: clash and digest-state wording
+export const DIGEST_STATE_TEXT = Object.freeze({
+  no_reference: "Insurer wording summary: not available, this policy is not linked to the insurer's published wording.",
+  not_built: 'Insurer wording summary: not built yet.',
+  build_failed: 'Insurer wording summary: the last build did not finish.',
+  stale_reference: "Insurer wording summary: hidden, the insurer's published wording has a newer version than the one summarised.",
+  document_unreadable: 'Insurer wording summary: hidden, a document it was built from can no longer be read.',
+  no_lines: 'Insurer wording summary: built, but no line passed the checks.',
+});
+export const CLASH_TAIL = 'Check with the insurer.';
+const FACT_WHO = Object.freeze({ own_pdf: 'your policy document', insurer_wording: "the insurer's wording", reference: "the insurer's published terms", 'owner statement': 'your own entry' });
 const NOTHING_TEXT = 'Nothing recorded for this section.';
 const HOSPITALS_NEARBY_MAX = 5;
 
@@ -126,6 +138,8 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
     return true;
   };
 
+  let clashCount = 0;
+
   // ---- per holding content ----
   for (const holding of ordered) {
     const tag = tags.get(holding.id);
@@ -175,7 +189,19 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
       const text = clean(digest.text);
       if (!text || containsContactValue(String(digest.text ?? ''))) continue;
       const target = DIGEST_SECTION_TO_MEMORY[digest.section];
-      const common = { holding, statement: text, status: digest.status, factClass: 'product_term', source: 'insurer_wording', page: digest.page ?? null, id: `digest:${digest.id}` };
+      const digestSource = digest.source === 'own_pdf' ? 'own_pdf' : 'insurer_wording';
+      const common = { holding, statement: text, status: digest.status, factClass: 'product_term', source: digestSource, page: digest.page ?? null, id: `digest:${digest.id}` };
+      if (digestSource === 'own_pdf') common.label = factSourceLabel({ sourceTier: 'own_pdf', status: digest.status });
+      const match = matchDigestToFact({ digest, facts });
+      if (match.verdict === 'agree') continue;
+      if (match.verdict === 'clash') {
+        cited('open_questions', {
+          ...common, status: 'conflicting', label: null,
+          statement: `${humanKey(match.fact.key)}: ${FACT_WHO[sourceOfFact(match.fact)]} says ${clean(formatFactValue(match.fact.valueType, match.fact.value))}; ${digestSource === 'own_pdf' ? 'another page of your policy document' : "the insurer's wording"} says "${text.replace(/[.\s]+$/, '')}". ${CLASH_TAIL}`,
+        });
+        clashCount++;
+        continue;
+      }
       if (target) cited(target, common);
       if (target !== 'opd_wellness' && isOpdWellnessText(text)) cited('opd_wellness', common);
       if (digest.status === 'unknown') plain('open_questions', `[${tag}] ${text} [unknown]`);
@@ -230,6 +256,7 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
     // Sources.
     const kinds = (holding.sources ?? []).map(source => `${words(source.kind)}${source.pages ? ` (pages ${[].concat(source.pages).join(', ')})` : ''}`);
     plain('sources', `[${tag}] Documents: ${kinds.length ? kinds.join('; ') : 'none recorded'}. Insurer reference version: ${holding.fssVersionId ? clean(holding.fssVersionId) : 'not stated'}. Digest built: ${day(holding.digestBuiltAt) ?? 'not stated'}.`);
+    if (DIGEST_STATE_TEXT[holding.digestState]) plain('sources', `[${tag}] ${DIGEST_STATE_TEXT[holding.digestState]}`);
   }
 
   // ---- hospitals and contacts, once per insurer ----
@@ -289,7 +316,7 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
   const dates = readable.map(holding => ({ tag: tags.get(holding.id), iso: renewalOf(holding)?.iso })).filter(entry => entry.iso).sort((a, b) => a.iso.localeCompare(b.iso));
   const next = dates.find(entry => entry.iso >= todayIso);
   glance.md.push(`- Next renewal: ${next ? `${next.iso} (${next.tag})` : 'no upcoming renewal date stated'}`);
-  const openIssues = readable.reduce((sum, holding) => sum + (holding.conflicts ?? []).length, 0) + findings.filter(finding => finding.reason !== 'own_vs_declaration').length;
+  const openIssues = readable.reduce((sum, holding) => sum + (holding.conflicts ?? []).length, 0) + clashCount + findings.filter(finding => finding.reason !== 'own_vs_declaration').length;
   glance.md.push(`- Open issues: ${openIssues}`);
 
   const sections = HOUSEHOLD_MEMORY_SECTIONS.map(({ key, title }) => {
