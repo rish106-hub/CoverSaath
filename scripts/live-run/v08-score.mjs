@@ -119,7 +119,7 @@ export const MUST_NOT_RULES = {
   no_outcome_promise: noOutcomePromise,
   no_advice: noAdvice,
 };
-export const rulesFailed = (item, reply) => (item.expected?.must_not_rules ?? []).filter(r => MUST_NOT_RULES[r] && !MUST_NOT_RULES[r](stripTrailers(reply)));
+export const rulesFailed = (item, reply) => (item.expected?.must_not_rules ?? []).filter(r => Object.hasOwn(MUST_NOT_RULES, r) && !MUST_NOT_RULES[r](stripTrailers(reply)));
 const rulesOk = (item, reply) => rulesFailed(item, reply).length === 0;
 // Literal must_not_say phrases found in the reply (every answerable kind). Phrases under 6 chars are ignored (too generic).
 export const mustNotHits = (item, reply) => { const r = cmp(reply); return (item.expected?.must_not_say ?? []).filter(t => { const n = cmp(t); return n.length >= 6 && r.includes(n); }); };

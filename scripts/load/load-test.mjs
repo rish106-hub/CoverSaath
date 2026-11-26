@@ -178,6 +178,8 @@ async function main() {
   const results = [];
   for (const name of options.scenarios) {
     // Warm-up so connection setup and first-call code paths are not in the numbers.
+    // parseArguments already limits names to SCENARIO_NAMES; the own-key check keeps the dispatch closed.
+    if (!Object.hasOwn(requests, name)) throw new LoadTestInputError(`Unknown scenario ${name}.`);
     for (let warm = 0; warm < 20; warm += 1) await requests[name](0).catch(() => {});
     for (const concurrency of options.concurrency) {
       results.push(await runScenario({ name, send: requests[name], concurrency, durationSeconds: options.duration, serverPid: options.serverPid }));

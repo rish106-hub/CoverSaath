@@ -24,8 +24,14 @@ const port = Number(process.argv[2] ?? process.env.PORT ?? 3998);
 const apiKey = process.env.FSS_LOCAL_API_KEY || '';
 const noticeUrl = process.env.FSS_NOTICE_URL || '';
 const noticeSecret = process.env.FSS_NOTICE_SECRET || '';
-const resolveDelayMs = Number(process.env.FSS_RESOLVE_DELAY_MS ?? 300);
+// Clamped so a stray env value cannot park a timer for days (CodeQL js/resource-exhaustion).
+const resolveDelayMs = Math.min(Math.max(Number(process.env.FSS_RESOLVE_DELAY_MS ?? 300) || 0, 0), 60_000);
 if (noticeUrl && noticeSecret.length < 16) { console.error('FSS_NOTICE_SECRET must be 16+ characters when FSS_NOTICE_URL is set'); process.exit(2); }
+// Local stand-in only: the notice may go to a loopback backend and nowhere else (CodeQL js/request-forgery).
+if (noticeUrl) {
+  let target; try { target = new URL(noticeUrl); } catch { console.error('FSS_NOTICE_URL is not a valid URL'); process.exit(2); }
+  if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) { console.error('FSS_NOTICE_URL must be http on a loopback host'); process.exit(2); }
+}
 
 const UIN = 'HDFHLIP26058V082526';
 const packBytes = readFileSync(path.join(dir, 'pack.json')); // served as is
@@ -68,7 +74,13 @@ async function sendNotice(h) {
 const handoffView = (h, withReason) => ({ handoff_id: h.handoff_id, request_id: h.request_id, state: h.state, version_id: h.version_id, ...(withReason ? { reason: h.reason } : {}) });
 
 // ---- helpers ----
-const readBody = req => new Promise((resolve, reject) => { const c = []; req.on('data', d => c.push(d)); req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject); });
+// Handoff bodies are a few hundred bytes; anything over 64 KiB is refused instead of buffered.
+const MAX_BODY_BYTES = 64 * 1024;
+const readBody = req => new Promise((resolve, reject) => {
+  const c = []; let size = 0;
+  req.on('data', d => { size += d.length; if (size > MAX_BODY_BYTES) { req.destroy(); reject(Object.assign(new Error('body too large'), { code: 'body_too_large' })); } else c.push(d); });
+  req.on('end', () => resolve(Buffer.concat(c))); req.on('error', reject);
+});
 const err = (res, status, code) => json(res, status, { error: { code, message: code } });
 const json = (res, status, body, extra = {}) => { res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra }); res.end(JSON.stringify(body)); };
 
