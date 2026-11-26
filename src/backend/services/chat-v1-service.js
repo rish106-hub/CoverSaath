@@ -208,8 +208,8 @@ const MEMORY_SOURCE_TIERS = Object.freeze({ own_pdf: 'own_pdf', 'owner statement
  * One owner question answered from the Household Cover Memory: the selected cited lines as answer text, the trace ids they rest on, and for a
  * contact question the card actions (contact ids) with the trusted contacts the guard resolves them against. Null when nothing can be served.
  */
-export function memoryAnswerFrom(composed, intent) {
-  const selected = selectMemoryLines(composed, intent);
+export function memoryAnswerFrom(composed, intent, question = '') {
+  const selected = selectMemoryLines(composed, intent, { question });
   const trusted = {};
   for (const list of Object.values(composed?.contacts ?? {})) for (const contact of Array.isArray(list) ? list : []) if (contact?.id) trusted[contact.id] = contact;
   const lines = [];
@@ -626,7 +626,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (memoryAsked !== null) {
               let composed = null;
               try { composed = await householdMemory.build({ householdId, adultId: principal.adultId }); } catch { composed = null; }
-              memoryAnswer = memoryAnswerFrom(composed, memoryAsked);
+              memoryAnswer = memoryAnswerFrom(composed, memoryAsked, message);
               if (memoryAnswer) { try { onEvent?.({ event: 'chat_memory_served', intent: memoryAsked, lines: memoryAnswer.lines.length }); } catch { /* logging never breaks a turn */ } }
             }
             // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
