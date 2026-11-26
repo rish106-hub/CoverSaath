@@ -1,0 +1,220 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
+import { createApiServer } from '../src/server/server.js';
+import { createBackendServices } from '../src/backend/services/index.js';
+import { MemoryDocumentRepository } from '../src/backend/repositories/memory-document-repository.js';
+import { createHouseholdMemoryService } from '../src/backend/services/household-memory-service.js';
+import { insert, seedWorld } from './support/postgres-fixtures.mjs';
+import { HOUSEHOLD_MEMORY_SECTIONS, HOUSEHOLD_MEMORY_VERSION } from '../src/contracts/household-memory.js';
+import { WITHDRAWN_TEXT } from '../src/features/household-memory/compose.js';
+
+// Household Cover Memory route and service (ADR 0041): one file across all holdings of a household, rendered on demand, nothing stored.
+// Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL); REQUIRE_POSTGRES=1 makes a missing database an error instead of a skip.
+
+const opts = postgresTestOptions();
+const BOOT = 'coversaath-test-bootstrap-token-0018';
+const POLICY_NUMBER = 'SYNTH-0000-5678-9012';
+const PINCODE = '411001';
+const PHONE = '9876543210';
+const EMAIL = 'help.desk@example.invalid';
+const NOTE = 'Quillberry-private-note';
+const ON = { HOLDINGS_ENABLED: 'true', MEMORY_ENABLED: 'true' };
+
+async function startApp(database, env) {
+  const server = createApiServer({ database, env: { KNOWVIA_BOOTSTRAP_TOKEN: BOOT, ...env } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (path, { token } = {}) => {
+    const response = await fetch(base + path, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { /* markdown */ }
+    return { status: response.status, headers: response.headers, text, data };
+  };
+  return { call, stop: () => new Promise(resolve => server.close(resolve)) };
+}
+
+// Household A holds two policies (second one on its own document and its own document grant); household B holds one.
+async function world(t, env = ON) {
+  const fresh = await freshDatabase(t);
+  const { handle, services, db } = fresh;
+  const a = await seedWorld(handle.pool, 'a');
+  const b = await seedWorld(handle.pool, 'b');
+  for (const w of [a, b]) {
+    const key = w.household.split('-')[1];
+    w.profileGrant = `pi-${key}`;
+    w.coverageGrant = `cr-${key}`;
+    await insert(handle.pool, 'consent_grants', { id: w.profileGrant, household_id: w.household, subject_adult_id: w.adult, purpose: 'profile_intake' });
+    await insert(handle.pool, 'consent_grants', { id: w.coverageGrant, household_id: w.household, subject_adult_id: w.adult, purpose: 'coverage_reconstruction' });
+    w.token = (await services.auth.issueSession({ adultUserId: w.adult })).token;
+    w.holding = await services.policyHoldings.create({ householdId: w.household, adultId: w.adult, documentId: w.document, kind: 'retail_health', policyId: w.policy });
+  }
+  a.secondGrant = 'consent-a2';
+  a.secondDocument = 'document-a2';
+  await insert(handle.pool, 'consent_grants', { id: a.secondGrant, household_id: a.household, subject_adult_id: a.adult, purpose: 'document_processing' });
+  await insert(handle.pool, 'document_uploads', { id: a.secondDocument, household_id: a.household, case_id: a.case, uploaded_by_adult_id: a.adult, consent_grant_id: a.secondGrant });
+  await insert(handle.pool, 'ocr_jobs', { id: 'ocr-a2', document_upload_id: a.secondDocument });
+  a.secondPage = 'page-a2';
+  await insert(handle.pool, 'source_pages', { id: a.secondPage, document_upload_id: a.secondDocument, ocr_job_id: 'ocr-a2' });
+  a.secondHolding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.secondDocument, kind: 'top_up' });
+  await handle.pool.query("UPDATE policy_holdings SET status = 'ready'");
+  await insert(handle.pool, 'policy_members', { policy_id: a.policy, household_member_id: a.member });
+  const app = await startApp(db, env);
+  t.after(() => app.stop());
+  return { ...fresh, services, app, a, b };
+}
+
+async function seedFacts(s) {
+  const { services, handle, a } = s;
+  const own = (holding, documentId, pageId, factKey, value) => services.memoryFacts.insertFact({
+    householdId: a.household, holdingId: holding.id, policyId: holding === a.holding ? a.policy : null, consentGrantId: a.coverageGrant,
+    provenance: { sourceDocumentId: documentId, sourcePageId: pageId }, factKey, tier: 'own_pdf', status: 'extracted_unverified', value: { value, alternatives: [] },
+  });
+  await own(a.holding, a.document, a.page, 'sum_insured', { amountMinor: 50_000_000 });
+  await own(a.holding, a.document, a.page, 'waiting_ped', { days: 1095 });
+  // A text reading that carries a phone number and an e-mail: the composer must drop the whole line.
+  await own(a.holding, a.document, a.page, 'clause_exclusion', { text: `Cosmetic treatment is excluded. Call ${PHONE} or write to ${EMAIL}.` });
+  await own(a.secondHolding, a.secondDocument, a.secondPage, 'sum_insured', { amountMinor: 30_000_000 });
+  await handle.pool.query('UPDATE policies SET policy_number_masked = $1 WHERE id = $2', [services.columnCrypto.seal('policies', 'policy_number_masked', a.policy, POLICY_NUMBER), a.policy]);
+  await services.declarations.create({ householdId: a.household, adultId: a.adult, memberId: a.member, kind: 'pre_existing_disease', label: 'hypertension', declaredOn: '2024-05-01', declaredToInsurer: true, holdingId: a.holding.id, consentGrantId: a.profileGrant });
+  await services.premiums.recordPayment({ householdId: a.household, adultId: a.adult, holdingId: a.holding.id, amountPaise: 1_234_500, paidOn: '2026-01-15', channel: 'upi', consentGrantId: a.profileGrant });
+  await services.userData.setPlace({ adultId: a.adult }, a.household, 'registered_address', {}, { address: { line1: 'Plot 1 Sample Road', city: 'Pune', state: 'Maharashtra', pincode: PINCODE, country: 'IN' } });
+}
+
+const path = household => `/api/v1/households/${household}/cover-memory`;
+const noLeaks = text => {
+  assert.equal(text.includes(POLICY_NUMBER), false);
+  assert.equal(text.includes('SYNTH-0000'), false);
+  assert.equal(text.includes('5678'), false);
+  assert.equal(text.includes(PINCODE), false);
+  assert.equal(text.includes(PHONE), false);
+  assert.equal(text.includes(EMAIL), false);
+  assert.equal(text.includes(NOTE), false);
+};
+
+test('cover memory: owner gets markdown with 14 sections and JSON in the contract shape, both no-store, nothing sensitive leaks', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  for (const [factKey, value] of [['start_date', { iso: '2026-04-01' }], ['end_date', { iso: '2027-03-31' }], ['tpa_name', { text: 'Synthetic TPA Services' }]]) {
+    await s.services.memoryFacts.insertFact({
+      householdId: s.a.household, holdingId: s.a.holding.id, policyId: s.a.policy, consentGrantId: s.a.coverageGrant,
+      provenance: { sourceDocumentId: s.a.document, sourcePageId: s.a.page }, factKey, tier: 'own_pdf', status: 'extracted_unverified', value: { value, alternatives: [] },
+    });
+  }
+  const md = await s.app.call(path(s.a.household), { token: s.a.token });
+  assert.equal(md.status, 200, md.text);
+  assert.match(md.text, /Period: 2026-04-01 to 2027-03-31/);
+  assert.match(md.text, /TPA: Synthetic TPA Services/);
+  assert.match(md.text, /Renewal date: 2027-04-01/);
+  assert.equal(md.headers.get('content-type'), 'text/markdown; charset=utf-8');
+  assert.equal(md.headers.get('cache-control'), 'no-store');
+  const headings = [...md.text.matchAll(/^## (.+)$/gm)].map(match => match[1]);
+  assert.equal(headings.length, 14);
+  assert.deepEqual(headings, HOUSEHOLD_MEMORY_SECTIONS.map(section => section.title));
+  assert.match(md.text, /\[Policy A\] .*Sum insured: INR 5,00,000/);
+  assert.match(md.text, /Policy number: X{12}9012/);
+  assert.match(md.text, /Premium paid: INR 12,345 on 2026-01-15/);
+  assert.match(md.text, /Declared condition: hypertension/);
+  noLeaks(md.text);
+
+  const asMarkdown = await s.app.call(`${path(s.a.household)}?format=markdown`, { token: s.a.token });
+  assert.equal(asMarkdown.text, md.text);
+  const json = await s.app.call(`${path(s.a.household)}?format=json`, { token: s.a.token });
+  assert.equal(json.status, 200, json.text);
+  assert.equal(json.headers.get('cache-control'), 'no-store');
+  assert.deepEqual(Object.keys(json.data).sort(), ['generated_at', 'sections', 'version']);
+  assert.equal(json.data.version, HOUSEHOLD_MEMORY_VERSION);
+  assert.ok(!Number.isNaN(Date.parse(json.data.generated_at)));
+  assert.equal(json.data.sections.length, 14);
+  for (const section of json.data.sections) assert.deepEqual(Object.keys(section).sort(), ['key', 'lines', 'markdown', 'title']);
+  noLeaks(json.text);
+
+  assert.equal((await s.app.call(`${path(s.a.household)}?format=xml`, { token: s.a.token })).data.error.code, 'INVALID_REQUEST');
+  assert.equal((await s.app.call(path(s.a.household))).status, 401);
+});
+
+test('cover memory: a non-owner member, another household and a made-up id all answer the same 404', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  await insert(s.handle.pool, 'adult_users', { id: 'adult-a-member' });
+  await insert(s.handle.pool, 'household_roles', { id: 'role-a-member', household_id: s.a.household, adult_user_id: 'adult-a-member', role: 'member' });
+  const memberToken = (await s.services.auth.issueSession({ adultUserId: 'adult-a-member' })).token;
+  const attempts = [
+    await s.app.call(path(s.a.household), { token: memberToken }),
+    await s.app.call(path(s.a.household), { token: s.b.token }),
+    await s.app.call(path('no-such-household'), { token: s.a.token }),
+  ];
+  for (const attempt of attempts) {
+    assert.equal(attempt.status, 404, attempt.text);
+    assert.equal(attempt.data.error.code, 'HOLDING_NOT_FOUND');
+    assert.equal(attempt.text.includes('Policy A'), false);
+  }
+  assert.deepEqual(new Set(attempts.map(attempt => attempt.text)).size, 1);
+});
+
+test('cover memory: off unless HOLDINGS_ENABLED and MEMORY_ENABLED are exactly true (503 coded)', opts, async t => {
+  const s = await world(t, {});
+  const noHoldings = await s.app.call(path(s.a.household), { token: s.a.token });
+  assert.equal(noHoldings.status, 503);
+  assert.equal(noHoldings.data.error.code, 'HOLDINGS_DISABLED');
+  const holdingsOnly = await startApp(s.db, { HOLDINGS_ENABLED: 'true' });
+  t.after(() => holdingsOnly.stop());
+  const noMemory = await holdingsOnly.call(path(s.a.household), { token: s.a.token });
+  assert.equal(noMemory.status, 503);
+  assert.equal(noMemory.data.error.code, 'MEMORY_DISABLED');
+  const garbage = await startApp(s.db, { HOLDINGS_ENABLED: 'true', MEMORY_ENABLED: 'TRUE' });
+  t.after(() => garbage.stop());
+  assert.equal((await garbage.call(path(s.a.household), { token: s.a.token })).data.error.code, 'MEMORY_DISABLED');
+});
+
+test('cover memory: one withdrawn document grant hides that policy only, the other policy stays whole', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  const before = await s.app.call(path(s.a.household), { token: s.a.token });
+  assert.equal(before.status, 200, before.text);
+  assert.equal(before.text.includes(WITHDRAWN_TEXT), false);
+  assert.match(before.text, /\[Policy B\] Insurer:/);
+  await s.handle.pool.query('UPDATE consent_grants SET revoked_at = $1 WHERE id = $2', [new Date().toISOString(), s.a.secondGrant]);
+  const after = await s.app.call(path(s.a.household), { token: s.a.token });
+  assert.equal(after.status, 200, after.text);
+  assert.match(after.text, new RegExp(`\\[Policy B\\] ${WITHDRAWN_TEXT}`));
+  assert.equal(/\[Policy B\] Insurer:/.test(after.text), false);
+  // Policy A keeps every line it had.
+  const linesOfA = text => text.split('\n').filter(line => line.startsWith('- [Policy A]'));
+  assert.deepEqual(linesOfA(after.text), linesOfA(before.text));
+  assert.ok(linesOfA(after.text).length > 5);
+  noLeaks(after.text);
+});
+
+// The insurer path (contacts, cashless count, nearby hospitals by the saved pincode, health-note conditions) with stubbed reference lookups:
+// the route tests above have no confirmed insurer, so this is where those branches run.
+test('cover memory service: insurer contacts, hospitals near the saved pincode and health-note conditions, no pincode or note leaks', opts, async t => {
+  const s = await world(t);
+  await seedFacts(s);
+  const calls = { nearby: [], contacts: [] };
+  const services = createBackendServices(s.db, { env: ON });
+  const service = createHouseholdMemoryService({
+    database: s.db, holdingRepository: services.holdingPipelineRepository, holdings: services.holdings, repository: new MemoryDocumentRepository(s.db, { columnCrypto: services.columnCrypto }),
+    declarations: services.declarations, premiums: services.premiums, households: services.households,
+    policyDigests: { readFor: async () => null },
+    insurerContacts: { contactsFor: async insurerId => { calls.contacts.push(insurerId); return [{ id: 'k1', kind: 'phone', value: '1800-111-2222', purpose: 'claims', documents: 3 }]; } },
+    networkHospitals: { insurerOf: async holding => (holding.id === s.a.holding.id ? 'ins-one' : null) },
+    hospitalRepository: {
+      countByInsurer: async () => 4200,
+      byPincode: async ({ pincode, insurerId }) => { calls.nearby.push({ pincode, insurerId }); return Array.from({ length: 7 }, (_, index) => ({ id: `h${index}`, name: `Sample Hospital ${index}`, city: 'Pune', cashless: true })); },
+    },
+    personRecordRepository: { list: async () => ({ records: [{ type: 'health_context', memberId: s.a.member, data: { conditions: [{ condition: 'diabetes', note: NOTE }] } }, { type: 'member_note', memberId: s.a.member, data: { text: NOTE } }], withheld: [] }) },
+    userDataRepository: services.userDataRepository, env: ON, clock: () => new Date('2026-11-26T10:00:00Z'),
+  });
+  const memory = await service.build({ householdId: s.a.household, adultId: s.a.adult });
+  assert.deepEqual(calls.nearby, [{ pincode: PINCODE, insurerId: 'ins-one' }]);
+  assert.deepEqual(calls.contacts, ['ins-one']);
+  assert.match(memory.markdown, /Cashless network hospitals: 4200\. Near you: Sample Hospital 0 \(Pune\); .*Sample Hospital 4 \(Pune\)/);
+  assert.equal(memory.markdown.includes('Sample Hospital 5'), false);
+  assert.match(memory.markdown, /1800-111-2222/);
+  assert.match(memory.markdown, /diabetes \(.*\) is in your health notes but not in Policy A's declared conditions/);
+  noLeaks(memory.markdown);
+  noLeaks(JSON.stringify(memory.sections));
+  await assert.rejects(service.build({ householdId: s.a.household, adultId: s.b.adult }), error => error.statusCode === 404 && error.code === 'HOLDING_NOT_FOUND');
+});

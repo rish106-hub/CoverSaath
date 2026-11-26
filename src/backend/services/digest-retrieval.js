@@ -40,13 +40,14 @@ export function createDigestRetrieval({ repository, fssHandoffs, holdingReposito
   return Object.freeze({
     /**
      * The servable digest lines of the holdings, or null. `adultId` is the asking adult: only a reader of holding facts gets a digest.
+     * `maxHoldings` caps how many holdings are read (chat keeps 5; the household cover memory passes 20).
      * Resolves { lines } with every line of every servable holding (each carries its holdingId), or null when none is servable.
      */
-    async readFor({ householdId, adultId, holdingIds }) {
+    async readFor({ householdId, adultId, holdingIds, maxHoldings = MAX_HOLDINGS }) {
       if (typeof householdId !== 'string' || typeof adultId !== 'string' || !Array.isArray(holdingIds) || holdingIds.length === 0) return null;
       if (!(await chatRepository.mayReadHoldingFacts({ householdId, adultId }))) return null;
       const lines = [];
-      for (const holdingId of holdingIds.slice(0, MAX_HOLDINGS)) {
+      for (const holdingId of holdingIds.slice(0, maxHoldings)) {
         const link = await fssHandoffs.linkFor(holdingId);
         if (!link || link.householdId !== householdId || !link.versionId) continue;
         const holding = await holdingRepository.getHolding({ householdId, holdingId });
