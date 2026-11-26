@@ -372,3 +372,73 @@ test('flag on: another household owner with no holdings gets flag-off output and
   assert.equal(JSON.stringify(on.out).includes('Policy A'), false);
   assert.equal(JSON.stringify(on.out).includes(PHONE), false);
 });
+
+// ---- Compare intent (gap G6, decision D10, step E2): "Which of my policies has the lower co-pay?" ----
+const COMPARE_QUESTION = 'Which of my policies has the lower co-pay?';
+// Same insertFact shape as the end_date facts in scenario(); a percent value is { bp }, so 1000 reads as 10%.
+async function seedCopay(s, [[holding, documentId, pageId, policyId, bp]]) {
+  await s.services.memoryFacts.insertFact({
+    householdId: s.a.household, holdingId: holding.id, policyId, consentGrantId: s.a.coverageGrant,
+    provenance: { sourceDocumentId: documentId, sourcePageId: pageId }, factKey: 'copay_percent', tier: 'own_pdf', status: 'extracted_unverified', value: { value: { bp }, alternatives: [] },
+  });
+}
+const copayRowA = (s, bp) => [[s.a.holding, s.a.document, s.a.page, s.a.policy, bp]];
+const copayRowB = (s, bp) => [[s.a.secondHolding, s.a.secondDocument, s.a.secondPage, null, bp]];
+
+test('compare, flag on, single holding: the compare question is served as flag off, no memory event, no memory trace', opts, async t => {
+  const s = await scenario(t);
+  await seedCopay(s, copayRowA(s, 1000));
+  // The memory loader reads only parsed, conflicts and ready holdings, so Policy B drops out and one holding remains.
+  await s.handle.pool.query("UPDATE policy_holdings SET status = 'uploaded' WHERE id = $1", [s.a.secondHolding.id]);
+  const { on, off } = await bothArms(s, COMPARE_QUESTION);
+  sameForClient(on, off);
+  noMemoryTrace(on);
+  assert.equal(JSON.stringify(on.out).includes('Policy B'), false);
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('compare, flag on, copay on one policy only: no partial answer, served as flag off', opts, async t => {
+  const s = await scenario(t);
+  await seedCopay(s, copayRowA(s, 1000));
+  const { on, off } = await bothArms(s, COMPARE_QUESTION);
+  sameForClient(on, off);
+  noMemoryTrace(on);
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('compare, flag off: unset, "false" and wrong-case "TRUE" give byte-identical output for the compare question', opts, async t => {
+  const s = await scenario(t);
+  await seedCopay(s, copayRowA(s, 1000));
+  await seedCopay(s, copayRowB(s, 2000));
+  const unset = await s.turn(COMPARE_QUESTION);
+  s.env.CHAT_MEMORY_FIRST_ENABLED = 'false';
+  const off = await s.turn(COMPARE_QUESTION);
+  s.env.CHAT_MEMORY_FIRST_ENABLED = 'TRUE';
+  const wrongCase = await s.turn(COMPARE_QUESTION);
+  assert.deepEqual(visible(off), visible(unset));
+  assert.deepEqual(visible(wrongCase), visible(unset));
+  assert.deepEqual(metaOf(off), metaOf(unset));
+  assert.deepEqual(metaOf(wrongCase), metaOf(unset));
+  noMemoryTrace(unset);
+  noMemoryTrace(off);
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('compare, flag on, two holdings with copay facts: both cited copay lines, 0 model calls, memory event emitted', opts, async t => {
+  const s = await scenario(t);
+  await seedCopay(s, copayRowA(s, 1000));
+  await seedCopay(s, copayRowB(s, 2000));
+  s.env.CHAT_MEMORY_FIRST_ENABLED = 'true';
+  const sentBefore = s.sent.length;
+  const result = await s.turn(COMPARE_QUESTION);
+  assert.equal(result.error, null);
+  assert.equal(result.answer.answer_source, 'deterministic');
+  assert.equal(result.answer.status, 'evidence_found');
+  assert.match(result.answer.answer, /\[Policy A\] Copay percent: 10%/);
+  assert.match(result.answer.answer, /\[Policy B\] Copay percent: 20%/);
+  assert.ok(result.trace.factIds.length >= 2, JSON.stringify(result.trace));
+  assert.equal(s.sent.length - sentBefore, 0, 'no model call on a compare memory turn');
+  assert.equal(s.calls.router, 0);
+  assert.deepEqual(s.events.filter(event => event?.event === 'chat_memory_served').map(event => event.intent), ['compare']);
+  for (const tag of ['[own_pdf', '[insurer_wording', '[owner statement', '[reference']) assert.equal(result.answer.answer.includes(tag), false, `${tag} in ${result.answer.answer}`);
+});

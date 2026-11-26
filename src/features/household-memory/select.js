@@ -12,7 +12,39 @@ const INTENT_PATTERNS = Object.freeze([
   ['tpa', /\b(tpa|third[- ]party administrator)\b/i],
   // A quality or ranking question ("best hospital") is an opinion, not a lookup of the insurer's network figures.
   ['hospitals', /\b(network|cashless) hospitals?\b|\bhospitals? near\b/i, /\b(best|top|good)\b/i],
+  // Cross-policy compare (gap G6): "which of my policies has the lower co-pay" lists each policy's own cited line. The veto drops advice,
+  // ranking, other-insurer, friend and age questions: those need a recommendation or outside facts, which memory never gives. Keep this entry LAST
+  // so every existing intent keeps its mapping.
+  ['compare', /\b(compare|comparison|differen(ce|ces|t)|differ|both (of )?(my )?polic(y|ies)|my (two |2 )?policies|(each|either|which|two) (of )?(my )?polic(y|ies)|between (my )?(two )?polic(y|ies))\b/i,
+    /\b(should|better|best|worse|worst|recommend|suggest|switch|port(ing|ability)?|buy|choose|pick|upgrade|cheaper|worth|why|vs\.?|versus|than (a|an|the|other|another)|other (plans?|insurers?|polic(y|ies))|another (insurer|policy|plan)|in the market|new polic(y|ies)|friend|colleague|online|senior|(after|above|over|at) (the )?age|age \d+)\b|\bcompare\b.*\bwith\b(?!\s+(my|our|each|the other)\b)/i],
 ]);
+
+// The only topics a compare question may ask about, each with the label the composer writes before the value ("[Policy A] Copay percent: 10%").
+// Exactly one topic must match: a two-topic question would need a table, which this intent never builds.
+export const COMPARE_TOPICS = Object.freeze([
+  [/\bco-?pay(ment)?\b/i, 'Copay percent'],
+  [/\broom rent\b/i, 'Room rent limit'],
+  [/\bsum insured\b|\bcover amount\b/i, 'Sum insured'],
+  [/\bdeductible\b/i, 'Deductible'],
+  [/\b(pre-?existing|ped)\b/i, 'Waiting ped'],
+]);
+
+// Intent: a compare answer lists only the household's own policies' cited lines. Any question that brings an outside reference (another
+// insurer, an average, a regulator limit), someone else's policy, an age, a condition, a place, advice or a second sentence is not a plain
+// compare, so it fails closed to no intent. Kept apart from the entry veto above so that veto and every other intent stay unchanged.
+const COMPARE_EXTRA_VETO = new RegExp([
+  String.raw`\bthan\b`, String.raw`\bagainst\b`, String.raw`\bcompared? to\b`, String.raw`\b(industry|average|irdai|policybazaar)\b`,
+  String.raw`\b(?!(?:what|that|it|there|who|here|where|how)['’]s\b)\w+['’]s\b`, String.raw`\w+s['’](?=\s)`,
+  String.raw`\b(sister|brother|wife|husband|spouse|mom|mum|mother|dad|father|son|daughter|parents?|in-?laws?|employer|group|corporate|agent|family member)\b`,
+  String.raw`\baged?\s*\d+`, String.raw`\b\d+\s*-?\s*(years?|yrs?)\b`,
+  String.raw`\bfor (my|a|an|the|his|her|their) \w+`, String.raw`\b(treatment|surgery|disease|illness|condition|hospitals?|city|cities)\b`, String.raw`\b(drop|cancel|keep|good|bad)\b`,
+  String.raw`[?.!]\s*\S`,
+].join('|'), 'i');
+
+// Compiled once: the composer line prefix for each topic label.
+const COMPARE_LINE_PREFIX = new Map(COMPARE_TOPICS.map(([, label]) => [label, new RegExp(`^\\[[^\\]]+\\] ${label}:`)]));
+
+const compareLabels = text => COMPARE_TOPICS.filter(([pattern]) => pattern.test(text)).map(([, label]) => label);
 
 // Which memory sections can hold the answer, and an optional text or id filter that keeps only the lines about the asked topic.
 // The renewal date, premium total and TPA fact sit in `policies`; payments and dues sit in `premiums_renewals`.
@@ -23,17 +55,21 @@ const INTENT_SOURCES = Object.freeze({
   covered: { sections: ['people'], keep: () => true },
   tpa: { sections: ['policies', 'claims_network'], keep: line => /\bTPA\b/.test(line.text) },
   hospitals: { sections: ['claims_network'], keep: line => line.id.startsWith('hosp:') },
+  compare: { sections: ['policies', 'cover_limits', 'waiting_periods'], keep: (line, ctx) => line.id.startsWith('fact:') && COMPARE_LINE_PREFIX.get(ctx.label).test(line.text) },
 });
 
 export const MEMORY_SELECT_LIMITS = Object.freeze({ sections: 3, lines: 12, chars: 6000 });
 
 const ANCHORED_LINE = /^- (.*) \^([^\s^]+)$/;
 
-/** One of contact | renewal | premium | covered | tpa | hospitals, or null. Checked in that order; first match wins. */
+/** One of contact | renewal | premium | covered | tpa | hospitals | compare, or null (compare needs exactly one COMPARE_TOPICS match). Checked in that order; first match wins. */
 export function memoryIntent(question) {
   const text = String(question ?? '');
   for (const [intent, pattern, veto] of INTENT_PATTERNS) {
-    if (pattern.test(text) && !(veto && veto.test(text))) return intent;
+    if (pattern.test(text) && !(veto && veto.test(text))) {
+      if (intent === 'compare' && (compareLabels(text).length !== 1 || COMPARE_EXTRA_VETO.test(text))) return null;
+      return intent;
+    }
   }
   return null;
 }
@@ -42,11 +78,18 @@ export function memoryIntent(question) {
  * composed: the output of compose(). Returns [{ id, text, policy, factClass, section, source }] in section order, never a declaration line.
  * Only lines whose anchor id is in composed.lines are kept, so a plain (uncited) line can never be served.
  */
-export function selectMemoryLines(composed, intent) {
+export function selectMemoryLines(composed, intent, { question = '' } = {}) {
   const source = INTENT_SOURCES[intent];
   if (!source || !composed || !Array.isArray(composed.sections) || !Array.isArray(composed.lines)) return [];
+  const ctx = {};
+  if (intent === 'compare') {
+    const labels = compareLabels(String(question ?? ''));
+    if (labels.length !== 1) return [];
+    ctx.label = labels[0];
+  }
   const cited = new Map(composed.lines.map(line => [line.id, line]));
   const out = [];
+  const finish = () => (intent === 'compare' && !compareIsComplete(composed, cited, ctx.label, out) ? [] : out);
   let chars = 0;
   for (const key of source.sections.slice(0, MEMORY_SELECT_LIMITS.sections)) {
     if (key === 'declarations_consistency') continue;
@@ -58,11 +101,27 @@ export function selectMemoryLines(composed, intent) {
       const meta = cited.get(match[2]);
       if (!meta || meta.factClass === 'declaration') continue;
       const line = { id: match[2], text: match[1], policy: meta.policy, factClass: meta.factClass, section: key, source: meta.source };
-      if (!source.keep(line)) continue;
-      if (out.length >= MEMORY_SELECT_LIMITS.lines || chars + line.text.length > MEMORY_SELECT_LIMITS.chars) return out;
+      if (!source.keep(line, ctx)) continue;
+      if (out.length >= MEMORY_SELECT_LIMITS.lines || chars + line.text.length > MEMORY_SELECT_LIMITS.chars) return finish();
       chars += line.text.length;
       out.push(line);
     }
   }
-  return out;
+  return finish();
+}
+
+// A compare answer is all or nothing: every policy the household holds (one `.identity` line each) must show the asked fact, and no open
+// question may flag that fact as a clash. A partial or contested comparison would mislead, so it falls through to the normal chat chain.
+function compareIsComplete(composed, cited, label, selected) {
+  const tags = new Set(composed.lines.filter(line => line.id.endsWith('.identity') && line.policy).map(line => line.policy));
+  if (tags.size < 2) return false;
+  const picked = new Set(selected.map(line => line.policy));
+  if (picked.size !== tags.size || ![...picked].every(policy => tags.has(policy))) return false;
+  const open = composed.sections.find(item => item.key === 'open_questions');
+  const labelPattern = new RegExp(label, 'i');
+  for (const raw of String(open?.markdown ?? '').split('\n')) {
+    const match = ANCHORED_LINE.exec(raw.trim());
+    if (match && cited.has(match[2]) && labelPattern.test(match[1])) return false;
+  }
+  return true;
 }

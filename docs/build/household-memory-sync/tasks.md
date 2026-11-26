@@ -13,8 +13,8 @@ Format: `- [ ] <id> <outcome> | files | model | depends | verify`
 - [x] D1 docs | LATEST.md, tasks.md, household-memory/progress.md | crew-grunt (Haiku) | B1-B4 | `git diff --check`
 - [ ] R1 review PR-A | - | crew-reviewer (Opus) | D1 | 0 FIX-FIRST
 - [ ] S1 ship PR-A | - | main | R1 | merged on green verify + pr-quality
-- [ ] E2 evals for PR-B (compare) | select-compare test, chat-memory-first test | crew-evals (Sonnet) | M0 | new cases fail
-- [ ] T0 merge-tree tripwire | - | main | S1 | no conflict
-- [ ] B5 compare intent (G6) | select.js, chat-v1-service.js | crew-builder (Sonnet) | T0, E2 | spec B5 EVALS
-- [ ] R2 review PR-B | - | crew-reviewer (Opus) | B5 | 0 FIX-FIRST
+- [x] E2 evals for PR-B (compare) | select-compare test, chat-memory-first test | crew-evals (Sonnet) | M0 | new cases fail
+- [x] T0 merge-tree tripwire | - | main | S1 | no conflict
+- [x] B5 compare intent (G6) | select.js, chat-v1-service.js | crew-builder (Sonnet) | T0, E2 | spec B5 EVALS
+- [x] R2 review PR-B | - | crew-reviewer (Opus) | B5 | 0 FIX-FIRST
 - [ ] S2 ship PR-B | - | main | R2 | merged on green verify + pr-quality
