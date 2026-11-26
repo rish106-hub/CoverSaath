@@ -2,6 +2,12 @@
 
 State of `origin/main` at d1f167c (PR #148 merged), updated 2026-11-15 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. Prototype. **Deployed**: Fly `knowvia-api` v29 (2 machines, syd; v29 is a secrets-only release on the v28 image), migrations up to 066 applied on Supabase (runbook: [fly-deploy](../runbooks/fly-deploy.md)).
 
+## 2026-11-27
+
+| PR | What |
+|---|---|
+| PR-A, branch `fix/cover-memory-sync` (no PR number yet) | Cover Memory sync: digest lines deduped against the owner's own facts (agreeing lines hidden; a clash is cited under Open questions with "Check with the insurer."); own-document digest lines labelled `own_pdf`; real FSS version and digest build day shown, with a closed digest-state reason line when a holding's digest is not shown; member ages shown as age bands (for example "age band 31-45"); signed stale insurer contacts served when the FSS reference fetch fails; read-only local render script `scripts/render-cover-memory.mjs` (localhost DB, read-only transaction). Wording (clash sentence, digest-state text, `FACT_WHO`) is **FOR LEGAL REVIEW**. No migration, no paid provider call. |
+
 ## 2026-11-26
 
 | PR | What |
