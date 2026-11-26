@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
+import { deleteChatDerivedFrom } from './memory-erasure.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
 
@@ -92,6 +93,8 @@ export class DeclarationRepository {
       if (ifMatch !== null && ifMatch !== row.revision) fail('REVISION_CONFLICT', 'This was changed elsewhere. Reload and try again.', 409);
       await db.run(`UPDATE ${TABLE} SET label_enc = ?, declared_on = ?, declared_to_insurer = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
         [this.crypto.sealJson(TABLE, 'label_enc', row.id, label), declaredOn, declaredToInsurer, this.clock().toISOString(), row.id]);
+      // A chat answer that quoted the old declaration must not outlive it.
+      await deleteChatDerivedFrom(db, { householdId, chunkIds: [`decl:${row.id}`] });
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'declaration.updated', resourceType: 'member_declaration', resourceId: row.id, payload: { kind: row.kind } });
       return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
     }, { locks: [householdLock(householdId)] });
@@ -124,6 +127,8 @@ export class DeclarationRepository {
       if (!row) notFound();
       await this.#member(db, { householdId, adultId, role, memberId: row.member_id, kind: row.kind });
       await db.run(`DELETE FROM ${TABLE} WHERE id = ?`, [row.id]);
+      // A chat answer that quoted this declaration must not outlive it.
+      await deleteChatDerivedFrom(db, { householdId, chunkIds: [`decl:${row.id}`] });
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'declaration.deleted', resourceType: 'member_declaration', resourceId: row.id, payload: { kind: row.kind } });
     }, { locks: [householdLock(householdId)] });
   }
