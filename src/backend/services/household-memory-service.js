@@ -155,7 +155,8 @@ export function createHouseholdMemoryService({
       }
       const readableRows = rows.filter(row => !row.unreadable);
 
-      // Digest lines of the readable holdings only, grouped by holding.
+      // Digest lines of the readable holdings only, grouped by holding. readForMemory also says why a holding's digest is not shown
+      // (its state, linked version and build day); a fake with readFor only still builds, with no state.
       const digestRequest = { householdId, adultId, holdingIds: readableRows.map(row => row.id), maxHoldings: MAX_HOLDINGS };
       const digest = readableRows.length === 0 ? { lines: [], byHolding: {} }
         : typeof policyDigests.readForMemory === 'function'
@@ -167,6 +168,7 @@ export function createHouseholdMemoryService({
           text: line.statement, page: line.page ?? null, status: line.status,
         });
       }
+      // Provenance for the Sources section: the real insurer version and the build day (YYYY-MM-DD), never a hardcoded null.
       for (const row of readableRows) {
         const state = digest.byHolding?.[row.id];
         row.digestState = state?.state ?? null;
