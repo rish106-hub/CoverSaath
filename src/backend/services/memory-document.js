@@ -3,6 +3,7 @@ import { factSourceLabel } from '../../features/insurance-rules/fact-source-labe
 import { checkProseLine } from '../../features/chat-answer-guard/index.js';
 import { gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from '../../features/ai-analysis/gateway-contract.js';
+import { maskPolicyNumber } from '../../features/household-memory/compose.js';
 import { holdingsEnabled } from './holdings-flag.js';
 import { memoryEnabled } from './memory-service.js';
 
@@ -48,13 +49,7 @@ const sectionOf = group => SECTION_OF_GROUP[group] ?? 'Cover and limits';
 const oneLine = text => String(text).replace(/\s+/g, ' ').replace(/[[\]]/g, '').trim();
 const quoteOf = text => { const line = oneLine(text); return line.length > QUOTE_MAX ? `${line.slice(0, QUOTE_MAX - 1)}…` : line; };
 
-/** Last 4 characters only; everything before them becomes X. Null or too short: unknown. */
-export function maskPolicyNumber(value) {
-  if (typeof value !== 'string') return null;
-  const compact = value.replace(/\s+/g, '');
-  if (compact.length < 4) return null;
-  return `${'X'.repeat(Math.min(compact.length - 4, 12))}${compact.slice(-4)}`;
-}
+export { maskPolicyNumber };
 
 // Indian digit grouping for rupees.
 function rupees(minor) {
