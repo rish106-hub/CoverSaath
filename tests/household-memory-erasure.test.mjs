@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
+import { eraseMemoryForDocuments } from '../src/backend/repositories/memory-erasure.js';
 
 // Erasure of chat threads that cite a declaration, payment, due or member (retrieval_traces.chunk_ids `decl:`, `pay:`, `due:`, `member:`).
 // Priya's rule: when a declaration or payment is edited or deleted, or consent is revoked, no old chat answer quoting it may survive.
@@ -23,11 +24,11 @@ async function world(t) {
   const depDeclaration = await services.declarations.create({ ...base, memberId: 'dep-e', kind: 'habit', label: 'synthetic dependant habit' });
   const payment = await services.premiums.recordPayment({ ...base, holdingId: holding.id, amountPaise: 5000, paidOn: '2026-01-15' });
   const due = await services.premiums.addDue({ ...base, holdingId: holding.id, dueOn: '2026-03-01', amountPaise: 5000 });
-  const cite = async chunkIds => {
+  const cite = async (chunkIds, holdingIds = []) => {
     const thread = await services.chatRepository.createThread({ householdId: a.household, adultId: a.adult });
     await services.chatRepository.appendExchange({
       householdId: a.household, threadId: thread.id, user: { text: 'synthetic question' },
-      assistant: { text: 'synthetic answer', intent: 'memory', answerSource: 'deterministic' }, trace: { mode: 'facts_only', chunkIds },
+      assistant: { text: 'synthetic answer', intent: 'memory', answerSource: 'deterministic' }, trace: { mode: 'facts_only', chunkIds, holdingIds },
     });
     return thread.id;
   };
@@ -37,9 +38,9 @@ async function world(t) {
 }
 
 // Seeds the citing thread and an unrelated one, runs the action, then checks only the citing thread (and its traces) went.
-async function expectErased(t, chunkIdsOf, action) {
+async function expectErased(t, chunkIdsOf, action, holdingIdsOf = () => []) {
   const s = await world(t);
-  const citing = await s.cite(chunkIdsOf(s));
+  const citing = await s.cite(chunkIdsOf(s), holdingIdsOf(s));
   const unrelated = await s.cite(['decl:decl-unrelated']);
   assert.equal(await s.alive(citing), true);
   await action(s);
@@ -84,4 +85,11 @@ test('a failed write rolls back and keeps the citing thread', opts, async t => {
   await assert.rejects(s.services.premiums.markDuePaid({ ...s.base, dueId: s.due.id, paymentId: 'ppay-missing' }), code('PREMIUM_NOT_FOUND'));
   assert.equal(await s.alive(citing), true);
   assert.equal(await s.traces(citing), 1);
+});
+
+test('a memory-served thread citing contact and hospital ids is deleted when the holding\'s document is erased', opts, async t => {
+  // A memory-served turn traces the holding it read (its trace holding_ids) next to `contact:` and `hosp:` ids; erasing that holding's document must take the thread.
+  await expectErased(t, s => [`contact:k-phone`, `hosp:ins-one`, `member:${s.a.member}`],
+    s => s.db.transaction(() => eraseMemoryForDocuments(s.db, { householdId: s.a.household, documentIds: [s.a.document] })),
+    s => [s.holding.id]);
 });

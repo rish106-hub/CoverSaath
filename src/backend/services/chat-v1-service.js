@@ -196,6 +196,12 @@ const restsOnNothing = ({ citesInsurer, citesOwn, text }) => (!citesInsurer && !
 // Purpose words for a contact line. The contact value itself never enters text: the card carries a contact id and the guard resolves it (C10).
 const CONTACT_PURPOSE_WORDS = Object.freeze({ claims: 'claims', service: 'service', grievance: 'grievance' });
 
+const TRAILING_SOURCE_TAG = /\s*\[(own_pdf|insurer_wording|owner statement|reference)[^\]]*\]\s*$/;
+// Trace ids are stored in a 100-char column; a long contact id is hashed so the turn still persists.
+const TRACE_ID_MAX = 100;
+// Evidence tier by memory source; anything unknown is treated as insurer text so it never reads as the household's own.
+const MEMORY_SOURCE_TIERS = Object.freeze({ own_pdf: 'own_pdf', 'owner statement': 'user_declaration', insurer_wording: 'ida_wording', reference: 'ida_wording' });
+
 /**
  * One owner question answered from the Household Cover Memory: the selected cited lines as answer text, the trace ids they rest on, and for a
  * contact question the card actions (contact ids) with the trusted contacts the guard resolves them against. Null when nothing can be served.
@@ -207,7 +213,9 @@ export function memoryAnswerFrom(composed, intent) {
   const lines = [];
   const actions = [];
   const contacts = {};
-  for (const line of selected) {
+  for (const picked of selected) {
+    // The source tag is shown on the card by the guard, so the answer text drops the trailing one and keeps the [Policy X] prefix.
+    const line = { ...picked, text: picked.text.replace(TRAILING_SOURCE_TAG, '') };
     if (intent !== 'contact') { lines.push(line); continue; }
     const contact = trusted[line.id.slice('contact:'.length)];
     if (!contact) continue;
@@ -224,7 +232,7 @@ export function memoryAnswerFrom(composed, intent) {
     if (id.startsWith('fact:')) trace.factIds.push(id.slice('fact:'.length));
     else if (id.startsWith('decl:')) trace.chunkIds.push(`decl:${id.slice('decl:'.length).split('.')[0]}`);
     else if (id.startsWith('holding:')) trace.holdingIds.push(id.slice('holding:'.length).split('.')[0]);
-    else trace.chunkIds.push(id);
+    else trace.chunkIds.push(id.length > TRACE_ID_MAX ? `${id.split(':')[0]}:sha256:${createHash('sha256').update(id).digest('hex').slice(0, 40)}` : id);
   }
   return { intent, lines, actions, contacts, trace: { factIds: [...new Set(trace.factIds)], chunkIds: [...new Set(trace.chunkIds)], holdingIds: [...new Set(trace.holdingIds)] } };
 }
@@ -607,29 +615,30 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           try {
             let { intent, factKeys, primaryKeys } = classifyChatMessage(message, { hasProcedure: procedure !== null });
             const history = await chatRepository.recentTurns({ householdId, threadId });
-            // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
-            let route = null;
-            if (env.CHAT_ROUTER_ENABLED === 'true' && !(memoryOn() && memoryIntent(message) !== null) && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && schedulePointerAnswer(message) === null && scopeDecline(message) === null && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
-              route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal });
-              if (route?.canonical) ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
-            }
-            // The plain-English question the retrieval below works on; the stored and shown turn stays the person's own words.
-            const asked = route?.canonical || message;
-            const mayReadFacts = await chatRepository.mayReadHoldingFacts({ householdId, adultId: principal.adultId });
-            const context = await gatherContext({ householdId, thread, mayReadFacts });
-            const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
-            const byKey = new Set(factKeys);
-            const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             // Memory-first (ADR 0041): an owner's personal cover question is answered by code from the cited memory lines, with no model call.
+            // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
             // A build failure (including the non-owner 404) or no matching line falls through to today's chain.
+            const mayReadFacts = await chatRepository.mayReadHoldingFacts({ householdId, adultId: principal.adultId });
             let memoryAnswer = null;
-            const memoryAsked = memoryOn() && mayReadFacts && !isRegistryIdQuestion(asked) && !isClaimDecisionQuestion(asked) ? memoryIntent(asked) : null;
+            const memoryAsked = memoryOn() && mayReadFacts && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && scopeDecline(message) === null && schedulePointerAnswer(message) === null ? memoryIntent(message) : null;
             if (memoryAsked !== null) {
               let composed = null;
               try { composed = await householdMemory.build({ householdId, adultId: principal.adultId }); } catch { composed = null; }
               memoryAnswer = memoryAnswerFrom(composed, memoryAsked);
               if (memoryAnswer) { try { onEvent?.({ event: 'chat_memory_served', intent: memoryAsked, lines: memoryAnswer.lines.length }); } catch { /* logging never breaks a turn */ } }
             }
+            // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
+            let route = null;
+            if (env.CHAT_ROUTER_ENABLED === 'true' && memoryAnswer === null && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && schedulePointerAnswer(message) === null && scopeDecline(message) === null && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
+              route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal });
+              if (route?.canonical) ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
+            }
+            // The plain-English question the retrieval below works on; the stored and shown turn stays the person's own words.
+            const asked = route?.canonical || message;
+            const context = await gatherContext({ householdId, thread, mayReadFacts });
+            const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
+            const byKey = new Set(factKeys);
+            const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             if (isRegistryIdQuestion(asked)) holdingLines = [REGISTRY_ID_ANSWER];
             else if (isClaimDecisionQuestion(asked)) holdingLines = [CLAIM_DECISION_ANSWER];
@@ -907,8 +916,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const wordingEvidence = answerSource === 'model'
                 ? citedPassages.filter(item => item.sourceDocumentId).map(item => ({ documentId: item.sourceDocumentId, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, ref: item.sourceRef, text: item.text, tier: item.scope }))
                 : shownOwnClauses.map(clause => ({ documentId: clause.documentId, page: clause.page, ref: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, text: clause.window, tier: 'own_pdf' }));
-              // The memory lines are the evidence of a memory answer: each line's text is what the card's source quotes (tier own_pdf, so no insurer label is added).
-              if (memoryAnswer) for (const line of memoryAnswer.lines) wordingEvidence.push({ documentId: 'household-memory', page: null, ref: line.id, text: line.text, tier: 'own_pdf' });
+              // The memory lines are the evidence of a memory answer: each line's text is what the card's source quotes (tier from the line's origin).
+              if (memoryAnswer) for (const line of memoryAnswer.lines) wordingEvidence.push({ documentId: 'household-memory', page: null, ref: line.id, text: line.text, tier: MEMORY_SOURCE_TIERS[line.source] ?? 'ida_wording' });
               // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
               for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording' });
               // Computed checks (procedure planning) are code, not wording: their detail counts as evidence of the facts they read.

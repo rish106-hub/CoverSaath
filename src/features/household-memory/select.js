@@ -4,9 +4,10 @@
 // Pure: no I/O, no model, no clock. Declaration lines are never selected (declarations stay out of chat answers, ADR 0040 D7).
 
 const INTENT_PATTERNS = Object.freeze([
-  ['contact', /\b(helpline|toll[- ]?free|customer care|call|phone|contact|grievance)\b/i],
-  ['renewal', /\b(renew\w*|due date|expir\w*)\b/i],
-  ['premium', /\bpremium\b/i],
+  // Narrow phrases, each with a veto: "call a doctor", "my phone number" or "renewal waiting period" are not lookups of the insurer's contact or renewal date.
+  ['contact', /\b(helpline|toll[- ]?free|customer care|grievance|(whom|who) (do i|should i|to|can i) (call|contact)|(call|contact|phone|reach) (the |my )?insurer|insurer'?s? (phone|number|contact|helpline)|claims? (number|helpline|contact))\b/i, /\b(doctor|ambulance|emergency|nominee|my (own )?(phone|mobile|number|e-?mail|address))\b/i],
+  ['renewal', /\b(renew(al|s|ed|ing)?|due date|expir(y|e|es|ed|ation))\b/i, /\b(waiting|grace|ped|pre-?existing|moratorium|free[- ]look|bonus|loading)\b/i],
+  ['premium', /\bpremium\b/i, /\b(waiting|grace|ped|pre-?existing|moratorium|free[- ]look|tax|80d|deduct\w*|increase\w*|why|reduce|calculat\w*)\b/i],
   ['covered', /\b(who (all )?(is|are) covered|covered members|which members)\b/i],
   ['tpa', /\b(tpa|third[- ]party administrator)\b/i],
   // A quality or ranking question ("best hospital") is an opinion, not a lookup of the insurer's network figures.
@@ -38,7 +39,7 @@ export function memoryIntent(question) {
 }
 
 /**
- * composed: the output of compose(). Returns [{ id, text, policy, factClass, section }] in section order, never a declaration line.
+ * composed: the output of compose(). Returns [{ id, text, policy, factClass, section, source }] in section order, never a declaration line.
  * Only lines whose anchor id is in composed.lines are kept, so a plain (uncited) line can never be served.
  */
 export function selectMemoryLines(composed, intent) {
@@ -56,7 +57,7 @@ export function selectMemoryLines(composed, intent) {
       if (!match) continue;
       const meta = cited.get(match[2]);
       if (!meta || meta.factClass === 'declaration') continue;
-      const line = { id: match[2], text: match[1], policy: meta.policy, factClass: meta.factClass, section: key };
+      const line = { id: match[2], text: match[1], policy: meta.policy, factClass: meta.factClass, section: key, source: meta.source };
       if (!source.keep(line)) continue;
       if (out.length >= MEMORY_SELECT_LIMITS.lines || chars + line.text.length > MEMORY_SELECT_LIMITS.chars) return out;
       chars += line.text.length;

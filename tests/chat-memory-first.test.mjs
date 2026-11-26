@@ -7,6 +7,11 @@ import { ProviderCallRepository } from '../src/backend/repositories/index.js';
 import { signatureFor } from '../src/backend/services/reference-data-port.js';
 import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
+import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
+import { PolicyDigestRepository } from '../src/backend/repositories/policy-digest-repository.js';
+import { eraseMemoryForDocuments } from '../src/backend/repositories/memory-erasure.js';
+import { packCacheKey } from '../src/backend/services/reference-data-port.js';
+import { hex } from './support/postgres-fixtures.mjs';
 import { memoryIntent, selectMemoryLines } from '../src/features/household-memory/index.js';
 import { compose } from '../src/features/household-memory/index.js';
 import { memoryAnswerFrom } from '../src/backend/services/chat-v1-service.js';
@@ -22,10 +27,11 @@ const EMAIL = 'claims.desk@example.invalid';
 const ENV = {
   HOLDINGS_ENABLED: 'true', MEMORY_ENABLED: 'true', CHAT_MODEL_ENABLED: 'true', MODEL_PROVIDERS: 'anthropic',
   ANTHROPIC_API_KEY: 'test-key-not-real', ANTHROPIC_INPUT_USD_PER_MILLION: '3', ANTHROPIC_OUTPUT_USD_PER_MILLION: '15',
+  ANTHROPIC_CLASSIFY_INPUT_USD_PER_MILLION: '1', ANTHROPIC_CLASSIFY_OUTPUT_USD_PER_MILLION: '5',
 };
 const REGISTRY = 'registry/snapshot-v1';
 
-async function scenario(t) {
+async function scenario(t, override = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -43,13 +49,15 @@ async function scenario(t) {
   await insert(handle.pool, 'adult_users', { id: 'adult-a-member' });
   await insert(handle.pool, 'household_roles', { id: 'role-a-member', household_id: a.household, adult_user_id: 'adult-a-member', role: 'member' });
 
-  const env = { ...ENV };
+  const env = { ...ENV, ...override };
   const sent = [];
   const events = [];
+  const calls = { router: 0 };
+  await insert(handle.pool, 'consent_scopes', { id: 'scope-a-anthropic', consent_grant_id: a.coverageGrant, resource_type: 'household', action: 'derive', data_category: 'insurance_question', recipient: 'anthropic' });
   const gateway = createChatModelGateway({
     env, router: createModelRouter({ env }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1 }),
     loadModel: async ({ provider }) => ({ stub: true, provider }),
-    createAgent: settings => ({ async generate({ prompt }) { sent.push(`${settings.instructions}\n${prompt}`); return { output: { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 1, outputTokens: 1 } }; } }),
+    createAgent: settings => ({ async generate({ prompt }) { sent.push(`${settings.instructions}\n${prompt}`); if (parseRenderedReference(prompt).payload.intents) calls.router += 1; return { output: { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 1, outputTokens: 1 } }; } }),
   });
   const services = createBackendServices(db, { env, modelGateway: gateway, onWarn: event => events.push(event) });
   a.holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
@@ -83,7 +91,7 @@ async function scenario(t) {
     const trace = answer ? await services.chatRepository.trace({ householdId: a.household, turnId: answer.turn_id }) : null;
     return { out, answer, trace, error: out.find(([event]) => event === 'error')?.[1] ?? null };
   };
-  return { ...fresh, a, env, sent, events, services, turn };
+  return { ...fresh, a, env, sent, events, calls, services, turn };
 }
 
 // What flag off must keep: everything the client sees except the per-turn ids and time.
@@ -214,4 +222,153 @@ test('flag on: a withdrawn reading grant skips memory (mayReadFacts false)', opt
   const renewal = await s.turn('When is my policy renewal?');
   assert.equal(JSON.stringify(renewal.out).includes('2027-04-01'), false);
   assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+// Runs one question flag on, then flag off, on the same data; returns what the client saw and the model calls each arm made.
+async function bothArms(s, message, adultId = s.a.adult) {
+  const arm = async flag => {
+    if (flag) s.env.CHAT_MEMORY_FIRST_ENABLED = 'true'; else delete s.env.CHAT_MEMORY_FIRST_ENABLED;
+    const sentBefore = s.sent.length;
+    const routerBefore = s.calls.router;
+    const result = await s.turn(message, adultId);
+    return { ...result, sent: s.sent.slice(sentBefore), router: s.calls.router - routerBefore };
+  };
+  const on = await arm(true);
+  const off = await arm(false);
+  return { on, off };
+}
+const sameForClient = (on, off) => {
+  assert.deepEqual(visible(on), visible(off));
+  assert.deepEqual(metaOf(on), metaOf(off));
+};
+const noMemoryTrace = result => assert.equal(result.trace.chunkIds.some(id => /^(contact|pay|due|member|hosp|digest):/.test(id)), false);
+
+test('flag on: a personal-data question keeps the personal-data decline, same as flag off', opts, async t => {
+  const s = await scenario(t);
+  const { on, off } = await bothArms(s, 'What is my phone number?');
+  sameForClient(on, off);
+  noMemoryTrace(on);
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('flag on: "call a doctor" and "call an ambulance" keep the scope decline, same as flag off', opts, async t => {
+  const s = await scenario(t);
+  for (const message of ['Should I call a doctor for my chest pain?', 'Should I call an ambulance?']) {
+    const { on, off } = await bothArms(s, message);
+    sameForClient(on, off);
+    noMemoryTrace(on);
+  }
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('flag on: a renewal waiting period or a premium grace period question is not a renewal or premium lookup', opts, async t => {
+  const s = await scenario(t);
+  assert.equal(memoryIntent('What is the renewal waiting period for PED?'), null);
+  assert.equal(memoryIntent('What is the grace period to pay premium?'), null);
+  for (const message of ['What is the renewal waiting period for PED?', 'What is the grace period to pay premium?']) {
+    const { on, off } = await bothArms(s, message);
+    sameForClient(on, off);
+    noMemoryTrace(on);
+  }
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('flag on, router on: the router runs exactly as flag off when memory had no answer (build throws)', opts, async t => {
+  const s = await scenario(t, { CHAT_ROUTER_ENABLED: 'true' });
+  // The memory build reads the premium dues; with the table gone it throws, the turn falls through, and the router must still run.
+  await s.handle.pool.query('ALTER TABLE premium_dues RENAME TO premium_dues_gone');
+  const { on, off } = await bothArms(s, 'Whom do I call?');
+  assert.ok(off.router >= 1, 'the router runs on flag off for this question');
+  assert.equal(on.router, off.router);
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('flag on: a 100-char contact id is hashed in the trace so the turn still stores', opts, async t => {
+  const s = await scenario(t);
+  const longId = `k-${'x'.repeat(98)}`;
+  assert.equal(longId.length, 100);
+  const body = { data: [{ id: longId, kind: 'phone', value: PHONE, purpose: 'claims' }] };
+  await s.services.referenceCache.put({ key: 'insurer-contacts:ins-one', body, signature: signatureFor(body), ttlMs: 86_400_000 });
+  s.env.CHAT_MEMORY_FIRST_ENABLED = 'true';
+  const contact = await s.turn('Whom do I call for a claim?');
+  assert.equal(contact.error, null);
+  assert.equal(contact.answer.status, 'evidence_found');
+  assert.ok(contact.trace.chunkIds.every(id => id.length <= 100), JSON.stringify(contact.trace.chunkIds));
+  assert.ok(contact.trace.chunkIds.some(id => id.startsWith('contact:sha256:')), JSON.stringify(contact.trace.chunkIds));
+});
+
+// The digest seeding of tests/chat-digest.test.mjs: one insurer-terms version linked to the holding and a stored digest of cited lines.
+const DIGEST_VERSION = 'ver_mf_1';
+async function seedDigest(s, lines) {
+  const packBody = { packVersion: 'f'.repeat(64), product: { productId: 'prod_mf' }, version: { versionId: DIGEST_VERSION }, documents: [{ documentId: 'doc_mf', sha256: 'd'.repeat(64), pages: [{ pageNumber: 1, pageSha256: 'a'.repeat(64) }] }], chunks: [{ id: 'doc_mf:p1:c0', documentId: 'doc_mf', pageNumber: 1, text: 'Synthetic wording text printed in this wording.' }] };
+  await s.services.fssHandoffs.link({ householdId: s.a.household, holdingId: s.a.holding.id, productId: 'prod_mf', versionId: DIGEST_VERSION, matchedBy: 'uin', confidence: 'high' });
+  await s.services.referenceCache.put({ key: packCacheKey('pages', DIGEST_VERSION), body: packBody, signature: signatureFor(packBody) });
+  await new PolicyDigestRepository(s.db).upsertDigest({
+    householdId: s.a.household, holdingId: s.a.holding.id, status: 'ready', digestMd: '# Policy digest\n', lineIndex: lines, sourceFingerprint: hex('a'), fssVersionId: DIGEST_VERSION, packSignature: hex('b'),
+    ownDocumentIds: [s.a.document], ownConsentGrantIds: [s.a.consent], modelConsentGrantId: s.a.coverageGrant, promptVersion: 'policy-digest-v1', modelId: 'model-x',
+    sectionsBuilt: [...new Set(lines.map(line => line.section))], lineIds: lines.map(line => line.id), buildStats: { calls: 1 }, now: '2026-11-24T10:00:00.000Z',
+  });
+}
+const digestLine = (s, over) => ({ id: 'dl_00000000000000e1', section: 'claims', sub: null, topic: 'tpa', source: 'insurer_wording', sourceRef: 'ip:doc_mf:1', documentId: 'doc_mf', versionId: DIGEST_VERSION, page: 1,
+  quote: 'Claims are handled by the third party administrator named in the schedule.', statement: 'Claims are handled by the TPA Synthetic Care Services.', status: 'extracted_unverified', ...over });
+
+test('flag on: each memory line carries the tier of its origin and the answer text has no source tag', opts, async t => {
+  const s = await scenario(t);
+  s.env.REFERENCE_DATA_ENABLED = 'true';
+  await seedDigest(s, [digestLine(s)]);
+  s.env.CHAT_MEMORY_FIRST_ENABLED = 'true';
+  const tiers = result => result.answer.card.sources.map(source => source.tier);
+  const tpa = await s.turn('Who is my TPA?');
+  assert.equal(tpa.answer.status, 'evidence_found');
+  assert.match(tpa.answer.answer, /Synthetic Care Services/);
+  assert.ok(tiers(tpa).includes('ida_wording'), JSON.stringify(tpa.answer.card.sources));
+  assert.equal(tiers(tpa).includes('own_pdf'), false);
+  const covered = await s.turn('Who is covered under my policy?');
+  assert.equal(covered.answer.status, 'evidence_found');
+  assert.deepEqual([...new Set(tiers(covered))], ['user_declaration']);
+  const contact = await s.turn('Whom do I call for a claim?');
+  assert.equal(contact.answer.status, 'evidence_found');
+  assert.deepEqual([...new Set(tiers(contact))], ['ida_wording']);
+  // Erasure of a holding's document finds a memory-served thread through these holding ids (tests/household-memory-erasure.test.mjs).
+  assert.ok(contact.trace.holdingIds.includes(s.a.holding.id), JSON.stringify(contact.trace));
+  for (const result of [tpa, covered, contact, await s.turn('When is my policy renewal?')]) {
+    for (const tag of ['[own_pdf', '[insurer_wording', '[owner statement', '[reference']) assert.equal(result.answer.answer.includes(tag), false, `${tag} in ${result.answer.answer}`);
+  }
+  assert.equal(s.sent.length, 0);
+});
+
+test('flag on: a coverage question outside the memory intents reaches the model exactly as flag off', opts, async t => {
+  const s = await scenario(t);
+  s.env.REFERENCE_DATA_ENABLED = 'true';
+  s.env.CHAT_DIGEST_ENABLED = 'true';
+  await seedDigest(s, [digestLine(s, { id: 'dl_00000000000000e2', section: 'sublimits', topic: 'procedure_sublimit', quote: 'Knee replacement is covered up to INR 150000 per policy year.', statement: 'Knee replacement is covered up to 150000 per policy year.' })]);
+  const { on, off } = await bothArms(s, 'Does my policy cover knee replacement?');
+  assert.ok(off.sent.length >= 1 && on.sent.length >= 1, `gateway calls on ${on.sent.length} off ${off.sent.length}`);
+  assert.ok(on.sent.length <= 2 && off.sent.length <= 2);
+  assert.deepEqual(on.sent, off.sent);
+  sameForClient(on, off);
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('flag on: another household owner with no holdings gets flag-off output and never household A\'s label', opts, async t => {
+  const s = await scenario(t);
+  const b = await seedWorld(s.handle.pool, 'b');
+  const turnAsB = async message => {
+    const principal = { adultId: b.adult };
+    const thread = (await s.services.chatV1.createThread({ principal, body: { household_id: b.household } })).thread;
+    const out = [];
+    const run = await s.services.chatV1.startTurn({ principal, threadId: thread.id, body: { message } });
+    await run.run((event, data) => out.push([event, data]));
+    const answer = out.find(([event]) => event === 'answer')?.[1] ?? null;
+    return { out, answer };
+  };
+  const message = 'Whom do I call for a claim?';
+  s.env.CHAT_MEMORY_FIRST_ENABLED = 'true';
+  const on = await turnAsB(message);
+  delete s.env.CHAT_MEMORY_FIRST_ENABLED;
+  const off = await turnAsB(message);
+  assert.deepEqual(visible(on), visible(off));
+  assert.deepEqual(metaOf(on), metaOf(off));
+  assert.equal(JSON.stringify(on.out).includes('Policy A'), false);
+  assert.equal(JSON.stringify(on.out).includes(PHONE), false);
 });
