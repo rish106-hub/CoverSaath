@@ -495,4 +495,3 @@ Rules for every step:
 3. Seed a synthetic digest the way `seedDigest` does (`tests/chat-memory-first.test.mjs:302`), with an agreeing copay line and a clashing PED line. Re-render and expect one copay line plus one clash line.
 4. Through the chat API, with the flag unset and then set to `true`: diff the flag-off stream against `origin/main` (must be identical); with the flag on, the compare question cites both policies and makes 0 model calls.
 5. **Owner-gated, not a builder step:** the owner opens `/cover-memory` for a real household in their own signed-in session and reports any wrong line.
-

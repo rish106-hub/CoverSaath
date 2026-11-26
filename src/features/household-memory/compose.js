@@ -195,6 +195,7 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
       const match = matchDigestToFact({ digest, facts });
       if (match.verdict === 'agree') continue;
       if (match.verdict === 'clash') {
+        // FOR LEGAL REVIEW: clash sentence wording
         cited('open_questions', {
           ...common, status: 'conflicting', label: null,
           statement: `${humanKey(match.fact.key)}: ${FACT_WHO[sourceOfFact(match.fact)]} says ${clean(formatFactValue(match.fact.valueType, match.fact.value))}; ${digestSource === 'own_pdf' ? 'another page of your policy document' : "the insurer's wording"} says "${text.replace(/[.\s]+$/, '')}". ${CLASH_TAIL}`,

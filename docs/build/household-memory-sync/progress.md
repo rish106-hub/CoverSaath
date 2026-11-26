@@ -4,3 +4,4 @@
 2026-11-27 B3 contacts stale fallback
 2026-11-27 B4 render script
 2026-11-27 B2 provenance, digest state, age bands
+2026-11-27 R1 fixes: host override guard, pool readOnly option, legal marker

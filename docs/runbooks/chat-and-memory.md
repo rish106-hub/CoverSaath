@@ -112,7 +112,7 @@ node --env-file-if-exists=.env.local scripts/render-cover-memory.mjs --household
 
 Guarantees:
 - Local host only: `DATABASE_URL` must be `localhost`, `127.0.0.1` or `[::1]`, otherwise it fails with `LOCAL_DATABASE_ONLY`. There is no override flag.
-- Session forced read-only on every pooled connection (`SET default_transaction_read_only = on`), probe exits 3 otherwise.
+- Pool opened with default_transaction_read_only=on; probe exits 3 otherwise; URLs with host/hostaddr query overrides are refused.
 - No FSS call (reference data off, chat model off) and no write to the database or a file.
 - `--json` prints `{sections, lines}`; the default prints the markdown.
 

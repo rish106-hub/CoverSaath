@@ -1,7 +1,7 @@
 // Local, read-only render of a household's Cover Memory. Usage:
 //   node --env-file-if-exists=.env.local scripts/render-cover-memory.mjs --household <id> --adult <id> [--json]
-// Guarantees: DATABASE_URL must point at localhost, 127.0.0.1 or [::1] (no override flag exists); every pooled connection is
-// forced read-only and a probe exits 3 if the server does not confirm it; holdings and memory are forced on, reference
+// Guarantees: DATABASE_URL must point at localhost, 127.0.0.1 or [::1] with no host/hostaddr query override (no override flag
+// exists); the pool is opened with default_transaction_read_only=on and a probe exits 3 if the server does not confirm it; holdings and memory are forced on, reference
 // data (FSS) and the chat model are forced off, so no outside call is made; nothing is written to a file or the database.
 // It exists so engineers can inspect a synthetic household's memory without the HTTP route. Never run it against production.
 import { pathToFileURL } from 'node:url';
@@ -36,14 +36,16 @@ export function parseArgs(argv) {
 }
 
 export function assertLocalDatabaseUrl(url) {
-  let hostname;
+  let parsed;
   try {
     if (typeof url !== 'string') throw new Error('not a string');
-    hostname = new URL(url).hostname;
+    parsed = new URL(url);
   } catch {
     throw new Error('LOCAL_DATABASE_ONLY');
   }
-  if (!LOCAL_HOSTNAMES.has(hostname)) throw new Error('LOCAL_DATABASE_ONLY');
+  if (!LOCAL_HOSTNAMES.has(parsed.hostname)) throw new Error('LOCAL_DATABASE_ONLY');
+  // pg-connection-string lets ?host= and ?hostaddr= override the URL host, which would defeat the check above.
+  if (parsed.searchParams.has('host') || parsed.searchParams.has('hostaddr')) throw new Error('LOCAL_DATABASE_ONLY');
 }
 
 export async function renderCoverMemory({ database, env, householdId, adultId }) {
@@ -60,9 +62,7 @@ async function main() {
   let pool;
   try {
     assertLocalDatabaseUrl(process.env.DATABASE_URL);
-    pool = createPostgresPool(postgresPoolOptionsFromEnv(process.env));
-    // createPostgresPool has no options parameter, so read-only is set per connection; pg queues this before any caller query.
-    pool.on('connect', client => client.query('SET default_transaction_read_only = on'));
+    pool = createPostgresPool({ ...postgresPoolOptionsFromEnv(process.env), readOnly: true });
     const database = createDatabase(pool);
     const probe = await database.one("SELECT current_setting('default_transaction_read_only') AS ro");
     if (probe?.ro !== 'on') {

@@ -97,3 +97,13 @@ test('renderCoverMemory for a household the adult does not own fails with the co
   const env = { HOLDINGS_ENABLED: 'true', MEMORY_ENABLED: 'true', REFERENCE_DATA_ENABLED: 'false', CHAT_MODEL_ENABLED: 'false' };
   await assert.rejects(renderCoverMemory({ database: db, env, householdId: a.household, adultId: b.adult }), error => error.code === 'HOLDING_NOT_FOUND');
 });
+
+test('assertLocalDatabaseUrl refuses host and hostaddr query overrides', () => {
+  for (const url of [
+    'postgres://u@localhost:5432/db?host=db.example.com',
+    'postgres://u@localhost:5432/db?hostaddr=10.0.0.1',
+    'postgres://u@localhost:5432/db?host=/tmp',
+  ]) {
+    assert.throws(() => assertLocalDatabaseUrl(url), { message: 'LOCAL_DATABASE_ONLY' });
+  }
+});
