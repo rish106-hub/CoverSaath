@@ -2,6 +2,12 @@
 
 State of `origin/main` at d1f167c (PR #148 merged), updated 2026-11-15 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. Prototype. **Deployed**: Fly `knowvia-api` v29 (2 machines, syd; v29 is a secrets-only release on the v28 image), migrations up to 066 applied on Supabase (runbook: [fly-deploy](../runbooks/fly-deploy.md)).
 
+## 2026-11-26
+
+| PR | What |
+|---|---|
+| CoverSaath-Frontend #127 | Household cover memory route (ADR 0041): one owner-only, code-composed file across all policies; frontend page merged (#127). Runbook: [chat-and-memory](../runbooks/chat-and-memory.md#household-cover-memory) |
+
 ## Since 2026-11-12 (PRs #126 to #148)
 
 | PR | What |

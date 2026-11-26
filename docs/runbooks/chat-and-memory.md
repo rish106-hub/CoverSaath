@@ -81,3 +81,25 @@ Wording answers (owner scope): chat answers from the schedule facts and from the
 - Reader-facing wording (the header notice, "Check with the insurer", status words) is a draft FOR LEGAL REVIEW.
 
 Code: `src/backend/services/memory-document.js`, `src/backend/repositories/memory-document-repository.js` (read-only), `src/server/routes/holding-memory-document-routes.js`. Test: `tests/memory-document.test.mjs`.
+
+## Household cover memory
+
+One file for the whole household, across every policy. Decision: [ADR 0041](../adr/0041-household-cover-memory.md) (status Proposed). Code composes it on demand; no model is called.
+
+`GET /api/v1/households/{householdId}/cover-memory`
+
+- Format: default `text/markdown; charset=utf-8`. `?format=json` returns `{ version, generated_at, sections }`, where `version` is `household-memory/v1` and each section has `key`, `title`, `markdown` and `lines`. Any other `format` value returns 400 `INVALID_REQUEST`.
+- Headers: `cache-control: no-store`.
+- Gates: `HOLDINGS_ENABLED` and `MEMORY_ENABLED` both exactly `true` (503 `HOLDINGS_DISABLED`, then 503 `MEMORY_DISABLED`).
+- Owner adult only. A non-owner member, a stranger, an unknown household and a foreign household all get the same 404 `HOLDING_NOT_FOUND`.
+- Scope: up to 20 holdings of the household with status `parsed`, `conflicts` or `ready`, oldest first.
+- Nothing is stored: no file, table or cache. The file is built per request from existing rows, so there is no new erasure path (same design as section 8).
+- A holding whose document grant is withdrawn shows `Not shown: consent withdrawn`. The rest of the file is still served.
+- Fixed 14 sections (titles are a draft, **FOR LEGAL REVIEW**): At a glance; Policies; People covered; Premiums and renewals; Cover and limits; Waiting periods; Exclusions, terms and key clauses; OPD, vaccination and wellness; Claims, TPA and network hospitals; Contacts and helplines; Declarations and consistency; Differences between policies; Open questions and conflicts; Where this comes from.
+- Insurer contacts come from the reference service and are cached for 7 days (`INSURER_CONTACTS_TTL_MS`). When no contact is available the line reads `Use the helpline printed on your policy schedule [unknown]`.
+- Consistency notes (**FOR LEGAL REVIEW**): open own-vs-declaration conflicts; a condition in a member's health notes that is not declared on the policy (closed condition enum only, never the free-text note; withheld records skipped); a household member on no policy; one person with different stated ages on two policies. The wording is neutral and asks the owner to check with the insurer.
+- Header wording (the file notice) is a draft, **FOR LEGAL REVIEW**.
+- Frontend: page `/family/memory` (CoverSaath-Frontend #127, merged).
+- Chat: not wired here. ADR 0041 puts the chat step in a separate PR behind `CHAT_MEMORY_FIRST_ENABLED`.
+
+Code: `src/server/routes/household-memory-routes.js`, `src/backend/services/household-memory-service.js`, `src/features/household-memory/compose.js`, `src/contracts/household-memory.js`.
