@@ -2,3 +2,4 @@
 2026-11-26 M0 build docs written (spec = plan §0-§4, tasks, progress)
 2026-11-27 B1 digest/fact sync in compose
 2026-11-27 B3 contacts stale fallback
+2026-11-27 B4 render script
