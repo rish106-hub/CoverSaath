@@ -10,3 +10,4 @@
 2026-11-26 M4 merged 1de4bd6 (builder 9a666a3 + period/TPA fix a841548); main re-ran 76/76 PG + 29/29 after fix; data-purposes unchanged (owner decision); verify.sh hung locally on intake-repositories (unrelated, passes alone) -> CI decides
 2026-11-26 M5 docs 27e4225 (runbook section + LATEST row); R1 Opus review dispatched
 2026-11-26 R1 FIX-FIRST (TPA/period labelled owner-confirmed, declaration kinds, reason-b false alarms, ADR data-purposes conflict) -> fix c337afd; ADR/spec corrected (registry is per column, nothing to register). verify.sh chat-quality FAIL identical on origin/main 5cfec05 = pre-existing (other session's chat work). Follow-ups: stale-cache fallback in insurer-contacts, spaced digit masking (also on main, F3).
+2026-11-26 S1: PR-B #273 opened (npm run check 3817 pass/1 load-flake passes alone; gitleaks clean)
