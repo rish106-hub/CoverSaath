@@ -7,3 +7,5 @@
 2026-11-26 R2 FIX-FIRST: inline UIN -> 502, ^id anchors break citations, weak 404/503 asserts; fix builder dispatched. Follow-up (not in PR-F): byte cap while reading text bodies in BFF send (shared with memory-document).
 2026-11-26 F1 fix b836eb4 (servableMarkdown: inline UIN + ^anchors), vitest 64/64 re-run by main; PR-F CoverSaath-Frontend#127 opened, CI watching
 2026-11-26 PR-F CoverSaath-Frontend#127 merged 727a46c (CI green; e2e t8-shell E9 flaked once on /home, passed on rerun)
+2026-11-26 M4 merged 1de4bd6 (builder 9a666a3 + period/TPA fix a841548); main re-ran 76/76 PG + 29/29 after fix; data-purposes unchanged (owner decision); verify.sh hung locally on intake-repositories (unrelated, passes alone) -> CI decides
+2026-11-26 M5 docs 27e4225 (runbook section + LATEST row); R1 Opus review dispatched
