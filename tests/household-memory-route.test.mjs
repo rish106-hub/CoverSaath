@@ -297,9 +297,7 @@ test('cover memory sync: a real served digest gives the linked version and "Dige
   const s = await world(t);
   await seedFacts(s);
   const { handle, services, a } = s;
-  await insert(handle.pool, 'policy_profiles', { id: 'profile-ms', household_id: a.household, case_id: a.case, document_id: a.document, source_version: '1', uin: 'ABCHLIP12345V012021', uin_state: 'reported',
-    policy_name_enc: 'enc2.k1.AAAA.BBBB.CCCC', policy_name_state: 'reported', confirmation_source: 'user_statement', confirmed_at: at, confirmed_by_adult_id: a.adult });
-  await handle.pool.query('UPDATE policy_holdings SET policy_profile_id = $1 WHERE id = $2', ['profile-ms', a.holding.id]);
+  // No policy_profiles row: the link alone carries the version, and a fake sealed name would fail to open in the memory build.
   await services.fssHandoffs.link({ householdId: a.household, holdingId: a.holding.id, productId: 'prod_ms', versionId: SYNC_VERSION, matchedBy: 'uin', confidence: 'high' });
   const rows = [lineOfDigest(a)];
   await new PolicyDigestRepository(s.db).upsertDigest({
