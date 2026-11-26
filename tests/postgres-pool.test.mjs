@@ -137,3 +137,15 @@ test('the CA path must be an absolute regular file within the size cap', async t
   assert.throws(() => postgresPoolOptionsFromEnv({ DATABASE_URL: url, DATABASE_SSL_CA_PATH: good, DATABASE_SSL_CA_ROOT: other }), { code: 'DATABASE_POOL_OPTION_INVALID' }, 'a CA file outside the root is refused');
   assert.throws(() => postgresPoolOptionsFromEnv({ DATABASE_URL: url, DATABASE_SSL_CA_PATH: good }), { code: 'DATABASE_POOL_OPTION_INVALID' }, 'a CA path without a root is refused');
 });
+
+test('the pool factory adds the read-only session option only when readOnly is true', async t => {
+  const url = 'postgres://u:p@localhost:5432/db';
+  const writable = createPostgresPool({ connectionString: url });
+  const readOnly = createPostgresPool({ connectionString: url, readOnly: true });
+  t.after(async () => { await writable.end(); await readOnly.end(); });
+  assert.ok(!writable.options.options.includes('default_transaction_read_only'));
+  assert.ok(readOnly.options.options.includes('-c default_transaction_read_only=on'));
+  for (const bad of ['true', 1, null]) {
+    assert.throws(() => createPostgresPool({ connectionString: url, readOnly: bad }), { code: 'DATABASE_POOL_OPTION_INVALID' });
+  }
+});

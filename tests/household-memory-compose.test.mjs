@@ -239,3 +239,106 @@ test('compose is pure: same input gives the same output and input is not mutated
   assert.equal(build().markdown, build().markdown);
   assert.equal(JSON.stringify([holdingA, holdingB]), before);
 });
+
+// ---- Memory sync (spec G1, G2, D1-D4; step B1): digest lines are checked against fact lines, clashes are cited, labels follow the source. ----
+// The new composer exports are read with a dynamic import inside the cases, so the cases above keep running while the exports are missing.
+const sectionLines = (memory, key) => memory.sections.find(section => section.key === key).lines;
+const openIssuesOf = memory => Number(/- Open issues: (\d+)/.exec(memory.markdown)[1]);
+// The same copay (10%) the fact says, quoted by the insurer's wording: a digest line that agrees with fact:f4.
+const agreeLine = { id: 'dAgree', section: 'copay', topic: 'copay', source: 'insurer_wording', quote: 'A co-payment of 10% applies to every claim.', text: 'A co-payment of 10% applies to every claim.', page: 7, status: 'extracted_unverified' };
+// 48 months where fact:f3 says 1095 days (36 months): a product-term clash.
+const clashText = 'Pre-existing diseases are covered after 48 months of continuous coverage.';
+const clashLine = { id: 'dClash', section: 'waiting', topic: 'ped_waiting', source: 'insurer_wording', quote: clashText, text: clashText, page: 8, status: 'extracted_unverified' };
+const ownLine = { id: 'dOwn', section: 'exclusions', topic: 'specific_exclusion', source: 'own_pdf', quote: 'Dental treatment is not covered.', text: 'Dental treatment is not covered.', page: 9, status: 'extracted_unverified' };
+const withDigest = (...extra) => ({ ...holdingA, digestLines: [...holdingA.digestLines, ...extra] });
+
+test('sync: a digest line that agrees with a fact line is hidden, the fact line stands once', () => {
+  const memory = build({ holdings: [withDigest(agreeLine), holdingB] });
+  assert.ok(!memory.lines.some(line => line.id === 'digest:dAgree'), 'the agreeing digest line is not a cited line');
+  assert.doesNotMatch(memory.markdown, /A co-payment of 10% applies to every claim/);
+  assert.doesNotMatch(memory.markdown, /\^digest:dAgree/);
+  assert.equal(memory.lines.filter(line => line.id === 'fact:f4').length, 1);
+  assert.equal((memory.markdown.match(/Copay percent: 10%/g) ?? []).length, 1, 'one copay line, not two');
+  // A line without a topic or with an unmapped topic is never hidden: the existing digest lines stay.
+  for (const id of ['digest:d1', 'digest:d2', 'digest:d3']) assert.ok(memory.lines.some(line => line.id === id), id);
+});
+
+test('sync: an agreeing line with a qualifier word stays on the page', () => {
+  const qualified = { ...agreeLine, id: 'dQual', quote: 'A co-payment of 10% applies, except for accidents.', text: 'A co-payment of 10% applies, except for accidents.' };
+  const memory = build({ holdings: [withDigest(qualified), holdingB] });
+  assert.ok(memory.lines.some(line => line.id === 'digest:dQual'));
+});
+
+test('sync: a clash is one cited digest line in open questions, conflicting, with the exact sentence, and not in waiting periods', () => {
+  const base = build({ holdings: [holdingA, holdingB] });
+  const memory = build({ holdings: [withDigest(clashLine), holdingB] });
+  const open = sectionLines(memory, 'open_questions').find(line => line.id === 'digest:dClash');
+  assert.ok(open, 'cited digest:dClash in open_questions');
+  assert.equal(open.status, 'conflicting');
+  assert.equal(open.factClass, 'product_term');
+  assert.equal(open.source, 'insurer_wording');
+  assert.equal(open.policy, 'Policy A');
+  assert.ok(!sectionLines(memory, 'waiting_periods').some(line => line.id === 'digest:dClash'), 'absent from waiting_periods');
+  assert.equal(memory.lines.filter(line => line.id === 'digest:dClash').length, 1);
+  const expected = `Waiting ped: your policy document says 1095 days; the insurer's wording says "${clashText.replace(/\.$/, '')}". Check with the insurer.`;
+  const openMarkdown = memory.sections.find(section => section.key === 'open_questions').markdown;
+  assert.ok(openMarkdown.includes(`- [Policy A] ${expected} [insurer_wording, p.8] ^digest:dClash`), openMarkdown);
+  assert.equal(openIssuesOf(memory), openIssuesOf(base) + 1, 'Open issues goes up by one');
+});
+
+test('sync: agreeing lines do not change Open issues; two clashes add two', () => {
+  const base = build({ holdings: [holdingA, holdingB] });
+  assert.equal(openIssuesOf(build({ holdings: [withDigest(agreeLine), holdingB] })), openIssuesOf(base));
+  const second = { ...clashLine, id: 'dClash2', topic: 'copay', section: 'copay', quote: 'A co-payment of 20% applies to every claim.', text: 'A co-payment of 20% applies to every claim.' };
+  assert.equal(openIssuesOf(build({ holdings: [withDigest(clashLine, second), holdingB] })), openIssuesOf(base) + 2);
+});
+
+test('sync: a clash against the owner own page reads "another page of your policy document"', () => {
+  const memory = build({ holdings: [withDigest({ ...clashLine, id: 'dClashOwn', source: 'own_pdf' }), holdingB] });
+  const line = sectionLines(memory, 'open_questions').find(item => item.id === 'digest:dClashOwn');
+  assert.ok(line);
+  assert.equal(line.source, 'own_pdf');
+  assert.equal(line.status, 'conflicting');
+  assert.match(memory.markdown, /Waiting ped: your policy document says 1095 days; another page of your policy document says ".*48 months of continuous coverage"\. Check with the insurer\./);
+});
+
+test('sync: an own_pdf digest line renders the own_pdf source and label, not the insurer wording', () => {
+  const memory = build({ holdings: [withDigest(ownLine), holdingB] });
+  const line = memory.lines.find(item => item.id === 'digest:dOwn');
+  assert.ok(line);
+  assert.equal(line.source, 'own_pdf');
+  assert.equal(line.factClass, 'product_term');
+  assert.match(memory.markdown, /Dental treatment is not covered\. \(read from your policy schedule, not yet confirmed by you\) \[own_pdf, p\.9\] \^digest:dOwn/);
+  assert.ok(sectionLines(memory, 'exclusions_terms').some(item => item.id === 'digest:dOwn'));
+});
+
+test('sync: a digest line with no source stays insurer_wording', () => {
+  const memory = build({ holdings: [holdingA, holdingB] });
+  assert.equal(memory.lines.find(line => line.id === 'digest:d1').source, 'insurer_wording');
+  assert.match(memory.markdown, /\[insurer_wording, p\.12\] \^digest:d1/);
+  const odd = build({ holdings: [withDigest({ ...ownLine, id: 'dOdd', source: 'something_else' }), holdingB] });
+  assert.equal(odd.lines.find(line => line.id === 'digest:dOdd').source, 'insurer_wording');
+});
+
+test('sync: the stale_reference state shows the exact reason in sources, with the real version and day', async () => {
+  const { DIGEST_STATE_TEXT, CLASH_TAIL } = await import('../src/features/household-memory/compose.js');
+  assert.equal(CLASH_TAIL, 'Check with the insurer.');
+  assert.deepEqual({ ...DIGEST_STATE_TEXT }, {
+    no_reference: "Insurer wording summary: not available, this policy is not linked to the insurer's published wording.",
+    not_built: 'Insurer wording summary: not built yet.',
+    build_failed: 'Insurer wording summary: the last build did not finish.',
+    stale_reference: "Insurer wording summary: hidden, the insurer's published wording has a newer version than the one summarised.",
+    document_unreadable: 'Insurer wording summary: hidden, a document it was built from can no longer be read.',
+    no_lines: 'Insurer wording summary: built, but no line passed the checks.',
+  });
+  const memory = build({ holdings: [{ ...holdingA, digestState: 'stale_reference', digestLines: [] }, holdingB] });
+  const sources = memory.sections.find(section => section.key === 'sources').markdown;
+  assert.ok(sources.includes("[Policy A] Insurer wording summary: hidden, the insurer's published wording has a newer version than the one summarised."), sources);
+  assert.match(sources, /\[Policy A\] Documents: .*Insurer reference version: fss-v1\. Digest built: 2026-11-20\./);
+  // A policy with no digest state gets no reason line; a served state has none either.
+  assert.doesNotMatch(sources, /\[Policy B\] Insurer wording summary/);
+  const served = build({ holdings: [{ ...holdingA, digestState: 'served' }, holdingB] }).sections.find(section => section.key === 'sources').markdown;
+  assert.doesNotMatch(served, /Insurer wording summary/);
+  const notBuilt = build({ holdings: [holdingA, { ...holdingB, digestState: 'not_built' }] }).sections.find(section => section.key === 'sources').markdown;
+  assert.ok(notBuilt.includes('[Policy B] Insurer wording summary: not built yet.'), notBuilt);
+});

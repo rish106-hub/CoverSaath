@@ -63,6 +63,7 @@ export function createPostgresPool({
   connectionTimeoutMs = DEFAULTS.connectionTimeoutMs,
   applicationName = DEFAULTS.applicationName,
   sslCa,
+  readOnly = false,
   onError = () => {},
 } = {}) {
   if (typeof connectionString !== 'string' || connectionString.trim() === '') {
@@ -75,6 +76,9 @@ export function createPostgresPool({
   requireInteger('connectionTimeoutMs', connectionTimeoutMs, { min: 1 });
   if (sslCa !== undefined && (typeof sslCa !== 'string' || !sslCa.includes('BEGIN CERTIFICATE'))) {
     throw new PostgresDatabaseError('DATABASE_POOL_OPTION_INVALID', 'Pool option sslCa must be a PEM certificate.');
+  }
+  if (typeof readOnly !== 'boolean') {
+    throw new PostgresDatabaseError('DATABASE_POOL_OPTION_INVALID', 'Pool option readOnly must be a boolean.');
   }
   const name = String(applicationName).replace(/[^\x20-\x7e]/g, '?').slice(0, 63);
   if (name === '') {
@@ -95,6 +99,7 @@ export function createPostgresPool({
       `-c statement_timeout=${statementTimeoutMs}`,
       `-c lock_timeout=${lockTimeoutMs}`,
       `-c idle_in_transaction_session_timeout=${idleInTransactionTimeoutMs}`,
+      ...(readOnly ? ['-c default_transaction_read_only=on'] : []),
     ].join(' '),
   });
   pool.on('error', onError);

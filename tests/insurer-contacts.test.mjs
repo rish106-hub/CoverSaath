@@ -135,3 +135,49 @@ test('countByInsurer counts listed cashless hospitals for the insurer plus all-i
   assert.equal(await repo.countByInsurer({ insurerId: 'ins-none' }), 1);
   for (const bad of [undefined, '', 5, 'x'.repeat(101)]) await assert.rejects(() => repo.countByInsurer({ insurerId: bad }), { code: 'HOSPITAL_REQUEST_INVALID' });
 });
+
+// ---- Memory sync (spec G3, step B3): a failed fetch serves the signed stale cache instead of nothing, and still logs the failure. ----
+const capturingLogger = () => { const lines = []; return { lines, warn: line => lines.push(String(line)) }; };
+const CONTACT_VALUES = [GOOD.value, GOOD_EMAIL.value, BAD_PHONE.value, '98765', '43210'];
+
+test('stale signed cache plus reference data on plus a failing client: the filtered stale contacts, failure still logged, no contact value in the log', async () => {
+  const stale = body([GOOD, BAD_PHONE, GOOD_EMAIL]);
+  const referenceCache = fakeCache({ 'insurer-contacts:ins-a': { key: 'insurer-contacts:ins-a', body: stale, signature: signatureFor(stale), status: 'stale', staleAfter: new Date(0) } });
+  const client = stubClient(null, { throws: true });
+  const logger = capturingLogger();
+  const contacts = await createInsurerContacts({ referenceCache, client, env: ENV_ON, logger }).contactsFor('Ins-A');
+  assert.deepEqual(contacts.map(c => c.id), ['c1', 'c2'], 'stale contacts, invalid ones filtered');
+  assert.equal(client.calls.length, 1, 'the fetch was tried');
+  assert.equal(referenceCache.puts.length, 0, 'nothing written on failure');
+  assert.equal(logger.lines.length, 1);
+  assert.deepEqual(JSON.parse(logger.lines[0]), { event: 'insurer_contacts_fetch_failed', insurerId: 'Ins-A' });
+  for (const line of logger.lines) for (const value of CONTACT_VALUES) assert.equal(line.includes(value), false, `${value} must not be logged`);
+});
+
+test('failing client with a stale row whose signature is wrong: empty list, failure logged, nothing served from the tampered row', async () => {
+  const tampered = body([GOOD]);
+  const referenceCache = fakeCache({ 'insurer-contacts:ins-a': { key: 'insurer-contacts:ins-a', body: tampered, signature: 'not-the-signature', status: 'stale', staleAfter: new Date(0) } });
+  const logger = capturingLogger();
+  const contacts = await createInsurerContacts({ referenceCache, client: stubClient(null, { throws: true }), env: ENV_ON, logger }).contactsFor('Ins-A');
+  assert.deepEqual(contacts, []);
+  assert.equal(logger.lines.length, 1);
+  assert.match(logger.lines[0], /insurer_contacts_fetch_failed/);
+  assert.equal(logger.lines[0].includes(GOOD.value), false);
+});
+
+test('failing client with no cached row: empty list and the failure is logged (unchanged)', async () => {
+  const logger = capturingLogger();
+  const contacts = await createInsurerContacts({ referenceCache: fakeCache(), client: stubClient(null, { throws: true }), env: ENV_ON, logger }).contactsFor('Ins-A');
+  assert.deepEqual(contacts, []);
+  assert.equal(logger.lines.length, 1);
+});
+
+test('a fresh signed row is still served without a client call (the fallback does not change the happy path)', async () => {
+  const fresh = body([GOOD]);
+  const referenceCache = fakeCache({ 'insurer-contacts:ins-a': { key: 'insurer-contacts:ins-a', body: fresh, signature: signatureFor(fresh), status: 'fresh', staleAfter: new Date(Date.now() + 1e9) } });
+  const client = stubClient(null, { throws: true });
+  const logger = capturingLogger();
+  assert.deepEqual((await createInsurerContacts({ referenceCache, client, env: ENV_ON, logger }).contactsFor('Ins-A')).map(c => c.id), ['c1']);
+  assert.equal(client.calls.length, 0);
+  assert.equal(logger.lines.length, 0);
+});

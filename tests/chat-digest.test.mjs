@@ -456,3 +456,107 @@ test('B7 flag off: a failed model call shows the class on the answer event only;
   assert.deepEqual(Object.keys(metaOf(out)), ['thread_id', 'intent', 'retrieval_mode', 'facts_available', 'open_conflicts']);
   assert.equal(answerOf(out).model_error_class, 'http_5xx');
 });
+
+// ---- Memory sync (spec G2, decision D5; step B2): readForMemory carries the digest state; readFor stays as it is. ----
+const readerOf = s => createDigestRetrieval({ repository: s.repo, fssHandoffs: s.services.fssHandoffs, holdingRepository: s.services.holdingPipelineRepository, chatRepository: s.services.chatRepository });
+const askMemory = (s, reader, over = {}) => reader.readForMemory({ householdId: s.a.household, adultId: s.a.adult, holdingIds: [s.holding.id], ...over });
+const day = value => new Date(value).toISOString().slice(0, 10);
+
+test('readForMemory served: the lines, the linked version and the build day', opts, async t => {
+  const s = await scenario(t);
+  const read = await askMemory(s, readerOf(s));
+  assert.deepEqual(read.lines.map(line => line.id), [LINE_OWN, LINE_INS]);
+  assert.ok(read.lines.every(line => line.holdingId === s.holding.id));
+  assert.deepEqual(Object.keys(read.byHolding), [s.holding.id]);
+  const state = read.byHolding[s.holding.id];
+  assert.deepEqual(Object.keys(state).sort(), ['builtAt', 'fssVersionId', 'state']);
+  assert.equal(state.state, 'served');
+  assert.equal(state.fssVersionId, VERSION, 'the version the holding is linked to');
+  assert.ok(state.builtAt, 'builtAt is set');
+  assert.equal(day(state.builtAt), '2026-11-24');
+});
+
+test('readForMemory stale_reference: a relinked version hides the lines but names the state; readFor is still null', opts, async t => {
+  const s = await scenario(t);
+  const reader = readerOf(s);
+  await s.services.fssHandoffs.link({ householdId: s.a.household, holdingId: s.holding.id, productId: 'prod_dg', versionId: 'ver_dg_2', matchedBy: 'uin', confidence: 'high' });
+  const read = await askMemory(s, reader);
+  assert.deepEqual(read.lines, []);
+  assert.equal(read.byHolding[s.holding.id].state, 'stale_reference');
+  assert.equal(read.byHolding[s.holding.id].fssVersionId, 'ver_dg_2', 'the version the holding is linked to now');
+  assert.equal(read.byHolding[s.holding.id].builtAt ?? null, null, 'builtAt only for served and no_lines');
+  assert.equal(await reader.readFor({ householdId: s.a.household, adultId: s.a.adult, holdingIds: [s.holding.id] }), null);
+  // A stored version that differs from the link reads the same way.
+  const stored = await scenario(t, { digest: { fssVersionId: 'ver_other' } });
+  const storedRead = await askMemory(stored, readerOf(stored));
+  assert.deepEqual(storedRead.lines, []);
+  assert.equal(storedRead.byHolding[stored.holding.id].state, 'stale_reference');
+});
+
+test('readForMemory document_unreadable: a document that can no longer be read hides the lines and says why', opts, async t => {
+  const s = await scenario(t);
+  const reader = readerOf(s);
+  // Erasing the holding's own document deletes the holding (migration 048), so the unreadable one is a second own document the digest was built from.
+  await insert(s.handle.pool, 'document_uploads', { id: 'document-a-extra', household_id: s.a.household, case_id: s.a.case, uploaded_by_adult_id: s.a.adult, consent_grant_id: s.a.consent });
+  await s.seed(undefined, { ownDocumentIds: [s.a.document, 'document-a-extra'], lineIndex: [lineOf(s.a), insurerLine()] });
+  await s.handle.pool.query("UPDATE document_uploads SET lifecycle_state = 'deleted' WHERE id = $1", ['document-a-extra']);
+  const read = await askMemory(s, reader);
+  assert.deepEqual(read.lines, []);
+  assert.equal(read.byHolding[s.holding.id].state, 'document_unreadable');
+  assert.equal(read.byHolding[s.holding.id].builtAt ?? null, null);
+  assert.equal(await reader.readFor({ householdId: s.a.household, adultId: s.a.adult, holdingIds: [s.holding.id] }), null);
+});
+
+test('readForMemory no_reference, not_built and build_failed: each reason is named, no lines', opts, async t => {
+  const unlinked = await scenario(t);
+  await unlinked.services.fssHandoffs.unlink({ householdId: unlinked.a.household, holdingId: unlinked.holding.id });
+  const noRef = await askMemory(unlinked, readerOf(unlinked));
+  assert.deepEqual(noRef.lines, []);
+  assert.equal(noRef.byHolding[unlinked.holding.id].state, 'no_reference');
+  const none = await scenario(t, { lines: false });
+  const notBuilt = await askMemory(none, readerOf(none));
+  assert.deepEqual(notBuilt.lines, []);
+  assert.equal(notBuilt.byHolding[none.holding.id].state, 'not_built');
+  assert.equal(notBuilt.byHolding[none.holding.id].fssVersionId, VERSION, 'a valid link names its version');
+  const failed = await scenario(t, { lines: false });
+  await failed.seed(null, { status: 'failed', digestMd: null, lineIndex: null });
+  const failedRead = await askMemory(failed, readerOf(failed));
+  assert.deepEqual(failedRead.lines, []);
+  assert.equal(failedRead.byHolding[failed.holding.id].state, 'build_failed');
+});
+
+test('readForMemory no_lines: a ready digest whose lines all fail the filter says no_lines and keeps the build day', opts, async t => {
+  const s = await scenario(t, { lines: false });
+  await s.seed([lineOf(s.a, { status: 'unknown' })]);
+  const read = await askMemory(s, readerOf(s));
+  assert.deepEqual(read.lines, []);
+  assert.equal(read.byHolding[s.holding.id].state, 'no_lines');
+  assert.equal(day(read.byHolding[s.holding.id].builtAt), '2026-11-24');
+});
+
+test('readForMemory ownership: another household, a non-owner adult and bad input get the empty shape', opts, async t => {
+  const s = await scenario(t);
+  const b = await seedWorld(s.handle.pool, 'b');
+  await insert(s.handle.pool, 'adult_users', { id: 'adult-viewer' });
+  await insert(s.handle.pool, 'household_roles', { id: 'role-viewer', household_id: s.a.household, adult_user_id: 'adult-viewer', role: 'viewer' });
+  const reader = readerOf(s);
+  assert.deepEqual(await askMemory(s, reader), (await askMemory(s, reader)), 'control: stable');
+  assert.ok((await askMemory(s, reader)).lines.length > 0, 'control: the owner gets lines');
+  for (const args of [{ householdId: b.household, adultId: b.adult }, { adultId: 'adult-viewer' }, { holdingIds: [] }, { holdingIds: 'x' }, { adultId: undefined }]) {
+    const read = await askMemory(s, reader, args);
+    assert.deepEqual(read, { lines: [], byHolding: {} }, JSON.stringify(args));
+  }
+});
+
+test('readFor is unchanged by readForMemory: the same lines, the same shape, null when nothing is servable', opts, async t => {
+  const s = await scenario(t);
+  const reader = readerOf(s);
+  const expected = { lines: [{ ...lineOf(s.a), holdingId: s.holding.id }, { ...insurerLine(), holdingId: s.holding.id }] };
+  assert.deepEqual(await reader.readFor({ householdId: s.a.household, adultId: s.a.adult, holdingIds: [s.holding.id] }), expected);
+  assert.deepEqual(Object.keys(await reader.readFor({ householdId: s.a.household, adultId: s.a.adult, holdingIds: [s.holding.id] })), ['lines']);
+  await askMemory(s, reader);
+  assert.deepEqual(await reader.readFor({ householdId: s.a.household, adultId: s.a.adult, holdingIds: [s.holding.id] }), expected, 'asking readForMemory first changes nothing');
+  assert.equal(await reader.readFor({ householdId: s.a.household, adultId: s.a.adult, holdingIds: [] }), null);
+  const none = await scenario(t, { lines: false });
+  assert.equal(await readerOf(none).readFor({ householdId: none.a.household, adultId: none.a.adult, holdingIds: [none.holding.id] }), null);
+});

@@ -15,3 +15,4 @@
 2026-11-26 B2b erasure plumbing 5a0815a (decl/pay/due/member ids; 227/227 PG)
 2026-11-26 B2a memory-first chat 6ae227c behind CHAT_MEMORY_FIRST_ENABLED (main re-ran 319/319 importing tests)
 2026-11-26 R3 FIX-FIRST: memory ran before personal-data/medical/schedule declines, intents too broad (period/grace), router skipped on empty memory, long contact ids over trace cap, memory sources all own_pdf, missing model-input/cross-household/cap tests -> fix 3152fc0 (506/506). Accepted deviations: no memory_served meta field (contract), no person-record erasure (health lines never reach chat).
+2026-11-27 follow-ups closed on fix/cover-memory-sync: stale-cache fallback in insurer-contacts (B3); member ages shown as age bands (B2).

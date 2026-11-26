@@ -103,3 +103,17 @@ One file for the whole household, across every policy. Decision: [ADR 0041](../a
 - Chat: off unless `CHAT_MEMORY_FIRST_ENABLED` is exactly `true`. Then an owner's contact, renewal, premium, covered, TPA or network-hospital question is answered by code from the cited memory lines, with no model call. Contact values go out only as card actions resolved by the guard (C10). Personal-data, scope, medical and schedule declines still win, and any other question takes the usual path.
 
 Code: `src/server/routes/household-memory-routes.js`, `src/backend/services/household-memory-service.js`, `src/features/household-memory/compose.js`, `src/contracts/household-memory.js`.
+
+## Render a household's cover memory locally
+
+```sh
+node --env-file-if-exists=.env.local scripts/render-cover-memory.mjs --household <hh> --adult <ad> [--json]
+```
+
+Guarantees:
+- Local host only: `DATABASE_URL` must be `localhost`, `127.0.0.1` or `[::1]`, otherwise it fails with `LOCAL_DATABASE_ONLY`. There is no override flag.
+- Pool opened with default_transaction_read_only=on; probe exits 3 otherwise; URLs with host/hostaddr query overrides are refused.
+- No FSS call (reference data off, chat model off) and no write to the database or a file.
+- `--json` prints `{sections, lines}`; the default prints the markdown.
+
+Real households: the owner opens GET /api/v1/households/{id}/cover-memory in their own signed-in session. No builder runs this against production.

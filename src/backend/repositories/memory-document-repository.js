@@ -56,7 +56,7 @@ export class MemoryDocumentRepository {
       'SELECT member.*, NULL AS membership_state, NULL AS source_page_id FROM household_members member WHERE member.household_id = ? ORDER BY member.created_at, member.id LIMIT 50', [householdId]);
     return rows.map(row => {
       const opened = this.crypto.openRow('household_members', row, ['display_name', 'relationship_label']);
-      return Object.freeze({ id: row.id, name: opened.display_name, relationship: opened.relationship_label ?? null, kind: row.member_kind, state: row.membership_state, sourcePageId: row.source_page_id ?? null });
+      return Object.freeze({ id: row.id, name: opened.display_name, relationship: opened.relationship_label ?? null, kind: row.member_kind, state: row.membership_state, sourcePageId: row.source_page_id ?? null, ageBand: row.age_band ?? null });
     }).filter(member => member.name !== ERASED_NAME);
   }
 }
