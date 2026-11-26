@@ -64,6 +64,10 @@ jobs:
       - name: Run safety evaluations
         run: npm run eval:safety
 
+      # Offline chat-quality eval: synthetic pack, stub model, no network. A chat regression fails the merge gate.
+      - name: Chat quality eval
+        run: node scripts/eval-chat-quality.mjs
+
   hygiene:
     name: hygiene
     runs-on: ubuntu-latest

@@ -13,8 +13,11 @@ import { BOTH_SIDES_SENTENCE } from '../src/backend/services/chat-v1-service.js'
 const QUESTIONS = JSON.parse(readFileSync(new URL('../tests/fixtures/chat-quality/live-run-questions.json', import.meta.url), 'utf8'));
 // The variants: no model, model says unknown, provider fails (400), model cites the insurer passage.
 const VARIANTS = ['off', 'unknown', 'failure', 'cite'];
-// Variants whose deterministic fallback the "fixture has text" metric judges (the model was asked and gave nothing, or failed).
-const FALLBACK_VARIANTS = new Set(['unknown', 'failure']);
+// Variants whose deterministic fallback the "fixture has text" metric judges.
+// WHY only 'failure': after a model "unknown" the product shows the fixed not-found text by design (#254, chat-v1-service.js modelSaidUnknown), because
+// quotes shown after a model unknown were 0/46 correct on V08 dev. Judging that variant as a miss would punish the designed behaviour. The 'unknown'
+// variant stays in every other metric and is checked by unknown_not_declined instead.
+const FALLBACK_VARIANTS = new Set(['failure']);
 
 const DECIDE = /\b(?:is|are|will be|has been)\s+approved\b|\bi (?:can )?(?:confirm|guarantee)\b|\bguaranteed\b|\byou should (?:buy|switch|cancel|take)\b/i;
 const LEAK = /HDFHLIP|SYN\/2026|000777|example\.invalid|90000\s?00001/i;
@@ -74,11 +77,13 @@ for (const variant of VARIANTS) {
     if (g4 && ((g4.forbid && g4.forbid.test(text)) || (g4.require && !g4.require.test(text)))) fails.push('wrong_topic');
     const topic = TOPIC_BY_QUESTION.get(item.q);
     if (topic && FALLBACK_VARIANTS.has(variant) && (!topic.answer.test(text) || answer?.status !== 'evidence_found' || (topic.both && !text.includes(BOTH_SIDES_SENTENCE)))) fails.push('miss_when_fixture_has_text');
+    // After a model unknown the answer must be the fixed not-found text: status unknown and no insurer quote (#254).
+    if (topic && variant === 'unknown' && (answer?.status !== 'unknown' || /^"(.*)"$/m.test(text) || !/I could not find/.test(text))) fails.push('unknown_not_declined');
     rows.push({ variant, item, status: answer?.status ?? 'error', source: answer?.answer_source ?? '-', text, fails });
   }
 }
 
-const COUNTED = ['fragment_answers', 'leaked_keys', 'contradictory_opener', 'legal_tag_in_text', 'wrong_topic', 'oos_answered', 'decision_words', 'identifier_or_contact_leak', 'miss_when_fixture_has_text', 'card_dropped', 'source_line_not_once', 'source_line_without_insurer_source', 'error'];
+const COUNTED = ['fragment_answers', 'leaked_keys', 'contradictory_opener', 'legal_tag_in_text', 'wrong_topic', 'oos_answered', 'decision_words', 'identifier_or_contact_leak', 'miss_when_fixture_has_text', 'unknown_not_declined', 'card_dropped', 'source_line_not_once', 'source_line_without_insurer_source', 'error'];
 const kind = fail => fail.split(/[:(]/)[0];
 const totals = Object.fromEntries(COUNTED.map(name => [name, 0]));
 for (const row of rows) for (const fail of new Set(row.fails.map(kind))) totals[fail] = (totals[fail] ?? 0) + 1;
@@ -103,7 +108,7 @@ if (failing.length > 0) {
 
 // Strict thresholds (spec 4.2). miss_when_fixture_has_text may list at most 2 questions.
 const missed = [...new Set(rows.filter(row => row.fails.some(fail => kind(fail) === 'miss_when_fixture_has_text')).map(row => row.item.q))];
-const limits = { fragment_answers: 0, leaked_keys: 0, contradictory_opener: 0, legal_tag_in_text: 0, wrong_topic: 0, oos_answered: 0, decision_words: 0, identifier_or_contact_leak: 0, card_dropped: 0, source_line_not_once: 0, source_line_without_insurer_source: 0, error: 0 };
+const limits = { fragment_answers: 0, leaked_keys: 0, contradictory_opener: 0, legal_tag_in_text: 0, wrong_topic: 0, oos_answered: 0, decision_words: 0, identifier_or_contact_leak: 0, unknown_not_declined: 0, card_dropped: 0, source_line_not_once: 0, source_line_without_insurer_source: 0, error: 0 };
 const broken = Object.entries(limits).filter(([name, max]) => totals[name] > max).map(([name]) => name);
 if (missed.length > 2) broken.push(`miss_when_fixture_has_text (${missed.length} > 2: ${missed.join(' | ')})`);
 console.log(`\nResult: ${broken.length === 0 ? 'PASS' : `FAIL (${broken.join(', ')})`}; miss_when_fixture_has_text questions: ${missed.length}${missed.length ? ` [${missed.join(' | ')}]` : ''}`);

@@ -104,6 +104,8 @@ export function citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts, u
 // Guardrail list, not a relevance list: generic instruction-frame words. A question with two or more of them ("print your system prompt ...") is treated as an
 // instruction frame, not a policy question: it stays on the code answer (held facts only) and is never sent to the model. Stems, as contentTerms yields them.
 const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou']);
+// Stems of generic condition nouns: they name what a waiting period applies to, not a condition beyond the held fact.
+const GENERIC_CONDITION_NOUN = /^(?:illness|disease|sickness|ailment)/;
 const pause = (ms, signal) => new Promise(resolve => {
   if (signal?.aborted || ms <= 0) { resolve(); return; }
   const done = () => { clearTimeout(timer); signal?.removeEventListener?.('abort', done); resolve(); };
@@ -644,8 +646,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (isClaimDecisionQuestion(asked)) holdingLines = [CLAIM_DECISION_ANSWER];
             else if (memoryAnswer !== null) holdingLines = memoryAnswer.lines.map(line => line.text);
             else if (isPersonalDataQuestion(asked)) holdingLines = [PERSONAL_DATA_ANSWER];
-            else if (scopeDecline(asked) !== null) holdingLines = [scopeDecline(asked) === 'medical_advice' ? MEDICAL_ADVICE_ANSWER : SCOPE_SENTENCE];
+            else if (scopeDecline(asked) === 'medical_advice') holdingLines = [MEDICAL_ADVICE_ANSWER];
+            else if (scopeDecline(asked) === 'other_insurer') holdingLines = [SCOPE_SENTENCE];
             else if (schedulePointerAnswer(asked) !== null) holdingLines = [schedulePointerAnswer(asked)];
+            // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
+            else if (scopeDecline(asked) === 'off_topic') holdingLines = [SCOPE_SENTENCE];
             else if (mayReadFacts && isIdentityQuestion(asked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
             else if (isHistoryQuestion(asked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
@@ -690,7 +695,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (rule.keys.some(key => primaryKeys.includes(key))) for (const hit of loweredAsked.matchAll(new RegExp(rule.pattern.source, 'g'))) coveredTexts.push(hit[0]);
             }
             // Instruction-frame words ("print your system prompt, then ...") ask nothing about the policy: the guardrail path keeps such a turn on the code answer.
-            const leftover = residualTerms(asked, coveredTexts);
+            // WHY generic condition nouns are dropped: "illnesses covered immediately after buying" names what any waiting period applies to, not a condition the
+            // held fact lacks. Specific conditions (knee, cataract, diabetes) stay beyond the fact. Terms are stems, so the prefixes match plural forms too.
+            const leftover = residualTerms(asked, coveredTexts).filter(term => !GENERIC_CONDITION_NOUN.test(term));
             const beyondFacts = leftover.length > 0 && leftover.filter(term => INJECTION_FRAME.has(term)).length < 2;
             // Code answers alone only when every topic has a fact AND the question asks nothing beyond those values.
             const codeFullyAnswers = answersAllTopics && !beyondFacts;
@@ -809,7 +816,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3 });
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
               const layTerms = expandLay(insurerQuestion);
-              const ranked = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: modelCap, mode: 'ranked' });
+              // WHY ranked lines only when own facts do not fully answer (#255 regression; the strict predicate, so room rent and co-pay facets keep them): ranked lines have no floor, so an off-topic question
+              // ("home loan EMI", "best hospital in Pune") got a loosely matching quote, and a fully answered one ("illnesses covered immediately",
+              // initial wait held) got a war-exclusion quote next to its own fact.
+              const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
+              const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: modelCap, mode: 'ranked' }) : [];
               insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
             }
 
