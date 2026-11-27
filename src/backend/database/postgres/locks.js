@@ -29,6 +29,9 @@ export const LOCK_NAMESPACES = Object.freeze({
   // Serialises first sign-in for one (issuer, subject) so a sign-in identity maps to one adult. The key is the
   // identity hash, never the raw subject. Taken first in the sign-in transaction (before household locks).
   AUTH_IDENTITY: 'auth_identity',
+  // Serialises every fact applied to one Razorpay order (or payment) so concurrent webhook and verify calls derive the status one after the other.
+  // The key is the provider order id, or the payment id when no order is known; it takes no household lock (an orphan has no household).
+  PAYMENT_ORDER: 'payment_order',
 });
 
 const namespaces = new Set(Object.values(LOCK_NAMESPACES));

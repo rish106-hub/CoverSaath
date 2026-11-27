@@ -2,7 +2,7 @@ import { holdingsEnabled } from './holdings-flag.js';
 import { createIntakeQuestionsService } from './intake-questions-service.js';
 import { JobQueueRepository, ErasureRepository, AppEventRepository, RuntimeLimitsRepository, AuthIdentityRepository, AuthRepository, AuthTokenRepository, AuditRepository, CaseRepository, ConsentRepository, CoverageParameterRepository, DocumentRepository, ClauseRepository, CatalogueReviewRepository, CuratedProductRepository, HouseholdRepository, HouseholdAppRepository, UserDataRepository, SyncRepository, ProfileAnswerRepository, PolicyProfileRepository, PolicyFactsRepository, OcrRepository, PolicyStructuringRepository, WorkflowRepository, PersonRecordRepository, HoldingProductRepository, ReferenceCacheRepository, PolicyHoldingRepository, MemoryFactRepository, DeclarationRepository, PremiumRepository, ProviderCallRepository, MemoryChunkRepository, ChatRepository, FssHandoffRepository } from '../repositories/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../../features/ai-analysis/index.js';
-import { createModelRouter, createVoyageEmbedClient, createInsuranceDataClient } from '../../integrations/index.js';
+import { createModelRouter, createVoyageEmbedClient, createInsuranceDataClient, createRazorpayClient } from '../../integrations/index.js';
 import { createHouseholdIdentifierLoader } from './household-identifiers.js';
 import { createMemoryService } from './memory-service.js';
 import { createMemoryDocumentService } from './memory-document.js';
@@ -40,6 +40,8 @@ import { createJwtTokens, readJwtIssuer, readJwtPrivateKeys } from '../security/
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { createAnalyticsService } from './analytics-service.js';
 import { createPolicySlotService } from './policy-slot-service.js';
+import { createPaymentApplier } from './payment-apply.js';
+import { createPaymentWebhookService } from './payment-webhook-service.js';
 import { PolicySlotRepository } from '../repositories/policy-slot-repository.js';
 
 // Document kinds that start a holding on upload (a policy wording or schedule).
@@ -241,10 +243,19 @@ export function createBackendServices(database, options = {}) {
     policyDigests, insurerContacts, networkHospitals, hospitalRepository, personRecordRepository, userDataRepository, env: options.env ?? process.env, clock: options.clock,
   });
 
-  const policySlots = createPolicySlotService({ repository: new PolicySlotRepository(database, { clock: options.clock }), access, env: options.env ?? process.env, client: options.razorpayClient ?? null });
+  // Payments (ADR 0042): one Razorpay client and one apply path shared by checkout verify and the signed webhook. The service ignores
+  // `applier` until P6 routes verify through it. Service events go out as fixed-shape { event, code, ...ids } lines through onWarn.
+  const razorpay = options.razorpayClient ?? createRazorpayClient({ env: options.env ?? process.env });
+  const policySlotRepository = new PolicySlotRepository(database, { clock: options.clock });
+  const paymentApplier = createPaymentApplier({ database, repository: policySlotRepository, clock: options.clock });
+  const policySlots = createPolicySlotService({ repository: policySlotRepository, access, env: options.env ?? process.env, client: razorpay, applier: paymentApplier });
+  const paymentWebhook = createPaymentWebhookService({
+    applier: paymentApplier, repository: policySlotRepository, database, client: razorpay, env: options.env ?? process.env, clock: options.clock,
+    onWarn: (code, fields = {}) => options.onWarn?.({ event: `payment_${code.replace(/^PAYMENT_/, '').toLowerCase()}`, code, ...fields }),
+  });
 
   return {
-    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, policySlots, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
+    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
     holdings, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,

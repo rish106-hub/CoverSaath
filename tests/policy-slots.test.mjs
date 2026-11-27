@@ -7,7 +7,7 @@ import { createPolicySlotService } from '../src/backend/services/policy-slot-ser
 // Synthetic test credentials only: never a real key.
 // Built from parts so no committed line looks like a real key id.
 const testKeyId = ['rzp', 'test', 'synthetic'].join('_');
-const env = { PAYMENTS_ENABLED: 'true', RAZORPAY_KEY_ID: testKeyId, RAZORPAY_KEY_SECRET: 'stub-secret-for-tests' };
+const env = { PAYMENTS_ENABLED: 'true', RAZORPAY_KEY_ID: testKeyId, RAZORPAY_KEY_SECRET: 'stub-secret-not-real' };
 const sign = (orderId, paymentId, secret = env.RAZORPAY_KEY_SECRET) => createHmac('sha256', secret).update(`${orderId}|${paymentId}`).digest('hex');
 const principal = { adultId: 'a1' };
 const access = { requireHousehold: async () => undefined };
@@ -34,7 +34,7 @@ test('razorpay: order POST uses basic auth and the paise amount; never sends the
   const order = await client.createOrder({ amountPaise: 19900, receipt: 'slot-1' });
   assert.deepEqual(order, { orderId: 'order_ABC123', amountPaise: 19900, currency: 'INR' });
   assert.equal(calls[0].url, 'https://api.razorpay.com/v1/orders');
-  assert.equal(calls[0].init.headers.authorization, `Basic ${Buffer.from(`${testKeyId}:stub-secret-for-tests`).toString('base64')}`);
+  assert.equal(calls[0].init.headers.authorization, `Basic ${Buffer.from(`${testKeyId}:stub-secret-not-real`).toString('base64')}`);
   assert.deepEqual(JSON.parse(calls[0].init.body), { amount: 19900, currency: 'INR', receipt: 'slot-1' });
   await assert.rejects(client.createOrder({ amountPaise: 99, receipt: 'x' }), { code: 'PAYMENT_AMOUNT_INVALID' });
 });

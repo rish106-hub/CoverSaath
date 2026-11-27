@@ -370,6 +370,22 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const result = await services.fssHandoff.receiveNotice({ rawBody, header: req.headers['x-fss-signature'] });
       return { status: 200, body: { result: result.result } };
     }
+    // Razorpay webhook (ADR 0042 D3). No bearer: the HMAC over the raw body is the credential, checked in the service before any parse.
+    // Off (404) unless PAYMENTS_ENABLED is true and a webhook secret is set. The household comes from the order row, never the body.
+    if (req.method === 'POST' && url.pathname === '/api/v1/payments/razorpay/webhook') {
+      if (!services.paymentWebhook?.enabled()) throw Object.assign(new Error('Not found.'), { code: 'ROUTE_NOT_FOUND', statusCode: 404 });
+      const rawBody = await readBinaryBody(req, { contentType: 'application/json', limitBytes: 65536 });
+      try {
+        const received = await services.paymentWebhook.receive({ rawBody, headers: req.headers });
+        metrics?.recordPaymentWebhook?.(received.result);
+        if (received.extraCapture) metrics?.recordPaymentWebhook?.('extra_capture');
+        return { status: 200, body: { result: received.result } };
+      } catch (error) {
+        // The service names the counter label ('signature_invalid' or 'body_invalid') on the errors it refuses with.
+        if (error?.metricResult) metrics?.recordPaymentWebhook?.(error.metricResult);
+        throw error;
+      }
+    }
     // Sign-in identity -> adult -> session (ADR 0012 D3). Only a caller holding the identity credential (the website
     // BFF) gets here; the bootstrap token is refused. The key is (issuer, subject) from an allow-listed issuer, never
     // an e-mail address. Nothing from the body is logged.
