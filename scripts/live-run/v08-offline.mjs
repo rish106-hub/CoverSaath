@@ -11,8 +11,8 @@
 //   Exit 2 on a usage error, a refused held-out run or a split file whose heldout hash does not verify.
 
 import { readFile, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createOfflineChat } from '../lib/chat-quality-harness.mjs';
 import { norm, scoreRow, verifySplit, filterSplit } from './v08-score.mjs';
 
@@ -81,13 +81,26 @@ export function formatTable(summary) {
 
 async function main() {
   const argv = process.argv.slice(2);
-  const arg = name => { const i = argv.indexOf(`--${name}`); return i >= 0 ? argv[i + 1] : undefined; };
   const usage = 'usage: node scripts/live-run/v08-offline.mjs --golden <golden.json> --split <split.json> [--pack <pages-body.json>] [--only dev|heldout] [--out <rows.jsonl>] [--ids a,b]';
+  // A flag swallowed as a value (e.g. `--golden --split x`) is a usage error, never a path named "--split".
+  const arg = name => {
+    const i = argv.indexOf(`--${name}`);
+    if (i < 0) return undefined;
+    const value = argv[i + 1];
+    if (typeof value === 'string' && value.startsWith('--')) { console.error(usage); process.exit(2); }
+    return value;
+  };
   const goldenArg = arg('golden'); const splitArg = arg('split'); const only = arg('only') ?? 'dev';
   if (!goldenArg || !splitArg || !['dev', 'heldout'].includes(only)) { console.error(usage); process.exit(2); }
   // Held-out gate first: nothing is read before it passes.
   const heldoutOk = process.env.V08_HELDOUT_OK === '1';
   if (only === 'heldout' && !heldoutOk) { console.error('refused: --only heldout needs V08_HELDOUT_OK=1 (held-out items are never shown to fix work)'); process.exit(2); }
+  // Reply text is insurer wording: it must never be written inside the repo where it could be committed.
+  if (arg('out')) {
+    const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+    const fromRoot = relative(repoRoot, resolve(arg('out')));
+    if (fromRoot === '' || (!fromRoot.startsWith('..') && !isAbsolute(fromRoot))) { console.error('--out must be outside the repo'); process.exit(2); }
+  }
   const goldenPath = resolve(goldenArg);
   const splitFile = JSON.parse(await readFile(resolve(splitArg), 'utf8'));
   const verified = verifySplit(splitFile);

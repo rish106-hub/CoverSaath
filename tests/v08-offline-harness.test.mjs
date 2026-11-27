@@ -10,6 +10,7 @@ import { runOffline, summarize, formatTable, V08_SCHEDULE_FACTS } from '../scrip
 import { buildPack } from './fixtures/chat-quality/optima-like-pack.mjs';
 
 const SCRIPT = fileURLToPath(new URL('../scripts/live-run/v08-offline.mjs', import.meta.url));
+const GUARD = fileURLToPath(new URL('./helpers/no-network.cjs', import.meta.url));
 const wording = (id, bucket, question, expected, evidence) => ({ id, bucket, answerable: 'wording', question, expected: { must_mention: [], must_not_say: [], accept_alternates: [], ...expected }, evidence: [{ source: 'wording', ...evidence }] });
 
 const CATARACT_QUOTE = 'Cataract surgery is a day care procedure and is covered after a specific waiting period of 24 months of continuous cover.';
@@ -81,4 +82,50 @@ test('missing arguments or a bad --only print usage and exit 2', () => {
   const bad = runScript(['--golden', 'x', '--split', 'y', '--only', 'bogus']);
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /usage/);
+});
+
+test('the offline guard throws "network blocked" for every network path', () => {
+  const script = `
+    const calls = {
+      fetch: () => globalThis.fetch('http://x.invalid'),
+      'http.request': () => require('node:http').request('http://x.invalid'),
+      'http.get': () => require('node:http').get('http://x.invalid'),
+      'https.request': () => require('node:https').request('https://x.invalid'),
+      'https.get': () => require('node:https').get('https://x.invalid'),
+      'net.connect': () => require('node:net').connect(80, 'x.invalid'),
+      'net.createConnection': () => require('node:net').createConnection(80, 'x.invalid'),
+      'net.Socket.connect': () => new (require('node:net').Socket)().connect(80, 'x.invalid'),
+      'tls.connect': () => require('node:tls').connect(443, 'x.invalid'),
+      'dns.lookup': () => require('node:dns').lookup('x.invalid', () => {}),
+      'dns.resolve': () => require('node:dns').resolve('x.invalid', () => {}),
+      'dns.resolve4': () => require('node:dns').resolve4('x.invalid', () => {}),
+      'dns.resolve6': () => require('node:dns').resolve6('x.invalid', () => {}),
+      'dns.promises.lookup': () => require('node:dns').promises.lookup('x.invalid'),
+      'dns.promises.resolve': () => require('node:dns').promises.resolve('x.invalid'),
+      'dns.promises.resolve4': () => require('node:dns').promises.resolve4('x.invalid'),
+      'dns.promises.resolve6': () => require('node:dns').promises.resolve6('x.invalid'),
+    };
+    const result = {};
+    for (const [name, call] of Object.entries(calls)) {
+      try { call(); result[name] = 'did not throw'; } catch (error) { result[name] = error.message; }
+    }
+    console.log(JSON.stringify(result));
+  `;
+  const run = spawnSync(process.execPath, ['--require', GUARD, '-e', script], { encoding: 'utf8' });
+  assert.equal(run.status, 0, run.stderr);
+  const result = JSON.parse(run.stdout);
+  assert.equal(Object.keys(result).length, 17);
+  for (const [name, message] of Object.entries(result)) assert.match(message, /network blocked/, name);
+});
+
+test('--out inside the repo is refused (exit 2) so reply text never lands in the repo', () => {
+  const result = runScript(['--golden', 'g.json', '--split', 's.json', '--out', fileURLToPath(new URL('../tmp-rows.jsonl', import.meta.url))]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--out must be outside the repo/);
+});
+
+test('a flag used as a value (--golden --split x) prints usage and exits 2', () => {
+  const result = runScript(['--golden', '--split', 'x']);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /usage/);
 });
