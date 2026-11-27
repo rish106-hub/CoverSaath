@@ -46,10 +46,10 @@ export function stubAgent(mode, sent = []) {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const row = pack ? { body: pack, signature: signatureFor(pack) } : null;
-  const referenceCache = { async get(key) { return row && key === packCacheKey('pages', VERSION_ID) ? row : null; } };
+  const referenceCache = { async get(key) { return row && key === packCacheKey('pages', versionId) ? row : null; } };
   const holdingRepository = {
     async getHolding() { return { id: HOLDING, documentId: DOCUMENT }; },
     async confirmedNames() { return new Map(); },
@@ -59,7 +59,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async linkedDocuments() { return []; },
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
-  const fssHandoffs = { async linkFor(holdingId) { return linked && holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION_ID } : null; } };
+  const fssHandoffs = { async linkFor(holdingId) { return linked && holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId } : null; } };
   const database = {
     async many(sql) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : [{ id: HOLDING }]; },
     async one() { return { case_id: CASE }; },
