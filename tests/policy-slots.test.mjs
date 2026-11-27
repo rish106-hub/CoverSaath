@@ -12,20 +12,36 @@ const sign = (orderId, paymentId, secret = env.RAZORPAY_KEY_SECRET) => createHma
 const principal = { adultId: 'a1' };
 const access = { requireHousehold: async () => undefined };
 
+// In-memory stand-in for the slot repository and the payment apply path: enough to prove the service rules without a database
+// (the database behaviour is proven in tests/payment-create-order.test.mjs).
 function memoryRepo({ used = 0, paid = 0 } = {}) {
   const rows = new Map();
-  const state = { used, paid, schedules: new Set() };
-  return {
-    state,
+  const state = { used, paid, schedules: new Set(), applied: [] };
+  const open = () => [...rows.values()].find(row => row.status === 'created' && !row.supersededAt) ?? null;
+  const repository = {
     counts: async () => ({ used: state.used, paid: state.paid }),
     hasSchedule: async (_h, sha) => state.schedules.has(sha),
-    createOrder: async ({ orderId, amountPaise }) => { rows.set(orderId, { id: `row-${orderId}`, status: 'created', paymentId: null, amountPaise }); },
     findOrder: async (_h, orderId) => rows.get(orderId) ?? null,
-    markPaid: async ({ id, paymentId }) => {
-      for (const row of rows.values()) if (row.id === id && row.status === 'created') { row.status = 'paid'; row.paymentId = paymentId; state.paid++; return true; }
-      return false;
+    findOpenOrder: async () => open(),
+    supersede: async (_h, id) => { for (const row of rows.values()) if (row.id === id) row.supersededAt = 'now'; return true; },
+    insertOrder: async ({ id, orderId, amountPaise, currency }) => {
+      const winner = open();
+      if (winner) return { order: winner, inserted: false };
+      const order = { id, orderId, amountPaise, currency, status: 'created', paymentId: null, supersededAt: null };
+      rows.set(orderId, order);
+      return { order, inserted: true };
     },
   };
+  const applier = {
+    adoptOrphansFor: async () => ({ adopted: 0 }),
+    applyFact: async ({ match, fact }) => {
+      state.applied.push(fact);
+      const order = rows.get(match.orderId);
+      if (order.status !== 'paid') { order.status = 'paid'; order.paymentId = fact.paymentId; state.paid++; }
+      return { result: 'applied', order };
+    },
+  };
+  return { ...repository, state, rows, applier };
 }
 
 test('razorpay: order POST uses basic auth and the paise amount; never sends the secret in the body', async () => {
@@ -57,7 +73,7 @@ test('razorpay: signature is HMAC-SHA256 of order|payment; a wrong or malformed 
 test('slots: first policy is free; a second needs a verified payment; a repeat of a held schedule is not a new policy', async () => {
   const repo = memoryRepo();
   const razorpay = createRazorpayClient({ env, fetchImpl: async () => new Response(JSON.stringify({ id: 'order_X1', amount: 19900, currency: 'INR' }), { status: 200 }) });
-  const slots = createPolicySlotService({ repository: repo, access, env, client: razorpay });
+  const slots = createPolicySlotService({ repository: repo, access, env, client: razorpay, applier: repo.applier });
   await slots.assertCanAddSchedule({ householdId: 'h1', contentSha256: 'a'.repeat(64) });
   await assert.rejects(slots.createOrder({ principal, householdId: 'h1' }), { code: 'POLICY_SLOT_AVAILABLE', statusCode: 409 });
   repo.state.used = 1; repo.state.schedules.add('a'.repeat(64));
@@ -65,13 +81,18 @@ test('slots: first policy is free; a second needs a verified payment; a repeat o
   await assert.rejects(slots.assertCanAddSchedule({ householdId: 'h1', contentSha256: 'b'.repeat(64) }), { code: 'PAYMENT_REQUIRED', statusCode: 402 });
 
   const order = await slots.createOrder({ principal, householdId: 'h1' });
-  assert.deepEqual(order, { orderId: 'order_X1', amountPaise: 19900, currency: 'INR', keyId: testKeyId });
+  assert.deepEqual(order, { orderId: 'order_X1', amountPaise: 19900, currency: 'INR', keyId: testKeyId, planId: 'policy_slot', reused: false });
   await assert.rejects(slots.verify({ principal, householdId: 'h1', orderId: 'order_X1', paymentId: 'pay_1', signature: sign('order_X1', 'pay_2') }), { code: 'PAYMENT_SIGNATURE_INVALID', statusCode: 400 });
   await assert.rejects(slots.verify({ principal, householdId: 'h1', orderId: 'order_X1', paymentId: '', signature: 'x' }), { code: 'PAYMENT_FIELDS_REQUIRED' });
   await assert.rejects(slots.verify({ principal, householdId: 'h1', orderId: 'order_NOPE', paymentId: 'pay_1', signature: sign('order_NOPE', 'pay_1') }), { code: 'PAYMENT_ORDER_NOT_FOUND' });
+  assert.equal(repo.state.applied.length, 0, 'a refused verify applies no fact');
   const ok = await slots.verify({ principal, householdId: 'h1', orderId: 'order_X1', paymentId: 'pay_1', signature: sign('order_X1', 'pay_1') });
   assert.equal(ok.paid, true);
+  assert.equal(ok.status, 'paid');
   assert.equal(ok.allowed, 2);
+  assert.deepEqual(repo.state.applied[0], {
+    providerEventId: 'checkout:pay_1', eventType: 'checkout.verified', source: 'checkout', orderId: 'order_X1', paymentId: 'pay_1', amountPaise: 19900, currency: 'INR',
+  });
   await slots.assertCanAddSchedule({ householdId: 'h1', contentSha256: 'b'.repeat(64) });
   // A replay of the same verified payment is accepted once more and does not add a slot.
   assert.equal((await slots.verify({ principal, householdId: 'h1', orderId: 'order_X1', paymentId: 'pay_1', signature: sign('order_X1', 'pay_1') })).allowed, 2);

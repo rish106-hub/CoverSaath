@@ -28,25 +28,9 @@ export class PolicySlotRepository {
     return Boolean(row);
   }
 
-  async createOrder({ householdId, adultId, orderId, amountPaise, currency }) {
-    const id = `slotpay_${randomUUID()}`;
-    await this.database.run(
-      "INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, created_at) VALUES (?, ?, ?, 'razorpay', ?, ?, ?, 'created', ?)",
-      [id, householdId, adultId, orderId, amountPaise, currency, this.clock().toISOString()]);
-    return id;
-  }
-
   async findOrder(householdId, orderId) {
     const row = await this.database.one(`SELECT ${ORDER_COLUMNS} FROM policy_slot_payments WHERE household_id = ? AND order_id = ?`, [householdId, orderId]);
     return row ? orderOf(row) : null;
-  }
-
-  /** created -> paid, once. Returns false when another request marked it first. */
-  async markPaid({ id, paymentId }) {
-    const result = await this.database.run(
-      "UPDATE policy_slot_payments SET status = 'paid', payment_id = ?, paid_at = ? WHERE id = ? AND status = 'created'",
-      [paymentId, this.clock().toISOString(), id]);
-    return Number(result?.changes ?? result?.rowCount ?? 0) === 1;
   }
 
   // ---- Migration 075 (ADR 0042). Every household-facing statement filters on household_id; bounded, parameterised SQL only. ----
