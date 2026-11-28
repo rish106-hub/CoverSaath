@@ -20,7 +20,8 @@ jobs:
   verify:
     name: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # 30, not 15: the full suite took 7-14 minutes on recent green runs and three runs on 2026-11-28 were cut at 15.
+    timeout-minutes: 30
     permissions:
       contents: read
     # Throwaway PostgreSQL for tests only (ADR 0004 D1, D9). Trust auth is
