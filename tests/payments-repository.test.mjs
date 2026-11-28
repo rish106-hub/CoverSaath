@@ -168,11 +168,9 @@ test('repository: lock, derived write, orphan adopt and bounded purge', opts, as
     assert.equal(await w.repository.writeDerived(tx, { id: 'slot-a', householdId: w.ids.household, status: 'paid', rank: 1, paymentId: 'pay_TESTa', paidAt: later }), true);
     // A lower rank never overwrites a higher one.
     assert.equal(await w.repository.writeDerived(tx, { id: 'slot-a', householdId: w.ids.household, status: 'attempted', rank: 0 }), false);
-    assert.equal((await w.repository.lockOrderByPaymentId(tx, 'pay_TESTa')).id, 'slot-a');
   });
   await w.pool.query("INSERT INTO payment_events (id, provider_event_id, event_type, source, order_id, payment_id, received_at) VALUES ('pe-o', 'evt_o', 'payment.authorized', 'webhook', 'order_TESTa', 'pay_TESTother', $1)", [at]);
   assert.equal(await w.repository.adoptOrphans(w.db, { orderId: 'order_TESTa', householdId: w.ids.household, orderRowId: 'slot-a' }), 1);
-  assert.equal((await w.repository.lockOrderByPaymentId(w.db, 'pay_TESTother')).id, 'slot-a');
   for (let n = 0; n < 105; n++) await w.pool.query("INSERT INTO payment_events (id, provider_event_id, event_type, source, received_at) VALUES ($1, $2, 'order.paid', 'webhook', '2026-01-01T00:00:00.000Z')", [`po-${n}`, `evt_orphan_${n}`]);
   assert.equal(await w.repository.purgeOrphans(w.db, '2026-06-01T00:00:00.000Z'), 100);
   assert.equal(await w.repository.purgeOrphans(w.db, '2026-06-01T00:00:00.000Z'), 5);
@@ -202,6 +200,25 @@ test('listOpenOrders: returns only open, non-superseded orders, oldest first; pa
     SELECT 'bulk-' || n, $1, $2, 'razorpay', 'order_TESTbulk' || n, 19900, 'INR', 'created', 'bulk_' || n, '2026-11-01T00:00:00.000Z' FROM generate_series(1, 110) AS n`,
   [w.ids.household, w.ids.adult]);
   assert.equal((await w.repository.listOpenOrders(w.db, 500)).length, 100);
+});
+
+test('listReconcileOrders: open, superseded-unpaid and verify-only paid rows of every household; a paid order with a captured fact is left out', opts, async t => {
+  const w = await world(t);
+  const other = await seedWorld(w.pool, 'b');
+  const row = (id, household, createdAt, extra = {}) => insert(w.pool, 'policy_slot_payments', {
+    id, household_id: household.household, adult_id: household.adult, order_id: `order_TEST${id}`, plan_id: id.replaceAll('-', '_'), created_at: createdAt, ...extra,
+  });
+  await row('slot-open', other, '2026-10-16T09:00:00.000Z');
+  await row('slot-sup', w.ids, '2026-10-16T10:00:00.000Z', { superseded_at: later });
+  await row('slot-verify', w.ids, '2026-10-16T11:00:00.000Z', { status: 'paid', payment_id: 'pay_TESTverify', paid_at: later });
+  await row('slot-captured', other, '2026-10-16T12:00:00.000Z', { status: 'paid', payment_id: 'pay_TESTcaptured', paid_at: later });
+  await w.repository.insertEvent(w.db, { providerEventId: 'checkout:pay_TESTverify', eventType: 'checkout.verified', source: 'checkout', householdId: w.ids.household, orderRowId: 'slot-verify', orderId: 'order_TESTslot-verify' });
+  await w.repository.insertEvent(w.db, { providerEventId: 'evt_cap', eventType: 'payment.captured', source: 'webhook', householdId: other.household, orderRowId: 'slot-captured', orderId: 'order_TESTslot-captured' });
+  const listed = await w.repository.listReconcileOrders(w.db, 20);
+  assert.deepEqual(listed.map(item => [item.id, item.verifyOnly]), [['slot-open', false], ['slot-sup', false], ['slot-verify', true]]);
+  assert.deepEqual(listed.map(item => item.householdId), [other.household, w.ids.household, w.ids.household]);
+  assert.equal((await w.repository.listReconcileOrders(w.db, 1)).length, 1);
+  assert.equal((await w.repository.listReconcileOrders(w.db, 0)).length, 3);
 });
 
 test("unauthorized household: findOrder and listFacts with household B's id return nothing for household A's rows", opts, async t => {

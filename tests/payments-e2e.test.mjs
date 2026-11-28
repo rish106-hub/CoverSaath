@@ -171,4 +171,8 @@ test('e2e: a household buys a policy slot, uploads a second policy, and leaves n
   assert.equal(replayed.status, 200);
   assert.deepEqual(replayed.json, { result: 'orphan' });
   assert.equal(await countRows('payment_events', householdId), 0);
+  // Nothing of the erased household survives as an orphan except the one replayed webhook step 6 just created (same provider event id).
+  const orphans = await db.many('SELECT provider_event_id, order_id, payment_id FROM payment_events WHERE household_id IS NULL');
+  const touching = orphans.filter(row => row.order_id === order.json.orderId || row.payment_id === paid.paymentId);
+  assert.deepEqual(touching.map(row => row.provider_event_id), [hook.headers['x-razorpay-event-id']]);
 });

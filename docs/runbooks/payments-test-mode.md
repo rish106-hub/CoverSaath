@@ -36,7 +36,7 @@ Needed for the test-mode run against the real Razorpay sandbox. The stubbed loca
 3. Open the webhook settings and add a webhook with the URL `https://<public API host>/api/v1/payments/razorpay/webhook`.
 4. Subscribe to exactly four events: `payment.authorized`, `payment.captured`, `payment.failed`, `order.paid`.
 5. Choose a long random webhook secret. Enter it in the dashboard and set the same value as `RAZORPAY_WEBHOOK_SECRET` on the backend.
-6. In the payment settings, turn automatic capture on. Without it, a payment stays authorized and the order never becomes paid.
+6. In the payment settings, turn automatic capture on. Without automatic capture a payment stays authorized; checkout verify still marks the order paid, and the reconcile run reports it under `unconfirmed_paid` until Razorpay captures it.
 
 ## Stubbed local run
 
@@ -72,7 +72,7 @@ The backend host is moving from the old host to AWS, and the migration is in pro
 
 Operator commands. Shell access to the machine is the privilege; there is no HTTP route. Run one mode per run. Each prints one JSON line `{ ok, mode, code?, counts }` and never prints a provider id or a secret.
 
-Reconcile open orders. This recovers a payment whose webhook and checkout verify were both lost. A second run adds nothing.
+Reconcile unpaid orders (superseded ones too) and orders paid by checkout verify alone. The counts include `extra_capture` (a second captured payment on a paid order) and `unconfirmed_paid` (paid by verify, not yet captured at Razorpay). This recovers a payment whose webhook and checkout verify were both lost. A second run adds nothing.
 
 ```sh
 node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --reconcile [--limit <n>]
@@ -84,6 +84,7 @@ Purge payment facts that never matched an order and are older than 30 days:
 node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --purge-orphans [--limit <n>]
 ```
 
+- The purge also runs after every webhook. Operators must additionally schedule `node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --purge-orphans` daily (cron or the host scheduler), so orphans are purged when no webhook arrives.
 - `--limit <n>` caps both modes. Default 20, at most 100.
 - `--reconcile` needs `DATABASE_URL`, `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. `--purge-orphans` needs `DATABASE_URL` only.
 - Exit codes: 0 ok, 1 coded refusal or failure (for example `PAYMENTS_NOT_CONFIGURED`), 2 usage error.

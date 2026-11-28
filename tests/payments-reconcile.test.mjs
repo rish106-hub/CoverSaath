@@ -50,12 +50,12 @@ async function startReconcile(t) {
 test('reconcile: a payment whose webhook and verify were both lost becomes paid; a second reconcile is a no-op', opts, async t => {
   const app = await startReconcile(t);
   const lost = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'lost'));
-  // An order that is already paid and one that was superseded must not be read from the provider at all.
+  // An order already paid with a captured fact must not be read from the provider. A superseded unpaid order is read (its customer can still pay it).
   const alreadyPaid = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'paid'));
   const paidPayment = app.stub.pay(alreadyPaid.orderId);
   await app.applier.applyFact({
     match: { orderId: alreadyPaid.orderId }, householdId: alreadyPaid.householdId,
-    fact: { providerEventId: `checkout:${paidPayment.paymentId}`, eventType: 'checkout.verified', source: 'checkout', orderId: alreadyPaid.orderId, paymentId: paidPayment.paymentId, amountPaise: AMOUNT, currency: 'INR' },
+    fact: { providerEventId: `evt_${paidPayment.paymentId}`, eventType: 'payment.captured', source: 'webhook', orderId: alreadyPaid.orderId, paymentId: paidPayment.paymentId, amountPaise: AMOUNT, currency: 'INR' },
   });
   assert.equal((await app.orderRow(alreadyPaid.orderId)).status, 'paid');
   const superseded = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'old'), { superseded: true });
@@ -68,7 +68,7 @@ test('reconcile: a payment whose webhook and verify were both lost becomes paid;
   const first = await app.run('reconcile', 20);
   assert.equal(first.ok, true);
   assert.equal(first.mode, 'reconcile');
-  assert.equal(first.counts.orders, 1);
+  assert.equal(first.counts.orders, 2);
   assert.equal(first.counts.applied, 1);
   assert.equal(first.counts.paid, 1);
   const paid = await app.orderRow(lost.orderId);
@@ -76,15 +76,16 @@ test('reconcile: a payment whose webhook and verify were both lost becomes paid;
   assert.equal(paid.payment_id, lostPayment.paymentId);
   assert.equal(await app.count('SELECT count(*) AS n FROM payment_events WHERE provider_event_id = ? AND source = ?', [`reconcile:${lostPayment.paymentId}:captured`, 'reconcile']), 1);
   assert.equal(await app.count('SELECT count(*) AS n FROM payment_events'), eventsBefore + 1);
-  assert.deepEqual(app.providerReads(), [lost.orderId]);
-  assert.ok(!app.providerReads().includes(alreadyPaid.orderId) && !app.providerReads().includes(superseded.orderId));
+  // Same fixed clock for every row, so the id breaks the tie: compare as a set.
+  assert.deepEqual(app.providerReads().sort(), [lost.orderId, superseded.orderId].sort());
+  assert.ok(!app.providerReads().includes(alreadyPaid.orderId));
   assert.doesNotMatch(JSON.stringify(first), /order_|pay_|secret/);
 
-  // A second run reads nothing (the order is no longer open), changes no row and adds no fact.
+  // A second run reads only the superseded unpaid order (nothing to apply), changes no row and adds no fact.
   const rowsBefore = JSON.stringify(await app.db.many('SELECT * FROM policy_slot_payments ORDER BY id'));
   const eventsAfterFirst = await app.count('SELECT count(*) AS n FROM payment_events');
   const second = await app.run('reconcile', 20);
-  assert.deepEqual(second, { ok: true, mode: 'reconcile', counts: { orders: 0, applied: 0, duplicate: 0, skipped: 0, mismatch: 0, failed_orders: 0, paid: 0 } });
+  assert.deepEqual(second, { ok: true, mode: 'reconcile', counts: { orders: 1, applied: 0, duplicate: 0, skipped: 0, mismatch: 0, failed_orders: 0, paid: 0, extra_capture: 0, unconfirmed_paid: 0 } });
   assert.equal(JSON.stringify(await app.db.many('SELECT * FROM policy_slot_payments ORDER BY id')), rowsBefore);
   assert.equal(await app.count('SELECT count(*) AS n FROM payment_events'), eventsAfterFirst);
 
@@ -98,6 +99,52 @@ test('reconcile: a payment whose webhook and verify were both lost becomes paid;
   // Without a configured client the reconcile mode refuses with a code.
   const unconfigured = await runReconcile({ database: app.db, client: createRazorpayClient({ env: {} }), applier: app.applier, repository: app.repository, mode: 'reconcile', clock: () => NOW });
   assert.deepEqual(unconfigured, { ok: false, mode: 'reconcile', code: 'PAYMENTS_NOT_CONFIGURED', counts: {} });
+});
+
+test('reconcile: an order paid only by checkout verify is reported unconfirmed_paid until Razorpay captures it', opts, async t => {
+  const app = await startReconcile(t);
+  const order = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'verify'));
+  const payment = app.stub.pay(order.orderId);
+  await app.applier.applyFact({
+    match: { orderId: order.orderId }, householdId: order.householdId,
+    fact: { providerEventId: `checkout:${payment.paymentId}`, eventType: 'checkout.verified', source: 'checkout', orderId: order.orderId, paymentId: payment.paymentId, amountPaise: AMOUNT, currency: 'INR' },
+  });
+  assert.equal((await app.orderRow(order.orderId)).status, 'paid');
+  // The provider reports the payment as authorized only: the order stays paid (verify said so) but is flagged.
+  app.stub.setPaymentStatus(payment.paymentId, 'authorized');
+  const flagged = await app.run('reconcile', 20);
+  assert.equal(flagged.counts.unconfirmed_paid, 1);
+  assert.equal((await app.orderRow(order.orderId)).status, 'paid');
+  assert.equal(await app.count("SELECT count(*) AS n FROM payment_events WHERE event_type = 'payment.captured'"), 0);
+  // Razorpay captures it: a captured fact is stored and the order is no longer flagged.
+  app.stub.setPaymentStatus(payment.paymentId, 'captured');
+  const confirmed = await app.run('reconcile', 20);
+  assert.equal(confirmed.counts.unconfirmed_paid, 0);
+  assert.equal(await app.count("SELECT count(*) AS n FROM payment_events WHERE event_type = 'payment.captured' AND source = 'reconcile'"), 1);
+  assert.equal((await app.run('reconcile', 20)).counts.orders, 0);
+});
+
+test('reconcile: a superseded unpaid order whose payment Razorpay captured becomes paid', opts, async t => {
+  const app = await startReconcile(t);
+  const order = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'sup'), { superseded: true });
+  const payment = app.stub.pay(order.orderId);
+  const result = await app.run('reconcile', 20);
+  assert.equal(result.counts.paid, 1);
+  const row = await app.orderRow(order.orderId);
+  assert.equal(row.status, 'paid');
+  assert.equal(row.payment_id, payment.paymentId);
+});
+
+test('reconcile: a refunded payment is skipped, the order stays unpaid and no fact is stored', opts, async t => {
+  const app = await startReconcile(t);
+  const order = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'refund'));
+  const payment = app.stub.pay(order.orderId);
+  app.stub.setPaymentStatus(payment.paymentId, 'refunded');
+  const result = await app.run('reconcile', 20);
+  assert.equal(result.counts.skipped, 1);
+  assert.equal(result.counts.applied, 0);
+  assert.notEqual((await app.orderRow(order.orderId)).status, 'paid');
+  assert.equal(await app.count('SELECT count(*) AS n FROM payment_events'), 0);
 });
 
 test('purge-orphans: deletes only orphans older than 30 days, at most --limit (default 20, at most 100)', opts, async t => {

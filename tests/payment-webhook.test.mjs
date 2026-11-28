@@ -20,6 +20,7 @@ import { PolicySlotRepository } from '../src/backend/repositories/policy-slot-re
 import { createPaymentApplier } from '../src/backend/services/payment-apply.js';
 import { createPaymentWebhookService, parseRazorpayEvent } from '../src/backend/services/payment-webhook-service.js';
 import { createLogger } from '../src/shared/logging/logger.js';
+import { classifyDatabaseError, markDatabaseError } from '../src/backend/database/postgres/errors.js';
 import { createServiceEventLogger } from '../src/server/worker.js';
 
 const opts = postgresTestOptions();
@@ -289,6 +290,9 @@ test('extra capture: second captured payment on a paid order is recorded, counte
   assert.notEqual(logged[0].orderRowId, null);
   assert.equal(logged[0].paymentId, 'pay_TESText2');
   assert.equal(logged[0].droppedFields ?? 0, 0);
+  // Ids only: no amount, e-mail, contact or VPA on the line.
+  assert.deepEqual(Object.keys(logged[0]).filter(key => /amount|email|contact|vpa/i.test(key)), []);
+  assert.ok(!lines.join('\n').includes(CANARY_EMAIL));
   // Replay of the same body, and an order.paid for the same extra payment under a new event id: nothing more is counted.
   assert.deepEqual((await app.post(second)).json, { result: 'duplicate' });
   assert.equal((await app.post(orderPaidHook(app.stub, 'order_TESText1', 'pay_TESText2'))).status, 200);
@@ -358,7 +362,9 @@ test('guard: a foreign browser Origin is 403; no Origin with a PUBLIC_HOSTS host
 });
 
 test('body: signed body without order_id answers 400 WEBHOOK_BODY_INVALID; an event type outside the four answers ignored, stores no row and calls onWarn PAYMENT_EVENT_IGNORED with the event type only', opts, async t => {
-  const app = await startPaymentApp(t);
+  const lines = [];
+  const logger = createLogger({ level: 'debug', destination: { write: line => lines.push(String(line)) } });
+  const app = await startPaymentApp(t, { logger });
   await app.createOrder(app.worldA, 'bod1');
   const withoutOrder = paymentEntity('order_TESTbod1', 'pay_TESTbod1', 'captured');
   delete withoutOrder.order_id;
@@ -385,6 +391,14 @@ test('body: signed body without order_id answers 400 WEBHOOK_BODY_INVALID; an ev
   assert.deepEqual(Object.keys(warned[0]).sort(), ['code', 'eventType', 'event'].sort());
   assert.equal(warned[0].eventType, 'refund.processed');
   assert.equal(await app.metricCount('ignored'), 1);
+  // The real logger keeps the event type on the ignored line; a value outside the shape is dropped, not written.
+  const ignoredLines = lines.map(line => JSON.parse(line)).filter(entry => entry.event === 'payment_event_ignored');
+  assert.equal(ignoredLines.length, 1);
+  assert.equal(ignoredLines[0].eventType, 'refund.processed');
+  logger.log('info', 'payment_event_ignored', { eventType: 'Bad Event!' });
+  const badLine = lines.map(line => JSON.parse(line)).filter(entry => entry.event === 'payment_event_ignored').at(-1);
+  assert.ok(badLine.eventType === undefined || badLine.eventType === null);
+  assert.ok(!lines.at(-1).includes('Bad Event!'));
   assert.deepEqual(parseRazorpayEvent({ event: 'refund.created' }), { ignored: true, eventType: 'refund.created' });
 });
 
@@ -447,7 +461,8 @@ test('database down: insertEvent failing with DATABASE_UNAVAILABLE answers 503',
     wrapServices: ({ services, db, repository, razorpayClient, clock, warns }) => {
       const broken = Object.create(repository);
       broken.insertEvent = async (...args) => {
-        if (failing) throw Object.assign(new Error('The database is temporarily unavailable. Try again later.'), { code: 'DATABASE_UNAVAILABLE', statusCode: 503 });
+        // The error the database layer really throws on a refused connection: the driver error, marked by db.js and classified by errors.js.
+        if (failing) throw classifyDatabaseError(markDatabaseError(Object.assign(new Error('connect ECONNREFUSED 127.0.0.1:5432'), { code: 'ECONNREFUSED' })));
         return repository.insertEvent(...args);
       };
       const applier = createPaymentApplier({ database: db, repository: broken, clock });

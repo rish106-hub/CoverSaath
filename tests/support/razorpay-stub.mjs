@@ -99,6 +99,14 @@ export function createRazorpayStub({ keySecret, webhookSecret } = {}) {
       const signature = createHmac('sha256', keySecret).update(`${orderId}|${payment.id}`).digest('hex');
       return { paymentId: payment.id, signature };
     },
+    /** Sets the provider-side status of an existing stub payment ('authorized', 'captured', 'refunded', ...), as Razorpay would report it. */
+    setPaymentStatus(paymentId, status) {
+      for (const list of paymentsByOrder.values()) {
+        const payment = list.find(item => item.id === paymentId);
+        if (payment) { payment.status = status; return; }
+      }
+      throw new Error('Unknown stub payment.');
+    },
     /** A webhook as Razorpay would send it: raw body bytes, HMAC over those exact bytes, event id header. */
     signedWebhook(event, payload, { eventId } = {}) {
       const rawBody = Buffer.from(JSON.stringify({ entity: 'event', event, payload, created_at: 1_700_000_000 }));

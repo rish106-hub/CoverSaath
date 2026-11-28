@@ -10,7 +10,7 @@
 //                                                           event, payload.payment.entity.{id, order_id, amount, currency, status, error_code}
 //   https://razorpay.com/docs/webhooks/payloads/orders/     order.paid: event, payload.order.entity.{id, amount, currency},
 //                                                           payload.payment.entity.{id, order_id, amount, currency, status}
-// Every other event type (including refund.*) answers ignored: CoverSaath never refunds (Amendment A5).
+// Every other event type (including refund.*) answers ignored: the service never refunds (Amendment A5).
 import { createHash } from 'node:crypto';
 
 const SUBSCRIBED_EVENT_TYPES = new Set(['payment.authorized', 'payment.captured', 'payment.failed', 'order.paid']);

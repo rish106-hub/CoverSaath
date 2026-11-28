@@ -248,10 +248,11 @@ export function createBackendServices(database, options = {}) {
   const razorpay = options.razorpayClient ?? createRazorpayClient({ env: options.env ?? process.env });
   const policySlotRepository = new PolicySlotRepository(database, { clock: options.clock });
   const paymentApplier = createPaymentApplier({ database, repository: policySlotRepository, clock: options.clock });
-  const policySlots = createPolicySlotService({ repository: policySlotRepository, access, env: options.env ?? process.env, client: razorpay, applier: paymentApplier });
+  const paymentWarn = (code, fields = {}) => options.onWarn?.({ event: `payment_${code.replace(/^PAYMENT_/, '').toLowerCase()}`, code, ...fields });
+  const policySlots = createPolicySlotService({ repository: policySlotRepository, access, env: options.env ?? process.env, client: razorpay, applier: paymentApplier, database, onWarn: paymentWarn });
   const paymentWebhook = createPaymentWebhookService({
     applier: paymentApplier, repository: policySlotRepository, database, client: razorpay, env: options.env ?? process.env, clock: options.clock,
-    onWarn: (code, fields = {}) => options.onWarn?.({ event: `payment_${code.replace(/^PAYMENT_/, '').toLowerCase()}`, code, ...fields }),
+    onWarn: paymentWarn,
   });
 
   return {

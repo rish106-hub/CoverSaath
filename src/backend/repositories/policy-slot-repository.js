@@ -78,16 +78,6 @@ export class PolicySlotRepository {
     return row ? orderOf(row) : null;
   }
 
-  /** Locks the order whose paid payment id, or a payment id already recorded in its events, is this one. */
-  async lockOrderByPaymentId(db, paymentId) {
-    const row = await db.one(
-      `SELECT ${ORDER_COLUMNS} FROM policy_slot_payments
-       WHERE payment_id = ? OR id IN (SELECT order_row_id FROM payment_events WHERE payment_id = ? AND order_row_id IS NOT NULL)
-       ORDER BY created_at LIMIT 1 FOR UPDATE`,
-      [paymentId, paymentId]);
-    return row ? orderOf(row) : null;
-  }
-
   /** Adds a fact. ON CONFLICT DO NOTHING on either unique key; reports 'inserted' or 'duplicate'. */
   async insertEvent(db, event) {
     const result = await db.run(
@@ -145,6 +135,22 @@ export class PolicySlotRepository {
       `SELECT ${ORDER_COLUMNS} FROM policy_slot_payments WHERE status_rank = 0 AND superseded_at IS NULL ORDER BY created_at, id LIMIT ?`,
       [Math.min(Math.max(1, Number(limit) || 20), 100)]);
     return rows.map(orderOf);
+  }
+
+  /**
+   * Orders the operator reconcile run must ask the provider about, every household, oldest first, bounded at 100 per call:
+   * unpaid orders (superseded or not, because a customer can still pay a superseded order) and orders marked paid with no captured
+   * fact (paid only by checkout verify, so the money is not yet confirmed). `verifyOnly` marks the second group.
+   */
+  async listReconcileOrders(db, limit) {
+    const rows = await db.many(
+      `SELECT ${ORDER_COLUMNS} FROM policy_slot_payments p
+       WHERE p.status_rank = 0
+          OR (p.status = 'paid' AND NOT EXISTS (
+                SELECT 1 FROM payment_events e WHERE e.order_row_id = p.id AND e.event_type IN ('payment.captured', 'order.paid')))
+       ORDER BY p.created_at, p.id LIMIT ?`,
+      [Math.min(Math.max(1, Number(limit) || 20), 100)]);
+    return rows.map(row => ({ ...orderOf(row), verifyOnly: row.status === 'paid' }));
   }
 }
 

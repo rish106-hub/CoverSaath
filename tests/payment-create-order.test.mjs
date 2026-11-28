@@ -36,7 +36,8 @@ async function startApp(t, { env: envOverrides = {} } = {}) {
   };
   const stub = createRazorpayStub({ keySecret: KEY_SECRET, webhookSecret: WEBHOOK_SECRET });
   const razorpayClient = createRazorpayClient({ env: serviceEnv, fetchImpl: stub.fetchImpl });
-  const services = createBackendServices(db, { env: serviceEnv, clock: () => NOW, razorpayClient });
+  const warns = [];
+  const services = createBackendServices(db, { env: serviceEnv, clock: () => NOW, razorpayClient, onWarn: event => warns.push(event) });
   const appEnv = {
     KNOWVIA_BOOTSTRAP_TOKEN: BOOTSTRAP_TOKEN, DOCUMENT_STORAGE_PATH: join(directory, 'documents'),
     DOCUMENT_ENCRYPTION_KEY_BASE64: randomBytes(32).toString('base64'), PUBLIC_HOSTS: 'pay.example.invalid',
@@ -93,7 +94,17 @@ async function startApp(t, { env: envOverrides = {} } = {}) {
   const verify = (world, body) => send('POST', `${slots(world)}/verify`, { token: world.token, body });
   const orderCalls = () => stub.calls.filter(call => call.method === 'POST' && call.path === '/v1/orders');
   const count = async (sql, params = []) => Number((await db.one(sql, params)).n);
-  return { db, stub, services, send, household, slots, create, verify, orderCalls, count };
+  // A signed webhook goes out as raw bytes (send() would re-serialise the body and break the signature).
+  const webhook = hook => new Promise((resolve, reject) => {
+    const request = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/v1/payments/razorpay/webhook', headers: hook.headers }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => resolve({ status: response.statusCode, json: JSON.parse(Buffer.concat(chunks).toString('utf8')) }));
+    });
+    request.on('error', reject);
+    request.end(hook.rawBody);
+  });
+  return { db, stub, warns, webhook, services, send, household, slots, create, verify, orderCalls, count };
 }
 
 test('create: double tap answers 201 then 200 reused with the same orderId and one Razorpay call', opts, async t => {
@@ -116,9 +127,35 @@ test('create: two concurrent creates leave one open order row and both answers c
   const [one, two] = await Promise.all([app.create(a), app.create(a)]);
   assert.ok([200, 201].includes(one.status) && [200, 201].includes(two.status));
   assert.equal(one.json.orderId, two.json.orderId);
+  // One tap waits for the other's lock and reuses its order: Razorpay saw exactly one order create.
+  assert.equal(app.orderCalls().length, 1);
   assert.equal(one.json.reused === false && two.json.reused === false, false, 'at most one answer is a fresh order');
   assert.equal(await app.count(OPEN_ORDERS, [a.householdId]), 1);
   assert.equal(await app.count('SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ?', [a.householdId]), 1);
+});
+
+test('verify: a second captured payment on a paid order warns PAYMENT_EXTRA_CAPTURE once, and the webhook for it does not warn again', opts, async t => {
+  const app = await startApp(t);
+  const a = await app.household('extra');
+  const { json: { orderId } } = await app.create(a);
+  const payA = app.stub.pay(orderId);
+  const payB = app.stub.pay(orderId);
+  assert.equal((await app.verify(a, { orderId, paymentId: payA.paymentId, signature: payA.signature })).json.paid, true);
+  assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_EXTRA_CAPTURE').length, 0);
+  const extra = await app.verify(a, { orderId, paymentId: payB.paymentId, signature: payB.signature });
+  assert.equal(extra.status, 200);
+  assert.equal(extra.json.paid, true);
+  const warned = app.warns.filter(entry => entry.code === 'PAYMENT_EXTRA_CAPTURE');
+  assert.equal(warned.length, 1);
+  // Ids only: no amount, e-mail or contact.
+  assert.deepEqual(Object.keys(warned[0]).sort(), ['code', 'event', 'orderRowId', 'paymentId']);
+  assert.equal(warned[0].paymentId, payB.paymentId);
+  const hook = app.stub.signedWebhook('payment.captured', {
+    payment: { entity: { id: payB.paymentId, entity: 'payment', amount: AMOUNT, currency: 'INR', status: 'captured', order_id: orderId } },
+  });
+  assert.equal((await app.webhook(hook)).status, 200);
+  assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_EXTRA_CAPTURE').length, 1);
+  assert.equal((await app.db.one('SELECT status FROM policy_slot_payments WHERE order_id = ?', [orderId])).status, 'paid');
 });
 
 test('create: empty body uses the default plan; unknown planId is 400 PAYMENT_PLAN_UNKNOWN; POLICY_SLOT_PRICE_PAISE set to 100 is ignored', opts, async t => {

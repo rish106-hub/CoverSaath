@@ -15,7 +15,7 @@ export function paymentsEnabled(env = process.env) {
   return env.PAYMENTS_ENABLED === 'true';
 }
 
-export function createPolicySlotService({ repository, access, env = process.env, client = null, applier = null }) {
+export function createPolicySlotService({ repository, access, env = process.env, client = null, applier = null, database = null, onWarn = null }) {
   if (!repository || !access) throw new TypeError('createPolicySlotService needs repository and access.');
   let built = client;
   const razorpay = () => { built ??= createRazorpayClient({ env }); return built; };
@@ -54,25 +54,35 @@ export function createPolicySlotService({ repository, access, env = process.env,
 
       // WHY reuse before create: a double tap or a retry must never mint a second Razorpay order or charge. An open order at the current
       // price is handed back as it is; one at an old price is superseded so the household never pays a stale amount.
-      const open = await repository.findOpenOrder(householdId, plan.id);
-      if (open) {
-        if (open.amountPaise === plan.amountPaise) return orderAnswer(open, plan.id, true);
-        await repository.supersede(householdId, open.id);
-      }
-
-      // The receipt is the local row id, so a provider order can always be matched back to its row.
-      const id = newOrderRowId();
-      const created = await razorpay().createOrder({ amountPaise: plan.amountPaise, receipt: id });
-      const { order, inserted } = await repository.insertOrder({
-        id, householdId, adultId: principal.adultId, planId: plan.id, orderId: created.orderId, amountPaise: created.amountPaise, currency: created.currency,
-      });
-      // A concurrent create won the open-order slot: answer with its order. Our provider order stays unused and unpaid.
-      if (!inserted) {
-        if (!order) throw coded('PAYMENT_PROVIDER_UNAVAILABLE', 'The order could not be saved. Try again.', 502);
-        return orderAnswer(order, plan.id, true);
-      }
-      await applier?.adoptOrphansFor({ householdId, orderRowId: id, orderId: created.orderId });
-      return orderAnswer(order, plan.id, false);
+      // WHY the lock spans the provider call: it is held across the one Razorpay create (10 s timeout, no retry), so a second tap waits and
+      // then reuses the open order instead of minting a second Razorpay order. Without a database handle (unit use) there is no lock.
+      const place = async () => {
+        const open = await repository.findOpenOrder(householdId, plan.id);
+        if (open) {
+          if (open.amountPaise === plan.amountPaise) return { answer: orderAnswer(open, plan.id, true), adopt: null };
+          await repository.supersede(householdId, open.id);
+        }
+        // The receipt is the local row id, so a provider order can always be matched back to its row.
+        const id = newOrderRowId();
+        const created = await razorpay().createOrder({ amountPaise: plan.amountPaise, receipt: id });
+        const { order, inserted } = await repository.insertOrder({
+          id, householdId, adultId: principal.adultId, planId: plan.id, orderId: created.orderId, amountPaise: created.amountPaise, currency: created.currency,
+        });
+        // A concurrent create won the open-order slot: answer with its order. Our provider order stays unused and unpaid.
+        if (!inserted) {
+          if (!order) throw coded('PAYMENT_PROVIDER_UNAVAILABLE', 'The order could not be saved. Try again.', 502);
+          return { answer: orderAnswer(order, plan.id, true), adopt: null };
+        }
+        return { answer: orderAnswer(order, plan.id, false), adopt: { householdId, orderRowId: id, orderId: created.orderId } };
+      };
+      const placed = database
+        ? await database.transaction(async () => {
+          await database.lock('payment_order_create', `${householdId}:${plan.id}`);
+          return place();
+        })
+        : await place();
+      if (placed.adopt) await applier?.adoptOrphansFor(placed.adopt);
+      return placed.answer;
     },
 
     async verify({ principal, householdId, orderId, paymentId, signature }) {
@@ -83,13 +93,17 @@ export function createPolicySlotService({ repository, access, env = process.env,
       if (!order) throw coded('PAYMENT_ORDER_NOT_FOUND', 'That order was not found.', 404);
       if (!razorpay().verifySignature({ orderId, paymentId, signature })) throw coded('PAYMENT_SIGNATURE_INVALID', 'The payment could not be verified.', 400);
       // The amount is the stored order's, never the client's. A repeat of the same payment is a duplicate fact and changes nothing.
-      await applier.applyFact({
+      const applied = await applier.applyFact({
         match: { orderId }, householdId,
         fact: {
           providerEventId: `checkout:${paymentId}`, eventType: 'checkout.verified', source: 'checkout', orderId, paymentId,
           amountPaise: order.amountPaise, currency: order.currency,
         },
       });
+      // A second captured payment on an already paid order is an extra charge the operator must see; telemetry never fails the call.
+      if (applied.extraCapture) {
+        try { onWarn?.('PAYMENT_EXTRA_CAPTURE', { orderRowId: applied.order.id, paymentId }); } catch { /* observability only */ }
+      }
       const current = await repository.findOrder(householdId, orderId);
       return { status: current.status, paid: current.status === 'paid', ...(await summary(householdId)) };
     },

@@ -41,17 +41,15 @@ export function createPaymentApplier({ database, repository, clock = () => new D
   }
 
   async function applyFact({ match, fact, householdId = null }) {
-    const lockKey = match?.orderId ?? match?.paymentId;
-    if (typeof lockKey !== 'string' || lockKey === '') throw new TypeError('applyFact needs match.orderId or match.paymentId.');
+    const lockKey = match?.orderId;
+    if (typeof lockKey !== 'string' || lockKey === '') throw new TypeError('applyFact needs a non-empty string match.orderId.');
     return database.transaction(async () => {
       // WHY lock first, then read the order, then insert: two events for one order (for example payment.captured and order.paid
       // arriving together) must be applied one after the other, so the second derivation sees the first fact. The advisory lock
       // is taken before any row exists, so it also serialises an orphan insert against the order being created and adopting its
       // orphans (adoptOrphansFor takes the same key). The row lock (FOR UPDATE) then protects the order row itself.
       await database.lock('payment_order', lockKey);
-      const found = match.orderId !== undefined && match.orderId !== null
-        ? await repository.lockOrderByProviderId(database, match.orderId)
-        : await repository.lockOrderByPaymentId(database, match.paymentId);
+      const found = await repository.lockOrderByProviderId(database, lockKey);
       // A row of another household counts as not found: the verify path passes its household, the webhook path does not.
       const order = found && (householdId === null || found.householdId === householdId) ? found : null;
       const receivedAt = fact.receivedAt ?? clock().toISOString();

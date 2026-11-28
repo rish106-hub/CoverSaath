@@ -3,10 +3,11 @@
 //   node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --reconcile [--limit <n>]
 //   node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --purge-orphans [--limit <n>]
 // Modes:
-//   --reconcile      Reads the open orders (unpaid, not superseded, oldest first), asks Razorpay for each order's payments and applies every
+//   --reconcile      Reads the orders to check (unpaid, superseded or not, plus paid orders with no captured fact, oldest first), asks Razorpay for each order's payments and applies every
 //                    captured, authorized or failed payment as a fact through the shared apply path. This recovers a payment whose webhook
 //                    and checkout verify were both lost. Event id is 'reconcile:<payment_id>:<status>', so a second run adds nothing.
-//                    Needs DATABASE_URL and the Razorpay settings (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).
+//                    Counts extra_capture (a second captured payment on a paid order) and unconfirmed_paid (an order paid by checkout verify
+//                    only, whose payments Razorpay has not captured). Needs DATABASE_URL and the Razorpay settings (RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET).
 //   --purge-orphans  Deletes payment facts that never matched an order and are older than 30 days. Needs DATABASE_URL only.
 //   --limit <n>      Caps both modes. Default 20, at most 100 (a larger value is lowered to 100).
 // Output: one JSON line { ok, mode, code?, counts }. No provider id and no secret is ever printed.
@@ -47,9 +48,11 @@ export async function runReconcile({ database, client, applier, repository, mode
   if (mode !== 'reconcile') return { ok: false, mode: String(mode), code: 'MODE_UNKNOWN', counts: {} };
   if (!client?.configured) return { ok: false, mode, code: 'PAYMENTS_NOT_CONFIGURED', counts: {} };
 
-  const counts = { orders: 0, applied: 0, duplicate: 0, skipped: 0, mismatch: 0, failed_orders: 0, paid: 0 };
-  const openOrders = await repository.listOpenOrders(database, cappedLimit);
-  for (const order of openOrders) {
+  const counts = { orders: 0, applied: 0, duplicate: 0, skipped: 0, mismatch: 0, failed_orders: 0, paid: 0, extra_capture: 0, unconfirmed_paid: 0 };
+  // WHY not only open orders: a superseded order can still be paid by a customer holding its checkout, and an order marked paid by checkout
+  // verify alone has no captured fact yet. Both need the provider's word.
+  const reconcileOrders = await repository.listReconcileOrders(database, cappedLimit);
+  for (const order of reconcileOrders) {
     counts.orders += 1;
     let payments;
     try {
@@ -59,6 +62,7 @@ export async function runReconcile({ database, client, applier, repository, mode
       counts.failed_orders += 1;
       continue;
     }
+    if (order.verifyOnly && !payments.some(payment => payment.status === 'captured')) counts.unconfirmed_paid += 1;
     for (const payment of payments) {
       const eventType = EVENT_TYPE_BY_PAYMENT_STATUS[payment.status];
       if (!eventType) {
@@ -76,6 +80,7 @@ export async function runReconcile({ database, client, applier, repository, mode
       else if (outcome.result === 'mismatch') counts.mismatch += 1;
       else counts.applied += 1;
       if (outcome.derived?.status === 'paid' && outcome.result === 'applied') counts.paid += 1;
+      if (outcome.extraCapture) counts.extra_capture += 1;
     }
   }
   return { ok: true, mode, counts };

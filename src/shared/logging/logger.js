@@ -168,6 +168,7 @@ export function createLogger({ env = process.env, destination, level, service = 
     // Payment events (ADR 0042): the local order row id and the provider payment id are opaque ids, never a name, contact or free text.
     orderRowId: safeId,
     paymentId: safeId,
+    eventType: value => (typeof value === 'string' && /^[a-z_.]{1,64}$/.test(value) ? value : null),
   };
   const levelOf = name => (LEVELS.has(name) && name !== 'silent' ? name : 'info');
   // The one place a line is written. Reserved keys are never taken from fields; `event` is written last and validated.
