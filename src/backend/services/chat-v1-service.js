@@ -878,7 +878,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // A procedure turn with plan checks answers from the planner; the insurer's wording is added after it, never in place of it.
               const planKept = intent === 'procedure_planning' && (plan?.checks.length ?? 0) > 0;
               const modelSaidUnknown = model?.failed === 'model_unknown' && (model.calls ?? 0) > 0;
-              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty && !modelSaidUnknown;
+              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty && (!modelSaidUnknown || intent === 'procedure_planning');
               text = showInsurerDeterministic ? insurerDeterministic.text : deterministicBase.text;
               answerSource = 'deterministic';
               usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
@@ -902,9 +902,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && !modelSaidUnknown && (model.failed || modelRestsOnNothing)) {
                 showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = [];
               }
-              // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source.
+              // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
               let declinedAfterUnknown = false;
-              if (answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
+              if (intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
                 const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }

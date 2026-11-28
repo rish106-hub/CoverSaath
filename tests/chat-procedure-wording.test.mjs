@@ -41,7 +41,7 @@ const otherPack = () => ({
 });
 
 // mode: off (no gateway), failure (provider error), unknown (model finds nothing), cite (quotes the insurer line), cite_plan (restates the plan check number, cites only the insurer line).
-function createProcedureChat({ asHousehold = OWNER_HOUSEHOLD, holdingId = HOLDING, mayReadFacts = true, pack = buildPack(), mode = 'cite', links = { [HOLDING]: { householdId: OWNER_HOUSEHOLD, versionId: VERSION_ID } }, extraPacks = {} } = {}) {
+function createProcedureChat({ asHousehold = OWNER_HOUSEHOLD, holdingId = HOLDING, mayReadFacts = true, pack = buildPack(), mode = 'cite', links = { [HOLDING]: { householdId: OWNER_HOUSEHOLD, versionId: VERSION_ID } }, extraPacks = {}, facts = CONFIRMED_FACTS } = {}) {
   const sent = [];
   const env = { ...MODEL_ENV };
   const rows = new Map(Object.entries(extraPacks).map(([version, body]) => [packCacheKey('pages', version), { body, signature: signatureFor(body) }]));
@@ -50,7 +50,7 @@ function createProcedureChat({ asHousehold = OWNER_HOUSEHOLD, holdingId = HOLDIN
   const holdingRepository = {
     async getHolding() { return { id: holdingId, documentId: DOCUMENT }; },
     async confirmedNames() { return new Map(); },
-    async currentMemory() { return CONFIRMED_FACTS; },
+    async currentMemory() { return facts; },
     async ownFactSources() { return new Map(); },
     async listConflicts() { return []; },
     async linkedDocuments() { return []; },
@@ -195,6 +195,26 @@ test('procedure turn: no wording wait, the handoff is never expedited', async ()
   const chat = createProcedureChat({ pack: null });
   await chat.ask(PROCEDURE_QUESTION);
   assert.equal(chat.expedited.length, 0);
+});
+
+test('procedure turn with no confirmed facts and model unknown keeps the planner text, never the could-not-find decline', async () => {
+  const withModel = createProcedureChat({ mode: 'unknown', facts: [] });
+  const modelOff = createProcedureChat({ mode: 'off', facts: [] });
+  const modelAnswer = (await withModel.ask(FLOOR_QUESTION)).answer;
+  const offAnswer = (await modelOff.ask(FLOOR_QUESTION)).answer;
+  assert.equal(withModel.sent.length, 1, 'the model was asked and said unknown');
+  assert.equal(modelAnswer.computed.checks.length, 0, 'no plan checks');
+  assert.equal(/could not find/i.test(modelAnswer.answer), false, modelAnswer.answer);
+  assert.equal(modelAnswer.answer, offAnswer.answer, 'same text as with the model gateway off');
+  assert.equal(modelAnswer.sources.some(source => source.kind === 'insurer_wording'), true, 'the insurer wording is a cited source');
+});
+
+test('non-owner: household B on household A holding with mayReadFacts=true gets none of A wording', async () => {
+  const chat = createProcedureChat({ asHousehold: OTHER_HOUSEHOLD, holdingId: HOLDING, mayReadFacts: true });
+  const { answer } = await chat.ask(PROCEDURE_QUESTION);
+  assert.equal(JSON.stringify(answer).includes(KNEE_LINE), false, 'no line of A in the answer');
+  assert.equal(Boolean(answer?.sources?.some(source => source.kind === 'insurer_wording')), false, 'no insurer wording source');
+  assert.equal(chat.sent.some(prompt => prompt.includes(KNEE_LINE)), false, 'no line of A reaches the model');
 });
 
 const PERSONAL = 'I am planning a surgery, what is my phone number on the policy?';
