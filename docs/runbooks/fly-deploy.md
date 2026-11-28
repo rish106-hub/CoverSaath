@@ -1,5 +1,7 @@
 # Runbook: Fly.io deployment (knowvia-api)
 
+> **Retired 2026-11-28.** Production moved to AWS (ADR 0043 addendum). Use `docs/runbooks/aws-ec2.md` for every production task. This file is kept as history only; do not run any step below.
+
 Decision record: ADR 0011 D9 (amended 2026-11-06). Synthetic data only until the residency decision (D8) is made.
 
 Every step marked **OWNER APPROVAL REQUIRED** deploys, changes a remote system, changes a secret, or can cost money. An agent prepares these steps and does not run them. Steps without the marker are read-only or local.

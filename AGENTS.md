@@ -44,7 +44,7 @@ npm run db:init
 npm run dev
 git diff --check
 ```
-Runtime: Node 25 or later and npm. CI uses Node 26. PostgreSQL is the application runtime (Supabase, ADR 0011). Tests need `TEST_DATABASE_URL` (a local PostgreSQL 17); set `REQUIRE_POSTGRES=1` to fail instead of skip. Deployment target: Fly.io app `knowvia-api` in Sydney (ADR 0011 D9, `docs/runbooks/fly-deploy.md`); not yet running.
+Runtime: Node 25 or later and npm. CI uses Node 26. PostgreSQL is the application runtime (Supabase, ADR 0011). Tests need `TEST_DATABASE_URL` (a local PostgreSQL 17); set `REQUIRE_POSTGRES=1` to fail instead of skip. Production runs on AWS (ADR 0043 addendum, `docs/runbooks/aws-ec2.md`): two EC2 hosts in `ap-southeast-2`, the API host (`ssh coversaath-syd`) and the FSS host (`ssh coversaath-fss`), each with a local PostgreSQL 17. All production work (deploys, migrations, secrets, data fixes, checks) targets AWS. Fly.io is retired: never deploy to, migrate or set secrets on Fly; `docs/runbooks/fly-deploy.md` is history only.
 
 ## Working loop
 1. Restate the user outcome, scope, non-goals and acceptance criteria.

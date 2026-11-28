@@ -1,6 +1,6 @@
 # Latest iteration
 
-State of `origin/main` at d1f167c (PR #148 merged), updated 2026-11-15 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. Prototype. **Deployed**: Fly `knowvia-api` v29 (2 machines, syd; v29 is a secrets-only release on the v28 image), migrations up to 066 applied on Supabase (runbook: [fly-deploy](../runbooks/fly-deploy.md)).
+State of `origin/main` at d1f167c (PR #148 merged), updated 2026-11-15 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. Prototype. **Deployed** (updated 2026-11-28): AWS, two EC2 hosts in `ap-southeast-2` (API host and FSS host, each with a local PostgreSQL 17), ADR 0043 addendum, runbook [aws-ec2](../runbooks/aws-ec2.md). All production work targets AWS. Fly is retired (machines stopped 2026-11-28).
 
 ## 2026-11-27
 

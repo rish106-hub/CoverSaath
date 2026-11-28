@@ -1,4 +1,4 @@
-# Runbook: AWS EC2 trial host
+# Runbook: AWS production (EC2)
 
 Scope: the AWS production deployment from ADR 0043 and its addendum: two EC2 instances in `ap-southeast-2` with Elastic IPs. The API host (`ssh coversaath-syd`) runs the API + ClamAV + job worker + frontend + local PostgreSQL behind Caddy; the FSS host (`ssh coversaath-fss`) runs insurance-data-api + its worker + local PostgreSQL behind Caddy. Synthetic data only. Fly is retired (machines stopped 2026-11-28, apps to be deleted).
 
