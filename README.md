@@ -4,7 +4,7 @@
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 ![Node](https://img.shields.io/badge/node-%E2%89%A525-brightgreen)
 
-Prototype, synthetic data only.
+Live for real users from 2026-11-29. Production runs on AWS only (Sydney, `ap-southeast-2`) and holds real personal data; everything outside the production database (code, logs, tests, fixtures, local databases) stays synthetic.
 
 **AI agent working in this repo? Read [AI.md](AI.md) first**, then [AGENTS.md](AGENTS.md).
 
@@ -33,12 +33,12 @@ Three repositories make up the product, plus a separate landing site:
 
 | Repository | Role | Stack and hosting |
 | --- | --- | --- |
-| `CoverSaath` (this one) | Backend API, job worker, database schema, evidence, rules and chat | Node 25+ ES modules, one Fly.io app `knowvia-api` (2 machines), Supabase PostgreSQL with pgvector |
+| `CoverSaath` (this one) | Backend API, job worker, database schema, evidence, rules and chat | Node 25+ ES modules on one AWS EC2 host (`coversaath-syd`) with a local PostgreSQL 17 (pgvector) |
 | [`CoverSaath-Frontend`](https://github.com/rish106-hub/CoverSaath-Frontend) | The app and its server-side backend-for-frontend (BFF) | Next.js 16 on Vercel; the BFF calls this API server to server, never from the browser |
-| [`insurance-data-api`](https://github.com/rish106-hub/insurance-data-api) (FSS) | Insurer wording and product facts by UIN; answers CoverSaath's handoffs | TypeScript API and worker plus a Python PDF worker, Fly.io app `knowvia-fss`, its own Supabase PostgreSQL, raw insurer PDFs in Cloudflare R2 |
+| [`insurance-data-api`](https://github.com/rish106-hub/insurance-data-api) (FSS) | Insurer wording and product facts by UIN; answers CoverSaath's handoffs | TypeScript API and worker plus a Python PDF worker on a second AWS EC2 host (`coversaath-fss`) with its own local PostgreSQL 17; insurer PDFs in a private S3 bucket |
 | `Knowvia_website` | Landing page and waitlist only | Next.js on Vercel (no product data) |
 
-This repository is a modular monolith over one PostgreSQL database. One Fly container runs the API process, the job worker and clamd (ClamAV); the entrypoint supervises all three and stops if any one stops, so Fly restarts them together. The worker claims jobs from a Postgres queue with `FOR UPDATE SKIP LOCKED`. `fly.toml` names `sin` as the primary region; the running machines are in `syd`.
+This repository is a modular monolith over one PostgreSQL database. One container on the API host runs the API process, the job worker and clamd (ClamAV); the entrypoint supervises all three and stops if any one stops, so Docker restarts them together. Caddy terminates HTTPS in front of it. The worker claims jobs from a Postgres queue with `FOR UPDATE SKIP LOCKED`. Fly.io, Supabase and Cloudflare R2 are no longer used (see section 6).
 
 ### System view (all three repositories)
 
@@ -50,7 +50,7 @@ flowchart LR
     App --> BFF
   end
 
-  subgraph BE["CoverSaath backend (Fly: knowvia-api)"]
+  subgraph BE["CoverSaath backend (AWS EC2: coversaath-syd)"]
     API["src/server<br/>routes, auth, host and origin guard"]
     Svc["src/backend<br/>services, repositories"]
     Feat["src/features<br/>input, evidence, rules, chat guard"]
@@ -63,7 +63,7 @@ flowchart LR
     Feat --> Clam
   end
 
-  subgraph FSS["insurance-data-api (Fly: knowvia-fss)"]
+  subgraph FSS["insurance-data-api (AWS EC2: coversaath-fss)"]
     FAPI["FSS API<br/>/v1/handoffs, /pack"]
     FW["FSS worker<br/>UIN resolve, approved pages"]
     PDFW["PDF worker (Python)"]
@@ -72,9 +72,9 @@ flowchart LR
   end
 
   BFF -- "bearer token, server to server" --> API
-  Svc --> PG[("Supabase PostgreSQL<br/>encrypted columns, pgvector, job queue")]
-  FW --> FPG[("FSS PostgreSQL")]
-  PDFW --> R2[("Cloudflare R2<br/>insurer PDFs")]
+  Svc --> PG[("PostgreSQL 17 on the API host<br/>encrypted columns, pgvector, job queue")]
+  FW --> FPG[("FSS PostgreSQL 17 on the FSS host")]
+  PDFW --> R2[("S3 bucket<br/>insurer PDFs")]
 
   Worker -- "POST /v1/handoffs" --> FAPI
   FW -- "HMAC-signed notice" --> API
@@ -233,23 +233,35 @@ CI (`.github/workflows/ci.yml`) runs on every pull request. The required `verify
 
 Tests need `TEST_DATABASE_URL` pointing at a local PostgreSQL 17 ([local-postgres runbook](docs/runbooks/local-postgres.md)). Set `REQUIRE_POSTGRES=1` to fail instead of skipping when it is missing. Tests use local provider stubs and synthetic data; they do not prove live provider behaviour or OCR accuracy.
 
-Legacy `knowvia` names (variables, database values, the Fly app) stay until a compatibility plan exists.
+Legacy `knowvia` names (variables, database values) stay until a compatibility plan exists.
 
 ## 6. Deploy
 
-Target: Fly.io app `knowvia-api` with Supabase PostgreSQL ([ADR 0011](docs/adr/0011-supabase-master-database.md)), built from [Dockerfile](Dockerfile) and [fly.toml](fly.toml). Deployment needs explicit owner approval. Short form:
+Production is AWS only (ADR 0043 and its addendum). Every deploy, migration, secret change and check follows [docs/runbooks/aws-ec2.md](docs/runbooks/aws-ec2.md). Deployment needs explicit owner approval. Short form:
 
-1. Apply migrations from an operator machine over the direct or session-pooler database URL (`npm run db:init`), never through the runtime pooler URL.
-2. Set secrets on the app (database URL, encryption keys, bootstrap token); never in `fly.toml`.
-3. `fly deploy --remote-only -a knowvia-api`, then verify `/api/v1/health`, `/api/v1/ready` and the host guard.
+1. `git archive` the commit to `/opt/coversaath/src` on the API host and build the `coversaath-api` image.
+2. Apply new migrations with `sudo /opt/coversaath/local-db.sh` (safe to repeat).
+3. `sudo /opt/coversaath/start.sh`, then `smoke.sh` and `/api/v1/ready`.
 
-Full steps, pooler probe, staging plan and recovery: [docs/runbooks/fly-deploy.md](docs/runbooks/fly-deploy.md).
+| Item | Value |
+| --- | --- |
+| AWS project | `659817810072`, Region `ap-southeast-2` (Sydney) |
+| API host | `coversaath-syd`, `t4g.small`, Elastic IP `13.236.62.19`, API `https://13-236-62-19.sslip.io`, app `https://app.13-236-62-19.sslip.io` |
+| FSS host | `coversaath-fss`, `t4g.small`, Elastic IP `3.106.156.158`, `https://3-106-156-158.sslip.io` |
+| Databases | PostgreSQL 17 in a container on each host: `coversaath_aws` (copied from Supabase; 34 households on 2026-11-28) and `insurance_data` (FSS, from Supabase Seoul) |
+| Secrets | `/etc/coversaath/secrets.env` and `/etc/fss/secrets.env` on the hosts, root only; never in git or chat |
+| Backups | Nightly 18:30 UTC `pg_dump` from both hosts to `s3://coversaath-data-659817810072-apse2/backups/daily/{api,fss}/`, kept 35 days (first run: 30 MB API, 8.6 MB FSS) |
+| Insurer documents | `s3://coversaath-fss-docs-659817810072-apse2`, 17,012 objects, about 6.2 GB, copied from Cloudflare R2 with 0 differences; FSS reads it with the EC2 instance role |
+| Frontend | Next.js app on Vercel (`knowviafrontend.vercel.app`), `KNOWVIA_API_URL` points at the AWS API; Google sign-in on |
+| Payments | Razorpay live; webhook `POST /api/v1/payments/razorpay/webhook` on the API host |
+
+Retired: Fly.io apps `knowvia-api`, `knowvia-fss`, `knowvia-fss-db` (all machines stopped 2026-11-28, deletion pending owner OK); Supabase projects and the Cloudflare R2 bucket (no longer read; deletion pending owner OK). `fly.toml` and [docs/runbooks/fly-deploy.md](docs/runbooks/fly-deploy.md) are history only.
 
 ## 7. Status
 
 Milestones: **M1, backend and model ready: Sun 29 Nov 2026.** **M2, app production ready: Sat 5 Dec 2026.** Work is tracked on the GitHub project "CoverSaath Launch" (Backlog, Today, In progress, In review, Blocked, Done); a daily gate issue (#192) records real test exit codes for every repository.
 
-Production (last recorded release): `knowvia-api` v66 (2 machines, syd), `knowvia-fss` on Fly, Supabase PostgreSQL, the app on Vercel. v66 carries PR #231 (merged to main as `55f5ad1` on 2026-11-23); the rollback point is v65 (main `da5c0c3`). Everything merged after 2026-11-23 (listed below) is on `main` only and not deployed; a release needs owner approval.
+Production: AWS since 2026-11-28 (section 6), running `main`. Live for real users from 2026-11-29.
 
 ### Done
 
@@ -427,13 +439,13 @@ Also open:
 
 - [ ] The frontend must call the link-wording route (`POST /api/v1/holdings/{id}/documents`) after a wording upload
 - [ ] FSS coverage is partial: about 211 insurer documents registered against roughly 5,800 catalogue PDFs; FSS facts are `extracted_unverified` and the human fact check is not done
-- [ ] FSS runs on a free Supabase plan with no backups or alerting yet
+- [ ] Backup restore not yet rehearsed; no alerting on the AWS hosts yet
 - [ ] Voyage embeddings not configured, so chat uses keyword retrieval; Anthropic and OpenAI keys not set
 - [ ] Delete the synthetic households left in prod by these runs (owner approval)
 - [ ] Audit items: F9, F10 (OCR), F11, F12, F13 (P3), F4, F14
 - [ ] Legal review of consent, notice and persona wording, voice transcript storage and cross-border model calls; DeepSeek and Kimi stay off until then. **FOR LEGAL REVIEW.**
 - [ ] Retention for expired consent is an open owner decision
-- [ ] Real Indian health data needs a residency and legal decision (ADR 0011 D8); hosting is for synthetic data only
+- [ ] Residency and legal review for real user data held in Sydney (`ap-southeast-2`). **FOR LEGAL REVIEW.**
 
 Current detail: [docs/iterations/LATEST.md](docs/iterations/LATEST.md) and [docs/audits/2026-11-13-complete-audit.md](docs/audits/2026-11-13-complete-audit.md).
 
@@ -441,6 +453,7 @@ Current detail: [docs/iterations/LATEST.md](docs/iterations/LATEST.md) and [docs
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS | Release |
 | --- | --- | --- | --- | --- |
+| 2026-11-28 | Production moved to AWS: two EC2 hosts with local PostgreSQL, all data copied from Supabase and Fly (#293-#296); nightly database backups to S3 (#297); real-user data rule (#298); FSS documents on S3, Razorpay webhook (#299) | Vercel app points at the AWS API | Runs on AWS EC2, documents in S3, signs S3 requests with the EC2 instance role (insurance-data-api #36) | AWS |
 | 2026-11-26 | Household Cover Memory and chat memory-first (ADR 0041, #273, #274, #277); off-topic decline, no stray insurer quotes, chat-quality eval in CI (#276); repo cleanup (#272); Claude Code workflow (#275) | Accessibility: sign-in main landmark, theme toggle name (#128); cover memory page (#127) | — | — |
 | 2026-11-25 | V08: policy digest (ADR 0040, off by default, migration 074), chat answer quality fixes, eval harness with golden set v2 (dev 152 code-only, 205 with the model); privacy gate v12-v13 (#248, #251, #260); digest fixes (#247, #249); schedule pointers (#244); load test (#205); health check and alerts (#267); answer guard (#266) | — | — | — |
 | 2026-11-24 | Local V08 root-cause run (not deployed): chat sync point for the insurer pack, ranked insurer retrieval for the model (gold line in model input 129 to 200 of 370), confirm-plan reply no longer dropped by the guard | — | — | — |
@@ -458,7 +471,7 @@ Current detail: [docs/iterations/LATEST.md](docs/iterations/LATEST.md) and [docs
 | System and data architecture | [docs/architecture/system.md](docs/architecture/system.md), [docs/architecture/data.md](docs/architecture/data.md), [docs/architecture/security.md](docs/architecture/security.md) |
 | Decisions | [docs/adr](docs/adr) |
 | Audit | [docs/audits/2026-11-13-complete-audit.md](docs/audits/2026-11-13-complete-audit.md) |
-| Deploy and recovery | [docs/runbooks/fly-deploy.md](docs/runbooks/fly-deploy.md) |
+| Deploy and recovery (AWS) | [docs/runbooks/aws-ec2.md](docs/runbooks/aws-ec2.md) |
 | Local database | [docs/runbooks/local-postgres.md](docs/runbooks/local-postgres.md) |
 | Chat and memory | [docs/runbooks/chat-and-memory.md](docs/runbooks/chat-and-memory.md) |
 | Reference data and hospital sync | [docs/runbooks/ida-sync.md](docs/runbooks/ida-sync.md) |
