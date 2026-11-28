@@ -170,6 +170,7 @@ test("non-owner: B on A's holding gets none of A's wording", async () => {
     for (const mode of ['off', 'cite']) {
       const chat = createOtherHouseholdChat({ mode, mayReadFacts, holdingId: HOLDING, links, packs: { [VERSION]: packOf([PED_LINE, ...OTHER]) } });
       const answer = await chat.ask(LAY_QUESTION);
+      assert.ok(answer, `no answer event (mayReadFacts=${mayReadFacts}, mode=${mode})`);
       const everything = `${JSON.stringify(answer)}\n${chat.sent.join('\n')}`;
       assert.equal(everything.includes(PED_LINE), false, `A line reached B (mayReadFacts=${mayReadFacts}, mode=${mode})`);
       assert.equal(everything.includes('pre-existing disease and its direct'), false);
@@ -189,4 +190,16 @@ test("non-owner: B on its own holding never sees A's line", async () => {
   assert.ok(answer);
   const everything = `${JSON.stringify(answer)}\n${chat.sent.join('\n')}`;
   for (const aText of [PED_LINE, 'ver_recall_a', 'Room rent is limited']) assert.equal(everything.includes(aText), false, `A material reached B: ${aText}`);
+});
+
+test('lay term: payment, porting and reimbursement phrasings gain no pre-existing, grace or refund words', () => {
+  for (const ask of ['Do I have to pay before the policy starts?', 'What documents do I have to submit before joining?', 'I already have another policy, can I port?',
+    'Can I get money back for my hospital bill?', 'Can I claim after paying the premium?', 'How long after I pay premium does cover start?',
+    'What is my phone number?', 'Should I call a doctor?']) {
+    const extra = expandLay(ask);
+    for (const term of ['pre-existing', 'grace', 'refund']) assert.equal(extra.includes(term), false, `${ask} -> ${extra}`);
+  }
+  assert.equal(expandLay('Is my diabetes I had before buying covered?'), 'pre-existing disease');
+  assert.equal(expandLay('Will I get my money back if I stop the policy?'), 'cancellation refund premium');
+  assert.equal(expandLay('I forgot to pay the premium on the due date, what now?'), 'grace period');
 });
