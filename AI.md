@@ -4,7 +4,7 @@ Read this, then [AGENTS.md](AGENTS.md) (the binding rules), then [docs/iteration
 
 ## What this is
 
-CoverSaath: a consent-first health-insurance evidence backend. Node 25+ ES modules, one process, one PostgreSQL database (Supabase in hosting). No frontend. **Prototype, synthetic data only.**
+CoverSaath: a consent-first health-insurance evidence backend. Node 25+ ES modules, one process, one PostgreSQL database (local PostgreSQL on the AWS host). No frontend. **Live for real users since 2026-11-29: production holds real personal data; everything outside the production database stays synthetic.**
 
 Core rule: **deterministic code decides** consent, eligibility, money, release. Model output is only `extracted_unverified`, `conflicting` or `unknown`.
 
@@ -56,7 +56,7 @@ Check `AGENTS.md` in the directory you edit; `src/backend/` and `src/integration
 2. Provider calls need the privacy gate and current exact consent, re-checked before commit.
 3. Revocation erases derived data. Every new derived store needs an erasure path and a test.
 4. Validate input and authorization at the server boundary; return coded, client-safe errors.
-5. Synthetic data only. No personal data, policies, keys or tokens in code, logs, prompts, fixtures, tests or commits.
+5. Real user data lives only in the production database, sealed where required. Code, logs, prompts, fixtures, tests, commits and local databases use synthetic data only: no personal data, policies, keys or tokens. Never copy production rows to a laptop or into a chat.
 6. Consent, privacy and legal wording is never final. Mark it for legal review.
 7. Add infrastructure or dependencies only for measured need; record hard-to-reverse choices in an ADR.
 8. Sensitive text columns are sealed (`enc1.` envelope, AAD `table.column.rowId`) through `src/backend/security/column-crypto.js`; never write one raw and never search one in SQL. Every new table enables RLS and revokes `anon`/`authenticated` in its own migration (`tests/rls-coverage.test.mjs` fails otherwise).
