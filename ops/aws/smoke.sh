@@ -1,6 +1,7 @@
 #!/bin/bash
 # End-to-end smoke test of the EC2 trial host through its public HTTPS address (ADR 0043): health, readiness, a new
-# synthetic household, a case, document-processing consent, a synthetic PDF upload, and the ClamAV scan result.
+# synthetic household, a case, document-processing consent, a synthetic PDF upload, the ClamAV scan result, and,
+# when the frontend runs, a sign-up through its BFF.
 # Run on the host as root (the bootstrap token never leaves the machine): sudo /opt/coversaath/smoke.sh
 # Synthetic data only. Makes no paid provider call (OCR and models stay off on this host).
 set -euo pipefail
@@ -8,7 +9,7 @@ set -euo pipefail
 SECRETS=/etc/coversaath/secrets.env
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 token=$(grep '^KNOWVIA_BOOTSTRAP_TOKEN=' "$SECRETS" | cut -d= -f2-)
-base="https://$(grep -oE '^[0-9a-z.-]+\.sslip\.io' /opt/coversaath/Caddyfile)"
+base="https://$(grep -oE '^[0-9][0-9a-z.-]*\.sslip\.io' /opt/coversaath/Caddyfile | head -1)"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
@@ -75,4 +76,18 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 expect "$state" clean
+# Frontend app (frontend.sh), when it runs: sign up through the BFF and read the household back from the API.
+if docker ps --format '{{.Names}}' | grep -qx coversaath-web; then
+  app="https://app.${base#https://}"
+  step "app page"; expect "$(curl -s -m 30 -o "$work/out" -w '%{http_code}' "$app/")" 200
+  step "app sign-up via BFF"
+  expect "$(curl -s -m 30 -c "$work/jar" -o "$work/out" -w '%{http_code}' -X POST "$app/api/app/access" -H 'Content-Type: application/json' \
+    -H 'x-knowvia-app: 1' -H "Origin: $app" -d '{"name":"Smoke Tester","email":"smoke-web@example.test"}')" 200
+  step "app reads household"
+  expect "$(curl -s -m 30 -b "$work/jar" -o "$work/out" -w '%{http_code}' "$app/api/app/me")" 200
+  [ "$(field "['source']")" = backend ] || { echo "FAIL: household not read from the API"; exit 1; }
+  step "app blocks foreign origin"
+  expect "$(curl -s -m 30 -o "$work/out" -w '%{http_code}' -X POST "$app/api/app/access" -H 'Content-Type: application/json' \
+    -H 'x-knowvia-app: 1' -H 'Origin: https://evil.example' -d '{"name":"X","email":"x@example.test"}')" 403
+fi
 echo "Smoke test passed against $base"

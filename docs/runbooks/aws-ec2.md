@@ -26,8 +26,8 @@ From the repository root on a laptop:
 
 ```sh
 git archive --format=tar.gz HEAD | ssh coversaath-syd 'sudo mkdir -p /opt/coversaath/src && sudo tar -xzf - -C /opt/coversaath/src'
-COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh connect-db.sh local-db.sh init-db.mjs smoke.sh coversaath.service \
-  | ssh coversaath-syd 'cd /tmp && tar -xzf - && sudo install -m 755 *.sh /opt/coversaath/ && sudo install -m 644 app.env init-db.mjs /opt/coversaath/ \
+COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh connect-db.sh local-db.sh init-db.mjs smoke.sh frontend.sh frontend.Dockerfile coversaath.service \
+  | ssh coversaath-syd 'cd /tmp && tar -xzf - && sudo install -m 755 *.sh /opt/coversaath/ && sudo install -m 644 app.env init-db.mjs frontend.Dockerfile /opt/coversaath/ \
      && sudo install -m 644 coversaath.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable coversaath.service'
 ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-api . && sudo /opt/coversaath/start.sh'
 ```
@@ -38,6 +38,17 @@ ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-ap
 
 - Local database (default, no external secret): `ssh coversaath-syd sudo /opt/coversaath/local-db.sh`. It starts PostgreSQL, creates `coversaath_aws`, applies and validates the schema, writes `/etc/coversaath/secrets.env` and starts the API.
 - Hosted Supabase instead: `ssh -t coversaath-syd sudo /opt/coversaath/connect-db.sh` in a real terminal (hidden input). Errors print only a code, for example `28P01` (wrong password) or `3D000` (database missing).
+
+## Frontend app (same host)
+
+The Knowvia Frontend app (Next.js + BFF) runs next to the API at `https://app.<ip-with-dashes>.sslip.io` (ADR 0043 D7). From the frontend repository:
+
+```sh
+git fetch origin && git archive --format=tar.gz origin/main | ssh coversaath-syd 'sudo rm -rf /opt/coversaath/web && sudo mkdir -p /opt/coversaath/web && sudo tar -xzf - -C /opt/coversaath/web'
+ssh coversaath-syd 'cd /opt/coversaath && sudo docker build -f frontend.Dockerfile -t coversaath-web web && sudo /opt/coversaath/frontend.sh'
+```
+
+`frontend.sh` writes `/etc/coversaath/frontend.env` (root only): the API on loopback, the API's bootstrap token, and a session cookie secret generated once. Uploads go browser → BFF → API, up to 4 MB (no Blob store on this host). Google sign-in and payments stay off.
 
 ## Check it
 
