@@ -1,0 +1,14 @@
+[Unit]
+Description=FSS API, worker and HTTPS proxy
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/fss/fss-start.sh
+TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target

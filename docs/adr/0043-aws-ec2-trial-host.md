@@ -28,3 +28,17 @@ The owner wants to learn and run the backend on their own AWS project. The AWS p
 ## Rollback
 
 Terminate the instance and delete the security group and key pair (runbook, "Tear down"). Nothing else depends on the host.
+
+## Addendum (2026-11-28): AWS becomes production, Fly is retired
+
+Owner asked to move both Fly deployments to AWS with all data and keys, then clear Fly ("do everything yourself E2E"), and chose: copy all data, run the FSS on a second `t4g.small`, delete Fly only after AWS is verified. This supersedes the Scope line, D2, D4 and D6 above, and the Fly parts of ADR 0011 D9.
+
+- A1. Two hosts in `ap-southeast-2`, each with an Elastic IP so the `sslip.io` names survive a stop and start: the API host (`coversaath-api`, API + ClamAV + job worker + frontend + PostgreSQL 17/pgvector) and the FSS host (`coversaath-fss`, insurance-data-api API + handoff/webhook worker + PostgreSQL 17, scripts in `ops/aws/fss/`). Each has its own Caddy for HTTPS. They call each other over public HTTPS: the API reads reference data and posts handoffs to the FSS; the FSS posts signed notices to `/api/v1/fss/notices`.
+- A2. Data: the backend database (Supabase Sydney, schemas `public` and `knowvia_web`) and the FSS database (Supabase Seoul, schema `public`; the Fly Postgres app `knowvia-fss-db` turned out to be a stale copy from 2026-11-21) were dumped after the Fly machines were stopped, restored into the local databases, migrated forward and validated. Both Supabase projects stay untouched as a rollback source.
+- A3. Secrets: each Fly app's secrets, except `DATABASE_URL`, were piped from the running Fly machine straight into a root-only file on its AWS host, never printed or written on a laptop. The encryption keys had to move with the data, or sealed columns would be unreadable. `REFERENCE_DATA_BASE_URL` and `REFERENCE_DATA_ALLOWED_BASE_URLS` now name the FSS host, and the FSS webhook URLs in `tenant_webhook_settings` name the API host.
+- A4. Provider features (OCR, models, payments test mode, FSS handoff) are on as they were on Fly, so the API host makes paid calls again, and the job worker runs in the API container (`ops/aws/app.env`).
+- A5. The Vercel production website (`knowviafrontend`) calls the AWS API through `KNOWVIA_API_URL`; the bootstrap and identity tokens are unchanged because they moved with the secrets.
+
+Consequences: about USD 25 to 30 a month for the two hosts and their addresses, from credits. Still no automatic database backups; a single host per service. The API host has little free memory (2 GB with clamd, Node, the worker and Next.js); move it to `t4g.medium` if the kernel kills a process.
+
+Rollback until Fly is deleted: stop the AWS API and FSS containers, `fly machine start` the stopped machines and set Vercel `KNOWVIA_API_URL` back to `https://knowvia-api.fly.dev`. Anything written on AWS after the cutover is not in Supabase.

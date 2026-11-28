@@ -1,6 +1,6 @@
 # Runbook: AWS EC2 trial host
 
-Scope: the lean AWS deployment from ADR 0043 (one EC2 instance in `ap-southeast-2`, API + ClamAV + Caddy + local PostgreSQL in Docker). Synthetic data only. Production stays on Fly (`fly-deploy.md`).
+Scope: the AWS production deployment from ADR 0043 and its addendum: two EC2 instances in `ap-southeast-2` with Elastic IPs. The API host (`ssh coversaath-syd`) runs the API + ClamAV + job worker + frontend + local PostgreSQL behind Caddy; the FSS host (`ssh coversaath-fss`) runs insurance-data-api + its worker + local PostgreSQL behind Caddy. Synthetic data only. Fly is retired (machines stopped 2026-11-28, apps to be deleted).
 
 ## Sign in
 
@@ -62,8 +62,25 @@ ssh coversaath-syd sudo /opt/coversaath/smoke.sh
 ## Stop, start, IP changes
 
 - Stop to save money: `aws ec2 stop-instances --instance-ids <id>`. Start: `aws ec2 start-instances --instance-ids <id>`.
-- After a start the public IP changes. `coversaath.service` runs `start.sh` at boot, which renames the HTTPS host; update `HostName` for `coversaath-syd` in `~/.ssh/config`.
+- Both hosts have Elastic IPs (API `13.236.62.19`, FSS `3.106.156.158`), so the addresses survive a stop and start. Without them, every address in the FSS section above and the Vercel `KNOWVIA_API_URL` would need updating.
 - If your own IP changes, SSH times out: `aws ec2 authorize-security-group-ingress --group-id <sg> --protocol tcp --port 22 --cidr $(curl -s https://checkip.amazonaws.com)/32` and revoke the old rule.
+
+## FSS host (insurance-data-api)
+
+Scripts: `ops/aws/fss/`. Secrets in `/etc/fss/secrets.env` (root only: `DATABASE_URL`, `S3_*` for the R2 bucket, `WEBHOOK_SETTINGS_ENCRYPTION_KEY`).
+
+```sh
+# from the insurance-data-api repository
+git fetch origin && git archive --format=tar.gz origin/master | ssh coversaath-fss 'sudo rm -rf /opt/fss/src && sudo mkdir -p /opt/fss/src && sudo tar -xzf - -C /opt/fss/src'
+# from this repository
+COPYFILE_DISABLE=1 tar -czf - -C ops/aws/fss fss-db.sh fss-start.sh fss.service | ssh coversaath-fss 'cd /tmp && tar -xzf - && sudo install -m 755 fss-db.sh fss-start.sh /opt/fss/ \
+   && sudo install -m 644 fss.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable fss.service'
+ssh coversaath-fss 'cd /opt/fss/src && sudo docker build -t fss-api . \
+  && sudo docker run --rm --network host --env-file /etc/fss/secrets.env fss-api node --import tsx/esm packages/storage/src/migrate.ts \
+  && sudo /opt/fss/fss-start.sh'
+```
+
+Check: `curl -s https://<fss-ip-with-dashes>.sslip.io/healthz` and `ssh coversaath-fss sudo docker logs --tail 5 fss-worker`. The API host reaches it through `REFERENCE_DATA_BASE_URL`; the FSS reaches the API through `tenant_webhook_settings.endpoint_url` and `handoff_endpoint_url`. If either address changes, update both sides.
 
 ## Back up the keys
 
