@@ -171,7 +171,7 @@ The service throws every code (`src/backend/services/payment-webhook-service.js`
 
 | Mode | What it does |
 | --- | --- |
-| `--reconcile [--limit <n>]` | Reads the open orders (`status_rank = 0` and `superseded_at IS NULL`, oldest first) through `listOpenOrders(db, limit)`. For each one it reads `fetchOrderPayments` and applies each payment as a reconcile fact through the shared apply path. This recovers a payment whose webhook and verify were both lost. |
+| `--reconcile [--limit <n>]` | Reads the orders to check through `listReconcileOrders(db, limit, sinceIso)`: unpaid orders (superseded or not) and orders paid by checkout verify alone with no captured fact, created in the last 7 days, newest first. For each one it reads `fetchOrderPayments` and applies each payment as a reconcile fact through the shared apply path. This recovers a payment whose webhook and verify were both lost. |
 | `--purge-orphans [--limit <n>]` | Runs the bounded orphan purge from D10 once, deleting at most `--limit` orphans. |
 
 - `--limit` caps both modes: default 20, at most 100.

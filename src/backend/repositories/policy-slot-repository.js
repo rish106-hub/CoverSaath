@@ -133,6 +133,7 @@ export class PolicySlotRepository {
    * the second group.
    * WHY newest first within a window: abandoned and failed orders never end, so an unbounded oldest-first list re-reads the same stale
    * rows forever and a new lost payment is never reached.
+   * The window is a text comparison on created_at; it is correct because every writer stores toISOString() (fixed format, UTC).
    */
   async listReconcileOrders(db, limit, sinceIso) {
     if (typeof sinceIso !== 'string' || Number.isNaN(Date.parse(sinceIso))) throw new TypeError('listReconcileOrders needs an ISO cutoff.');
