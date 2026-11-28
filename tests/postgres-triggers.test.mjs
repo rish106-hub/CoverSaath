@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { criticalTriggers } from '../src/backend/database/postgres/schema-expectations.js';
 import { buildStoredBlocks, serializeStoredBlocks } from '../src/features/input/index.js';
 import { postgresTestOptions, useTestDatabase } from './support/postgres.mjs';
 import {
-  assertTriggerRejects as rejects, at, earlier, hex, insert, later, one, proves, provenTriggers, seedObservation,
+  assertConstraintRejects, assertTriggerRejects as rejects, at, earlier, hex, insert, later, one, proves, provenTriggers, seedObservation,
   seedParameter, seedWorld,
 } from './support/postgres-fixtures.mjs';
 
@@ -1370,6 +1371,39 @@ test('sync triggers log every change of a synced table without a value, and the 
     'household_places_sync_log', 'household_places_sync_touch', 'adult_preferences_sync_log', 'adult_preferences_sync_touch',
     'onboarding_progress_sync_log', 'onboarding_progress_sync_touch', 'tool_scenarios_sync_log', 'tool_scenarios_sync_touch',
   );
+});
+
+test('payment order status rank follows the status, never decreases and cannot be set by the writer', postgresTestOptions(), async t => {
+  const { pool, a } = await worlds(t);
+  const rank = async () => (await one(pool, "SELECT status_rank FROM policy_slot_payments WHERE id = 'sp-rank'")).status_rank;
+  // Rank is derived by the BEFORE triggers so an older writer that sets only the status keeps working (ADR 0042 A3).
+  await pool.query(`INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, created_at)
+    VALUES ('sp-rank', $1, $2, 'razorpay', 'order_TESTrank01', 19900, 'INR', 'created', '2030-01-01T00:00:00.000Z')`, [a.household, a.adult]);
+  assert.equal(await rank(), 0);
+  await pool.query(`UPDATE policy_slot_payments SET status = 'paid', payment_id = 'pay_TESTrank01', paid_at = '2030-01-01T00:01:00.000Z' WHERE id = 'sp-rank'`);
+  assert.equal(await rank(), 1);
+  await assert.rejects(pool.query("UPDATE policy_slot_payments SET status = 'failed' WHERE id = 'sp-rank'"), error => {
+    assert.equal(error.code, '23514');
+    assert.match(error.message, /status rank cannot decrease/);
+    return true;
+  });
+  await pool.query("UPDATE policy_slot_payments SET status_rank = 9 WHERE id = 'sp-rank'");
+  assert.equal(await rank(), 1, 'a direct write of the rank is overwritten by the trigger');
+  proves('policy_slot_payments_rank_insert', 'policy_slot_payments_rank_update');
+});
+
+test('payment events accept only the five allowed event types and reject refund events', postgresTestOptions(), async t => {
+  const { pool } = await worlds(t);
+  const body = label => createHash('sha256').update(`payment-event-fixture-${label}`).digest('hex');
+  const eventRow = (id, eventType) => pool.query(
+    `INSERT INTO payment_events (id, provider_event_id, body_sha256, event_type, source, order_id, payment_id, amount_paise, currency, received_at)
+     VALUES ($1, $2, $3, $4, 'webhook', 'order_TESTevents01', 'pay_TESTevents01', 19900, 'INR', '2030-01-01T00:00:00.000Z')`,
+    [`pe-${id}`, `evt_TEST${id}`, body(id), eventType]);
+  await assertConstraintRejects(eventRow('refund', 'refund.processed'), '23514');
+  for (const eventType of ['payment.authorized', 'payment.captured', 'payment.failed', 'order.paid', 'checkout.verified']) {
+    await eventRow(eventType.replace('.', '_'), eventType);
+  }
+  assert.equal((await one(pool, 'SELECT count(*)::int AS n FROM payment_events')).n, 5);
 });
 
 test('every critical trigger and every catalog trigger has a PostgreSQL behaviour test', postgresTestOptions(), async t => {

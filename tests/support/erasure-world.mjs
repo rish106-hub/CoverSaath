@@ -82,6 +82,10 @@ export async function seedErasureWorld(pool, services, key, { columnCrypto = ser
   await insert(pool, 'premium_payments', { id: `ppay-${key}`, household_id: ids.household, holding_id: ids.holding, consent_grant_id: ids.consent, paid_via: 'agent', amount_enc: `enc2.k1.${canary('premium')}`, agent_name_enc: `enc2.k1.${canary('agent-name')}`, agent_code_enc: `enc2.k1.${canary('agent-code')}` });
   await insert(pool, 'premium_dues', { id: `pdue-${key}`, household_id: ids.household, holding_id: ids.holding, consent_grant_id: ids.consent, amount_enc: `enc2.k1.${canary('due')}` });
   await insert(pool, 'policy_slot_payments', { id: `pslot-${key}`, household_id: ids.household, adult_id: ids.adult, order_id: `order_${key}`, payment_id: `pay_${key}`, status: 'paid', paid_at: '2026-01-01T00:00:00.000Z' });
+  // payment_events has no insert() fixture default (the shared fixture file is outside this task); a plain INSERT seeds the one row.
+  await q(`INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, event_type, source, order_id, payment_id, amount_paise, currency, received_at)
+    VALUES ($1, $2, $3, $4, 'payment.captured', 'webhook', $5, $6, 19900, 'INR', $7)`,
+  [`pevt-${key}`, ids.household, `pslot-${key}`, `evt_TEST${key}`, `order_${key}`, `pay_${key}`, '2026-01-01T00:00:00.000Z']);
   // Memory chunks and chat (migrations 053-054, ADR 0031): every store gets a row; sealed columns hold envelope-shaped values carrying the canary.
   await insert(pool, 'memory_chunks', { id: `mchunk-${key}`, household_id: ids.household, holding_id: ids.holding, consent_grant_id: ids.consent, source_document_id: ids.document, chunk_text_enc: `enc2.k1.${canary('chunk-text')}` });
   // Policy digest (migration 074, ADR 0040): sealed columns hold envelope-shaped values carrying the canary.

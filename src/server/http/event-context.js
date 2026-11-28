@@ -64,6 +64,7 @@ export const KNOWN_ROUTE_SEGMENTS = new Set([
   'overview', 'places', 'policies', 'policy-facts', 'policy-profile', 'preferences', 'profile-answers', 'questions', 'read-facts', 'ready', 'reference', 'products', 'refresh', 'reviews', 'revoke',
   'records', 'capture-schema', 'runs', 'scenarios', 'sessions', 'source-pack', 'structuring-runs', 'tasks', 'transitions',
   'auth', 'signout', 'signout-all',
+  'payments', 'razorpay', 'webhook',
   'changes', 'snapshot', 'sync', 'push',
   'holdings', 'facts', 'conflicts', 'resolve', 'confirm-product', 'product-candidates', 'product-search', 'intake-questions', 'intake-answers',
 ]);

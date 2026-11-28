@@ -11,6 +11,8 @@ export const PRIVACY_GATE_REFUSAL_CODES = Object.freeze([
   'PRIVACY_GATE_MALFORMED', 'PRIVACY_ADDRESS_UNCERTAIN', 'RESTRICTED_EVIDENCE', 'PARAMETER_NOT_CLASSIFIED',
   'PARAMETER_MODEL_DISALLOWED', 'PARAMETER_POLICY_REQUIRED', 'EVIDENCE_SOURCE_LIMIT',
 ]);
+// Outcomes of the signed Razorpay webhook (ADR 0042 D3). Any other value is not counted.
+export const PAYMENT_WEBHOOK_RESULTS = Object.freeze(['applied', 'duplicate', 'ignored', 'orphan', 'mismatch', 'extra_capture', 'signature_invalid', 'body_invalid']);
 const REFUSAL_LABELS = PRIVACY_GATE_REFUSAL_CODES.map(code => code.toLowerCase());
 
 export const statusClass = status => (Number.isInteger(status) && status >= 200 && status <= 599 ? `${Math.floor(status / 100)}xx` : 'other');
@@ -23,6 +25,7 @@ export function createServerMetrics({ maxSeries } = {}) {
   const modelSeconds = registry.histogram({ name: 'model_call_duration_seconds', help: 'Model provider call duration in seconds.', labels: { task: word } });
   const modelCost = registry.counter({ name: 'model_cost_micro_usd_total', help: 'Model spend in micro-USD (one millionth of a dollar).' });
   const refusals = registry.counter({ name: 'privacy_gate_refusals_total', help: 'Requests or jobs refused by the privacy gate, by gate code.', labels: { code: oneOf(REFUSAL_LABELS) } });
+  const paymentWebhookResults = registry.counter({ name: 'payment_webhook_results_total', help: 'Razorpay webhook outcomes.', labels: { result: oneOf(PAYMENT_WEBHOOK_RESULTS) } });
   const budgetRatio = registry.gauge({ name: 'model_budget_used_ratio', help: 'Reserved plus spent model budget divided by the project cap (0 to 1).' });
   const budgetMaxUsd = registry.gauge({ name: 'model_budget_max_usd', help: 'Project model budget cap in USD.' });
   const queueDepth = registry.gauge({ name: 'document_work_queue_depth', help: 'Documents waiting for a malware scan or byte deletion.' });
@@ -50,6 +53,10 @@ export function createServerMetrics({ maxSeries } = {}) {
     /** A refusal by the privacy gate. Only the closed set of gate codes is counted; any other code is ignored. */
     recordPrivacyRefusal(code) {
       if (PRIVACY_GATE_REFUSAL_CODES.includes(code)) refusals.inc({ code: code.toLowerCase() });
+    },
+    /** One webhook outcome. Only the closed set of results is counted; any other value is ignored. */
+    recordPaymentWebhook(result) {
+      if (PAYMENT_WEBHOOK_RESULTS.includes(result)) paymentWebhookResults.inc({ result });
     },
     setBudget({ maxUsd, reservedUsd, spentUsd }) {
       if (![maxUsd, reservedUsd, spentUsd].every(Number.isFinite) || maxUsd <= 0) return;
