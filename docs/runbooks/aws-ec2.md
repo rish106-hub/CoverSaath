@@ -82,6 +82,35 @@ ssh coversaath-fss 'cd /opt/fss/src && sudo docker build -t fss-api . \
 
 Check: `curl -s https://<fss-ip-with-dashes>.sslip.io/healthz` and `ssh coversaath-fss sudo docker logs --tail 5 fss-worker`. The API host reaches it through `REFERENCE_DATA_BASE_URL`; the FSS reaches the API through `tenant_webhook_settings.endpoint_url` and `handoff_endpoint_url`. If either address changes, update both sides.
 
+## Database backups (nightly to S3)
+
+Each host runs `db-backup.timer` every night at 18:30 UTC (00:00 IST). It calls `/opt/coversaath-backup/db-backup.sh`, which writes a `pg_dump -Fc` of the local database and uploads it to `s3://coversaath-data-659817810072-apse2/backups/daily/<api|fss>/`. The bucket is private, versioned and encrypted; a lifecycle rule deletes daily backups after 35 days. The hosts use the `coversaath-ec2-data` instance role, which can put and read objects but not delete them. One local copy stays in `/var/backups/coversaath`.
+
+Install or update (from `ops/aws/`), per host:
+
+```sh
+scp db-backup.sh db-backup.service db-backup.timer coversaath-syd:/tmp/
+ssh coversaath-syd 'sudo mkdir -p /opt/coversaath-backup \
+  && sudo install -m 700 /tmp/db-backup.sh /opt/coversaath-backup/ \
+  && sudo install -m 644 /tmp/db-backup.service /tmp/db-backup.timer /etc/systemd/system/ \
+  && printf "DB_CONTAINER=coversaath-db\nDB_USER=coversaath\nDB_NAME=coversaath_aws\nS3_PREFIX=api\n" | sudo tee /etc/coversaath-backup.env >/dev/null \
+  && sudo systemctl daemon-reload && sudo systemctl enable --now db-backup.timer'
+```
+
+On the FSS host use `coversaath-fss` and `DB_CONTAINER=fss-db`, `DB_USER=fss`, `DB_NAME=insurance_data`, `S3_PREFIX=fss`.
+
+Check: `ssh <host> systemctl list-timers db-backup.timer`, `ssh <host> sudo journalctl -u db-backup.service -n 5`, and `aws s3 ls s3://coversaath-data-659817810072-apse2/backups/daily/ --recursive`. Run one now with `sudo systemctl start db-backup.service`.
+
+Restore (to a stopped API, into the same database name):
+
+```sh
+aws s3 cp s3://coversaath-data-659817810072-apse2/backups/daily/api/<file>.dump /tmp/restore.dump
+sudo docker cp /tmp/restore.dump coversaath-db:/tmp/restore.dump
+sudo docker exec coversaath-db pg_restore -U coversaath -d coversaath_aws --clean --if-exists --no-owner /tmp/restore.dump
+```
+
+The dumps hold sealed columns as ciphertext. They are useless without the keys below, which are not in the bucket.
+
 ## Back up the keys
 
 `sudo cat /etc/coversaath/secrets.env` in your own terminal only, into a password manager. Never paste it into a chat or commit it. Losing the encryption keys makes sealed columns unreadable.
