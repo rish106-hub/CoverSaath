@@ -26,7 +26,7 @@ From the repository root on a laptop:
 
 ```sh
 git archive --format=tar.gz HEAD | ssh coversaath-syd 'sudo mkdir -p /opt/coversaath/src && sudo tar -xzf - -C /opt/coversaath/src'
-COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh connect-db.sh local-db.sh init-db.mjs smoke.sh frontend.sh frontend.Dockerfile coversaath.service \
+COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh connect-db.sh local-db.sh init-db.mjs smoke.sh set-razorpay-webhook-secret.sh frontend.sh frontend.Dockerfile coversaath.service \
   | ssh coversaath-syd 'cd /tmp && tar -xzf - && sudo install -m 755 *.sh /opt/coversaath/ && sudo install -m 644 app.env init-db.mjs frontend.Dockerfile /opt/coversaath/ \
      && sudo install -m 644 coversaath.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable coversaath.service'
 ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-api . && sudo /opt/coversaath/start.sh'
@@ -48,7 +48,11 @@ git fetch origin && git archive --format=tar.gz origin/main | ssh coversaath-syd
 ssh coversaath-syd 'cd /opt/coversaath && sudo docker build -f frontend.Dockerfile -t coversaath-web web && sudo /opt/coversaath/frontend.sh'
 ```
 
-`frontend.sh` writes `/etc/coversaath/frontend.env` (root only): the API on loopback, the API's bootstrap token, and a session cookie secret generated once. Uploads go browser → BFF → API, up to 4 MB (no Blob store on this host). Google sign-in and payments stay off.
+`frontend.sh` writes `/etc/coversaath/frontend.env` (root only): the API on loopback, the API's bootstrap token, and a session cookie secret generated once. Uploads go browser → BFF → API, up to 4 MB (no Blob store on this host).
+
+## Payments (Razorpay webhook)
+
+Payments are on in production (live keys in `/etc/coversaath/secrets.env`). Razorpay calls `POST https://<ip-with-dashes>.sslip.io/api/v1/payments/razorpay/webhook` for `payment.authorized`, `payment.captured`, `payment.failed` and `order.paid`; other events are ignored. The webhook secret is set in the Razorpay dashboard and on the host with `ssh -t coversaath-syd sudo /opt/coversaath/set-razorpay-webhook-secret.sh` (hidden input; backs up the secrets file and restarts the API). Check: an unsigned `POST` to the URL must answer `401 WEBHOOK_SIGNATURE_INVALID`. If the address changes, update the URL in the Razorpay dashboard.
 
 ## Check it
 
@@ -67,7 +71,9 @@ ssh coversaath-syd sudo /opt/coversaath/smoke.sh
 
 ## FSS host (insurance-data-api)
 
-Scripts: `ops/aws/fss/`. Secrets in `/etc/fss/secrets.env` (root only: `DATABASE_URL`, `S3_*` for the R2 bucket, `WEBHOOK_SETTINGS_ENCRYPTION_KEY`).
+Scripts: `ops/aws/fss/`. Secrets in `/etc/fss/secrets.env` (root only: `DATABASE_URL`, `S3_*` for the document bucket, `WEBHOOK_SETTINGS_ENCRYPTION_KEY`).
+
+Insurer documents live in S3 bucket `coversaath-fss-docs-659817810072-apse2` (private, versioned, SSE-S3; old versions expire after 30 days). Since 2026-11-28 the FSS reads it with `S3_ENDPOINT=https://s3.ap-southeast-2.amazonaws.com`, `S3_REGION=ap-southeast-2` and the access key of IAM user `coversaath-fss-s3`, which can only get, put, delete and list in that bucket. A static key is needed because the FSS S3 signer has no session-token support, so the instance role cannot be used. The Cloudflare R2 bucket is kept, unused, as a fallback: its settings are in `/etc/fss/secrets.env.r2-2026-11-28`; to roll back, copy that file over `secrets.env` and run `sudo /opt/fss/fss-start.sh`. Ingestion run from a laptop must point its `S3_*` settings at the AWS bucket too, or new documents never reach production.
 
 ```sh
 # from the insurance-data-api repository
