@@ -126,7 +126,8 @@ test('R2: each clean entry expands and cites only terms found in IRDAI standard 
     assert.ok(extra.length > 0, ask);
     for (const term of contentTerms(extra)) assert.ok(IRDAI_STANDARD_TERMS.has(term), `${term} (${ask}) is not IRDAI standard wording`);
   }
-  assert.equal(LAY_TO_POLICY.length, 5);
+  // 5 R2 entries plus the 8 T9 IRDAI lay entries (covered by tests/insurer-wording-recall.test.mjs). A new entry must update this count on purpose.
+  assert.equal(LAY_TO_POLICY.length, 13);
 });
 
 test('R2: out-of-scope questions gain no terms, and fitted triggers are not shipped', () => {

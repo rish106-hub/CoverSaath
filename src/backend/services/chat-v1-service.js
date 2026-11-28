@@ -68,6 +68,9 @@ const WORDING_POLL_MS = 500;
 const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 24, fallback: 24 });
 const INSURER_MODEL_CHARS = Object.freeze({ min: 600, max: 6000, fallback: 2400 });
 const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 0 });
+// Ranked lines fetched for the model selection: the budget and cap still decide what is sent; the larger pool only lets the best floor-clearing line
+// be found past rank 24 (T9).
+const INSURER_RANKED_POOL = 60;
 export const insurerBudgetFromEnv = env => ({
   modelCap: boundedMs(env.CHAT_INSURER_LINES, INSURER_MODEL_LINES),
   charBudget: boundedMs(env.CHAT_INSURER_CHARS, INSURER_MODEL_CHARS),
@@ -76,7 +79,8 @@ export const insurerBudgetFromEnv = env => ({
 /**
  * The insurer lines a model call receives: floor lines first (they count against the character budget), then ranked lines in score order with
  * score above minScore, deduplicated on chunkId|line, while the total stays within charBudget. The first ranked line is always taken, so a long best
- * line is never starved out. The total is capped at modelCap lines, but never below the floor lines. Pure.
+ * line is never starved out. The total is capped at modelCap lines, but never below the floor lines. The best ranked line that clears the floor on
+ * the widened query is always included (T9). Pure.
  */
 export function selectInsurerModelLines({ floorLines, ranked, modelCap, charBudget, minScore }) {
   const lineKey = item => `${item.chunkId}|${item.line}`;
@@ -89,6 +93,16 @@ export function selectInsurerModelLines({ floorLines, ranked, modelCap, charBudg
     taken.add(lineKey(item));
     rankedTaken.push(item);
     usedChars += item.line.length;
+  }
+  // T9: the best match is always sent. The count cap is applied first (same result as the slice below). Then the highest-scoring ranked line that
+  // clears the relevance floor on the widened query (item.floor) is added when the budget or the cap cut it, replacing the lowest ranked line if the
+  // cap is full. It may take the total past charBudget by one line (<= 600 chars).
+  rankedTaken.length = Math.min(rankedTaken.length, Math.max(modelCap - floorLines.length, 0));
+  const sentKeys = new Set([...floorLines, ...rankedTaken].map(lineKey));
+  const best = ranked.find(item => item.floor === true && item.score > minScore);
+  if (best && !sentKeys.has(lineKey(best)) && floorLines.length < modelCap) {
+    rankedTaken.length = Math.min(rankedTaken.length, modelCap - floorLines.length - 1);
+    rankedTaken.push(best);
   }
   return [...floorLines, ...rankedTaken].slice(0, Math.max(modelCap, floorLines.length));
 }
@@ -821,7 +835,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // ("home loan EMI", "best hospital in Pune") got a loosely matching quote, and a fully answered one ("illnesses covered immediately",
               // initial wait held) got a war-exclusion quote next to its own fact.
               const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
-              const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: modelCap, mode: 'ranked' }) : [];
+              const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
               insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
             }
 

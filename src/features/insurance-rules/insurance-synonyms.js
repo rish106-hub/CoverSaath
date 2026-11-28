@@ -17,6 +17,23 @@ export const LAY_TO_POLICY = Object.freeze([
   [/\bswitch\s+(?:insurer|company|insurance)\b|\bchange\s+(?:my\s+)?insurer\b/i, 'port portability'],
   // Master Circular migration clause (move to another plan of the same insurer).
   [/\bswitch\s+(?:plan|product)\b|\bchange\s+(?:my\s+)?plan\b/i, 'migration migrate'],
+  // IRDAI Standard Definition "Pre-existing Disease": a condition the person had before the policy was taken. The question must name a condition,
+  // so "Do I have to pay before the policy starts?" or "I already have another policy" gains nothing.
+  [/^(?=[^]*\b(?:diseases?|illness(?:es)?|conditions?|diabetes|sugar|bp|blood\s+pressure|asthma|thyroid|cancer|heart)\b)(?:[^]*\b(?:had|have|having|existing|diagnosed)\b[^.?!]{0,40}\bbefore\s+(?:buying|taking|purchas\w*|i\s+(?:bought|took|joined)|the\s+policy|joining)\b|[^]*\balready\s+(?:had|suffer\w*|diagnosed)\b)/i, 'pre-existing disease'],
+  // IRDAI Standard Definition "Free Look Period" (the cooling-off period to return the policy).
+  [/\bcooling[-\s]?off\b|\b(?:return|send)\s+(?:the\s+|my\s+)?policy\s+back\b|\breturn\s+the\s+policy\b/i, 'free look'],
+  // IRDAI Standard Definition "Grace Period" (premium paid after the due date to renew without a break).
+  [/\b(?:missed|forgot|late)\b[^.?!]{0,30}\b(?:due\s+date|pay\w*\s+(?:the\s+)?premium|premium)\b|\bafter\s+the\s+due\s+date\b/i, 'grace period'],
+  // IRDAI standard exclusion Code-Excl15 (refractive error): spectacles and contact lenses.
+  [/\b(?:eye\s*)?glasses\b|\bcontact\s+lens\w*/i, 'spectacles contact lenses'],
+  // IRDAI Standard Definition "Day Care Treatment" (procedures under 24 hours, such as chemotherapy and dialysis).
+  [/\bchemo\w*|\bdialysis\b|\bradiotherap\w*/i, 'day care treatment'],
+  // IRDAI standard exclusion Code-Excl17 (sterility and infertility, which names contraception).
+  [/\bcontracepti\w*|\bbirth\s+control\b/i, 'contraception sterility'],
+  // IRDAI Standard Definition "Cashless facility" (the insurer pays the network provider directly).
+  [/\b(?:settle|pay)\w*\s+(?:directly\s+)?with\s+the\s+hospital\b|\bwithout\s+pay\w*\s+(?:upfront|first)\b|\bpay\s+upfront\b/i, 'cashless pre-authorization network provider'],
+  // Master Circular cancellation clause (refund of premium on cancellation). "Money back" alone is a reimbursement question, so it needs a stop or cancel word.
+  [/\bmoney\s+back\b[^.?!]{0,40}\b(?:stop\w*|cancel\w*|quit\w*|surrender\w*)\b|\b(?:stop\w*|cancel\w*)\b[^.?!]{0,40}\bmoney\s+back\b|\bstop\s+the\s+policy\b/i, 'cancellation refund premium'],
 ]);
 
 /** Extra query words for a question, or an empty string. The question's own terms are the caller's to keep. */

@@ -291,7 +291,7 @@ export function insurerWindowBlocked(line) {
  * Like insurerPackLines but over sentence windows instead of raw lines: for chat v1 (ADR 0039 D9), where a cut-off PDF line is no answer. The
  * window is the evidence text a quote is cut from, so a quote of it is exact. The passages route keeps using insurerPackLines.
  */
-export function insurerPackWindows({ body, match, limit }) {
+export function insurerPackWindows({ body, match, limit, carry = null }) {
   const found = [];
   if (!(limit > 0)) return found;
   const shaOf = new Map();
@@ -311,9 +311,16 @@ export function insurerPackWindows({ body, match, limit }) {
   for (const chunk of groups) {
     const pageSha256 = shaOf.get(`${chunk.documentId}|${chunk.pageNumber}`);
     if (typeof pageSha256 !== 'string' || !/^[0-9a-f]{64}$/.test(pageSha256)) continue;
-    for (const { text: line } of sentenceWindows(chunk.text)) {
+    // T9: a window the caller marks as carry (a heading-only line) is joined to the next window of the same page, never returned alone; one left at
+    // the page end is dropped. The joined text is what match and the block test see.
+    let pending = null;
+    for (const { text: raw } of sentenceWindows(chunk.text)) {
+      if (carry?.(raw)) { pending = pending ? `${pending} ${raw}` : raw; continue; }
+      const line = pending ? `${pending} ${raw}` : raw;
+      const carried = pending;
+      pending = null;
       if (!match(line) || insurerWindowBlocked(line)) continue;
-      found.push({ chunkId: String(chunk.id), documentId: String(chunk.documentId), page: chunk.pageNumber, pageSha256, line });
+      found.push({ chunkId: String(chunk.id), documentId: String(chunk.documentId), page: chunk.pageNumber, pageSha256, line, ...(carried ? { carried } : {}) });
       if (found.length === limit) return found;
     }
   }

@@ -1,6 +1,6 @@
 import { clearsRelevanceFloor, contentTerms, isExclusionText, isNoisyWindow, relevanceRank } from '../../features/insurance-rules/clause-answer.js';
 import { containsContactValue, containsIdentifier } from '../../features/chat-answer-guard/index.js';
-import { insurerPackWindows, readInsurerPack } from './policy-evidence-service.js';
+import { insurerPackWindows, insurerWindowBlocked, readInsurerPack } from './policy-evidence-service.js';
 import { signatureFor } from './reference-data-port.js';
 
 // Insurer wording for chat v1 (ADR 0039 D9): lines of the cached FSS pack pages of the version a holding is linked to (holding_fss_links), for a
@@ -8,6 +8,7 @@ import { signatureFor } from './reference-data-port.js';
 // memory_chunks (migration 053 keeps own_pdf only). Every line is the RAW cached pack text (a quote cut from it is exact against the pack), kept
 // only when it clears the question's relevance floor and holds no contact value, identifier or identity label (the passages route's filters).
 // `mode: 'ranked'` (chat model input) skips the floor and ranks every pack window by IDF-weighted question-term overlap; each item then carries `floor` (does it clear the floor).
+// A product UIN value is cut out of every window, and a heading-only exclusion line is joined to the rule after it (T9).
 // The caller labels it by tier ("From the insurer's wording, not checked", FOR LEGAL REVIEW) and never calls it the household's own document.
 //
 // Scope: household and holding. The link must be of this household, the holding must exist in it, and its document must still be readable
@@ -17,6 +18,31 @@ const MAX_HOLDINGS = 5;
 const LINE_MAX = 600;
 // Lines that clear the floor are collected (up to this many per pack) and ranked, so the best lines win, not the first ones printed.
 const CANDIDATES_MAX = 60;
+// T9: heading-only residue of the IRDAI standard exclusion list ("c. 30-day waiting period: Code – Excl03"): the Excl code token and at most five
+// other words. It is joined to the rule sentence that follows it (insurerPackWindows carry), so it never takes a ranked slot alone.
+const EXCL_CODE = /\bCode\s*[–-]\s*Excl\s*\d+\s*:?/giu;
+const HAS_EXCL_CODE = /\bCode\s*[–-]\s*Excl\s*\d+/iu;
+const ITEM_LABEL = /^\s*\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s+/iu;
+export function isHeadingResidue(line) {
+  const text = String(line ?? '').replace(/\s+/g, ' ').trim();
+  if (!HAS_EXCL_CODE.test(text)) return false;
+  const rest = text.replace(EXCL_CODE, ' ').replace(ITEM_LABEL, '').trim();
+  return rest.split(' ').filter(word => /[\p{L}\p{N}]/u.test(word)).length < 6;
+}
+
+// T9: an IRDAI product UIN value (same shape as PRODUCT_UIN in privacy-evidence-gate.js) never leaves linesFor. The insurer page footer
+// ("UIN: <plan> - <UIN>") is joined into rule windows by sentenceWindows, so a window holding one is cut at the value, and each piece is re-checked
+// with the same filters. The pieces are exact substrings of the window.
+const PRODUCT_UIN = /\b[A-Za-z]{5,10}\d{5}V\d{6}\b/u;
+const PRODUCT_UIN_SPLIT = /\b[A-Za-z]{5,10}\d{5}V\d{6}\b/gu;
+function packWindows(body, keep, limit) {
+  const out = [];
+  for (const hit of insurerPackWindows({ body, match: line => line.length >= 20, limit: 5000, carry: isHeadingResidue })) {
+    const pieces = PRODUCT_UIN.test(hit.line) ? hit.line.split(PRODUCT_UIN_SPLIT).map(piece => piece.trim()) : [hit.line];
+    for (const line of pieces) if (keep(line) && !insurerWindowBlocked(line)) { out.push({ ...hit, line }); if (out.length === limit) return out; }
+  }
+  return out;
+}
 // Ranked mode: per-pack window terms and document frequencies, cached by version and the body's own signature, so a rewritten or backfilled
 // pack under the same packVersion is re-read (small, oldest dropped first).
 const RANK_CACHE_MAX = 16;
@@ -25,7 +51,7 @@ function rankedPack(key, body) {
   const cached = rankCache.get(key);
   if (cached) return cached;
   const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && !containsContactValue(line) && !containsIdentifier(line);
-  const windows = insurerPackWindows({ body, match, limit: 5000 }).map(hit => ({ hit, terms: new Set(contentTerms(hit.line)) }));
+  const windows = packWindows(body, match, 5000).map(hit => ({ hit, terms: new Set(contentTerms(hit.line)), ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) }));
   const df = new Map();
   let total = 0;
   for (const { terms } of windows) { total += terms.size; for (const term of terms) df.set(term, (df.get(term) ?? 0) + 1); }
@@ -70,17 +96,17 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
         if (!body) continue;
         if (ranked) {
           const pack = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
-          for (const { hit, terms } of pack.windows) {
-            let sum = 0;
-            for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); }
-            const score = sum / (0.25 + 0.75 * terms.size / pack.avg);
+          // T9: a line joined to a heading-only exclusion line is ranked as the better of its own score and its heading's (it takes the heading's slot).
+          const bm25 = terms => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
+          for (const { hit, terms, headTerms } of pack.windows) {
+            const score = headTerms ? Math.max(bm25(terms), bm25(headTerms)) : bm25(terms);
             if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score });
           }
           continue;
         }
         // A candidate is a sentence window (hard-wrapped PDF lines re-joined), never table, heading or template residue (G3).
         const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && clearsRelevanceFloor(question, line) && !containsContactValue(line) && !containsIdentifier(line);
-        for (const hit of insurerPackWindows({ body, match, limit: CANDIDATES_MAX })) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
+        for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
       }
       if (ranked) {
         candidates.sort((a, b) => b.score - a.score || a.order - b.order);
