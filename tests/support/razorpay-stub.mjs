@@ -18,6 +18,7 @@ export function createRazorpayStub({ keySecret, webhookSecret } = {}) {
   let nextPayment = 1;
   let nextEvent = 1;
   let pendingFailure = null;
+  let pendingOrderDelayMs = 0;
 
   const authenticated = headers => {
     const raw = String(headers?.authorization ?? '');
@@ -66,6 +67,9 @@ export function createRazorpayStub({ keySecret, webhookSecret } = {}) {
       if (!body || !Number.isInteger(body.amount) || body.amount < 100 || typeof body.currency !== 'string' || typeof body.receipt !== 'string' || body.receipt.length > 40) {
         response = json({ error: { code: 'BAD_REQUEST_ERROR', description: 'Invalid order' } }, 400);
       } else {
+        const delayMs = pendingOrderDelayMs;
+        pendingOrderDelayMs = 0;
+        if (delayMs > 0) await new Promise(resolve => setTimeout(resolve, delayMs));
         const order = { id: `order_stub${String(nextOrder++).padStart(6, '0')}`, entity: 'order', amount: body.amount, currency: body.currency, receipt: body.receipt, status: 'created' };
         orders.set(order.id, order);
         paymentsByOrder.set(order.id, []);
@@ -89,6 +93,10 @@ export function createRazorpayStub({ keySecret, webhookSecret } = {}) {
     failNext(kind) {
       if (!FAIL_KINDS.has(kind)) throw new Error(`Unknown stub failure kind: ${kind}`);
       pendingFailure = kind;
+    },
+    /** Delays the answer to the next POST /v1/orders by `ms`, then answers normally (a slow provider, not a failure). */
+    delayNext(ms) {
+      pendingOrderDelayMs = Number(ms);
     },
     /** A captured payment on an existing order, with the checkout signature the browser would hand back. */
     pay(orderId) {

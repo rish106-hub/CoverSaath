@@ -124,6 +124,41 @@ test('reconcile: an order paid only by checkout verify is reported unconfirmed_p
   assert.equal((await app.run('reconcile', 20)).counts.orders, 0);
 });
 
+test('reconcile: an order paid by verify counts as unconfirmed_paid unless its own verified payment is captured', opts, async t => {
+  const app = await startReconcile(t);
+  const order = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'other-capture'));
+  const verified = app.stub.pay(order.orderId);
+  await app.applier.applyFact({
+    match: { orderId: order.orderId }, householdId: order.householdId,
+    fact: { providerEventId: `checkout:${verified.paymentId}`, eventType: 'checkout.verified', source: 'checkout', orderId: order.orderId, paymentId: verified.paymentId, amountPaise: AMOUNT, currency: 'INR' },
+  });
+  // The verified payment is only authorized; a different payment on the same order is captured.
+  app.stub.setPaymentStatus(verified.paymentId, 'authorized');
+  app.stub.pay(order.orderId);
+  const result = await app.run('reconcile', 20);
+  assert.equal(result.counts.unconfirmed_paid, 1);
+});
+
+test('reconcile: stale unpaid orders older than 7 days never starve a new lost payment', opts, async t => {
+  const app = await startReconcile(t);
+  const staleCount = 5;
+  const staleOrders = [];
+  for (let n = 0; n < staleCount; n++) staleOrders.push(await app.openOrder(await seedWorld(app.fresh.handle.pool, `stale${n}`)));
+  // Abandoned long ago: older than the 7-day window by the injected clock.
+  await app.db.run('UPDATE policy_slot_payments SET created_at = ?', [new Date(NOW.getTime() - 8 * 24 * 60 * 60 * 1000).toISOString()]);
+  const fresh = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'newlost'));
+  const payment = app.stub.pay(fresh.orderId);
+
+  const result = await app.run('reconcile', staleCount);
+  assert.equal(result.counts.orders, 1);
+  assert.equal(result.counts.paid, 1);
+  const row = await app.orderRow(fresh.orderId);
+  assert.equal(row.status, 'paid');
+  assert.equal(row.payment_id, payment.paymentId);
+  assert.deepEqual(app.providerReads(), [fresh.orderId]);
+  for (const stale of staleOrders) assert.ok(!app.providerReads().includes(stale.orderId));
+});
+
 test('reconcile: a superseded unpaid order whose payment Razorpay captured becomes paid', opts, async t => {
   const app = await startReconcile(t);
   const order = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'sup'), { superseded: true });

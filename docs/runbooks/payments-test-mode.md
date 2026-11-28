@@ -72,7 +72,7 @@ The backend host is moving from the old host to AWS, and the migration is in pro
 
 Operator commands. Shell access to the machine is the privilege; there is no HTTP route. Run one mode per run. Each prints one JSON line `{ ok, mode, code?, counts }` and never prints a provider id or a secret.
 
-Reconcile unpaid orders (superseded ones too) and orders paid by checkout verify alone. The counts include `extra_capture` (a second captured payment on a paid order) and `unconfirmed_paid` (paid by verify, not yet captured at Razorpay). This recovers a payment whose webhook and checkout verify were both lost. A second run adds nothing.
+Reconcile unpaid orders (superseded ones too) and orders paid by checkout verify alone. The counts include `extra_capture` (a second captured payment on a paid order) and `unconfirmed_paid` (paid by verify, not yet captured at Razorpay). This recovers a payment whose webhook and checkout verify were both lost. A second run adds nothing. Reconcile looks at orders from the last 7 days only, newest first; an older charged order without a slot must be checked by hand in the Razorpay dashboard.
 
 ```sh
 node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --reconcile [--limit <n>]

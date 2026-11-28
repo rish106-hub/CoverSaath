@@ -127,29 +127,23 @@ export class PolicySlotRepository {
   }
 
   /**
-   * Open orders of every household, oldest first, for the operator reconcile script (P7) only. Deliberately not household scoped:
-   * the script has no household and asks the provider about each order. Bounded at 100 per call.
+   * Orders the operator reconcile run must ask the provider about, every household, newest first, bounded at 100 per call and
+   * to orders created at or after `sinceIso`: unpaid orders (superseded or not, because a customer can still pay a superseded order)
+   * and orders marked paid with no captured fact (paid only by checkout verify, so the money is not yet confirmed). `verifyOnly` marks
+   * the second group.
+   * WHY newest first within a window: abandoned and failed orders never end, so an unbounded oldest-first list re-reads the same stale
+   * rows forever and a new lost payment is never reached.
    */
-  async listOpenOrders(db, limit) {
-    const rows = await db.many(
-      `SELECT ${ORDER_COLUMNS} FROM policy_slot_payments WHERE status_rank = 0 AND superseded_at IS NULL ORDER BY created_at, id LIMIT ?`,
-      [Math.min(Math.max(1, Number(limit) || 20), 100)]);
-    return rows.map(orderOf);
-  }
-
-  /**
-   * Orders the operator reconcile run must ask the provider about, every household, oldest first, bounded at 100 per call:
-   * unpaid orders (superseded or not, because a customer can still pay a superseded order) and orders marked paid with no captured
-   * fact (paid only by checkout verify, so the money is not yet confirmed). `verifyOnly` marks the second group.
-   */
-  async listReconcileOrders(db, limit) {
+  async listReconcileOrders(db, limit, sinceIso) {
+    if (typeof sinceIso !== 'string' || Number.isNaN(Date.parse(sinceIso))) throw new TypeError('listReconcileOrders needs an ISO cutoff.');
     const rows = await db.many(
       `SELECT ${ORDER_COLUMNS} FROM policy_slot_payments p
-       WHERE p.status_rank = 0
+       WHERE p.created_at >= ?
+         AND (p.status_rank = 0
           OR (p.status = 'paid' AND NOT EXISTS (
-                SELECT 1 FROM payment_events e WHERE e.order_row_id = p.id AND e.event_type IN ('payment.captured', 'order.paid')))
-       ORDER BY p.created_at, p.id LIMIT ?`,
-      [Math.min(Math.max(1, Number(limit) || 20), 100)]);
+                SELECT 1 FROM payment_events e WHERE e.order_row_id = p.id AND e.event_type IN ('payment.captured', 'order.paid'))))
+       ORDER BY p.created_at DESC, p.id LIMIT ?`,
+      [sinceIso, Math.min(Math.max(1, Number(limit) || 20), 100)]);
     return rows.map(row => ({ ...orderOf(row), verifyOnly: row.status === 'paid' }));
   }
 }

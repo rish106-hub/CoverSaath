@@ -121,6 +121,18 @@ test('create: double tap answers 201 then 200 reused with the same orderId and o
   assert.equal(await app.count(OPEN_ORDERS, [a.householdId]), 1);
 });
 
+test('create: a concurrent create waits past a slow provider answer, reuses the order and never answers 503', opts, async t => {
+  const app = await startApp(t);
+  const a = await app.household('slow-provider');
+  // Longer than the pool's 5 s lock timeout, shorter than the 10 s provider timeout.
+  app.stub.delayNext(6000);
+  const [one, two] = await Promise.all([app.create(a), app.create(a)]);
+  assert.ok([200, 201].includes(one.status) && [200, 201].includes(two.status), `${one.status} ${two.status}`);
+  assert.equal(one.json.orderId, two.json.orderId);
+  assert.equal(app.orderCalls().length, 1);
+  assert.equal(await app.count(OPEN_ORDERS, [a.householdId]), 1);
+});
+
 test('create: two concurrent creates leave one open order row and both answers carry the same orderId', opts, async t => {
   const app = await startApp(t);
   const a = await app.household('concurrent');

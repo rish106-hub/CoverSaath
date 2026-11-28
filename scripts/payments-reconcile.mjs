@@ -3,7 +3,7 @@
 //   node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --reconcile [--limit <n>]
 //   node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --purge-orphans [--limit <n>]
 // Modes:
-//   --reconcile      Reads the orders to check (unpaid, superseded or not, plus paid orders with no captured fact, oldest first), asks Razorpay for each order's payments and applies every
+//   --reconcile      Reads the orders to check (unpaid, superseded or not, plus paid orders with no captured fact, newest first, only those created in the last 7 days), asks Razorpay for each order's payments and applies every
 //                    captured, authorized or failed payment as a fact through the shared apply path. This recovers a payment whose webhook
 //                    and checkout verify were both lost. Event id is 'reconcile:<payment_id>:<status>', so a second run adds nothing.
 //                    Counts extra_capture (a second captured payment on a paid order) and unconfirmed_paid (an order paid by checkout verify
@@ -18,6 +18,7 @@ import { pathToFileURL } from 'node:url';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
+const RECONCILE_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 const ORPHAN_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 // Razorpay payment status -> stored event type. 'created' (no attempt yet) and 'refunded' (money went back, so the order is not paid)
 // produce no fact: the apply path has no event type for them and a refunded payment must never mark an order paid.
@@ -51,7 +52,9 @@ export async function runReconcile({ database, client, applier, repository, mode
   const counts = { orders: 0, applied: 0, duplicate: 0, skipped: 0, mismatch: 0, failed_orders: 0, paid: 0, extra_capture: 0, unconfirmed_paid: 0 };
   // WHY not only open orders: a superseded order can still be paid by a customer holding its checkout, and an order marked paid by checkout
   // verify alone has no captured fact yet. Both need the provider's word.
-  const reconcileOrders = await repository.listReconcileOrders(database, cappedLimit);
+  // WHY a 7-day window, newest first: abandoned and failed orders never end, so an unbounded oldest-first list would re-read stale rows forever.
+  const sinceIso = new Date(clock().getTime() - RECONCILE_WINDOW_MS).toISOString();
+  const reconcileOrders = await repository.listReconcileOrders(database, cappedLimit, sinceIso);
   for (const order of reconcileOrders) {
     counts.orders += 1;
     let payments;
@@ -62,7 +65,7 @@ export async function runReconcile({ database, client, applier, repository, mode
       counts.failed_orders += 1;
       continue;
     }
-    if (order.verifyOnly && !payments.some(payment => payment.status === 'captured')) counts.unconfirmed_paid += 1;
+    if (order.verifyOnly && !payments.some(payment => payment.paymentId === order.paymentId && payment.status === 'captured')) counts.unconfirmed_paid += 1;
     for (const payment of payments) {
       const eventType = EVENT_TYPE_BY_PAYMENT_STATUS[payment.status];
       if (!eventType) {

@@ -77,6 +77,10 @@ export function createPolicySlotService({ repository, access, env = process.env,
       };
       const placed = database
         ? await database.transaction(async () => {
+          // WHY 15 s, transaction-local: the lock holder calls the provider inside this transaction (10 s provider timeout), but the pool's
+          // lock_timeout is 5 s, so a waiting tap would fail with 503 while the first create is still in flight. 15 s is above the 10 s
+          // provider timeout and below the pool's 30 s idle-in-transaction timeout.
+          await database.one("SELECT set_config('lock_timeout', '15000', true)");
           await database.lock('payment_order_create', `${householdId}:${plan.id}`);
           return place();
         })
