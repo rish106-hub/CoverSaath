@@ -778,19 +778,20 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }
 
             // ADR 0039 D9: the own documents and facts did not answer; the insurer's wording for the linked plan may. Owner only, never the planner or rules
-            // (procedure questions are excluded here and insurer facts are filtered out of them above). Looked up even when an own clause or passage was found:
+            // (procedure questions search it too, for answer text and model input; the planner inputs stay facts-only, see relevant and plan above). Looked up even when an own clause or passage was found:
             // a weak own hit (a schedule row that only names the topic) must not hide the wording that answers it (G5). The lines are the model's extra
             // passages in the SAME call (one call per turn), labelled as the insurer's text; with no model they answer only when nothing of the person's own does.
             let insurerLines = [];
             let insurerModelLines = [];
-            const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && intent !== 'procedure_planning'
+            const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0
               && (contentTerms(asked).length > 0 || generalExclusion) && context.holdingIds.length > 0;
             // Chat sync point (ADR 0037 addendum, 2026-11-24): the insurer's wording is where most terms live, so a wording question on a holding whose
             // pack has not landed yet nudges the handoff (outbox jobs only, never an FSS call from this request) and waits, bounded by the turn deadline
             // (a reserve is kept for the model call) and the abort signal, until the pack is readable. Still not there: a "still fetching" answer, never
             // "your documents don't say".
             let wordingPending = false;
-            if (insurerSearched && fssHandoff && !(await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds }))) {
+            // WHY not for procedure turns: the planner answer rests on stored facts, so a missing pack must not hold the turn; wording found is an extra.
+            if (insurerSearched && fssHandoff && intent !== 'procedure_planning' && !(await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds }))) {
               const states = [];
               for (const holdingId of context.holdingIds.slice(0, MAX_HOLDINGS)) {
                 // Bounded like the wait: an aborted turn or one too close to its deadline stops nudging (each nudge can take the household lock).
@@ -849,7 +850,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }));
             const modelPassages = [...ownPassages, ...insurerPassages];
             // On the insurer-only path the model gets the insurer lines alone: no own fact, so code's framing (the insurer's wording, not your documents) stays true.
-            const insurerOnly = ownPassages.length === 0 && insurerPassages.length > 0;
+            // A procedure turn keeps relevant and plan for the model: the planner answer rests on the person's own facts.
+            const insurerOnly = intent !== 'procedure_planning' && ownPassages.length === 0 && insurerPassages.length > 0;
             // Every topic the question names is answered by a stored fact with no open conflict: code answers it, no model call (cost, latency,
             // and the model can only restate the same value). Procedure planning keeps its own path.
             // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
@@ -873,8 +875,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // be checked against the wrong wording).
               // The model read the lines and found no answer: code does not override that with a quote dump or an off-question fact (dev: 0/46 correct).
               // A provider failure or an answer that cites nothing is not that verdict: those keep the quote fallback below.
+              // A procedure turn with plan checks answers from the planner; the insurer's wording is added after it, never in place of it.
+              const planKept = intent === 'procedure_planning' && (plan?.checks.length ?? 0) > 0;
               const modelSaidUnknown = model?.failed === 'model_unknown' && (model.calls ?? 0) > 0;
-              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty && !modelSaidUnknown;
+              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty && (!modelSaidUnknown || intent === 'procedure_planning');
               text = showInsurerDeterministic ? insurerDeterministic.text : deterministicBase.text;
               answerSource = 'deterministic';
               usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
@@ -888,7 +892,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (model && !model.failed && !modelRestsOnNothing) {
                 text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
-                if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn });
+                if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
               } else if (model?.failed) assistantMeta = { modelStatus: model.failed, ...(model.errorClass ? { modelErrorClass: model.errorClass } : {}) };
               // A paid call still ran: its usage and cost are kept on the stored turn.
@@ -898,11 +902,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && !modelSaidUnknown && (model.failed || modelRestsOnNothing)) {
                 showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = [];
               }
-              // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source.
+              // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
               let declinedAfterUnknown = false;
-              if (answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
+              if (intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
                 const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
+              }
+              // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
+              // The own-and-insurer source line is used because the answer rests on the person's own facts as well as the wording.
+              if (planKept && answerSource === 'deterministic') {
+                text = deterministicBase.text; usedFacts = deterministicBase.usedFacts; declinedAfterUnknown = false;
+                showInsurerDeterministic = insurerLines.length > 0;
+                if (showInsurerDeterministic) text = `${text}\n\n${insurerDeterministic.text.replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE)}`;
               }
               const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown ? clauseHits : [];
 
