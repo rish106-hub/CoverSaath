@@ -1,0 +1,70 @@
+# Runbook: AWS EC2 trial host
+
+Scope: the lean AWS deployment from ADR 0043 (one EC2 instance in `ap-southeast-2`, API + ClamAV + Caddy + local PostgreSQL in Docker). Synthetic data only. Production stays on Fly (`fly-deploy.md`).
+
+## Sign in
+
+```sh
+aws login --region ap-southeast-2     # browser sign-in; short-term credentials
+aws configure set region ap-southeast-2
+aws sts get-caller-identity
+```
+
+The project allows only `ap-southeast-2`; any other Region fails at sign-in.
+
+## Create the host (once)
+
+1. Key pair, saved straight to disk and never printed:
+   `aws ec2 create-key-pair --key-name coversaath-syd --key-type ed25519 --query KeyMaterial --output text > ~/.ssh/coversaath-syd.pem && chmod 400 ~/.ssh/coversaath-syd.pem`
+2. Security group in the default VPC: TCP 22 from `$(curl -s https://checkip.amazonaws.com)/32`, TCP 80 and 443 from `0.0.0.0/0`.
+3. Instance: AMI from `/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64`, `t4g.small`, `HttpTokens=required`, 20 GB gp3 `Encrypted=true`, public IP, tag `Name=coversaath-api`.
+4. On the host: `dnf install docker`, enable it, add a 2 GB `/swapfile`.
+
+## Deploy or update the code
+
+From the repository root on a laptop:
+
+```sh
+git archive --format=tar.gz HEAD | ssh coversaath-syd 'sudo mkdir -p /opt/coversaath/src && sudo tar -xzf - -C /opt/coversaath/src'
+COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh connect-db.sh local-db.sh init-db.mjs smoke.sh coversaath.service \
+  | ssh coversaath-syd 'cd /tmp && tar -xzf - && sudo install -m 755 *.sh /opt/coversaath/ && sudo install -m 644 app.env init-db.mjs /opt/coversaath/ \
+     && sudo install -m 644 coversaath.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable coversaath.service'
+ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-api . && sudo /opt/coversaath/start.sh'
+```
+
+`git archive` ships committed files only, so nothing git-ignored (such as `.env.local`) reaches the host. Migrations are not run by `start.sh`; after a code change that adds one, run `sudo /opt/coversaath/local-db.sh` (safe to repeat, keeps data and keys).
+
+## First database setup
+
+- Local database (default, no external secret): `ssh coversaath-syd sudo /opt/coversaath/local-db.sh`. It starts PostgreSQL, creates `coversaath_aws`, applies and validates the schema, writes `/etc/coversaath/secrets.env` and starts the API.
+- Hosted Supabase instead: `ssh -t coversaath-syd sudo /opt/coversaath/connect-db.sh` in a real terminal (hidden input). Errors print only a code, for example `28P01` (wrong password) or `3D000` (database missing).
+
+## Check it
+
+```sh
+curl -s https://<ip-with-dashes>.sslip.io/api/v1/ready
+ssh coversaath-syd sudo /opt/coversaath/smoke.sh
+```
+
+`smoke.sh` runs on the host (the bootstrap token never leaves it) and goes through the public HTTPS address: health, ready, household, a bad-token 401, case, consent, a synthetic PDF upload and the ClamAV result (`clean`). It makes no paid call. Each run leaves one synthetic household behind.
+
+## Stop, start, IP changes
+
+- Stop to save money: `aws ec2 stop-instances --instance-ids <id>`. Start: `aws ec2 start-instances --instance-ids <id>`.
+- After a start the public IP changes. `coversaath.service` runs `start.sh` at boot, which renames the HTTPS host; update `HostName` for `coversaath-syd` in `~/.ssh/config`.
+- If your own IP changes, SSH times out: `aws ec2 authorize-security-group-ingress --group-id <sg> --protocol tcp --port 22 --cidr $(curl -s https://checkip.amazonaws.com)/32` and revoke the old rule.
+
+## Back up the keys
+
+`sudo cat /etc/coversaath/secrets.env` in your own terminal only, into a password manager. Never paste it into a chat or commit it. Losing the encryption keys makes sealed columns unreadable.
+
+## Tear down
+
+```sh
+aws ec2 terminate-instances --instance-ids <id>
+aws ec2 wait instance-terminated --instance-ids <id>
+aws ec2 delete-security-group --group-id <sg>
+aws ec2 delete-key-pair --key-name coversaath-syd && rm -f ~/.ssh/coversaath-syd.pem
+```
+
+Terminating deletes the disk and the local database with it.

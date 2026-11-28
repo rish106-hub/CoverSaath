@@ -1,0 +1,14 @@
+[Unit]
+Description=CoverSaath API and HTTPS proxy
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/coversaath/start.sh
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target
