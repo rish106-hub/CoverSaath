@@ -26,6 +26,8 @@ const REWRITES = Object.freeze([
   [/\bhospitali[sz]ation\b/g, ' hospitalisation '],
   [/\bintensive\s+care(?:\s+unit)?\b/g, ' icu '],
   [/\bmilega\b|\bmilegi\b|\bhoga\b|\bhogi\b/g, ' cover '],
+  // "Cost of the sum insured" asks for the premium, which the bank does not answer: an unknown word stops the match.
+  [/\b(?:cost|price)\s+of\s+(?:the\s+|my\s+)?sum\s+insured\b|\bsum\s+insured\s+(?:ka\s+|ki\s+|ke\s+)?(?:cost|price)\b/g, ' premium '],
   // A cost noun followed by "covered" asks yes/no ("are maternity expenses covered" = "is maternity covered").
   [/\b(?:charges?|costs?|expenses?|bills?)\s+(?:are\s+|is\s+)?(?:covered|cover|paid|payable|included|reimbursed|allowed)\b/g, ' cover '],
   // Words that say "covered" in other ways.
@@ -103,8 +105,9 @@ function oneEditApart(a, b) {
   return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
 // Real words one letter away from a bank word; they are never read as a typo of it ("paternity" is not "maternity", "dental" is not "mental").
+// Compared in stemmed form, like the question words ("files" reaches here as "file", "waived" as "waiv").
 const NOT_TYPOS = new Set(['paternity', 'dental', 'rental', 'renal', 'rest', 'dent', 'files', 'miles', 'tiles', 'knew', 'boom', 'roof', 'doom', 'honor',
-  'trace', 'brace', 'bones', 'organic', 'model', 'modem', 'limb', 'lime', 'mask', 'task']);
+  'trace', 'brace', 'bones', 'organic', 'model', 'modem', 'limb', 'lime', 'mask', 'task', 'waived', 'waive', 'cancer'].map(word => stem(word)));
 // The phrasing's own word for each question word, or null when some question word is not in the phrasing, or when two question words
 // land on the same phrasing word ("maternity paternity" must not collapse into "maternity").
 function alignTo(queryWords, phrasingWords) {

@@ -48,6 +48,7 @@ test('near-miss and decline phrasings never match (they keep their old answer)',
     'maternity ka cost kya hai', 'delivery ka bill kya hai', 'daycare ka cost kya hai', 'ayush ka bill kya hai',
     'maternity paternity covered kya', 'mental dental covered kya', 'paternity covered kya', 'is dental covered',
     'kaun covered hai maternity mein', 'copay kab hai', 'who pays copay kya', 'when is copay applied',
+    'ped waived kya', 'maternity waived kya', 'cataract waived kya', 'cancer refund kya hai', 'sum insured ka cost kya hai',
   ];
   for (const question of never) assert.equal(matchQuestion(question), null, question);
 });
