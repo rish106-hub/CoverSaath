@@ -73,7 +73,14 @@ ssh coversaath-syd sudo /opt/coversaath/smoke.sh
 
 Scripts: `ops/aws/fss/`. Secrets in `/etc/fss/secrets.env` (root only: `DATABASE_URL`, `S3_*` for the document bucket, `WEBHOOK_SETTINGS_ENCRYPTION_KEY`).
 
-Insurer documents live in S3 bucket `coversaath-fss-docs-659817810072-apse2` (private, versioned, SSE-S3; old versions expire after 30 days). Since 2026-11-28 the FSS reads it with `S3_ENDPOINT=https://s3.ap-southeast-2.amazonaws.com`, `S3_REGION=ap-southeast-2` and the access key of IAM user `coversaath-fss-s3`, which can only get, put, delete and list in that bucket. A static key is needed because the FSS S3 signer has no session-token support, so the instance role cannot be used. The Cloudflare R2 bucket is kept, unused, as a fallback: its settings are in `/etc/fss/secrets.env.r2-2026-11-28`; to roll back, copy that file over `secrets.env` and run `sudo /opt/fss/fss-start.sh`. Ingestion run from a laptop must point its `S3_*` settings at the AWS bucket too, or new documents never reach production.
+Insurer documents live in S3 bucket `coversaath-fss-docs-659817810072-apse2` (private, versioned, SSE-S3; old versions expire after 30 days). The FSS reads it with `S3_ENDPOINT=https://s3.ap-southeast-2.amazonaws.com`, `S3_REGION=ap-southeast-2` and `S3_CREDENTIALS=instance-role` (no access key in the file): each request signs with the `coversaath-ec2-data` instance role's temporary credentials from IMDSv2 (insurance-data-api #36). The role's `fss-docs-bucket` policy allows get, put and list on that bucket, no delete.
+
+Rollback, newest first, all on the FSS host:
+
+- Static key: `/etc/fss/secrets.env.static-key-2026-11-28` holds the key of IAM user `coversaath-fss-s3` (bucket-scoped). The key is **inactive**; reactivate it with `aws iam update-access-key --user-name coversaath-fss-s3 --access-key-id <id> --status Active`, copy the file over `secrets.env`, run `sudo /opt/fss/fss-start.sh`. The previous image is tagged `fss-api:pre-role-2026-11-28`.
+- Cloudflare R2: `/etc/fss/secrets.env.r2-2026-11-28`. R2 is no longer read and stops being a fallback once it is deleted.
+
+Ingestion run from a laptop needs the AWS bucket too: set `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` as above and take temporary credentials from `aws login` with `eval "$(aws configure export-credentials --format env)"`, then map them: `S3_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY S3_SESSION_TOKEN=$AWS_SESSION_TOKEN`. `sh ops/aws/local-env-to-aws.sh <env-file> --s3` rewrites the `S3_*` lines (backup kept) and lists, by name only, any setting that still names Fly, Supabase or Cloudflare. A laptop `DATABASE_URL` stays on a local PostgreSQL; never point it at production.
 
 ```sh
 # from the insurance-data-api repository
