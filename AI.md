@@ -14,7 +14,7 @@ Core rule: **deterministic code decides** consent, eligibility, money, release. 
 npm ci
 cp .env.example .env.local     # set DATABASE_URL, KNOWVIA_BOOTSTRAP_TOKEN (32+ chars), DOCUMENT_ENCRYPTION_KEY_BASE64
 npm run db:init                # migrate
-npm run dev                    # http://127.0.0.1:8787  (container/Fly listens on 8080)
+npm run dev                    # http://127.0.0.1:8787  (container listens on 8080)
 ```
 
 Tests need PostgreSQL 17 in `TEST_DATABASE_URL` (see [local-postgres runbook](docs/runbooks/local-postgres.md)). Add `REQUIRE_POSTGRES=1` or they skip silently.
@@ -43,8 +43,8 @@ Tests need PostgreSQL 17 in `TEST_DATABASE_URL` (see [local-postgres runbook](do
 | Model calls, privacy gate, budget | `src/features/ai-analysis/` |
 | Provider adapters | `src/integrations/` (import via `src/integrations/index.js` only) |
 | Column encryption, DB document bytes, profile answers | `src/backend/security/`, `src/features/input/encrypted-database-storage.js`, ADR 0013 |
-| Decisions | `docs/adr/` (0011 = Supabase + Fly, 0013 = encryption + RLS) |
-| Deploy and recovery | `docs/runbooks/fly-deploy.md` |
+| Decisions | `docs/adr/` (0011 = Supabase + Fly, superseded for hosting by 0043; 0013 = encryption + RLS) |
+| Deploy and recovery (production is AWS) | `docs/runbooks/aws-ec2.md` |
 | Run the demo journey (schedule + wording PDF, holding, chat) | `docs/runbooks/demo-journey.md` |
 | Product behaviour sources | `working/`, `building/` |
 
@@ -72,7 +72,9 @@ Check `AGENTS.md` in the directory you edit; `src/backend/` and `src/integration
 
 ## Gotchas
 
-- Names: public name is CoverSaath; `knowvia` identifiers (env vars, DB values, Fly app `knowvia-api`) stay until a compatibility plan exists.
+- Production is on AWS only (ADR 0043 addendum): API host `ssh coversaath-syd`, FSS host `ssh coversaath-fss`, runbook `docs/runbooks/aws-ec2.md`. Every deploy, migration, secret change and production check goes there. Fly is retired; do not use `flyctl` or `fly-deploy.md` for production work.
+
+- Names: public name is CoverSaath; `knowvia` identifiers (env vars, DB values) stay until a compatibility plan exists.
 - The API answers 403 to any `Host` other than loopback or a `PUBLIC_HOSTS` entry, and to any browser `Origin` except the dev one. There is no CORS. A UI must call it server-side (BFF), never from the browser.
 - Auth is a bearer token from `POST /api/v1/households` (needs the bootstrap token) or from `POST /api/v1/identity-sessions` (sign-in by the BFF; needs the identity credential and an allow-listed issuer). No OTP or member-invite routes exist.
 - No route serves PDF bytes or raw OCR text. `GET /api/v1/cases/{caseId}/read-facts` and `GET /api/v1/cases/{caseId}/passages?q=&limit=` (U5, ADR 0012 D9) return bounded, labelled values (a rule-read value, its page and a quote of at most 160 characters) and passage snippets (at most 280 characters) from the caller's own read documents; they make no model call, re-check the exact reading grant on every call, and are off (503 `READBACK_DISABLED`) unless `DOCUMENT_READBACK_ENABLED` is exactly `true`. Identity fields are never returned by `read-facts`; passages are best effort and fail closed (clauses that read as schedule content or hold an identity label are dropped, numbers and e-mails masked), owner only, with stronger masking still open (F3). Passages derive clauses on first use (an existing, erasable derived store).
