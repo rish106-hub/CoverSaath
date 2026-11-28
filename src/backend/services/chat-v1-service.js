@@ -15,6 +15,7 @@ import { INSURER_UNCHECKED_LABEL, modelSlotSuffix } from '../../features/insuran
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
 import { guardTurnAnswer } from './chat-answer-card.js';
 import { memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
@@ -645,7 +646,20 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }
             // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
-            if (env.CHAT_ROUTER_ENABLED === 'true' && memoryAnswer === null && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && schedulePointerAnswer(message) === null && scopeDecline(message) === null && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null })) {
+            const routable = memoryAnswer === null && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && schedulePointerAnswer(message) === null && scopeDecline(message) === null && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
+            // Question bank: a common question asked in other words (or Hinglish) gets its plain canonical question from code, so the router model is not called.
+            // Same conditions as the router (after every decline, only when the keyword path is unsure), with or without CHAT_ROUTER_ENABLED; a miss leaves the
+            // router path unchanged. WHY the canonical may stand in for `asked`: a bank hit accounts for every word of the message (matchQuestion), so the canonical
+            // drops nothing the person asked and the residual-term check below sees the same question.
+            if (env.CHAT_QUESTION_BANK_ENABLED === 'true' && routable) {
+              const hit = matchQuestion(message);
+              if (hit) {
+                route = { canonical: hit.canonical, sources: hit.sources };
+                ({ intent, factKeys, primaryKeys } = classifyChatMessage(hit.canonical, { hasProcedure: procedure !== null }));
+                try { onEvent?.({ event: 'chat_question_bank_hit', entry: hit.id }); } catch { /* logging never breaks a turn */ }
+              }
+            }
+            if (route === null && env.CHAT_ROUTER_ENABLED === 'true' && routable) {
               route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal });
               if (route?.canonical) ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
             }

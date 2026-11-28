@@ -259,3 +259,55 @@ test('history: isHistoryQuestion matches plain English history questions only', 
   for (const no of ['What is my waiting period before claim?', 'Is cataract covered earlier than 2 years?', 'What is the room rent limit?', 'Did I ask for a copay?', '', null, undefined])
     assert.equal(isHistoryQuestion(no), false, String(no));
 });
+
+// Question bank (CHAT_QUESTION_BANK_ENABLED): a common question in other words gets its canonical question from code, so the router is not called.
+const BANK_ON = { CHAT_ROUTER_ENABLED: 'true', CHAT_QUESTION_BANK_ENABLED: 'true' };
+
+test('question bank: a Hinglish room-rent question is answered from the fact with no router call', opts, async t => {
+  const s = await scenario(t, { env: BANK_ON, routes: [route('kitna', 'What is the room rent limit?', ['memory_fact'])] });
+  const answer = await ask(s, 'room rent kitna milega?');
+  assert.equal(answer.status, 'evidence_found');
+  assert.match(answer.answer, /5,000/);
+  assert.equal(s.calls.router, 0);
+});
+
+test('question bank: flag off (or not exactly true) keeps the router path unchanged', opts, async t => {
+  for (const flag of [undefined, 'TRUE', '1']) {
+    const s = await scenario(t, { env: { ...ROUTER_ON, CHAT_QUESTION_BANK_ENABLED: flag }, routes: [route('kitna', 'What is the room rent limit?', ['memory_fact'])] });
+    await ask(s, 'room rent kitna milega?');
+    assert.equal(s.calls.router, 1, String(flag));
+  }
+});
+
+test('question bank: a typo it can still place is answered with no router call', opts, async t => {
+  const s = await scenario(t, { env: BANK_ON, routes: [route('rant', 'What is the room rent limit?', ['memory_fact'])] });
+  const answer = await ask(s, 'room rant ki limit kya hai?');
+  assert.match(answer.answer, /5,000/);
+  assert.equal(s.calls.router, 0);
+});
+
+test('question bank: a question it does not know still goes to the router', opts, async t => {
+  const s = await scenario(t, { env: BANK_ON, routes: [route('chashma', 'Are spectacles covered?', ['insurer_terms'])] });
+  await ask(s, 'naya chashma ka paisa milega?');
+  assert.equal(s.calls.router, 1);
+});
+
+test('question bank: declines run first and keep their fixed answers', opts, async t => {
+  const s = await scenario(t, { env: BANK_ON });
+  assert.equal((await ask(s, 'Will my claim for room rent be approved?')).answer, CLAIM_DECISION_ANSWER);
+  assert.equal((await ask(s, 'Should I delay my surgery until the waiting period ends?')).answer, MEDICAL_ADVICE_ANSWER);
+  assert.equal(s.calls.router, 0);
+});
+
+test('question bank: with the router off, a bank hit still answers from the fact', opts, async t => {
+  const s = await scenario(t, { env: { CHAT_QUESTION_BANK_ENABLED: 'true' } });
+  assert.match((await ask(s, 'room rent kitna milega?')).answer, /5,000/);
+  assert.equal(s.calls.router, 0);
+});
+
+test('question bank: one extra word (condition, person, insurer) is never matched, so the router still sees the question', opts, async t => {
+  const s = await scenario(t, { env: BANK_ON });
+  const nuanced = ['cancer cover kitna hai', 'papa ka room rent kitna hai', 'HDFC policy ka room rent kitna hai', 'maternity ka cost kya hai', 'mental dental covered kya', 'copay kab hai'];
+  for (const message of nuanced) await ask(s, message);
+  assert.equal(s.calls.router, nuanced.length);
+});

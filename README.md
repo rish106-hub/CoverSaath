@@ -198,6 +198,7 @@ Every flag is off unless its value is exactly `true`. Enabling a flag does not c
 | `ANALYTICS_ENABLED` | Consent-gated analytics outbox and drain (also needs its own salt, key, host and an active consent grant) |
 | `VOICE_AUDIO_RETAIN` | Keeps a voice note's audio document; the transcript is stored either way, sealed |
 | `CHAT_ROUTER_ENABLED` | Model source router for chat turns the deterministic paths do not settle (ADR 0038) |
+| `CHAT_QUESTION_BANK_ENABLED` | Code-only question bank: common phrasings (incl. Hinglish) get a canonical question with no router call; runs before the router, after every decline |
 | `CHAT_MEMORY_FIRST_ENABLED` | Chat answers owner cover questions from the Household Cover Memory first (ADR 0041) |
 | `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over policy.md fact sentences for the owner (ADR 0039); never stored |
 | `PAYMENTS_ENABLED` | Paid policy slot routes (migration 067); off answers 503, status still answers |
