@@ -1,0 +1,10 @@
+[Unit]
+Description=CoverSaath nightly database backup to S3 (ADR 0043 addendum A6)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Set by the install step in docs/runbooks/aws-ec2.md: the arguments for this host.
+EnvironmentFile=/etc/coversaath-backup.env
+ExecStart=/opt/coversaath-backup/db-backup.sh $DB_CONTAINER $DB_USER $DB_NAME $S3_PREFIX
