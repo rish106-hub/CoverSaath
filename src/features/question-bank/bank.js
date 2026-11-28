@@ -4,7 +4,9 @@
 // An entry never holds an answer: answers differ per household and per policy, so a stored answer would be wrong for everyone else.
 //
 // Rules for an entry:
-// - `canonical` must classify to `expect` through the existing code (classifyChatMessage fact keys, or the memory intent). A test enforces it.
+// - `canonical` must classify to `expect.factKeys` through classifyChatMessage. A test enforces it.
+// - No entry targets a Household Cover Memory intent (renewal, premium, contact, TPA, members, hospitals): memory-first already reads those from
+//   the person's own words before the bank runs, and a bank hit there would only send the turn to weaker generic retrieval.
 // - `anchors` are the topic words; a question must contain at least one of them (after normalising) to match the entry at all.
 // - Phrasings are written by hand from common ways people ask. They are never copied from tests/fixtures/chat-quality/live-run-questions.json,
 //   which is kept as the held-out set that measures the bank. Kept apart from LAY_TO_POLICY (insurance-synonyms.js), which widens insurer search.
@@ -14,7 +16,6 @@
 const entry = (id, canonical, expect, sources, anchors, phrasings) => Object.freeze({ id, canonical, expect: Object.freeze(expect), sources: Object.freeze(sources), anchors: Object.freeze(anchors), phrasings: Object.freeze([canonical, ...phrasings]) });
 const FACT = ['memory_fact', 'insurer_terms'];
 const WORDING = ['insurer_terms', 'own_clauses'];
-const MEMORY = ['memory_fact'];
 
 export const QUESTION_BANK = Object.freeze([
   // Cover amount and limits
@@ -49,7 +50,7 @@ export const QUESTION_BANK = Object.freeze([
   entry('waiting_initial', 'What is the initial waiting period?', { factKeys: ['waiting_initial'] }, FACT, ['initial', 'first', '30'], [
     'is there a 30 day waiting period', 'first 30 days waiting', 'can i claim in the first month', 'initial waiting kitna hai']),
   entry('waiting_specific', 'What is the waiting period for specific diseases like cataract or hernia?', { factKeys: ['waiting_specific'] }, FACT, ['cataract', 'hernia', 'knee', 'joint', 'specific', 'specified', 'piles'], [
-    'specific disease waiting period', 'waiting for cataract surgery', 'waiting period for hernia', 'knee replacement waiting period', 'specified illness waiting']),
+    'specific disease waiting period', 'cataract waiting period', 'hernia waiting period', 'knee replacement waiting period', 'joint replacement waiting period', 'piles waiting period', 'waiting for cataract surgery', 'waiting period for hernia', 'specified illness waiting']),
   entry('waiting_all', 'What are the waiting periods?', { factKeys: ['waiting_initial', 'waiting_ped', 'waiting_specific'] }, FACT, ['waiting', 'wait'], [
     'what waiting periods apply', 'list all waiting periods', 'waiting period kya hai', 'how long do i have to wait', 'any waiting period in my policy']),
   entry('maternity', 'Is maternity covered and what is the waiting period?', { factKeys: ['waiting_maternity', 'maternity_covered'] }, FACT, ['maternity', 'pregnan', 'delivery'], [
@@ -57,10 +58,6 @@ export const QUESTION_BANK = Object.freeze([
   // Dates and money
   entry('policy_period', 'When does my policy expire?', { factKeys: ['renewal_date', 'end_date', 'policy_period', 'start_date'] }, FACT, ['expir', 'valid', 'period', 'end', 'till', 'until', 'start'], [
     'policy end date', 'till when am i covered', 'policy kab tak valid hai', 'what is the policy period', 'when did my policy start', 'policy validity']),
-  entry('renewal', 'When is my renewal due?', { memoryIntent: 'renewal' }, MEMORY, ['renew', 'renewal', 'due'], [
-    'renewal date', 'my renewal', 'when do i renew', 'when should i renew my policy', 'renewal kab hai', 'next renewal due']),
-  entry('premium', 'What is my premium?', { memoryIntent: 'premium' }, MEMORY, ['premium'], [
-    'how much premium do i pay', 'total premium amount', 'premium kitna hai', 'annual premium', 'what did i pay for the policy premium']),
   entry('grace', 'What is the grace period?', { factKeys: ['grace_period'] }, FACT, ['grace'], [
     'grace period for renewal', 'how many days grace', 'missed renewal grace period', 'grace period kitna hai']),
   entry('free_look', 'What is the free look period?', { factKeys: ['free_look_period'] }, FACT, ['free', 'look', 'cooling', 'return'], [
@@ -77,14 +74,6 @@ export const QUESTION_BANK = Object.freeze([
     'emergency admission intimation']),
   entry('claim_submit', 'What is the deadline to submit a reimbursement claim?', { factKeys: ['claim_submission_deadline'] }, FACT, ['submit', 'reimburse', 'deadline', 'file'], [
     'how many days to submit bills', 'reimbursement claim deadline', 'file a claim deadline', 'when should i submit documents for reimbursement']),
-  entry('contact', 'Whom do I call for a claim?', { memoryIntent: 'contact' }, MEMORY, ['helpline', 'tollfree', 'customer', 'grievance', 'call', 'contact'], [
-    'insurer helpline', 'claims helpline number', 'insurer customer care', 'toll free number of insurer', 'how do i contact the insurer']),
-  entry('tpa', 'Who is my TPA?', { memoryIntent: 'tpa' }, MEMORY, ['tpa', 'administrator'], [
-    'which tpa handles my claims', 'tpa name', 'third party administrator', 'tpa kaun hai']),
-  entry('covered_members', 'Who is covered under my policy?', { memoryIntent: 'covered' }, MEMORY, ['member'], [
-    'who all are covered', 'covered members', 'which members are covered']),
-  entry('network_hospitals', 'Which network hospitals can I use?', { memoryIntent: 'hospitals' }, MEMORY, ['network', 'hospital'], [
-    'network hospitals list', 'cashless hospitals near me', 'network hospital list']),
   // Benefits and exclusions answered from the insurer's wording
   entry('ayush', 'Is AYUSH treatment covered?', { factKeys: ['clause_ayush'] }, WORDING, ['ayush', 'ayurved', 'homeopath', 'unani'], [
     'ayurveda treatment covered', 'homeopathy covered', 'ayush cover', 'ayush ka cover hai kya']),

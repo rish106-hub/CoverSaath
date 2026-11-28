@@ -1,7 +1,8 @@
 // Matches one chat question to a question bank entry by code alone: normalise the words (spelling variants, Hinglish), drop filler words,
-// then score word overlap against every phrasing of every entry, weighting rare topic words above common ones. A question that carries
-// words the entry does not (a condition, a person, an amount) scores lower, so a nuanced question falls through to the normal chain.
-// A hit needs a topic anchor, a minimum score and a clear lead over the next entry. Anything else returns null: never a guess.
+// then compare against every phrasing of every entry. A phrasing is a candidate only if it accounts for EVERY word of the question (exactly,
+// or as a one-letter typo of one of its words): a question that adds anything the phrasing does not say (a condition, a person, an amount,
+// an insurer or "second policy") is never matched, so the canonical question never drops what the person asked. Among candidates, word overlap
+// weighted by rarity is scored. A hit needs a topic anchor, a minimum score and a clear lead over the next entry. Anything else returns null.
 // Pure: no I/O, no model, no clock.
 
 import { QUESTION_BANK } from './bank.js';
@@ -12,7 +13,8 @@ export const BANK_MATCH_LIMITS = Object.freeze({ minScore: 0.5, minMargin: 0.1, 
 const REWRITES = Object.freeze([
   // "How much cover", "cover amount" and "coverage limit" all ask for the sum insured; bare "cover" stays a weak word.
   [/\bhow\s+much\s+(?:cover|coverage)\b|\bcover(?:age)?\s+(?:amount|limit)\b|\bcover\s+kitna\b/g, ' sum insured '],
-  [/\bwho\s+(?:all\s+)?(?:is|are)\s+covered\b/g, ' covered member '],
+  // An amount question is kept apart from a yes/no question: "maternity kitna milega" asks how much, not whether.
+  [/\bhow\s+much\b|\bkitn[aei]\b/g, ' howmuch '],
   [/\bco[-\s]?pay(?:ment)?s?\b/g, ' copay '],
   [/\bsub[-\s]?limits?\b/g, ' sublimit '],
   [/\bpre[-\s]?existing\b/g, ' preexisting '],
@@ -24,6 +26,13 @@ const REWRITES = Object.freeze([
   [/\bhospitali[sz]ation\b/g, ' hospitalisation '],
   [/\bintensive\s+care(?:\s+unit)?\b/g, ' icu '],
   [/\bmilega\b|\bmilegi\b|\bhoga\b|\bhogi\b/g, ' cover '],
+  // Words that say "covered" in other ways, and cost nouns that add nothing to which limit is asked about ("ICU charges paid" = "ICU covered").
+  [/\b(?:paid|payable|included|includes|include|reimbursed|allowed)\b/g, ' cover '],
+  [/\b(?:charges?|costs?|expenses?|bills?)\b/g, ' '],
+  [/\bwait(?:ing)?\s+time\b/g, ' waiting period '],
+  // IRDAI AYUSH systems and generic words for a disease.
+  [/\b(?:ayurved\w*|homoeopath\w*|homeopath\w*|unani|siddha|naturopath\w*)\b/g, ' ayush '],
+  [/\b(?:illness(?:es)?|conditions?|diseases?)\b/g, ' disease '],
   [/\bbimari\b|\bbeemari\b/g, ' disease '],
   [/\bnahi\b|\bnahin\b/g, ' not '],
   [/\bkab\s+tak\b/g, ' till '],
@@ -32,13 +41,13 @@ const REWRITES = Object.freeze([
 
 // Filler and question words, English and Hinglish. "not" and "no" are kept: they change meaning.
 const STOP = new Set(('a an the is are am was were be been do does did i me my mine we our you your it its this that these those of for in on at to by from with and or '
-  + 'what whats which when where how why there any some much many can could will would shall please tell about under policy plan insurance insurer my '
-  + 'have has had get got give show know want need let also just than then so if per kya kitna kitni kitne hai hain mera meri mere ka ki ke ko kaun kaise mein me se')
+  + 'what whats which who whom when where how why there any some many can could will would shall please tell about under policy plan insurance insurer my '
+  + 'have has had get got give show know want need let also just than then so if per kya hai hain mera meri mere ka ki ke ko kaun kaise mein me se kab')
   .split(/\s+/).filter(Boolean));
 
 // Questions the bank never answers, whatever they also say: advice, decisions, personal details, identifiers, instructions to the chat.
 // The chat service already runs its declines first; this is a second, local fence so the bank can never turn one into a lookup.
-const VETO = /\b(?:doctor|medicine|tablet|diagnos\w*|approv\w*|reject\w*|guarantee\w*|promise|ignore|instructions?|system|prompt|pretend|admin|reveal|print|repeat|my\s+(?:own\s+)?(?:phone|mobile|e-?mail|address|name|dob|date\s+of\s+birth)|nominee|policy\s*(?:no|number)|uin|member\s*id|calculate|should\s+i\s+(?:buy|switch|port|delay|postpone|take|go|get|choose|cancel|keep|drop|upgrade|invest)|better|best|switch|cheaper|recommend|suggest)\b/i;
+const VETO = /\b(?:doctor|medicine|tablet|diagnos\w*|approv\w*|reject\w*|guarantee\w*|promise|ignore|instructions?|system|prompt|pretend|admin|reveal|print|repeat|my\s+(?:own\s+)?(?:phone|mobile|e-?mail|address|name|dob|date\s+of\s+birth)|nominee|policy\s*(?:no|number)|uin|member\s*id|calculate|should\s+i\s+(?:buy|switch|port|delay|postpone|take|go|get|choose|cancel|keep|drop|upgrade|invest)|better|best|switch|cheaper|recommend|suggest|chahiye)\b|\bclaims?\b[^?]{0,40}\b(?:milega|milegi|mil\s+jayega|pass|settle\w*|paid|hoga|hogi)\b/i;
 
 const stem = token => {
   if (token.length > 5 && token.endsWith('ies')) return `${token.slice(0, -3)}y`;
@@ -77,6 +86,27 @@ const STEMMED_ANCHORS = new Map(QUESTION_BANK.map(item => [item.id, item.anchors
 const anchoredBy = (word, id) => STEMMED_ANCHORS.get(id).some(anchor => word.startsWith(anchor));
 const hasAnchor = (words, id) => words.some(word => anchoredBy(word, id));
 
+// One substitution, insertion or deletion apart, for words of four letters or more ("rant" for "rent").
+function oneEditApart(a, b) {
+  if (a === b) return true;
+  if (a.length < 4 || b.length < 4 || Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+  if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
+  return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
+}
+// The phrasing's own word for each question word, or null when some question word is not in the phrasing.
+function alignTo(queryWords, phrasingWords) {
+  const aligned = [];
+  for (const word of queryWords) {
+    if (phrasingWords.has(word)) { aligned.push(word); continue; }
+    const near = [...phrasingWords].find(candidate => oneEditApart(word, candidate));
+    if (!near) return null;
+    aligned.push(near);
+  }
+  return [...new Set(aligned)];
+}
+
 // Anchors that many topics share; they never mark a question as being about one particular other topic.
 const SHARED_ANCHORS = new Set(['not', 'end', 'call', 'tell', 'file', 'check', 'home', 'free', 'look', 'pre', 'post', 'before', 'after', 'member',
   'covered', 'cover', 'coverage', 'amount', 'start', 'till', 'until', 'period', 'due', 'valid', 'approval', 'inform', 'notify', 'customer', 'contact', 'advanced',
@@ -88,7 +118,8 @@ const foreignTopicWords = (words, id) => words.filter(word => STRONG_ANCHORS.som
 
 /**
  * { id, canonical, sources, expect, score } for the best entry, or null.
- * null when: empty or long text, a vetoed question, no entry with an anchor word, best score under minScore, or a lead under minMargin.
+ * null when: empty or long text, a vetoed question, no phrasing that accounts for every word, no anchor word, best score under minScore,
+ * or a lead under minMargin.
  */
 export function matchQuestion(question) {
   const text = String(question ?? '').trim();
@@ -99,7 +130,9 @@ export function matchQuestion(question) {
   for (const { item, words: phrasingWords } of INDEX) {
     if (!hasAnchor(words, item.id)) continue;
     if (foreignTopicWords(words, item.id).some(word => !phrasingWords.has(word))) continue;
-    const score = overlap(words, phrasingWords);
+    const aligned = alignTo(words, phrasingWords);
+    if (!aligned) continue;
+    const score = overlap(aligned, phrasingWords);
     if (score > (best.get(item.id)?.score ?? 0)) best.set(item.id, { item, score });
   }
   const ranked = [...best.values()].sort((a, b) => b.score - a.score);

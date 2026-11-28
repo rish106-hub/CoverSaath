@@ -648,7 +648,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let route = null;
             const routable = memoryAnswer === null && !isRegistryIdQuestion(message) && !isClaimDecisionQuestion(message) && !isPersonalDataQuestion(message) && schedulePointerAnswer(message) === null && scopeDecline(message) === null && !isIdentityQuestion(message) && !isHistoryQuestion(message) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
             // Question bank: a common question asked in other words (or Hinglish) gets its plain canonical question from code, so the router model is not called.
-            // It runs exactly where the router would (after every decline, only when the keyword path is unsure); a miss leaves the router path unchanged.
+            // Same conditions as the router (after every decline, only when the keyword path is unsure), with or without CHAT_ROUTER_ENABLED; a miss leaves the
+            // router path unchanged. WHY the canonical may stand in for `asked`: a bank hit accounts for every word of the message (matchQuestion), so the canonical
+            // drops nothing the person asked and the residual-term check below sees the same question.
             if (env.CHAT_QUESTION_BANK_ENABLED === 'true' && routable) {
               const hit = matchQuestion(message);
               if (hit) {

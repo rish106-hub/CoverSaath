@@ -298,3 +298,15 @@ test('question bank: declines run first and keep their fixed answers', opts, asy
   assert.equal((await ask(s, 'Should I delay my surgery until the waiting period ends?')).answer, MEDICAL_ADVICE_ANSWER);
   assert.equal(s.calls.router, 0);
 });
+
+test('question bank: with the router off, a bank hit still answers from the fact and a nuanced question is left alone', opts, async t => {
+  const s = await scenario(t, { env: { CHAT_QUESTION_BANK_ENABLED: 'true' } });
+  assert.match((await ask(s, 'room rent kitna milega?')).answer, /5,000/);
+  assert.equal(s.calls.router, 0);
+});
+
+test('question bank: one extra word (condition, person, insurer) is never matched, so the router still sees the question', opts, async t => {
+  const s = await scenario(t, { env: BANK_ON });
+  for (const message of ['cancer cover kitna hai', 'papa ka room rent kitna hai', 'HDFC policy ka room rent kitna hai']) await ask(s, message);
+  assert.equal(s.calls.router, 3);
+});
