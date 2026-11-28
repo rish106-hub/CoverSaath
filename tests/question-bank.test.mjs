@@ -44,6 +44,10 @@ test('near-miss and decline phrasings never match (they keep their old answer)',
     'kya dental cover nahi hai', 'kya cover nahi hai diabetes mein', 'HDFC policy ka sum insured kitna hai', 'star policy ka cover kitna hai',
     'sum insured kitna hai dono policy mein', 'what is the room rent in my second policy', 'maternity kitna milega', 'room rent ka claim milega kya',
     'Is cataract surgery covered as day care?', 'tpa kaun hai', 'renewal kab hai',
+    // A cost noun asks for an amount, a real word near a bank word is not a typo, and "who" or "when" asks for a person or a date.
+    'maternity ka cost kya hai', 'delivery ka bill kya hai', 'daycare ka cost kya hai', 'ayush ka bill kya hai',
+    'maternity paternity covered kya', 'mental dental covered kya', 'paternity covered kya', 'is dental covered',
+    'kaun covered hai maternity mein', 'copay kab hai', 'who pays copay kya', 'when is copay applied',
   ];
   for (const question of never) assert.equal(matchQuestion(question), null, question);
 });

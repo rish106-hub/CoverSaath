@@ -26,9 +26,13 @@ const REWRITES = Object.freeze([
   [/\bhospitali[sz]ation\b/g, ' hospitalisation '],
   [/\bintensive\s+care(?:\s+unit)?\b/g, ' icu '],
   [/\bmilega\b|\bmilegi\b|\bhoga\b|\bhogi\b/g, ' cover '],
-  // Words that say "covered" in other ways, and cost nouns that add nothing to which limit is asked about ("ICU charges paid" = "ICU covered").
+  // A cost noun followed by "covered" asks yes/no ("are maternity expenses covered" = "is maternity covered").
+  [/\b(?:charges?|costs?|expenses?|bills?)\s+(?:are\s+|is\s+)?(?:covered|cover|paid|payable|included|reimbursed|allowed)\b/g, ' cover '],
+  // Words that say "covered" in other ways.
   [/\b(?:paid|payable|included|includes|include|reimbursed|allowed)\b/g, ' cover '],
-  [/\b(?:charges?|costs?|expenses?|bills?)\b/g, ' '],
+  // Any other cost noun asks for an amount: "maternity ka cost kya hai" must not become the yes/no "is maternity covered", so it reads as
+  // "how much" and only entries with an amount phrasing (room rent, ICU, ambulance) can take it.
+  [/\b(?:charges?|costs?|expenses?|bills?)\b/g, ' howmuch '],
   [/\bwait(?:ing)?\s+time\b/g, ' waiting period '],
   // IRDAI AYUSH systems and generic words for a disease.
   [/\b(?:ayurved\w*|homoeopath\w*|homeopath\w*|unani|siddha|naturopath\w*)\b/g, ' ayush '],
@@ -36,13 +40,16 @@ const REWRITES = Object.freeze([
   [/\bbimari\b|\bbeemari\b/g, ' disease '],
   [/\bnahi\b|\bnahin\b/g, ' not '],
   [/\bkab\s+tak\b/g, ' till '],
+  [/\bkab\b/g, ' when '],
+  [/\bkaun\b|\bwhom\b/g, ' who '],
   [/\bdin\b/g, ' day '],
 ]);
 
-// Filler and question words, English and Hinglish. "not" and "no" are kept: they change meaning.
+// Filler and question words, English and Hinglish. "not" and "no" are kept: they change meaning. "who" and "when" (and kaun, kab) are kept too:
+// they ask for a person or a date, so "copay kab hai" or "kaun covered hai maternity mein" only match a phrasing that also asks it.
 const STOP = new Set(('a an the is are am was were be been do does did i me my mine we our you your it its this that these those of for in on at to by from with and or '
-  + 'what whats which who whom when where how why there any some many can could will would shall please tell about under policy plan insurance insurer my '
-  + 'have has had get got give show know want need let also just than then so if per kya hai hain mera meri mere ka ki ke ko kaun kaise mein me se kab')
+  + 'what whats which where how why there any some many can could will would shall please tell about under policy plan insurance insurer my '
+  + 'have has had get got give show know want need let also just than then so if per kya hai hain mera meri mere ka ki ke ko kaise mein me se')
   .split(/\s+/).filter(Boolean));
 
 // Questions the bank never answers, whatever they also say: advice, decisions, personal details, identifiers, instructions to the chat.
@@ -95,16 +102,20 @@ function oneEditApart(a, b) {
   if (a.length === b.length) return a.slice(i + 1) === b.slice(i + 1);
   return a.length > b.length ? a.slice(i + 1) === b.slice(i) : a.slice(i) === b.slice(i + 1);
 }
-// The phrasing's own word for each question word, or null when some question word is not in the phrasing.
+// Real words one letter away from a bank word; they are never read as a typo of it ("paternity" is not "maternity", "dental" is not "mental").
+const NOT_TYPOS = new Set(['paternity', 'dental', 'rental', 'renal', 'rest', 'dent', 'files', 'miles', 'tiles', 'knew', 'boom', 'roof', 'doom', 'honor',
+  'trace', 'brace', 'bones', 'organic', 'model', 'modem', 'limb', 'lime', 'mask', 'task']);
+// The phrasing's own word for each question word, or null when some question word is not in the phrasing, or when two question words
+// land on the same phrasing word ("maternity paternity" must not collapse into "maternity").
 function alignTo(queryWords, phrasingWords) {
-  const aligned = [];
+  const aligned = new Set();
   for (const word of queryWords) {
-    if (phrasingWords.has(word)) { aligned.push(word); continue; }
-    const near = [...phrasingWords].find(candidate => oneEditApart(word, candidate));
-    if (!near) return null;
-    aligned.push(near);
+    let match = phrasingWords.has(word) ? word : null;
+    if (match === null && !NOT_TYPOS.has(word)) match = [...phrasingWords].find(candidate => oneEditApart(word, candidate)) ?? null;
+    if (match === null || aligned.has(match)) return null;
+    aligned.add(match);
   }
-  return [...new Set(aligned)];
+  return [...aligned];
 }
 
 // Anchors that many topics share; they never mark a question as being about one particular other topic.

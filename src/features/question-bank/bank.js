@@ -24,7 +24,7 @@ export const QUESTION_BANK = Object.freeze([
     'sum insured kitna hai', 'mera cover kitna hai', 'how many lakhs cover', 'policy cover amount']),
   entry('room_rent', 'What is the room rent limit?', { factKeys: ['room_rent_limit', 'room_rent_text', 'room_category'] }, FACT, ['room'], [
     'how much room rent is allowed', 'room rent cap per day', 'which room category can i take', 'is there a limit on room charges', 'can i take a private room',
-    'room rent kitna milega', 'room ka limit kya hai', 'single private room allowed', 'room rent per day limit']),
+    'room rent kitna milega', 'room ka limit kya hai', 'single private room allowed', 'room rent per day limit', 'room charges per day limit']),
   entry('icu', 'What is the ICU limit?', { factKeys: ['icu_limit', 'icu_limit_text'] }, FACT, ['icu', 'intensive'], [
     'how much is covered for icu', 'icu charges limit per day', 'is intensive care covered', 'icu ka kitna milega', 'icu room limit']),
   entry('copay', 'What is the co-pay?', { factKeys: ['copay_percent', 'copay_zone_percent'] }, FACT, ['copay'], [
@@ -57,7 +57,7 @@ export const QUESTION_BANK = Object.freeze([
     'is maternity covered', 'maternity waiting period', 'is pregnancy covered', 'delivery expenses covered', 'maternity cover milega kya', 'is childbirth covered maternity']),
   // Dates and money
   entry('policy_period', 'When does my policy expire?', { factKeys: ['renewal_date', 'end_date', 'policy_period', 'start_date'] }, FACT, ['expir', 'valid', 'period', 'end', 'till', 'until', 'start'], [
-    'policy end date', 'till when am i covered', 'policy kab tak valid hai', 'what is the policy period', 'when did my policy start', 'policy validity']),
+    'policy end date', 'till when am i covered', 'policy kab tak valid hai', 'what is the policy period', 'when did my policy start', 'when does my policy end', 'policy validity']),
   entry('grace', 'What is the grace period?', { factKeys: ['grace_period'] }, FACT, ['grace'], [
     'grace period for renewal', 'how many days grace', 'missed renewal grace period', 'grace period kitna hai']),
   entry('free_look', 'What is the free look period?', { factKeys: ['free_look_period'] }, FACT, ['free', 'look', 'cooling', 'return'], [
@@ -86,7 +86,7 @@ export const QUESTION_BANK = Object.freeze([
   entry('domiciliary', 'Is domiciliary hospitalisation covered?', { factKeys: [] }, WORDING, ['domiciliary', 'home'], [
     'treatment at home covered', 'home hospitalisation', 'domiciliary treatment']),
   entry('organ_donor', 'Are organ donor expenses covered?', { factKeys: [] }, WORDING, ['organ', 'donor'], [
-    'organ donor cover', 'donor expenses for transplant', 'organ transplant donor costs']),
+    'organ donor cover', 'is the donor covered for a transplant', 'organ transplant donor covered']),
   entry('modern_treatment', 'Are modern treatments like robotic surgery covered?', { factKeys: [] }, WORDING, ['modern', 'robotic', 'advanced'], [
     'modern treatment methods covered', 'robotic surgery covered', 'advanced treatments cover']),
   entry('health_checkup', 'Is a free health check-up included?', { factKeys: [] }, WORDING, ['checkup', 'check'], [
