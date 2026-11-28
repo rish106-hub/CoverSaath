@@ -3,7 +3,8 @@
 # synthetic household, a case, document-processing consent, a synthetic PDF upload, the ClamAV scan result, and,
 # when the frontend runs, a sign-up through its BFF.
 # Run on the host as root (the bootstrap token never leaves the machine): sudo /opt/coversaath/smoke.sh
-# Synthetic data only. Makes no paid provider call (OCR and models stay off on this host).
+# Synthetic data only. Calls no model; the upload carries only document_processing consent, so it is scanned but not read
+# by OCR (0 provider calls on the 2026-11-28 run with the Fly feature flags on).
 set -euo pipefail
 
 SECRETS=/etc/coversaath/secrets.env
