@@ -18,14 +18,16 @@ public_hostname() {
 
 host=$(public_hostname)
 
-printf '%s {\n\treverse_proxy 127.0.0.1:8080\n}\n' "$host" > "$APP_DIR/Caddyfile"
+# The API on the bare name; the frontend app (frontend.sh, loopback port 3200) on app.<name>. The frontend container
+# restarts by itself through Docker, so this script only routes to it.
+printf '%s {\n\treverse_proxy 127.0.0.1:8080\n}\napp.%s {\n\treverse_proxy 127.0.0.1:3200\n}\n' "$host" "$host" > "$APP_DIR/Caddyfile"
 chmod 644 "$APP_DIR/Caddyfile"
 docker rm -f coversaath-caddy >/dev/null 2>&1 || true
 docker run -d --name coversaath-caddy --restart unless-stopped --network host \
   --log-opt max-size=10m --log-opt max-file=3 \
   -v "$APP_DIR/Caddyfile:/etc/caddy/Caddyfile:ro" -v caddy_data:/data -v caddy_config:/config \
   "$CADDY_IMAGE" >/dev/null
-echo "Public address: https://$host"
+echo "Public address: https://$host (app: https://app.$host)"
 
 if [ ! -f "$SECRETS" ]; then
   echo "Database not connected yet. Run: sudo $APP_DIR/connect-db.sh"
