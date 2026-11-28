@@ -17,6 +17,8 @@ The owner wants to learn and run the backend on their own AWS project. The AWS p
 - D5. Security group: SSH from the owner's IP only; 80 and 443 public. Ports 8080 and 5432 are never opened.
 - D6. Provider features (OCR, models, embeddings) stay off on this host, so it makes no paid call.
 
+- D7. The Knowvia Frontend app runs on the same host (owner chose "frontend too", 2026-11-28): built from the frontend repository's `main` (`ops/aws/frontend.Dockerfile`), listening on `127.0.0.1:3200`, served by Caddy at `app.<public-ip>.sslip.io`. Its BFF calls the API at `http://127.0.0.1:8080`, which the API's host guard already allows as loopback, so no API setting changes. No extra server and no extra cost.
+
 ## Consequences
 
 - Cost: about USD 20 a month from Free plan credits while running; stopping the instance leaves only the disk.
