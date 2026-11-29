@@ -10,7 +10,7 @@ const ORDERS = /^\/api\/v1\/households\/([^/]+)\/policy-slots\/orders$/;
 const VERIFY = /^\/api\/v1\/households\/([^/]+)\/policy-slots\/verify$/;
 
 /** Resolves a response, or null when the path is not this route. */
-export async function handlePolicySlotRoute({ req, url, principal, services, readBody }) {
+export async function handlePolicySlotRoute({ req, url, principal, services, readBody, metrics = null }) {
   let match;
   if (req.method === 'GET' && (match = STATUS.exec(url.pathname))) {
     return { status: 200, body: await services.policySlots.status({ principal, householdId: match[1], orderId: url.searchParams.get('orderId') }) };
@@ -25,7 +25,13 @@ export async function handlePolicySlotRoute({ req, url, principal, services, rea
   }
   if (req.method === 'POST' && (match = VERIFY.exec(url.pathname))) {
     const body = await readBody(req);
-    return { status: 200, body: await services.policySlots.verify({ principal, householdId: match[1], orderId: body?.orderId, paymentId: body?.paymentId, signature: body?.signature }) };
+    return {
+      status: 200,
+      body: await services.policySlots.verify({
+        principal, householdId: match[1], orderId: body?.orderId, paymentId: body?.paymentId, signature: body?.signature,
+        onExtraCapture: () => metrics?.recordPaymentExtraCapture?.('checkout'),
+      }),
+    };
   }
   return null;
 }

@@ -1,6 +1,16 @@
 # Latest iteration
 
-State of `origin/main` at d1f167c (PR #148 merged), updated 2026-11-15 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. Prototype. **Deployed** (updated 2026-11-28): AWS, two EC2 hosts in `ap-southeast-2` (API host and FSS host, each with a local PostgreSQL 17), ADR 0043 addendum, runbook [aws-ec2](../runbooks/aws-ec2.md). All production work targets AWS. Fly is retired (machines stopped 2026-11-28).
+State of `origin/main` at 42b8e30 (PR #300 merged) plus the payments follow-ups, updated 2026-11-29 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. **Live for real users since 2026-11-29**: production holds real personal data; everything outside the production database stays synthetic. **Deployed** (updated 2026-11-28): AWS, two EC2 hosts in `ap-southeast-2` (API host and FSS host, each with a local PostgreSQL 17), ADR 0043 addendum, runbook [aws-ec2](../runbooks/aws-ec2.md). All production work targets AWS. Fly is retired (machines stopped 2026-11-28).
+
+## 2026-11-28 to 2026-11-29
+
+| PR | What |
+|---|---|
+| #288 | Razorpay test-mode payments for the Rs 199 policy slot (the 2026-11-27 branch below), merged. Off unless `PAYMENTS_ENABLED` is exactly `true`. Sandbox run and BFF counterpart still open (#291). |
+| #290 | Chat T9: insurer line reach for lay and procedure questions; product UINs cut from wording windows. |
+| #292 | Code-only question bank before the model router (off unless `CHAT_QUESTION_BANK_ENABLED=true`). |
+| #293 to #300 | Production moved from Fly to AWS (API host and FSS host, local PostgreSQL 17 each), nightly database backups to S3, docs say production is AWS only and holds real user data. |
+| Payments review follow-ups (#291) | Order create keeps one Razorpay order across a database transaction retry; extra captures counted in `payment_extra_captures_total{source}`. |
 
 ## 2026-11-27
 
@@ -95,13 +105,13 @@ Related and pre-existing: `REFERENCE_DATA_ENABLED` (reference import), `SARVAM_O
 - Analytics consent: no consent UI exists and the consent and notice wording is a draft. **FOR LEGAL REVIEW.**
 - Retention for expired (not revoked) consent is an open owner decision (review F3): expiry blocks new use but does not erase derived data.
 - Voice transcript storage, cross-border model calls (Anthropic, Voyage) and all consent, privacy and notice wording are drafts. **FOR LEGAL REVIEW.**
-- Not verified against live providers or a hosted database: tests use local stubs and a local PostgreSQL 17 with pgvector.
-- Migrations up to 066 are applied on Supabase (2026-11-14, owner approved); a new migration still needs owner approval per environment.
+- Tests use local stubs and a local PostgreSQL 17 with pgvector. Paid provider runs (Gemini) are on hold by owner choice; the chat model arm and the digest rebuild wait on that (#240, #202).
+- Migrations run 001 to 075 (075 `payment_events`). Production runs them on the AWS API host (`docs/runbooks/aws-ec2.md`); a new migration still needs owner approval per environment.
 - Rate limit and model budget are shared through PostgreSQL (ADR 0014 addendum); the scan worker and the evidence in-flight cap are still per process.
-- Not reviewed: docs and code of this run were built without independent review agents (owner standing order).
+- Reviews: the no-review order was lifted on 2026-11-19; migration, consent, security, money and AI changes get an independent Opus review again.
 
 ## Resume
 
-1. `AI.md`, `AGENTS.md`, this file, then `docs/exec-plans/active/complete-run-state.md`.
-2. Demo journey: [demo-journey runbook](../runbooks/demo-journey.md). Wave D remaining work: deploy (explicit owner "deploy now" per environment), secret sweep.
+1. `AI.md`, `AGENTS.md`, this file, then the open issues on the project board.
+2. Demo journey: [demo-journey runbook](../runbooks/demo-journey.md). Deploys go to AWS only, with an explicit owner "deploy now" ([aws-ec2](../runbooks/aws-ec2.md)).
 3. Checks before claiming done: `npm run check`, `npm run eval:safety`, `git diff --check`, `gitleaks git .`.

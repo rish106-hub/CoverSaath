@@ -378,7 +378,10 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       try {
         const received = await services.paymentWebhook.receive({ rawBody, headers: req.headers });
         metrics?.recordPaymentWebhook?.(received.result);
-        if (received.extraCapture) metrics?.recordPaymentWebhook?.('extra_capture');
+        if (received.extraCapture) {
+          metrics?.recordPaymentWebhook?.('extra_capture');
+          metrics?.recordPaymentExtraCapture?.('webhook');
+        }
         return { status: 200, body: { result: received.result } };
       } catch (error) {
         // The service names the counter label ('signature_invalid' or 'body_invalid') on the errors it refuses with.
@@ -444,7 +447,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     const holdingsRoute = await handleHoldingsRoute({ req, url, principal, services });
     if (holdingsRoute) return holdingsRoute;
     const holdingHospitals = await handleHoldingHospitalsRoute({ req, url, principal, services }); if (holdingHospitals) return holdingHospitals;
-    const policySlot = await handlePolicySlotRoute({ req, url, principal, services, readBody }); if (policySlot) return policySlot;
+    const policySlot = await handlePolicySlotRoute({ req, url, principal, services, readBody, metrics }); if (policySlot) return policySlot;
     const holdingFacts = await handleHoldingFactsRoute({ req, url, principal, services }); if (holdingFacts) return holdingFacts;
     const holdingIntake = await handleHoldingIntakeRoute({ req, url, principal, services }); if (holdingIntake) return holdingIntake;
     const holdingMemoryDocument = await handleHoldingMemoryDocumentRoute({ req, url, principal, services }); if (holdingMemoryDocument) return holdingMemoryDocument;

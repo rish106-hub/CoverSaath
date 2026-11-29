@@ -13,6 +13,8 @@ export const PRIVACY_GATE_REFUSAL_CODES = Object.freeze([
 ]);
 // Outcomes of the signed Razorpay webhook (ADR 0042 D3). Any other value is not counted.
 export const PAYMENT_WEBHOOK_RESULTS = Object.freeze(['applied', 'duplicate', 'ignored', 'orphan', 'mismatch', 'extra_capture', 'signature_invalid', 'body_invalid']);
+// Where a second captured payment on an already paid order was seen: checkout verify or the signed webhook. Any other value is not counted.
+export const PAYMENT_EXTRA_CAPTURE_SOURCES = Object.freeze(['checkout', 'webhook']);
 const REFUSAL_LABELS = PRIVACY_GATE_REFUSAL_CODES.map(code => code.toLowerCase());
 
 export const statusClass = status => (Number.isInteger(status) && status >= 200 && status <= 599 ? `${Math.floor(status / 100)}xx` : 'other');
@@ -26,6 +28,7 @@ export function createServerMetrics({ maxSeries } = {}) {
   const modelCost = registry.counter({ name: 'model_cost_micro_usd_total', help: 'Model spend in micro-USD (one millionth of a dollar).' });
   const refusals = registry.counter({ name: 'privacy_gate_refusals_total', help: 'Requests or jobs refused by the privacy gate, by gate code.', labels: { code: oneOf(REFUSAL_LABELS) } });
   const paymentWebhookResults = registry.counter({ name: 'payment_webhook_results_total', help: 'Razorpay webhook outcomes.', labels: { result: oneOf(PAYMENT_WEBHOOK_RESULTS) } });
+  const paymentExtraCaptures = registry.counter({ name: 'payment_extra_captures_total', help: 'Second captured payments on an already paid order, by where they were seen.', labels: { source: oneOf(PAYMENT_EXTRA_CAPTURE_SOURCES) } });
   const budgetRatio = registry.gauge({ name: 'model_budget_used_ratio', help: 'Reserved plus spent model budget divided by the project cap (0 to 1).' });
   const budgetMaxUsd = registry.gauge({ name: 'model_budget_max_usd', help: 'Project model budget cap in USD.' });
   const queueDepth = registry.gauge({ name: 'document_work_queue_depth', help: 'Documents waiting for a malware scan or byte deletion.' });
@@ -57,6 +60,10 @@ export function createServerMetrics({ maxSeries } = {}) {
     /** One webhook outcome. Only the closed set of results is counted; any other value is ignored. */
     recordPaymentWebhook(result) {
       if (PAYMENT_WEBHOOK_RESULTS.includes(result)) paymentWebhookResults.inc({ result });
+    },
+    /** One extra capture (an operator must look at it). Only the closed set of sources is counted; any other value is ignored. */
+    recordPaymentExtraCapture(source) {
+      if (PAYMENT_EXTRA_CAPTURE_SOURCES.includes(source)) paymentExtraCaptures.inc({ source });
     },
     setBudget({ maxUsd, reservedUsd, spentUsd }) {
       if (![maxUsd, reservedUsd, spentUsd].every(Number.isFinite) || maxUsd <= 0) return;

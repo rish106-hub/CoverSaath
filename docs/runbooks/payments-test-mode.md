@@ -90,6 +90,10 @@ node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --purge-orph
 - Exit codes: 0 ok, 1 coded refusal or failure (for example `PAYMENTS_NOT_CONFIGURED`), 2 usage error.
 - There is no refund mode.
 
+An extra capture seen live (checkout verify or webhook) also raises `payment_extra_captures_total{source}` on `GET /api/v1/metrics` and logs `payment_extra_capture` with ids only ([alerts](alerts.md)).
+
+Order create holds one database connection while it waits for another tap's Razorpay create on the same household (lock wait at most 15 s). The pool is 10 per process, so watch `db_pool_waiting_clients` before real traffic and raise the pool only if the database has room.
+
 ## Webhook secret rotation
 
 Rotate when the secret may have leaked, or on a schedule. The backend accepts the current secret first and then the previous one, so no delivery is lost during the swap.

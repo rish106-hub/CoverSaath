@@ -63,3 +63,15 @@ groups:
         annotations:
           summary: "Database pool is more than 80% in use on a machine"
           runbook: "docs/runbooks/alerts.md#coversaathdbconnectionshigh"
+
+      - alert: CoverSaathPaymentExtraCapture
+        # Any second captured payment on an already paid order (checkout verify or webhook). There is no refund path, so a person must
+        # check the order in the Razorpay dashboard.
+        expr: |
+          sum(increase(payment_extra_captures_total[15m])) > 0
+        for: 0m
+        labels:
+          severity: page
+        annotations:
+          summary: "A paid policy-slot order received a second captured payment"
+          runbook: "docs/runbooks/alerts.md#coversaathpaymentextracapture"

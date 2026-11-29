@@ -94,12 +94,17 @@ async function startPaymentApp(t, { env: envOverrides = {}, logger, wrapServices
     const line = scraped.text.split('\n').find(row => row.startsWith(`payment_webhook_results_total{result="${result}"}`));
     return line ? Number(line.split(' ').at(-1)) : 0;
   };
+  const extraCaptureCount = async source => {
+    const scraped = await send('GET', '/api/v1/metrics', { headers: { authorization: `Bearer ${BOOTSTRAP_TOKEN}` } });
+    const line = scraped.text.split('\n').find(row => row.startsWith(`payment_extra_captures_total{source="${source}"}`));
+    return line ? Number(line.split(' ').at(-1)) : 0;
+  };
   const createOrder = (world, key, overrides = {}) => repository.insertOrder({
     householdId: world.household, adultId: world.adult, planId: 'policy_slot', orderId: `order_TEST${key}`, amountPaise: AMOUNT, currency: 'INR', ...overrides,
   }).then(result => result.order);
   const orderRow = orderId => db.one('SELECT status, status_rank, payment_id, paid_at, attempted_at, household_id FROM policy_slot_payments WHERE order_id = ?', [orderId]);
   const eventRows = () => db.many('SELECT * FROM payment_events ORDER BY received_at, id');
-  return { fresh, db, stub, warns, services, repository, worldA, worldB, serviceEnv, send, post, metricCount, createOrder, orderRow, eventRows, clock };
+  return { fresh, db, stub, warns, services, repository, worldA, worldB, serviceEnv, send, post, metricCount, extraCaptureCount, createOrder, orderRow, eventRows, clock };
 }
 
 const paymentEntity = (orderId, paymentId, status, { amount = AMOUNT, currency = 'INR', extra = {} } = {}) => ({
@@ -276,6 +281,7 @@ test('extra capture: second captured payment on a paid order is recorded, counte
   const second = paymentHook(app.stub, 'payment.captured', 'order_TESText1', 'pay_TESText2', 'captured');
   assert.deepEqual((await app.post(second)).json, { result: 'applied' });
   assert.equal(await app.metricCount('extra_capture'), 1);
+  assert.equal(await app.extraCaptureCount('webhook'), 1);
   const warned = app.warns.filter(entry => entry.code === 'PAYMENT_EXTRA_CAPTURE');
   assert.equal(warned.length, 1);
   assert.deepEqual(Object.keys(warned[0]).sort(), ['code', 'event', 'orderRowId', 'paymentId']);
