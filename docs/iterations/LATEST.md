@@ -10,7 +10,7 @@ State of `origin/main` at 42b8e30 (PR #300 merged) plus the payments follow-ups,
 | #290 | Chat T9: insurer line reach for lay and procedure questions; product UINs cut from wording windows. |
 | #292 | Code-only question bank before the model router (off unless `CHAT_QUESTION_BANK_ENABLED=true`). |
 | #293 to #300 | Production moved from Fly to AWS (API host and FSS host, local PostgreSQL 17 each), nightly database backups to S3, docs say production is AWS only and holds real user data. |
-| Payments review follow-ups (#291) | Order create keeps one Razorpay order across a database transaction retry; extra captures counted in `payment_extra_captures_total{source}`. |
+| #301 (payments review follow-ups, #291) | Order create keeps one Razorpay order across a database transaction retry; extra captures counted in `payment_extra_captures_total{source}`. |
 
 ## 2026-11-27
 
