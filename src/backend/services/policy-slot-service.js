@@ -56,6 +56,10 @@ export function createPolicySlotService({ repository, access, env = process.env,
       // price is handed back as it is; one at an old price is superseded so the household never pays a stale amount.
       // WHY the lock spans the provider call: it is held across the one Razorpay create (10 s timeout, no retry), so a second tap waits and
       // then reuses the open order instead of minting a second Razorpay order. Without a database handle (unit use) there is no lock.
+      // WHY minted once per call: database.transaction retries the whole callback on a serialization failure or deadlock (db.js). The
+      // provider order and its receipt id are kept across those retries, so a retry saves the same Razorpay order instead of minting a
+      // second unused one.
+      let minted = null;
       const place = async () => {
         const open = await repository.findOpenOrder(householdId, plan.id);
         if (open) {
@@ -63,8 +67,11 @@ export function createPolicySlotService({ repository, access, env = process.env,
           await repository.supersede(householdId, open.id);
         }
         // The receipt is the local row id, so a provider order can always be matched back to its row.
-        const id = newOrderRowId();
-        const created = await razorpay().createOrder({ amountPaise: plan.amountPaise, receipt: id });
+        if (!minted) {
+          const receipt = newOrderRowId();
+          minted = { id: receipt, created: await razorpay().createOrder({ amountPaise: plan.amountPaise, receipt }) };
+        }
+        const { id, created } = minted;
         const { order, inserted } = await repository.insertOrder({
           id, householdId, adultId: principal.adultId, planId: plan.id, orderId: created.orderId, amountPaise: created.amountPaise, currency: created.currency,
         });
@@ -89,7 +96,8 @@ export function createPolicySlotService({ repository, access, env = process.env,
       return placed.answer;
     },
 
-    async verify({ principal, householdId, orderId, paymentId, signature }) {
+    /** `onExtraCapture` (optional) is called once when this verify finds a second captured payment on an already paid order (the route counts it). */
+    async verify({ principal, householdId, orderId, paymentId, signature, onExtraCapture = null }) {
       requireEnabled();
       await access.requireHousehold(principal, householdId, { write: true });
       if (![orderId, paymentId, signature].every(v => typeof v === 'string' && v.length > 0)) throw coded('PAYMENT_FIELDS_REQUIRED', 'Order, payment and signature are required.', 400);
@@ -107,6 +115,7 @@ export function createPolicySlotService({ repository, access, env = process.env,
       // A second captured payment on an already paid order is an extra charge the operator must see; telemetry never fails the call.
       if (applied.extraCapture) {
         try { onWarn?.('PAYMENT_EXTRA_CAPTURE', { orderRowId: applied.order.id, paymentId }); } catch { /* observability only */ }
+        try { onExtraCapture?.(); } catch { /* observability only */ }
       }
       const current = await repository.findOrder(householdId, orderId);
       return { status: current.status, paid: current.status === 'paid', ...(await summary(householdId)) };

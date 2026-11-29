@@ -111,6 +111,8 @@ test('server metrics: status classes, closed-set refusal codes, spend and pool r
   metrics.recordPrivacyRefusal('RESTRICTED_EVIDENCE');
   metrics.recordPrivacyRefusal('NOT_A_GATE_CODE');
   metrics.recordPrivacyRefusal(PAN);
+  metrics.recordPaymentExtraCapture('checkout');
+  metrics.recordPaymentExtraCapture('refund');
   metrics.setBudget({ maxUsd: 10, reservedUsd: 1, spentUsd: 7 });
   metrics.setPool({ total: 9, idle: 1, waiting: 2, max: 10 });
   metrics.setQueueDepth(3);
@@ -123,6 +125,8 @@ test('server metrics: status classes, closed-set refusal codes, spend and pool r
   assert.match(text, /model_calls_total\{task="extract_policy",outcome="budget_refused"\} 1\n/);
   assert.match(text, /privacy_gate_refusals_total\{code="restricted_evidence"\} 1\n/);
   assert.equal((text.match(/privacy_gate_refusals_total\{/g) ?? []).length, 1, 'only closed-set gate codes are counted');
+  assert.match(text, /payment_extra_captures_total\{source="checkout"\} 1\n/);
+  assert.equal((text.match(/payment_extra_captures_total\{/g) ?? []).length, 1, 'only closed-set extra-capture sources are counted');
   assert.match(text, /model_budget_used_ratio 0\.8\n/);
   assert.match(text, /db_pool_utilisation_ratio 0\.8\n/);
   assert.match(text, /db_pool_connections\{state="idle"\} 1\n/);

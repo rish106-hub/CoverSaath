@@ -103,3 +103,54 @@ test('slots: off unless PAYMENTS_ENABLED is exactly true (no gate, order routes 
   await slots.assertCanAddSchedule({ householdId: 'h1', contentSha256: 'c'.repeat(64) });
   await assert.rejects(slots.createOrder({ principal, householdId: 'h1' }), { code: 'PAYMENTS_DISABLED', statusCode: 503 });
 });
+
+test('slots: a transaction retry (serialization failure or deadlock) saves the same Razorpay order instead of minting a second one', async () => {
+  const repo = memoryRepo({ used: 1 });
+  const inserted = [];
+  const insertOrder = repo.insertOrder;
+  repo.insertOrder = async row => { inserted.push(row); return insertOrder(row); };
+  let creates = 0;
+  const razorpay = createRazorpayClient({ env, fetchImpl: async () => { creates += 1; return new Response(JSON.stringify({ id: `order_R${creates}`, amount: 19900, currency: 'INR' }), { status: 200 }); } });
+  // Stand-in for db.transaction: the first attempt runs, is rolled back (its row is discarded) and the whole callback runs again,
+  // as db.js does on 40001 or 40P01.
+  const database = {
+    async one() { return null; },
+    async lock() {},
+    async transaction(fn) {
+      await fn();
+      repo.rows.clear();
+      return fn();
+    },
+  };
+  const slots = createPolicySlotService({ repository: repo, access, env, client: razorpay, applier: repo.applier, database });
+  const order = await slots.createOrder({ principal, householdId: 'h1' });
+  assert.equal(creates, 1, 'one Razorpay order across both attempts');
+  assert.equal(order.orderId, 'order_R1');
+  assert.equal(order.reused, false);
+  assert.equal(inserted.length, 2);
+  assert.equal(inserted[0].id, inserted[1].id, 'the receipt row id is kept across the retry');
+  assert.equal(inserted[1].orderId, 'order_R1');
+});
+
+test('slots: when another tap saved an open order between attempts, the retry answers that order as reused and saves nothing new', async () => {
+  const repo = memoryRepo({ used: 1 });
+  let creates = 0;
+  const razorpay = createRazorpayClient({ env, fetchImpl: async () => { creates += 1; return new Response(JSON.stringify({ id: `order_M${creates}`, amount: 19900, currency: 'INR' }), { status: 200 }); } });
+  const database = {
+    async one() { return null; },
+    async lock() {},
+    async transaction(fn) {
+      await fn();
+      // The first attempt is rolled back; meanwhile another tap committed its own open order at the current price.
+      repo.rows.clear();
+      repo.rows.set('order_OTHER', { id: 'row-other', orderId: 'order_OTHER', amountPaise: 19900, currency: 'INR', status: 'created', paymentId: null, supersededAt: null });
+      return fn();
+    },
+  };
+  const slots = createPolicySlotService({ repository: repo, access, env, client: razorpay, applier: repo.applier, database });
+  const order = await slots.createOrder({ principal, householdId: 'h1' });
+  assert.equal(creates, 1);
+  assert.equal(order.orderId, 'order_OTHER');
+  assert.equal(order.reused, true);
+  assert.deepEqual([...repo.rows.keys()], ['order_OTHER']);
+});

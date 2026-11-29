@@ -104,7 +104,13 @@ async function startApp(t, { env: envOverrides = {} } = {}) {
     request.on('error', reject);
     request.end(hook.rawBody);
   });
-  return { db, stub, warns, webhook, services, send, household, slots, create, verify, orderCalls, count };
+  // One series of the bootstrap-only metrics scrape, or 0 when the series has not been counted yet.
+  const metric = async series => {
+    const scraped = await send('GET', '/api/v1/metrics', { token: BOOTSTRAP_TOKEN });
+    const line = scraped.text.split('\n').find(row => row.startsWith(series));
+    return line ? Number(line.split(' ').at(-1)) : 0;
+  };
+  return { db, stub, warns, webhook, services, send, household, slots, create, verify, orderCalls, count, metric };
 }
 
 test('create: double tap answers 201 then 200 reused with the same orderId and one Razorpay call', opts, async t => {
@@ -162,11 +168,15 @@ test('verify: a second captured payment on a paid order warns PAYMENT_EXTRA_CAPT
   // Ids only: no amount, e-mail or contact.
   assert.deepEqual(Object.keys(warned[0]).sort(), ['code', 'event', 'orderRowId', 'paymentId']);
   assert.equal(warned[0].paymentId, payB.paymentId);
+  // The extra capture is counted by where it was seen, so an alert can fire on it.
+  assert.equal(await app.metric('payment_extra_captures_total{source="checkout"}'), 1);
   const hook = app.stub.signedWebhook('payment.captured', {
     payment: { entity: { id: payB.paymentId, entity: 'payment', amount: AMOUNT, currency: 'INR', status: 'captured', order_id: orderId } },
   });
   assert.equal((await app.webhook(hook)).status, 200);
   assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_EXTRA_CAPTURE').length, 1);
+  assert.equal(await app.metric('payment_extra_captures_total{source="checkout"}'), 1);
+  assert.equal(await app.metric('payment_extra_captures_total{source="webhook"}'), 0, 'the webhook for an extra capture verify already counted is not counted again');
   assert.equal((await app.db.one('SELECT status FROM policy_slot_payments WHERE order_id = ?', [orderId])).status, 'paid');
 });
 

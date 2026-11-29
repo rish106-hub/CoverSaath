@@ -17,6 +17,8 @@ Decision record: ADR 0019. Synthetic data only. Rules live in `ops/alerts.rules.
 | `privacy_gate_refusals_total` | counter | `code` | Closed set of gate codes (`restricted_evidence`, `privacy_gate_malformed`, ...), counted where a refusal reaches an HTTP error or a failed structuring job. |
 | `document_work_queue_depth` | gauge | none | Documents waiting for a malware scan or byte deletion (the database row is the queue). |
 | `db_pool_connections`, `db_pool_waiting_clients`, `db_pool_max_connections`, `db_pool_utilisation_ratio` | gauge | `state` (`in_use`, `idle`) on the first | Pool of this process. |
+| `payment_webhook_results_total` | counter | `result` | Razorpay webhook outcome: `applied`, `duplicate`, `ignored`, `orphan`, `mismatch`, `extra_capture`, `signature_invalid`, `body_invalid`. |
+| `payment_extra_captures_total` | counter | `source` (`checkout`, `webhook`) | A second captured payment on an already paid order, counted where it was first seen. Alert `CoverSaathPaymentExtraCapture` pages on any increase. |
 | `metrics_series_dropped_total` | counter | `metric` | Non-zero means a label tried to exceed the series cap (500 per metric). Treat as a bug. |
 
 Rules for new metrics: register in `src/shared/metrics/server-metrics.js`; labels are route templates, status classes or closed-set words; never an id, name, document, prompt, error message or any request text. A label value that is not allowed, or that the log scrubber would change, is recorded as `other`. Re-run `node --test tests/metrics.test.mjs`.
@@ -34,6 +36,9 @@ Gate refusals rose at least threefold over the 6-hour baseline, minimum 10 in 15
 
 ### CoverSaathDbConnectionsHigh
 Connections in use above 80% of the pool (default 10) on one machine for 5 minutes. Check `db_pool_waiting_clients` and slow routes (`coversaath:http_request_duration_seconds:p95`). Raise the pool only if the database pooler has room; the provider-side connection count is not measured here.
+
+### CoverSaathPaymentExtraCapture
+A paid policy-slot order received a second captured payment in the last 15 minutes (`payment_extra_captures_total`, `source` says checkout verify or webhook). Find the order from the `payment_extra_capture` log line (order row id and payment id only) and check it in the Razorpay dashboard. There is no refund path in code (ADR 0042 A5); what to do with the extra charge is an owner decision.
 
 ## Known gaps
 
