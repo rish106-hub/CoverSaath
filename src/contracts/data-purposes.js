@@ -115,6 +115,8 @@ export const DATA_REGISTRY = Object.freeze({
     ['id', 'household_id', 'member_id', 'holding_id', 'kind', 'declared_to_insurer', 'document_id', 'consent_grant_id', 'declared_by_adult_id', 'revision', 'created_at', 'updated_at']),
   // Who is insured under a holding and the conditions its schedule lists for them (migration 076): the printed name, listed conditions and
   // insured-since are sealed. FOR LEGAL REVIEW: family members' names and conditions, children included.
+  // Two purposes: rows read from a document rest on the document_processing (reading) grant and the store re-checks it on write; owner-added
+  // rows rest on profile_intake. The table entry names profile_intake (the owner-facing purpose); the column registry lists both.
   holding_members: entry('profile_intake',
     { identity: ['printed_name_enc'], health_or_policy_content: ['listed_conditions_enc'], demographic: ['insured_since_enc'] },
     ['id', 'household_id', 'holding_id', 'source', 'document_id', 'consent_grant_id', 'row_key', 'relation_printed', 'page', 'block_index', 'member_id', 'relation_to_owner', 'state', 'conditions_answered_at', 'insurer_check_answered_at', 'revision', 'created_at', 'updated_at']),

@@ -14,7 +14,14 @@ import { createStoredPagesReader } from './readable-document.js';
 
 // A log code, not a thrown error: the failure line must never carry an error message, which could echo a printed name.
 export const HOLDING_MEMBERS_REFRESH_FAILED = 'HOLDING_MEMBERS_REFRESH_FAILED';
-const REFRESH_SKIPS = new Set(['CONSENT_REQUIRED', 'DOCUMENT_NOT_FOUND', 'HOLDING_NOT_FOUND']);
+// INVALID_REQUEST: the store refused this document's rows (a shape it does not accept). One odd document must not stop the others.
+const REFRESH_SKIPS = new Set(['CONSENT_REQUIRED', 'DOCUMENT_NOT_FOUND', 'HOLDING_NOT_FOUND', 'INVALID_REQUEST']);
+
+// The store accepts at most 20 listed items of at most 200 characters each, and a schedule cell can be a whole paragraph. The items are
+// capped here so a long cell is stored cut short instead of failing the whole refresh.
+const MAX_CONDITION_ITEMS = 20;
+const MAX_CONDITION_TEXT = 200;
+const cappedItems = items => items.map(item => String(item).slice(0, MAX_CONDITION_TEXT)).filter(item => item.length > 0).slice(0, MAX_CONDITION_ITEMS);
 
 // The extractor's row keys are positions (page:block:row), so two documents of one holding can print different people under the same key.
 // The store is unique on (holding, row key); a digest of the document id keeps each document's rows apart and the key short and stable.
@@ -56,7 +63,7 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
           rowKey: documentRowKey(documentId, member.rowKey),
           printedName: member.printedName,
           relationPrinted: member.relation,
-          listedConditions: member.listedConditions.length || member.listedConditionsRaw.length ? { ids: member.listedConditions, raw: member.listedConditionsRaw } : null,
+          listedConditions: member.listedConditions.length || member.listedConditionsRaw.length ? { ids: cappedItems(member.listedConditions), raw: cappedItems(member.listedConditionsRaw) } : null,
           insuredSince: member.insuredSince,
           page: member.page,
           blockIndex: member.blockIndex,

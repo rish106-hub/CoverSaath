@@ -158,6 +158,27 @@ test('adversarial nominee, proposer, agent, TPA, header and empty rows never bec
   for (const name of ['Biju Thomas', 'Gurpreet Sandhu', 'Harjit Sandhu', 'Imran Qureshi']) assert.ok(!namesOf(result).includes(name), name);
 });
 
+test('F2 adversarial party headings printed with a colon guard the next table (colon, space and case variants)', () => {
+  const partyTable = table([['Name', 'Relationship', 'Share'], ['Biju Thomas', 'Mother', '100%']]);
+  const memberTable = table([['Insured Name', 'Relationship'], ['Tara Rao', 'Self']]);
+  const headings = [
+    'Nominee Details:', 'NOMINEE DETAILS :', 'nominee details：', 'Nominee:', 'Agent Details:', 'AGENT DETAILS :',
+    'TPA Details:', 'Tpa Details :', 'Proposer Details:', 'Appointee Details:',
+  ];
+  for (const heading of headings) {
+    // The party table is skipped and the real insured table that follows it is still read.
+    const result = extractInsuredMembers([{ page: 1, blocks: [paragraph(heading), partyTable, paragraph('Insured members'), memberTable] }]);
+    assert.deepEqual(namesOf(result), ['Tara Rao'], heading);
+    // Same heading with a label-first table (Name / Relationship down column 1) must not become a member either.
+    const labelFirst = table([['Name', 'Biju Thomas'], ['Relationship', 'Mother']]);
+    assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [paragraph(heading), labelFirst] }])), [], `${heading} label-first`);
+  }
+  // Key-value lines after the heading are guarded too.
+  assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [paragraph('Nominee Details:\nName: Biju Thomas\nRelationship: Mother')] }])), []);
+  // A colon heading for the insured members is not a party heading and still reads.
+  assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [paragraph('Insured Members:'), memberTable] }])), ['Tara Rao']);
+});
+
 test('adversarial nominee table printed with plain headers under a nominee heading is skipped', () => {
   const pages = [{ page: 1, blocks: [
     paragraph('Nominee details'),

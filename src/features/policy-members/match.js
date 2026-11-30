@@ -6,7 +6,8 @@
 //
 // Rules, in order of trust:
 // 1. Name: casefolded token-set equality after removing honorifics. Never partial ("Sunita" is not "Sunita Verma", "Varma"
-//    is not "Verma"). Two household members with the same full name are ambiguous, so neither matches.
+//    is not "Verma"). Two household members with the same full name are ambiguous, so neither matches. When the owner is the
+//    proposer and the printed relation is specific and contradicts the member's relationship, the name does not match.
 // 2. Relation only: used only when the owner is the proposer (printed relations are relative to the proposer, so otherwise
 //    they say nothing about the owner) and exactly one household member has that relation.
 // 3. A household member is never assigned to two printed rows. Name claims beat relation claims; a contested relation-only
@@ -23,29 +24,25 @@ function nameKey(name) {
   return tokens.length === 0 ? null : tokens.sort().join(' ');
 }
 
-// A household list that mixes households is never trusted blindly: use the stated household, else the majority one; a tie
-// means we cannot tell which is the account owner's household, so nobody is matched.
+// A household list that mixes households is never trusted blindly: only members of the stated household are used. There is
+// deliberately no majority fallback: guessing the owner's household from the list could hand another family's member to a
+// printed row, and a wrong-person match is the worst failure here.
 function trustedHouseholdMembers(household, householdId) {
+  if (typeof householdId !== 'string' || householdId === '') return [];
   const members = Array.isArray(household) ? household.filter(member => member && member.memberId) : [];
-  let reference = householdId ?? null;
-  if (reference === null) {
-    const counts = new Map();
-    for (const member of members) counts.set(member.householdId, (counts.get(member.householdId) ?? 0) + 1);
-    const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]);
-    if (ranked.length === 0 || (ranked.length > 1 && ranked[0][1] === ranked[1][1])) return [];
-    reference = ranked[0][0];
-  }
-  return members.filter(member => member.householdId === reference);
+  return members.filter(member => member.householdId === householdId);
 }
 
 const byRowKey = (a, b) => (a.rowKey < b.rowKey ? -1 : a.rowKey > b.rowKey ? 1 : 0);
 
 // printed: [{ rowKey, printedName, relationPrinted }] from extractInsuredMembers.
 // household: [{ memberId, householdId, name, relationship }] with names already unsealed by the caller.
+// householdId is required: the account owner's household. Without it the result is empty.
 export function proposeMatches({ printed, household, ownerIsProposer, householdId = null } = {}) {
   const rows = (Array.isArray(printed) ? printed : []).filter(row => row && row.rowKey !== undefined && row.rowKey !== null)
     .slice().sort(byRowKey);
   if (rows.length === 0) return [];
+  if (typeof householdId !== 'string' || householdId === '') return [];
   const members = trustedHouseholdMembers(household, householdId);
 
   const membersByName = new Map();
@@ -64,7 +61,11 @@ export function proposeMatches({ printed, household, ownerIsProposer, householdI
   for (const row of rows) {
     const key = nameKey(row.printedName);
     const candidates = key === null ? [] : membersByName.get(key) ?? [];
-    if (candidates.length === 1 && !claimed.has(candidates[0].memberId)) {
+    // A printed relation that names a specific person and contradicts the household member's relationship means a different person
+    // with the same name (a father is not his same-named son), so the name alone is not enough and the step asks.
+    const printedRelation = relationOfRow(row);
+    const contradicts = printedRelation !== null && !RELATIONS_TOO_VAGUE_TO_MATCH.has(printedRelation) && candidates.length === 1 && printedRelation !== candidates[0].relationship;
+    if (candidates.length === 1 && !contradicts && !claimed.has(candidates[0].memberId)) {
       claimed.add(candidates[0].memberId);
       results.set(row.rowKey, { memberId: candidates[0].memberId, basis: 'name' });
     }
