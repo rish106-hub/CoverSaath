@@ -108,7 +108,7 @@ test('a raw string in a gated slot is refused by the seal', () => {
 
 test('the prompt carries version policy-digest-v1 and the seven rules; page text stays in the reference', () => {
   assert.equal(POLICY_DIGEST_PROMPT_VERSION, 'policy-digest-v1');
-  assert.match(purposePromptVersion(POLICY_DIGEST_BUILD_TASK), /^grounded-pack-v1\/policy_digest_build@grounded-v\d+$/);
+  assert.match(purposePromptVersion(POLICY_DIGEST_BUILD_TASK), /^grounded-pack-v2\/policy_digest_build@grounded-v\d+$/);
   const contract = buildPromptContract(POLICY_DIGEST_BUILD_TASK, input());
   assert.ok(contract.system.includes('policy-digest-v1'));
   for (const phrase of [/exactly one document id as ref/, /copies? (?:its|a) quote|copies a quote verbatim|character for character/, /Every number in statement must appear in quote/, /never convert or compute/,

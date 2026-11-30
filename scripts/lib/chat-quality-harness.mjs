@@ -36,10 +36,10 @@ export function stubAgent(mode, sent = []) {
       sent.push(`${settings.instructions}\n${prompt}`);
       if (mode === 'failure') throw Object.assign(new Error('provider refused'), { statusCode: 400 });
       const facts = parseRenderedReference(prompt).payload.facts ?? [];
-      if (mode === 'unknown' || facts.length === 0) return { output: { status: 'unknown', answer: 'The documents do not say.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+      if (mode === 'unknown' || facts.length === 0) return { output: { status: 'unknown', headline: 'The documents do not say.', answer: 'The documents do not say.', member: null, evidence: [], factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
       const ownFirst = mode === 'cite_own';
       const first = facts.find(fact => (ownFirst ? /^Policy passage/ : /^Insurer wording/).test(fact.label)) ?? facts.find(fact => /^(?:Insurer wording|Policy passage)/.test(fact.label)) ?? facts[0];
-      return { output: { status: 'extracted_unverified', answer: `It says: "${String(first.value).replace(/\s+/g, ' ').slice(0, 160)}"`, factsUsed: [first.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+      return { output: { status: 'extracted_unverified', headline: 'It says what the wording prints.', member: null, evidence: [], answer: `It says: "${String(first.value).replace(/\s+/g, ' ').slice(0, 160)}"`, factsUsed: [first.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
     },
   });
 }

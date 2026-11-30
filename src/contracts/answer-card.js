@@ -8,11 +8,16 @@ export const ANSWER_CARD_SOURCE_TIERS = Object.freeze(['own_pdf', 'ida_wording',
 export const ANSWER_CARD_SOURCE_STATUSES = Object.freeze(['extracted_unverified', 'reviewed_reference', 'user_confirmed', 'conflicting', 'unknown']);
 export const ANSWER_CARD_ACTION_KINDS = Object.freeze(['answer_question', 'find_hospital', 'call_insurer', 'upload_document', 'ask_followup', 'grievance_path']);
 export const ANSWER_CARD_LIMITS = Object.freeze({
-  headline: 90, explanation: 280, quote: 160, conditions: 6, sources: 8, actions: 3, followups: 3, speechWords: 25,
+  headline: 90, explanation: 280, quote: 160, label: 60, conditions: 6, sources: 8, actions: 3, followups: 3, speechWords: 25,
 });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isString = (value) => typeof value === 'string';
+// Exactly { documentId, page }: no extra keys, so nothing but a document pointer can ride along in `view`.
+export const isValidView = (view) => isObject(view)
+  && Object.keys(view).length === 2
+  && isString(view.documentId) && view.documentId.length > 0
+  && Number.isInteger(view.page) && view.page >= 1;
 
 // Shape and size only. Whether the content is grounded is the guard's job, not this function's.
 export function validateAnswerCardShape(card) {
@@ -51,6 +56,10 @@ export function validateAnswerCardShape(card) {
       if (!ANSWER_CARD_SOURCE_STATUSES.includes(source.status)) errors.push(`sources[${index}].status`);
       if (!isString(source.quote)) errors.push(`sources[${index}].quote`);
       else if (source.quote.length > L.quote) errors.push(`sources[${index}].quote_too_long`);
+      // Chip text shown on the card; optional so older cards stay valid.
+      if (source.label != null && (!isString(source.label) || source.label.length > L.label)) errors.push(`sources[${index}].label`);
+      // `view` points the PDF panel at the exact page; null when the source is not the caller's own PDF.
+      if (source.view != null && !isValidView(source.view)) errors.push(`sources[${index}].view`);
     });
   }
   const actions = card.actions ?? [];

@@ -33,8 +33,18 @@ export const ROUTER_QUESTION_MAX = 300;
 export const MAX_EMBED_TEXTS = 64;
 export const MAX_EMBED_DIMENSIONS = 4096;
 
+// Chat answer v6 (docs/exec-plans/active/chat-system-prompt-v6-draft.md). `member` is resolved by code before the model runs: a relation to the
+// owner plus the placeholder that stands for the name. The model only ever returns the relation, never a name.
+export const CHAT_MEMBER_RELATIONS = Object.freeze(['self', 'spouse', 'son', 'daughter', 'mother', 'father', 'sibling', 'in_law', 'other']);
+export const CHAT_MEMBER_PLACEHOLDER = /^\{\{[A-Z][A-Z_]*_\d+\}\}$/;
+export const CHAT_HEADLINE_MAX = 90;
+export const CHAT_ANSWER_MAX = 280;
+export const CHAT_ANSWER_SENTENCES_MAX = 2;
+export const CHAT_EVIDENCE_MAX = 3;
+export const CHAT_EVIDENCE_SPAN_MAX = 160;
+
 export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
-  [CHAT_ANSWER_TASK]: ['question', 'history', 'facts'],
+  [CHAT_ANSWER_TASK]: ['question', 'history', 'member', 'facts'],
   [INTENT_CLASSIFY_TASK]: ['text', 'intents'],
   [FACT_EXTRACT_TASK]: ['text', 'keys'],
   [EMBED_TASK]: ['texts'],
@@ -54,8 +64,14 @@ export const GATEWAY_INSTRUCTIONS = Object.freeze({
 const status = { type: 'string', enum: MODEL_STATUSES };
 export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
   [CHAT_ANSWER_TASK]: {
-    type: 'object', additionalProperties: false, required: ['status', 'answer', 'factsUsed'], properties: {
-      status, answer: { type: 'string', minLength: 1, maxLength: 2000 },
+    type: 'object', additionalProperties: false, required: ['status', 'headline', 'answer', 'member', 'evidence', 'factsUsed'], properties: {
+      status, headline: { type: 'string', minLength: 1, maxLength: CHAT_HEADLINE_MAX },
+      answer: { type: 'string', minLength: 1, maxLength: CHAT_ANSWER_MAX },
+      member: { type: ['string', 'null'], enum: [...CHAT_MEMBER_RELATIONS, null] },
+      evidence: { type: 'array', maxItems: CHAT_EVIDENCE_MAX, items: {
+        type: 'object', additionalProperties: false, required: ['fact_id', 'span'],
+        properties: { fact_id: { type: 'string', minLength: 1, maxLength: 64 }, span: { type: 'string', minLength: 1, maxLength: CHAT_EVIDENCE_SPAN_MAX } },
+      } },
       factsUsed: { type: 'array', maxItems: 60, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 64 } },
     },
   },
@@ -112,7 +128,7 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
 /** The typed `unknown` answer for a task: what an unconfigured or flag-off provider returns instead of calling out. */
 export function unknownOutput(task) {
   switch (task) {
-    case CHAT_ANSWER_TASK: return { status: 'unknown', answer: 'No model answer is available right now.', factsUsed: [] };
+    case CHAT_ANSWER_TASK: return { status: 'unknown', headline: 'No model answer is available right now.', answer: 'No model answer is available right now.', member: null, evidence: [], factsUsed: [] };
     case INTENT_CLASSIFY_TASK: return { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] };
     case FACT_EXTRACT_TASK: return { status: 'unknown', facts: [] };
     case EMBED_TASK: return { status: 'unknown', dimensions: 0, vectors: [] };

@@ -9,6 +9,7 @@ import { NOT_FOUND_TEXT, buildDeterministicAnswer } from '../src/features/insura
 import { contentTerms, isNoisyWindow, topicPhrase } from '../src/features/insurance-rules/clause-answer.js';
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
 import { PACK_PAGES } from './fixtures/chat-quality/optima-like-pack.mjs';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Chat answer quality G2, G3, G5, G9 and G7 through the real chat v1 service over in-memory ports (scripts/lib/chat-quality-harness.mjs) with a
 // synthetic insurer pack. The question strings are the ones that failed in the live run. No database, no network, no provider call.
@@ -192,9 +193,9 @@ test('G9: a benefit line and an exclusion line for the same thing are both shown
 test('G9: the model is told what to do with passages that both cover and exclude', async () => {
   const chat = createOfflineChat({ mode: 'unknown' });
   await chat.ask('Is IVF covered?');
-  // W6 (owner D1): the hedge sentence is replaced by "standard cover first, then the named cover as the only route".
-  assert.match(chat.sent[0], /If one passage excludes something and another passage covers it only under a separately named cover, add-on, optional benefit or plan option, answer for the standard cover first/);
-  assert.match(chat.sent[0], /Say that the insurer decides only when two passages about the same cover contradict each other\./);
+  // v6: standard cover first, then the named cover as the only route is the process rule; the prompt no longer says the insurer decides.
+  assert.match(chat.sent[0], /Pick the most specific line that answers the topic\. A member-specific line beats a general one\. Standard cover\s+beats an add-on unless the question names the add-on\./);
+  assert.match(chat.sent[0], /conflicting \(two documents disagree on the same\s+thing: give both readings, each with its span\)/);
 });
 
 test('G4/G5: a named procedure waiting question and "What are the exclusions?" are answered from the wording, not the general waiting facts', async () => {
@@ -243,7 +244,7 @@ const scriptedAgent = ({ answer, cite }) => () => ({
   async generate({ prompt }) {
     const facts = parseRenderedReference(prompt).payload.facts ?? [];
     const cited = cite(facts.filter(fact => /^Insurer wording/.test(fact.label)));
-    return { output: { status: 'extracted_unverified', answer, factsUsed: cited.map(fact => fact.fact_id) }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    return { output: { ...V6_FIELDS, status: 'extracted_unverified', answer, factsUsed: cited.map(fact => fact.fact_id) }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   },
 });
 

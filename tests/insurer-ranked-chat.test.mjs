@@ -9,6 +9,7 @@ import { createInsurerWording } from '../src/backend/services/insurer-wording-se
 import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { BOTH_SIDES_SENTENCE } from '../src/backend/services/chat-v1-service.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Ranked insurer retrieval in a chat turn: a weak match reaches no model prompt (CHAT_INSURER_MIN_SCORE), and a G9 benefit/exclusion pair
 // reaches the model and the code answer together. Synthetic pack and data only; the model is a local stub that records every prompt.
@@ -47,7 +48,7 @@ async function scenario(t, { lines, env: override = {} }) {
   const gateway = createChatModelGateway({
     env, router: createModelRouter({ env }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1 }),
     loadModel: async ({ provider }) => ({ stub: true, provider }),
-    createAgent: settings => ({ async generate({ prompt }) { sent.push(`${settings.instructions}\n${prompt}`); return { output: { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } }; } }),
+    createAgent: settings => ({ async generate({ prompt }) { sent.push(`${settings.instructions}\n${prompt}`); return { output: { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } }; } }),
   });
   const services = createBackendServices(db, { env, modelGateway: gateway });
   const holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });

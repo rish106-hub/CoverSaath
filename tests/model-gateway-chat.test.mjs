@@ -10,6 +10,7 @@ import { gateText, gateTextForHousehold, sealModelInput } from '../src/features/
 import { validateTaskOutput } from '../src/features/ai-analysis/schemas.js';
 import { unknownOutput } from '../src/features/ai-analysis/gateway-contract.js';
 import { redactionReport } from '../src/backend/repositories/provider-call-repository.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 const opts = postgresTestOptions();
 const NAMES = [{ kind: 'NAME', value: 'Asha Verma' }, { kind: 'NAME', value: 'Ravi Verma' }];
@@ -80,7 +81,7 @@ test('outbound payload holds no PII and the audit row holds counts and a digest,
   const gateway = createChatModelGateway({
     env: ENV, router: createModelRouter({ env: ENV }), providerCalls: services.providerCalls,
     budgetFor: createHouseholdDayBudget({ maxUsd: 1 }), loadModel: async () => ({ stub: true }),
-    createAgent: stubAgent(sent, { status: 'extracted_unverified', answer: 'Room rent is capped at 1% of the sum insured per day.', factsUsed: ['fact_0123456789abcdef01234567'] }),
+    createAgent: stubAgent(sent, { ...V6_FIELDS, status: 'extracted_unverified', answer: 'Room rent is capped at 1% of the sum insured per day.', factsUsed: ['fact_0123456789abcdef01234567'] }),
   });
   const { input } = await chatInput(household);
   const result = await gateway.call({ task: 'chat_answer', input, householdId: household });
@@ -218,7 +219,7 @@ test('routing: deepseek, kimi and openai have SDK adapters but stay unavailable 
 test('model output status is only extracted_unverified, conflicting or unknown; grounding is checked by code', () => {
   const facts = [{ fact_id: 'fact_0123456789abcdef01234567', label: 'Room rent', value: '1% of sum insured' }];
   const input = { payload: { question: 'What is the limit?', history: [], facts } };
-  const ok = { status: 'extracted_unverified', answer: 'The limit is 1% of the sum insured.', factsUsed: [facts[0].fact_id] };
+  const ok = { ...V6_FIELDS, status: 'extracted_unverified', answer: 'The limit is 1% of the sum insured.', factsUsed: [facts[0].fact_id] };
   assert.deepEqual(validateTaskOutput('chat_answer', ok, input), ok);
   assert.throws(() => validateTaskOutput('chat_answer', { ...ok, status: 'confirmed' }, input), { code: 'invalid_schema' });
   assert.throws(() => validateTaskOutput('chat_answer', { ...ok, status: 'proven' }, input), { code: 'invalid_schema' });

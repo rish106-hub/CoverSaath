@@ -14,6 +14,7 @@ import { INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js'
 import { checkProseLine } from '../src/features/chat-answer-guard/index.js';
 import { parsePack } from '../src/integrations/insurance-data/schemas.js';
 import { mapFssFacts } from '../src/features/policy-facts/fss-fact-map.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // ADR 0039 (plan C5): insurer-tier lines, the "Insurer terms your document doesn't state" block and Open questions in policy.md, the optional prose pass
 // behind POLICY_DOC_PROSE_ENABLED and its line guard, and insurer wording in chat v1. Synthetic data only; the model is a local stub, never a live call.
@@ -468,10 +469,10 @@ const chatAgent = ({ cite = true, mode = 'cite' } = {}) => sent => () => ({
     sent.push(prompt);
     const facts = parseRenderedReference(prompt).payload.facts ?? [];
     const insurer = facts.find(fact => /^Insurer wording for the linked plan/.test(fact.label));
-    const output = !cite ? { status: 'unknown', answer: 'The supplied text does not say.', factsUsed: [] }
-      : mode === 'none' ? { status: 'extracted_unverified', answer: 'Cataract is covered.', factsUsed: [] }
-      : mode === 'own' ? { status: 'extracted_unverified', answer: `Your policy says: "${insurer.value}"`, factsUsed: [insurer.fact_id] }
-      : { status: 'extracted_unverified', answer: `The insurer's wording says: "${insurer.value}"`, factsUsed: [insurer.fact_id] };
+    const output = !cite ? { ...V6_FIELDS, status: 'unknown', answer: 'The supplied text does not say.', factsUsed: [] }
+      : mode === 'none' ? { ...V6_FIELDS, status: 'extracted_unverified', answer: 'Cataract is covered.', factsUsed: [] }
+      : mode === 'own' ? { ...V6_FIELDS, status: 'extracted_unverified', answer: `Your policy says: "${insurer.value}"`, factsUsed: [insurer.fact_id] }
+      : { ...V6_FIELDS, status: 'extracted_unverified', answer: `The insurer's wording says: "${insurer.value}"`, factsUsed: [insurer.fact_id] };
     return { output, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   },
 });
