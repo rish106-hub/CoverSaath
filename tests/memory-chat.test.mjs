@@ -160,7 +160,10 @@ test('success: memorise embeds redacted passages, a room-rent question cites the
   for (const text of [sent[0], JSON.stringify(out), ...embedded]) assert.doesNotMatch(text, new RegExp(UIN));
   const chatRows = (await providerCalls.listForHousehold(a.household)).filter(row => row.purpose === 'chat_answer');
   assert.equal(chatRows.length, 1);
-  assert.ok(JSON.parse(chatRows[0].redaction_report_json).placeholders > 0);
+  // T3.1b/T3.2: the household name is resolved to a member token in code before the gate, so the gate has no name left to redact in the
+  // question and its count can be 0. The audit row still exists, and the name was replaced before any model-bound text was built.
+  assert.match(JSON.parse(chatRows[0].redaction_report_json).gateVersion, /^knowvia-privacy-evidence-v\d+$/);
+  assert.match(sent[0], /\[member:self\] asks: how much room rent/, 'the name was not resolved to a member token before the gate');
   // Stored: sealed turns, an assistant summary and a trace naming the fact.
   assert.equal(await count('chat_turns'), 2);
   const turnRows = await db.many('SELECT * FROM chat_turns WHERE household_id = ? ORDER BY turn_index', [a.household]);
