@@ -76,6 +76,29 @@ export class PolicyHoldingRepository {
     }, { locks: [householdLock(householdId)] });
   }
 
+  /**
+   * The setup counter of a holding (migration 077): `revision` only grows, `lastAnswerHash` is the sha256 of the last accepted answer.
+   * With `lock: true` the row is held FOR UPDATE, so call it inside the household-locked transaction that records the answer.
+   * No adult check here: the setup service has already proved ownership. Resolves null for a holding of another household.
+   */
+  async getSetup({ householdId, holdingId, lock = false }) {
+    str(householdId, 'householdId');
+    str(holdingId, 'holdingId');
+    const row = await this.database.one(`SELECT setup_revision, setup_last_answer_hash FROM policy_holdings WHERE id = ? AND household_id = ?${lock ? ' FOR UPDATE' : ''}`, [holdingId, householdId]);
+    return row ? { revision: row.setup_revision, lastAnswerHash: row.setup_last_answer_hash } : null;
+  }
+
+  /** Adds one to the setup revision and stores the answer's hash. Resolves the new revision. Call inside the same transaction as the answer's writes. */
+  async recordSetupAnswer({ householdId, holdingId, answerHash }) {
+    str(householdId, 'householdId');
+    str(holdingId, 'holdingId');
+    if (typeof answerHash !== 'string' || !/^[0-9a-f]{64}$/.test(answerHash)) invalid('answerHash is invalid.');
+    const row = await this.database.one('UPDATE policy_holdings SET setup_revision = setup_revision + 1, setup_last_answer_hash = ? WHERE id = ? AND household_id = ? RETURNING setup_revision',
+      [answerHash, holdingId, householdId]);
+    if (!row) notFound();
+    return row.setup_revision;
+  }
+
   async get({ householdId, adultId, holdingId }) {
     await this.#access(householdId, adultId, false);
     const row = await this.database.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ?', [str(holdingId, 'holdingId'), householdId]);
@@ -124,21 +147,30 @@ export class PolicyHoldingRepository {
   }
 
   /**
-   * Members the holding's policy lists as covered (policy_members of the holding's policy), as a Map holding id -> member id[]. A holding with no
-   * policy link, or no listed member, is absent from the map (unknown, never "everyone"). Erased members are left out.
+   * Members covered by a holding, as a Map holding id -> member id[]: the union of the legacy policy_members of the holding's policy and the
+   * holding's own confirmed holding_members rows (migration 076; owner-added rows count, `read` and `not_on_policy` rows do not). The legacy path
+   * stays in the union because holdings read before holding_members existed have no rows there. A holding with no covered member is absent
+   * from the map (unknown, never "everyone"). Erased members are left out. Only member ids are read; no sealed column is opened here.
    */
   async coveredMemberIds({ householdId, adultId, holdings }) {
     await this.#access(householdId, adultId, false);
     const policyIds = [...new Set(holdings.map(item => item.policyId).filter(Boolean))];
+    const holdingIds = [...new Set(holdings.map(item => item.id).filter(Boolean))];
     const out = new Map();
-    if (policyIds.length === 0) return out;
-    const rows = await this.database.many(`SELECT link.policy_id, link.household_member_id FROM policy_members link
+    if (policyIds.length === 0 && holdingIds.length === 0) return out;
+    const rows = policyIds.length === 0 ? [] : await this.database.many(`SELECT link.policy_id, link.household_member_id FROM policy_members link
       JOIN policies policy ON policy.id = link.policy_id
       JOIN household_members member ON member.id = link.household_member_id AND member.household_id = policy.household_id
       WHERE policy.household_id = ? AND link.policy_id = ANY(CAST(? AS text[])) AND member.display_name <> ?
       ORDER BY member.created_at, member.id`, [householdId, policyIds, ERASED_NAME]);
+    const confirmed = holdingIds.length === 0 ? [] : await this.database.many(`SELECT slot.holding_id, slot.member_id FROM holding_members slot
+      JOIN household_members member ON member.id = slot.member_id AND member.household_id = slot.household_id
+      WHERE slot.household_id = ? AND slot.holding_id = ANY(CAST(? AS text[])) AND slot.member_id IS NOT NULL
+        AND (slot.state = 'confirmed' OR (slot.source = 'owner_added' AND slot.state <> 'not_on_policy')) AND member.display_name <> ?
+      ORDER BY member.created_at, member.id`, [householdId, holdingIds, ERASED_NAME]);
     for (const item of holdings) {
-      const ids = item.policyId ? rows.filter(row => row.policy_id === item.policyId).map(row => row.household_member_id) : [];
+      const legacy = item.policyId ? rows.filter(row => row.policy_id === item.policyId).map(row => row.household_member_id) : [];
+      const ids = [...new Set([...legacy, ...confirmed.filter(row => row.holding_id === item.id).map(row => row.member_id)])];
       if (ids.length > 0) out.set(item.id, ids);
     }
     return out;

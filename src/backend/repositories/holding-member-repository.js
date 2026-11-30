@@ -11,7 +11,7 @@ import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { nameKey } from '../../features/policy-members/match.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
-import { LIST_LIMIT, fail, invalid, isDay, requirePerson, str } from './holdings-common.js';
+import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
 
 const TABLE = 'holding_members';
 const MAX_MEMBERS_PER_READ = 50;
@@ -206,6 +206,59 @@ export class HoldingMemberRepository {
       await db.run(`UPDATE ${TABLE} SET state = ?, member_id = COALESCE(CAST(? AS text), member_id), relation_to_owner = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
         [state, memberId, relationToOwner, this.clock().toISOString(), row.id]);
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'holding_member.decided', resourceType: 'holding_member', resourceId: row.id, payload: { state } });
+      return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
+    }, { locks: [householdLock(householdId)] });
+  }
+
+  /**
+   * The owner adds a person the reading missed (or the whole list when it found nobody): a row with source `owner_added` that links a
+   * household member and starts `confirmed`, because the owner is the one stating it. The row key is the member id, so adding the same
+   * person again is idempotent (it re-confirms the row with the new relation). Needs the owner's current profile_intake grant, held
+   * FOR SHARE so a concurrent revocation waits and then erases the row.
+   */
+  async addOwnerAdded({ householdId, adultId, holdingId, memberId, relationToOwner, consentGrantId }) {
+    str(holdingId, 'holdingId');
+    str(memberId, 'memberId');
+    if (!MEMBER_RELATIONSHIPS.includes(relationToOwner)) invalid('relationToOwner is invalid.');
+    const db = this.database;
+    const at = this.clock().toISOString();
+    return db.transaction(async () => {
+      await this.#owner(householdId, adultId, { write: true });
+      const holding = await db.one('SELECT id FROM policy_holdings WHERE id = ? AND household_id = ?', [holdingId, householdId]);
+      if (!holding) holdingNotFound();
+      const member = await db.one('SELECT id FROM household_members WHERE id = ? AND household_id = ?', [memberId, householdId]);
+      if (!member) memberNotFound();
+      await requireGrant(db, { householdId, grantId: consentGrantId, purpose: 'profile_intake', subjectAdultId: adultId, now: at });
+      await db.one('SELECT id FROM consent_grants WHERE id = ? FOR SHARE', [consentGrantId]);
+      const existing = await db.one(`SELECT * FROM ${TABLE} WHERE holding_id = ? AND row_key = ? FOR UPDATE`, [holdingId, memberId]);
+      if (existing) {
+        await db.run(`UPDATE ${TABLE} SET state = 'confirmed', relation_to_owner = ?, revision = revision + 1, updated_at = ? WHERE id = ?`, [relationToOwner, at, existing.id]);
+      } else {
+        await db.run(`INSERT INTO ${TABLE} (id, household_id, holding_id, source, consent_grant_id, row_key, member_id, relation_to_owner, state, revision, created_at, updated_at)
+          VALUES (?, ?, ?, 'owner_added', ?, ?, ?, ?, 'confirmed', 1, ?, ?)`, [`hmem-${randomUUID()}`, householdId, holdingId, consentGrantId, memberId, memberId, relationToOwner, at, at]);
+      }
+      const row = await db.one(`SELECT * FROM ${TABLE} WHERE holding_id = ? AND row_key = ?`, [holdingId, memberId]);
+      await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'holding_member.added', resourceType: 'holding_member', resourceId: row.id, payload: { source: 'owner_added' } });
+      return this.#dto(row);
+    }, { locks: [householdLock(householdId)] });
+  }
+
+  /**
+   * Records that a setup step was answered for one row, so "None" (no declaration) and "Not sure" (no declared_to_insurer) still finish
+   * the step. `step` is `conditions` or `insurer_check`. Only a confirmed row can be marked.
+   */
+  async markSetupAnswered({ householdId, adultId, holdingId, rowId, step }) {
+    str(holdingId, 'holdingId');
+    str(rowId, 'rowId');
+    const column = { conditions: 'conditions_answered_at', insurer_check: 'insurer_check_answered_at' }[step];
+    if (!column) invalid('step is invalid.');
+    const db = this.database;
+    const at = this.clock().toISOString();
+    return db.transaction(async () => {
+      await this.#owner(householdId, adultId, { write: true });
+      const row = await db.one(`SELECT * FROM ${TABLE} WHERE id = ? AND household_id = ? AND holding_id = ? FOR UPDATE`, [rowId, householdId, holdingId]);
+      if (!row || row.state !== 'confirmed') memberNotFound();
+      await db.run(`UPDATE ${TABLE} SET ${column} = ?, revision = revision + 1, updated_at = ? WHERE id = ?`, [at, at, row.id]);
       return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
     }, { locks: [householdLock(householdId)] });
   }

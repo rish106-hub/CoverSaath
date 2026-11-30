@@ -4,6 +4,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { createApiServer } from '../src/server/server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { formatFactValue, maskPolicyNumber, MEMORY_DOCUMENT_SECTIONS } from '../src/backend/services/memory-document.js';
 
 // The owner's memory document (target flow steps 12-13): rendered on demand from sealed rows, never stored. Synthetic data only.
@@ -282,4 +283,43 @@ test('memory document: the own-PDF render is pinned byte for byte (flag off, and
     assert.equal(r.status, 200, r.text);
     assert.equal(r.text.replace(/^Generated \d{4}-\d{2}-\d{2}\./m, 'Generated DATE.'), GOLDEN_OWN_RENDER);
   }
+});
+
+// T2.3: "People covered" is built from the holding's confirmed holding_members rows (no policy_members rows exist in this test).
+test('memory document: People covered lists the holding_members rows with relation, name, listed conditions and page; an undecided or unlinked read row is left out', opts, async t => {
+  const s = await world(t);
+  const { handle, db, services, a } = s;
+  const store = new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto });
+  const people = [
+    { id: 'm-ravi', name: 'Ravi Verma', label: 'Self', relation: 'self', conditions: null },
+    { id: 'm-asha', name: 'Asha Verma', label: 'Spouse', relation: 'spouse', conditions: null },
+    { id: 'm-kabir', name: 'Kabir Verma', label: 'Son', relation: 'son', conditions: null },
+    { id: 'm-sunita', name: 'Sunita Verma', label: 'Mother', relation: 'mother', conditions: { ids: ['diabetes_mellitus'], raw: ['Diabetes Mellitus'] } },
+  ];
+  for (const person of people) {
+    await insert(handle.pool, 'household_members', { id: person.id, household_id: a.household, display_name: person.name, relationship_label: person.label, member_kind: 'dependent', adult_user_id: null });
+  }
+  const read = await store.replaceRead({
+    householdId: a.household, holdingId: a.holding.id, documentId: a.document, consentGrantId: a.consent,
+    members: [...people, { id: 'x', name: 'Unlinked Reading', relation: 'father', conditions: null }].map((person, index) => ({
+      rowKey: `row-${person.id}`, printedName: person.name, relationPrinted: person.relation, listedConditions: person.conditions, insuredSince: null, page: 2, blockIndex: index,
+    })),
+  });
+  assert.equal(Number((await db.one('SELECT count(*) AS c FROM policy_members')).c), 0);
+  for (const person of people) {
+    const row = read.rows.find(item => item.rowKey === `row-${person.id}`);
+    await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding.id, rowId: row.id, memberId: person.id, relationToOwner: person.relation, state: 'confirmed' });
+  }
+  const r = await s.app.call(path(a.holding), { token: a.token });
+  assert.equal(r.status, 200, r.text);
+  const section = r.text.split('## People covered')[1].split('\n## ')[0];
+  const lines = section.split('\n').filter(line => line.startsWith('- '));
+  assert.equal(lines.length, 4, section);
+  assert.ok(lines.some(line => /^- Sunita Verma \(Mother\).*listed conditions: Diabetes Mellitus \[[^\]]*p\.2\]$/.test(line)), section);
+  assert.ok(lines.some(line => /^- Asha Verma \(Spouse\)/.test(line)), section);
+  // A row the extractor read and nobody linked or confirmed is not a covered person (T2.R1 check 3).
+  assert.equal(section.includes('Unlinked Reading'), false, section);
+  // Another household's holding never shows these people.
+  const other = await s.app.call(path(s.b.holding), { token: s.b.token });
+  assert.equal(other.text.includes('Sunita'), false);
 });

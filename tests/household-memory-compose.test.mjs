@@ -342,3 +342,27 @@ test('sync: the stale_reference state shows the exact reason in sources, with th
   const notBuilt = build({ holdings: [holdingA, { ...holdingB, digestState: 'not_built' }] }).sections.find(section => section.key === 'sources').markdown;
   assert.ok(notBuilt.includes('[Policy B] Insurer wording summary: not built yet.'), notBuilt);
 });
+
+// T2.3: the people line carries relation, name, listed and declared conditions and the page, built by code from holding_members values.
+test('people: one line per covered member with relation, name, listed and declared conditions and page; unconfirmed rows are labelled', () => {
+  const coveredHolding = {
+    ...holdingA,
+    members: [
+      { memberId: 'm-asha', relationship: 'Spouse', name: 'Asha Verma', memberKind: 'dependent', ageBand: '36-45', listedConditions: null, page: 2, confirmed: true },
+      { memberId: 'm-sunita', relationship: 'Mother', name: 'Sunita Verma', memberKind: 'dependent', ageBand: '66-75', listedConditions: ['Diabetes Mellitus'], page: 2, confirmed: true },
+      { memberId: 'hmem-1', relationship: 'son', name: 'Kabir Verma', memberKind: 'policyholder', ageBand: null, listedConditions: null, page: 2, confirmed: false },
+    ],
+    declarations: [
+      { id: 'dc-asha', memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension', condition: 'hypertension' },
+      { id: 'dc-nominee', memberId: 'm-asha', kind: 'nominee', label: 'Sample Nominee', condition: 'sample_nominee' },
+    ],
+  };
+  const { sections, markdown } = build({ holdings: [coveredHolding] });
+  const people = sections.find(section => section.key === 'people').markdown;
+  assert.match(people, /Spouse \(Asha Verma\).*conditions: Hypertension/);
+  assert.equal(people.includes('Sample Nominee'), false);
+  assert.match(people, /Mother \(Sunita Verma\).*conditions: Diabetes Mellitus, read from page 2/);
+  assert.match(people, /Son \(Kabir Verma\).*unconfirmed/);
+  assert.equal(people.split('\n').filter(line => /^- /.test(line)).length, 3);
+  assert.match(markdown, /People covered: 3/);
+});

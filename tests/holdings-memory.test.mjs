@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { createApiServer } from '../src/server/server.js';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
+import { MemoryDocumentRepository } from '../src/backend/repositories/memory-document-repository.js';
+import { ERASED_NAME } from '../src/contracts/data-lifecycle.js';
 import {
   eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold, eraseMemoryForMember,
 } from '../src/backend/repositories/memory-erasure.js';
@@ -311,4 +314,91 @@ test('route stub: off unless HOLDINGS_ENABLED is exactly true; a foreign househo
   const missing = await on.call(`/api/v1/households/${owners.one.householdId}/holdings/hold-none`, { token: owners.one.token });
   assert.equal(missing.status, 404);
   assert.equal((await on.call(`/api/v1/households/${owners.one.householdId}/holdings`)).status, 401);
+});
+
+// T2.3: covered members come from the confirmed holding_members rows, with the legacy policy_members path kept in the union.
+// Synthetic household L-S2: Ravi (Self), Asha (Spouse, Hypertension declared), Kabir (Son), Sunita (Mother, Diabetes Mellitus listed).
+test('covered members: confirmed holding_members rows count, read and not_on_policy do not, legacy policy_members still count, owner isolation and erasure hold', opts, async t => {
+  const { services, db, handle, a, b } = await world(t);
+  const pool = handle.pool;
+  const store = new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto });
+  const memoryRepository = new MemoryDocumentRepository(db, { columnCrypto: services.columnCrypto });
+  const holdingA = await holdingOf(services, a);
+  const holdingB = await holdingOf(services, b);
+  const people = [
+    { id: 'm-ravi', name: 'Ravi Verma', label: 'Self', relation: 'self', conditions: [] },
+    { id: 'm-asha', name: 'Asha Verma', label: 'Spouse', relation: 'spouse', conditions: [] },
+    { id: 'm-kabir', name: 'Kabir Verma', label: 'Son', relation: 'son', conditions: [] },
+    { id: 'm-sunita', name: 'Sunita Verma', label: 'Mother', relation: 'mother', conditions: ['Diabetes Mellitus'] },
+  ];
+  for (const person of people) {
+    await insert(pool, 'household_members', { id: person.id, household_id: a.household, display_name: person.name, relationship_label: person.label, member_kind: 'dependent', adult_user_id: null });
+  }
+  await insert(pool, 'household_members', { id: 'm-other', household_id: b.household, display_name: 'Other Family Person', relationship_label: 'Self', member_kind: 'dependent', adult_user_id: null });
+  const readAll = await store.replaceRead({
+    householdId: a.household, holdingId: holdingA.id, documentId: a.document, consentGrantId: a.consent,
+    members: people.map((person, index) => ({
+      rowKey: `row-${person.id}`, printedName: person.name.toUpperCase(), relationPrinted: person.relation,
+      listedConditions: person.conditions.length ? { ids: ['diabetes_mellitus'], raw: person.conditions } : null, insuredSince: null, page: 2, blockIndex: index,
+    })),
+  });
+  const rowOf = person => readAll.rows.find(row => row.rowKey === `row-${person.id}`);
+  const list = [{ id: holdingA.id, policyId: a.policy }];
+  const covered = async () => (await services.policyHoldings.coveredMemberIds({ householdId: a.household, adultId: a.adult, holdings: list })).get(holdingA.id) ?? [];
+  const shown = () => memoryRepository.members({ householdId: a.household, policyId: a.policy });
+
+  // Zero policy_members rows, rows only proposed by the reading (T2.R1 check 3): nobody is covered, and memory shows no printed name of
+  // an undecided row. With rows present but none decided, memory lists nobody (the household fallback is for legacy holdings only).
+  assert.equal(Number((await db.one('SELECT count(*) AS c FROM policy_members WHERE policy_id = ?', [a.policy])).c), 0);
+  assert.deepEqual(await covered(), []);
+  const undecided = await shown();
+  // A holding with rows but none decided lists nobody: unknown, never everyone. Only a legacy holding with no rows falls back to the household.
+  assert.deepEqual(undecided, [], JSON.stringify(undecided));
+  assert.equal(Number((await db.one('SELECT count(*) AS c FROM holding_members WHERE holding_id = ?', [holdingB.id])).c), 0);
+  assert.equal((await memoryRepository.members({ householdId: b.household, policyId: b.policy })).map(member => member.name).includes('Other Family Person'), true, 'legacy fallback still lists the household');
+
+  // One person confirmed, three still undecided: only the confirmed one is covered and shown, with the stored state.
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: holdingA.id, rowId: rowOf(people[0]).id, memberId: people[0].id, relationToOwner: 'self', state: 'confirmed' });
+  assert.deepEqual(await covered(), ['m-ravi']);
+  const partial = await shown();
+  assert.deepEqual(partial.map(member => [member.id, member.state, member.confirmed]), [['m-ravi', 'confirmed', true]]);
+
+  for (const person of people.slice(1)) {
+    await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: holdingA.id, rowId: rowOf(person).id, memberId: person.id, relationToOwner: person.relation, state: 'confirmed' });
+  }
+  assert.deepEqual([...(await covered())].sort(), people.map(person => person.id).sort());
+  const confirmed = await shown();
+  assert.equal(confirmed.length, 4);
+  assert.ok(confirmed.every(member => member.state === 'confirmed' && member.confirmed === true));
+  const sunita = confirmed.find(member => member.id === 'm-sunita');
+  assert.equal(sunita.name, 'Sunita Verma');
+  assert.equal(sunita.relationship, 'Mother');
+  assert.deepEqual(sunita.conditions, ['Diabetes Mellitus']);
+  assert.equal(sunita.page, 2); // the seeded source page is page 2
+  assert.equal(sunita.sourcePageId, a.page);
+
+  // not_on_policy leaves the person out of both reads.
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: holdingA.id, rowId: rowOf(people[2]).id, state: 'not_on_policy', memberId: null });
+  assert.equal((await covered()).includes('m-kabir'), false);
+  assert.equal((await shown()).some(member => member.id === 'm-kabir'), false);
+
+  // Union: a legacy policy_members row still counts (no regression).
+  await insert(pool, 'household_members', { id: 'm-legacy', household_id: a.household, display_name: 'Legacy Person', relationship_label: 'Father', member_kind: 'dependent', adult_user_id: null });
+  await insert(pool, 'policy_members', { policy_id: a.policy, household_member_id: 'm-legacy' });
+  assert.ok((await covered()).includes('m-legacy'));
+  assert.equal((await shown()).filter(member => member.id === 'm-legacy').length, 1);
+
+  // Another household's confirmed rows never appear.
+  await store.replaceRead({ householdId: b.household, holdingId: holdingB.id, documentId: b.document, consentGrantId: b.consent, members: [{ rowKey: 'row-other', printedName: 'OTHER FAMILY PERSON', relationPrinted: 'self', listedConditions: null, insuredSince: null, page: 1, blockIndex: 0 }] });
+  const rowB = (await db.one('SELECT id FROM holding_members WHERE household_id = ?', [b.household])).id;
+  await store.confirm({ householdId: b.household, adultId: b.adult, holdingId: holdingB.id, rowId: rowB, memberId: 'm-other', relationToOwner: 'self', state: 'confirmed' });
+  assert.equal((await covered()).includes('m-other'), false);
+  assert.equal((await shown()).some(member => member.id === 'm-other'), false);
+  const foreign = await services.policyHoldings.coveredMemberIds({ householdId: b.household, adultId: b.adult, holdings: [{ id: holdingB.id, policyId: b.policy }] });
+  assert.deepEqual(foreign.get(holdingB.id), ['m-other']);
+
+  // An erased member is left out of both reads.
+  await pool.query('UPDATE household_members SET display_name = $1 WHERE id = $2', [ERASED_NAME, 'm-asha']);
+  assert.equal((await covered()).includes('m-asha'), false);
+  assert.equal((await shown()).some(member => member.id === 'm-asha'), false);
 });

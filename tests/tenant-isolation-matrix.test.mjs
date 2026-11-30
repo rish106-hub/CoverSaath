@@ -145,6 +145,29 @@ test('the same routes serve the caller\'s own household (the matrix is not denyi
   assert.equal(matrixBody.members[0].policiesFound, 0);
 });
 
+// The two holding setup routes (plan T2.2) run on the real services: household A's owner asks for household B's holding and gets
+// the same 404 as for a missing one, with none of B's data in the body.
+test('holding setup routes refuse another household\'s holding like a missing one', pgOptions, async t => {
+  const { db, handle } = await freshDatabase(t);
+  const { a, b } = await seedTwoHouseholds(handle);
+  const services = createBackendServices(db, { env: { HOLDINGS_ENABLED: 'true' } });
+  const holdingB = await services.policyHoldings.create({ householdId: b.household, adultId: b.adult, documentId: b.document, kind: 'retail_health', policyId: b.policy });
+  const token = (await services.auth.issueSession({ adultUserId: a.adult })).token;
+  const routes = [
+    ['GET', `/api/v1/holdings/${holdingB.id}/setup`, undefined],
+    ['POST', `/api/v1/holdings/${holdingB.id}/setup/answers`, { step: 'confirm_policy', answers: { choice: 'confirm' }, inputKind: 'tap', ifMatch: 0 }],
+    ['GET', '/api/v1/holdings/hold-missing/setup', undefined],
+  ];
+  for (const [method, path, body] of routes) {
+    const result = await call(db, services, method, path, { token, body });
+    assert.equal(result.status, 404, `${method} ${path}`);
+    assert.equal(result.body.error.code, 'HOLDING_NOT_FOUND', `${method} ${path}`);
+    const text = JSON.stringify(result.body);
+    for (const value of ['household-b', holdingB.id, 'adult-b']) assert.ok(!text.includes(value), `${method} ${path} leaked ${value}`);
+  }
+  assert.equal((await db.one('SELECT setup_revision FROM policy_holdings WHERE id = ?', [holdingB.id])).setup_revision, 0, 'nothing was written in B');
+});
+
 test('fail closed: a rejected tenant or field check denies, and a dropped connection is a 503 without data', pgOptions, async t => {
   const { db, handle } = await freshDatabase(t);
   const { a } = await seedTwoHouseholds(handle);

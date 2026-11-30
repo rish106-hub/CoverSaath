@@ -1,0 +1,121 @@
+// Holding setup contract (chat-quality plan T2.1): the fixed step order, button kinds, wording and answer limits that the backend
+// setup machine (src/features/holding-setup) and, later, the routes (T2.2) and the app share. It exists so the backend owns the
+// setup logic and the frontend only renders a step and its buttons; no step order or wording is repeated in the frontend.
+//
+// All user wording below is FOR LEGAL REVIEW (legalReview: 'pending'): it asks about health conditions and what was told to the
+// insurer, so it must not be treated as final.
+import { MEMBER_RELATIONSHIPS } from './member-relationships.js';
+import { RECORD_TYPES } from './capture-registry.js';
+
+export const HOLDING_SETUP_VERSION = 'holding-setup/v1';
+
+export const SETUP_STEPS = Object.freeze(['confirm_policy', 'confirm_people', 'declare_conditions', 'check_declared', 'ready']);
+
+export const BUTTON_KINDS = Object.freeze(['confirm', 'choose_one', 'choose_many', 'yes_no_unsure']);
+
+// The only two places a person may type. Every other answer is a tap on a button the backend offered.
+export const TYPED_INPUTS = Object.freeze({
+  other_condition_label: Object.freeze({ min: 2, max: 60 }),
+  member_name_fix: Object.freeze({ min: 1, max: 80 }),
+});
+
+export const SETUP_INPUT_KINDS = Object.freeze(['tap', 'typed', 'voice']);
+
+// Coded results of an answer check. T2.2 registers these in src/contracts/error-codes.js.
+export const SETUP_RESULT_CODES = Object.freeze({
+  stepInvalid: 'SETUP_STEP_INVALID',
+  answerInvalid: 'SETUP_ANSWER_INVALID',
+  revisionConflict: 'SETUP_REVISION_CONFLICT',
+});
+
+export const SETUP_LEGAL_REVIEW = 'pending';
+
+export const RELATION_LABELS = Object.freeze({
+  self: 'Me', spouse: 'Spouse', son: 'Son', daughter: 'Daughter', mother: 'Mother', father: 'Father',
+  sibling: 'Brother or sister', in_law: 'In-law', other: 'Someone else',
+});
+
+// Read from the capture registry so the chip list never drifts from the health-context vocabulary.
+export const CONDITIONS = RECORD_TYPES.health_context.fields.conditions.item.fields.condition.values;
+
+export const CONDITION_LABELS = Object.freeze({
+  diabetes: 'Diabetes', hypertension: 'Hypertension', asthma: 'Asthma', heart_disease: 'Heart disease', thyroid: 'Thyroid',
+  kidney: 'Kidney disease', cancer_history: 'Cancer history', mental_health: 'Mental health', other: 'Other',
+});
+
+export const NO_CONDITION_VALUE = 'none';
+export const NO_CONDITION_LABEL = 'None';
+
+export const CHECK_ANSWERS = Object.freeze(['yes', 'no', 'unsure']);
+export const PEOPLE_ACTIONS = Object.freeze(['confirm', 'not_on_policy']);
+
+const YES_NO_UNSURE_BUTTONS = Object.freeze([
+  Object.freeze({ value: 'yes', label: 'Yes' }),
+  Object.freeze({ value: 'no', label: 'No' }),
+  Object.freeze({ value: 'unsure', label: 'Not sure' }),
+]);
+
+// FOR LEGAL REVIEW: every string a person reads in setup.
+export const SETUP_WORDING = Object.freeze({
+  legalReview: 'pending',
+  confirm_policy: Object.freeze({
+    prompt: 'Is this the right policy?',
+    why: 'We read this from your policy document. Please check it before we go on.',
+    confirmLabel: 'Yes, this is my policy',
+  }),
+  confirm_people: Object.freeze({
+    prompt: 'Who is covered on this policy?',
+    why: 'We read these names from your policy schedule. Tell us who each person is to you.',
+    promptNoPeople: 'We could not read any names from your policy. Who is covered?',
+    confirmLabel: 'Yes, this person is covered',
+    notOnPolicyLabel: 'Not on this policy',
+    addPersonLabel: 'Add a person',
+    fixNameLabel: 'Fix the name',
+    relationQuestion: name => `How is ${name} related to you?`,
+  }),
+  declare_conditions: Object.freeze({
+    prompt: name => `Does ${name} have any health conditions?`,
+    why: 'Pick all that apply. This helps us check waiting periods. We do not diagnose anything.',
+    otherLabel: 'Other condition',
+    listedHint: label => `Listed in your policy: ${label}`,
+  }),
+  check_declared: Object.freeze({
+    prompt: (name, conditionLabel) => `Did you tell the insurer about ${name}'s ${conditionLabel} when you bought the policy?`,
+    why: 'Your policy does not list this condition. Whether it was disclosed can change when cover starts for it.',
+  }),
+  ready: Object.freeze({
+    prompt: 'You are all set.',
+    why: 'Here is what we have. You can ask about your cover now.',
+    noConditions: 'no conditions declared',
+    line: (relationLabel, name, conditionText) => `${relationLabel} (${name}): ${conditionText}`,
+  }),
+});
+
+// Fixed list; the machine picks three from it. FOR LEGAL REVIEW.
+export const SUGGESTED_QUESTIONS = Object.freeze([
+  'When does cover start for the conditions we noted?',
+  'What is the waiting period for pre-existing conditions?',
+  'Is a hospital stay covered without paying first?',
+  'Who on this policy is covered for hospital stays?',
+  'What is the room rent limit?',
+  'What is not covered on this policy?',
+]);
+export const SUGGESTED_QUESTIONS_COUNT = 3;
+
+export const relationButtons = () => MEMBER_RELATIONSHIPS.map(value => ({ value, label: RELATION_LABELS[value] }));
+
+export const conditionChips = () => [
+  ...CONDITIONS.map(value => ({ value, label: CONDITION_LABELS[value] })),
+  { value: NO_CONDITION_VALUE, label: NO_CONDITION_LABEL },
+];
+
+export const yesNoUnsureButtons = () => YES_NO_UNSURE_BUTTONS.map(button => ({ ...button }));
+
+// Length is counted in characters after trimming, so a name made of spaces never passes.
+export function validateTypedInput(inputName, text) {
+  const limits = TYPED_INPUTS[inputName];
+  if (!limits || typeof text !== 'string') return { ok: false, text: null };
+  const trimmed = text.trim();
+  const length = [...trimmed].length;
+  return length >= limits.min && length <= limits.max ? { ok: true, text: trimmed } : { ok: false, text: null };
+}
