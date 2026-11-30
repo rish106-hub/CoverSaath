@@ -14,6 +14,7 @@ import { formatFactValue } from '../src/features/insurance-rules/fact-format.js'
 import { eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 import { createApiServer } from '../src/server/server.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Memory and chat v1 (migrations 053-054, ADR 0031, ADR 0029): the success path (confirmed fact -> answer citing its id, redaction counts
 // in provider_calls), fallbacks, ownership, erasure of chunks, threads, turns and traces, and the voice fields. Synthetic data only. No live
@@ -39,7 +40,7 @@ const answerStub = (sent, answer = 'Hello {{PERSON_1}}. Your room rent limit is 
     sent.push(`${settings.instructions}\n${prompt}`);
     const facts = parseRenderedReference(prompt).payload.facts ?? [];
     const room = facts.find(fact => /room rent/i.test(JSON.stringify(fact.label))) ?? facts.find(fact => /passage/i.test(JSON.stringify(fact.label)) && /ambulance/i.test(JSON.stringify(fact.value)));
-    return { output: room ? { status: 'extracted_unverified', answer, factsUsed: [room.fact_id] } : { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    return { output: room ? { ...V6_FIELDS, status: 'extracted_unverified', answer, factsUsed: [room.fact_id] } : { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   },
 });
 

@@ -8,6 +8,7 @@ import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // ADR 0036 in a chat turn: an unchecked insurer fact (ida_wording, extracted_unverified) is served only with a quote, cited with the
 // insurer's page and quote, labelled by tier and status in the model slot, and the card always carries the canonical label whatever the
@@ -26,7 +27,7 @@ const agent = (sent, answer) => settings => ({
     sent.push(`${settings.instructions}\n${prompt}`);
     const facts = parseRenderedReference(prompt).payload.facts ?? [];
     const room = facts.find(fact => /room rent/i.test(JSON.stringify(fact.label)));
-    return { output: room ? { status: 'extracted_unverified', answer, factsUsed: [room.fact_id] } : { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    return { output: room ? { ...V6_FIELDS, status: 'extracted_unverified', answer, factsUsed: [room.fact_id] } : { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   },
 });
 

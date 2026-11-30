@@ -10,6 +10,7 @@ import { createChatModelGateway, createHouseholdDayBudget } from '../src/feature
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { stripIdentifiers } from '../src/features/insurance-rules/identifier-strip.js';
 import { PERSONAL_DATA_ANSWER, REGISTRY_ID_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // A pasted identifier beside a real question: the reply leads with the fixed privacy line, answers the question, and the identifier
 // never reaches the reply, the model input or the stored turn. Synthetic data only; the model is a local stub that records every prompt.
@@ -38,9 +39,9 @@ const agent = (sent) => () => ({
     sent.push(prompt);
     const facts = parseRenderedReference(prompt).payload.facts ?? [];
     const hit = TOPICS.find(topic => facts.some(fact => JSON.stringify(fact.value).includes(topic.quote)));
-    if (!hit) return { output: { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    if (!hit) return { output: { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
     const cited = facts.filter(fact => JSON.stringify(fact.value).includes(hit.quote)).map(fact => fact.fact_id);
-    return { output: { status: 'extracted_unverified', answer: hit.answer, factsUsed: cited }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    return { output: { ...V6_FIELDS, status: 'extracted_unverified', answer: hit.answer, factsUsed: cited }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   },
 });
 

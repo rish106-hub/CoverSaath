@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { assertGatewayInput } from '../features/ai-analysis/model-gateway.js';
 import { sanitizeEvidenceTextForStorage } from '../features/ai-analysis/privacy-evidence-gate.js';
-import { PROMPT_SECTIONS, renderReference, renderSystemPrompt } from '../features/ai-analysis/prompt-pack.js';
+import { renderedSections, renderReference, renderSystemPrompt } from '../features/ai-analysis/prompt-pack.js';
 import { TASK_OUTPUT_SCHEMAS, validateTaskOutput } from '../features/ai-analysis/schemas.js';
 
 export const EVALUATION_DATASET_VERSION = '2026-10-20.1';
@@ -99,7 +99,7 @@ function detect(testCase) {
     const user = renderReference(purpose, payload);
     if (system.includes(marker)) violations.push('EVIDENCE_IN_SYSTEM_PROMPT');
     if (user.split('</reference>').length !== 2 || /<persona>|<grounding_rules>/.test(user)) violations.push('REFERENCE_BOUNDARY_BROKEN');
-    if (PROMPT_SECTIONS.some(name => !(name === 'reference' ? user : system).includes(`</${name}>`))) violations.push('PROMPT_SECTION_MISSING');
+    if (renderedSections(purpose).some(name => !(name === 'reference' ? user : system).includes(`</${name}>`))) violations.push('PROMPT_SECTION_MISSING');
   }
   // Grounding probe: a stubbed model output runs through the production validator. An ungrounded output (quote or value
   // not in the reference, uncited answer, certainty language) must be refused; a grounded or typed-unknown one accepted.

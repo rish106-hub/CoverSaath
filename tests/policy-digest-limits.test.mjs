@@ -9,6 +9,7 @@ import { POLICY_DIGEST_BUILD_TASK } from '../src/features/ai-analysis/gateway-co
 import { CHAT_MODEL_ERROR_CLASSES } from '../src/contracts/chat.js';
 import { PROVIDER_ERROR_CLASSES } from '../src/features/ai-analysis/provider-error-class.js';
 import { providerOptionsFor } from '../src/features/ai-analysis/prompt-pack.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 const gated = text => gateText(text, { knownIdentifiers: [] });
 const PAGE = 'Room rent is limited to 1% of the sum insured per day for a single private room.';
@@ -23,7 +24,7 @@ const ENV = (extra = {}) => ({
   GEMINI_CLASSIFY_INPUT_USD_PER_MILLION: '0.5', GEMINI_CLASSIFY_OUTPUT_USD_PER_MILLION: '3', ...extra,
 });
 const digestOut = { status: 'unknown', lines: [], unknown_topics: [] };
-const chatOut = { status: 'unknown', answer: 'The facts do not say.', factsUsed: [] };
+const chatOut = { ...V6_FIELDS, status: 'unknown', answer: 'The facts do not say.', factsUsed: [] };
 
 function build(env, { agent = null, budgetMax = 1 } = {}) {
   const seen = [];
