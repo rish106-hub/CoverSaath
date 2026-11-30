@@ -5,14 +5,18 @@
 // eval can run separately. Usage:
 //   LIVE_RUN_BOOTSTRAP_TOKEN=... JOURNEY_STATE=<path> node scripts/live-run/journey-v08.mjs [schedule.pdf] [--wait-digest]
 //   --wait-digest: after the holding is ready, run digest-wait.mjs (polls policy digest status, up to 600 s; exit 1 on timeout/failed).
+//   --no-model: grant no chat model consent and ask no chat question, so no model provider is ever called (deterministic arm,
+//               safe on a host where model features are on). OCR still runs.
+//   LIVE_RUN_BASE: API base URL (default http://127.0.0.1:8787; the AWS API container listens on http://127.0.0.1:8080).
 import { readFile, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
-const BASE = 'http://127.0.0.1:8787';
+const BASE = process.env.LIVE_RUN_BASE ?? 'http://127.0.0.1:8787';
 const BOOT = process.env.LIVE_RUN_BOOTSTRAP_TOKEN; if (!BOOT) { console.error('Set LIVE_RUN_BOOTSTRAP_TOKEN.'); process.exit(2); }
 const STATE = process.env.JOURNEY_STATE; if (!STATE) { console.error('Set JOURNEY_STATE.'); process.exit(2); }
 const waitDigest = process.argv.includes('--wait-digest');
+const noModel = process.argv.includes('--no-model');
 const schedulePath = process.argv.slice(2).find(a => !a.startsWith('--')) ?? 'synthetic-optima-secure-schedule.pdf';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const t0 = Date.now();
@@ -83,9 +87,10 @@ if (cands.status === 200 && cands.data.candidates?.length) {
 }
 
 // 5b. chat model grant (Gemini), so chat turns run the real privacy gate, consent check and model routing. FOR LEGAL REVIEW wording lives in the product.
-must(await call('/api/v1/consents', { method: 'POST', body: { householdId, subjectAdultId: ownerId, grantedToActor: 'gemini', purpose: 'coverage_reconstruction',
+// Skipped with --no-model: without this grant the consent check refuses every model call.
+if (!noModel) must(await call('/api/v1/consents', { method: 'POST', body: { householdId, subjectAdultId: ownerId, grantedToActor: 'gemini', purpose: 'coverage_reconstruction',
   scopes: [{ resourceType: 'household', action: 'derive', dataCategory: 'insurance_question', recipient: 'gemini' }] } }), [201], 'chat model consent');
-log('5b chat model consent', 'gemini');
+log('5b chat model consent', noModel ? 'skipped (--no-model)' : 'gemini');
 
 // 6. wait for the insurer tier (wordingState fss). Ask one question while it is still pending: the chat sync point must wait for the pack.
 const thread = must(await call('/api/v1/chat/threads', { method: 'POST', body: { household_id: householdId, holding_id: holdingId } }), [201], 'thread');
@@ -97,7 +102,7 @@ const holdingView = async () => {
 };
 const first = await holdingView();
 log('6 holding first view', first.status, first.data?.holding?.status ?? first.data?.status, first.data?.holding?.summary?.wordingState, first.data?.holding?.summary?.wordingReason ?? '');
-if (first.data?.holding?.summary?.wordingState !== 'fss') {
+if (!noModel && first.data?.holding?.summary?.wordingState !== 'fss') {
   const tq = Date.now(); const early = await ask(threadId, 'How long is the waiting period for pre-existing diseases?');
   log('6 early question (before attach)', early.status, early.answer?.status, String(early.answer?.answer ?? '').slice(0, 200));
 }
@@ -119,7 +124,7 @@ const fl = facts.data?.facts ?? [];
 log('7 facts', facts.status, fl.length, fl.map(f => `${f.factKey ?? f.key}[${f.tier ?? f.source ?? ''}]`).join(' '));
 
 await writeFile(STATE, JSON.stringify({ householdId, holdingId, threadId, token, scheduleId, ownerId }), { mode: 0o600 });
-for (const q of ['How long is the waiting period for pre-existing diseases?', 'What is the room rent limit?', 'What is in the Waiting periods section?', 'Is cataract surgery covered and is there a waiting period?']) {
+for (const q of noModel ? [] : ['How long is the waiting period for pre-existing diseases?', 'What is the room rent limit?', 'What is in the Waiting periods section?', 'Is cataract surgery covered and is there a waiting period?']) {
   const a = await ask(threadId, q);
   log(`8 chat "${q}"`, a.status, a.answer?.status, '→', String(a.answer?.answer ?? '').slice(0, 260).replace(/\s+/g, ' '), '| sources:', (a.answer?.sources ?? []).length);
 }
