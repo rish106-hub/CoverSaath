@@ -5,6 +5,8 @@ import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
+import { resolveMembers } from '../../features/household-reasoning/index.js';
+import { mapPrintedRelation } from '../../features/policy-members/relation-map.js';
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
@@ -252,6 +254,30 @@ export function memoryAnswerFrom(composed, intent, question = '') {
     else trace.chunkIds.push(id.length > TRACE_ID_MAX ? `${id.split(':')[0]}:sha256:${createHash('sha256').update(id).digest('hex').slice(0, 40)}` : id);
   }
   return { intent, lines, actions, contacts, trace: { factIds: [...new Set(trace.factIds)], chunkIds: [...new Set(trace.chunkIds)], holdingIds: [...new Set(trace.holdingIds)] } };
+}
+
+// Household members for the resolver: the owner's own household only (the thread was opened by this adult), opened server-side from the sealed
+// columns and never logged or returned. A load failure gives no members, which is today's strip-only path (the strip below still removes every
+// known name), never a skipped strip. The relation is the closed `relationship` column; older rows fall back to the printed label.
+async function loadResolvableMembers({ households, householdId, adultId }) {
+  try {
+    const rows = await households.listMembers(householdId);
+    return rows.map(row => ({
+      id: row.id,
+      relation: row.relationship ?? (row.adult_user_id === adultId ? 'self' : mapPrintedRelation(row.relationship_label)),
+      names: [row.display_name, ...(Array.isArray(row.aliases) ? row.aliases : [])].filter(name => typeof name === 'string' && name.trim() !== ''),
+    }));
+  } catch { return []; }
+}
+
+// The stored thread keeps the person's own words: each placeholder goes back to the name it replaced. Only when every placeholder survived the
+// strip (an introduction removal can drop one); otherwise the placeholder becomes the plain relation word, so a wrong name is never shown.
+function restoreMemberWords(text, replaced) {
+  const queue = new Map();
+  for (const { token, original } of replaced) queue.set(token, [...(queue.get(token) ?? []), original]);
+  const present = text.match(/\[member:[a-z_]+\]/g) ?? [];
+  const intact = [...queue].every(([token, originals]) => present.filter(item => item === token).length === originals.length);
+  return text.replace(/\[member:([a-z_]+)\]/g, token => (intact ? queue.get(token)?.shift() : null) ?? token.slice(8, -1).replace('_', ' '));
 }
 
 export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
@@ -584,9 +610,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const householdId = thread.householdId;
       // A pasted identifier beside a real question: the question alone is classified, answered, sent to a model and stored; a fixed privacy line leads the reply.
       // An identifier with no question of its own keeps today's path (fixed line from the raw message).
-      const stripped = stripIdentifiers(rawMessage, { knownIdentifiers: await (async () => loadKnownIdentifiers(householdId))().catch(() => []) });
-      const strippedQuestion = stripped.removed.length > 0 && hasQuestionTopic(stripped.question, procedure !== null);
-      const message = strippedQuestion ? stripped.question : rawMessage;
+      // T3.1b: a family member is resolved in code BEFORE the strip, so a member's name becomes "[member:<relation>]" and is never counted as a removed
+      // identifier (no privacy line for "is Sunita's diabetes covered"). The tokenised text is the only form any later step or model sees; the stored
+      // turn keeps the person's own words (storedMessage). Phone, policy and Aadhaar numbers are stripped exactly as before.
+      const members = await loadResolvableMembers({ households: chatRepository.households, householdId, adultId: principal.adultId });
+      const resolved = resolveMembers(rawMessage, members);
+      const stripped = stripIdentifiers(resolved.tokenised, { knownIdentifiers: await (async () => loadKnownIdentifiers(householdId))().catch(() => []) });
+      // The placeholders are blanked for this check only: "member" and "spouse" are not question words, so a bare identifier beside a name stays identifier-only.
+      const strippedQuestion = stripped.removed.length > 0 && hasQuestionTopic(stripped.question.replace(/\[member:[a-z_]+\]/g, ' '), procedure !== null);
+      const message = strippedQuestion ? stripped.question : resolved.tokenised;
+      const storedMessage = strippedQuestion ? restoreMemberWords(stripped.question, resolved.replaced) : rawMessage;
       // Registry ids (policy or member number) and personal details each have their own fixed line; both lead the reply when both were pasted.
       const privacyLine = !strippedQuestion ? null : stripped.removed.includes('policy_number')
         ? (stripped.removed.some(kind => kind !== 'policy_number') ? `${REGISTRY_ID_ANSWER} ${PERSONAL_DATA_ANSWER}` : REGISTRY_ID_ANSWER) : PERSONAL_DATA_ANSWER;
@@ -632,6 +665,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           try {
             let { intent, factKeys, primaryKeys } = classifyChatMessage(message, { hasProcedure: procedure !== null });
             const history = await chatRepository.recentTurns({ householdId, threadId });
+            // Earlier turns are stored in the person's own words and are shown back to them (historyAnswer), so only the copy that goes to a model is tokenised.
+            const modelHistory = history.map(turn => ({ ...turn, text: resolveMembers(turn.text, members).tokenised }));
             // Memory-first (ADR 0041): an owner's personal cover question is answered by code from the cited memory lines, with no model call.
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
             // A build failure (including the non-owner 404) or no matching line falls through to today's chain.
@@ -760,7 +795,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (!digest) fallbackReason = 'no_digest';
                 else if (lines.length === 0) fallbackReason = 'no_lines';
                 else if (digest) {
-                  const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt });
+                  const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt });
                   digestCalls = tried.calls; digestSent = tried.sentIds;
                   if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass; }
                   // The fallback model call needs the same reserve the wording wait keeps; without it the deterministic fallback answer stands.
@@ -893,7 +928,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               model = digestAnswer.model;
             } else {
               model = !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
-                ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt }) : null;
+                ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt }) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
                 model = { failed: 'off_topic_citation', calls: model.calls, meta: model.meta };
@@ -996,7 +1031,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             state.committing = true;
             const stored = await chatRepository.appendExchange({
               householdId, threadId,
-              user: { text: message, inputKind, audioDocumentId },
+              user: { text: storedMessage, inputKind, audioDocumentId },
               assistant: {
                 text, intent, answerSource, provider: assistantMeta.provider ?? null, model: assistantMeta.model ?? null, redactedPromptHash: assistantMeta.redactedPromptHash ?? null,
                 tokensIn: (assistantMeta.tokensIn ?? 0) + (spent?.tokensIn ?? 0), tokensOut: (assistantMeta.tokensOut ?? 0) + (spent?.tokensOut ?? 0),
