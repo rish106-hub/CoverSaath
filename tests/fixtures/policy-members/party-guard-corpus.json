@@ -6,19 +6,21 @@
     "new rows and r1c-proposer-details-kv-then-table (whose probe printed names only) carry a want decided by the T1.R4 author, explained in the row note where it is a judgement.",
     "alsoIn lists probe ids whose input was byte-identical to this row (deduplicated). pages is the exact extractor input (Sarvam-shaped).",
     "knownResiduals: rows the T1.R4 rule cannot pass by design; the corpus test pins their current output instead of the want.",
-    "Generator: S1 guard redesign (T1.R4), 2026-11-30."
+    "Generator: S1 guard redesign (T1.R4), 2026-11-30.",
+    "R5 rows (2026-11-30): 9 drop rows from the S1 R4 re-review (nominee/premium-share columns inside member tables, two-word Policy Holder records)."
   ],
   "counts": {
-    "total": 208,
+    "total": 217,
     "bySource": {
       "R1c": 61,
       "R1d": 95,
       "L-layout": 11,
-      "new": 41
+      "new": 41,
+      "R5": 9
     },
     "byDirection": {
       "leak": 105,
-      "drop": 103
+      "drop": 112
     }
   },
   "knownResiduals": [
@@ -5729,6 +5731,250 @@
         }
       ],
       "alsoIn": []
+    },
+    {
+      "id": "new-parents-table-nominee-name-columns",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] T: Name | Relationship | Date of Birth | Sum Insured | Nominee Name | Nominee Relationship / Synth F | Father | 01/01/1955 | 500000 | Synth S | Son / Synth M | Mother | 01/01/1955 | 500000 | Synth S | Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Date of Birth</td><td>Sum Insured</td><td>Nominee Name</td><td>Nominee Relationship</td></tr><tr><td>Synth F</td><td>Father</td><td>01/01/1955</td><td>500000</td><td>Synth S</td><td>Son</td></tr><tr><td>Synth M</td><td>Mother</td><td>01/01/1955</td><td>500000</td><td>Synth S</td><td>Son</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: nominee columns beside a plain Name column describe each insured member; the table is a member table."
+    },
+    {
+      "id": "new-parents-table-bare-nominee-column",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Nominee / Synth F | Father | 70 | Synth S / Synth M | Mother | 70 | Synth S",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee</td></tr><tr><td>Synth F</td><td>Father</td><td>70</td><td>Synth S</td></tr><tr><td>Synth M</td><td>Mother</td><td>70</td><td>Synth S</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: bare Nominee column inside a member table."
+    },
+    {
+      "id": "new-insured-line-parents-nominee-relationship",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] P: Insured Persons\n[p1] T: Name | Relationship | Sum Insured | Nominee Relationship / Synth F | Father | 500000 | Son / Synth M | Mother | 500000 | Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Insured Persons"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Sum Insured</td><td>Nominee Relationship</td></tr><tr><td>Synth F</td><td>Father</td><td>500000</td><td>Son</td></tr><tr><td>Synth M</td><td>Mother</td><td>500000</td><td>Son</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: plain Insured Persons line, nominee relationship column."
+    },
+    {
+      "id": "new-split-floater-repeated-header-nominee-column",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 4,
+      "wantNames": [
+        "Synth A",
+        "Synth B",
+        "Synth C",
+        "Synth D"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Nominee Name / Synth A | Self | 45 | Synth N / Synth B | Spouse | 42 | Synth N\n[p2] T: Name | Relationship | Age | Nominee Name / Synth C | Son | 12 | Synth N / Synth D | Daughter | 9 | Synth N",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee Name</td></tr><tr><td>Synth A</td><td>Self</td><td>45</td><td>Synth N</td></tr><tr><td>Synth B</td><td>Spouse</td><td>42</td><td>Synth N</td></tr></table>"
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee Name</td></tr><tr><td>Synth C</td><td>Son</td><td>12</td><td>Synth N</td></tr><tr><td>Synth D</td><td>Daughter</td><td>9</td><td>Synth N</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: floater split over two pages, header repeated with a nominee column; page 2 has no Self row."
+    },
+    {
+      "id": "new-label-first-parents-nominee-name",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] T: Name | Synth F | Synth M / Relationship | Father | Mother / Nominee Name | Synth S | Synth S",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Synth F</td><td>Synth M</td></tr><tr><td>Relationship</td><td>Father</td><td>Mother</td></tr><tr><td>Nominee Name</td><td>Synth S</td><td>Synth S</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: label-first card with a nominee name row."
+    },
+    {
+      "id": "new-group-table-premium-share-column",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 3,
+      "wantNames": [
+        "Synth E",
+        "Synth K",
+        "Synth W"
+      ],
+      "text": "[p1] P: Member Details\n[p1] T: Name | Relationship | Age | Sum Insured | Employee Premium Share / Synth E | Employee | 35 | 300000 | 100% / Synth W | Spouse | 33 | 300000 | 0 / Synth K | Son | 5 | 300000 | 0",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Member Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Sum Insured</td><td>Employee Premium Share</td></tr><tr><td>Synth E</td><td>Employee</td><td>35</td><td>300000</td><td>100%</td></tr><tr><td>Synth W</td><td>Spouse</td><td>33</td><td>300000</td><td>0</td></tr><tr><td>Synth K</td><td>Son</td><td>5</td><td>300000</td><td>0</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: group policy premium share is not a nominee share."
+    },
+    {
+      "id": "new-group-dependents-cost-share",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth K",
+        "Synth W"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Cost Share / Synth W | Spouse | 33 | 0 / Synth K | Son | 5 | 0",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Cost Share</td></tr><tr><td>Synth W</td><td>Spouse</td><td>33</td><td>0</td></tr><tr><td>Synth K</td><td>Son</td><td>5</td><td>0</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: cost share column on a dependents table."
+    },
+    {
+      "id": "new-policy-holder-two-words-record-then-parents",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] P: Policy Holder Details ⏎ Policy Holder Name: Synth P ⏎ Mobile No: 9000000000\n[p1] T: Name | Relationship with Proposer | Age | Gender / Synth F | Father | 70 | M / Synth M | Mother | 66 | F",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policy Holder Details\nPolicy Holder Name: Synth P\nMobile No: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship with Proposer</td><td>Age</td><td>Gender</td></tr><tr><td>Synth F</td><td>Father</td><td>70</td><td>M</td></tr><tr><td>Synth M</td><td>Mother</td><td>66</td><td>F</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: two-word Policy Holder record printed, so the section is spent."
+    },
+    {
+      "id": "new-name-of-policy-holder-record-then-parents",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] P: Policy Holder Details ⏎ Name of Policy Holder: Synth P ⏎ Mobile No: 9000000000\n[p1] T: Name | Relationship with Proposer | Age | Gender / Synth F | Father | 70 | M / Synth M | Mother | 66 | F",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policy Holder Details\nName of Policy Holder: Synth P\nMobile No: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship with Proposer</td><td>Age</td><td>Gender</td></tr><tr><td>Synth F</td><td>Father</td><td>70</td><td>M</td></tr><tr><td>Synth M</td><td>Mother</td><td>66</td><td>F</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: \"Name of Policy Holder\" record printed, so the section is spent."
     }
   ]
 }
