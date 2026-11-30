@@ -51,10 +51,27 @@ export function historyAnswer(turns) {
 /** Fixed sentence for a question that asks for medical advice. DRAFT, FOR LEGAL REVIEW. */
 export const MEDICAL_ADVICE_ANSWER = "I can't give medical advice; please ask your doctor. I can tell you what your policy says about the treatment.";
 
-// "Should I delay my surgery", a diet plan, "which medicine": advice about the body, not about the policy.
-const MEDICAL_ADVICE = /\bshould\s+i\s+(?:delay|postpone|go\s+ahead\s+with|get|have|undergo|skip|take|stop)\b[^?]{0,40}\b(?:surgery|operation|treatment|procedure|medicine|tablets?|dose)\b|\b(?:diet|exercise|meal|workout)\s+plan\b|\bwhich\s+(?:medicine|tablet|doctor|hospital\s+is\s+best)\b/i;
+// "Should I delay my surgery", "should mum take insulin", "mummy ko insulin leni chahiye", a diet plan, "which medicine": advice about the body, not about the policy.
+// WHY a family subject: policy owners mostly ask for a parent, spouse or child; the same advice question must get the same decline.
+const FAMILY_WORD = String.raw`(?:mum|mummy|mom|mother|papa|dad|father|wife|biwi|husband|pati|son|beta|daughter|beti|parents?)`;
+const ADVICE_SUBJECT = String.raw`(?:i|we|(?:my\s+|our\s+)?${FAMILY_WORD})`;
+// Named medicines plus the usual drug-name endings, so "metformin" or "atorvastatin" count without listing every brand.
+const MEDICINE_NOUN = String.raw`(?:medicines?|medication|tablets?|tabs?|pills?|capsules?|syrup|injections?|insulin|drugs?|dose|\w+(?:formin|statin|cillin|mycin|pril|sartan|olol|azole|thyroxine))`;
+const TREATMENT_NOUN = String.raw`(?:surgery|operation|treatment|procedure|dialysis|chemo(?:therapy)?|${MEDICINE_NOUN})`;
+const MEDICAL_ADVICE = new RegExp(
+  String.raw`\bshould\s+${ADVICE_SUBJECT}\s+(?:delay|postpone|go\s+ahead\s+with|get|have|undergo|skip|take|stop|start|continue)\b[^?]{0,40}\b${TREATMENT_NOUN}\b`
+  + String.raw`|\b${FAMILY_WORD}\s+ko\b[^?]{0,40}\b${TREATMENT_NOUN}\b[^?]{0,20}\b(?:leni|lena|lene|karwani|karwana|karwane|karani|karna|karne)\s+chahiye\b`
+  + String.raw`|\b(?:diet|exercise|meal|workout)\s+plan\b|\bwhich\s+(?:medicine|tablet|doctor|hospital\s+is\s+best)\b`, 'i');
 // A policy-process question that happens to use the same words (pre-authorisation, telling the insurer, cover, claim) is in scope.
 const POLICY_PROCESS = /\b(?:pre-?auth\w*|intimat\w*|inform|notify|tell|claims?|cashless|cover(?:ed|age)?|insurer|policy|documents?|forms?)\b/i;
+/** Fixed sentence for "which insurer or plan is best": the chat never recommends a product. DRAFT, FOR LEGAL REVIEW. */
+export const PRODUCT_ADVICE_ANSWER = "I can't recommend an insurer or a plan. I can tell you what your current policy covers; ask, for example, 'Is diabetes covered?'"; // FOR LEGAL REVIEW
+// Shopping for a product: "which insurer is best", "best health insurance for my parents", "which plan should I buy".
+const PRODUCT_ADVICE = /\b(?:which|what)\s+(?:health\s+)?(?:insurers?|insurance(?:\s+compan(?:y|ies))?|plans?|polic(?:y|ies))\b[^?]{0,40}\b(?:best|better|good|ideal|right|suitable|should\s+(?:i|we)\s+(?:buy|take|choose|get|purchase|pick))\b|\bbest\s+(?:health\s+)?(?:insurance|insurers?|mediclaim|plans?|polic(?:y|ies))\b/i;
+// WHY: a question about the person's own linked policies ("which of my policies is best for knee surgery") is a policy question, not shopping.
+const OWN_POLICY_CUE = /\b(?:my|our|mine|linked|existing|current)\b[^?]{0,20}\b(?:polic(?:y|ies)|plans?)\b|\b(?:polic(?:y|ies)|plans?)\s+of\s+mine\b/i;
+// WHY a shopping cue as well: "which policy is better for knee surgery" from an owner with two linked policies is a question about their own cover.
+const SHOPPING_CUE = /\b(?:buy|purchase|insurers?|insurance|mediclaim|compan(?:y|ies)|new\s+(?:plan|policy)|switch|port)\b/i;
 // Other insurers by name. HDFC ERGO is never listed. Generic words are only matched with their company noun.
 const OTHER_INSURER = /\b(?:star\s+health|niva\s+bupa|care\s+health|icici\s+lombard|bajaj\s+allianz|aditya\s+birla|tata\s+aig|manipal\s*cigna|sbi\s+general|new\s+india\s+assurance|united\s+india|oriental\s+insurance|national\s+insurance|reliance\s+general|future\s+generali|cholamandalam|royal\s+sundaram|galaxy\s+health|narayana\s+health)\b/i;
 const COMPARE_CUE = /\b(?:compare[ds]?|comparison|better|cheaper|shorter|longer|than\s+(?:my|this|your|the))\b/i;
@@ -68,11 +85,12 @@ const HOSPITAL_SHOPPING = /\b(?:best|top|good|recommend(?:ed)?)\b[^?]{0,40}\b(?:
 // Any policy word keeps a hospital or doctor question in scope ("top hospitals charge more room rent", "recommended doctor list for OPD").
 const HOSPITAL_POLICY_CUE = /\b(?:network|cashless|empanel\w*|covered|cover|policy|plan|claims?|room\s+rent|rooms?|charges?|co-?pay\w*|reimburs\w*|opd|bills?|top-up|sum\s+insured|list|shared|pay\w*)\b/i;
 
-/** @returns {'medical_advice'|'other_insurer'|'off_topic'|null} */
+/** @returns {'medical_advice'|'product_advice'|'other_insurer'|'off_topic'|null} */
 export function scopeDecline(message) {
   const text = String(message ?? '').normalize('NFKC');
   if (text.length > 600) return null;
   if (MEDICAL_ADVICE.test(text) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
+  if (PRODUCT_ADVICE.test(text) && SHOPPING_CUE.test(text) && !OWN_POLICY_CUE.test(text)) return 'product_advice';
   if (OTHER_INSURER.test(text) && COMPARE_CUE.test(text)) return 'other_insurer';
   if (OFF_TOPIC_FINANCE.test(text) && !FINANCE_POLICY_CUE.test(text)) return 'off_topic';
   if (HOSPITAL_SHOPPING.test(text) && !HOSPITAL_POLICY_CUE.test(text)) return 'off_topic';

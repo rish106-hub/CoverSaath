@@ -10,7 +10,7 @@ import { asksAboutCover, buildMemberAnswer, classifyMemberQuestion, labelOfRelat
 import { mapPrintedRelation } from '../../features/policy-members/relation-map.js';
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
-import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
+import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
@@ -742,6 +742,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (isPersonalDataQuestion(asked)) holdingLines = [PERSONAL_DATA_ANSWER];
             else if (scopeDecline(asked) === 'medical_advice') holdingLines = [MEDICAL_ADVICE_ANSWER];
             else if (scopeDecline(asked) === 'other_insurer') holdingLines = [SCOPE_SENTENCE];
+            else if (scopeDecline(asked) === 'product_advice') holdingLines = [PRODUCT_ADVICE_ANSWER];
             else if (schedulePointerAnswer(asked) !== null) holdingLines = [schedulePointerAnswer(asked)];
             // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
             else if (scopeDecline(asked) === 'off_topic') holdingLines = [SCOPE_SENTENCE];
