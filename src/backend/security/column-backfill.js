@@ -80,6 +80,8 @@ export const ENCRYPTED_COLUMNS = Object.freeze([
   { since: 'W2', table: 'policy_digests', columns: ['digest_md_enc', 'line_index_enc'], triggers: [], noUnseal: true },
   { since: 'M1', table: 'chat_turns', columns: ['content_enc', 'transcript_enc'], triggers: ['chat_turns_append_only'], noUnseal: true },
   { since: 'M1', table: 'member_declarations', columns: ['label_enc'], triggers: [], noUnseal: true },
+  // Holding members (migration 076): sealed from the first write, so only a rotation touches them. noUnseal because the column CHECKs refuse plaintext.
+  { since: 'C1', table: 'holding_members', columns: ['printed_name_enc', 'listed_conditions_enc', 'insured_since_enc'], triggers: [], noUnseal: true },
   { since: 'M1', table: 'premium_payments', columns: ['amount_enc', 'agent_name_enc', 'agent_code_enc'], triggers: [], noUnseal: true },
   { since: 'M1', table: 'premium_dues', columns: ['amount_enc'], triggers: [], noUnseal: true },
   { since: 'D2', table: 'service_cases', columns: ['stated_estimate_ciphertext'], fixedSize: { stated_estimate_ciphertext: 64 }, triggers: [], legacy: { column: 'stated_estimate_minor', to: 'stated_estimate_ciphertext' } },

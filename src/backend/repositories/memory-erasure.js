@@ -1,4 +1,4 @@
-// Erasure of the holdings and memory stores (migrations 048-054, ADR 0031 and 0032). Needs only the database (no encryption key), so every
+// Erasure of the holdings and memory stores (migrations 048-054 and 076, ADR 0031 and 0032). Needs only the database (no encryption key), so every
 // erasure path always has one. Rows are DELETED, never redacted (no key residue). Each function joins the caller's transaction,
 // deletes in foreign-key order and resolves counts only. Conflicts go first: they hold ids of facts and must never outlive them.
 
@@ -10,7 +10,7 @@ async function deleteConflictsOfFacts(db, householdId, factIds) {
     AND (candidate_fact_ids && CAST(? AS text[]) OR resolving_fact_id = ANY(CAST(? AS text[])))`, [householdId, factIds, factIds]));
 }
 
-const empty = () => ({ conflicts: 0, facts: 0, declarations: 0, payments: 0, dues: 0, holdings: 0, chunks: 0, threads: 0, digests: 0 });
+const empty = () => ({ conflicts: 0, facts: 0, declarations: 0, holdingMembers: 0, payments: 0, dues: 0, holdings: 0, chunks: 0, threads: 0, digests: 0 });
 
 // Policy digests (migration 074, ADR 0040). A chat turn that cited a digest line stores `digest:<line id>` in retrieval_traces.chunk_ids, so the
 // line ids of a digest (ids only, never sensitive) are read BEFORE the row goes, and the threads that cited them are deleted whole first.
@@ -51,6 +51,7 @@ export async function eraseMemoryForHousehold(db, { householdId }) {
   counts.conflicts = count(await db.run('DELETE FROM memory_conflicts WHERE household_id = ?', [householdId]));
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ?', [householdId]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ?', [householdId]));
+  counts.holdingMembers = count(await db.run('DELETE FROM holding_members WHERE household_id = ?', [householdId]));
   await db.run('DELETE FROM holding_documents WHERE household_id = ?', [householdId]);
   counts.holdings = count(await db.run('DELETE FROM policy_holdings WHERE household_id = ?', [householdId]));
   return counts;
@@ -88,6 +89,8 @@ export async function eraseMemoryForDocuments(db, { householdId = null, document
   counts.threads = await deleteChatDerivedFrom(db, { householdId, holdingIds: holdingIdList, factIds: [...byHousehold.values()].flatMap(ids => [...ids]), chunkIds: [...chunkRows.map(row => row.id), ...digestChunkIds(digests)] });
   counts.digests = count(await db.run(`DELETE FROM policy_digests WHERE (own_document_ids && CAST(? AS text[]) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   counts.chunks = count(await db.run(`DELETE FROM memory_chunks WHERE (source_document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
+  // Members read from the document (also when it is only linked to another holding) and every member row of an erased holding. Counted here, not left to the cascade.
+  counts.holdingMembers = count(await db.run(`DELETE FROM holding_members WHERE (document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   if (holdings.length > 0) {
     const holdingIds = holdings.map(row => row.id);
     counts.conflicts += count(await db.run('DELETE FROM memory_conflicts WHERE holding_id = ANY(CAST(? AS text[]))', [holdingIds]));
@@ -128,6 +131,7 @@ export async function eraseMemoryForConsentGrant(db, { householdId, consentGrant
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
   if (linkedIds.length > 0) counts.facts += count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND id = ANY(CAST(? AS text[]))', [householdId, linkedIds]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
+  counts.holdingMembers = count(await db.run('DELETE FROM holding_members WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
   return counts;
 }
 
@@ -141,6 +145,8 @@ export async function eraseMemoryForMember(db, { householdId, memberId }) {
   counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [`member:${memberId}`, ...declarationIds] });
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND subject_member_id = ?', [householdId, memberId]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
+  // The member row becomes a tombstone on removal, so the ON DELETE SET NULL never fires and these rows are deleted explicitly.
+  counts.holdingMembers = count(await db.run('DELETE FROM holding_members WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
   await db.run('UPDATE premium_payments SET payer_member_id = NULL WHERE household_id = ? AND payer_member_id = ?', [householdId, memberId]);
   return counts;
 }
