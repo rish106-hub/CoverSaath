@@ -3,6 +3,7 @@
 // Wording is DRAFT and FOR LEGAL REVIEW.
 
 import { ROUTER_QUESTION_MAX, ROUTER_SOURCES } from '../ai-analysis/gateway-contract.js';
+import { FAMILY_RELATION_WORDS } from './chat-intent.js';
 
 /** Fixed sentence for text that is not a health-insurance question (or tries to instruct the chat). */
 export const SCOPE_SENTENCE = 'I can answer questions about your health insurance policy: what it covers, limits, waiting periods, claims and what is in your documents. I cannot help with anything else here.';
@@ -53,14 +54,16 @@ export const MEDICAL_ADVICE_ANSWER = "I can't give medical advice; please ask yo
 
 // "Should I delay my surgery", "should mum take insulin", "mummy ko insulin leni chahiye", a diet plan, "which medicine": advice about the body, not about the policy.
 // WHY a family subject: policy owners mostly ask for a parent, spouse or child; the same advice question must get the same decline.
-const FAMILY_WORD = String.raw`(?:mum|mummy|mom|mother|papa|dad|father|wife|biwi|husband|pati|son|beta|daughter|beti|parents?)`;
+const FAMILY_WORD = String.raw`(?:${FAMILY_RELATION_WORDS}|parents?)`;
 const ADVICE_SUBJECT = String.raw`(?:i|we|(?:my\s+|our\s+)?${FAMILY_WORD})`;
+// "my" and "i" are what the decline copy holds for the account owner's own name ("Arjun ko insulin leni chahiye" reads "my ko ...").
+const KO_SUBJECT = String.raw`(?:${FAMILY_WORD}|my|i)`;
 // Named medicines plus the usual drug-name endings, so "metformin" or "atorvastatin" count without listing every brand.
 const MEDICINE_NOUN = String.raw`(?:medicines?|medication|tablets?|tabs?|pills?|capsules?|syrup|injections?|insulin|drugs?|dose|\w+(?:formin|statin|cillin|mycin|pril|sartan|olol|azole|thyroxine))`;
 const TREATMENT_NOUN = String.raw`(?:surgery|operation|treatment|procedure|dialysis|chemo(?:therapy)?|${MEDICINE_NOUN})`;
 const MEDICAL_ADVICE = new RegExp(
   String.raw`\bshould\s+${ADVICE_SUBJECT}\s+(?:delay|postpone|go\s+ahead\s+with|get|have|undergo|skip|take|stop|start|continue)\b[^?]{0,40}\b${TREATMENT_NOUN}\b`
-  + String.raw`|\b${FAMILY_WORD}\s+ko\b[^?]{0,40}\b${TREATMENT_NOUN}\b[^?]{0,20}\b(?:leni|lena|lene|karwani|karwana|karwane|karani|karna|karne)\s+chahiye\b`
+  + String.raw`|\b${KO_SUBJECT}\s+ko\b[^?]{0,40}\b${TREATMENT_NOUN}\b[^?]{0,20}\b(?:leni|lena|lene|karwani|karwana|karwane|karani|karna|karne)\s+chahiye\b`
   + String.raw`|\b(?:diet|exercise|meal|workout)\s+plan\b|\bwhich\s+(?:medicine|tablet|doctor|hospital\s+is\s+best)\b`, 'i');
 // A policy-process question that happens to use the same words (pre-authorisation, telling the insurer, cover, claim) is in scope.
 const POLICY_PROCESS = /\b(?:pre-?auth\w*|intimat\w*|inform|notify|tell|claims?|cashless|cover(?:ed|age)?|insurer|policy|documents?|forms?)\b/i;

@@ -120,3 +120,21 @@ test('T3.6d review: own-cover and amount or timing questions are not declined', 
   for (const phrase of ['mummy ka claim kitna milega', 'papa ka claim kab milega', 'claim milega kitne din mein', 'claim kahan milega'])
     assert.equal(isClaimDecisionQuestion(phrase), false, phrase);
 });
+
+// T3.R3c NF1: the decline words for every relation the member resolver emits (src/contracts/member-relationships.js), as the decline copy holds them
+// after a tokenised name goes back to its relation word ("my" for the account owner), plus the Hinglish forms. The 16-row keep list above is unchanged.
+test('T3.R3c: every relation word declines personal-data and medical-advice questions', () => {
+  const words = ['wife', 'in-law', 'brother', 'relative', 'son', 'daughter', 'mother', 'father', 'biwi', 'saas', 'sasur', 'patni', 'bhai', 'behen', 'didi', 'spouse', 'mother-in-law'];
+  for (const word of words) {
+    assert.equal(isPersonalDataQuestion(`${word} ka phone number`), true, `${word} ka phone number`);
+    assert.equal(isPersonalDataQuestion(`${word}'s address`), true, `${word}'s address`);
+    assert.equal(scopeDecline(`should ${word} take insulin`), 'medical_advice', `should ${word} take insulin`);
+    assert.equal(scopeDecline(`${word} ko insulin leni chahiye`), 'medical_advice', `${word} ko insulin leni chahiye`);
+  }
+  // The account owner: "Arjun ka phone number" reads "my ka phone number"; "should Arjun take insulin" reads "should I take insulin".
+  assert.equal(isPersonalDataQuestion('my ka phone number'), true);
+  assert.equal(scopeDecline('should I take insulin'), 'medical_advice');
+  assert.equal(scopeDecline('my ko insulin leni chahiye'), 'medical_advice');
+  // A plan or hospital name is still not personal data.
+  assert.equal(isPersonalDataQuestion("wife's plan name"), false);
+});
