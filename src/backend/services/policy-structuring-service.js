@@ -50,7 +50,8 @@ function clientCode(error) {
 }
 
 // Names printed in the document itself (policyholder, insured members), found by local rules and used only
-// as known identifiers for the privacy gate. Never stored, logged or sent.
+// as known identifiers for the privacy gate. This function never stores, logs or sends them. (The insured names are also kept, sealed,
+// in holding_members, migration 076, by the holding member store; that is a separate path with its own erasure.)
 function documentNames(pages) {
   let fields;
   try { fields = extractFields(pages, FIELD_NAMES); } catch { return []; }

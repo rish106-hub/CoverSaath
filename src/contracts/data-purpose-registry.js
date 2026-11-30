@@ -178,6 +178,18 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
+  table('holding_members.printed_name_enc', {
+    category: 'identity', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    childData: 'possible', erasure: ERASE.memory,
+  }),
+  table('holding_members.listed_conditions_enc', {
+    category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    childData: 'possible', erasure: ERASE.memory,
+  }),
+  table('holding_members.insured_since_enc', {
+    category: 'demographic', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    childData: 'possible', erasure: ERASE.memory,
+  }),
   table('premium_payments.amount_enc', {
     category: 'financial', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,

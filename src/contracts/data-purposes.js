@@ -113,6 +113,11 @@ export const DATA_REGISTRY = Object.freeze({
   member_declarations: entry('profile_intake',
     { health_or_policy_content: ['label_enc'], demographic: ['declared_on'] },
     ['id', 'household_id', 'member_id', 'holding_id', 'kind', 'declared_to_insurer', 'document_id', 'consent_grant_id', 'declared_by_adult_id', 'revision', 'created_at', 'updated_at']),
+  // Who is insured under a holding and the conditions its schedule lists for them (migration 076): the printed name, listed conditions and
+  // insured-since are sealed. FOR LEGAL REVIEW: family members' names and conditions, children included.
+  holding_members: entry('profile_intake',
+    { identity: ['printed_name_enc'], health_or_policy_content: ['listed_conditions_enc'], demographic: ['insured_since_enc'] },
+    ['id', 'household_id', 'holding_id', 'source', 'document_id', 'consent_grant_id', 'row_key', 'relation_printed', 'page', 'block_index', 'member_id', 'relation_to_owner', 'state', 'conditions_answered_at', 'insurer_check_answered_at', 'revision', 'created_at', 'updated_at']),
   // Premiums paid and due (migration 052): exact amounts, agent name and agent code are sealed; the band, dates and enums are plain.
   premium_payments: entry('profile_intake',
     { financial: ['amount_enc', 'amount_band', 'currency', 'paid_on'], identity: ['agent_name_enc', 'agent_code_enc'] },

@@ -22,7 +22,8 @@ export const evidenceEnabled = (env = process.env) => env.POLICY_EVIDENCE_ENABLE
 export const readbackEnabled = (env = process.env) => env.DOCUMENT_READBACK_ENABLED === 'true';
 
 // Fields read back to the owner. Identity fields (policy number, policyholder, insured members, premium) are
-// deliberately absent and never returned; the first three are read internally only so they can be hidden.
+// deliberately absent and never returned; the first three are read internally only so they can be hidden. (Insured names are also stored,
+// sealed and owner-scoped, in holding_members, migration 076; read-back never reads that store.)
 const READBACK_TOPICS = Object.freeze({
   insurer: null, plan_name: null,
   policy_period_start: 'policy_period', policy_period_end: 'policy_period',
@@ -50,6 +51,7 @@ function identityTerms(pages, knownIdentifiers) {
     terms.add(text);
     if (/\p{L}\s+\p{L}/u.test(text)) for (const word of text.split(' ')) if (word.length >= 3 && /^\p{L}+$/u.test(word)) terms.add(word);
   };
+  // These names are only collected to be hidden here; the sealed copy in holding_members (migration 076) is not a source for this list.
   let identity = {};
   try { identity = extractFields(pages, ['policy_number', 'policyholder_name', 'insured_members']); } catch { identity = {}; }
   for (const hit of Object.values(identity)) for (const value of [hit?.value, hit?.second?.value].flat()) add(value);
