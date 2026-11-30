@@ -348,7 +348,7 @@ test('covered members: confirmed holding_members rows count, read and not_on_pol
   const shown = () => memoryRepository.members({ householdId: a.household, policyId: a.policy });
 
   // Zero policy_members rows, rows only proposed by the reading (T2.R1 check 3): nobody is covered, and memory shows no printed name of
-  // an undecided row. With no covered person it falls back to the household's own members (state null, never "unconfirmed").
+  // an undecided row. With rows present but none decided, memory lists nobody (the household fallback is for legacy holdings only).
   assert.equal(Number((await db.one('SELECT count(*) AS c FROM policy_members WHERE policy_id = ?', [a.policy])).c), 0);
   assert.deepEqual(await covered(), []);
   const undecided = await shown();
