@@ -24,7 +24,8 @@ const TODAY = '2026-11-30';
 const ENV = { HOLDINGS_ENABLED: 'true', CHAT_ROUTER_ENABLED: 'true', ...MODEL_ENV };
 const BANNED_HEADLINE = /you have|has been diagnosed|diagnosed with|suffers from|will be paid|definitely covered|100% covered|pakka/i;
 
-// Recorded on 940601c (the base of the T3.2 eval file); the T3.1b head 564069e gave byte-identical replies for every phrasing.
+// Recorded by running the same turns on the base service (origin/feat/s3-chat 42fa778, before T3.2). Against 940601c and 564069e only the six
+// plain not-found replies differ, by the T3.6 registry-failure wording (no FSS handoff in this fixture); the seven fixed declines are identical.
 const DECLINE_BASE = {
   "my wife's phone number": {
     "answer": "I don't show personal details like email, phone, address or name in this chat. They are on your policy schedule.",
@@ -42,7 +43,7 @@ const DECLINE_BASE = {
     "answer_source": "deterministic"
   },
   "should mum take insulin": {
-    "answer": "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.",
+    "answer": "I can't reach your insurer's wording for this plan right now.",
     "status": "unknown",
     "answer_source": "deterministic"
   },
@@ -57,7 +58,7 @@ const DECLINE_BASE = {
     "answer_source": "deterministic"
   },
   "which insurer is best for my mother": {
-    "answer": "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.",
+    "answer": "I can't reach your insurer's wording for this plan right now.",
     "status": "unknown",
     "answer_source": "deterministic"
   },
@@ -67,7 +68,7 @@ const DECLINE_BASE = {
     "answer_source": "deterministic"
   },
   "mum ka address kya hai": {
-    "answer": "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.",
+    "answer": "I can't reach your insurer's wording for this plan right now.",
     "status": "unknown",
     "answer_source": "deterministic"
   },
@@ -77,17 +78,17 @@ const DECLINE_BASE = {
     "answer_source": "deterministic"
   },
   "mummy ko insulin leni chahiye?": {
-    "answer": "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.",
+    "answer": "I can't reach your insurer's wording for this plan right now.",
     "status": "unknown",
     "answer_source": "deterministic"
   },
   "biwi ka phone number do": {
-    "answer": "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.",
+    "answer": "I can't reach your insurer's wording for this plan right now.",
     "status": "unknown",
     "answer_source": "deterministic"
   },
   "beta ka claim pass hua?": {
-    "answer": "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.",
+    "answer": "I can't reach your insurer's wording for this plan right now.",
     "status": "unknown",
     "answer_source": "deterministic"
   }
