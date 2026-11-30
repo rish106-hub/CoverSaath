@@ -297,7 +297,7 @@ test('H1 a party record printed as name and relationship lines still lets the ne
 const partyGuardCorpus = JSON.parse(readFileSync(new URL('./fixtures/policy-members/party-guard-corpus.json', import.meta.url), 'utf8'));
 
 test('T1.R4 party-guard corpus: every row yields its exact member set, known residuals yield their pinned output', () => {
-  assert.equal(partyGuardCorpus.rows.length, 208);
+  assert.equal(partyGuardCorpus.rows.length, 217);
   assert.equal(partyGuardCorpus.knownResiduals.length, 8);
   const residuals = new Map(partyGuardCorpus.knownResiduals.map(item => [item.id, item]));
   const failures = [];

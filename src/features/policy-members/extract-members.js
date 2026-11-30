@@ -12,7 +12,8 @@
 // - Table evidence decides first, because the table itself says who it lists. For a header table the first matching step wins:
 //   (1) a name header that says insured or member: read; (2) a title row above the header that names a party: skip;
 //   (3) a title row that says insured, member or covered: read; (4) a Self row (name plus a relation that maps to self): read,
-//   because a nominee is never the proposer's Self; (5) a nominee, appointee or share column: skip; (6) a member column (listed
+//   because a nominee is never the proposer's Self; (5) a nominee, appointee or share column: skip, except that a Nominee column beside a plain name header (Name, Member Name,
+//   Naam) is member evidence and a premium or cost share column is no party evidence (T1.R5); (6) a member column (listed
 //   conditions, insured since, sum insured, premium, bonus, date of birth, member or customer id, UHID, height, weight): read.
 //   TPA, agent, hospital, employer and percentage columns are deliberately not party evidence: member tables print them.
 // - Only a table with no evidence either way falls back to the party heading above it (step 7): a live nominee, appointee,
@@ -119,7 +120,7 @@ function isBareFormLabel(key) {
 // A name-label key ("Name", "Nominee Name", "TPA Name") printed inside a party section: the start of that party's own record.
 function isOwnNameKey(key) {
   const rest = wordsOf(normalizeLabel(key)).map(foldPartyWord)
-    .filter(word => !(BLOCKED_WORDS.has(word) || ['proposer', 'policyholder', 'of', 'the'].includes(word)));
+    .filter(word => !(BLOCKED_WORDS.has(word) || ['proposer', 'policyholder', 'policy', 'holder', 'of', 'the'].includes(word)));
   return rest.length === 1 && rest[0] === 'name';
 }
 
@@ -130,9 +131,20 @@ const isFillerLine = text => { const words = wordsOf(normalizeLabel(text)); retu
 const MEMBER_WORDS = ['insured', 'member', 'members', 'covered'];
 const isMemberHeading = text => wordsOf(normalizeLabel(text)).some(word => MEMBER_WORDS.includes(word));
 const RELATION_KEY_WORDS = ['relation', 'relationship', 'rishta', 'sambandh'];
-function isPartyColumn(cell) {
+// A plain name label ("Name", "Member Name", "Naam") says the table lists its own people; a "Nominee" column beside it is then
+// one more attribute of each member, not a nominee table.
+const PLAIN_NAME_LABELS = new Set(['name', 'member name', 'insured name', 'name of insured', 'naam']);
+const isPlainNameLabel = cell => PLAIN_NAME_LABELS.has(normalizeLabel(cell));
+const isNomineeAttributeColumn = cell => {
   const words = wordsOf(normalizeLabel(cell)).map(foldPartyWord);
-  return words.some(word => ['nominee', 'appointee', 'share'].includes(word));
+  return words.includes('nominee') && !words.includes('appointee') && !words.includes('share');
+};
+// "Premium share" or "cost share" is a money split between members, so `share` is party evidence only without those words.
+function isPartyColumn(cell, plainNameTable = false) {
+  const words = wordsOf(normalizeLabel(cell)).map(foldPartyWord);
+  if (plainNameTable && isNomineeAttributeColumn(cell)) return false;
+  const moneyShare = words.some(word => ['premium', 'cost'].includes(word));
+  return words.some(word => ['nominee', 'appointee'].includes(word) || (word === 'share' && !moneyShare));
 }
 function isMemberColumn(cell) {
   const label = classifyLabel(cell);
@@ -278,9 +290,10 @@ export function extractInsuredMembers(pages) {
     const hasRelation = kinds.some(label => label?.kind === 'relation');
     if (!hasName || !hasRelation) return false;
     const insuredLabel = kinds.some(label => label?.kind === 'name' && label.insured);
-    const partyLabel = rows.some(cells => isPartyColumn(cells[0] ?? ''));
+    const plainNameTable = rows.some(cells => isPlainNameLabel(cells[0] ?? ''));
+    const partyLabel = rows.some(cells => isPartyColumn(cells[0] ?? '', plainNameTable));
     const selfValue = rows.some((cells, index) => kinds[index]?.kind === 'relation' && cells.slice(1).some(isSelfRelation));
-    const memberLabel = rows.some(cells => isMemberColumn(cells[0] ?? ''));
+    const memberLabel = rows.some(cells => isMemberColumn(cells[0] ?? '') || (plainNameTable && isNomineeAttributeColumn(cells[0] ?? '')));
     let read;
     if (insuredLabel) read = true;
     else if (selfValue) read = true;
@@ -353,6 +366,7 @@ export function extractInsuredMembers(pages) {
       const header = rows[headerIndex];
       const otherCells = header.filter((cell, index) => index !== spec.name && index !== spec.relation);
       const body = rows.slice(headerIndex + 1);
+      const plainNameHeader = isPlainNameLabel(header[spec.name] ?? '');
       let read;
       let party = null;
       let skipNames = null;
@@ -361,8 +375,8 @@ export function extractInsuredMembers(pages) {
       else if (titleParty) { read = false; party = titleParty; step = `2 title names ${titleParty}: skip`; }
       else if (titleRows.some(isMemberHeading)) { read = true; step = '3 title names insured: read'; }
       else if (body.some(cells => looksLikeName(cells[spec.name] ?? '') && isSelfRelation(cells[spec.relation] ?? ''))) { read = true; step = '4 Self row: read'; }
-      else if (otherCells.some(isPartyColumn)) { read = false; step = '5 nominee column: skip'; }
-      else if (otherCells.some(isMemberColumn)) { read = true; step = '6 member column: read'; }
+      else if (otherCells.some(cell => isPartyColumn(cell, plainNameHeader))) { read = false; step = '5 nominee column: skip'; }
+      else if (otherCells.some(cell => isMemberColumn(cell) || (plainNameHeader && isNomineeAttributeColumn(cell)))) { read = true; step = '6 member column: read'; }
       else if (sectionGuards(guardSection)) {
         read = sectionSpent(guardSection);
         party = guardSection.party;
