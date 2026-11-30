@@ -2,6 +2,7 @@ import { createHash, createHmac, randomBytes } from 'node:crypto';
 import { CLAUSE_KINDS, FINDING_STATES, QUESTION_CONSENT_SCOPE } from '../../contracts/policy-evidence.js';
 import { INVESTIGATION_VERSION, buildClauses, investigate, looksLikeSchedule } from '../../features/policy-evidence/index.js';
 import { packCacheKey, signatureFor } from './reference-data-port.js';
+import { documentReadState } from './readable-document.js';
 import { extractFields, flattenBlock, tableRows, FIELD_NAMES, FIELD_SPECS } from '../../features/ai-analysis/eval-extractor.js';
 
 // Answers one question about a case's policy documents (ADR 0008): stored OCR blocks become clauses, the
@@ -580,39 +581,10 @@ export function createPolicyEvidenceService({ services, loadKnownIdentifiers, cr
     const excluded = [];
     const now = Date.now();
     for (const document of active) {
-      const exclude = reason => excluded.push({ documentId: document.id, reason });
-      if (!isCurrent(document)) { exclude('superseded'); continue; }
-      // Why a reading grant no longer passes: past its expiry (and not revoked) or withdrawn (revoked, erased or not matching).
-      const withdrawnReason = async grantId => {
-        const grant = grantId ? await services.consents.get(grantId) : null;
-        const expired = grant && !grant.revoked_at && grant.expires_at != null && !(Date.parse(grant.expires_at) > now);
-        return expired ? 'reading_permission_expired' : 'reading_permission_withdrawn';
-      };
-      const latest = await services.ocr.getLatestJobForDocument(document.id);
-      if (latest?.status === 'cancelled' && latest.errorCode === 'CONSENT_REVOKED') { exclude('reading_permission_withdrawn'); continue; }
-      if (latest?.status !== 'succeeded') { exclude('not_read'); continue; }
-      // Every succeeded job whose stored pages could be returned must still hold a current exact grant to sarvam.
-      const holders = await services.ocr.getJobsHoldingPages(document.id);
-      if (!holders.length) { exclude(latest.authorization?.consentGrantId ? 'not_read' : 'reading_permission_withdrawn'); continue; }
-      if (holders.some(job => job.provider !== 'sarvam')) { exclude('not_read'); continue; }
-      let blocked = null;
-      for (const job of holders) {
-        const authorization = job.authorization;
-        const ready = authorization?.consentGrantId && authorization.requestedByAdultId
-          ? await services.ocr.getReadyDocument(document.id, new Date(now).toISOString(), {
-            consentGrantId: authorization.consentGrantId, requestedByAdultId: authorization.requestedByAdultId, recipient: 'sarvam',
-          })
-          : null;
-        if (!ready) { blocked = await withdrawnReason(authorization?.consentGrantId); break; }
-      }
-      if (blocked) { exclude(blocked); continue; }
-      let stored;
-      try { stored = await services.ocr.getDocumentBlockPages({ documentId: document.id, householdId }); } catch (error) {
-        if (['OCR_PAGES_UNAVAILABLE', 'OCR_PAGES_INCOMPLETE'].includes(String(error?.code))) { exclude('not_read'); continue; }
-        throw error;
-      }
-      if (!stored.complete) { exclude('not_read'); continue; }
-      readable.push({ document, stored });
+      // The per-document consent rule lives in readable-document.js so the owner PDF view applies the identical gate.
+      const state = await documentReadState({ document, ocr: services.ocr, consents: services.consents, isCurrent, now, householdId });
+      if (state.reason) excluded.push({ documentId: document.id, reason: state.reason });
+      else readable.push({ document, stored: state.stored });
     }
     return { readable, excluded, knownIdentifiers };
   }

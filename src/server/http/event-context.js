@@ -42,6 +42,7 @@ const JOURNEY_EVENTS = new Map([
   ['GET /api/v1/households/:id/consents', 'consent_view'],
   ['GET /api/v1/cases/:id/read-facts', 'readback_query'],
   ['GET /api/v1/cases/:id/passages', 'readback_query'],
+  ['GET /api/v1/documents/:id/pdf', 'document_view'],
 ]);
 
 /**
@@ -61,7 +62,7 @@ export const KNOWN_ROUTE_SEGMENTS = new Set([
   'api', 'v1', 'access', 'analysis-runs', 'audit-events', 'cases', 'catalogue-reviewers', 'chat', 'confirm', 'consents', 'coverage-preview',
   'curated-products', 'current', 'decision-catalogue', 'deletion-inventory', 'documents', 'fields', 'fss', 'health', 'households',
   'identity-sessions', 'integrations', 'jobs', 'live', 'members', 'metrics', 'notices', 'ocr-jobs', 'onboarding', 'passages', 'permissions',
-  'overview', 'places', 'policies', 'policy-facts', 'policy-profile', 'preferences', 'profile-answers', 'questions', 'read-facts', 'ready', 'reference', 'products', 'refresh', 'reviews', 'revoke',
+  'overview', 'pdf', 'places', 'policies', 'policy-facts', 'policy-profile', 'preferences', 'profile-answers', 'questions', 'read-facts', 'ready', 'reference', 'products', 'refresh', 'reviews', 'revoke',
   'records', 'capture-schema', 'runs', 'scenarios', 'sessions', 'setup', 'answers', 'source-pack', 'structuring-runs', 'tasks', 'transitions',
   'auth', 'signout', 'signout-all',
   'payments', 'razorpay', 'webhook',

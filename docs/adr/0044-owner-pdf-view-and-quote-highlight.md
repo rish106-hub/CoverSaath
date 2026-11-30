@@ -102,3 +102,13 @@ No new store. The route reads `document_blobs` and existing grant rows only. Rev
 - One new dependency in the frontend repo (`pdfjs-dist`). The measured need: text-layer search and highlight, which the browser viewer cannot do. No new backend dependency.
 - The API gains one binary result path. It is reviewed as part of this change.
 - Rollback: set `DOCUMENT_VIEW_ENABLED` to anything but `true`. The route answers 503, the app hides the "Open in PDF" action and shows quote cards only. No migration to revert.
+
+## Addendum 2026-11-30 (T4.1b/T4.1c)
+
+Facts as built, from the S4 review. The text above is unchanged.
+
+- **View limit.** One adult may open 30 documents per minute. The key is `document-view:<adultId>`, shared across API machines through the limit store (ADR 0014 D9). A limit store error fails closed with 503.
+- **Event storage.** Migration 078 lets `app_events` hold `document_view` rows. A row carries the route template and the adult only: no document id and no household id.
+- **Response policy.** The route sends `Content-Security-Policy: sandbox; default-src 'none'; frame-ancestors 'none'`.
+- **PDF only.** The route serves documents whose stored mime type is exactly `application/pdf`. Any other type (for example a JPEG or PNG upload) answers 404 `DOCUMENT_NOT_FOUND`, identical to an unknown id, with no storage read, for GET and HEAD.
+- **Rollback.** Migration 078 is append-only and an older build ignores `document_view` rows. Setting `DOCUMENT_VIEW_ENABLED` to anything but `true` still turns the route off with 503.
