@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { CHAT_INPUT_KINDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
@@ -402,8 +403,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
   // T3.5 (ADR 0044 D7): the pointer that lets the app open the caller's own PDF at a source's page. Without a resolver every view is null.
   // Own sources point at their own document; insurer-tier sources only when the quote is found in the holding's linked wording document.
-  const ownView = (householdId, documentId, page) => (sourceView && documentId ? sourceView.ownDocument({ householdId, documentId, page }) : null);
-  const insurerView = (householdId, holdingIds, quote, page) => (sourceView ? sourceView.insurerQuote({ householdId, holdingIds, quote, page }) : null);
+  // S8: one resolver per turn (sourceView.forTurn) so a PDF cited by several sources is read and decrypted once. AsyncLocalStorage carries it to
+  // ownView/insurerView without threading a parameter through every answer path; outside a turn the plain resolver is used.
+  const turnSourceView = new AsyncLocalStorage();
+  const viewResolver = () => turnSourceView.getStore() ?? sourceView;
+  const ownView = (householdId, documentId, page) => (sourceView && documentId ? viewResolver().ownDocument({ householdId, documentId, page }) : null);
+  const insurerView = (householdId, holdingIds, quote, page) => (sourceView ? viewResolver().insurerQuote({ householdId, holdingIds, quote, page }) : null);
 
   // Audit F5 + owner scope: a wording answer names the policy document and page it rests on. Pages come from policy_clauses; a stored passage
   // knows its clause only by hash (memory-service.js), so the hash is matched here. Ids shown are document ids, never text.
@@ -556,7 +561,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       evidence: result.output.evidence, candidates: spanCandidates, focus: insurerQuoteFocus(message),
       resolveView: (documentId, page) => ownView(householdId, documentId, page),
     });
-    return { text: finalText, usedFacts, usedChunks, evidenceQuotes: new Map(evidenceQuotes.map(item => [item.factId, item])), redactedPromptHash, grantId: result.authorization?.grantId ?? null, calls, meta: usage };
+    // N10: the model headline rides along (callers drop it when code frames the text around insurer wording, so headline and text never disagree); chat-answer-card.js shows it only when its numbers are grounded, else the first sentence stands.
+    const headline = scrubMemberPlaceholders(question.rehydrate(unquoteNumbers(result.output.headline)));
+    return { text: finalText, headline, usedFacts, usedChunks, evidenceQuotes: new Map(evidenceQuotes.map(item => [item.factId, item])), redactedPromptHash, grantId: result.authorization?.grantId ?? null, calls, meta: usage };
   }
 
   // The closed class of a failed model call for the answer event: a B4 provider class, or the refusal that stopped it. Never message text.
@@ -624,7 +631,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
       factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
     }
-    const guarded = guardTurnAnswer({ status: 'evidence_found', text, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
+    const guarded = guardTurnAnswer({ status: 'evidence_found', text, headline: citesInsurer ? null : model.headline, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
     if (!guarded.released) {
       try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
       return { served: null, reason: 'guard', calls, sentIds, spent };
@@ -684,6 +691,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // The placeholders are blanked for this check only: "member" and "spouse" are not question words, so a bare identifier beside a name stays identifier-only.
       const strippedQuestion = stripped.removed.length > 0 && hasQuestionTopic(stripped.question.replace(/\[member:[a-z_]+\]/g, ' '), procedure !== null);
       const message = strippedQuestion ? stripped.question : resolved.tokenised;
+      // N9 decision (T3.1b eval, 2026-11-30): the stored question is the person's own words, sealed in chat_turns.content_enc, member names included
+      // (a strip removes only phone, policy and Aadhaar numbers). Tokens exist only for the model and the decline checks. Storing tokens instead was
+      // rejected: the thread would show the person a "[member:mother]" they never typed, and member erasure finds a turn by its member:<id> trace id, not by its text.
       const storedMessage = strippedQuestion ? restoreMemberWords(stripped.question, resolved.replaced) : rawMessage;
       // Registry ids (policy or member number) and personal details each have their own fixed line; both lead the reply when both were pasted.
       const privacyLine = !strippedQuestion ? null : stripped.removed.includes('policy_number')
@@ -720,7 +730,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }, deadlineMs);
           });
           try {
-            const turn = this.execute(safeEmit, controller.signal, state);
+            const turn = turnSourceView.run(sourceView?.forTurn ? sourceView.forTurn() : sourceView, () => this.execute(safeEmit, controller.signal, state));
             turn.catch(() => {});
             return await Promise.race([turn, expired]);
           } finally { clearInterval(beat); clearTimeout(timer); state.closed = true; }
@@ -1112,7 +1122,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 ? citedPassages.filter(item => item.sourceDocumentId).map(item => ({ documentId: item.sourceDocumentId, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, ref: item.sourceRef, text: item.text, tier: item.scope }))
                 : shownOwnClauses.map(clause => ({ documentId: clause.documentId, page: clause.page, ref: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, text: clause.window, tier: 'own_pdf' }));
               // The memory lines are the evidence of a memory answer: each line's text is what the card's source quotes (tier from the line's origin).
-              if (memoryAnswer) for (const line of memoryAnswer.lines) wordingEvidence.push({ documentId: 'household-memory', page: line.page ?? null, ref: line.id, text: line.text, tier: MEMORY_SOURCE_TIERS[line.source] ?? 'ida_wording' });
+              // S6: a member line is computed from the member table or the owner's own declarations (a PED end date, "not listed"); it is never a printed
+              // page, so it is tier user_declaration (no "As printed" chip) and its number check rests on the rule result, not on itself.
+              if (memoryAnswer) {
+                for (const line of memoryAnswer.lines) {
+                  const tier = memoryAnswer.intent === 'member' ? 'user_declaration' : MEMORY_SOURCE_TIERS[line.source] ?? 'ida_wording';
+                  wordingEvidence.push({ documentId: 'household-memory', page: line.page ?? null, ref: line.id, text: line.text, tier });
+                }
+              }
               // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
               for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording', view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
               for (const item of wordingEvidence) if (item.tier === 'own_pdf' && item.documentId !== 'household-memory') item.view = await ownView(householdId, item.documentId, item.page);
@@ -1129,7 +1146,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
-              guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], focus: insurerQuoteFocus(asked), choices: context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices).slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              guarded = guardTurnAnswer({ status, text, headline: answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: memoryAnswer?.ruleResults ?? [], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices).slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
