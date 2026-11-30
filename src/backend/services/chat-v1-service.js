@@ -571,7 +571,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
       return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true };
     });
-    const guarded = guardTurnAnswer({ status: 'evidence_found', text, wording, facts: factEvidence });
+    const guarded = guardTurnAnswer({ status: 'evidence_found', text, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
     if (!guarded.released) {
       try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
       return { served: null, reason: 'guard', calls, sentIds, spent };
@@ -1059,7 +1059,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
-              guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [] }, { contacts: memoryAnswer?.contacts ?? {} });
+              guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], focus: insurerQuoteFocus(asked) }, { contacts: memoryAnswer?.contacts ?? {} });
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
