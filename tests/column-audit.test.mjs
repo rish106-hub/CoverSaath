@@ -145,7 +145,7 @@ const PLAIN = {
   fss_handoffs: { 'opaque request id, FSS handoff and version ids, closed vocabulary (state, outcome code), attempt counter; no name, UIN or value (migration 068)': ['request_id', 'fss_handoff_id', 'fss_version_id', 'state', 'attempts', 'pull_attempts', 'last_outcome'] },
   holding_fss_links: { 'FSS product and version ids and closed vocabulary (how it matched, confidence); no name, UIN or value (migration 068)': ['fss_product_id', 'fss_version_id', 'matched_by', 'confidence'] },
   holding_documents: { 'closed vocabulary: the kind of linked document (wording, endorsement, other); ids only': ['kind'] },
-  policy_holdings: { 'closed vocabulary: holding kind and lifecycle status (ADR 0032); no insurer, plan or number': ['kind', 'status'], 'closed vocabulary: outcome code of the last insurer-reference check (migration 066); no value, locator or UIN': ['reference_outcome'] },
+  policy_holdings: { 'closed vocabulary: holding kind and lifecycle status (ADR 0032); no insurer, plan or number': ['kind', 'status'], 'closed vocabulary: outcome code of the last insurer-reference check (migration 066); no value, locator or UIN': ['reference_outcome'], 'sha256 hex of the last accepted setup answer (migration 077); a hash only, never an answer, name or condition': ['setup_last_answer_hash'] },
   household_memory_facts: {
     'public registry key, scope slug, key schema, class, tier, status, scope of member, capture method, derivation version and supersession id: closed vocabularies and identifiers, no value (the value and the reference are sealed). NOTE: a declared_* key names that a declaration exists; flagged for owner review (ADR 0032)': [
       'member_scope', 'fact_key', 'scope_key', 'key_schema', 'fact_class', 'source_tier', 'status', 'capture_method', 'derivation_version', 'supersedes_id'],
@@ -222,6 +222,7 @@ const PLAIN_NUMBERS = {
   person_records: { 'schema and row revision counters': ['schema_version', 'revision'] },
   member_declarations: { 'row revision counter': ['revision'] },
   holding_members: { 'row revision counter': ['revision'] },
+  policy_holdings: { 'setup step revision counter (migration 077), no content': ['setup_revision'] },
   household_memory_facts: { 'block index of the printed place, no content': ['block_index'] },
   adult_preferences: { 'schema and row revision counters': ['schema_version', 'revision'] },
   app_events: { 'status code and duration, no content': ['status', 'duration_ms'] },

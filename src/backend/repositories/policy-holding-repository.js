@@ -76,6 +76,29 @@ export class PolicyHoldingRepository {
     }, { locks: [householdLock(householdId)] });
   }
 
+  /**
+   * The setup counter of a holding (migration 077): `revision` only grows, `lastAnswerHash` is the sha256 of the last accepted answer.
+   * With `lock: true` the row is held FOR UPDATE, so call it inside the household-locked transaction that records the answer.
+   * No adult check here: the setup service has already proved ownership. Resolves null for a holding of another household.
+   */
+  async getSetup({ householdId, holdingId, lock = false }) {
+    str(householdId, 'householdId');
+    str(holdingId, 'holdingId');
+    const row = await this.database.one(`SELECT setup_revision, setup_last_answer_hash FROM policy_holdings WHERE id = ? AND household_id = ?${lock ? ' FOR UPDATE' : ''}`, [holdingId, householdId]);
+    return row ? { revision: row.setup_revision, lastAnswerHash: row.setup_last_answer_hash } : null;
+  }
+
+  /** Adds one to the setup revision and stores the answer's hash. Resolves the new revision. Call inside the same transaction as the answer's writes. */
+  async recordSetupAnswer({ householdId, holdingId, answerHash }) {
+    str(householdId, 'householdId');
+    str(holdingId, 'holdingId');
+    if (typeof answerHash !== 'string' || !/^[0-9a-f]{64}$/.test(answerHash)) invalid('answerHash is invalid.');
+    const row = await this.database.one('UPDATE policy_holdings SET setup_revision = setup_revision + 1, setup_last_answer_hash = ? WHERE id = ? AND household_id = ? RETURNING setup_revision',
+      [answerHash, holdingId, householdId]);
+    if (!row) notFound();
+    return row.setup_revision;
+  }
+
   async get({ householdId, adultId, holdingId }) {
     await this.#access(householdId, adultId, false);
     const row = await this.database.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ?', [str(holdingId, 'holdingId'), householdId]);

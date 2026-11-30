@@ -21,6 +21,7 @@ import { createFssHandoffService } from './fss-handoff-service.js';
 import { HoldingPipelineRepository } from '../repositories/holding-pipeline-repository.js';
 import { createHoldingsService } from './holdings-service.js';
 import { createHoldingMembersService } from './holding-members-service.js';
+import { createHoldingSetupService } from './holding-setup-service.js';
 import { HoldingMemberRepository } from '../repositories/holding-member-repository.js';
 import { createPolicyDigestService } from './policy-digest-service.js';
 import { PolicyDigestRepository } from '../repositories/policy-digest-repository.js';
@@ -193,7 +194,8 @@ export function createBackendServices(database, options = {}) {
     database, repository: policyDigestRepository, holdingRepository: holdingPipelineRepository, fssHandoffs, referenceCache: referenceCacheRepository,
     jobQueue, clauses, gateway: modelGateway, providerConsent, loadKnownIdentifiers, env, clock: options.clock, onEvent: options.onWarn,
   });
-  const holdingMembers = createHoldingMembersService({ holdingRepository: holdingPipelineRepository, memberRepository: new HoldingMemberRepository(database, { ...shared, households }), ocr, onEvent: options.onWarn, clock: options.clock });
+  const holdingMemberRepository = new HoldingMemberRepository(database, { ...shared, households });
+  const holdingMembers = createHoldingMembersService({ holdingRepository: holdingPipelineRepository, memberRepository: holdingMemberRepository, ocr, onEvent: options.onWarn, clock: options.clock });
   const holdings = createHoldingsService({ repository: holdingPipelineRepository, jobQueue, fssHandoff, policyFacts, referenceFacts, memory, analytics, policyDigest, holdingMembers, onEvent: options.onWarn, env, clock: options.clock });
   holdingsHook = holdings;
   const chatRepository = new ChatRepository(database, { ...shared, households });
@@ -236,6 +238,11 @@ export function createBackendServices(database, options = {}) {
   // Overview and policies of a household, on holdings (not the legacy policies): owner only, off unless HOLDINGS_ENABLED=true.
   const holdingOverview = createHoldingOverviewService({ access, app, policyHoldings, holdings, premiums, env });
 
+  // The setup steps of a holding (plan T2.2): the step machine's answers written through the member, declaration and holding repositories.
+  const holdingSetup = createHoldingSetupService({
+    database, policyHoldings, memberRepository: holdingMemberRepository, declarations, households, app, consents, readPolicyFacts: args => holdings.facts(args), clock: options.clock, onEvent: options.onWarn,
+  });
+
   const networkHospitals = createNetworkHospitalService({ repository: new NetworkHospitalRepository(database), holdingRepository: holdingProductRepository, policyHoldings, referenceCache: new ReferenceCacheRepository(database), analytics, env: options.env ?? process.env, client: options.referenceClient ?? null });
 
   // The household cover memory (ADR 0041): one file across all holdings, rendered on demand, nothing stored (services/household-memory-service.js).
@@ -261,7 +268,7 @@ export function createBackendServices(database, options = {}) {
   return {
     ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
-    holdings, holdingMembers, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
+    holdings, holdingMembers, holdingSetup, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,
     // Async: callers await it, so a denial (a rejection) stops the request.
     async requireDocumentProcessingConsent({ consentGrantId, subjectAdultId, documentId = null }) {

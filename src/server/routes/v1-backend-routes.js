@@ -22,6 +22,7 @@ import { handleHoldingHospitalsRoute } from './holding-hospitals-routes.js';
 import { handlePolicySlotRoute } from './policy-slot-routes.js';
 import { handleHoldingFactsRoute } from './holding-facts-routes.js';
 import { handleHoldingIntakeRoute } from './holding-intake-routes.js';
+import { handleHoldingSetupRoute } from './holding-setup-routes.js';
 import { handleHoldingMemoryDocumentRoute } from './holding-memory-document-routes.js';
 import { handleHouseholdMemoryRoute } from './household-memory-routes.js';
 import { handleHoldingRecordsRoute } from './holding-records-routes.js';
@@ -450,6 +451,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     const policySlot = await handlePolicySlotRoute({ req, url, principal, services, readBody, metrics }); if (policySlot) return policySlot;
     const holdingFacts = await handleHoldingFactsRoute({ req, url, principal, services }); if (holdingFacts) return holdingFacts;
     const holdingIntake = await handleHoldingIntakeRoute({ req, url, principal, services }); if (holdingIntake) return holdingIntake;
+    const holdingSetup = await handleHoldingSetupRoute({ req, url, principal, services, requireOwnedDocument, documentUploads }); if (holdingSetup) return holdingSetup;
     const holdingMemoryDocument = await handleHoldingMemoryDocumentRoute({ req, url, principal, services }); if (holdingMemoryDocument) return holdingMemoryDocument;
     const householdMemory = await handleHouseholdMemoryRoute({ req, url, principal, services }); if (householdMemory) return householdMemory;
     const holdingDocuments = await handleHoldingDocumentsRoute({ req, url, principal, services }); if (holdingDocuments) return holdingDocuments;

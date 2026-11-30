@@ -124,6 +124,10 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   PREMIUM_NOT_FOUND: entry(404, 'not_found', false),
   GUARDIAN_REQUIRED: entry(403, 'authorization', false),
   REVISION_CONFLICT: entry(409, 'conflict', false),
+  // Holding setup steps (plan T2.2): routes in holding-setup-routes.js.
+  SETUP_STEP_INVALID: entry(409, 'conflict', false),
+  SETUP_ANSWER_INVALID: entry(400, 'request', false),
+  SETUP_REVISION_CONFLICT: entry(409, 'conflict', false),
   MEMORY_CONFLICT_NOT_FOUND: entry(404, 'not_found', false),
   MEMORY_CONFLICT_ALREADY_RESOLVED: entry(409, 'conflict', false),
   MEMORY_CONFLICT_CHOICE_INVALID: entry(400, 'request', false),
