@@ -433,6 +433,15 @@ M1, by 29 Nov:
 - [ ] Razorpay in test mode (#204), restore and rollback drills (#206)
 - [ ] M1 gate (#208): full prod run from sign-in to chat to test-mode payment
 
+Chat quality run (plan `docs/exec-plans/active/chat-quality-hdfc-2026-11-30.md`, board #307-#313):
+
+- [x] S0 synthetic family fixtures, S1 members, S2 setup steps, S4 owner PDF route
+- [x] S3 chat tasks T3.1-T3.8a merged; R3 review found 3 FIX-FIRST, closed by fix round A (#323)
+- [x] S3 fix round B (T3.R3b)
+- [ ] R3 re-review, then merge the S3 stage to `main`
+- [ ] S3 measurement: deterministic V08 run on AWS, then paid M1 ($0.02) and M2 ($0.25) under the $3 Gemini cap; the owner runs the AWS steps
+- [ ] S5 app chat UI (member tags, PDF side panel, Gnani voice flag off), S6 real HDFC policy on production (owner gated)
+
 M2, by 5 Dec: the app rehaul in `CoverSaath-Frontend` (design and accessibility audit, chat UI, policy.md view, checkout, mobile and Lighthouse 90+).
 
 Also open:
@@ -453,6 +462,7 @@ Current detail: [docs/iterations/LATEST.md](docs/iterations/LATEST.md) and [docs
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS | Release |
 | --- | --- | --- | --- | --- |
+| 2026-11-30 | Chat quality S1-S3 on `main` (#306, #314, #315): household members and relations, mandatory setup steps and PED waiting rule, chat answers per family member, prompt v6, answer-first lines, no insurer deferral, Hinglish and family declines (#316, #317); owner PDF view route behind `DOCUMENT_VIEW_ENABLED` (#305). On the stage branch, not yet on `main`: quote on the answering span (#318), source page links (#319), conflict choices (#320), model evidence spans (#321), $0 family pipeline test (#322); R3 fix round A (#323: declines survive member tokenising, no declared condition via model history, member path yields on amount questions, alias backstop, member erasure covers chat turns); fix round B (T3.R3b: prompt v6 names the `[member:<relation>]` token, output `member` never rejects an answer, member lines labelled as declarations, per-turn source-view cache, checked headlines) | — | — | not deployed |
 | 2026-11-28 | Production moved to AWS: two EC2 hosts with local PostgreSQL, all data copied from Supabase and Fly (#293-#296); nightly database backups to S3 (#297); real-user data rule (#298); FSS documents on S3, Razorpay webhook (#299) | Vercel app points at the AWS API | Runs on AWS EC2, documents in S3, signs S3 requests with the EC2 instance role (insurance-data-api #36) | AWS |
 | 2026-11-26 | Household Cover Memory and chat memory-first (ADR 0041, #273, #274, #277); off-topic decline, no stray insurer quotes, chat-quality eval in CI (#276); repo cleanup (#272); Claude Code workflow (#275) | Accessibility: sign-in main landmark, theme toggle name (#128); cover memory page (#127) | — | — |
 | 2026-11-25 | V08: policy digest (ADR 0040, off by default, migration 074), chat answer quality fixes, eval harness with golden set v2 (dev 152 code-only, 205 with the model); privacy gate v12-v13 (#248, #251, #260); digest fixes (#247, #249); schedule pointers (#244); load test (#205); health check and alerts (#267); answer guard (#266) | — | — | — |

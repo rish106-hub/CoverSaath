@@ -280,7 +280,7 @@ test('sync: a clash is one cited digest line in open questions, conflicting, wit
   assert.equal(open.policy, 'Policy A');
   assert.ok(!sectionLines(memory, 'waiting_periods').some(line => line.id === 'digest:dClash'), 'absent from waiting_periods');
   assert.equal(memory.lines.filter(line => line.id === 'digest:dClash').length, 1);
-  const expected = `Waiting ped: your policy document says 1095 days; the insurer's wording says "${clashText.replace(/\.$/, '')}". Check with the insurer.`;
+  const expected = `Waiting ped: your policy document says 1095 days; the insurer's wording says "${clashText.replace(/\.$/, '')}". Choose the right one.`;
   const openMarkdown = memory.sections.find(section => section.key === 'open_questions').markdown;
   assert.ok(openMarkdown.includes(`- [Policy A] ${expected} [insurer_wording, p.8] ^digest:dClash`), openMarkdown);
   assert.equal(openIssuesOf(memory), openIssuesOf(base) + 1, 'Open issues goes up by one');
@@ -299,7 +299,7 @@ test('sync: a clash against the owner own page reads "another page of your polic
   assert.ok(line);
   assert.equal(line.source, 'own_pdf');
   assert.equal(line.status, 'conflicting');
-  assert.match(memory.markdown, /Waiting ped: your policy document says 1095 days; another page of your policy document says ".*48 months of continuous coverage"\. Check with the insurer\./);
+  assert.match(memory.markdown, /Waiting ped: your policy document says 1095 days; another page of your policy document says ".*48 months of continuous coverage"\. Choose the right one\./);
 });
 
 test('sync: an own_pdf digest line renders the own_pdf source and label, not the insurer wording', () => {
@@ -322,7 +322,7 @@ test('sync: a digest line with no source stays insurer_wording', () => {
 
 test('sync: the stale_reference state shows the exact reason in sources, with the real version and day', async () => {
   const { DIGEST_STATE_TEXT, CLASH_TAIL } = await import('../src/features/household-memory/compose.js');
-  assert.equal(CLASH_TAIL, 'Check with the insurer.');
+  assert.equal(CLASH_TAIL, 'Choose the right one.');
   assert.deepEqual({ ...DIGEST_STATE_TEXT }, {
     no_reference: "Insurer wording summary: not available, this policy is not linked to the insurer's published wording.",
     not_built: 'Insurer wording summary: not built yet.',
@@ -365,4 +365,12 @@ test('people: one line per covered member with relation, name, listed and declar
   assert.match(people, /Son \(Kabir Verma\).*unconfirmed/);
   assert.equal(people.split('\n').filter(line => /^- /.test(line)).length, 3);
   assert.match(markdown, /People covered: 3/);
+});
+
+// T3.6c: an open conflict reads as a question the owner can settle, never as a pointer to the insurer. FOR LEGAL REVIEW: wording.
+test('open conflict question ends with "Choose the right one."', () => {
+  const memory = build({ holdings: [holdingA] });
+  const markdown = memory.sections.find(section => section.key === 'open_questions').markdown;
+  assert.match(markdown, /^- \[Policy A\] Two readings of sum insured disagree \(own vs declaration\)\. Choose the right one\.$/m);
+  assert.doesNotMatch(JSON.stringify(memory), /check with (the|your) insurer/i);
 });

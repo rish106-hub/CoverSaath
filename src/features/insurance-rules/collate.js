@@ -21,8 +21,8 @@
 //
 // Fact classes (ADR 0023 D3):
 //   product_term           IDA primary, own PDF corroborates. Equal -> reviewed_reference citing both. Differ -> both conflicting,
-//                          conflict own_vs_insurer. The user may choose (ADR 0032, FOR LEGAL REVIEW); chat keeps both quotes and says
-//                          to check with the insurer.
+//                          conflict own_vs_insurer. The user may choose (ADR 0032, FOR LEGAL REVIEW); chat keeps both quotes and asks the
+//                          owner to choose (never to check with the insurer, T3.6c).
 //   personal_value         own PDF primary, IDA ignored. A typed declaration that differs -> own conflicting, conflict own_vs_declaration.
 //   household_declaration  declaration primary, own PDF a candidate; same as personal_value for conflicts.
 

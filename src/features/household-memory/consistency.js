@@ -60,7 +60,7 @@ export function findInconsistencies({ holdings = [], members = [], healthConditi
       if (conflict.status && conflict.status !== 'open') continue;
       findings.push({
         reason: 'own_vs_declaration', memberId: conflict.memberId ?? null, policy: tags.get(holding.id),
-        text: `${tags.get(holding.id)}: what you declared for ${words(conflict.key)} differs from what the policy document says. Check with the insurer.`,
+        text: `${tags.get(holding.id)}: what you declared for ${words(conflict.key)} differs from what the policy document says. Choose which is right.`,
       });
     }
   }
@@ -76,7 +76,7 @@ export function findInconsistencies({ holdings = [], members = [], healthConditi
       if (declared) continue;
       findings.push({
         reason: 'condition_not_declared', memberId, policy: tags.get(holding.id),
-        text: `${words(condition)} (${relationshipOf(memberId)}) is in your health notes but not in ${tags.get(holding.id)}'s declared conditions. Check with the insurer.`,
+        text: `${words(condition)} (${relationshipOf(memberId)}) is in your health notes but not in ${tags.get(holding.id)}'s declared conditions. Add it to the declaration or remove it from your notes.`,
       });
     }
   }
@@ -88,7 +88,7 @@ export function findInconsistencies({ holdings = [], members = [], healthConditi
       if (onPolicy.has(member.id)) continue;
       findings.push({
         reason: 'member_not_on_policy', memberId: member.id, policy: null,
-        text: `Your ${words(member.relationship)} is in your household but on none of your policies. Check with the insurer.`,
+        text: `Your ${words(member.relationship)} is in your household but on none of your policies. Add them to a policy or mark them not covered.`,
       });
     }
   }
@@ -107,7 +107,7 @@ export function findInconsistencies({ holdings = [], members = [], healthConditi
     if (new Set(seen.map(entry => entry.age)).size < 2) continue;
     findings.push({
       reason: 'stated_age_differs', memberId, policy: seen.map(entry => entry.tag).join(', '),
-      text: `Your ${relationshipOf(memberId)} has different stated ages on your policies (${seen.map(entry => `${entry.tag}: ${entry.age}`).join(', ')}). Check with the insurer.`,
+      text: `Your ${relationshipOf(memberId)} has different stated ages on your policies (${seen.map(entry => `${entry.tag}: ${entry.age}`).join(', ')}). Correct the age on the policy that has it wrong.`,
     });
   }
   return findings;

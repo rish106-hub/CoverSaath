@@ -8,6 +8,7 @@ import { createMemoryService } from './memory-service.js';
 import { createMemoryDocumentService } from './memory-document.js';
 import { MemoryDocumentRepository } from '../repositories/memory-document-repository.js';
 import { createChatV1Service } from './chat-v1-service.js';
+import { createSourceViewResolver } from './source-view.js';
 import { createDigestRetrieval } from './digest-retrieval.js';
 import { createInsurerWording } from './insurer-wording-service.js';
 import { createProviderConsent } from './provider-consent.js';
@@ -202,8 +203,9 @@ export function createBackendServices(database, options = {}) {
   const insurerWording = createInsurerWording({ fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository });
   // Chat reads the digest through this reader (ADR 0040, S7); it is used only under CHAT_DIGEST_ENABLED exactly "true".
   const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
-  const chatV1 = createChatV1Service({ onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, holdingMemberRepository, getDeclarations: () => declarations, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });
+  const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
+  const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, holdingMemberRepository, getDeclarations: () => declarations, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
   const householdApp = new HouseholdAppRepository(database, shared);
   const app = createHouseholdAppService({ access, appRepository: householdApp, consents, clock: options.clock });

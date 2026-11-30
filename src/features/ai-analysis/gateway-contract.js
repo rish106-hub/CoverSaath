@@ -33,10 +33,9 @@ export const ROUTER_QUESTION_MAX = 300;
 export const MAX_EMBED_TEXTS = 64;
 export const MAX_EMBED_DIMENSIONS = 4096;
 
-// Chat answer v6 (docs/exec-plans/active/chat-system-prompt-v6-draft.md). `member` is resolved by code before the model runs: a relation to the
-// owner plus the placeholder that stands for the name. The model only ever returns the relation, never a name.
+// Chat answer v6 (docs/exec-plans/active/chat-system-prompt-v6-draft.md). The member is resolved by code before the model runs and reaches it only as a
+// "[member:<relation>]" token inside the question (no payload slot: the privacy gate allow-list is unchanged). The model only ever returns the relation, never a name.
 export const CHAT_MEMBER_RELATIONS = Object.freeze(['self', 'spouse', 'son', 'daughter', 'mother', 'father', 'sibling', 'in_law', 'other']);
-export const CHAT_MEMBER_PLACEHOLDER = /^\{\{[A-Z][A-Z_]*_\d+\}\}$/;
 export const CHAT_HEADLINE_MAX = 90;
 export const CHAT_ANSWER_MAX = 280;
 export const CHAT_ANSWER_SENTENCES_MAX = 2;
@@ -44,7 +43,7 @@ export const CHAT_EVIDENCE_MAX = 3;
 export const CHAT_EVIDENCE_SPAN_MAX = 160;
 
 export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
-  [CHAT_ANSWER_TASK]: ['question', 'history', 'member', 'facts'],
+  [CHAT_ANSWER_TASK]: ['question', 'history', 'facts'],
   [INTENT_CLASSIFY_TASK]: ['text', 'intents'],
   [FACT_EXTRACT_TASK]: ['text', 'keys'],
   [EMBED_TASK]: ['texts'],

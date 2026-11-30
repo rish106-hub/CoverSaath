@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
+import { extractNumbers, isGrounded, toCanonicalValues } from '../../features/chat-answer-guard/number-normaliser.js';
+import { quoteAround } from '../../features/insurance-rules/quote-window.js';
 
 // Chat v1 turn -> answer-card/v1 (architecture v1 section 4, PR 138). Deterministic: the card is assembled by code from what
 // the turn already holds (answer text, the clause window or passage the answer rests on, the facts used with their quote) and is
@@ -20,6 +22,8 @@ const statusOf = value => (ANSWER_CARD_SOURCE_STATUSES.includes(value) ? value :
 // A source `view` is only ever a caller-resolved { documentId, page } pointer (T3.5 resolves it); anything else becomes null.
 const viewOf = value => (isValidView(value) ? { documentId: value.documentId, page: value.page } : null);
 const labelOf = value => (typeof value === 'string' && value.trim() && value.trim().length <= ANSWER_CARD_LIMITS.label ? value.trim() : undefined);
+// Choices are caller-built from the holding's open conflict record (T3.6c); anything that does not validate is dropped, never repaired.
+const choicesOf = value => (Array.isArray(value) ? value.filter(isValidChoice).slice(0, ANSWER_CARD_LIMITS.choices).map(({ conflictId, factId, label, page }) => ({ conflictId, factId, label, page })) : []);
 const withLabel = (source, label) => (label === undefined ? source : { ...source, label });
 
 /**
@@ -58,26 +62,58 @@ export function splitAnswerText(text) {
 }
 
 /**
+ * Conditions in the card's shape. A caller may name the wording item a condition rests on by `ref` instead of a card source id; a condition that
+ * resolves to no source on the card is left out (C1 would drop the whole card for an uncited condition). Extra caller keys never reach the card.
+ */
+function citedConditions(conditions, sourceIdByRef) {
+  const out = [];
+  for (const condition of Array.isArray(conditions) ? conditions : []) {
+    const sourceIds = Array.isArray(condition?.sourceIds) ? condition.sourceIds : sourceIdByRef.has(condition?.ref) ? [sourceIdByRef.get(condition.ref)] : [];
+    if (sourceIds.length === 0) continue;
+    out.push({ kind: condition.kind, text: condition.text, sourceIds, ...(condition.ruleResultId ? { ruleResultId: condition.ruleResultId } : {}) });
+  }
+  return out.slice(0, ANSWER_CARD_LIMITS.conditions);
+}
+
+/** The model headline when it fits the card and every number in it is grounded in the answer or the evidence; null otherwise. */
+function usableHeadline(candidate, answer, evidence) {
+  const headline = squash(candidate);
+  if (!headline || headline.length > ANSWER_CARD_LIMITS.headline) return null;
+  const pool = [...extractNumbers(answer), ...Object.values(evidence).flatMap(entry => [...extractNumbers(entry.text), ...toCanonicalValues(entry.values)])];
+  return extractNumbers(headline).every(number => isGrounded(number, pool)) ? headline : null;
+}
+
+/**
  * Builds the card draft and the guard's evidence map from a finished turn.
  *   wording:   [{ documentId, page, ref, text, tier }]  the clause window or passage text the answer rests on
+ *   focus:     lower-case terms and numbers of the question; an own-PDF wording quote is chosen around them (quote-window.js)
  *   facts:     [{ factId, factKey, status, tier, documentId, page, quote, valueText }]
  * Optional per wording item and fact: `view` ({ documentId, page } or null) and `label` (chip text, at most 60 characters).
  *   ruleResults: pedWaitingFor-shaped results. The card verdict is a rule's verdict only when a rule result with a decided verdict
  *                backs it (and equals `verdict` when the caller names one); otherwise it stays 'unknown'.
- *   conditions:  [{ kind, text, sourceIds, ruleResultId? }] passed through; the guard checks citations and numbers (C1, C3).
+ *   choices:     [{ conflictId, factId, label, page }] one per reading of an open conflict (at least 2 or none)
+ *   conditions:  [{ kind, text, sourceIds | ref, ruleResultId? }] (ref names a wording item);  the guard checks citations and numbers (C1, C3).
+ *   headline:    optional model headline. Used as the card headline only when every number in it is in the answer or in the evidence
+ *                (N10, same number rules as guard C3, through number-normaliser.js); otherwise it is dropped and the first sentence stands.
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null }) {
   const evidence = {};
   const sources = [];
+  const sourceIdByRef = new Map();
   for (const item of wording) {
     if (sources.length >= ANSWER_CARD_LIMITS.sources || !squash(item.text)) continue;
     const id = `w-${sha(`${item.documentId}|${item.page}|${item.ref}`).slice(0, 16)}`;
     if (evidence[id]) continue;
+    sourceIdByRef.set(item.ref, id);
     evidence[id] = { text: item.text, values: [], factIds: [] };
     const tier = tierOf(item.tier);
     // A caller-supplied label wins; otherwise code sets the status chip (ADR 0036 D7 addendum: never in the answer prose).
     const defaultLabel = tier === 'ida_wording' ? INSURER_UNCHECKED_LABEL : tier === 'own_pdf' ? AS_PRINTED_CHIP : undefined;
-    sources.push(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote: quoteFrom(item.text) }, labelOf(item.label) ?? defaultLabel));
+    // Own-PDF wording quotes the span that answers the question, not the window start. quoteAround returns an exact substring of the
+    // squashed text (guard C2 quote_exact) and falls back to the window start when no term matches, so the card is never dropped for it.
+    // Other tiers (insurer, memory) keep the start-of-text quote.
+    const quote = tier === 'own_pdf' ? quoteAround(item.text, focus).quote : quoteFrom(item.text);
+    sources.push(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote }, labelOf(item.label) ?? defaultLabel));
   }
   for (const fact of facts) {
     if (sources.length >= ANSWER_CARD_LIMITS.sources) break;
@@ -95,8 +131,10 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     sources.push(withLabel({ id, factIds: [String(fact.factId)], tier, status, view: viewOf(fact.view), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) }, labelOf(fact.label) ?? defaultLabel));
   }
   const found = status === 'evidence_found' && sources.length > 0;
-  const { headline, explanation } = splitAnswerText(text);
+  const split = splitAnswerText(text);
   const answer = String(text ?? '');
+  const headline = usableHeadline(modelHeadline, answer, evidence) ?? split.headline;
+  const { explanation } = split;
   const rules = ruleResultMap(ruleResults);
   // Deterministic code owns the verdict: it is never taken from the caller alone. Without a decided rule result it stays 'unknown'.
   const backing = found
@@ -110,7 +148,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     ruleResultId: backing ? backing[0] : null,
     headline,
     explanation,
-    conditions: found && Array.isArray(conditions) ? conditions : [],
+    conditions: found ? citedConditions(conditions, sourceIdByRef) : [],
     sources: found ? sources : [],
     gaps: [],
     // A caller-supplied action (a contact reference, never a value) is kept only on a found card; the guard resolves and checks it (C10).
@@ -120,12 +158,20 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     answer,
     legalReview: 'pending',
   };
+  // Optional field: set only when there are choices, so every other card keeps its exact shape.
+  const offered = choicesOf(choices);
+  if (offered.length >= 2) card.choices = offered;
   return { card, evidence: found ? evidence : {}, ruleResults: found ? rules : {} };
 }
 
 /** Builds, guards and returns { card, released, failedChecks }. `card` is always a guard-released card (never the raw draft). */
 export function guardTurnAnswer(turn, { contacts = {} } = {}) {
-  const { card, evidence, ruleResults } = buildTurnCardDraft(turn);
-  const result = guardAnswerCard({ card, evidence, ruleResults, mode: 'text', contacts });
+  let { card, evidence, ruleResults } = buildTurnCardDraft(turn);
+  let result = guardAnswerCard({ card, evidence, ruleResults, mode: 'text', contacts });
+  // A model headline that the guard refuses (banned phrase, certainty) must not drop an otherwise good card: retry once with the first sentence.
+  if (!result.released && turn.headline) {
+    ({ card, evidence, ruleResults } = buildTurnCardDraft({ ...turn, headline: null }));
+    result = guardAnswerCard({ card, evidence, ruleResults, mode: 'text', contacts });
+  }
   return { card: result.card, released: result.released, failedChecks: result.released ? [] : result.failedChecks };
 }

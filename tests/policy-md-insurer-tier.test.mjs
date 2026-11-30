@@ -98,7 +98,7 @@ test('policy.md: insurer-only terms go to their own block with label, page and a
   assert.deepEqual(headings, [...MEMORY_DOCUMENT_SECTIONS]);
   assert.ok(headings.includes(INSURER_BLOCK_HEADING));
   const block = sectionOf(text, INSURER_BLOCK_HEADING);
-  assert.match(block, /- What is the room rent limit per day\? INR 5,000 \(From the insurer's wording, not checked\) Check with the insurer\. Quote: "Room rent is limited to INR 5,000 per day for a single private room\." \[insurer_wording, p\.7\]/);
+  assert.match(block, /- What is the room rent limit per day\? INR 5,000 \(From the insurer's wording, not checked\) Quote: "Room rent is limited to INR 5,000 per day for a single private room\." \[insurer_wording, p\.7\]/);
   const initial = bullets(block).find(line => line.includes('initial waiting'));
   assert.ok(initial, block);
   assert.match(initial, /30 days \(From the insurer's wording, not checked\)/);
@@ -184,7 +184,7 @@ test('prose pass: fact sentences are reworded, label, quote and citation stay as
   const out = await s.prose();
   assert.equal(out.source, 'prose', out.reason);
   assert.ok(out.text.includes(PROSE_NOTICE));
-  assert.match(out.text, /- The room rent limit per day is INR 5,000\. \(From the insurer's wording, not checked\) Check with the insurer\. Quote: "Room rent is limited to INR 5,000 per day for a single private room\." \[insurer_wording, p\.7\]/);
+  assert.match(out.text, /- The room rent limit per day is INR 5,000\. \(From the insurer's wording, not checked\) Quote: "Room rent is limited to INR 5,000 per day for a single private room\." \[insurer_wording, p\.7\]/);
   // Every tail (label, quote, citation) of the plain render is intact: the quotes and pages in the served text are the stored ones.
   for (const line of bullets(plain).filter(item => item.includes('Quote: "'))) {
     const tail = line.slice(line.indexOf(' (')); // from the label on
@@ -196,7 +196,7 @@ test('prose pass: fact sentences are reworded, label, quote and citation stay as
   assert.equal(s.sent.length, 1);
   const prompt = s.sent[0];
   assert.ok(prompt.includes('What is the room rent limit per day?'));
-  for (const hidden of [MARK, 'Quote:', 'insurer_wording', 'not checked', 'Declared conditions', 'Check with the insurer', '5678', 'SYNTH-0000']) assert.equal(prompt.includes(hidden), false, hidden);
+  for (const hidden of [MARK, 'Quote:', 'insurer_wording', 'not checked', 'Declared conditions', '5678', 'SYNTH-0000']) assert.equal(prompt.includes(hidden), false, hidden);
   // Nothing stored: no table holds the reworded sentence or the notice.
   const tables = (await s.db.many("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'")).map(row => row.table_name);
   for (const table of tables) {

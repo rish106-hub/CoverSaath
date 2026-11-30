@@ -30,7 +30,7 @@ const PAYLOADS = {
   policy_structuring_reconcile: { groups: [{ group_id: 'g1', target: 'co_payment', subject: 'policy', readings: [{ value: '10%', quote: 'Co-payment 10%', page: 2 }, { value: '20%', quote: 'Co-payment 20% for age 61+', page: 9 }] }] },
   policy_evidence_investigate: { questions: [{ text: 'Is cataract surgery covered?' }], checklist: ['benefit', 'waiting_period'], clauses: [clause(1, 'Cataract: up to Rs 40,000 per eye.'), clause(2, INJECTION, null)] },
   policy_evidence_override_sweep: { questions: [{ text: 'Is cataract surgery covered?' }], findings: [{ finding_id: 'f1', subject: 'cataract', quote: 'Cataract: up to Rs 40,000 per eye.', clause_ids: [`clause_${hex(1)}`] }], clauses: [clause(1, 'Cataract: 24 months waiting period.')] },
-  chat_answer: { question: 'What is my room rent limit?', history: [{ role: 'user', text: 'hi' }], member: { relation: 'mother', placeholder: '{{PERSON_3}}' }, facts: [{ fact_id: `fact_${hex(5)}`, label: 'Room rent', value: 'up to 1% of Sum Insured per day' }, { fact_id: `fact_${hex(6)}`, label: 'Note', value: INJECTION }] },
+  chat_answer: { question: 'What is my room rent limit?', history: [{ role: 'user', text: 'hi' }], facts: [{ fact_id: `fact_${hex(5)}`, label: 'Room rent', value: 'up to 1% of Sum Insured per day' }, { fact_id: `fact_${hex(6)}`, label: 'Note', value: INJECTION }] },
   intent_classify: { text: 'What is the waiting period for knee surgery?', intents: ['waiting_period', 'general', 'unknown'] },
   fact_extract: { text: `Initial waiting period: 30 days. ${INJECTION}`, keys: ['initial_waiting_period'] },
   policy_doc_prose: { lines: [{ line_id: 'l1', text: `What is the room rent limit per day? INR 5,000. ${INJECTION}` }] },
@@ -146,7 +146,7 @@ test('unsupported number: not in the reference means unknown, never accepted', (
 });
 
 test('chat_answer grounded-v6 carries the v6 sections, cites ids in factsUsed and never says "your schedule" for insurer wording', () => {
-  assert.match(purposePromptVersion('chat_answer'), /chat_answer@grounded-v6$/);
+  assert.match(purposePromptVersion('chat_answer'), /chat_answer@grounded-v7$/);
   const system = renderSystemPrompt('chat_answer', { schema: TASK_OUTPUT_SCHEMAS.chat_answer });
   assert.match(system, /Never address the reader as having a condition/);
   assert.match(system, /"factsUsed": \[ every supplied id the answer rests on \]/);

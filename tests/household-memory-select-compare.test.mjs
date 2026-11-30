@@ -44,7 +44,7 @@ test('compare: the copay fact missing on one policy gives no lines (never a part
 test('compare: an open-question clash on copay gives no lines', () => {
   const composed = build([holdingA({ digestLines: [clashDigest] }), holdingB()]);
   const clash = composed.sections.find(section => section.key === 'open_questions').markdown;
-  assert.match(clash, /Copay percent: .*Check with the insurer\./, 'fixture must produce a copay clash line in open_questions');
+  assert.match(clash, /Copay percent: .*Choose the right one\./, 'fixture must produce a copay clash line in open_questions');
   assert.ok(composed.lines.some(line => line.id === 'digest:dCopayClash'));
   assert.deepEqual(selectMemoryLines(composed, 'compare', { question: QUESTION }), []);
 });

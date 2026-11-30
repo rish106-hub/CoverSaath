@@ -1,6 +1,6 @@
 // Matcher between one insurer-wording digest line and the policy fact of the same topic, for the Household Cover Memory composer.
 // It exists so that a digest line which repeats a fact line is hidden (one copay line, not two) and a digest line whose number
-// differs from the fact is shown as a cited clash ("Check with the insurer."). Pure: no I/O, no backend import. Equality runs on the
+// differs from the fact is shown as a cited clash ("Choose the right one."). Pure: no I/O, no backend import. Equality runs on the
 // canonical-number engine of the chat answer guard, so "36 months" equals "1095 days" and "Rs 5,00,000" equals 50,000,000 paise.
 import { extractNumbers, isGrounded, toCanonicalValues } from '../chat-answer-guard/number-normaliser.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';

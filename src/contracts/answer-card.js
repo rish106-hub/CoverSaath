@@ -8,7 +8,7 @@ export const ANSWER_CARD_SOURCE_TIERS = Object.freeze(['own_pdf', 'ida_wording',
 export const ANSWER_CARD_SOURCE_STATUSES = Object.freeze(['extracted_unverified', 'reviewed_reference', 'user_confirmed', 'conflicting', 'unknown']);
 export const ANSWER_CARD_ACTION_KINDS = Object.freeze(['answer_question', 'find_hospital', 'call_insurer', 'upload_document', 'ask_followup', 'grievance_path']);
 export const ANSWER_CARD_LIMITS = Object.freeze({
-  headline: 90, explanation: 280, quote: 160, label: 60, conditions: 6, sources: 8, actions: 3, followups: 3, speechWords: 25,
+  headline: 90, explanation: 280, quote: 160, label: 60, conditions: 6, sources: 8, actions: 3, followups: 3, speechWords: 25, choices: 4,
 });
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -18,6 +18,16 @@ export const isValidView = (view) => isObject(view)
   && Object.keys(view).length === 2
   && isString(view.documentId) && view.documentId.length > 0
   && Number.isInteger(view.page) && view.page >= 1;
+
+// One reading of an open conflict the owner can tap (T3.6c). `conflictId` and `factId` are exactly what
+// POST /api/v1/holdings/{id}/conflicts/{cid}/resolve takes (chosenFactId); no value rides along except the short label.
+// Exactly { conflictId, factId, label, page }: no extra keys.
+export const isValidChoice = (choice) => isObject(choice)
+  && Object.keys(choice).length === 4
+  && isString(choice.conflictId) && choice.conflictId.length > 0
+  && isString(choice.factId) && choice.factId.length > 0
+  && isString(choice.label) && choice.label.length > 0 && choice.label.length <= ANSWER_CARD_LIMITS.label
+  && (choice.page === null || (Number.isInteger(choice.page) && choice.page >= 1));
 
 // Shape and size only. Whether the content is grounded is the guard's job, not this function's.
 export function validateAnswerCardShape(card) {
@@ -61,6 +71,14 @@ export function validateAnswerCardShape(card) {
       // `view` points the PDF panel at the exact page; null when the source is not the caller's own PDF.
       if (source.view != null && !isValidView(source.view)) errors.push(`sources[${index}].view`);
     });
+  }
+  // Optional: only a card that answers a key with an open conflict carries choices (FOR LEGAL REVIEW: the labels are owner-facing).
+  if (card.choices != null) {
+    if (!Array.isArray(card.choices)) errors.push('choices');
+    else {
+      if (card.choices.length > L.choices) errors.push('choices_too_many');
+      card.choices.forEach((choice, index) => { if (!isValidChoice(choice)) errors.push(`choices[${index}]`); });
+    }
   }
   const actions = card.actions ?? [];
   if (!Array.isArray(actions)) errors.push('actions');
