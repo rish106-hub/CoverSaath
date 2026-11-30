@@ -2,22 +2,23 @@
   "$comment": [
     "Frozen two-direction corpus for the S1 party-section guard (policy-members extractor). Synthetic names only; no real person, policy or number.",
     "direction leak: a nominee, agent, TPA or proposer must not be read as a member. direction drop: every insured member must be read.",
-    "wantNames is the exact member set (sorted); wantMembers is its length. Wants were taken from the probe sources before any rule was designed.",
+    "wantNames is the exact member set (sorted); wantMembers is its length. All wants were fixed before any rule was designed: R1c/R1d/L-layout rows take the probe or fixture want;",
+    "new rows and r1c-proposer-details-kv-then-table (whose probe printed names only) carry a want decided by the T1.R4 author, explained in the row note where it is a judgement.",
     "alsoIn lists probe ids whose input was byte-identical to this row (deduplicated). pages is the exact extractor input (Sarvam-shaped).",
     "knownResiduals: rows the T1.R4 rule cannot pass by design; the corpus test pins their current output instead of the want.",
     "Generator: S1 guard redesign (T1.R4), 2026-11-30."
   ],
   "counts": {
-    "total": 199,
+    "total": 208,
     "bySource": {
       "R1c": 61,
       "R1d": 95,
       "L-layout": 11,
-      "new": 32
+      "new": 41
     },
     "byDirection": {
-      "leak": 104,
-      "drop": 95
+      "leak": 105,
+      "drop": 103
     }
   },
   "knownResiduals": [
@@ -5468,6 +5469,210 @@
             {
               "tag": "table",
               "text": "<table><tr><td>Insured Name</td><td>Relationship</td><td>Nominee Name</td><td>Nominee Relationship</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>Synthetic Nominee</td><td>Son</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>Synthetic Nominee</td><td>Son</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-tpa-id-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | TPA ID / Ravi Verma | Self | 42 | SYN-T1 / Asha Verma | Spouse | 39 | SYN-T2",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>TPA ID</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>SYN-T1</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>SYN-T2</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-copay-percentage-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Co-pay Percentage / Ravi Verma | Self | 42 | 10 / Asha Verma | Spouse | 39 | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Co-pay Percentage</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>10</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-tpa-id-column-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | TPA ID / Nazia Qureshi | Mother | 64 | SYN-T1 / Imran Qureshi | Father | 68 | SYN-T2",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>TPA ID</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td><td>SYN-T1</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td><td>SYN-T2</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-copay-percentage-column-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Co-pay Percentage / Nazia Qureshi | Mother | 64 | 20 / Imran Qureshi | Father | 68 | 20",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Co-pay Percentage</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td><td>20</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td><td>20</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-hospital-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Preferred Hospital / Ravi Verma | Self | 42 | Synthetic Care / Asha Verma | Spouse | 39 | Synthetic Care",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Preferred Hospital</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>Synthetic Care</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>Synthetic Care</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-employer-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Employer / Ravi Verma | Self | Synthetic Ltd / Asha Verma | Spouse | Synthetic Ltd",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Employer</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>Synthetic Ltd</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>Synthetic Ltd</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-agent-code-column-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Agent Code / Nazia Qureshi | Mother | 64 | SYN / Imran Qureshi | Father | 68 | SYN",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Agent Code</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td><td>SYN</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td><td>SYN</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-plain-header-nominee-share-columns-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Nominee | Share % / Ravi Verma | Self | 42 | Synthetic Nominee | 100 / Asha Verma | Spouse | 39 | Synthetic Nominee | 100",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee</td><td>Share %</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>Synthetic Nominee</td><td>100</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>Synthetic Nominee</td><td>100</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-no-heading-nominee-table-dob-and-share",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] T: Name | Relationship | Date of Birth | Share % / Synthetic Nominee | Son | 01/01/2014 | 100",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Date of Birth</td><td>Share %</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>01/01/2014</td><td>100</td></tr></table>"
             }
           ]
         }
