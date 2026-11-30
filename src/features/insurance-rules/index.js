@@ -4,3 +4,4 @@ export { EVIDENCE_STATES, POLICY_KINDS, CASE_TRIGGERS, ROUTES, InsuranceRulesVal
 export { SOURCE_PRIORITY, compareVersions, selectControllingObservations, validateCitation } from './source-hierarchy.js';
 export { propagateEvidenceState, resolveEvidence } from './evidence-state.js';
 export { RULE_FIELDS } from './policy-rules.js';
+export { pedWaitingFor } from './ped-waiting.js';
