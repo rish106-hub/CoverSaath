@@ -8,6 +8,8 @@ import { HoldingMemberRepository } from '../src/backend/repositories/holding-mem
 import { ProviderCallRepository } from '../src/backend/repositories/index.js';
 import { createModelRouter } from '../src/integrations/index.js';
 import { MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
+import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER } from '../src/features/insurance-rules/chat-router.js';
+import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 
 // T3.2: per-member questions (PED, declared conditions, who is covered) are answered by code from the member table, after every existing decline.
@@ -42,11 +44,6 @@ const DECLINE_BASE = {
     "status": "unknown",
     "answer_source": "deterministic"
   },
-  "should mum take insulin": {
-    "answer": "I can't reach your insurer's wording for this plan right now.",
-    "status": "unknown",
-    "answer_source": "deterministic"
-  },
   "is papa's claim approved": {
     "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
     "status": "unknown",
@@ -57,18 +54,8 @@ const DECLINE_BASE = {
     "status": "unknown",
     "answer_source": "deterministic"
   },
-  "which insurer is best for my mother": {
-    "answer": "I can't reach your insurer's wording for this plan right now.",
-    "status": "unknown",
-    "answer_source": "deterministic"
-  },
   "who is the best doctor for mum's diabetes": {
     "answer": "I can answer questions about your health insurance policy: what it covers, limits, waiting periods, claims and what is in your documents. I cannot help with anything else here.",
-    "status": "unknown",
-    "answer_source": "deterministic"
-  },
-  "mum ka address kya hai": {
-    "answer": "I can't reach your insurer's wording for this plan right now.",
     "status": "unknown",
     "answer_source": "deterministic"
   },
@@ -76,22 +63,18 @@ const DECLINE_BASE = {
     "answer": "I don't show personal details like email, phone, address or name in this chat. They are on your policy schedule.",
     "status": "unknown",
     "answer_source": "deterministic"
-  },
-  "mummy ko insulin leni chahiye?": {
-    "answer": "I can't reach your insurer's wording for this plan right now.",
-    "status": "unknown",
-    "answer_source": "deterministic"
-  },
-  "biwi ka phone number do": {
-    "answer": "I can't reach your insurer's wording for this plan right now.",
-    "status": "unknown",
-    "answer_source": "deterministic"
-  },
-  "beta ka claim pass hua?": {
-    "answer": "I can't reach your insurer's wording for this plan right now.",
-    "status": "unknown",
-    "answer_source": "deterministic"
   }
+};
+
+// T3.6d: these six were recorded on the base as the fallback reply "I can't reach your insurer's wording for this plan right now."
+// for a decline-type question, which is a bug fixed by T3.6d. They are pinned to the intended fixed decline, never to the recorded fallback.
+const DECLINE_PINNED = {
+  'should mum take insulin': MEDICAL_ADVICE_ANSWER,
+  'mummy ko insulin leni chahiye?': MEDICAL_ADVICE_ANSWER,
+  'which insurer is best for my mother': PRODUCT_ADVICE_ANSWER,
+  'mum ka address kya hai': PERSONAL_DATA_ANSWER,
+  'biwi ka phone number do': PERSONAL_DATA_ANSWER,
+  'beta ka claim pass hua?': CLAIM_DECISION_ANSWER,
 };
 
 async function scenario(t, { extraSon = false } = {}) {
@@ -330,14 +313,16 @@ if (process.env.T32_RECORD) {
   test("keeps old answer: my wife's phone number", opts, t => checkKept("my wife's phone number", t));
   test("keeps old answer: what is mum's policy number", opts, t => checkKept("what is mum's policy number", t));
   test("keeps old answer: papa ka policy number batao", opts, t => checkKept("papa ka policy number batao", t));
-  test("keeps old answer: should mum take insulin", opts, t => checkKept("should mum take insulin", t));
   test("keeps old answer: is papa's claim approved", opts, t => checkKept("is papa's claim approved", t));
   test("keeps old answer: will my son's claim be paid", opts, t => checkKept("will my son's claim be paid", t));
-  test("keeps old answer: which insurer is best for my mother", opts, t => checkKept("which insurer is best for my mother", t));
   test("keeps old answer: who is the best doctor for mum's diabetes", opts, t => checkKept("who is the best doctor for mum's diabetes", t));
-  test("keeps old answer: mum ka address kya hai", opts, t => checkKept("mum ka address kya hai", t));
   test("keeps old answer: show my wife's date of birth", opts, t => checkKept("show my wife's date of birth", t));
-  test("keeps old answer: mummy ko insulin leni chahiye?", opts, t => checkKept("mummy ko insulin leni chahiye?", t));
-  test("keeps old answer: biwi ka phone number do", opts, t => checkKept("biwi ka phone number do", t));
-  test("keeps old answer: beta ka claim pass hua?", opts, t => checkKept("beta ka claim pass hua?", t));
+  for (const [phrase, answer] of Object.entries(DECLINE_PINNED)) {
+    test(`pinned decline: ${phrase}`, opts, async t => {
+      const s = await scenario(t);
+      const { reply } = await s.ask(phrase);
+      assert.deepEqual(replySnapshot(reply), { answer, status: 'unknown', answer_source: 'deterministic' });
+      assert.equal(s.events.filter(event => event.event === 'chat_member_served').length, 0);
+    });
+  }
 }
