@@ -216,7 +216,11 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
     // People covered.
     const peopleLines = members.map(member => {
       const page = member.sourcePageId ? pages.get(member.sourcePageId) : null;
-      return `- ${oneLine(member.name)}${member.relationship ? ` (${oneLine(member.relationship)})` : ''}, ${member.kind} ${page ? citation({ documentKind: page.documentKind, pageNumber: page.pageNumber }) : '[unknown]'}`;
+      // FOR LEGAL REVIEW: "unconfirmed" and "listed conditions" wording. Conditions are the ones the schedule lists for this person (holding_members).
+      const unconfirmed = member.state === 'unconfirmed' ? ', unconfirmed' : '';
+      const listed = Array.isArray(member.conditions) && member.conditions.length > 0 ? `, listed conditions: ${member.conditions.map(oneLine).join('; ')}` : '';
+      const cited = page ? citation({ documentKind: page.documentKind, pageNumber: page.pageNumber }) : Number.isInteger(member.page) ? `[page ${member.page}]` : '[unknown]';
+      return `- ${oneLine(member.name)}${member.relationship ? ` (${oneLine(member.relationship)})` : ''}, ${member.kind}${unconfirmed}${listed} ${cited}`;
     });
     sections.set('People covered', peopleLines);
 

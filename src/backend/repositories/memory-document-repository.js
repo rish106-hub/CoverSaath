@@ -44,19 +44,71 @@ export class MemoryDocumentRepository {
   }
 
   /**
-   * People covered by the holding's policy (policy_members), else every member of the household. Opened. Erased members are left out.
-   * [{ id, name, relationship, kind, state, sourcePageId }]
+   * People covered by the holding, opened. Erased members are left out. Sources, in order:
+   *   1. the legacy policy_members of the holding's policy;
+   *   2. the holding's holding_members rows (migration 076) of the same policy: `confirmed` and owner-added rows are covered, a `read` row
+   *      is shown as `unconfirmed` (as printed on the schedule, not yet checked by the owner), `not_on_policy` rows are left out.
+   * A member present in both sources is listed once, with the holding_members detail added. With neither source, every member of the household.
+   * The policy is the only key the callers hold, so holding_members is reached through policy_holdings.policy_id, household-scoped.
+   * [{ id, name, relationship, kind, state, sourcePageId, ageBand, conditions, page, confirmed }]
+   * `state` is null only for the fallback "every household member" rows. `conditions` (listed on the schedule) and `page` are null when the
+   * legacy path alone knows the member. The printed name and listed conditions are sealed; they are opened here and nowhere else.
    */
   async members({ householdId, policyId }) {
-    const covered = policyId ? await this.database.many(`SELECT member.*, link.membership_state, link.source_page_id FROM policy_members link
+    const legacy = policyId ? await this.database.many(`SELECT member.*, link.membership_state, link.source_page_id FROM policy_members link
       JOIN household_members member ON member.id = link.household_member_id
       JOIN policies policy ON policy.id = link.policy_id
       WHERE policy.household_id = ? AND member.household_id = ? AND link.policy_id = ? ORDER BY member.created_at, member.id LIMIT 50`, [householdId, householdId, policyId]) : [];
-    const rows = covered.length > 0 ? covered : await this.database.many(
-      'SELECT member.*, NULL AS membership_state, NULL AS source_page_id FROM household_members member WHERE member.household_id = ? ORDER BY member.created_at, member.id LIMIT 50', [householdId]);
-    return rows.map(row => {
+    const held = policyId ? await this.database.many(`SELECT slot.*, member.display_name AS member_display_name, member.relationship_label AS member_relationship_label,
+        member.member_kind AS member_kind, member.age_band AS member_age_band, member.id AS linked_member_id
+      FROM holding_members slot
+      JOIN policy_holdings holding ON holding.id = slot.holding_id AND holding.household_id = slot.household_id
+      LEFT JOIN household_members member ON member.id = slot.member_id AND member.household_id = slot.household_id
+      WHERE slot.household_id = ? AND holding.policy_id = ? AND slot.state <> 'not_on_policy'
+      ORDER BY (slot.state = 'read'), slot.page NULLS LAST, slot.block_index NULLS LAST, slot.created_at, slot.id LIMIT 50`, [householdId, policyId]) : [];
+
+    // The page behind a document row, as the source_pages id the service already knows how to cite.
+    const documentIds = [...new Set(held.map(slot => slot.document_id).filter(Boolean))];
+    const pageRows = documentIds.length === 0 ? [] : await this.database.many(`SELECT page.id, page.document_upload_id, page.page_number FROM source_pages page
+      JOIN document_uploads document ON document.id = page.document_upload_id
+      WHERE document.household_id = ? AND page.document_upload_id = ANY(CAST(? AS text[]))`, [householdId, documentIds]);
+    const pageId = slot => pageRows.find(page => page.document_upload_id === slot.document_id && Number(page.page_number) === slot.page)?.id ?? null;
+
+    const byMember = new Map();
+    const detailOf = slot => {
+      const listed = this.crypto.openJson('holding_members', 'listed_conditions_enc', slot.id, slot.listed_conditions_enc);
+      return { conditions: listed?.raw?.length ? listed.raw : null, page: slot.page ?? null, sourcePageId: pageId(slot), printedName: slot.printed_name_enc ? this.crypto.openJson('holding_members', 'printed_name_enc', slot.id, slot.printed_name_enc) : null };
+    };
+    const covered = legacy.map(row => {
       const opened = this.crypto.openRow('household_members', row, ['display_name', 'relationship_label']);
-      return Object.freeze({ id: row.id, name: opened.display_name, relationship: opened.relationship_label ?? null, kind: row.member_kind, state: row.membership_state, sourcePageId: row.source_page_id ?? null, ageBand: row.age_band ?? null });
-    }).filter(member => member.name !== ERASED_NAME);
+      const entry = { id: row.id, name: opened.display_name, relationship: opened.relationship_label ?? null, kind: row.member_kind, state: row.membership_state, sourcePageId: row.source_page_id ?? null, ageBand: row.age_band ?? null, conditions: null, page: null, confirmed: true };
+      byMember.set(row.id, entry);
+      return entry;
+    });
+    for (const slot of held) {
+      const detail = detailOf(slot);
+      if (slot.linked_member_id) {
+        const linked = byMember.get(slot.linked_member_id);
+        if (linked) { // already listed by the legacy path: add what the schedule printed
+          linked.conditions = linked.conditions ?? detail.conditions;
+          linked.page = linked.page ?? detail.page;
+          linked.sourcePageId = linked.sourcePageId ?? detail.sourcePageId;
+          continue;
+        }
+        const opened = this.crypto.openRow('household_members', { id: slot.linked_member_id, display_name: slot.member_display_name, relationship_label: slot.member_relationship_label }, ['display_name', 'relationship_label']);
+        const entry = { id: slot.linked_member_id, name: opened.display_name, relationship: opened.relationship_label ?? slot.relation_to_owner ?? slot.relation_printed ?? null, kind: slot.member_kind, state: 'confirmed', sourcePageId: detail.sourcePageId, ageBand: slot.member_age_band ?? null, conditions: detail.conditions, page: detail.page, confirmed: slot.state !== 'read' };
+        byMember.set(entry.id, entry);
+        covered.push(entry);
+      } else {
+        // A row the owner has not linked to a household member yet: shown as printed, labelled unconfirmed.
+        covered.push({ id: slot.id, name: detail.printedName, relationship: slot.relation_printed ?? null, kind: 'policyholder', state: 'unconfirmed', sourcePageId: detail.sourcePageId, ageBand: null, conditions: detail.conditions, page: detail.page, confirmed: false });
+      }
+    }
+    const rows = covered.length > 0 ? covered : (await this.database.many(
+      'SELECT member.*, NULL AS membership_state, NULL AS source_page_id FROM household_members member WHERE member.household_id = ? ORDER BY member.created_at, member.id LIMIT 50', [householdId])).map(row => {
+      const opened = this.crypto.openRow('household_members', row, ['display_name', 'relationship_label']);
+      return { id: row.id, name: opened.display_name, relationship: opened.relationship_label ?? null, kind: row.member_kind, state: null, sourcePageId: null, ageBand: row.age_band ?? null, conditions: null, page: null, confirmed: false };
+    });
+    return rows.map(member => Object.freeze(member)).filter(member => member.name !== ERASED_NAME);
   }
 }

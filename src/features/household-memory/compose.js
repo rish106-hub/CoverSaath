@@ -210,9 +210,17 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
 
     // People.
     for (const member of holding.members ?? []) {
+      // FOR LEGAL REVIEW: the name, "unconfirmed", "conditions" and "page" wording of the people line. Name, listed conditions and page come from
+      // the holding's own members (holding_members); conditions also include what the owner declared for this member. Built here, by code.
+      const nameWords = typeof member.name === 'string' && member.name.trim() ? ` (${words(member.name)})` : '';
+      const declaredLabels = (holding.declarations ?? []).filter(item => item.memberId === member.memberId && item.label && (CONDITION_KINDS.includes(item.kind) || item.kind === undefined) && !containsContactValue(String(item.label))).map(item => words(item.label));
+      const conditionWords = [...new Set([...(member.listedConditions ?? []).map(words), ...declaredLabels].filter(Boolean))];
+      const pageWords = Number.isInteger(member.page) ? `, read from page ${member.page}` : '';
       cited('people', {
-        holding, statement: `${humanKey(member.relationship)}${member.memberKind === 'dependent' ? ' (dependent)' : ''}, ${ageOf(member, now)}`,
-        status: 'user_confirmed', factClass: 'personal_value', source: 'owner statement', id: `member:${member.memberId}`,
+        holding, statement: `${humanKey(member.relationship)}${nameWords}${member.memberKind === 'dependent' ? ' (dependent)' : ''}, ${ageOf(member, now)}${member.confirmed === false ? ', unconfirmed' : ''}${conditionWords.length ? `, conditions: ${conditionWords.join('; ')}` : ''}${pageWords}`,
+        // A row the owner has not confirmed is a reading of the schedule, not an owner statement.
+        status: member.confirmed === false ? 'extracted_unverified' : 'user_confirmed', factClass: 'personal_value',
+        source: member.confirmed === false ? 'own_pdf' : 'owner statement', page: member.confirmed === false ? member.page ?? null : null, id: `member:${member.memberId}`,
       });
     }
 
