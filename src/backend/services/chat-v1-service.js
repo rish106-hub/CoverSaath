@@ -18,6 +18,7 @@ import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
 import { guardTurnAnswer } from './chat-answer-card.js';
+import { resolveEvidenceSpans } from './evidence-span.js';
 import { memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
@@ -135,6 +136,8 @@ const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
 // Provider ids the analytics allowlist knows; anything else is reported as 'none' (ADR 0033).
 const ANALYTICS_PROVIDERS = ANALYTICS_EVENTS.chat_turn.provider.values;
 const alias = (householdId, id) => `fact_${sha256(`${householdId}|${id}`).slice(0, 24)}`;
+// T3.7b: the display quote cut around the model's evidence span for one fact (null when the model gave none for it).
+const spanQuoteFor = (modelResult, householdId, fact) => modelResult?.evidenceQuotes?.get(alias(householdId, fact.sourceIds[0])) ?? null;
 const only = (value, keys, name) => {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw invalid(`${name} must be an object.`);
   for (const key of Object.keys(value)) if (!keys.includes(key)) throw invalid(`${name} has an unknown field.`);
@@ -444,6 +447,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       throw error;
     }
     const aliasToFact = new Map();
+    // T3.7b: the printed text, document and page behind each slot, so a model evidence span can become a display quote (evidence-span.js).
+    const spanCandidates = new Map();
     const slots = [];
     const addSlot = async ({ id, label, value, fact = null, checkFactIds = null }) => {
       const key = alias(householdId, id);
@@ -453,7 +458,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     for (const fact of relevant.slice(0, MAX_FACTS_TO_MODEL)) {
       const value = formatFactValue(fact.entry.type, fact.value);
       // The model is told, in the label, that a reading from the household's own document is not confirmed.
-      if (value !== null) await addSlot({ id: fact.sourceIds[0], label: modelSlotSuffix(fact) ? `${fact.entry.label} ${modelSlotSuffix(fact)}` : fact.entry.label, value, fact });
+      if (value !== null) {
+        await addSlot({ id: fact.sourceIds[0], label: modelSlotSuffix(fact) ? `${fact.entry.label} ${modelSlotSuffix(fact)}` : fact.entry.label, value, fact });
+        const place = context.places.get(fact.sourceIds[0]);
+        // A member's PED end date is answered by code (T3.2); a model span never sources it.
+        if (place?.quote) spanCandidates.set(alias(householdId, fact.sourceIds[0]), { printedText: place.quote, documentId: place.documentId ?? null, page: place.page ?? null, excluded: /member/i.test(fact.factKey) && /ped/i.test(fact.factKey) });
+      }
     }
     for (const check of plan?.checks ?? []) await addSlot({ id: `check:${check.id}`, label: 'Planning check (computed)', value: check.detail, checkFactIds: check.factIds });
     for (const passage of passages) {
@@ -467,6 +477,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           throw error;
         }
         aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
+        spanCandidates.set(key, passage.digestLine
+          ? { printedText: passage.digestLine.quote, documentId: passage.digestLine.documentId ?? null, page: passage.digestLine.page ?? null }
+          : { printedText: passage.text, documentId: passage.sourceDocumentId ?? null, page: null });
         const label = passage.scope === 'ida_wording' ? INSURER_MODEL_LABEL : passage.scope === 'digest_insurer' ? DIGEST_INSURER_MODEL_LABEL : passage.scope === 'digest_own' ? DIGEST_OWN_MODEL_LABEL : 'Policy passage';
         slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: gated });
         continue;
@@ -525,7 +538,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const plain = styleAnswer(answerText, { pageRef: null });
     let finalText = answerText;
     if (numbersSupported(plain, allowed)) finalText = pageRef ? styleAnswer(answerText, { pageRef }) : plain;
-    return { text: finalText, usedFacts, usedChunks, redactedPromptHash, grantId: result.authorization?.grantId ?? null, calls, meta: usage };
+    const evidenceQuotes = await resolveEvidenceSpans({
+      evidence: result.output.evidence, candidates: spanCandidates, focus: insurerQuoteFocus(message),
+      resolveView: (documentId, page) => ownView(householdId, documentId, page),
+    });
+    return { text: finalText, usedFacts, usedChunks, evidenceQuotes: new Map(evidenceQuotes.map(item => [item.factId, item])), redactedPromptHash, grantId: result.authorization?.grantId ?? null, calls, meta: usage };
   }
 
   // The closed class of a failed model call for the answer event: a B4 provider class, or the refusal that stopped it. Never message text.
@@ -566,7 +583,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const sources = [];
     for (const fact of usedFacts) {
       const place = context.places.get(fact.sourceIds[0]);
-      if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: place.quote, ...(sourceOfFact.has(fact) ? { source_id: sourceOfFact.get(fact) } : {}) });
+      if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(model, householdId, fact)?.quote || place.quote, ...(sourceOfFact.has(fact) ? { source_id: sourceOfFact.get(fact) } : {}) });
     }
     const shownAsFact = new Set(sourceOfFact.values());
     for (const item of cited) {
@@ -591,7 +608,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     for (const fact of evidenceFacts) {
       const place = context.places.get(fact.sourceIds[0]);
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-      factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
+      factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
     }
     const guarded = guardTurnAnswer({ status: 'evidence_found', text, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
     if (!guarded.released) {
@@ -1056,7 +1073,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // Own-document readings the answer rests on, with their verbatim quote, document and page (status stays extracted_unverified).
               for (const fact of usedFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
-                if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: place.quote });
+                if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place.quote });
               }
 
               // answer-card/v1 (#138): the card is built from the evidence above and released only through the guard, BEFORE anything is
@@ -1078,7 +1095,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               for (const fact of evidenceFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
                 const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
+                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
               }
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
