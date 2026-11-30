@@ -16,7 +16,7 @@ import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 //                                                           reading needs a quote. A missing, superseded or other holding's fact is 404
 //
 // A resolution is stored as a new user_declaration row (capture_method conflict_resolution, status user_confirmed); the machine
-// readings stay. Wording shown to the owner around a choice on a product term (check with the insurer) is FOR LEGAL REVIEW.
+// readings stay. Wording shown to the owner around a choice on a product term is FOR LEGAL REVIEW; it never sends the owner to the insurer (T3.6c).
 
 const FACTS = /^\/api\/v1\/holdings\/([^/]+)\/facts$/;
 const CONFLICTS = /^\/api\/v1\/holdings\/([^/]+)\/conflicts$/;

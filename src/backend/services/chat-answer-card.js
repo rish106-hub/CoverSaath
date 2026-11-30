@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 import { quoteAround } from '../../features/insurance-rules/quote-window.js';
@@ -21,6 +21,8 @@ const statusOf = value => (ANSWER_CARD_SOURCE_STATUSES.includes(value) ? value :
 // A source `view` is only ever a caller-resolved { documentId, page } pointer (T3.5 resolves it); anything else becomes null.
 const viewOf = value => (isValidView(value) ? { documentId: value.documentId, page: value.page } : null);
 const labelOf = value => (typeof value === 'string' && value.trim() && value.trim().length <= ANSWER_CARD_LIMITS.label ? value.trim() : undefined);
+// Choices are caller-built from the holding's open conflict record (T3.6c); anything that does not validate is dropped, never repaired.
+const choicesOf = value => (Array.isArray(value) ? value.filter(isValidChoice).slice(0, ANSWER_CARD_LIMITS.choices).map(({ conflictId, factId, label, page }) => ({ conflictId, factId, label, page })) : []);
 const withLabel = (source, label) => (label === undefined ? source : { ...source, label });
 
 /**
@@ -66,9 +68,10 @@ export function splitAnswerText(text) {
  * Optional per wording item and fact: `view` ({ documentId, page } or null) and `label` (chip text, at most 60 characters).
  *   ruleResults: pedWaitingFor-shaped results. The card verdict is a rule's verdict only when a rule result with a decided verdict
  *                backs it (and equals `verdict` when the caller names one); otherwise it stays 'unknown'.
+ *   choices:     [{ conflictId, factId, label, page }] one per reading of an open conflict (at least 2 or none)
  *   conditions:  [{ kind, text, sourceIds, ruleResultId? }] passed through; the guard checks citations and numbers (C1, C3).
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [] }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [] }) {
   const evidence = {};
   const sources = [];
   for (const item of wording) {
@@ -126,6 +129,9 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     answer,
     legalReview: 'pending',
   };
+  // Optional field: set only when there are choices, so every other card keeps its exact shape.
+  const offered = choicesOf(choices);
+  if (offered.length >= 2) card.choices = offered;
   return { card, evidence: found ? evidence : {}, ruleResults: found ? rules : {} };
 }
 

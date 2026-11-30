@@ -3,7 +3,7 @@ import { factSourceLabel } from '../../features/insurance-rules/fact-source-labe
 import { checkProseLine } from '../../features/chat-answer-guard/index.js';
 import { gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from '../../features/ai-analysis/gateway-contract.js';
-import { maskPolicyNumber } from '../../features/household-memory/compose.js';
+import { CLASH_TAIL, maskPolicyNumber } from '../../features/household-memory/compose.js';
 import { holdingsEnabled } from './holdings-flag.js';
 import { memoryEnabled } from './memory-service.js';
 
@@ -23,7 +23,7 @@ import { memoryEnabled } from './memory-service.js';
 // authority per slot is collate's (reviewed insurer > own PDF > unchecked insurer > unknown): this file only presents what resolveSlot decided.
 // An optional prose pass (POLICY_DOC_PROSE_ENABLED, off) may reword fact sentences; see renderWithProse. Nothing is stored either way.
 //
-// Wording shown to the reader (the header notice, the section names, "check with the insurer") is a draft FOR LEGAL REVIEW.
+// Wording shown to the reader (the header notice, the section names, the conflict line) is a draft FOR LEGAL REVIEW.
 
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 const notFound = () => coded('HOLDING_NOT_FOUND', 'The holding was not found.', 404);
@@ -171,8 +171,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
       if (insurerOnly && fact.status === 'extracted_unverified' && !cited.quote) { unknownLabels.push(label); continue; }
       // FOR LEGAL REVIEW (ADR 0036): an unchecked insurer reading is labelled by tier and status together.
       const status = fact.status === 'extracted_unverified' ? (fact.sourceTier === 'ida_wording' ? ` (${factSourceLabel(fact)})` : ' (read from your document, not verified)') : fact.status === 'reviewed_reference' ? ' (insurer wording)' : fact.status === 'user_confirmed' ? ' (you stated this)' : '';
-      const insurerNote = fact.checkWithInsurer ? ' Check with the insurer.' : '';
-      section.push(factLine(`${label} ${text}`, `${status}${insurerNote}${cited.quote ? ` Quote: "${cited.quote}"` : ''} ${cited.text}`, entry?.factClass, fact.factKey));
+      section.push(factLine(`${label} ${text}`, `${status}${cited.quote ? ` Quote: "${cited.quote}"` : ''} ${cited.text}`, entry?.factClass, fact.factKey));
     }
     // A topic section with no reading of its own, while the insurer block holds facts of that topic: one pointer line (no value repeated, so the
     // insurer reading is still shown once, in its own labelled block, ADR 0039 D2). FOR LEGAL REVIEW.
@@ -206,7 +205,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
         const shown = alternatives.map(value => formatFactValue(entry?.type, value)).filter(Boolean).join(' or ') || 'no value';
         return `${shown} ${cite(candidate)}`;
       });
-      conflictLines.push(`- ${entry?.label ?? conflict.factKey} Readings: ${sides.join('; ') || 'none'}${conflict.checkWithInsurer ? ' Check with the insurer.' : ''} [unknown]`);
+      conflictLines.push(`- ${entry?.label ?? conflict.factKey} Readings: ${sides.join('; ') || 'none'} ${CLASH_TAIL} [unknown]`);
     }
     sections.set('Conflicts to resolve', conflictLines);
 
@@ -240,7 +239,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
       '# Memory',
       '',
       // FOR LEGAL REVIEW: reader-facing notice.
-      '> Built from your own documents and answers, shown only to you. Values read from your documents are not verified. The insurer\'s wording governs; check with the insurer before relying on any line. (Draft wording, FOR LEGAL REVIEW.)',
+      '> Built from your own documents and answers, shown only to you. (Draft wording, FOR LEGAL REVIEW.)',
       '',
       `Generated ${clock().toISOString().slice(0, 10)}. Policy number shown by its last 4 characters only.`,
     ];

@@ -322,7 +322,7 @@ test('pipeline: an unchecked insurer fact is written as ida_wording extracted_un
     assert.equal(ida[0][column].includes('co-payment'), false);
     assert.equal(ida[0][column].includes('500000'), false);
   }
-  // The owner's read opens it: status, tier, quote and page from the sealed reference; the resolved fact says check with the insurer.
+  // The owner's read opens it: status, tier, quote and page from the sealed reference; the reading is shown with its label and quote.
   const holding = await services.holdingPipelineRepository.getHolding({ householdId: s.householdId, holdingId: s.holdingId });
   const view = await services.holdings.facts({ holding });
   const room = view.facts.find(item => item.factKey === 'room_rent_limit');
@@ -332,7 +332,7 @@ test('pipeline: an unchecked insurer fact is written as ida_wording extracted_un
   const doc = await fetch(`${app.base}/api/v1/holdings/${s.holdingId}/memory-document`, { headers: { Authorization: `Bearer ${s.token}` } });
   const markdown = await doc.text();
   assert.equal(doc.status, 200, markdown);
-  assert.match(markdown, /room rent limit per day\? INR 5,000 \(From the insurer's wording, not checked\) Check with the insurer\./);
+  assert.match(markdown, /room rent limit per day\? INR 5,000 \(From the insurer's wording, not checked\) Quote/);
 });
 
 test('database: the tier and status pairing accepts ida_wording extracted_unverified and still refuses user statuses on a machine tier', opts, async t => {
