@@ -290,7 +290,7 @@ function restoreMemberWords(text, replaced) {
   return text.replace(/\[member:([a-z_]+)\]/g, token => (intact ? queue.get(token)?.shift() : null) ?? token.slice(8, -1).replace('_', ' '));
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -370,6 +370,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     }
     return found.slice(0, KEYWORD_K);
   }
+
+  // T3.5 (ADR 0044 D7): the pointer that lets the app open the caller's own PDF at a source's page. Without a resolver every view is null.
+  // Own sources point at their own document; insurer-tier sources only when the quote is found in the holding's linked wording document.
+  const ownView = (householdId, documentId, page) => (sourceView && documentId ? sourceView.ownDocument({ householdId, documentId, page }) : null);
+  const insurerView = (householdId, holdingIds, quote, page) => (sourceView ? sourceView.insurerQuote({ householdId, holdingIds, quote, page }) : null);
 
   // Audit F5 + owner scope: a wording answer names the policy document and page it rests on. Pages come from policy_clauses; a stored passage
   // knows its clause only by hash (memory-service.js), so the hash is matched here. Ids shown are document ids, never text.
@@ -558,19 +563,24 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       if (line.source === 'own_pdf') sources.push({ kind: 'wording', source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `clause:${sha(line.sourceRef)}` });
       else sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `insurer:${sha(line.sourceRef)}` });
     }
-    const wording = cited.map(item => {
+    const wording = [];
+    for (const item of cited) {
       const line = item.digestLine;
       const own = line.source === 'own_pdf';
-      return { documentId: own ? (line.documentId ?? 'own') : `insurer:${line.versionId}`, page: line.page, ref: line.id, text: line.quote, tier: own ? 'own_pdf' : 'ida_wording' };
-    });
+      wording.push({
+        documentId: own ? (line.documentId ?? 'own') : `insurer:${line.versionId}`, page: line.page, ref: line.id, text: line.quote, tier: own ? 'own_pdf' : 'ida_wording',
+        view: own ? await ownView(householdId, line.documentId, line.page) : await insurerView(householdId, context.holdingIds, line.quote, line.page),
+      });
+    }
     const checkDetail = new Map();
     for (const check of plan?.checks ?? []) for (const id of check.factIds ?? []) checkDetail.set(id, [checkDetail.get(id), check.detail].filter(Boolean).join(' '));
     const evidenceFacts = [...usedFacts, ...context.facts.filter(fact => checkDetail.has(fact.sourceIds[0]) && !usedFacts.includes(fact))];
-    const factEvidence = evidenceFacts.map(fact => {
+    const factEvidence = [];
+    for (const fact of evidenceFacts) {
       const place = context.places.get(fact.sourceIds[0]);
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-      return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true };
-    });
+      factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
+    }
     const guarded = guardTurnAnswer({ status: 'evidence_found', text, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
     if (!guarded.released) {
       try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
@@ -1046,16 +1056,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // The memory lines are the evidence of a memory answer: each line's text is what the card's source quotes (tier from the line's origin).
               if (memoryAnswer) for (const line of memoryAnswer.lines) wordingEvidence.push({ documentId: 'household-memory', page: line.page ?? null, ref: line.id, text: line.text, tier: MEMORY_SOURCE_TIERS[line.source] ?? 'ida_wording' });
               // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
-              for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording' });
+              for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording', view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
+              for (const item of wordingEvidence) if (item.tier === 'own_pdf' && item.documentId !== 'household-memory') item.view = await ownView(householdId, item.documentId, item.page);
               // Computed checks (procedure planning) are code, not wording: their detail counts as evidence of the facts they read.
               const checkDetail = new Map();
               for (const check of plan?.checks ?? []) for (const id of check.factIds ?? []) checkDetail.set(id, [checkDetail.get(id), check.detail].filter(Boolean).join(' '));
               const evidenceFacts = [...usedFacts, ...context.facts.filter(fact => checkDetail.has(fact.sourceIds[0]) && !usedFacts.includes(fact))];
-              const factEvidence = evidenceFacts.map(fact => {
+              const factEvidence = [];
+              for (const fact of evidenceFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
                 const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-                return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true };
-              });
+                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
+              }
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
