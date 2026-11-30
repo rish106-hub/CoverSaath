@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
+import { quoteAround } from '../../features/insurance-rules/quote-window.js';
 
 // Chat v1 turn -> answer-card/v1 (architecture v1 section 4, PR 138). Deterministic: the card is assembled by code from what
 // the turn already holds (answer text, the clause window or passage the answer rests on, the facts used with their quote) and is
@@ -60,13 +61,14 @@ export function splitAnswerText(text) {
 /**
  * Builds the card draft and the guard's evidence map from a finished turn.
  *   wording:   [{ documentId, page, ref, text, tier }]  the clause window or passage text the answer rests on
+ *   focus:     lower-case terms and numbers of the question; an own-PDF wording quote is chosen around them (quote-window.js)
  *   facts:     [{ factId, factKey, status, tier, documentId, page, quote, valueText }]
  * Optional per wording item and fact: `view` ({ documentId, page } or null) and `label` (chip text, at most 60 characters).
  *   ruleResults: pedWaitingFor-shaped results. The card verdict is a rule's verdict only when a rule result with a decided verdict
  *                backs it (and equals `verdict` when the caller names one); otherwise it stays 'unknown'.
  *   conditions:  [{ kind, text, sourceIds, ruleResultId? }] passed through; the guard checks citations and numbers (C1, C3).
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [] }) {
   const evidence = {};
   const sources = [];
   for (const item of wording) {
@@ -77,7 +79,11 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     const tier = tierOf(item.tier);
     // A caller-supplied label wins; otherwise code sets the status chip (ADR 0036 D7 addendum: never in the answer prose).
     const defaultLabel = tier === 'ida_wording' ? INSURER_UNCHECKED_LABEL : tier === 'own_pdf' ? AS_PRINTED_CHIP : undefined;
-    sources.push(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote: quoteFrom(item.text) }, labelOf(item.label) ?? defaultLabel));
+    // Own-PDF wording quotes the span that answers the question, not the window start. quoteAround returns an exact substring of the
+    // squashed text (guard C2 quote_exact) and falls back to the window start when no term matches, so the card is never dropped for it.
+    // Other tiers (insurer, memory) keep the start-of-text quote.
+    const quote = tier === 'own_pdf' ? quoteAround(item.text, focus).quote : quoteFrom(item.text);
+    sources.push(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote }, labelOf(item.label) ?? defaultLabel));
   }
   for (const fact of facts) {
     if (sources.length >= ANSWER_CARD_LIMITS.sources) break;

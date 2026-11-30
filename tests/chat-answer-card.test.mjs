@@ -161,3 +161,43 @@ test('conditions are passed through to the card and checked by the guard', () =>
   const ungrounded = guardTurnAnswer({ status: 'evidence_found', text: 'Listed surgeries have a waiting period of 24 months.', wording: [clause], conditions: [{ kind: 'waiting_period', text: 'Waiting period of 36 months.', sourceIds: [sourceId] }] });
   assert.equal(ungrounded.released, false);
 });
+
+// T3.4: an own-PDF wording quote sits on the span that answers the question; a fact source still quotes its first 160 characters.
+test('own-PDF wording quote contains the answer at character 400, is within the limit and is an exact substring', () => {
+  const padding = 'General terms and definitions apply to this section of the wording and to every benefit listed in the schedule. ';
+  const answerSentence = 'Room rent is covered up to Rs 4,000 per day for a single private room. ';
+  const window = padding.repeat(3) + answerSentence + padding.repeat(2) + 'Closing terms apply to all members of the policy as printed in the schedule document.';
+  const at = window.indexOf('Rs 4,000');
+  assert.ok(at >= 300, `answer sits late in the window (index ${at})`);
+  const { card } = buildTurnCardDraft({ status: 'evidence_found', text: 'Room rent is covered up to Rs 4,000 per day.', wording: [{ ...clause, text: window }], focus: ['room', 'rent', '4,000'] });
+  const quote = card.sources[0].quote;
+  assert.ok(quote.includes('4,000'), quote);
+  assert.ok(quote.length <= ANSWER_CARD_LIMITS.quote);
+  assert.ok(window.includes(quote), 'exact substring of the window');
+});
+
+test('own-PDF wording quote contains "30 days" when the question asks about it and the window is 600 characters', () => {
+  const filler = 'Definitions and general conditions of the schedule are printed here for every insured member of the policy. ';
+  const window = (filler.repeat(4) + 'Claims must be notified within 30 days of discharge from the hospital. ' + filler.repeat(3)).slice(0, 600);
+  assert.equal(window.length, 600);
+  assert.ok(window.indexOf('30 days') > 400, String(window.indexOf('30 days')));
+  const { card } = buildTurnCardDraft({ status: 'evidence_found', text: 'Claims are notified within 30 days.', wording: [{ ...clause, text: window }], focus: ['notif', 'claim', '30'] });
+  const quote = card.sources[0].quote;
+  assert.ok(quote.includes('30 days'), quote);
+  assert.ok(quote.length <= ANSWER_CARD_LIMITS.quote);
+  assert.ok(window.includes(quote));
+});
+
+test('question terms absent from the window: the quote falls back to the window start and the card is still released', () => {
+  const filler = 'Definitions and general conditions of the schedule are printed here for every insured member of the policy. ';
+  const window = filler.repeat(5).trim();
+  const r = guardTurnAnswer({ status: 'evidence_found', text: 'The wording is listed in the schedule.', wording: [{ ...clause, text: window }], focus: ['maternity', 'zzzz'] });
+  assert.equal(r.released, true, JSON.stringify(r.failedChecks));
+  assert.equal(r.card.sources[0].quote, quoteFrom(window));
+});
+
+test('a fact source still quotes its first characters, whatever the focus', () => {
+  const longQuote = `Room rent: Rs 5,000 per day. ${'Further conditions apply to this benefit under the schedule. '.repeat(6)}Maternity cover is excluded.`;
+  const { card } = buildTurnCardDraft({ status: 'evidence_found', text: 'Room rent is Rs 5,000 per day.', facts: [{ ...fact, quote: longQuote }], focus: ['maternity'] });
+  assert.equal(card.sources[0].quote, quoteFrom(longQuote));
+});
