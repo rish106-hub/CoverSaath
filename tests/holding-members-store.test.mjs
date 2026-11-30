@@ -339,6 +339,21 @@ test('F7 a re-read that prints another person at a decided key keeps the owner r
   assert.deepEqual(await names(), [['k1', NAME_A, 'confirmed'], ['k2', 'Zephyr Placeholder', 'read']]);
 });
 
+test('G4 a decided row is kept when the re-read prints the same name with another case, honorific or token order', opts, async t => {
+  const { store, a, count } = await world(t);
+  const call = members => store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members });
+  const first = await call([readMember('k1', 'TARA RAO')]);
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: first.rows[0].id, memberId: a.member, relationToOwner: 'self', state: 'confirmed' });
+  for (const spelling of ['Tara Rao', 'Mrs. Rao Tara', 'smt tara  rao']) {
+    const again = await call([readMember('k1', spelling)]);
+    assert.deepEqual(again.rows.map(row => [row.rowKey, row.state]), [['k1', 'confirmed']], spelling);
+    assert.equal(await count(), 1, `${spelling}: no duplicate row`);
+  }
+  // A genuinely different person at the key still goes to a suffixed key.
+  const other = await call([readMember('k1', 'Tara Raoji')]);
+  assert.deepEqual(other.rows.map(row => row.rowKey), ['k1#1']);
+});
+
 test('F8 replaceRead needs a document_processing grant: a grant for another purpose stores nothing', opts, async t => {
   const { store, a, pool, count } = await world(t);
   await insert(pool, 'consent_grants', { id: 'consent-intake-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });

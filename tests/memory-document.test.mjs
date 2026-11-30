@@ -286,7 +286,7 @@ test('memory document: the own-PDF render is pinned byte for byte (flag off, and
 });
 
 // T2.3: "People covered" is built from the holding's confirmed holding_members rows (no policy_members rows exist in this test).
-test('memory document: People covered lists the holding_members rows with relation, name, listed conditions and page; an unconfirmed row is labelled', opts, async t => {
+test('memory document: People covered lists the holding_members rows with relation, name, listed conditions and page; an undecided or unlinked read row is left out', opts, async t => {
   const s = await world(t);
   const { handle, db, services, a } = s;
   const store = new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto });
@@ -314,10 +314,11 @@ test('memory document: People covered lists the holding_members rows with relati
   assert.equal(r.status, 200, r.text);
   const section = r.text.split('## People covered')[1].split('\n## ')[0];
   const lines = section.split('\n').filter(line => line.startsWith('- '));
-  assert.equal(lines.length, 5);
+  assert.equal(lines.length, 4, section);
   assert.ok(lines.some(line => /^- Sunita Verma \(Mother\).*listed conditions: Diabetes Mellitus \[[^\]]*p\.2\]$/.test(line)), section);
   assert.ok(lines.some(line => /^- Asha Verma \(Spouse\)/.test(line)), section);
-  assert.ok(lines.some(line => /^- Unlinked Reading \(father\).*unconfirmed/.test(line)), section);
+  // A row the extractor read and nobody linked or confirmed is not a covered person (T2.R1 check 3).
+  assert.equal(section.includes('Unlinked Reading'), false, section);
   // Another household's holding never shows these people.
   const other = await s.app.call(path(s.b.holding), { token: s.b.token });
   assert.equal(other.text.includes('Sunita'), false);

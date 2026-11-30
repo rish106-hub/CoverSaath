@@ -128,6 +128,7 @@ function checkView(state) {
     items: pendingInsurerChecks(state).map(({ rowId, memberId, displayName, declaration }) => ({
       rowId,
       memberId,
+      declarationId: declaration.declarationId,
       conditionId: declaration.conditionId,
       question: wording.prompt(displayName, conditionLabelOf(declaration)),
       kind: 'yes_no_unsure',
@@ -212,6 +213,11 @@ function normalisePeople(state, answers) {
     added.push({ name: name.text, relationToOwner: person.relationToOwner });
     typed = true;
   }
+  // One person is the owner: a second "Me" (against a confirmed self row or inside this answer) is refused, not silently made a dependent.
+  const selfCount = confirmedMembers(state).filter(member => member.relationToOwner === 'self').length
+    + members.filter(entry => entry.action === 'confirm' && entry.relationToOwner === 'self').length
+    + added.filter(person => person.relationToOwner === 'self').length;
+  if (selfCount > 1) return reject(SETUP_RESULT_CODES.answerInvalid, 'second_self');
   // The step is never done with nobody covered.
   const confirmedAfter = confirmedMembers(state).length + members.filter(entry => entry.action === 'confirm').length + added.length;
   if (confirmedAfter === 0) return reject(SETUP_RESULT_CODES.answerInvalid, 'nobody_confirmed');
@@ -246,20 +252,26 @@ function normaliseConditions(state, answers) {
 
 function normaliseChecks(state, answers) {
   if (!hasOnlyKeys(answers, ['items'])) return reject(SETUP_RESULT_CODES.answerInvalid, 'unknown_field');
-  const keyOf = item => `${item?.memberId}:${item?.conditionId}`;
-  const offered = pendingInsurerChecks(state).map(item => keyOf({ memberId: item.memberId, conditionId: item.declaration.conditionId }));
-  if (!coversExactly(offered, answers.items, keyOf)) return reject(SETUP_RESULT_CODES.answerInvalid, 'rows_mismatch');
+  // Keyed on the declaration, not on member and condition: one person can have two declarations of the same condition (two free-text
+  // "other" ones), and each is its own question. A key shared by two questions could never be answered exactly once.
+  const keyOf = item => item?.declarationId;
+  const offered = pendingInsurerChecks(state).map(item => item.declaration.declarationId);
+  if (offered.some(key => typeof key !== 'string') || !coversExactly(offered, answers.items, keyOf)) return reject(SETUP_RESULT_CODES.answerInvalid, 'rows_mismatch');
   const items = [];
   for (const item of answers.items) {
-    if (!hasOnlyKeys(item, ['memberId', 'conditionId', 'answer']) || !CHECK_ANSWERS.includes(item.answer)) return reject(SETUP_RESULT_CODES.answerInvalid, 'answer_invalid');
-    items.push({ memberId: item.memberId, conditionId: item.conditionId, answer: item.answer });
+    if (!hasOnlyKeys(item, ['declarationId', 'answer']) || !CHECK_ANSWERS.includes(item.answer)) return reject(SETUP_RESULT_CODES.answerInvalid, 'answer_invalid');
+    items.push({ declarationId: item.declarationId, answer: item.answer });
   }
   return { ok: true, normalised: { items }, typed: false };
 }
 
 function normalisePolicy(answers) {
-  if (!hasOnlyKeys(answers, ['choice']) || answers.choice !== 'confirm') return reject(SETUP_RESULT_CODES.answerInvalid, 'choice_invalid');
-  return { ok: true, normalised: { choice: 'confirm' }, typed: false };
+  if (!hasOnlyKeys(answers, ['choice', 'candidateId']) || answers.choice !== 'confirm') return reject(SETUP_RESULT_CODES.answerInvalid, 'choice_invalid');
+  // The candidate id is the one the screen showed. A missing or different one is not a bad answer shape but a stale screen, so the
+  // service (which knows the current best candidate) refuses it with a conflict; the machine only checks the shape.
+  const { candidateId } = answers;
+  if (candidateId !== undefined && (typeof candidateId !== 'string' || candidateId === '' || candidateId.length > 200)) return reject(SETUP_RESULT_CODES.answerInvalid, 'candidate_invalid');
+  return { ok: true, normalised: { choice: 'confirm', ...(candidateId === undefined ? {} : { candidateId }) }, typed: false };
 }
 
 /**

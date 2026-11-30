@@ -240,7 +240,7 @@ export function createBackendServices(database, options = {}) {
 
   // The setup steps of a holding (plan T2.2): the step machine's answers written through the member, declaration and holding repositories.
   const holdingSetup = createHoldingSetupService({
-    database, policyHoldings, memberRepository: holdingMemberRepository, declarations, households, app, consents, readPolicyFacts: args => holdings.facts(args), clock: options.clock, onEvent: options.onWarn,
+    database, policyHoldings, memberRepository: holdingMemberRepository, declarations, households, app, consents, readPolicyFacts: args => holdings.facts(args), columnCrypto, clock: options.clock, onEvent: options.onWarn,
   });
 
   const networkHospitals = createNetworkHospitalService({ repository: new NetworkHospitalRepository(database), holdingRepository: holdingProductRepository, policyHoldings, referenceCache: new ReferenceCacheRepository(database), analytics, env: options.env ?? process.env, client: options.referenceClient ?? null });
