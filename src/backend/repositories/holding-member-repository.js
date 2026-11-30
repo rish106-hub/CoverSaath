@@ -1,0 +1,212 @@
+// Holding members (migration 076, chat-quality plan T1.2): who is insured under one holding and the conditions its schedule lists for them.
+// This module exists so chat and the setup steps read one owner-scoped, sealed store instead of re-reading documents.
+// The printed name, the listed conditions and "insured since" are personal data of family members: sealed on write (AAD
+// holding_members.<column>.<row id>), opened only in list(), never searched in SQL, never logged. Audit payloads carry counts only.
+// FOR LEGAL REVIEW: holding family members' names and listed conditions, children included.
+//
+// replaceRead writes what a reading found (a system path under the reading grant, no acting adult); list and confirm are for the
+// household owner. Every read and write is scoped to the household, and a foreign holding answers the same 404 as a missing one.
+import { randomUUID } from 'node:crypto';
+import { householdLock } from '../database/postgres/locks.js';
+import { resolveColumnCrypto } from '../security/column-crypto.js';
+import { nameKey } from '../../features/policy-members/match.js';
+import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
+import { LIST_LIMIT, fail, invalid, isDay, requirePerson, str } from './holdings-common.js';
+
+const TABLE = 'holding_members';
+const MAX_MEMBERS_PER_READ = 50;
+const MAX_CONDITIONS = 20;
+const MAX_TEXT = 200;
+const CONFIRM_STATES = Object.freeze(['confirmed', 'not_on_policy']);
+const holdingNotFound = () => fail('HOLDING_NOT_FOUND', 'Holding not found.', 404);
+const memberNotFound = () => fail('MEMBER_NOT_FOUND', 'Member not found.', 404);
+
+const isTextList = value => Array.isArray(value) && value.length <= MAX_CONDITIONS && value.every(item => typeof item === 'string' && item.length > 0 && item.length <= MAX_TEXT);
+
+// One printed row as the reading proposes it. Validated here because the reading is untrusted extraction output (invariant 4).
+function checkReadMember(member) {
+  if (!member || typeof member !== 'object') invalid('member is invalid.');
+  const { rowKey, printedName, relationPrinted = null, listedConditions = null, insuredSince = null, page, blockIndex = null } = member;
+  str(rowKey, 'rowKey', 100);
+  str(printedName, 'printedName', MAX_TEXT);
+  if (relationPrinted !== null && !MEMBER_RELATIONSHIPS.includes(relationPrinted)) invalid('relationPrinted is invalid.');
+  if (listedConditions !== null && !(typeof listedConditions === 'object' && isTextList(listedConditions.ids) && isTextList(listedConditions.raw))) invalid('listedConditions is invalid.');
+  if (insuredSince !== null && !isDay(insuredSince)) invalid('insuredSince is invalid.');
+  if (!Number.isInteger(page) || page < 1 || page > 5000) invalid('page is invalid.');
+  if (blockIndex !== null && (!Number.isInteger(blockIndex) || blockIndex < 0)) invalid('blockIndex is invalid.');
+  return { rowKey, printedName, relationPrinted, listedConditions: listedConditions && { ids: [...listedConditions.ids], raw: [...listedConditions.raw] }, insuredSince, page, blockIndex };
+}
+
+// The owner's decision is about one person, not one spelling: "TARA RAO" and "Tara Rao" are the same person, so the compare uses the matcher's
+// normalised name key (casefold, honorifics, token order). A name with no usable token (only an honorific) falls back to exact text.
+function samePrintedPerson(storedName, readName) {
+  const storedKey = nameKey(storedName);
+  const readKey = nameKey(readName);
+  return storedKey === null || readKey === null ? storedName === readName : storedKey === readKey;
+}
+
+export class HoldingMemberRepository {
+  constructor(database, { clock = () => new Date(), audit = null, households, ...options } = {}) {
+    if (!database || !households) throw new TypeError('A database and households are required.');
+    this.database = database;
+    this.clock = clock;
+    this.audit = audit;
+    this.households = households;
+    this.crypto = resolveColumnCrypto(options);
+  }
+
+  #dto(row) {
+    return {
+      id: row.id, holdingId: row.holding_id, source: row.source, documentId: row.document_id, rowKey: row.row_key,
+      printedName: this.crypto.openJson(TABLE, 'printed_name_enc', row.id, row.printed_name_enc),
+      relationPrinted: row.relation_printed,
+      listedConditions: this.crypto.openJson(TABLE, 'listed_conditions_enc', row.id, row.listed_conditions_enc),
+      insuredSince: this.crypto.openJson(TABLE, 'insured_since_enc', row.id, row.insured_since_enc),
+      page: row.page, blockIndex: row.block_index, memberId: row.member_id, relationToOwner: row.relation_to_owner, state: row.state,
+      conditionsAnsweredAt: row.conditions_answered_at, insurerCheckAnsweredAt: row.insurer_check_answered_at,
+      revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at,
+    };
+  }
+
+  // The same values a stored row opens to, in the shape checkReadMember returns, so an unchanged re-read can be told from a changed one.
+  // Ciphertext cannot be compared (every seal uses a fresh nonce), so the comparison is on opened values, in code.
+  #sameReading(row, member, documentId, consentGrantId) {
+    const stored = this.#dto(row);
+    return stored.documentId === documentId && row.consent_grant_id === consentGrantId && stored.printedName === member.printedName
+      && stored.relationPrinted === member.relationPrinted && stored.insuredSince === member.insuredSince && stored.page === member.page
+      && stored.blockIndex === member.blockIndex && JSON.stringify(stored.listedConditions) === JSON.stringify(member.listedConditions);
+  }
+
+  /**
+   * Stores what the reading of one document found for a holding: one transaction under the household lock. `read` rows of THIS document
+   * that are not in the new set are hard deleted (a stale reading must not outlive a better one); a `confirmed` or `not_on_policy` row is the
+   * owner's decision and is never touched, even when the re-read omits it. Rows are upserted by `rowKey`: an unchanged row keeps its id
+   * and revision, so a re-read is idempotent. A decided row is kept at its key only while the new reading prints the same name there;
+   * a different printed name is written under `<rowKey>#<n>` and the owner row stays as it was. The grant must be a document_processing
+   * grant (the reading grant), not any grant of the household.
+   * Resolves { rows: [{ id, rowKey, state, revision }], removed }.
+   */
+  async replaceRead({ householdId, holdingId, documentId, consentGrantId, members }) {
+    str(householdId, 'householdId');
+    str(holdingId, 'holdingId');
+    str(documentId, 'documentId');
+    str(consentGrantId, 'consentGrantId');
+    if (!Array.isArray(members) || members.length > MAX_MEMBERS_PER_READ) invalid('members is invalid.');
+    const checked = members.map(checkReadMember);
+    if (new Set(checked.map(member => member.rowKey)).size !== checked.length) invalid('rowKey must be unique.');
+    const db = this.database;
+    const at = this.clock().toISOString();
+    return db.transaction(async () => {
+      const holding = await db.one('SELECT id FROM policy_holdings WHERE id = ? AND household_id = ?', [holdingId, householdId]);
+      if (!holding) holdingNotFound();
+      const document = await db.one(`SELECT id FROM document_uploads WHERE id = ? AND household_id = ? AND lifecycle_state = 'active'`, [documentId, householdId]);
+      if (!document) fail('DOCUMENT_NOT_FOUND', 'Document not found.', 404);
+      // Consent is re-checked in the committing transaction (invariant 2) and held FOR SHARE, so a concurrent revocation waits and then
+      // erases these rows; without it a row written after the revocation would outlive the grant it was read under.
+      const grant = await db.one(`SELECT id FROM consent_grants WHERE id = ? AND household_id = ? AND purpose = 'document_processing' AND revoked_at IS NULL
+        AND (expires_at IS NULL OR julianday(expires_at) > julianday(?)) FOR SHARE`, [consentGrantId, householdId, at]);
+      if (!grant) fail('CONSENT_REQUIRED', 'Active consent is required before this information can be stored.', 403);
+
+      // Resolve where each printed person is stored before anything is deleted. Row keys are positions, so a re-OCR can print another person
+      // at a key whose row the owner already decided on. A decision is about one printed name: it is kept only when the opened printed name
+      // equals the new one. Otherwise the owner row stays untouched and the new person goes to `<key>#<n>` (the first key that is free, holds
+      // a read row, or holds a decided row with this same name), so a repeated read adds no rows. Names are compared after opening, in code
+      // (ciphertext cannot be compared and is never searched in SQL).
+      const used = new Set();
+      const placed = [];
+      for (const member of checked) {
+        let rowKey = member.rowKey;
+        let existing = null;
+        for (let attempt = 0; ; attempt += 1) {
+          if (attempt > MAX_MEMBERS_PER_READ * 2) invalid('Too many different people were read at one position.');
+          rowKey = attempt === 0 ? member.rowKey : `${member.rowKey.slice(0, 100 - `#${attempt}`.length)}#${attempt}`;
+          existing = await db.one(`SELECT * FROM ${TABLE} WHERE holding_id = ? AND row_key = ? FOR UPDATE`, [holdingId, rowKey]);
+          if (existing && existing.household_id !== householdId) holdingNotFound();
+          const decidedForSomeoneElse = existing && existing.state !== 'read' && existing.printed_name_enc !== null
+            && !samePrintedPerson(this.#dto(existing).printedName, member.printedName);
+          if (!used.has(rowKey) && !decidedForSomeoneElse) break;
+        }
+        used.add(rowKey);
+        placed.push({ member, rowKey, existing });
+      }
+
+      // Scoped to this document: a holding can be read from several documents (its own and linked ones) and one reading must not erase another's rows.
+      const keep = placed.map(item => item.rowKey);
+      const removed = (await db.run(`DELETE FROM ${TABLE} WHERE household_id = ? AND holding_id = ? AND source = 'document' AND document_id = ? AND state = 'read'
+        AND NOT (row_key = ANY(CAST(? AS text[])))`, [householdId, holdingId, documentId, keep])).changes;
+
+      const rows = [];
+      for (const { member, rowKey, existing } of placed) {
+        if (existing && existing.state !== 'read') { rows.push({ id: existing.id, rowKey: existing.row_key, state: existing.state, revision: existing.revision }); continue; }
+        if (existing && this.#sameReading(existing, member, documentId, consentGrantId)) { rows.push({ id: existing.id, rowKey: existing.row_key, state: 'read', revision: existing.revision }); continue; }
+        const rowId = existing?.id ?? `hmem-${randomUUID()}`;
+        const sealed = [
+          this.crypto.sealJson(TABLE, 'printed_name_enc', rowId, member.printedName),
+          this.crypto.sealJson(TABLE, 'listed_conditions_enc', rowId, member.listedConditions),
+          this.crypto.sealJson(TABLE, 'insured_since_enc', rowId, member.insuredSince),
+        ];
+        if (existing) {
+          // A row of the same holding and key read again from another document (or under a newer grant) follows the newest reading.
+          await db.run(`UPDATE ${TABLE} SET document_id = ?, consent_grant_id = ?, printed_name_enc = ?, relation_printed = ?, listed_conditions_enc = ?, insured_since_enc = ?,
+            page = ?, block_index = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
+          [documentId, consentGrantId, sealed[0], member.relationPrinted, sealed[1], sealed[2], member.page, member.blockIndex, at, rowId]);
+        } else {
+          await db.run(`INSERT INTO ${TABLE} (id, household_id, holding_id, source, document_id, consent_grant_id, row_key, printed_name_enc, relation_printed, listed_conditions_enc,
+              insured_since_enc, page, block_index, state, revision, created_at, updated_at)
+            VALUES (?, ?, ?, 'document', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'read', 1, ?, ?)`,
+          [rowId, householdId, holdingId, documentId, consentGrantId, rowKey, sealed[0], member.relationPrinted, sealed[1], sealed[2], member.page, member.blockIndex, at, at]);
+        }
+        const written = await db.one(`SELECT id, row_key, state, revision FROM ${TABLE} WHERE id = ?`, [rowId]);
+        rows.push({ id: written.id, rowKey: written.row_key, state: written.state, revision: written.revision });
+      }
+      return { rows, removed };
+    }, { locks: [householdLock(householdId)] });
+  }
+
+  // The owner of the household, for every read and write of this store: the rows name family members, children included, and say which conditions they have.
+  async #owner(householdId, adultId, { write }) {
+    const role = await requirePerson(this.households, householdId, adultId, { write });
+    if (role.role !== 'owner') fail('GUARDIAN_REQUIRED', 'Only the household owner can use the people on a policy.', 403);
+  }
+
+  /** The members of a holding, sealed values opened. Another household's holding answers the same 404 as a missing one. */
+  async list({ householdId, adultId, holdingId }) {
+    str(holdingId, 'holdingId');
+    await this.#owner(householdId, adultId, { write: false });
+    const holding = await this.database.one('SELECT id FROM policy_holdings WHERE id = ? AND household_id = ?', [holdingId, householdId]);
+    if (!holding) holdingNotFound();
+    const rows = await this.database.many(`SELECT * FROM ${TABLE} WHERE household_id = ? AND holding_id = ? ORDER BY page NULLS LAST, block_index NULLS LAST, created_at, id LIMIT ?`,
+      [householdId, holdingId, LIST_LIMIT + 1]);
+    return { members: rows.slice(0, LIST_LIMIT).map(row => this.#dto(row)), truncated: rows.length > LIST_LIMIT };
+  }
+
+  /**
+   * The owner decides one row: `confirmed` (linked to a household member, with the member's relation to the owner) or `not_on_policy`.
+   * `ifMatch` is the revision the caller saw; a different current revision answers REVISION_CONFLICT.
+   */
+  async confirm({ householdId, adultId, holdingId, rowId, memberId = null, relationToOwner = null, state, ifMatch = null }) {
+    str(holdingId, 'holdingId');
+    str(rowId, 'rowId');
+    if (!CONFIRM_STATES.includes(state)) invalid('state is invalid.');
+    if (relationToOwner !== null && !MEMBER_RELATIONSHIPS.includes(relationToOwner)) invalid('relationToOwner is invalid.');
+    if (ifMatch !== null && !Number.isInteger(ifMatch)) invalid('ifMatch is invalid.');
+    // An owner-added row keeps its member link (the row CHECK needs it), so not_on_policy never clears it.
+    if (state === 'confirmed') str(memberId, 'memberId');
+    else if (memberId !== null) invalid('memberId is invalid.');
+    const db = this.database;
+    return db.transaction(async () => {
+      await this.#owner(householdId, adultId, { write: true });
+      const row = await db.one(`SELECT * FROM ${TABLE} WHERE id = ? AND household_id = ? AND holding_id = ? FOR UPDATE`, [rowId, householdId, holdingId]);
+      if (!row) memberNotFound();
+      if (memberId !== null) {
+        const member = await db.one('SELECT id FROM household_members WHERE id = ? AND household_id = ?', [memberId, householdId]);
+        if (!member) memberNotFound();
+      }
+      if (ifMatch !== null && ifMatch !== row.revision) fail('REVISION_CONFLICT', 'This was changed elsewhere. Reload and try again.', 409);
+      await db.run(`UPDATE ${TABLE} SET state = ?, member_id = COALESCE(CAST(? AS text), member_id), relation_to_owner = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
+        [state, memberId, relationToOwner, this.clock().toISOString(), row.id]);
+      await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'holding_member.decided', resourceType: 'holding_member', resourceId: row.id, payload: { state } });
+      return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
+    }, { locks: [householdLock(householdId)] });
+  }
+}

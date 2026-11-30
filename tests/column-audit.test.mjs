@@ -157,6 +157,10 @@ const PLAIN = {
   member_declarations: {
     'closed vocabulary: declaration kind (alone it says what sort of declaration a member has; flagged for owner review, ADR 0032), calendar day and a flag; the label is sealed': ['kind', 'declared_on', 'declared_to_insurer'],
   },
+  holding_members: {
+    'closed vocabulary: row source, relation as printed and relation to the owner (the member relationship enum), review state, and the row key (a sha256 of page, block and row position, or the member id); no content (name, conditions and insured-since are sealed). Flagged for owner review: relation plus state says who is on a policy': ['source', 'row_key', 'relation_printed', 'relation_to_owner', 'state'],
+    'printed page and block position of the row in the document, and the times the setup steps were answered; no content': ['page', 'block_index', 'conditions_answered_at', 'insurer_check_answered_at'],
+  },
   premium_payments: { 'closed vocabulary, coarse amount band by design (as policy_facts, ADR 0025 D3), currency code and a calendar day; exact amount, agent name and code are sealed': ['amount_band', 'currency', 'paid_on', 'channel', 'paid_via'] },
   premium_dues: { 'closed vocabulary, coarse amount band by design, currency code and a calendar day; the exact amount is sealed': ['due_on', 'amount_band', 'currency', 'state'] },
   policy_slot_payments: {
@@ -217,6 +221,7 @@ const PLAIN_NUMBERS = {
   household_members: { 'row revision counter': ['revision'] },
   person_records: { 'schema and row revision counters': ['schema_version', 'revision'] },
   member_declarations: { 'row revision counter': ['revision'] },
+  holding_members: { 'row revision counter': ['revision'] },
   household_memory_facts: { 'block index of the printed place, no content': ['block_index'] },
   adult_preferences: { 'schema and row revision counters': ['schema_version', 'revision'] },
   app_events: { 'status code and duration, no content': ['status', 'duration_ms'] },

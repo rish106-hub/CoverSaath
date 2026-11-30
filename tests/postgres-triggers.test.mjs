@@ -1081,6 +1081,14 @@ test('holdings and memory triggers (migrations 048-052, ADR 0032)', postgresTest
   proves('member_declarations_scope_insert');
   await rejects(pool.query('UPDATE member_declarations SET member_id = $1 WHERE id = $2', [b.member, 'd-1']), 'declaration must match a member of its household');
   proves('member_declarations_scope_update');
+  // holding_members (migration 076): no insert() fixture default, so a plain INSERT carries the document-row columns.
+  const holdingMemberRow = (id, household, grant) => pool.query(`INSERT INTO holding_members (id, household_id, holding_id, source, document_id, consent_grant_id, row_key, printed_name_enc, page, state, created_at, updated_at)
+    VALUES ($1, $2, 'h-a', 'document', $3, $4, $1, $5, 1, 'read', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`, [id, household, a.document, grant, ok]);
+  await rejects(holdingMemberRow('hm-foreign', b.household, b.consent), 'holding member must match a holding of its household');
+  await holdingMemberRow('hm-1', a.household, a.consent);
+  proves('holding_members_scope_insert');
+  await rejects(pool.query('UPDATE holding_members SET consent_grant_id = $1 WHERE id = $2', [b.consent, 'hm-1']), 'holding member must use a consent grant of its household');
+  proves('holding_members_scope_update');
   await rejects(insert(pool, 'premium_payments', { id: 'p-foreign', household_id: b.household, holding_id: 'h-a', consent_grant_id: b.consent }), 'premium payment must match a holding of its household');
   await insert(pool, 'premium_payments', { id: 'p-1', household_id: a.household, holding_id: 'h-a', consent_grant_id: a.consent });
   proves('premium_payments_scope_insert');
