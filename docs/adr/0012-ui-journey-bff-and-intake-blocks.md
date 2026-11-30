@@ -33,6 +33,7 @@ CoverSaath has no frontend. The website repository holds a Next.js BFF and the U
     - *Logging.* This process logs neither q nor the result. q travels in the URL, so access logs outside this process (the BFF, the Fly proxy) may record it; the BFF must not log it.
   - *Open before member invites ship.* Cross-adult viewing is gated by the case subject's `source_pack_metadata` grant (the `source_pack` field), while the per-document check uses the uploader's own `sarvam` grant. With one owner per household these coincide; they must be revisited before member invites exist.
   - *Limits.* TPA helpline and member id are not extracted (follow-up); the emergency path stays "Call the helpline printed on your health card". Recall is low outside the evaluation policies; chips fall back to "Not found yet". A conflicting field returns only the primary value. Legal and medical wording is DRAFT.
+  - *Addendum (ADR 0044, 2026-11-30).* The sentence "no route serves raw OCR text or PDF bytes" above now reads: no route serves raw OCR text, and the only route that serves PDF bytes is the owner-only `GET /api/v1/documents/{documentId}/pdf` of ADR 0044, which returns the owner's own stored, sanitised file behind `DOCUMENT_VIEW_ENABLED`. Read-facts and passages are unchanged.
 - **D10. JPEG/PNG intake by conversion to a one-page PDF: pending U10.** Nothing is built.
 
 ## Consequences

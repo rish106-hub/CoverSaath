@@ -74,6 +74,10 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   ERASURE_TOO_LARGE: entry(409, 'request', false),
   EXECUTION_MODE_NOT_CONFIGURED: entry(null, 'configuration', false),
   READBACK_DISABLED: entry(503, 'configuration', false),
+  // Owner PDF view (ADR 0044). UNAVAILABLE carries a closed `reason` (reading_permission_expired, reading_permission_withdrawn, not_read).
+  DOCUMENT_VIEW_DISABLED: entry(503, 'configuration', false),
+  DOCUMENT_VIEW_UNAVAILABLE: entry(409, 'conflict', false),
+  DOCUMENT_STORAGE_UNAVAILABLE: entry(503, 'configuration', true),
   // Reference data route (ADR 0021): registered here because the routes file names them (main had left them out).
   REFERENCE_DATA_NOT_CONFIGURED: entry(503, 'configuration', false),
   REFERENCE_DATA_DISABLED: entry(503, 'configuration', false),

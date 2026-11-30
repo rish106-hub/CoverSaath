@@ -149,6 +149,10 @@ export function errorResponse(raised) {
   if (code === 'STRUCTURING_RESTART_REQUIRED' && typeof error.priorErrorCode === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(error.priorErrorCode)) {
     body.error.priorErrorCode = error.priorErrorCode;
   }
+  // Documented extra: why a document cannot be opened. A closed set, never text.
+  if (code === 'DOCUMENT_VIEW_UNAVAILABLE' && ['reading_permission_expired', 'reading_permission_withdrawn', 'not_read'].includes(error.reason)) {
+    body.error.reason = error.reason;
+  }
   return { status, body };
 }
 
@@ -290,7 +294,7 @@ const JWKS_PATH = '/.well-known/jwks.json';
 
 // Every service, repository and policy call below is awaited inside the try, so a rejection
 // (a denial or a database error) maps through errorResponse and never lets the request through.
-export async function handleV1BackendRoute({ req, url, database, services, integrations, intakeConnectors = {}, config, identity, scannerStatus = null, liveRegistryFactory, documentUploads, getOcrService, getStructuringService, getEvidenceService, getCatalogueService, getHouseholdPreviewService, getReferenceDataPort, getChatService, onError, metrics }) {
+export async function handleV1BackendRoute({ req, url, database, services, integrations, intakeConnectors = {}, config, identity, scannerStatus = null, liveRegistryFactory, documentUploads, getOcrService, getStructuringService, getEvidenceService, getCatalogueService, getHouseholdPreviewService, getReferenceDataPort, getChatService, documentView, onError, metrics }) {
   if (!url.pathname.startsWith('/api/v1/') && url.pathname !== JWKS_PATH) return null;
   try {
     // Public half of the access-token signing keys (ADR 0027). The Host guard already ran; nothing here is household data.
@@ -898,6 +902,21 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const caseRecord = await requireDocumentCase(services, principal, documentsMatch[1]);
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
       return { status: 200, body: await documentUploads.listForCase(caseRecord) };
+    }
+    // Owner-only PDF bytes (ADR 0044): ^/api/v1/documents/([^/]+)/pdf$, GET and HEAD. Gates in ADR order: session (above), the
+    // document's household (a missing, foreign and non-member document are one 404), the owner role of that household (a non-owner
+    // gets the same 404, so there is no existence oracle), the source_pack field (403), then the service: flag (503), lifecycle and
+    // current version (404), the exact reading grant (409 with a closed reason). A Range header is ignored on purpose: the answer is
+    // always the full file (200, never 206), so a partial copy of a health document can never be cached or stitched together.
+    const documentPdfMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)\/pdf$/);
+    if ((req.method === 'GET' || req.method === 'HEAD') && documentPdfMatch) {
+      const record = await requireOwnedDocument({ services, documentUploads, principal, documentId: documentPdfMatch[1] });
+      const roles = await services.households.listActiveRoles(record.householdId, principal.adultId);
+      if (!roles.some(item => item.role === 'owner')) throw documentNotFound();
+      const caseRecord = await requireDocumentCase(services, principal, record.caseId);
+      await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
+      const { bytes } = await documentView.view({ record });
+      return { status: 200, bytes, contentType: 'application/pdf', headOnly: req.method === 'HEAD' };
     }
     const documentMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)$/);
     const documentOcrMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)\/ocr-jobs$/);

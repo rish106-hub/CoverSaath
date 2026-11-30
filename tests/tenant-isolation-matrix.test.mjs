@@ -99,6 +99,7 @@ const matrix = ids => [
   ['POST', `/api/v1/cases/${ids.case}/analysis-runs`, { consentGrantId: ids.consent }, 404, 'HOUSEHOLD_NOT_FOUND'],
   ['POST', '/api/v1/consents', { householdId: ids.household, subjectAdultId: 'adult-a', purpose: 'document_processing' }, 404, 'HOUSEHOLD_NOT_FOUND'],
   ['POST', `/api/v1/consents/${ids.consent}/revoke`, {}, 404, 'CONSENT_NOT_FOUND'],
+  ['GET', `/api/v1/documents/${ids.document}/pdf`, undefined, 404, 'DOCUMENT_NOT_FOUND'],
   ['GET', `/api/v1/jobs/${ids.run}`, undefined, 404, 'HOUSEHOLD_NOT_FOUND'],
   ['GET', `/api/v1/tasks/task-${ids.case}`, undefined, 404, 'HOUSEHOLD_NOT_FOUND'],
 ];
@@ -143,6 +144,39 @@ test('the same routes serve the caller\'s own household (the matrix is not denyi
   assert.deepEqual(matrixBody.members.map(member => member.id), [a.member]);
   assert.equal(matrixBody.members[0].fieldAccess.dateOfBirth, 'granted');
   assert.equal(matrixBody.members[0].policiesFound, 0);
+});
+
+// Owner PDF route (ADR 0044) on real rows: a foreign household's document, a missing one and a member who is not an owner all get the
+// identical 404, and the view service (which would hold the bytes) is never reached. The owner of the document reaches it.
+test('owner PDF route refuses another household\'s document like a missing one and never reaches the bytes', pgOptions, async t => {
+  const { db, handle } = await freshDatabase(t);
+  const { a, b } = await seedTwoHouseholds(handle);
+  const services = stubRepositories(db);
+  const reached = [];
+  const documentView = { async view({ record }) { reached.push(record.id); return { bytes: new Uint8Array([37, 80, 68, 70]) }; } };
+  const documentUploads = {
+    configured: false,
+    async getDocument(id) {
+      const row = await db.one('SELECT id, household_id, case_id FROM document_uploads WHERE id = ?', [id]);
+      return row ? { id: row.id, householdId: row.household_id, caseId: row.case_id, lifecycleState: 'active' } : null;
+    },
+  };
+  const pdf = (path, token = TOKENS.a, method = 'GET') => handleV1BackendRoute({
+    req: request(method, path, { token }), url: new URL(path, 'http://127.0.0.1:8787'), database: db, services, integrations: {},
+    config: { maxCases: 100, maxRunsPerCase: 5 }, documentUploads, documentView,
+  });
+  const foreign = await pdf(`/api/v1/documents/${b.document}/pdf`);
+  const missing = await pdf('/api/v1/documents/document-does-not-exist/pdf');
+  assert.equal(foreign.status, 404);
+  assert.deepEqual(foreign.body, missing.body);
+  assert.equal(foreign.body.error.code, 'DOCUMENT_NOT_FOUND');
+  assert.ok(!JSON.stringify(foreign.body).includes('household-b'));
+  assert.deepEqual(reached, [], 'the foreign and missing requests never reached the view service');
+  // A non-owner member of the same household is covered end to end in tests/document-view-api.test.mjs.
+  const own = await pdf(`/api/v1/documents/${a.document}/pdf`);
+  assert.equal(own.status, 200);
+  assert.deepEqual(reached, [a.document]);
+  assert.ok(own.bytes instanceof Uint8Array);
 });
 
 // The two holding setup routes (plan T2.2) run on the real services: household A's owner asks for household B's holding and gets
