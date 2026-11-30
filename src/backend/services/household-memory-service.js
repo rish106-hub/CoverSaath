@@ -120,6 +120,8 @@ export function createHouseholdMemoryService({
       members: covered.filter(member => member.state !== null).map(member => ({
         memberId: member.id, relationship: member.relationship ?? 'member', memberKind: member.kind === 'dependent' ? 'dependent' : 'policyholder',
         statedAge: null, dobIso: null, ageBand: member.ageBand ?? null,
+        // From holding_members (T2.3): the name and listed conditions are opened in the repository; compose prints them, `confirmed` false = as printed, not yet checked.
+        name: member.name ?? null, listedConditions: member.conditions ?? null, page: member.page ?? null, confirmed: member.confirmed !== false,
       })),
       declarations: declared.filter(item => item.holdingId === holding.id || item.holdingId === null).map(item => ({
         // A household-wide declaration (no holding) shows under every holding, so its line id carries the holding to stay unique.
