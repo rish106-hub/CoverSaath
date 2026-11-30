@@ -306,7 +306,7 @@ export function createApiServer({
         maxPendingPerHousehold: config.documents.maxPendingPerHousehold,
       },
     });
-    documentView ||= createDocumentViewService({ services, storage: documentStorage, env });
+    documentView ||= createDocumentViewService({ services, storage: documentStorage, env, limitStore: env.RATE_LIMIT_BACKEND === 'memory' ? null : services.runtimeLimits });
     return { database, services, documentUploads, documentView };
   };
   const getBackend = () => {
@@ -425,16 +425,16 @@ export function createApiServer({
         // route: the file name is never the uploaded one, nothing is cacheable, and a browser that renders the bytes directly runs
         // no script. There is no ETag, Last-Modified or Accept-Ranges, so a client cannot revalidate or fetch a partial copy.
         // A HEAD request gets the same headers and no body.
-        if (backendResult.bytes instanceof Uint8Array) {
+        if (backendResult.bytes instanceof Uint8Array || (backendResult.headOnly === true && Number.isSafeInteger(backendResult.contentLength))) {
           res.setHeader('Content-Type', 'application/pdf');
           res.setHeader('Content-Disposition', 'inline; filename="policy.pdf"');
           res.setHeader('Cache-Control', 'no-store');
           res.setHeader('Pragma', 'no-cache');
           res.setHeader('X-Content-Type-Options', 'nosniff');
-          res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+          res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'none'");
           res.setHeader('Referrer-Policy', 'no-referrer');
           res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
-          res.setHeader('Content-Length', String(backendResult.bytes.byteLength));
+          res.setHeader('Content-Length', String(backendResult.contentLength));
           res.writeHead(backendResult.status);
           return backendResult.headOnly ? res.end() : res.end(backendResult.bytes);
         }

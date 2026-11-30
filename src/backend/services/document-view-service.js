@@ -9,6 +9,7 @@
 // the bytes are decrypted in memory and returned to the server, which writes them and drops them.
 
 import { documentReadState } from './readable-document.js';
+import { createSharedWindowLimiter } from './shared-window-limiter.js';
 
 // On only when exactly "true". Anything else, including "TRUE" or "1", is off, so a typo never opens the route.
 export const documentViewEnabled = (env = process.env) => env.DOCUMENT_VIEW_ENABLED === 'true';
@@ -16,10 +17,23 @@ export const documentViewEnabled = (env = process.env) => env.DOCUMENT_VIEW_ENAB
 // The closed set of reasons a client may be told for a 409. Any other state is a 404 (no existence oracle).
 const UNAVAILABLE_REASONS = new Set(['reading_permission_expired', 'reading_permission_withdrawn', 'not_read']);
 
+// Opening a document decrypts a whole PDF in memory on a small shared host, so one adult is held to 30 views a minute, shared by
+// every API machine through `limitStore` (ADR 0014 D9). The route-wide client limit counts requests, not decrypted bytes.
+const VIEWS_PER_MINUTE = 30;
+
 const coded = (code, message, statusCode, extra = {}) => Object.assign(new Error(message), { code, statusCode, ...extra });
 const documentNotFound = () => coded('DOCUMENT_NOT_FOUND', 'Document not found.', 404);
 
-export function createDocumentViewService({ services, storage, env = process.env, clock = () => Date.now() }) {
+export function createDocumentViewService({ services, storage, env = process.env, clock = () => Date.now(), limitStore = null, viewsPerMinute = VIEWS_PER_MINUTE }) {
+  const limiter = createSharedWindowLimiter({ limit: viewsPerMinute, store: limitStore, clock });
+  // Only the 429 becomes the coded view error. A limiter database failure stays a 503 and fails closed (ADR 0014 D11).
+  const throttle = async adultId => {
+    try { await limiter.check(`document-view:${adultId}`); } catch (error) {
+      if (error?.status === 429) throw coded('DOCUMENT_VIEW_RATE_LIMITED', 'Too many document views. Wait a moment and try again.', 429);
+      throw error;
+    }
+  };
+
   // A document with a newer active version in its chain is superseded. Versions are household-wide. A version that cannot be
   // read as a positive integer fails closed (the bytes are not served) rather than letting comparison order decide.
   async function isCurrentVersion(record) {
@@ -33,11 +47,14 @@ export function createDocumentViewService({ services, storage, env = process.env
   return Object.freeze({
     /**
      * @param record  the caller's own document row, already tenant- and owner-checked by the route
-     * @returns { bytes: Uint8Array } the decrypted sanitised PDF
+     * @param principal  the signed-in caller; the view limit is per adult
+     * @param headOnly  a HEAD request: every gate runs, but the blob is never read
+     * @returns { bytes: Uint8Array } the decrypted sanitised PDF, or { bytes: null, byteSize } for a HEAD request
      */
-    async view({ record }) {
+    async view({ record, principal, headOnly = false }) {
       if (!documentViewEnabled(env)) throw coded('DOCUMENT_VIEW_DISABLED', 'Opening documents is disabled.', 503);
       if (!storage) throw coded('DOCUMENT_STORAGE_NOT_CONFIGURED', 'Document storage is not configured.', 503);
+      await throttle(principal.adultId);
       if (record.lifecycleState !== 'active') throw documentNotFound();
       const state = await documentReadState({
         document: record, ocr: services.ocr, consents: services.consents, isCurrent: await isCurrentVersion(record), now: clock(),
@@ -47,6 +64,7 @@ export function createDocumentViewService({ services, storage, env = process.env
         if (!UNAVAILABLE_REASONS.has(state.reason)) throw documentNotFound();
         throw coded('DOCUMENT_VIEW_UNAVAILABLE', 'This document cannot be opened right now.', 409, { reason: state.reason });
       }
+      if (headOnly) return { bytes: null, byteSize: record.byteSize };
       try {
         return { bytes: await storage.read({ documentId: record.id, storageKey: record.storageKey }) };
       } catch (error) {

@@ -915,8 +915,10 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (!roles.some(item => item.role === 'owner')) throw documentNotFound();
       const caseRecord = await requireDocumentCase(services, principal, record.caseId);
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
-      const { bytes } = await documentView.view({ record });
-      return { status: 200, bytes, contentType: 'application/pdf', headOnly: req.method === 'HEAD' };
+      // HEAD is answered from the document row: the blob is never read, so a HEAD flood costs no decryption.
+      const headOnly = req.method === 'HEAD';
+      const { bytes, byteSize } = await documentView.view({ record, principal, headOnly });
+      return { status: 200, contentType: 'application/pdf', headOnly, bytes, contentLength: headOnly ? byteSize : bytes.byteLength };
     }
     const documentMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)$/);
     const documentOcrMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)\/ocr-jobs$/);

@@ -204,6 +204,7 @@ test('DOCUMENT_VIEW_ENABLED is on only when exactly "true", and the new codes ar
   for (const value of ['TRUE', 'True', '1', 'yes', ' true', 'true ', 'false', '']) assert.equal(documentViewEnabled({ DOCUMENT_VIEW_ENABLED: value }), false, JSON.stringify(value));
   assert.deepEqual(ANALYSIS_ERROR_CODES.DOCUMENT_VIEW_DISABLED, { httpStatus: 503, category: 'configuration', retryable: false });
   assert.deepEqual(ANALYSIS_ERROR_CODES.DOCUMENT_VIEW_UNAVAILABLE, { httpStatus: 409, category: 'conflict', retryable: false });
+  assert.deepEqual(ANALYSIS_ERROR_CODES.DOCUMENT_VIEW_RATE_LIMITED, { httpStatus: 429, category: 'capacity', retryable: true });
 });
 
 test('owner gets 200 with exactly the ADR 0044 header set and the decrypted stored bytes (sha256 equal), no provider call', pgOptions, async t => {
@@ -218,7 +219,7 @@ test('owner gets 200 with exactly the ADR 0044 header set and the decrypted stor
   assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
   assert.equal(res.headers.get('Cache-Control'), 'no-store');
   assert.equal(res.headers.get('Pragma'), 'no-cache');
-  assert.equal(res.headers.get('Content-Security-Policy'), "sandbox; default-src 'none'");
+  assert.equal(res.headers.get('Content-Security-Policy'), "sandbox; default-src 'none'; frame-ancestors 'none'");
   assert.equal(res.headers.get('Referrer-Policy'), 'no-referrer');
   assert.equal(res.headers.get('Cross-Origin-Resource-Policy'), 'same-origin');
   assert.equal(res.headers.get('ETag'), null, 'no ETag: nothing to revalidate');
@@ -351,6 +352,7 @@ test('a Range request still gets 200 with the full bytes (never 206, no Accept-R
   assert.equal(head.headers.get('Content-Type'), 'application/pdf');
   assert.equal(head.headers.get('Cache-Control'), 'no-store');
   assert.equal(head.headers.get('Content-Length'), String(full.body.length));
+  assert.equal(head.headers.get('Content-Security-Policy'), "sandbox; default-src 'none'; frame-ancestors 'none'");
   // HEAD is gated like GET: a foreign caller gets no headers that confirm a document exists.
   const other = await scenario(app, { name: 'Other', read: false });
   const foreignHead = await app.view(s.documentId, { token: other.token, method: 'HEAD' });
@@ -358,22 +360,64 @@ test('a Range request still gets 200 with the full bytes (never 206, no Accept-R
   assert.equal(foreignHead.headers.get('Content-Type')?.startsWith('application/json'), true);
 });
 
-test('over the per-client limit the shared limiter answers 429 and no bytes are sent', pgOptions, async t => {
-  // 429 (code as thrown by src/shared/http/security.js:47 failure(429); read it, do not guess): failure(429, 'Request rate limit exceeded.'),
-  // and the database-backed limiter throws the same. It carries no application code, so the body is { error: <message> }.
-  const app = await startApp(t, { env: { API_RATE_LIMIT_PER_MINUTE: '60' } });
+test('HEAD reads no bytes: Content-Length comes from the document row and still works when the stored blob is gone', pgOptions, async t => {
+  const app = await startApp(t);
   const s = await scenario(app);
-  let limited = null;
-  for (let attempt = 0; attempt < 120 && !limited; attempt += 1) {
-    const res = await app.view(s.documentId, { token: s.token });
-    if (res.status === 429) limited = res;
-    else assert.equal(res.status, 200);
+  const full = await app.view(s.documentId, { token: s.token });
+  assert.equal(full.status, 200);
+  const row = await app.database.one('SELECT byte_size FROM document_uploads WHERE id = ?', [s.documentId]);
+  // Remove the blob: any storage read now fails with a missing object, so a 200 HEAD proves the route never read it.
+  await app.database.run('DELETE FROM document_blobs WHERE document_id = ?', [s.documentId]);
+  assert.equal(await blobCount(app, s.documentId), 0);
+  const head = await app.view(s.documentId, { token: s.token, method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(head.body.length, 0);
+  assert.equal(head.headers.get('Content-Length'), String(row.byte_size));
+  assert.equal(head.headers.get('Content-Length'), String(full.body.length), 'the row byte_size is the served byte length');
+  for (const [name, value] of [['Content-Type', 'application/pdf'], ['Cache-Control', 'no-store'], ['Pragma', 'no-cache'], ['X-Content-Type-Options', 'nosniff'],
+    ['Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'none'"], ['Referrer-Policy', 'no-referrer'], ['Cross-Origin-Resource-Policy', 'same-origin']]) {
+    assert.equal(head.headers.get(name), value, name);
   }
-  assert.ok(limited, 'the limiter refused a request');
+  assert.equal((await app.view(s.documentId, { token: s.token })).status, 404, 'a GET does read the blob, so it finds the document gone');
+});
+
+test('one adult may view 30 times a minute: call 31 is 429 DOCUMENT_VIEW_RATE_LIMITED with no bytes, a second adult is unaffected', pgOptions, async t => {
+  // The limit window is a fixed clock minute; start just after a boundary so the 31 calls cannot straddle two windows.
+  const untilNextMinute = 60_000 - (Date.now() % 60_000);
+  if (untilNextMinute < 20_000) await new Promise(resolve => setTimeout(resolve, untilNextMinute + 50));
+  // The route-wide client limit is raised so only the per-adult document limit can refuse.
+  const app = await startApp(t, { env: { API_RATE_LIMIT_PER_MINUTE: '1000' } });
+  const s = await scenario(app);
+  const other = await scenario(app, { name: 'Other', read: false });
+  const otherDocument = await scenario(app, { name: 'Second' });
+  for (let call = 1; call <= 30; call += 1) {
+    const res = await app.view(s.documentId, { token: s.token });
+    assert.equal(res.status, 200, `call ${call}`);
+  }
+  const limited = await app.view(s.documentId, { token: s.token });
   assert.equal(limited.status, 429);
-  assert.deepEqual(limited.json(), { error: 'Request rate limit exceeded.' });
+  assert.equal(limited.json().error.code, 'DOCUMENT_VIEW_RATE_LIMITED');
+  assert.equal(limited.json().error.message, 'Too many document views. Wait a moment and try again.');
   assert.equal(limited.headers.get('Content-Type')?.startsWith('application/json'), true);
   assert.ok(!limited.body.toString('latin1').includes('%PDF'));
+  assert.equal((await app.view(s.documentId, { token: s.token, method: 'HEAD' })).status, 429, 'HEAD counts against the same limit');
+  const second = await app.view(otherDocument.documentId, { token: otherDocument.token });
+  assert.equal(second.status, 200, 'another adult in the same minute is unaffected');
+  assert.ok(other.token);
+});
+
+test('the view limiter fails closed (503) when the shared limit store errors, and sends no bytes', pgOptions, async t => {
+  const app = await startApp(t, { env: { API_RATE_LIMIT_PER_MINUTE: '1000' } });
+  const s = await scenario(app);
+  assert.equal((await app.view(s.documentId, { token: s.token })).status, 200);
+  await app.database.run('ALTER TABLE rate_limit_buckets RENAME TO rate_limit_buckets_away');
+  try {
+    const res = await app.view(s.documentId, { token: s.token });
+    assert.equal(res.status, 503);
+    assert.ok(!res.body.toString('latin1').includes('%PDF'));
+  } finally {
+    await app.database.run('ALTER TABLE rate_limit_buckets_away RENAME TO rate_limit_buckets');
+  }
 });
 
 test('logs and activity events carry the route template and event name only: no bytes, no document id, no file name', pgOptions, async t => {
@@ -397,10 +441,26 @@ test('logs and activity events carry the route template and event name only: no 
   assert.equal(viewLines.length, 2, 'the path is logged as its template');
   assert.ok(viewLines.every(line => line.status === 200));
   assert.ok(!JSON.stringify(viewLines).includes(s.documentId), 'the document id appears only as the :id template');
-  // The activity event is named document_view by the journey map. The event store's closed name list (migration 022 CHECK and
-  // APP_EVENT_NAMES) does not yet include it, so the row is dropped by normalizeEvent until a later migration adds the name.
-  // Whatever is stored must still carry no id or bytes.
   assert.equal(requestEventName({ status: 200, method: 'GET', route: '/api/v1/documents/:id/pdf' }), 'document_view');
   const stored = JSON.stringify(await app.database.many('SELECT * FROM app_events'));
   assert.ok(!stored.includes(s.documentId) && !stored.includes('%PDF'));
+});
+
+test('one 200 view stores exactly one document_view event holding no document id, household id or bytes', pgOptions, async t => {
+  const app = await startApp(t, { env: { APP_EVENTS_ENABLED: 'true', DATA_ENCRYPTION_KEY_BASE64: randomBytes(32).toString('base64') } });
+  const s = await scenario(app);
+  await app.server.appEvents.flush();
+  const before = (await app.database.one(`SELECT count(*) AS n FROM app_events WHERE event_name = 'document_view'`)).n;
+  assert.equal(Number(before), 0);
+  const res = await app.view(s.documentId, { token: s.token });
+  assert.equal(res.status, 200);
+  await app.server.appEvents.flush();
+  const rows = await app.database.many(`SELECT * FROM app_events WHERE event_name = 'document_view'`);
+  assert.equal(rows.length, 1);
+  const text = JSON.stringify(rows);
+  assert.ok(!text.includes(s.documentId), 'no document id');
+  assert.ok(!text.includes(s.householdId), 'no household id');
+  assert.ok(!text.includes('%PDF') && !text.includes(res.body.toString('base64').slice(0, 40)), 'no bytes');
+  assert.equal(rows[0].route, '/api/v1/documents/:id/pdf');
+  assert.equal(rows[0].status, 200);
 });
