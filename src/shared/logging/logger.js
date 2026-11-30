@@ -168,6 +168,8 @@ export function createLogger({ env = process.env, destination, level, service = 
     // Payment events (ADR 0042): the local order row id and the provider payment id are opaque ids, never a name, contact or free text.
     orderRowId: safeId,
     paymentId: safeId,
+    // Guard check ids of a dropped chat answer (closed codes), joined with commas; never free text.
+    checks: value => (Array.isArray(value) ? (value.filter(code => typeof code === 'string' && /^[a-z_]{1,40}$/.test(code)).slice(0, 10).join(',') || null) : null),
     eventType: value => (typeof value === 'string' && /^[a-z_.]{1,64}$/.test(value) ? value : null),
   };
   const levelOf = name => (LEVELS.has(name) && name !== 'silent' ? name : 'info');

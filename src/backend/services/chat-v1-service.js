@@ -332,6 +332,27 @@ function restoreMemberWords(text, replaced) {
   return text.replace(/\[member:([a-z_]+)\]/g, token => (intact ? queue.get(token)?.shift() : null) ?? token.slice(8, -1).replace('_', ' '));
 }
 
+// WHY: an insurer quote cut off before its number cannot back the number the card prints (the guard drops the card as number_grounded and the
+// user reads "Your documents don't say."). A numeric fact is served only when its whole-number token is in the quote, not inside a longer digit
+// run (60 must not match 160). Enum, bool, text and date facts have no number to check and are unchanged.
+function quoteHoldsValue(type, value, quote) {
+  const text = String(quote ?? '').replace(/(\d),(?=\d)/g, '$1');
+  const whole = number => new RegExp(`(?<!\\d|\\d\\.)${String(number).replace(/\./g, '\\.')}(?!\\d|\\.\\d)`).test(text);
+  const followed = (number, unit) => new RegExp(`(?<!\\d|\\d\\.)${number}(?!\\d|\\.\\d)\\s*-?\\s*${unit}\\b`, 'i').test(text);
+  if (type === 'duration') {
+    const days = value?.days;
+    if (!Number.isInteger(days)) return true;
+    // WHY units: a stored duration is in days, the insurer prints "36 months" or "3 years" for the same period (1095 days).
+    return whole(days) || (days > 0 && days % 365 === 0 && (followed(days / 365, 'years?') || followed(days * 12 / 365, 'months?'))) || (days > 0 && days % 30 === 0 && followed(days / 30, 'months?'));
+  }
+  let token = null;
+  if (type === 'number') token = value?.n;
+  else if (type === 'percent') token = Number.isInteger(value?.bp) ? value.bp / 100 : null;
+  else if (type === 'money') token = Number.isInteger(value?.amountMinor) ? Math.floor(value.amountMinor / 100) : null;
+  else return true;
+  return Number.isFinite(token) ? whole(token) : true;
+}
+
 export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
@@ -373,7 +394,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const insurerPlaces = insurerFactPlaces(rows);
       for (const fact of resolvedConfirmedFacts(rows, { includeUnverified: true })) {
         // ADR 0036 D6: an unchecked insurer fact is served (and cited) only with its insurer page and quote; with no quote it is not cited at all.
-        if (fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified' && !insurerPlaces.get(fact.sourceIds[0])?.quote) continue;
+        if (fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified') {
+          const place = insurerPlaces.get(fact.sourceIds[0]);
+          const type = getPolicyFactKey(fact.factKey)?.type;
+          if (!place?.quote) continue;
+          if (!quoteHoldsValue(type, fact.value, place.quote)) {
+            // T3.8d: the stored quote is a cut prefix of the clause; repair it from the insurer pack, else the fact is not served (fail closed).
+            let repaired = null;
+            try { repaired = await insurerWording?.quoteWithValue?.({ householdId, holdingId, quote: place.quote, page: place.page, holds: sentence => quoteHoldsValue(type, fact.value, sentence) }) ?? null; } catch { repaired = null; }
+            if (!repaired) continue;
+            insurerPlaces.set(fact.sourceIds[0], { ...place, page: repaired.page, quote: repaired.quote });
+          }
+        }
         facts.push({ ...fact, holdingId });
       }
       for (const [id, place] of await holdingRepository.ownFactSources({ householdId, rows })) places.set(id, place);
