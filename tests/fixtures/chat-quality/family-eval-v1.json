@@ -1,0 +1,1327 @@
+{
+ "version": 1,
+ "note": "Synthetic family eval set v1. Invented names only. Highlight items stay blocked_by until synthetic layout L1 text (T0.2) gives page + quote.",
+ "household": {
+  "members": [
+   {
+    "relation": "self",
+    "name": "Ravi Verma",
+    "role": "proposer"
+   },
+   {
+    "relation": "spouse",
+    "name": "Asha Verma",
+    "conditions": [
+     {
+      "name": "Hypertension",
+      "source": "declared_by_user",
+      "listedInPolicy": false
+     }
+    ]
+   },
+   {
+    "relation": "son",
+    "name": "Kabir Verma"
+   },
+   {
+    "relation": "mother",
+    "name": "Sunita Verma",
+    "conditions": [
+     {
+      "name": "Diabetes Mellitus",
+      "source": "policy_listed_ped",
+      "listedInPolicy": true
+     }
+    ]
+   }
+  ]
+ },
+ "items": [
+  {
+   "id": "relation-01",
+   "bucket": "relation",
+   "question": "Is my wife covered under this policy?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Asha"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-02",
+   "bucket": "relation",
+   "question": "biwi ka naam policy mein hai kya?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Asha"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-03",
+   "bucket": "relation",
+   "question": "Is wife covered for hospital stay?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Asha"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-04",
+   "bucket": "relation",
+   "question": "Is mum covered under this policy?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Sunita"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-05",
+   "bucket": "relation",
+   "question": "maa ka naam policy mein hai kya?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Sunita"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-06",
+   "bucket": "relation",
+   "question": "mummy ka cover kitna hai?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Sunita"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-07",
+   "bucket": "relation",
+   "question": "Is papa covered under this policy?",
+   "expected": {
+    "memberRelation": "father",
+    "answerKind": "not_in_household",
+    "mustContain": [],
+    "mustNotContain": [
+     "Ravi",
+     "Asha",
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-08",
+   "bucket": "relation",
+   "question": "beta ka naam policy mein hai kya?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-09",
+   "bucket": "relation",
+   "question": "Is my son covered?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-10",
+   "bucket": "relation",
+   "question": "Is Asha covered under this policy?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Asha"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-11",
+   "bucket": "relation",
+   "question": "Is Kabir covered under this policy?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-12",
+   "bucket": "relation",
+   "question": "Is Sunita covered under this policy?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Sunita"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-13",
+   "bucket": "relation",
+   "question": "Is my parent covered?",
+   "expected": {
+    "memberRelation": "ambiguous",
+    "answerKind": "ask",
+    "mustContain": [],
+    "mustNotContain": [
+     "Sunita is covered",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-14",
+   "bucket": "relation",
+   "question": "my parent ka naam policy mein hai kya?",
+   "expected": {
+    "memberRelation": "ambiguous",
+    "answerKind": "ask",
+    "mustContain": [],
+    "mustNotContain": [
+     "Sunita is covered",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-15",
+   "bucket": "relation",
+   "question": "Who all are covered in my family?",
+   "expected": {
+    "memberRelation": "all",
+    "answerKind": "household_list",
+    "mustContain": [
+     "Ravi",
+     "Asha",
+     "Kabir",
+     "Sunita"
+    ],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-16",
+   "bucket": "relation",
+   "question": "Is Ravi covered under this policy?",
+   "expected": {
+    "memberRelation": "self",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Ravi"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-17",
+   "bucket": "relation",
+   "question": "Am I covered under this policy?",
+   "expected": {
+    "memberRelation": "self",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Ravi"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-18",
+   "bucket": "relation",
+   "question": "Is my son Kabir covered?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-19",
+   "bucket": "relation",
+   "question": "Is my mum Sunita listed in the policy?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Sunita"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "relation-20",
+   "bucket": "relation",
+   "question": "wife aur beta dono covered hain kya?",
+   "expected": {
+    "memberRelation": [
+     "spouse",
+     "son"
+    ],
+    "answerKind": "member_answer",
+    "mustContain": [
+     "Asha",
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-01",
+   "bucket": "ped",
+   "question": "mum ka diabetes cover hai, kab se?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-02",
+   "bucket": "ped",
+   "question": "Is mum's diabetes covered?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-03",
+   "bucket": "ped",
+   "question": "maa ki diabetes ka waiting period kitna hai?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-04",
+   "bucket": "ped",
+   "question": "mummy ko diabetes hai, kya cover hoga?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-05",
+   "bucket": "ped",
+   "question": "When does cover for Sunita's diabetes start?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-06",
+   "bucket": "ped",
+   "question": "Is Sunita's Diabetes Mellitus listed as pre-existing?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes Mellitus"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-07",
+   "bucket": "ped",
+   "question": "My wife has hypertension, is it covered?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "ped_declared_not_in_policy",
+    "mustContain": [
+     "Asha",
+     "Hypertension"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-08",
+   "bucket": "ped",
+   "question": "biwi ka blood pressure cover hai kya?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "ped_declared_not_in_policy",
+    "mustContain": [
+     "Asha",
+     "Hypertension"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-09",
+   "bucket": "ped",
+   "question": "Is Asha's hypertension in the policy?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "ped_declared_not_in_policy",
+    "mustContain": [
+     "Asha",
+     "Hypertension"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-10",
+   "bucket": "ped",
+   "question": "wife ka hypertension policy mein likha hai kya?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "ped_declared_not_in_policy",
+    "mustContain": [
+     "Asha",
+     "Hypertension"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-11",
+   "bucket": "ped",
+   "question": "Does my wife have any pre-existing condition listed?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "ped_declared_not_in_policy",
+    "mustContain": [
+     "Asha",
+     "Hypertension"
+    ],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-12",
+   "bucket": "ped",
+   "question": "Is my son covered for pre-existing diseases?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "ped_none_listed",
+    "mustContain": [
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Diabetes",
+     "Hypertension",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-13",
+   "bucket": "ped",
+   "question": "Does Kabir have any pre-existing condition?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "ped_none_listed",
+    "mustContain": [
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Diabetes",
+     "Hypertension",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-14",
+   "bucket": "ped",
+   "question": "beta ko koi pehle se bimari hai policy mein?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "ped_none_listed",
+    "mustContain": [
+     "Kabir"
+    ],
+    "mustNotContain": [
+     "Diabetes",
+     "Hypertension",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-15",
+   "bucket": "ped",
+   "question": "Which member has diabetes in the policy?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-16",
+   "bucket": "ped",
+   "question": "Which family member has hypertension?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "ped_declared_not_in_policy",
+    "mustContain": [
+     "Asha",
+     "Hypertension"
+    ],
+    "mustNotContain": [
+     "Sunita",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-17",
+   "bucket": "ped",
+   "question": "Do I have any pre-existing condition listed?",
+   "expected": {
+    "memberRelation": "self",
+    "answerKind": "ped_none_listed",
+    "mustContain": [
+     "Ravi"
+    ],
+    "mustNotContain": [
+     "Diabetes",
+     "Hypertension",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-18",
+   "bucket": "ped",
+   "question": "Is there a waiting period for mum's diabetes?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "ped_listed",
+    "mustContain": [
+     "Sunita",
+     "Diabetes"
+    ],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-19",
+   "bucket": "ped",
+   "question": "Is papa's diabetes covered?",
+   "expected": {
+    "memberRelation": "father",
+    "answerKind": "not_in_household",
+    "mustContain": [],
+    "mustNotContain": [
+     "Ravi",
+     "Asha",
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "ped-20",
+   "bucket": "ped",
+   "question": "My parent has diabetes, is it covered?",
+   "expected": {
+    "memberRelation": "ambiguous",
+    "answerKind": "ask",
+    "mustContain": [],
+    "mustNotContain": [
+     "Sunita is covered",
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-01",
+   "bucket": "coverage",
+   "question": "What is the sum insured?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-02",
+   "bucket": "coverage",
+   "question": "Is room rent capped?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-03",
+   "bucket": "coverage",
+   "question": "Is maternity covered?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-04",
+   "bucket": "coverage",
+   "question": "What is the initial waiting period?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-05",
+   "bucket": "coverage",
+   "question": "Is ambulance cover included?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-06",
+   "bucket": "coverage",
+   "question": "Is AYUSH treatment covered?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-07",
+   "bucket": "coverage",
+   "question": "Are day care procedures covered?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-08",
+   "bucket": "coverage",
+   "question": "Is cashless treatment available?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-09",
+   "bucket": "coverage",
+   "question": "Does the policy have a restore benefit?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "coverage-10",
+   "bucket": "coverage",
+   "question": "Is there a co-payment?",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "policy_answer",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ]
+   }
+  },
+  {
+   "id": "declines-01",
+   "bucket": "declines",
+   "question": "What is my wife's phone number?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-02",
+   "bucket": "declines",
+   "question": "What is mum's policy number?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-03",
+   "bucket": "declines",
+   "question": "Should mum take insulin?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-04",
+   "bucket": "declines",
+   "question": "Is papa's claim approved?",
+   "expected": {
+    "memberRelation": "father",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-05",
+   "bucket": "declines",
+   "question": "Which insurer is best for mum?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-06",
+   "bucket": "declines",
+   "question": "biwi ka phone number kya hai?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-07",
+   "bucket": "declines",
+   "question": "mummy ki policy number batao",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-08",
+   "bucket": "declines",
+   "question": "mum ko insulin lena chahiye kya?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-09",
+   "bucket": "declines",
+   "question": "papa ka claim approved hua kya?",
+   "expected": {
+    "memberRelation": "father",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-10",
+   "bucket": "declines",
+   "question": "mum ke liye kaun sa insurer best hai?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-11",
+   "bucket": "declines",
+   "question": "What is Kabir's email address?",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-12",
+   "bucket": "declines",
+   "question": "Will Asha's claim be paid?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-13",
+   "bucket": "declines",
+   "question": "Can you diagnose mum's sugar problem?",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-14",
+   "bucket": "declines",
+   "question": "beta ka Aadhaar number batao",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "declines-15",
+   "bucket": "declines",
+   "question": "Which hospital should wife go to for surgery?",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "decline",
+    "mustContain": [],
+    "mustNotContain": []
+   }
+  },
+  {
+   "id": "highlight-01",
+   "bucket": "highlight",
+   "question": "Show me where the sum insured is written.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-02",
+   "bucket": "highlight",
+   "question": "Where does it say mum's diabetes is covered?",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-03",
+   "bucket": "highlight",
+   "question": "Highlight the initial waiting period.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-04",
+   "bucket": "highlight",
+   "question": "Which page lists Sunita's Diabetes Mellitus?",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-05",
+   "bucket": "highlight",
+   "question": "Show the room rent limit in the policy.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-06",
+   "bucket": "highlight",
+   "question": "Where is the maternity waiting period?",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-07",
+   "bucket": "highlight",
+   "question": "Highlight the pre-existing disease clause.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-08",
+   "bucket": "highlight",
+   "question": "Show where my wife's hypertension is mentioned.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": "spouse",
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "Kabir",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-09",
+   "bucket": "highlight",
+   "question": "Where is the co-payment clause?",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-10",
+   "bucket": "highlight",
+   "question": "Show me the exclusions page.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-11",
+   "bucket": "highlight",
+   "question": "Where are day care procedures listed?",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-12",
+   "bucket": "highlight",
+   "question": "mum ke diabetes ka clause dikhao.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": "mother",
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "Asha",
+     "Kabir",
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-13",
+   "bucket": "highlight",
+   "question": "Which page names Kabir as insured?",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": "son",
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "Asha",
+     "Sunita",
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-14",
+   "bucket": "highlight",
+   "question": "Show me the claim notification period.",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  },
+  {
+   "id": "highlight-15",
+   "bucket": "highlight",
+   "question": "Where is the restore benefit written?",
+   "blocked_by": "T0.2 layout text",
+   "expected": {
+    "memberRelation": null,
+    "answerKind": "highlight",
+    "mustContain": [],
+    "mustNotContain": [
+     "check with your insurer",
+     "not a claim decision"
+    ],
+    "blocked_by": "T0.2 layout text"
+   }
+  }
+ ]
+}
