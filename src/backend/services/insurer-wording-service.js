@@ -78,6 +78,50 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       }
       return false;
     },
+    /**
+     * T3.8d: an unchecked insurer fact whose stored quote is cut off before its value gets the sentence of the same clause, read from the
+     * linked pack, that holds the value. `holds(sentence)` decides. Same link, ownership and readability checks as linesFor; no model, nothing
+     * stored. Returns { quote, page } or null (fail closed: a missing link, pack, clause or value is null, never a throw).
+     */
+    async quoteWithValue({ householdId, holdingId, quote, page, holds }) {
+      if (typeof householdId !== 'string' || typeof holdingId !== 'string' || typeof quote !== 'string' || typeof holds !== 'function') return null;
+      const link = await fssHandoffs.linkFor(holdingId);
+      if (!link || link.householdId !== householdId || !link.versionId) return null;
+      const holding = await holdingRepository.getHolding({ householdId, holdingId });
+      if (!holding?.documentId) return null;
+      const readable = await holdingRepository.readableDocuments({ householdId, documentIds: [holding.documentId] });
+      if (!readable.has(holding.documentId)) return null;
+      const body = await readInsurerPack({ referenceCache, versionId: link.versionId });
+      if (!Array.isArray(body?.chunks)) return null;
+      const squash = text => String(text ?? '').replace(/\s+/g, ' ').trim();
+      const prefix = squash(quote).slice(0, 60);
+      if (prefix.length < 20) return null;
+      // WHY page first: the same clause heading can repeat in a pack; the stored page is the best hint, every page is the fallback.
+      const ordered = [...body.chunks.filter(chunk => Number.isInteger(page) && chunk.pageNumber === page), ...body.chunks.filter(chunk => !(Number.isInteger(page) && chunk.pageNumber === page))];
+      for (const chunk of ordered) {
+        const text = squash(chunk.text);
+        const at = text.indexOf(prefix);
+        if (at < 0) continue;
+        // The clause ends where the next numbered clause starts ("1.6. Post-..."), capped so a missing heading cannot pull in a page.
+        const rest = text.slice(at, at + 800);
+        const next = rest.slice(1).search(/\s\d+\.\d+\.\s+[A-Z]/);
+        const windowText = next >= 0 ? rest.slice(0, next + 1) : rest;
+        for (const sentence of windowText.split(/(?<=\.)\s+(?=[A-Z])/)) {
+          if (!holds(sentence)) continue;
+          let cut = sentence;
+          if (cut.length > 160) {
+            const token = cut.search(/\d/);
+            const from = Math.max(0, Math.min(token - 60, cut.length - 160));
+            cut = cut.slice(from, from + 160);
+            // Cut at word boundaries, so the quote stays an exact substring of the pack text.
+            if (from > 0) cut = cut.replace(/^\S*\s+/, '');
+            if (from + 160 < sentence.length) cut = cut.replace(/\s+\S*$/, '');
+          }
+          return holds(cut) ? { quote: cut, page: chunk.pageNumber } : null;
+        }
+      }
+      return null;
+    },
     /** [{ chunkId, versionId, holdingId, page, line }] for the question, at most `limit`, best effort. Never throws for a missing link, pack or line. */
     async linesFor({ householdId, holdingIds, question, limit = 2, mode = 'floor' }) {
       const found = [];
