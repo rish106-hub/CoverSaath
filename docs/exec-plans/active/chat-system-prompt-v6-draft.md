@@ -1,6 +1,6 @@
 # Chat system prompt v6 (draft, 2026-11-30)
 
-Status: DRAFT for owner review. Not wired into code. Single source for stage S3 of
+Status: owner approved 2026-11-30 (wired in T3.7). Single source for stage S3 of
 `docs/exec-plans/active/chat-quality-hdfc-2026-11-30.md`. FOR LEGAL REVIEW: scope and refusal wording.
 
 Scope of change: `chat_answer` gets its OWN persona and sections. The shared PERSONA, INDUSTRY_GUARDRAILS and
