@@ -8,3 +8,4 @@ export { QUESTION_BANK, selectFollowUpQuestions } from './question-planner.js';
 export { buildNextActions, buildExternalChecks } from './next-actions.js';
 export { assertHouseholdPreviewContract } from './output-contract.js';
 export { buildHouseholdCoveragePreview } from './preview.js';
+export { resolveMembers } from './member-resolve.js';

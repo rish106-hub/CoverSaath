@@ -140,7 +140,12 @@ test('success: memorise embeds redacted passages, a room-rent question cites the
   assert.equal(answer.status, 'evidence_found');
   assert.equal(answer.intent, 'coverage_question');
   assert.deepEqual(answer.facts_used.map(item => [item.fact_id, item.fact_key, item.status]), [[ids.room_rent_limit, 'room_rent_limit', 'reviewed_reference']]);
-  assert.match(answer.answer, /Hello Asha/, 'person tokens are restored in the reply only');
+  // T3.1b/T3.2: a family name is resolved in code before the gate, so no person token is restored here. The released reply never shows a raw
+  // placeholder, and the name is never in what the model was sent.
+  assert.doesNotMatch(answer.answer, /\{\{PERSON_/, 'a raw person placeholder reached the reply');
+  assert.doesNotMatch(answer.answer, /\[member:/, 'a member token reached the reply');
+  assert.ok(sent.length > 0, 'the stub model was never reached, so the payload check proves nothing');
+  assert.ok(sent.every(payload => !/Asha/.test(payload)), 'the name reached the model-bound payload');
   // answer-card/v1 (#138): released by the guard, sources carry the fact, and its text is the turn text.
   assert.equal(answer.card.contract, 'answer-card/v1');
   assert.equal(answer.card.status, 'evidence_found');
