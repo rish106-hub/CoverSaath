@@ -117,7 +117,7 @@ if (errors.length > 0) {
 
 // Dynamic import so a refused run never loads the service. 'cite' = stub model that quotes the first passage it is given.
 const { createOfflineChat } = await import('./lib/chat-quality-harness.mjs');
-const chat = createOfflineChat({ mode: 'cite' });
+const chat = createOfflineChat({ mode: 'cite', family: true });
 const buckets = {};
 const failing = [];
 for (const item of items) {

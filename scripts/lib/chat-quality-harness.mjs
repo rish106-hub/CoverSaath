@@ -36,18 +36,54 @@ export function stubAgent(mode, sent = []) {
       sent.push(`${settings.instructions}\n${prompt}`);
       if (mode === 'failure') throw Object.assign(new Error('provider refused'), { statusCode: 400 });
       const facts = parseRenderedReference(prompt).payload.facts ?? [];
-      if (mode === 'unknown' || facts.length === 0) return { output: { status: 'unknown', answer: 'The documents do not say.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+      if (mode === 'unknown' || facts.length === 0) return { output: { status: 'unknown', headline: 'The documents do not say.', answer: 'The documents do not say.', member: null, evidence: [], factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
       const ownFirst = mode === 'cite_own';
       const first = facts.find(fact => (ownFirst ? /^Policy passage/ : /^Insurer wording/).test(fact.label)) ?? facts.find(fact => /^(?:Insurer wording|Policy passage)/.test(fact.label)) ?? facts[0];
-      return { output: { status: 'extracted_unverified', answer: `It says: "${String(first.value).replace(/\s+/g, ' ').slice(0, 160)}"`, factsUsed: [first.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+      return { output: { status: 'extracted_unverified', headline: 'It says what the wording prints.', member: null, evidence: [], answer: `It says: "${String(first.value).replace(/\s+/g, ' ').slice(0, 160)}"`, factsUsed: [first.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
     },
   });
 }
 
+// The synthetic family of the T0.1 eval (Ravi Self/owner, Asha Spouse, Kabir Son, Sunita Mother), as in-memory stand-ins for the member ports, shaped like
+// the real repositories' output (household members, holding_members rows, declarations). Used only when createOfflineChat gets { family: true }: the
+// family eval has no database, so the real repositories cannot run here (tests/chat-member-answers.test.mjs seeds the same family through them).
+// Asha: Hypertension declared, not listed, insurer check "no". Sunita: Diabetes Mellitus listed and declared. Period start 2025-04-01, PED wait 1095 days.
+const FAMILY_TODAY = '2026-11-30T10:00:00.000Z';
+const FAMILY_MEMBERS = Object.freeze([
+  { id: 'm-ravi', relationship: 'self', display_name: 'Ravi Verma', aliases: [], adult_user_id: ADULT, conditions: [] },
+  { id: 'm-asha', relationship: 'spouse', display_name: 'Asha Verma', aliases: [], adult_user_id: null, conditions: [] },
+  { id: 'm-kabir', relationship: 'son', display_name: 'Kabir Verma', aliases: [], adult_user_id: null, conditions: [] },
+  { id: 'm-sunita', relationship: 'mother', display_name: 'Sunita Verma', aliases: [], adult_user_id: null, conditions: ['Diabetes Mellitus'] },
+]);
+const FAMILY_FACTS = Object.freeze([
+  ...OWN_FACTS.filter(fact => !['policy_period', 'start_date'].includes(fact.factKey)),
+  { factKey: 'policy_period', value: { startIso: '2025-04-01', endIso: '2026-03-31' } },
+  { factKey: 'start_date', value: { iso: '2025-04-01' } },
+]);
+const familyPorts = () => ({
+  households: { async listMembers() { return FAMILY_MEMBERS.map(({ conditions: _conditions, ...row }) => row); } },
+  holdingMemberRepository: {
+    async list({ holdingId }) {
+      return { truncated: false, members: FAMILY_MEMBERS.map((member, index) => ({ id: `hmem-${index}`, holdingId, memberId: member.id, state: 'confirmed', page: 2, insuredSince: null,
+        listedConditions: member.conditions.length ? { ids: [], raw: [...member.conditions] } : null })) };
+    },
+  },
+  getDeclarations: () => ({
+    async list() {
+      return { truncated: false, declarations: [
+        { id: 'decl-asha', memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension', declaredToInsurer: false },
+        { id: 'decl-sunita', memberId: 'm-sunita', kind: 'pre_existing_disease', label: 'Diabetes Mellitus', declaredToInsurer: true },
+      ] };
+    },
+  }),
+});
+
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
+  const familyOn = family === true ? familyPorts() : null;
+  if (familyOn) ownFacts = FAMILY_FACTS;
   const row = pack ? { body: pack, signature: signatureFor(pack) } : null;
   const referenceCache = { async get(key) { return row && key === packCacheKey('pages', versionId) ? row : null; } };
   const holdingRepository = {
@@ -83,6 +119,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
   const service = createChatV1Service({
     chatRepository: {
       async getThread() { return { id: 'thread-quality', householdId: HOUSEHOLD, holdingId: HOLDING }; },
+      ...(familyOn ? { households: familyOn.households } : {}),
       async mayReadHoldingFacts() { return true; },
       async recentTurns() { return []; },
       async appendExchange() { return { assistantTurnId: 'turn-quality' }; },
@@ -92,6 +129,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     providerConsent: providerConsent ?? { async resolve() { return 'grant-quality'; }, async require() {} },
     gateway, insurerWording: createInsurerWording({ fssHandoffs, referenceCache, holdingRepository }),
     loadKnownIdentifiers: async () => [], env: fullEnv, onEvent,
+    ...(familyOn ? { holdingMemberRepository: familyOn.holdingMemberRepository, getDeclarations: familyOn.getDeclarations, clock: () => new Date(FAMILY_TODAY) } : {}),
   });
   return {
     sent,

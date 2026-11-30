@@ -14,6 +14,7 @@ import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.
 import { INSURER_AND_OWN_SOURCE_LINE, INSURER_SOURCE_LINE, DIGEST_INSURER_MODEL_LABEL, DIGEST_OWN_MODEL_LABEL } from '../src/backend/services/chat-v1-service.js';
 import { OWN_DOCUMENT_CLAIM } from '../src/features/chat-answer-guard/own-document-claim.js';
 import { OWN_DOCUMENT_CLAIM as VALIDATOR_CLAIM } from '../src/features/policy-digest/line-validator.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Chat read path of the policy digest (ADR 0040, spec D, slice S7): a digest line answers where code has not, with the right framing, sources and
 // evidence; every other case falls back to today's path. Synthetic data only; the model is a local stub that records every prompt.
@@ -49,8 +50,8 @@ const agent = (sent, script) => settings => ({
   },
 });
 const ids = (facts, ...needles) => facts.filter(fact => needles.some(needle => JSON.stringify(fact.value).includes(needle))).map(fact => fact.fact_id);
-const answerWith = (answer, ...needles) => ({ facts }) => ({ status: 'extracted_unverified', answer, factsUsed: ids(facts, ...needles) });
-const UNKNOWN = { status: 'unknown', answer: 'No model answer.', factsUsed: [] };
+const answerWith = (answer, ...needles) => ({ facts }) => ({ ...V6_FIELDS, status: 'extracted_unverified', answer, factsUsed: ids(facts, ...needles) });
+const UNKNOWN = { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] };
 const isDigestPrompt = prompt => prompt.includes('Policy summary line');
 
 async function scenario(t, { lines = null, script = () => UNKNOWN, env: override = {}, digest = {}, budgetUsd = 1 } = {}) {
@@ -401,7 +402,7 @@ test('F8 document_processing grant revoked: the digest is not readable', opts, a
 });
 
 test('F8 a digest answer that cites no line and no fact is never served', opts, async t => {
-  const s = await scenario(t, { script: ctx => (isDigestPrompt(ctx.prompt) ? { status: 'extracted_unverified', answer: 'Cataract surgery has a 24 month waiting period.', factsUsed: [] } : UNKNOWN) });
+  const s = await scenario(t, { script: ctx => (isDigestPrompt(ctx.prompt) ? { ...V6_FIELDS, status: 'extracted_unverified', answer: 'Cataract surgery has a 24 month waiting period.', factsUsed: [] } : UNKNOWN) });
   const out = await s.turn();
   assert.notEqual(metaOf(out).retrieval_mode, 'digest');
   assert.notEqual(metaOf(out).fallback_reason, null);

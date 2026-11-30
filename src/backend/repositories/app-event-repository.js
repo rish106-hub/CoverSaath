@@ -6,7 +6,7 @@ import { createHmac } from 'node:crypto';
 // stored even by mistake.
 
 export const APP_EVENT_NAMES = Object.freeze([
-  'http_request', 'rate_limit_hit', 'provider_call', 'server_error', 'worker_event', 'consent_view', 'upload_attempt', 'readback_query', 'sign_in',
+  'http_request', 'rate_limit_hit', 'provider_call', 'server_error', 'worker_event', 'consent_view', 'upload_attempt', 'readback_query', 'sign_in', 'document_view',
 ]);
 const NAME_SET = new Set(APP_EVENT_NAMES);
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS']);

@@ -6,7 +6,8 @@ import { createBackendServices } from '../src/backend/services/index.js';
 import { FSS_HANDOFF_JOB_KIND, FSS_PULL_JOB_KIND } from '../src/backend/services/fss-handoff-service.js';
 import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
 import { createInsurerWording } from '../src/backend/services/insurer-wording-service.js';
-import { WORDING_PENDING_TEXT } from '../src/features/insurance-rules/chat-answer.js';
+import { WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
+import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 
 // Chat sync point (ADR 0037 addendum): fssHandoff.expedite, insurerWording.readyFor and the bounded wait in a wording-question chat turn.
 // Synthetic data only; no model provider (no chat grant, CHAT_MODEL_ENABLED off), no network. Needs PostgreSQL (TEST_DATABASE_URL).
@@ -274,4 +275,79 @@ test('chat turn: a turn deadline close to the reserve ends the wait early and st
   assert.ok(answer.answer.includes(WORDING_PENDING_TEXT), answer.answer);
   assert.equal(out.at(-1)[0], 'done');
   assert.ok(ms < 3500, `wait capped by the deadline reserve, took ${ms} ms`);
+});
+
+// Registry failure (plan T3.6, K13): when the insurer's wording cannot be asked for at all, the turn gives one fixed state line, never a false
+// "could not find" and never an insurer hedge. Every other `off` and `final` keeps today's answer; pending and queued keep the still-fetching text.
+const UNAVAILABLE_EVENTS = w => w.events.filter(e => e?.event === 'chat_wording_unavailable').map(e => e.reason);
+const noHedge = text => assert.ok(!/could not find|did not find|check with your insurer/i.test(text), text);
+
+test('registry failure: the hand-off is disabled, so the fixed line answers, status unknown, with a coded reason and no job', opts, async t => {
+  const w = await world(t, { env: { FSS_HANDOFF_ENABLED: 'false', CHAT_WORDING_WAIT_MS: '5000', CHAT_TURN_DEADLINE_MS: '30000' } });
+  const { out, ms } = await w.turn(QUESTION);
+  const answer = answerOf(out);
+  assert.equal(answer.answer, WORDING_UNAVAILABLE_TEXT);
+  assert.equal(answer.status, 'unknown');
+  assert.equal(answer.card.answer, WORDING_UNAVAILABLE_TEXT, 'the guard released the card, so the person sees the line');
+  noHedge(answer.answer);
+  assert.ok(ms < 1500, `no wait, took ${ms} ms`);
+  assert.deepEqual(UNAVAILABLE_EVENTS(w), ['handoff_disabled']);
+  assert.equal(w.events.filter(e => e?.event === 'chat_wording_wait').length, 0);
+  assert.equal(await w.handoffRows(), 0);
+  assert.equal(await w.jobs(FSS_HANDOFF_JOB_KIND), 0);
+});
+
+test('registry failure: expedite throws, so the fixed line answers with its own reason', opts, async t => {
+  const w = await world(t, { env: { CHAT_WORDING_WAIT_MS: '5000', CHAT_TURN_DEADLINE_MS: '30000' } });
+  w.services.fssHandoffs.forHolding = async () => { throw new Error('synthetic repository failure'); };
+  const { out, ms } = await w.turn(QUESTION);
+  const answer = answerOf(out);
+  assert.equal(answer.answer, WORDING_UNAVAILABLE_TEXT);
+  assert.equal(answer.status, 'unknown');
+  noHedge(answer.answer);
+  assert.ok(ms < 1500, `no wait, took ${ms} ms`);
+  assert.deepEqual(UNAVAILABLE_EVENTS(w), ['expedite_error']);
+});
+
+test('registry failure: the hand-off service is absent, so the fixed line answers', async () => {
+  const chat = createOfflineChat({ mode: 'off', pack: null });
+  const { answer, error } = await chat.ask('Is the sum insured restored after a claim?');
+  assert.equal(error, null);
+  assert.equal(answer.answer, WORDING_UNAVAILABLE_TEXT);
+  assert.equal(answer.status, 'unknown');
+  noHedge(answer.answer);
+});
+
+test('registry failure: an off from revoked consent keeps today\'s answer, not the fixed line', opts, async t => {
+  const w = await world(t, { env: { CHAT_WORDING_WAIT_MS: '5000', CHAT_TURN_DEADLINE_MS: '30000' } });
+  await w.db.run('UPDATE consent_grants SET revoked_at = ? WHERE id = ?', [at, w.a.consent]);
+  assert.equal(await w.expedite(), 'off');
+  const { out } = await w.turn(QUESTION);
+  const answer = answerOf(out);
+  assert.notEqual(answer.answer, WORDING_UNAVAILABLE_TEXT, answer.answer);
+  assert.ok(!answer.answer.includes(WORDING_PENDING_TEXT), answer.answer);
+  assert.deepEqual(UNAVAILABLE_EVENTS(w), []);
+});
+
+test('registry failure: a final hand-off (no match) keeps today\'s not-found answer without the hedge tail', opts, async t => {
+  const w = await world(t, { env: { CHAT_WORDING_WAIT_MS: '5000', CHAT_TURN_DEADLINE_MS: '30000' }, handoff: { state: 'no_match' } });
+  const { out } = await w.turn(QUESTION);
+  const answer = answerOf(out);
+  assert.notEqual(answer.answer, WORDING_UNAVAILABLE_TEXT);
+  assert.match(answer.answer, /could not find|did not find|not find/i);
+  assert.ok(!/check with your insurer/i.test(answer.answer), answer.answer);
+  assert.deepEqual(UNAVAILABLE_EVENTS(w), []);
+});
+
+test('registry failure: a queued fetch keeps the still-fetching text, and a ready pack gives the normal answer', opts, async t => {
+  const queued = await world(t, { env: { CHAT_WORDING_WAIT_MS: '1000', CHAT_TURN_DEADLINE_MS: '30000' } });
+  const first = answerOf((await queued.turn(QUESTION)).out);
+  assert.ok(first.answer.includes(WORDING_PENDING_TEXT), first.answer);
+  assert.deepEqual(UNAVAILABLE_EVENTS(queued), []);
+
+  const ready = await world(t, { env: { CHAT_WORDING_WAIT_MS: '1000', CHAT_TURN_DEADLINE_MS: '30000' }, handoff: { state: 'accepted' } });
+  await ready.link(); await ready.putPack();
+  const normal = answerOf((await ready.turn(QUESTION)).out);
+  assert.ok(normal.answer.includes('waiting period of 24 months'), normal.answer);
+  assert.deepEqual(UNAVAILABLE_EVENTS(ready), []);
 });

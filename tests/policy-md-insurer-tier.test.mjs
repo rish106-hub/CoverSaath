@@ -14,6 +14,7 @@ import { INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js'
 import { checkProseLine } from '../src/features/chat-answer-guard/index.js';
 import { parsePack } from '../src/integrations/insurance-data/schemas.js';
 import { mapFssFacts } from '../src/features/policy-facts/fss-fact-map.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // ADR 0039 (plan C5): insurer-tier lines, the "Insurer terms your document doesn't state" block and Open questions in policy.md, the optional prose pass
 // behind POLICY_DOC_PROSE_ENABLED and its line guard, and insurer wording in chat v1. Synthetic data only; the model is a local stub, never a live call.
@@ -368,7 +369,9 @@ test('chat v1: when the own documents lack a term, the card cites the insurer wo
   assert.deepEqual([source.tier, source.status, source.page], ['ida_wording', 'extracted_unverified', 7]);
   assert.ok(source.quote.length <= 160);
   assert.ok(s.body.chunks[0].text.includes(source.quote), 'the quote is exact against the cached pack text');
-  assert.ok(card.explanation.includes(INSURER_UNCHECKED_LABEL) && card.answer.includes(INSURER_UNCHECKED_LABEL));
+  // ADR 0036 D7 addendum: the label is a chip on the source, never in the answer prose.
+  assert.equal(source.label, INSURER_UNCHECKED_LABEL);
+  assert.ok(!card.explanation.includes(INSURER_UNCHECKED_LABEL) && !card.answer.includes(INSURER_UNCHECKED_LABEL));
   assert.equal(card.legalReview, 'pending');
   // Its own kind of source in the stream, never a household page.
   const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');
@@ -468,10 +471,10 @@ const chatAgent = ({ cite = true, mode = 'cite' } = {}) => sent => () => ({
     sent.push(prompt);
     const facts = parseRenderedReference(prompt).payload.facts ?? [];
     const insurer = facts.find(fact => /^Insurer wording for the linked plan/.test(fact.label));
-    const output = !cite ? { status: 'unknown', answer: 'The supplied text does not say.', factsUsed: [] }
-      : mode === 'none' ? { status: 'extracted_unverified', answer: 'Cataract is covered.', factsUsed: [] }
-      : mode === 'own' ? { status: 'extracted_unverified', answer: `Your policy says: "${insurer.value}"`, factsUsed: [insurer.fact_id] }
-      : { status: 'extracted_unverified', answer: `The insurer's wording says: "${insurer.value}"`, factsUsed: [insurer.fact_id] };
+    const output = !cite ? { ...V6_FIELDS, status: 'unknown', answer: 'The supplied text does not say.', factsUsed: [] }
+      : mode === 'none' ? { ...V6_FIELDS, status: 'extracted_unverified', answer: 'Cataract is covered.', factsUsed: [] }
+      : mode === 'own' ? { ...V6_FIELDS, status: 'extracted_unverified', answer: `Your policy says: "${insurer.value}"`, factsUsed: [insurer.fact_id] }
+      : { ...V6_FIELDS, status: 'extracted_unverified', answer: `The insurer's wording says: "${insurer.value}"`, factsUsed: [insurer.fact_id] };
     return { output, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   },
 });
@@ -487,7 +490,8 @@ test('chat v1 + model: a wording-only answer goes to the model with the insurer 
   assert.match(answer.answer, /^The insurer's wording says: "Cataract surgery is covered after a waiting period of 24[^"]*…" \(policy wording, page 7\)\./);
   assert.equal(answer.answer.endsWith(INSURER_SOURCE_LINE), true);
   assert.equal(/don't say|FOR LEGAL REVIEW|Draft wording/i.test(answer.answer), false);
-  assert.ok(answer.card.answer.includes(INSURER_UNCHECKED_LABEL), 'the card still carries the canonical label (ADR 0036 D7)');
+  assert.ok(answer.card.sources.every(source => source.label === INSURER_UNCHECKED_LABEL), 'the card source still carries the canonical label (ADR 0036 D7 addendum)');
+  assert.ok(!answer.card.answer.includes(INSURER_UNCHECKED_LABEL), 'the label is a chip, not answer prose');
   assert.match(answer.answer, /waiting period of 24/);
   const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');
   assert.equal(insurerSources.length, 1);

@@ -1,6 +1,6 @@
-import { formatFactValue } from './fact-format.js';
+import { factAnswerPhrase } from './fact-answer-phrases.js';
 import { NOT_IN_DOCUMENTS_TEXT } from './clause-answer.js';
-import { factSourceLabel } from './fact-source-label.js';
+import { factSourceName } from './fact-source-label.js';
 
 // The deterministic chat answer (chat v0 behaviour carried into v1, complete.md 3.3). Used when CHAT_MODEL_ENABLED is not "true", when
 // the budget is spent, when the provider is unavailable, and whenever the model output fails the code's checks. A template over typed
@@ -30,15 +30,22 @@ const topicList = keys => [...new Set(keys.map(topicName))];
 /** The answer while the insurer's wording for the confirmed plan is still being fetched (FOR LEGAL REVIEW: user-facing wording). */
 export const WORDING_PENDING_TEXT = "I'm still fetching your insurer's policy wording for this plan, which is where most terms are written. Please ask again in a minute.";
 
-// FOR LEGAL REVIEW: fixed not-found wording. Never interpolates user text (W4).
-export const NOT_FOUND_TEXT = "I could not find this in your documents or the insurer's wording for your plan. Please check with your insurer.";
+/**
+ * The answer when the insurer's wording cannot be reached at all: the wording hand-off is absent, switched off, or failed. A state line, not a
+ * decline: saying "could not find" here would be false, because nobody looked. No time promise, because a deployment with the hand-off off stays
+ * off (FOR LEGAL REVIEW: user-facing wording).
+ */
+export const WORDING_UNAVAILABLE_TEXT = "I can't reach your insurer's wording for this plan right now.";
+
+// FOR LEGAL REVIEW: fixed not-found wording. Never interpolates user text (W4). The call_insurer action on the card carries the next step.
+export const NOT_FOUND_TEXT = "This isn't in your documents or the insurer's wording.";
 
 /**
  * facts: [{ factKey, entry, status, value, sourceIds, sourceTier, checkWithInsurer, holdingId }] (confirmed only).
  * conflictKeys: Set of fact keys with an open conflict. clauses: [{ id, page, text }] keyword hits (used only when no fact answers).
  * Resolves { text, usedFacts, status } with status evidence_found | unknown.
  */
-export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, topicPhrase: _ignoredTopicPhrase = '' }) {
+export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, question = '', topicPhrase: _ignoredTopicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
@@ -51,7 +58,7 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
     for (const fact of facts) if (plan.factIds.includes(fact.sourceIds[0]) && !used.includes(fact)) used.push(fact);
     if (plan.summary) {
       const inr = minor => `INR ${(minor / 100).toLocaleString('en-IN', { maximumFractionDigits: 2 })}`;
-      lines.push(`Estimate from the terms on record: the policy may cover about ${inr(plan.summary.insurerShareMinor)} and you may pay about ${inr(plan.summary.youPayMinor)}. This is an estimate, not an approval; the insurer decides.`);
+      lines.push(`Estimate from the terms on record: the policy may cover about ${inr(plan.summary.insurerShareMinor)} and you may pay about ${inr(plan.summary.youPayMinor)}.`);
     }
     if (plan.missingInputs.length > 0) lines.push(`To work this out fully I still need: ${plan.missingInputs.map(item => item.replace(/_/g, ' ')).join(', ')}.`);
     if (plan.checks.length === 0) lines.push('I do not have confirmed terms (waiting period, sub-limit, room rent limit or co-payment) for this policy yet, so I cannot compare your plan.');
@@ -61,17 +68,19 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
     for (const key of topicKeys) {
       const fact = byKey.get(key);
       if (fact) {
-        const value = formatFactValue(fact.entry.type, fact.value);
-        if (value === null) continue;
+        // The answer comes first: a statement of the fact, never the registry question (fact-answer-phrases.js).
+        const phrase = factAnswerPhrase(fact, { question });
+        if (phrase === null) continue;
         used.push(fact);
-        lines.push(`- ${FACT_LINE_NAME[fact.factKey] ?? fact.entry.label} ${value} (${factSourceLabel(fact) ?? 'on record'}).${fact.checkWithInsurer ? ' Check with your insurer to be sure.' : ''}`);
+        // The status ("not checked", "not confirmed") is a label on the card source, never prose; only the plain source name stays in the line.
+        lines.push(`${phrase.replace(/\.$/, '')} (${factSourceName(fact) ?? 'on record'}).`);
       } else if (conflictKeys.has(key)) {
         lines.push(`- Your policy document and the insurer's wording disagree about this (${topicName(key)}). Review the difference and choose which is right.`);
       }
     }
     // The specific-disease waiting period is not read from any document: say so plainly next to the ones that are known.
     if (generalWaiting && used.length > 0 && !byKey.has('waiting_specific')) {
-      lines.push('- I did not find a waiting period for specific diseases in your policy documents. It may simply not be printed there. Please check with your insurer.');
+      lines.push('- I did not find a waiting period for specific diseases in your policy documents.');
     }
     if (used.length === 0 && lines.length === 0) {
       if (awaitingPlan) {
@@ -80,6 +89,9 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
       } else if (wordingPending && clauses.length === 0) {
         // The insurer's wording for the plan is still on its way (chat sync point timed out): never "your documents don't say".
         lines.push(WORDING_PENDING_TEXT);
+      } else if (wordingUnavailable && clauses.length === 0) {
+        // Same slot as the pending line: the insurer's wording could not be asked for, so the turn must not claim it was searched.
+        lines.push(WORDING_UNAVAILABLE_TEXT);
       } else if (clauses.length > 0) {
         for (const clause of clauses.slice(0, 3)) {
           const quote = String(clause.window ?? clause.text).replace(/\s+/g, ' ').slice(0, 300);
@@ -87,17 +99,16 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
           lines.push(clause.excluded ? `- Your policy wording excludes this${place}: ${quote}` : `- From your policy wording${place}: ${quote}`);
         }
         if (missingTopics.length > 0) lines.push('- Some of what you asked is not printed in your policy documents.');
-        lines.push('These are passages as printed; they are not a confirmed term.');
       } else if (insurerSearched) {
         // Nothing in the person's documents or the insurer's wording answers: say so plainly. Only code-owned topic names are used, never user words (W4).
         const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0
-          ? `I could not find ${named.join(' or ')} in your documents or the insurer's wording for your plan. Please check with your insurer.`
+          ? `I could not find ${named.join(' or ')} in your documents or the insurer's wording for your plan.`
           : NOT_FOUND_TEXT);
       } else if (searchedClauses) {
         const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0
-          ? `I did not find ${named.join(' or ')} in your policy documents. It may simply not be printed there. Please check with your insurer.`
+          ? `I did not find ${named.join(' or ')} in your policy documents.`
           : NOT_IN_DOCUMENTS_TEXT);
       } else if (topicKeys.length > 0) {
         lines.push(`I do not have ${topicList(topicKeys.slice(0, 2)).join(' or ')} confirmed for your policy yet.`);

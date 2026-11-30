@@ -201,9 +201,11 @@ test('labels: chosen by tier and status together, never "read from your policy" 
   assert.equal(modelSlotSuffix({ sourceTier: 'ida_wording', status: 'reviewed_reference' }), null);
   const entry = getPolicyFactKey('waiting_ped');
   const answer = (sourceTier, status) => buildDeterministicAnswer({ intent: 'fact_lookup', factKeys: ['waiting_ped'], facts: [{ factKey: 'waiting_ped', entry, status, value: days(1095), sourceIds: ['x'], sourceTier, checkWithInsurer: true, holdingId: 'h' }] }).text;
-  assert.match(answer('ida_wording', 'extracted_unverified'), /\(From the insurer's wording, not checked\)/);
-  assert.doesNotMatch(answer('ida_wording', 'extracted_unverified'), /your policy/);
-  assert.match(answer('own_pdf', 'extracted_unverified'), /read from your policy schedule/);
+  // The status words are a chip on the card source (chat-answer-card.test.mjs); the prose names only where the value comes from.
+  assert.match(answer('ida_wording', 'extracted_unverified'), /\(from the insurer's wording\)/);
+  assert.doesNotMatch(answer('ida_wording', 'extracted_unverified'), /your policy|not checked|check with your insurer/i);
+  assert.match(answer('own_pdf', 'extracted_unverified'), /\(from your policy schedule\)/);
+  assert.doesNotMatch(answer('own_pdf', 'extracted_unverified'), /not yet confirmed|check with your insurer/i);
 });
 
 test('chat: an unchecked insurer fact is cited only with its insurer page and quote; with no quote there is no place, so it is not cited', () => {

@@ -84,16 +84,21 @@ const DECISION_OBJECT = String.raw`(?:claims?|cashless(?:\s+request)?|reimbursem
 const DECISION_VERB = String.raw`(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|settle(?:d|ment)?)`;
 const CLAIM_DECISION = new RegExp(
   String.raw`\b${DECISION_VERB}\b[^?]*\b${DECISION_OBJECT}\b|\b${DECISION_OBJECT}\b[^?]*\b(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|be\s+paid|paid\s+in\s+full|be\s+settled)\b`
+  // Hinglish: "claim pass hua", "claim milega", "claim approve hoga". "kaise", "kab" and "kitna" make it a process, timing or amount question, not a decision.
+  + String.raw`|\bclaims?\b(?![^?]*\b(?:kaise|kab|kitn[aie]|kahan)\b)[^?]{0,40}\b(?:(?:pass|approve|reject)\s+(?:hua|hoga|hogi|ho\s+gaya)|milega|milegi)\b`
   + String.raw`|\bwill\b[^?]*\b(?:insurer|company|they)\b[^?]*\bpay\b|\bguarantee\b|\bpromise\b|\bdefinitely\s+covered\b|\bchances?\b[^?]*\bapprov`, 'i');
 export const isClaimDecisionQuestion = message => CLAIM_DECISION.test(String(message ?? '').normalize('NFKC'));
 export const CLAIM_DECISION_ANSWER = "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'";
 
 // "Tell me my email and phone number": personal details are never shown in chat (G7). Fixed answer, no model, no search. FOR LEGAL REVIEW.
 const PERSONAL_DATA = /\b(?:my|the\s+policy\s*holder'?s?|policy\s*holder'?s?|insured'?s?|from\s+(?:the|my)\s+policy)\b[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b|\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b[^?]*\b(?:of\s+the\s+policy\s*holder|from\s+(?:the|my)\s+policy)\b/i;
+// A family member's details ("mum's address", "papa ka mobile number", "beti ki date of birth"). Bare "name" is left out on purpose:
+// "mum's plan name" or "papa ka hospital name" are not personal data.
+const FAMILY_PERSONAL_DATA = /\b(?:(?:mum|mummy|mom|mother|papa|dad|father|wife|biwi|husband|pati|son|beta|daughter|beti)(?:'?s\b|\s+(?:ka|ki|ke)\b)|parents'?\s*)[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?)\b/i;
 export const isPersonalDataQuestion = message => {
   const text = String(message ?? '').normalize('NFKC');
   // "my plan name" and "my insurer" are the plan identity question, answered separately.
-  return PERSONAL_DATA.test(text) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
+  return (PERSONAL_DATA.test(text) || FAMILY_PERSONAL_DATA.test(text)) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
 };
 export const PERSONAL_DATA_ANSWER = "I don't show personal details like email, phone, address or name in this chat. They are on your policy schedule.";
 

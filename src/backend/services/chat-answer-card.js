@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
-import { INSURER_UNCHECKED_LABEL } from '../../features/insurance-rules/fact-source-label.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
+import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 
 // Chat v1 turn -> answer-card/v1 (architecture v1 section 4, PR 138). Deterministic: the card is assembled by code from what
@@ -16,6 +16,24 @@ const sha = value => createHash('sha256').update(value, 'utf8').digest('hex');
 const squash = text => String(text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 const tierOf = value => (ANSWER_CARD_SOURCE_TIERS.includes(value) ? value : 'own_pdf');
 const statusOf = value => (ANSWER_CARD_SOURCE_STATUSES.includes(value) ? value : 'extracted_unverified');
+
+// A source `view` is only ever a caller-resolved { documentId, page } pointer (T3.5 resolves it); anything else becomes null.
+const viewOf = value => (isValidView(value) ? { documentId: value.documentId, page: value.page } : null);
+const labelOf = value => (typeof value === 'string' && value.trim() && value.trim().length <= ANSWER_CARD_LIMITS.label ? value.trim() : undefined);
+const withLabel = (source, label) => (label === undefined ? source : { ...source, label });
+
+/**
+ * Rule results in the guard's shape, keyed by ruleResultId, from pedWaitingFor-shaped results
+ * ({ ruleResultId, verdict, state, coveredFrom, values, inputs }). Only verdict, values and inputs reach the guard.
+ */
+function ruleResultMap(ruleResults) {
+  const map = {};
+  for (const rule of Array.isArray(ruleResults) ? ruleResults : []) {
+    if (typeof rule?.ruleResultId !== 'string' || !rule.ruleResultId || Object.hasOwn(map, rule.ruleResultId)) continue;
+    map[rule.ruleResultId] = { verdict: rule.verdict, values: Array.isArray(rule.values) ? rule.values : [], inputs: Array.isArray(rule.inputs) ? rule.inputs : [] };
+  }
+  return map;
+}
 
 /** A quote the guard can match exactly: the start of the evidence text, cut at a word boundary within the quote limit. */
 export function quoteFrom(text, limit = ANSWER_CARD_LIMITS.quote) {
@@ -43,8 +61,12 @@ export function splitAnswerText(text) {
  * Builds the card draft and the guard's evidence map from a finished turn.
  *   wording:   [{ documentId, page, ref, text, tier }]  the clause window or passage text the answer rests on
  *   facts:     [{ factId, factKey, status, tier, documentId, page, quote, valueText }]
+ * Optional per wording item and fact: `view` ({ documentId, page } or null) and `label` (chip text, at most 60 characters).
+ *   ruleResults: pedWaitingFor-shaped results. The card verdict is a rule's verdict only when a rule result with a decided verdict
+ *                backs it (and equals `verdict` when the caller names one); otherwise it stays 'unknown'.
+ *   conditions:  [{ kind, text, sourceIds, ruleResultId? }] passed through; the guard checks citations and numbers (C1, C3).
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [] }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null }) {
   const evidence = {};
   const sources = [];
   for (const item of wording) {
@@ -52,7 +74,10 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     const id = `w-${sha(`${item.documentId}|${item.page}|${item.ref}`).slice(0, 16)}`;
     if (evidence[id]) continue;
     evidence[id] = { text: item.text, values: [], factIds: [] };
-    sources.push({ id, factIds: [], tier: tierOf(item.tier), status: 'extracted_unverified', page: item.page ?? null, clause: null, quote: quoteFrom(item.text) });
+    const tier = tierOf(item.tier);
+    // A caller-supplied label wins; otherwise code sets the status chip (ADR 0036 D7 addendum: never in the answer prose).
+    const defaultLabel = tier === 'ida_wording' ? INSURER_UNCHECKED_LABEL : tier === 'own_pdf' ? AS_PRINTED_CHIP : undefined;
+    sources.push(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote: quoteFrom(item.text) }, labelOf(item.label) ?? defaultLabel));
   }
   for (const fact of facts) {
     if (sources.length >= ANSWER_CARD_LIMITS.sources) break;
@@ -63,29 +88,29 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     const id = `f-${sha(String(fact.factId)).slice(0, 16)}`;
     if (evidence[id]) continue;
     evidence[id] = { text: evidenceText, values: [], factIds: [String(fact.factId)] };
-    sources.push({ id, factIds: [String(fact.factId)], tier: tierOf(fact.tier), status: statusOf(fact.status), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) });
+    const tier = tierOf(fact.tier);
+    const status = statusOf(fact.status);
+    // The status shows as a label on the source (never in the answer prose); the unchecked insurer label is ADR 0036 D7.
+    const defaultLabel = insurerUnchecked ? INSURER_UNCHECKED_LABEL : fact.notConfirmed ? NOT_CONFIRMED_CHIP : tier === 'own_pdf' && status === 'extracted_unverified' ? OWN_UNCONFIRMED_CHIP : undefined;
+    sources.push(withLabel({ id, factIds: [String(fact.factId)], tier, status, view: viewOf(fact.view), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) }, labelOf(fact.label) ?? defaultLabel));
   }
   const found = status === 'evidence_found' && sources.length > 0;
-  const split = splitAnswerText(text);
-  const { headline } = split;
-  let { explanation } = split;
-  let answer = String(text ?? '');
-  // ADR 0036 D7: a card that rests on an unchecked insurer fact always carries the canonical label, added by code (never left to model
-  // text, which may drop it). It goes after the model's explanation, which is shortened to make room within the card limit.
-  if (found && sources.some(source => source.tier === 'ida_wording' && source.status === 'extracted_unverified')) {
-    const label = `${INSURER_UNCHECKED_LABEL}.`;
-    if (!explanation.includes(INSURER_UNCHECKED_LABEL)) explanation = [quoteFrom(explanation, ANSWER_CARD_LIMITS.explanation - label.length - 1), label].filter(Boolean).join(' ');
-    if (!answer.includes(INSURER_UNCHECKED_LABEL)) answer = `${answer} ${label}`.trim();
-  }
+  const { headline, explanation } = splitAnswerText(text);
+  const answer = String(text ?? '');
+  const rules = ruleResultMap(ruleResults);
+  // Deterministic code owns the verdict: it is never taken from the caller alone. Without a decided rule result it stays 'unknown'.
+  const backing = found
+    ? Object.entries(rules).find(([, rule]) => rule.verdict !== 'unknown' && ANSWER_CARD_VERDICTS.includes(rule.verdict) && (verdict == null || verdict === rule.verdict))
+    : undefined;
   const card = {
     contract: ANSWER_CARD_CONTRACT,
     status: found ? 'evidence_found' : 'unknown',
-    // Chat has no rule result per question, so the card never claims covered / not covered: the wording is shown with its sources.
-    verdict: 'unknown',
-    ruleResultId: null,
+    // Without a backing rule result the card never claims covered / not covered: the wording is shown with its sources.
+    verdict: backing ? backing[1].verdict : 'unknown',
+    ruleResultId: backing ? backing[0] : null,
     headline,
     explanation,
-    conditions: [],
+    conditions: found && Array.isArray(conditions) ? conditions : [],
     sources: found ? sources : [],
     gaps: [],
     // A caller-supplied action (a contact reference, never a value) is kept only on a found card; the guard resolves and checks it (C10).
@@ -95,12 +120,12 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     answer,
     legalReview: 'pending',
   };
-  return { card, evidence: found ? evidence : {} };
+  return { card, evidence: found ? evidence : {}, ruleResults: found ? rules : {} };
 }
 
 /** Builds, guards and returns { card, released, failedChecks }. `card` is always a guard-released card (never the raw draft). */
 export function guardTurnAnswer(turn, { contacts = {} } = {}) {
-  const { card, evidence } = buildTurnCardDraft(turn);
-  const result = guardAnswerCard({ card, evidence, ruleResults: {}, mode: 'text', contacts });
+  const { card, evidence, ruleResults } = buildTurnCardDraft(turn);
+  const result = guardAnswerCard({ card, evidence, ruleResults, mode: 'text', contacts });
   return { card: result.card, released: result.released, failedChecks: result.released ? [] : result.failedChecks };
 }

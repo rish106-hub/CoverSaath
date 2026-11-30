@@ -8,6 +8,7 @@ import { createPostgresPool, postgresPoolOptionsFromEnv } from '../backend/datab
 import { createReferenceDataPort } from '../backend/services/reference-data-port.js';
 import { ReferenceCacheRepository } from '../backend/repositories/index.js';
 import { createInsuranceDataClient } from '../integrations/index.js';
+import { createDocumentViewService } from '../backend/services/document-view-service.js';
 import { createBackendServices, createChatService, createCoverageAnalysisPort, createDecisionCatalogueService, createDocumentUploadService, createHouseholdPreviewService, createPolicyEvidenceService, createPolicyStructuringService } from '../backend/services/index.js';
 import {
   createClamdScanner,
@@ -239,6 +240,7 @@ export function createApiServer({
   };
   let services = backendServices ?? null;
   let documentUploads = null;
+  let documentView = null;
   let ocrService = null;
   // Memoised: every request shares one backend. A failed build (for example a missing
   // DATABASE_URL) is not cached, so the next request tries again.
@@ -304,7 +306,8 @@ export function createApiServer({
         maxPendingPerHousehold: config.documents.maxPendingPerHousehold,
       },
     });
-    return { database, services, documentUploads };
+    documentView ||= createDocumentViewService({ services, storage: documentStorage, env, limitStore: env.RATE_LIMIT_BACKEND === 'memory' ? null : services.runtimeLimits });
+    return { database, services, documentUploads, documentView };
   };
   const getBackend = () => {
     backendPromise ??= buildBackend().catch(error => {
@@ -417,6 +420,23 @@ export function createApiServer({
           if (backendResult.cacheControl) res.setHeader('Cache-Control', backendResult.cacheControl);
           res.writeHead(backendResult.status);
           return res.end(backendResult.text);
+        }
+        // A binary result (the owner PDF view, ADR 0044; no other route uses it). Every header is fixed here, none comes from the
+        // route: the file name is never the uploaded one, nothing is cacheable, and a browser that renders the bytes directly runs
+        // no script. There is no ETag, Last-Modified or Accept-Ranges, so a client cannot revalidate or fetch a partial copy.
+        // A HEAD request gets the same headers and no body.
+        if (backendResult.bytes instanceof Uint8Array || (backendResult.headOnly === true && Number.isSafeInteger(backendResult.contentLength))) {
+          res.setHeader('Content-Type', 'application/pdf');
+          res.setHeader('Content-Disposition', 'inline; filename="policy.pdf"');
+          res.setHeader('Cache-Control', 'no-store');
+          res.setHeader('Pragma', 'no-cache');
+          res.setHeader('X-Content-Type-Options', 'nosniff');
+          res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; frame-ancestors 'none'");
+          res.setHeader('Referrer-Policy', 'no-referrer');
+          res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+          res.setHeader('Content-Length', String(backendResult.contentLength));
+          res.writeHead(backendResult.status);
+          return backendResult.headOnly ? res.end() : res.end(backendResult.bytes);
         }
         // A stream result (chat v1 turns): server-sent events. The turn was validated and authorised before this point, so every
         // failure here is one `error` event; the connection is closed when the turn ends or the client goes away.

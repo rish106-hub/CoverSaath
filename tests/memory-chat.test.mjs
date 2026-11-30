@@ -14,6 +14,7 @@ import { formatFactValue } from '../src/features/insurance-rules/fact-format.js'
 import { eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 import { createApiServer } from '../src/server/server.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Memory and chat v1 (migrations 053-054, ADR 0031, ADR 0029): the success path (confirmed fact -> answer citing its id, redaction counts
 // in provider_calls), fallbacks, ownership, erasure of chunks, threads, turns and traces, and the voice fields. Synthetic data only. No live
@@ -39,7 +40,7 @@ const answerStub = (sent, answer = 'Hello {{PERSON_1}}. Your room rent limit is 
     sent.push(`${settings.instructions}\n${prompt}`);
     const facts = parseRenderedReference(prompt).payload.facts ?? [];
     const room = facts.find(fact => /room rent/i.test(JSON.stringify(fact.label))) ?? facts.find(fact => /passage/i.test(JSON.stringify(fact.label)) && /ambulance/i.test(JSON.stringify(fact.value)));
-    return { output: room ? { status: 'extracted_unverified', answer, factsUsed: [room.fact_id] } : { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    return { output: room ? { ...V6_FIELDS, status: 'extracted_unverified', answer, factsUsed: [room.fact_id] } : { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   },
 });
 
@@ -139,7 +140,12 @@ test('success: memorise embeds redacted passages, a room-rent question cites the
   assert.equal(answer.status, 'evidence_found');
   assert.equal(answer.intent, 'coverage_question');
   assert.deepEqual(answer.facts_used.map(item => [item.fact_id, item.fact_key, item.status]), [[ids.room_rent_limit, 'room_rent_limit', 'reviewed_reference']]);
-  assert.match(answer.answer, /Hello Asha/, 'person tokens are restored in the reply only');
+  // T3.1b/T3.2: a family name is resolved in code before the gate, so no person token is restored here. The released reply never shows a raw
+  // placeholder, and the name is never in what the model was sent.
+  assert.doesNotMatch(answer.answer, /\{\{PERSON_/, 'a raw person placeholder reached the reply');
+  assert.doesNotMatch(answer.answer, /\[member:/, 'a member token reached the reply');
+  assert.ok(sent.length > 0, 'the stub model was never reached, so the payload check proves nothing');
+  assert.ok(sent.every(payload => !/Asha/.test(payload)), 'the name reached the model-bound payload');
   // answer-card/v1 (#138): released by the guard, sources carry the fact, and its text is the turn text.
   assert.equal(answer.card.contract, 'answer-card/v1');
   assert.equal(answer.card.status, 'evidence_found');
@@ -154,7 +160,10 @@ test('success: memorise embeds redacted passages, a room-rent question cites the
   for (const text of [sent[0], JSON.stringify(out), ...embedded]) assert.doesNotMatch(text, new RegExp(UIN));
   const chatRows = (await providerCalls.listForHousehold(a.household)).filter(row => row.purpose === 'chat_answer');
   assert.equal(chatRows.length, 1);
-  assert.ok(JSON.parse(chatRows[0].redaction_report_json).placeholders > 0);
+  // T3.1b/T3.2: the household name is resolved to a member token in code before the gate, so the gate has no name left to redact in the
+  // question and its count can be 0. The audit row still exists, and the name was replaced before any model-bound text was built.
+  assert.match(JSON.parse(chatRows[0].redaction_report_json).gateVersion, /^knowvia-privacy-evidence-v\d+$/);
+  assert.match(sent[0], /\[member:self\] asks: how much room rent/, 'the name was not resolved to a member token before the gate');
   // Stored: sealed turns, an assistant summary and a trace naming the fact.
   assert.equal(await count('chat_turns'), 2);
   const turnRows = await db.many('SELECT * FROM chat_turns WHERE household_id = ? ORDER BY turn_index', [a.household]);
@@ -185,7 +194,9 @@ test('procedure planning: waiting period, sub-limit, room rent and co-pay are co
   // Computed checks count as evidence of the facts they read, so a procedure answer is released, not dropped.
   assert.equal(answer.card.status, 'evidence_found');
   assert.equal(answer.card.answer, answer.answer);
-  assert.match(answer.answer, /not an approval/);
+  // The estimate says so in its own first words; the trailing "not an approval; the insurer decides" hedge is gone (plan T3.6, H11).
+  assert.match(answer.answer, /Estimate from the terms on record: the policy may cover about/);
+  assert.doesNotMatch(answer.answer, /not an approval|the insurer decides/);
   assert.equal((await providerCalls.listForHousehold(a.household)).length, 0, 'flag off: no provider call, no audit row');
   assert.ok(holding.id);
   // Planning arithmetic on its own: sub-limit and missing inputs.

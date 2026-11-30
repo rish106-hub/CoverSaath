@@ -103,7 +103,7 @@ export function planProcedure({ facts = {}, procedure = {} } = {}) {
       roomExcess = over && stay !== null ? (rent - cap) * stay : 0;
       checks.push({
         id: 'room_rent', status: over ? 'attention' : 'ok',
-        detail: over ? `The room costs ${inr(rent)} per day, above the limit ${inr(cap)} by ${inr(rent - cap)} per day${stay !== null ? ` (${inr(roomExcess)} over ${stay} days)` : ''}. Some insurers also reduce other charges in the same proportion (${proportionBp / 100}%); check with the insurer.`
+        detail: over ? `The room costs ${inr(rent)} per day, above the limit ${inr(cap)} by ${inr(rent - cap)} per day${stay !== null ? ` (${inr(roomExcess)} over ${stay} days)` : ''}. Some insurers also reduce other charges in the same proportion (${proportionBp / 100}%).`
           : `The room costs ${inr(rent)} per day, within the limit ${inr(cap)}.`,
         factIds: [facts.room_rent_limit.id], values: { capMinor: cap, rentMinor: rent, proportionBp, excessPerDayMinor: Math.max(0, rent - cap), excessTotalMinor: roomExcess },
       });

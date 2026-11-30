@@ -5,10 +5,11 @@ import { createModelRouter } from '../src/integrations/index.js';
 import { sealModelInput } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { gateTextForHousehold } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { MODEL_ENV, createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // G10: one retry of a chat answer after a transient provider failure, and only then. Local stub agents; no network, no database, no provider call.
 
-const OK = { output: { status: 'unknown', answer: 'The documents do not say.', factsUsed: [] }, totalUsage: { inputTokens: 10, outputTokens: 5 } };
+const OK = { output: { ...V6_FIELDS, status: 'unknown', answer: 'The documents do not say.', factsUsed: [] }, totalUsage: { inputTokens: 10, outputTokens: 5 } };
 const transient = (status = 503) => Object.assign(new Error('provider unavailable'), { statusCode: status });
 
 // An agent that fails with the given errors in order, then answers; `calls` counts every generate().
@@ -95,7 +96,7 @@ test('G10 in a chat turn: transient then success is a model answer; a 400 or a l
       state.calls += 1;
       if (failures[state.calls - 1]) throw failures[state.calls - 1];
       const insurer = (await import('../src/features/ai-analysis/prompt-pack.js')).parseRenderedReference(prompt).payload.facts.find(fact => /^Insurer wording/.test(fact.label));
-      return { output: { status: 'extracted_unverified', answer: `It says: "${insurer.value}"`, factsUsed: [insurer.fact_id] }, totalUsage: { inputTokens: 10, outputTokens: 5 } };
+      return { output: { ...V6_FIELDS, status: 'extracted_unverified', answer: `It says: "${insurer.value}"`, factsUsed: [insurer.fact_id] }, totalUsage: { inputTokens: 10, outputTokens: 5 } };
     },
   });
   const turn = async (failures, { env = {}, providerConsent = null } = {}) => {

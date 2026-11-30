@@ -10,6 +10,7 @@ import { MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
 import { VERSION_ID, buildPack } from './fixtures/chat-quality/optima-like-pack.mjs';
 import { NOMINEE_ANSWER, PERSONAL_DATA_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE } from '../src/features/insurance-rules/chat-router.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // T7: a procedure_planning turn searches the insurer's wording like any other turn, for answer text and model input. The planner (relevant facts and
 // plan) keeps reading stored facts only. The real chat v1 service runs over in-memory ports with a synthetic pack and a local stub model.
@@ -63,7 +64,7 @@ function createProcedureChat({ asHousehold = OWNER_HOUSEHOLD, holdingId = HOLDIN
   const insurerWordingCalls = [];
   const insurerWording = createInsurerWording({ fssHandoffs, referenceCache, holdingRepository });
   const recordingWording = { ...insurerWording, async linesFor(args) { insurerWordingCalls.push(args); return insurerWording.linesFor(args); } };
-  const reply = (answer, factsUsed, status = 'extracted_unverified') => ({ output: { status, answer, factsUsed }, totalUsage: { inputTokens: 100, outputTokens: 20 } });
+  const reply = (answer, factsUsed, status = 'extracted_unverified') => ({ output: { ...V6_FIELDS, status, answer, factsUsed }, totalUsage: { inputTokens: 100, outputTokens: 20 } });
   const gateway = mode === 'off' ? null : createChatModelGateway({
     env, router: createModelRouter({ env }), providerCalls: null, budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
     loadModel: async ({ provider }) => ({ stub: true, provider }),
