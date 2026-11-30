@@ -11,7 +11,7 @@ import { testTempRoot as tmpdir } from './support/temp-root.mjs';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { createApiServer } from '../src/server/server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
-import { documentViewEnabled } from '../src/backend/services/document-view-service.js';
+import { documentViewEnabled, createDocumentViewService } from '../src/backend/services/document-view-service.js';
 import { createEncryptedDatabaseByteStorage } from '../src/features/input/encrypted-database-storage.js';
 import { requestEventName } from '../src/server/http/event-context.js';
 import { createLogger } from '../src/shared/logging/index.js';
@@ -463,4 +463,45 @@ test('one 200 view stores exactly one document_view event holding no document id
   assert.ok(!text.includes('%PDF') && !text.includes(res.body.toString('base64').slice(0, 40)), 'no bytes');
   assert.equal(rows[0].route, '/api/v1/documents/:id/pdf');
   assert.equal(rows[0].status, 200);
+});
+
+test('an owner image document (image/jpeg, image/png) is the same 404 as an unknown id for GET and HEAD, and no blob is read', pgOptions, async t => {
+  const app = await startApp(t);
+  const jpeg = await scenario(app, { name: 'Jpeg' });
+  const png = await scenario(app, { name: 'Png' });
+  await app.database.run("UPDATE document_uploads SET mime_type = 'image/jpeg' WHERE id = ?", [jpeg.documentId]);
+  await app.database.run("UPDATE document_uploads SET mime_type = 'image/png' WHERE id = ?", [png.documentId]);
+  for (const method of ['GET', 'HEAD']) {
+    const unknown = await app.view('document-does-not-exist', { token: jpeg.token, method });
+    for (const s of [jpeg, png]) {
+      const res = await app.view(s.documentId, { token: s.token, method });
+      assert.equal(res.status, 404, method);
+      assert.equal(res.status, unknown.status);
+      assert.equal(res.body.toString('utf8'), unknown.body.toString('utf8'), `${method}: body identical to an unknown id`);
+      for (const name of ['Content-Type', 'Cache-Control', 'Content-Security-Policy', 'X-Content-Type-Options']) {
+        assert.equal(res.headers.get(name), unknown.headers.get(name), `${method} ${name}`);
+      }
+      if (method === 'GET') assert.deepEqual(res.json(), NOT_FOUND);
+      assert.ok(!res.body.toString('latin1').includes('%PDF'));
+    }
+  }
+});
+
+test('document view service reads no storage for a non-PDF record, for GET and HEAD, and still serves a PDF record', async () => {
+  const reads = [];
+  const storage = { async read(args) { reads.push(args); return new Uint8Array([1]); } };
+  const services = {
+    documents: { async latestActiveVersions() { return new Map(); } },
+    ocr: { async latestJobForDocument() { return null; } },
+    consents: {},
+  };
+  const service = createDocumentViewService({ services, storage, env: { DOCUMENT_VIEW_ENABLED: 'true' } });
+  const principal = { adultId: 'adult-synthetic-1' };
+  for (const mimeType of ['image/jpeg', 'image/png', 'application/pdf; charset=binary', 'APPLICATION/PDF', null]) {
+    for (const headOnly of [false, true]) {
+      const record = { id: 'doc-1', householdId: 'hh-1', storageKey: 'key-1', lifecycleState: 'active', logicalDocumentId: null, mimeType, byteSize: 10 };
+      await assert.rejects(service.view({ record, principal, headOnly }), { code: 'DOCUMENT_NOT_FOUND', statusCode: 404 });
+    }
+  }
+  assert.deepEqual(reads, [], 'no storage read for any non-PDF record');
 });

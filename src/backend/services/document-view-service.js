@@ -20,6 +20,7 @@ const UNAVAILABLE_REASONS = new Set(['reading_permission_expired', 'reading_perm
 // Opening a document decrypts a whole PDF in memory on a small shared host, so one adult is held to 30 views a minute, shared by
 // every API machine through `limitStore` (ADR 0014 D9). The route-wide client limit counts requests, not decrypted bytes.
 const VIEWS_PER_MINUTE = 30;
+const PDF_MIME_TYPE = 'application/pdf';
 
 const coded = (code, message, statusCode, extra = {}) => Object.assign(new Error(message), { code, statusCode, ...extra });
 const documentNotFound = () => coded('DOCUMENT_NOT_FOUND', 'Document not found.', 404);
@@ -56,6 +57,9 @@ export function createDocumentViewService({ services, storage, env = process.env
       if (!storage) throw coded('DOCUMENT_STORAGE_NOT_CONFIGURED', 'Document storage is not configured.', 503);
       await throttle(principal.adultId);
       if (record.lifecycleState !== 'active') throw documentNotFound();
+      // The route serves application/pdf with nosniff, so an owner's JPEG or PNG would reach the app as a broken PDF. A non-PDF is
+      // answered exactly like an unknown id (no existence oracle), before the grant check and before any storage read.
+      if (record.mimeType !== PDF_MIME_TYPE) throw documentNotFound();
       const state = await documentReadState({
         document: record, ocr: services.ocr, consents: services.consents, isCurrent: await isCurrentVersion(record), now: clock(),
       });
