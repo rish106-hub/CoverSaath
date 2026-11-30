@@ -135,6 +135,14 @@ test('F5 a printed name with a contradicting specific relation is not matched (a
   assert.equal(notProposer.memberId, 'm-ramesh-son');
 });
 
+test('G5 a household member with no relationship (null or not an enum value) can still be matched by name', () => {
+  for (const relationship of [null, undefined, '', 'cousin']) {
+    const household = [member('m-ramesh', 'Ramesh Kumar', relationship)];
+    const [row] = propose({ printed: [printedRow('1', 'Ramesh Kumar', 'Father')], household, ownerIsProposer: true });
+    assert.deepEqual([row.memberId, row.basis, row.relationToOwner], ['m-ramesh', 'name', 'father'], String(relationship));
+  }
+});
+
 test('one household member is never assigned to two printed rows', () => {
   const household = [member('m-sunita', 'Sunita Verma', 'mother'), member('m-kabir', 'Kabir Verma', 'son')];
   const twice = propose({ printed: [printedRow('1:0:2', 'Sunita Verma', 'Mother'), printedRow('1:0:1', 'Sunita Verma', 'Mother')], household, ownerIsProposer: true });

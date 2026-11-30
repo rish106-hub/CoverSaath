@@ -2,6 +2,7 @@
 // (scripts/fixtures/synthetic-family-schedules.mjs); layouts the fixture file does not hold (medical-history table, inline PED
 // line, insured-since column, premium table, adversarial blocks) are built here from the same invented names.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { LAYOUTS } from '../scripts/fixtures/synthetic-family-schedules.mjs';
 import { MEMBER_RELATIONSHIPS } from '../src/contracts/member-relationships.js';
@@ -215,4 +216,95 @@ test('extractor tolerates empty and malformed input without a member', () => {
   for (const input of [undefined, null, [], [{ page: 1 }], [{ page: 1, blocks: [null, { tag: 'table', text: '' }, { tag: 'paragraph' }] }]]) {
     assert.deepEqual(extractInsuredMembers(input).members, []);
   }
+});
+
+// ---- T1.R2 fix round (G1, G2) ----
+
+const plainMemberTable = () => table([['Name', 'Relationship', 'Age'], ['Arjun Iyer', 'Self', '41'], ['Meera Iyer', 'Spouse', '38']]);
+
+test('G1 a blank key that ends in a name, code or number is a field, not a section heading', () => {
+  for (const blankKey of ['Agent Code:', 'Nominee Name:', 'Proposer Name:', 'TPA:', 'Agent No:', 'Nominee ID:', 'TPA Number:']) {
+    const result = extractInsuredMembers([{ page: 1, blocks: [paragraph(`${blankKey}\nPolicy No: SYN-1`), plainMemberTable()] }]);
+    assert.deepEqual(namesOf(result), ['Arjun Iyer', 'Meera Iyer'], blankKey);
+  }
+  const proposerFirst = extractInsuredMembers([{ page: 1, blocks: [paragraph('Proposer Name:\nPolicy No: SYN-1'), plainMemberTable()] }]);
+  assert.ok(namesOf(proposerFirst).includes('Arjun Iyer'), 'the first insured is still a member');
+});
+
+test('G1 a bare party word or a party word with Details, Information or Particulars still guards the next member table', () => {
+  for (const heading of ['Nominee Details:', 'NOMINEE DETAILS :', 'Agent Details:', 'TPA Information:', 'Proposer Particulars:', 'Nominee:', 'Appointee Details:']) {
+    // A table with no member evidence under the heading stays out; a table with a Self row is a member table (T1.R4 step 4).
+    assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [paragraph(heading), nomineeRowTable()] }])), [], heading);
+    assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [paragraph(heading), plainMemberTable()] }])), ['Arjun Iyer', 'Meera Iyer'], heading);
+  }
+});
+
+test('G2 a nominee key-value block followed by a member header table does not hide the members', () => {
+  const nomineeBlock = paragraph('Nominee Details:\nName: Biju Thomas\nRelationship: Son');
+  const result = extractInsuredMembers([{ page: 1, blocks: [nomineeBlock, plainMemberTable()] }]);
+  assert.deepEqual(namesOf(result), ['Arjun Iyer', 'Meera Iyer']);
+  assert.ok(!namesOf(result).includes('Biju Thomas'));
+  // A table that names its own party still stays out, even after key-value lines.
+  const titled = table([['Nominee Details'], ['Name', 'Relationship'], ['Biju Thomas', 'Son']]);
+  assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [nomineeBlock, titled] }])), []);
+});
+
+// ---- T1.R3 fix round (H1-H3) ----
+
+const nomineeRowTable = () => table([['Name', 'Relationship', 'Age'], ['Synthetic Nominee', 'Son', '12']]);
+const memberCountOf = blocks => extractInsuredMembers([{ page: 1, blocks }]).members.length;
+
+test('H1 a party heading keeps its guard across unrelated field lines, adjacent or across blocks', () => {
+  const cases = [
+    ['NOMINEE DETAILS', 'Nominee Share: 100%'],
+    ['NOMINEE DETAILS', 'Appointee: NA'],
+    ['NOMINEE DETAILS', 'Policy No: SYN-1'],
+    ['Proposer Details', 'Mobile: 9000000000'],
+  ];
+  for (const [heading, field] of cases) {
+    assert.equal(memberCountOf([paragraph(`${heading}\n${field}`), nomineeRowTable()]), 0, `${heading} + ${field} adjacent`);
+    assert.equal(memberCountOf([paragraph(heading), paragraph(field), nomineeRowTable()]), 0, `${heading} + ${field} across blocks`);
+  }
+});
+
+test('H2 a blank key that names a party is a heading unless it ends in a field word', () => {
+  const headings = [
+    'Nominee Detail:', 'Nominee Info:', 'Details of Nominee:', 'Details of the Nominee:', 'Particulars of Nominee:',
+    'Intermediary Details:', 'Broker Details:', 'Advisor Details:', 'Agent / Broker Details:', 'Nominee & Appointee Details:',
+    'Third Party Administrator:', 'Policyholder Details:',
+  ];
+  for (const heading of headings) assert.equal(memberCountOf([paragraph(heading), nomineeRowTable()]), 0, heading);
+  // G1 kept: a bare blank "TPA:" label followed by a field line and a member table still reads the members.
+  assert.equal(memberCountOf([paragraph('TPA:\nPolicy No: SYN-1'), plainMemberTable()]), 2, 'blank TPA label');
+  for (const blankKey of ['Agent Code:', 'Nominee Name:', 'TPA No:']) {
+    assert.equal(memberCountOf([paragraph(`${blankKey}\nPolicy No: SYN-1`), plainMemberTable()]), 2, blankKey);
+  }
+});
+
+test('H3 plural and possessive party words fold to the singular heading', () => {
+  for (const base of ['Nominee(s) Details', "Nominee's Details", 'Nominees Details']) {
+    for (const heading of [base, `${base}:`]) assert.equal(memberCountOf([paragraph(heading), nomineeRowTable()]), 0, heading);
+  }
+});
+
+test('H1 a party record printed as name and relationship lines still lets the next member table read (G2 kept)', () => {
+  const nomineeBlock = paragraph('Nominee Details:\nNominee Name: Synthetic Nominee\nRelationship: Son');
+  assert.equal(memberCountOf([nomineeBlock, plainMemberTable()]), 2);
+});
+
+// ---- T1.R4 party-guard corpus ----
+
+const partyGuardCorpus = JSON.parse(readFileSync(new URL('./fixtures/policy-members/party-guard-corpus.json', import.meta.url), 'utf8'));
+
+test('T1.R4 party-guard corpus: every row yields its exact member set, known residuals yield their pinned output', () => {
+  assert.equal(partyGuardCorpus.rows.length, 217);
+  assert.equal(partyGuardCorpus.knownResiduals.length, 8);
+  const residuals = new Map(partyGuardCorpus.knownResiduals.map(item => [item.id, item]));
+  const failures = [];
+  for (const corpusRow of partyGuardCorpus.rows) {
+    const got = namesOf(extractInsuredMembers(corpusRow.pages));
+    const want = residuals.has(corpusRow.id) ? [...residuals.get(corpusRow.id).got].sort() : [...corpusRow.wantNames].sort();
+    if (JSON.stringify(got) !== JSON.stringify(want)) failures.push(`${corpusRow.id} (${corpusRow.direction}) want ${JSON.stringify(want)} got ${JSON.stringify(got)}`);
+  }
+  assert.deepEqual(failures, []);
 });

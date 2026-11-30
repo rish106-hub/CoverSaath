@@ -7,7 +7,7 @@ import {
 } from '../scripts/live-run/v08-score.mjs';
 import { SCOPE_SENTENCE } from '../src/features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
-import { NOT_FOUND_TEXT } from '../src/features/insurance-rules/chat-answer.js';
+import { NOT_FOUND_TEXT, WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 
 import { deriveDigest, oracleLines, digestSummary, digestMarkdown, isDigestId, FALLBACK_REASONS } from '../scripts/live-run/v08-digest.mjs';
 import { mkdtempSync, writeFileSync, readFileSync, mkdirSync } from 'node:fs';
@@ -606,4 +606,26 @@ test('#240 eval-v08 rescore: saved digest row with retrieval_mode digest and nul
   const out = Object.fromEntries(readFileSync(join(dir, 'out.jsonl'), 'utf8').trim().split('\n').map(l => JSON.parse(l)).map(r => [r.id, r]));
   assert.equal(out.a1.digest_served, true); assert.equal(out.a1.fallback_reason, null);
   assert.equal(out.a2.digest_served, true); assert.deepEqual(out.a2.digest_cited_ids, ['digest:L1']); assert.equal(out.a2.source_list[0].source_id, 'digest:L1');
+});
+
+// T3.6: the registry-failure state line is a state, not a decline: it scores exactly like the still-fetching line (plan T3.6, K13).
+test('T3.6: the registry-failure line scores like WORDING_PENDING_TEXT', () => {
+  for (const text of [WORDING_UNAVAILABLE_TEXT, WORDING_PENDING_TEXT]) {
+    assert.equal(declineText(text), false, text);
+    assert.equal(fixedDecline(text), false, text);
+  }
+  const score = text => scoreRow(yn(false), { answer: text, status: 'unknown' });
+  const { answer: _a, ...unavailableRow } = score(WORDING_UNAVAILABLE_TEXT);
+  const { answer: _b, ...pendingRow } = score(WORDING_PENDING_TEXT);
+  assert.deepEqual(unavailableRow, pendingRow);
+});
+
+// T3.6: the status words moved from the fact line to a chip on the card source; the new short source tags do not change polarity or value matching.
+test('T3.6: a fact line with the plain source tag scores like the old line with the status trailers', () => {
+  const item = dur({ days: 30 }, { must_mention: ['30 days'] });
+  const oldLine = '- How long is the initial waiting period? 30 days (From the insurer\'s wording, not checked). Check with your insurer to be sure.';
+  const newLine = '30 days initial waiting period (from the insurer\'s wording).';
+  assert.equal(keyOk(item, newLine), keyOk(item, oldLine));
+  assert.equal(keyOk(item, '30 days initial waiting period (from your policy schedule).'), true);
+  assert.equal(stripTrailers(newLine), '30 days initial waiting period.');
 });

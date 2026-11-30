@@ -369,7 +369,9 @@ test('chat v1: when the own documents lack a term, the card cites the insurer wo
   assert.deepEqual([source.tier, source.status, source.page], ['ida_wording', 'extracted_unverified', 7]);
   assert.ok(source.quote.length <= 160);
   assert.ok(s.body.chunks[0].text.includes(source.quote), 'the quote is exact against the cached pack text');
-  assert.ok(card.explanation.includes(INSURER_UNCHECKED_LABEL) && card.answer.includes(INSURER_UNCHECKED_LABEL));
+  // ADR 0036 D7 addendum: the label is a chip on the source, never in the answer prose.
+  assert.equal(source.label, INSURER_UNCHECKED_LABEL);
+  assert.ok(!card.explanation.includes(INSURER_UNCHECKED_LABEL) && !card.answer.includes(INSURER_UNCHECKED_LABEL));
   assert.equal(card.legalReview, 'pending');
   // Its own kind of source in the stream, never a household page.
   const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');
@@ -488,7 +490,8 @@ test('chat v1 + model: a wording-only answer goes to the model with the insurer 
   assert.match(answer.answer, /^The insurer's wording says: "Cataract surgery is covered after a waiting period of 24[^"]*…" \(policy wording, page 7\)\./);
   assert.equal(answer.answer.endsWith(INSURER_SOURCE_LINE), true);
   assert.equal(/don't say|FOR LEGAL REVIEW|Draft wording/i.test(answer.answer), false);
-  assert.ok(answer.card.answer.includes(INSURER_UNCHECKED_LABEL), 'the card still carries the canonical label (ADR 0036 D7)');
+  assert.ok(answer.card.sources.every(source => source.label === INSURER_UNCHECKED_LABEL), 'the card source still carries the canonical label (ADR 0036 D7 addendum)');
+  assert.ok(!answer.card.answer.includes(INSURER_UNCHECKED_LABEL), 'the label is a chip, not answer prose');
   assert.match(answer.answer, /waiting period of 24/);
   const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');
   assert.equal(insurerSources.length, 1);

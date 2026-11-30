@@ -12,13 +12,14 @@
 //    they say nothing about the owner) and exactly one household member has that relation.
 // 3. A household member is never assigned to two printed rows. Name claims beat relation claims; a contested relation-only
 //    member is given to nobody, because telling two printed "Son" rows apart would be a guess.
+import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { isKnownRelationWord, mapPrintedRelation } from './relation-map.js';
 
 const HONORIFICS = new Set(['mr', 'mrs', 'ms', 'smt', 'shri', 'master', 'miss', 'dr']);
 // "other" and "in_law" are catch-all enum values: several different people share them, so they never select a member by relation.
 const RELATIONS_TOO_VAGUE_TO_MATCH = new Set(['other', 'in_law']);
 
-function nameKey(name) {
+export function nameKey(name) {
   const tokens = String(name ?? '').normalize('NFKC').toLowerCase()
     .split(/[^\p{L}\p{N}]+/u).filter(token => token && !HONORIFICS.has(token));
   return tokens.length === 0 ? null : tokens.sort().join(' ');
@@ -62,9 +63,11 @@ export function proposeMatches({ printed, household, ownerIsProposer, householdI
     const key = nameKey(row.printedName);
     const candidates = key === null ? [] : membersByName.get(key) ?? [];
     // A printed relation that names a specific person and contradicts the household member's relationship means a different person
-    // with the same name (a father is not his same-named son), so the name alone is not enough and the step asks.
+    // with the same name (a father is not his same-named son), so the name alone is not enough and the step asks. A member with no relationship
+    // on file (null, or a value outside the enum) has nothing to contradict, so the name alone still matches.
     const printedRelation = relationOfRow(row);
-    const contradicts = printedRelation !== null && !RELATIONS_TOO_VAGUE_TO_MATCH.has(printedRelation) && candidates.length === 1 && printedRelation !== candidates[0].relationship;
+    const contradicts = printedRelation !== null && !RELATIONS_TOO_VAGUE_TO_MATCH.has(printedRelation) && candidates.length === 1
+      && MEMBER_RELATIONSHIPS.includes(candidates[0].relationship) && printedRelation !== candidates[0].relationship;
     if (candidates.length === 1 && !contradicts && !claimed.has(candidates[0].memberId)) {
       claimed.add(candidates[0].memberId);
       results.set(row.rowKey, { memberId: candidates[0].memberId, basis: 'name' });

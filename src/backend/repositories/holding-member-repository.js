@@ -1,9 +1,3 @@
-import { randomUUID } from 'node:crypto';
-import { householdLock } from '../database/postgres/locks.js';
-import { resolveColumnCrypto } from '../security/column-crypto.js';
-import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
-import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
-
 // Holding members (migration 076, chat-quality plan T1.2): who is insured under one holding and the conditions its schedule lists for them.
 // This module exists so chat and the setup steps read one owner-scoped, sealed store instead of re-reading documents.
 // The printed name, the listed conditions and "insured since" are personal data of family members: sealed on write (AAD
@@ -12,6 +6,12 @@ import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } fr
 //
 // replaceRead writes what a reading found (a system path under the reading grant, no acting adult); list and confirm are for the
 // household owner. Every read and write is scoped to the household, and a foreign holding answers the same 404 as a missing one.
+import { randomUUID } from 'node:crypto';
+import { householdLock } from '../database/postgres/locks.js';
+import { resolveColumnCrypto } from '../security/column-crypto.js';
+import { nameKey } from '../../features/policy-members/match.js';
+import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
+import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
 
 const TABLE = 'holding_members';
 const MAX_MEMBERS_PER_READ = 50;
@@ -35,6 +35,14 @@ function checkReadMember(member) {
   if (!Number.isInteger(page) || page < 1 || page > 5000) invalid('page is invalid.');
   if (blockIndex !== null && (!Number.isInteger(blockIndex) || blockIndex < 0)) invalid('blockIndex is invalid.');
   return { rowKey, printedName, relationPrinted, listedConditions: listedConditions && { ids: [...listedConditions.ids], raw: [...listedConditions.raw] }, insuredSince, page, blockIndex };
+}
+
+// The owner's decision is about one person, not one spelling: "TARA RAO" and "Tara Rao" are the same person, so the compare uses the matcher's
+// normalised name key (casefold, honorifics, token order). A name with no usable token (only an honorific) falls back to exact text.
+function samePrintedPerson(storedName, readName) {
+  const storedKey = nameKey(storedName);
+  const readKey = nameKey(readName);
+  return storedKey === null || readKey === null ? storedName === readName : storedKey === readKey;
 }
 
 export class HoldingMemberRepository {
@@ -115,7 +123,7 @@ export class HoldingMemberRepository {
           existing = await db.one(`SELECT * FROM ${TABLE} WHERE holding_id = ? AND row_key = ? FOR UPDATE`, [holdingId, rowKey]);
           if (existing && existing.household_id !== householdId) holdingNotFound();
           const decidedForSomeoneElse = existing && existing.state !== 'read' && existing.printed_name_enc !== null
-            && this.#dto(existing).printedName !== member.printedName;
+            && !samePrintedPerson(this.#dto(existing).printedName, member.printedName);
           if (!used.has(rowKey) && !decidedForSomeoneElse) break;
         }
         used.add(rowKey);

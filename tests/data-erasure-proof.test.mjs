@@ -179,11 +179,18 @@ test('case erasure: the case and its derived data go, the household and a siblin
 test('member erasure: records about the member go; owner, account holders and others stay', opts, async t => {
   const { db, handle, services } = await freshDatabase(t);
   const a = await seedErasureWorld(handle.pool, services, 'a');
+  const otherHousehold = await seedErasureWorld(handle.pool, services, 'b');
   const actor = actorOf(a);
+  // The keyed setup answer hash (T2.R1 check 2): cleared for the erased member's household, untouched for another household.
+  const setupHash = 'ab'.repeat(32);
+  await db.run('UPDATE policy_holdings SET setup_last_answer_hash = ? WHERE id IN (?, ?)', [setupHash, a.holding, otherHousehold.holding]);
   await assert.rejects(services.erasure.eraseMember({ householdId: a.household, memberId: a.member, actor, reason: 'data_subject_request' }), { code: 'MEMBER_PROTECTED' });
+  assert.equal((await db.one('SELECT setup_last_answer_hash AS h FROM policy_holdings WHERE id = ?', [a.holding])).h, setupHash, 'a refused erasure changes nothing');
   await assert.rejects(services.erasure.eraseMember({ householdId: a.household, memberId: a.member2, actor, reason: 'data_subject_request' }), { code: 'MEMBER_PROTECTED' });
   await assert.rejects(services.erasure.eraseMember({ householdId: 'household-other', memberId: a.dependent, actor, reason: 'data_subject_request' }), { code: 'MEMBER_NOT_FOUND' });
   await services.erasure.eraseMember({ householdId: a.household, memberId: a.dependent, actor, reason: 'data_subject_request' });
+  assert.equal((await db.one('SELECT setup_last_answer_hash AS h FROM policy_holdings WHERE id = ?', [a.holding])).h, null);
+  assert.equal((await db.one('SELECT setup_last_answer_hash AS h FROM policy_holdings WHERE id = ?', [otherHousehold.holding])).h, setupHash);
   await services.erasure.eraseMember({ householdId: a.household, memberId: a.placeholder, actor, reason: 'data_subject_request' });
   const hits = await canaryHits(db, a.canaryPrefix);
   for (const text of ['dependent-name', 'dep-label', 'fact-value', 'place-label', 'invited-name', 'invited-member']) {

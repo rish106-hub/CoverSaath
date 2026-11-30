@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
-import { INSURER_UNCHECKED_LABEL } from '../../features/insurance-rules/fact-source-label.js';
+import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 
 // Chat v1 turn -> answer-card/v1 (architecture v1 section 4, PR 138). Deterministic: the card is assembled by code from what
@@ -74,7 +74,10 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     const id = `w-${sha(`${item.documentId}|${item.page}|${item.ref}`).slice(0, 16)}`;
     if (evidence[id]) continue;
     evidence[id] = { text: item.text, values: [], factIds: [] };
-    sources.push(withLabel({ id, factIds: [], tier: tierOf(item.tier), status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote: quoteFrom(item.text) }, labelOf(item.label)));
+    const tier = tierOf(item.tier);
+    // A caller-supplied label wins; otherwise code sets the status chip (ADR 0036 D7 addendum: never in the answer prose).
+    const defaultLabel = tier === 'ida_wording' ? INSURER_UNCHECKED_LABEL : tier === 'own_pdf' ? AS_PRINTED_CHIP : undefined;
+    sources.push(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote: quoteFrom(item.text) }, labelOf(item.label) ?? defaultLabel));
   }
   for (const fact of facts) {
     if (sources.length >= ANSWER_CARD_LIMITS.sources) break;
@@ -85,20 +88,15 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     const id = `f-${sha(String(fact.factId)).slice(0, 16)}`;
     if (evidence[id]) continue;
     evidence[id] = { text: evidenceText, values: [], factIds: [String(fact.factId)] };
-    sources.push(withLabel({ id, factIds: [String(fact.factId)], tier: tierOf(fact.tier), status: statusOf(fact.status), view: viewOf(fact.view), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) }, labelOf(fact.label)));
+    const tier = tierOf(fact.tier);
+    const status = statusOf(fact.status);
+    // The status shows as a label on the source (never in the answer prose); the unchecked insurer label is ADR 0036 D7.
+    const defaultLabel = insurerUnchecked ? INSURER_UNCHECKED_LABEL : fact.notConfirmed ? NOT_CONFIRMED_CHIP : tier === 'own_pdf' && status === 'extracted_unverified' ? OWN_UNCONFIRMED_CHIP : undefined;
+    sources.push(withLabel({ id, factIds: [String(fact.factId)], tier, status, view: viewOf(fact.view), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) }, labelOf(fact.label) ?? defaultLabel));
   }
   const found = status === 'evidence_found' && sources.length > 0;
-  const split = splitAnswerText(text);
-  const { headline } = split;
-  let { explanation } = split;
-  let answer = String(text ?? '');
-  // ADR 0036 D7: a card that rests on an unchecked insurer fact always carries the canonical label, added by code (never left to model
-  // text, which may drop it). It goes after the model's explanation, which is shortened to make room within the card limit.
-  if (found && sources.some(source => source.tier === 'ida_wording' && source.status === 'extracted_unverified')) {
-    const label = `${INSURER_UNCHECKED_LABEL}.`;
-    if (!explanation.includes(INSURER_UNCHECKED_LABEL)) explanation = [quoteFrom(explanation, ANSWER_CARD_LIMITS.explanation - label.length - 1), label].filter(Boolean).join(' ');
-    if (!answer.includes(INSURER_UNCHECKED_LABEL)) answer = `${answer} ${label}`.trim();
-  }
+  const { headline, explanation } = splitAnswerText(text);
+  const answer = String(text ?? '');
   const rules = ruleResultMap(ruleResults);
   // Deterministic code owns the verdict: it is never taken from the caller alone. Without a decided rule result it stays 'unknown'.
   const backing = found

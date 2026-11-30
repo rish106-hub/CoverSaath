@@ -60,7 +60,7 @@ export function speechFromHeadline(card) {
 // the number printed on the user's own policy documents instead of naming one.
 export function unknownCard({ contact = null } = {}) {
   const headline = "Your documents don't say.";
-  const explanation = 'Please check with your insurer.';
+  const explanation = '';
   return {
     contract: ANSWER_CARD_CONTRACT,
     status: 'unknown',
@@ -76,7 +76,7 @@ export function unknownCard({ contact = null } = {}) {
       : { kind: 'call_insurer', label: 'Call the number on your policy card' }],
     followups: [],
     speech: { lang: 'en', text: headline },
-    answer: `${headline} ${explanation}`,
+    answer: `${headline} ${explanation}`.trim(),
     legalReview: 'pending',
   };
 }

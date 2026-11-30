@@ -191,7 +191,9 @@ test('procedure planning: waiting period, sub-limit, room rent and co-pay are co
   // Computed checks count as evidence of the facts they read, so a procedure answer is released, not dropped.
   assert.equal(answer.card.status, 'evidence_found');
   assert.equal(answer.card.answer, answer.answer);
-  assert.match(answer.answer, /not an approval/);
+  // The estimate says so in its own first words; the trailing "not an approval; the insurer decides" hedge is gone (plan T3.6, H11).
+  assert.match(answer.answer, /Estimate from the terms on record: the policy may cover about/);
+  assert.doesNotMatch(answer.answer, /not an approval|the insurer decides/);
   assert.equal((await providerCalls.listForHousehold(a.household)).length, 0, 'flag off: no provider call, no audit row');
   assert.ok(holding.id);
   // Planning arithmetic on its own: sub-limit and missing inputs.

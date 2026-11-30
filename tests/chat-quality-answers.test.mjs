@@ -5,7 +5,7 @@ import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { BOTH_SIDES_SENTENCE, INSURER_AND_OWN_SOURCE_LINE, INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js';
 import { sentenceWindows } from '../src/backend/services/policy-evidence-service.js';
 import { NOMINEE_ANSWER, OPTIONAL_COVERS_ANSWER, PAYOUT_CALC_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
-import { NOT_FOUND_TEXT, buildDeterministicAnswer } from '../src/features/insurance-rules/chat-answer.js';
+import { NOT_FOUND_TEXT, WORDING_UNAVAILABLE_TEXT, buildDeterministicAnswer } from '../src/features/insurance-rules/chat-answer.js';
 import { contentTerms, isNoisyWindow, topicPhrase } from '../src/features/insurance-rules/clause-answer.js';
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
 import { PACK_PAGES } from './fixtures/chat-quality/optima-like-pack.mjs';
@@ -67,8 +67,10 @@ test('G3: with nothing relevant in the documents or the wording the answer says 
   assert.equal(text.includes('robotic'), false);
   assert.equal(answer.status, 'unknown');
   assert.equal(answer.sources.length, 0);
+  // No wording pack and no hand-off in this harness: the wording cannot be reached, so the state line stands, never a false not-found (plan T3.6, K13).
   const none = await run('failure', 'Is the sum insured restored after a claim?', { pack: null });
-  assert.match(none.text, /^I could not find restoration of the sum insured in your documents or the insurer's wording for your plan\./);
+  assert.equal(none.text, WORDING_UNAVAILABLE_TEXT);
+  assert.equal(none.answer.status, 'unknown');
 });
 
 test('G3: sentence windows re-join hard-wrapped lines and the noise filter drops residue', () => {
@@ -95,7 +97,7 @@ test('G5: pre and post hospitalisation questions are answered from the insurer w
     assert.equal(failed.answer.status, 'evidence_found', question);
     // F3: the model read the same lines and said unknown: code shows the not-found text, not the quote and not the weak own schedule row.
     const unknown = await run('unknown', question);
-    assert.match(unknown.text, /^I could not find .* in your documents or the insurer's wording for your plan\. Please check with your insurer\.$/, `unknown: ${question}\n${unknown.text}`);
+    assert.match(unknown.text, /^I could not find .* in your documents or the insurer's wording for your plan\.$/, `unknown: ${question}\n${unknown.text}`);
     assert.equal(unknown.answer.status, 'unknown', question);
     assert.equal(unknown.text.includes('60 days'), false, question);
     assert.equal(unknown.answer.sources.length, 0, question);

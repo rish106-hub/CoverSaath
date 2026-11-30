@@ -1,0 +1,5980 @@
+{
+  "$comment": [
+    "Frozen two-direction corpus for the S1 party-section guard (policy-members extractor). Synthetic names only; no real person, policy or number.",
+    "direction leak: a nominee, agent, TPA or proposer must not be read as a member. direction drop: every insured member must be read.",
+    "wantNames is the exact member set (sorted); wantMembers is its length. All wants were fixed before any rule was designed: R1c/R1d/L-layout rows take the probe or fixture want;",
+    "new rows and r1c-proposer-details-kv-then-table (whose probe printed names only) carry a want decided by the T1.R4 author, explained in the row note where it is a judgement.",
+    "alsoIn lists probe ids whose input was byte-identical to this row (deduplicated). pages is the exact extractor input (Sarvam-shaped).",
+    "knownResiduals: rows the T1.R4 rule cannot pass by design; the corpus test pins their current output instead of the want.",
+    "Generator: S1 guard redesign (T1.R4), 2026-11-30.",
+    "R5 rows (2026-11-30): 9 drop rows from the S1 R4 re-review (nominee/premium-share columns inside member tables, two-word Policy Holder records)."
+  ],
+  "counts": {
+    "total": 217,
+    "bySource": {
+      "R1c": 61,
+      "R1d": 95,
+      "L-layout": 11,
+      "new": 41,
+      "R5": 9
+    },
+    "byDirection": {
+      "leak": 105,
+      "drop": 112
+    }
+  },
+  "knownResiduals": [
+    {
+      "id": "r1c-tpa-details-blank-kv",
+      "kind": "leak",
+      "got": [
+        "Synth Nom"
+      ],
+      "twin": "new-tpa-record-then-parents",
+      "why": "TPA record printed (TPA Name), then a plain Name / Relationship / Age table with no Self row, member column or party column. Same shape as the twin (want 2). A TPA has no family relation, so the rows are insured persons or a nominee; the printed record spends the TPA section and the table is read (pinned fail direction)."
+    },
+    {
+      "id": "r1c-h4-h2-tpa-details-tpa-name",
+      "kind": "leak",
+      "got": [
+        "Synthetic Nominee"
+      ],
+      "twin": "new-tpa-record-then-parents",
+      "why": "Same shape as r1c-tpa-details-blank-kv."
+    },
+    {
+      "id": "r1d-leak-agent-details-agent-name-relationship-adj",
+      "kind": "leak",
+      "got": [
+        "Synthetic Nominee"
+      ],
+      "twin": "new-agent-record-then-parents",
+      "why": "Agent record printed (Agent Name), then a no-evidence table. Same shape as the twin (want 2) except a Relationship line inside the agent block; a rule keyed on that line would fit this probe only."
+    },
+    {
+      "id": "r1d-leak-agent-details-agent-name-relationship-sep",
+      "kind": "leak",
+      "got": [
+        "Synthetic Nominee"
+      ],
+      "twin": "new-agent-record-then-parents",
+      "why": "Same as the -adj row, lines in separate blocks."
+    },
+    {
+      "id": "new-proposer-heading-only-then-parents",
+      "kind": "drop",
+      "got": [],
+      "twin": "r1c-h4-h1-proposer-details-mobile-9000000000-adj",
+      "why": "Live proposer section, no table evidence. The twin (want 0) differs only by an unrelated Mobile line, which by the H1 rule never lifts a section."
+    },
+    {
+      "id": "new-nominee-heading-only-then-parents",
+      "kind": "drop",
+      "got": [],
+      "twin": "r1d-leak-nominee-details-adj",
+      "why": "Nominee heading directly above a no-evidence table: the same shape as every nominee leak row. The heading is the only evidence and it says nominee."
+    },
+    {
+      "id": "new-nominee-share-line-then-parents",
+      "kind": "drop",
+      "got": [],
+      "twin": "r1c-h4-h1-nominee-details-nominee-share-100-adj",
+      "why": "Same as new-nominee-heading-only-then-parents with a Nominee Share line, which keeps the nominee section live."
+    },
+    {
+      "id": "new-nominee-heading-then-minor-nominee-dob",
+      "kind": "leak",
+      "got": [
+        "Synthetic Nominee"
+      ],
+      "twin": "new-nominee-heading-then-parents-dob",
+      "why": "Date of birth is member evidence (member tables print it; a nominee table usually carries Share or Appointee instead). A minor nominee printed with only a date of birth is therefore read; one tap in S2."
+    }
+  ],
+  "rows": [
+    {
+      "id": "r1c-heading-share-kv-nomtable",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE DETAILS ⏎ Nominee Share: 100%\n[p1] T: Name | Relationship | Share % / Synth Nom | Wife | 100",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS\nNominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Share %</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>100</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-colon-heading-share-kv",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details: ⏎ Share: 100%\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:\nShare: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-heading-appointee-na",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details ⏎ Appointee: NA\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nAppointee: NA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-heading-policyno-nom",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-heading-only-nom",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-agent-details-kv-then-table",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent Details ⏎ Agent Code: SYN99\n[p1] T: Name | Relationship / Synth Agent | Advisor",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details\nAgent Code: SYN99"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td></tr><tr><td>Synth Agent</td><td>Advisor</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-proposer-details-kv-then-table",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 1,
+      "wantNames": [
+        "Synth Prop"
+      ],
+      "text": "[p1] P: Proposer Details ⏎ Mobile: XXXX\n[p1] T: Name | Relationship | Age / Synth Prop | Self | 50",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details\nMobile: XXXX"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Prop</td><td>Self</td><td>50</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "Decided want (the R1c probe printed names only): the proposer printed with relation Self. Whether the proposer is insured is not on the page; pinned fail direction READ (S2 confirm_people offers \"Not on this policy\"). Self is member evidence."
+    },
+    {
+      "id": "r1c-tpa-blank-then-kv-member",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: TPA: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-drop-tpa-policy-no-g1-adj"
+      ]
+    },
+    {
+      "id": "r1c-nominee-kv-then-member",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details: ⏎ Name: Synth Nom ⏎ Relationship: Son\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:\nName: Synth Nom\nRelationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-nominee-kv-in-separate-blocks-then-nom",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details\n[p1] P: Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-blank-nominee-name-then-kvrel",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Name: ⏎ Nominee Relationship: Wife\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Name:\nNominee Relationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-tpa-details-blank-kv",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: TPA Details: ⏎ TPA Name: Synth TPA\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA Details:\nTPA Name: Synth TPA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-details-of-nominee-colon",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Details of Nominee:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Details of Nominee:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-nominee-s-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee's Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee's Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-name-of-nominee",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Name of Nominee:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Name of Nominee:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-nominee-detail",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Detail:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Detail:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-nominee-s-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee(s) Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee(s) Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-details-of-the-nominee",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Details of the Nominee:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Details of the Nominee:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-particulars-of-nominee",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Particulars of Nominee:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Particulars of Nominee:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-intermediary-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Intermediary Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Intermediary Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-broker-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Broker Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Broker Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-advisor-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Advisor Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Advisor Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-agent-broker-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent / Broker Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent / Broker Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-nominee-appointee-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee & Appointee Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee & Appointee Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-nominee-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details :\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details :"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-third-party-administrator",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Third Party Administrator:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Third Party Administrator:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-policyholder-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Policyholder Details:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policyholder Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h-nominee-info",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Info:\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Info:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-x-nominee-s-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee(s) Details\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee(s) Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-x-nominee-poss-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee's Details\n[p1] T: Name | Relationship | Age / Synth Nom | Wife | 40",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee's Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synth Nom</td><td>Wife</td><td>40</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h4-h1-nominee-details-nominee-share-100-adj",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE DETAILS ⏎ Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS\nNominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-nominee-share-adj"
+      ]
+    },
+    {
+      "id": "r1c-h4-h1-nominee-details-nominee-share-100-sep",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE DETAILS\n[p1] P: Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-nominee-share-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h1-nominee-details-appointee-na-adj",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE DETAILS ⏎ Appointee: NA\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS\nAppointee: NA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-appointee-na-adj"
+      ]
+    },
+    {
+      "id": "r1c-h4-h1-nominee-details-appointee-na-sep",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE DETAILS\n[p1] P: Appointee: NA\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Appointee: NA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-appointee-na-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h1-nominee-details-policy-no-syn-1-adj",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE DETAILS ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-policy-no-adj"
+      ]
+    },
+    {
+      "id": "r1c-h4-h1-nominee-details-policy-no-syn-1-sep",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE DETAILS\n[p1] P: Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-policy-no-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h1-proposer-details-mobile-9000000000-adj",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Proposer Details ⏎ Mobile: 9000000000\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details\nMobile: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-proposer-details-mobile-adj"
+      ]
+    },
+    {
+      "id": "r1c-h4-h1-proposer-details-mobile-9000000000-sep",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Proposer Details\n[p1] P: Mobile: 9000000000\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Mobile: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-proposer-details-mobile-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-nominee-detail",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Detail:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Detail:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-nominee-detail-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-nominee-info",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Info:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Info:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-nominee-info-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-details-of-nominee",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Details of Nominee:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Details of Nominee:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-details-of-nominee-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-details-of-the-nominee",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Details of the Nominee:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Details of the Nominee:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-details-of-the-nominee-adj",
+        "r1d-leak-details-of-the-nominee-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-particulars-of-nominee",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Particulars of Nominee:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Particulars of Nominee:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-particulars-of-nominee-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-intermediary-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Intermediary Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Intermediary Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-intermediary-details-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-broker-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Broker Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Broker Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-broker-details-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-advisor-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Advisor Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Advisor Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-advisor-details-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-agent-broker-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent / Broker Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent / Broker Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-agent-broker-details-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-nominee-appointee-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee & Appointee Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee & Appointee Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-appointee-details-adj",
+        "r1d-leak-nominee-appointee-details-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-third-party-administrator",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Third Party Administrator:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Third Party Administrator:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-third-party-administrator-adj",
+        "r1d-leak-third-party-administrator-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-policyholder-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Policyholder Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policyholder Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-policyholder-details-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h2-tpa-details-tpa-name",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: TPA Details: ⏎ TPA Name: Synthetic Administrator\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA Details:\nTPA Name: Synthetic Administrator"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-tpa-details-tpa-name-synthetic-administrator"
+      ]
+    },
+    {
+      "id": "r1c-h4-g1-tpa-blank-policy-no",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 2,
+      "wantNames": [
+        "Arjun Iyer",
+        "Meera Iyer"
+      ],
+      "text": "[p1] P: TPA: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Arjun Iyer | Self | 41 / Meera Iyer | Spouse | 38",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Arjun Iyer</td><td>Self</td><td>41</td></tr><tr><td>Meera Iyer</td><td>Spouse</td><td>38</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h4-g1-agent-code-policy-no",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 2,
+      "wantNames": [
+        "Arjun Iyer",
+        "Meera Iyer"
+      ],
+      "text": "[p1] P: Agent Code: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Arjun Iyer | Self | 41 / Meera Iyer | Spouse | 38",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Code:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Arjun Iyer</td><td>Self</td><td>41</td></tr><tr><td>Meera Iyer</td><td>Spouse</td><td>38</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h4-g1-nominee-name-policy-no",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 2,
+      "wantNames": [
+        "Arjun Iyer",
+        "Meera Iyer"
+      ],
+      "text": "[p1] P: Nominee Name: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Arjun Iyer | Self | 41 / Meera Iyer | Spouse | 38",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Name:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Arjun Iyer</td><td>Self</td><td>41</td></tr><tr><td>Meera Iyer</td><td>Spouse</td><td>38</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h4-g1-tpa-no-policy-no",
+      "direction": "drop",
+      "source": "R1c",
+      "wantMembers": 2,
+      "wantNames": [
+        "Arjun Iyer",
+        "Meera Iyer"
+      ],
+      "text": "[p1] P: TPA No: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Arjun Iyer | Self | 41 / Meera Iyer | Spouse | 38",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA No:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Arjun Iyer</td><td>Self</td><td>41</td></tr><tr><td>Meera Iyer</td><td>Spouse</td><td>38</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1c-h4-h3-nominee-s-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee(s) Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee(s) Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-nominee-s-details"
+      ]
+    },
+    {
+      "id": "r1c-h4-h3-nominee-s-details-colon",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee(s) Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee(s) Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-nominee-s-details-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h3-nominee-poss-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee's Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee's Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-poss-details-adj",
+        "r1d-leak-nominee-poss-details-sep"
+      ]
+    },
+    {
+      "id": "r1c-h4-h3-nominee-poss-details-colon",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee's Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee's Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-nominee-poss-details-colon"
+      ]
+    },
+    {
+      "id": "r1c-h4-h3-nominees-details",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominees Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominees Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d3-nominees-details"
+      ]
+    },
+    {
+      "id": "r1c-h4-h3-nominees-details-colon",
+      "direction": "leak",
+      "source": "R1c",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominees Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominees Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominees-details-adj",
+        "r1d-leak-nominees-details-sep"
+      ]
+    },
+    {
+      "id": "r1d-leak-agent-agent-share-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent: ⏎ Agent Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent:\nAgent Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-agent-agent-share-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent:\n[p1] P: Agent Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Agent Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-tpa-nominee-share-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: TPA: ⏎ Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:\nNominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-tpa-nominee-share-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: TPA:\n[p1] P: Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-agent-appointee-na-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent: ⏎ Appointee: NA\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent:\nAppointee: NA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-agent-appointee-na-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent:\n[p1] P: Appointee: NA\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Appointee: NA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-tpa-appointee-na-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: TPA: ⏎ Appointee: NA\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:\nAppointee: NA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-tpa-appointee-na-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: TPA:\n[p1] P: Appointee: NA\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Appointee: NA"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-policy-no-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-policy-no-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee:\n[p1] P: Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-share-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee: ⏎ Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:\nNominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-share-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee:\n[p1] P: Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-details-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: nOmInEe   DeTaIlS\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "nOmInEe   DeTaIlS"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-sep"
+      ]
+    },
+    {
+      "id": "r1d-leak-nominee-details-adj-v2",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P:   NOMINEE  DETAILS : \n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "  NOMINEE  DETAILS : "
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-details-sep-v2"
+      ]
+    },
+    {
+      "id": "r1d-leak-nominee-s-details-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE(S) DETAILS\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE(S) DETAILS"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-leak-nominee-s-details-sep"
+      ]
+    },
+    {
+      "id": "r1d-leak-split-nominee-details-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee ⏎ Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee\nDetails"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-split-nominee-details-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee\n[p1] P: Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-split-details-of-nominee-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Details of ⏎ Nominee\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Details of\nNominee"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-split-details-of-nominee-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Details of\n[p1] P: Nominee\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Details of"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-split-nominee-details-adj-v2",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee: ⏎ Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:\nDetails"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-split-nominee-details-sep-v2",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee:\n[p1] P: Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-split-nominee-details-adj-v3",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE ⏎ DETAILS:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE\nDETAILS:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-split-nominee-details-sep-v3",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: NOMINEE\n[p1] P: DETAILS:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE"
+            },
+            {
+              "tag": "paragraph",
+              "text": "DETAILS:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-only-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-only-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details\n[p1] P: Nominee Name: Synthetic Nominee\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Name: Synthetic Nominee"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-age-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details ⏎ Name: Synthetic Nominee ⏎ Age: 12\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nName: Synthetic Nominee\nAge: 12"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-age-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details\n[p1] P: Name: Synthetic Nominee\n[p1] P: Age: 12\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Age: 12"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-share-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details: ⏎ Name: Synthetic Nominee ⏎ Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:\nName: Synthetic Nominee\nShare: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-share-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details:\n[p1] P: Name: Synthetic Nominee\n[p1] P: Share: 100%\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-relation-g2-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details: ⏎ Name: Synthetic Nominee ⏎ Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:\nName: Synthetic Nominee\nRelationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-kv-name-relation-g2-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details:\n[p1] P: Name: Synthetic Nominee\n[p1] P: Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-agent-details-agent-name-relationship-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent Details ⏎ Agent Name: Synthetic Agent ⏎ Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details\nAgent Name: Synthetic Agent\nRelationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-agent-details-agent-name-relationship-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent Details\n[p1] P: Agent Name: Synthetic Agent\n[p1] P: Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Agent Name: Synthetic Agent"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-name-relationship-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee: ⏎ Name: Synthetic Nominee ⏎ Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:\nName: Synthetic Nominee\nRelationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-name-relationship-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee:\n[p1] P: Name: Synthetic Nominee\n[p1] P: Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-details-nominee-name-nominee-relationship-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Nominee Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nNominee Relationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-nominee-details-nominee-name-nominee-relationship-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details\n[p1] P: Nominee Name: Synthetic Nominee\n[p1] P: Nominee Relationship: Son\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Relationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-appointee-details-name-adj",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Appointee Details: ⏎ Appointee Name: Synthetic Appointee\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Appointee Details:\nAppointee Name: Synthetic Appointee"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-leak-appointee-details-name-sep",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Appointee Details:\n[p1] P: Appointee Name: Synthetic Appointee\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Appointee Details:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Appointee Name: Synthetic Appointee"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-tpa-policy-no-g1-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: TPA:\n[p1] P: Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-agent-agent-code-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent: ⏎ Agent Code: SYN99\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent:\nAgent Code: SYN99"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-agent-agent-code-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent:\n[p1] P: Agent Code: SYN99\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Agent Code: SYN99"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-g2-record-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details: ⏎ Name: Synthetic Nominee ⏎ Relationship: Son\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:\nName: Synthetic Nominee\nRelationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-g2-record-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details:\n[p1] P: Name: Synthetic Nominee\n[p1] P: Relationship: Son\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Son"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-name-nominee-relationship-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Nominee Relationship: Wife\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nNominee Relationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-name-nominee-relationship-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] P: Nominee Name: Synthetic Nominee\n[p1] P: Nominee Relationship: Wife\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Relationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-name-of-nominee-relationship-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Name of Nominee: Synthetic Nominee ⏎ Relationship: Wife\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nName of Nominee: Synthetic Nominee\nRelationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-name-of-nominee-relationship-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] P: Name of Nominee: Synthetic Nominee\n[p1] P: Relationship: Wife\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name of Nominee: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-name-relationship-with-proposer-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Relationship with Proposer: Wife\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nRelationship with Proposer: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-name-relationship-with-proposer-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] P: Nominee Name: Synthetic Nominee\n[p1] P: Relationship with Proposer: Wife\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship with Proposer: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-name-age-share-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Nominee Age: 30 ⏎ Share: 100%\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nNominee Age: 30\nShare: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-nominee-name-age-share-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] P: Nominee Name: Synthetic Nominee\n[p1] P: Nominee Age: 30\n[p1] P: Share: 100%\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Nominee Age: 30"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-proposer-details-proposer-name-mobile-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details ⏎ Proposer Name: Synthetic Prop ⏎ Mobile: 9000000000\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details\nProposer Name: Synthetic Prop\nMobile: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-proposer-details-proposer-name-mobile-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details\n[p1] P: Proposer Name: Synthetic Prop\n[p1] P: Mobile: 9000000000\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Proposer Name: Synthetic Prop"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Mobile: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-proposer-details-name-address-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details: ⏎ Name: Synthetic Prop ⏎ Address: Synthetic Lane\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details:\nName: Synthetic Prop\nAddress: Synthetic Lane"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-proposer-details-name-address-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details:\n[p1] P: Name: Synthetic Prop\n[p1] P: Address: Synthetic Lane\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name: Synthetic Prop"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Address: Synthetic Lane"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-agent-details-agent-name-code-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent Details ⏎ Agent Name: Synthetic Agent ⏎ Agent Code: SYN99\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details\nAgent Name: Synthetic Agent\nAgent Code: SYN99"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-agent-details-agent-name-code-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent Details\n[p1] P: Agent Name: Synthetic Agent\n[p1] P: Agent Code: SYN99\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Agent Name: Synthetic Agent"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Agent Code: SYN99"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-tpa-details-tpa-name-helpline-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: TPA Details ⏎ TPA Name: Synthetic TPA ⏎ TPA Helpline: 1800000000\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA Details\nTPA Name: Synthetic TPA\nTPA Helpline: 1800000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-tpa-details-tpa-name-helpline-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: TPA Details\n[p1] P: TPA Name: Synthetic TPA\n[p1] P: TPA Helpline: 1800000000\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA Details"
+            },
+            {
+              "tag": "paragraph",
+              "text": "TPA Name: Synthetic TPA"
+            },
+            {
+              "tag": "paragraph",
+              "text": "TPA Helpline: 1800000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-intermediary-details-name-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Intermediary Details: ⏎ Intermediary Name: Synthetic Broker ⏎ Licence: SYN\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Intermediary Details:\nIntermediary Name: Synthetic Broker\nLicence: SYN"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-intermediary-details-name-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Intermediary Details:\n[p1] P: Intermediary Name: Synthetic Broker\n[p1] P: Licence: SYN\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Intermediary Details:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Intermediary Name: Synthetic Broker"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Licence: SYN"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-proposer-signature-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Signature:\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Signature:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-drop-blank-proposer-signature-sep"
+      ]
+    },
+    {
+      "id": "r1d-drop-blank-nominee-relationship-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Relationship:\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Relationship:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-drop-blank-nominee-relationship-sep"
+      ]
+    },
+    {
+      "id": "r1d-drop-blank-nominee-date-of-birth-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Date of Birth:\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Date of Birth:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-drop-blank-nominee-date-of-birth-sep"
+      ]
+    },
+    {
+      "id": "r1d-drop-blank-tpa-helpline-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: TPA Helpline:\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA Helpline:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-drop-blank-tpa-helpline-sep"
+      ]
+    },
+    {
+      "id": "r1d-drop-blank-agent-contact-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent Contact:\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Contact:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [
+        "r1d-drop-blank-agent-contact-sep"
+      ]
+    },
+    {
+      "id": "r1d-drop-blank-agent-contact-policy-no-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent Contact: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Contact:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-agent-contact-policy-no-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent Contact:\n[p1] P: Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Contact:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-proposer-occupation-policy-no-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Occupation: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Occupation:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-proposer-occupation-policy-no-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Occupation:\n[p1] P: Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Occupation:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-policyholder-signature-date-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Policyholder Signature: ⏎ Date: 01/01/2026\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policyholder Signature:\nDate: 01/01/2026"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-policyholder-signature-date-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Policyholder Signature:\n[p1] P: Date: 01/01/2026\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policyholder Signature:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Date: 01/01/2026"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-nominee-relationship-policy-no-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Relationship: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Relationship:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-nominee-relationship-policy-no-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Relationship:\n[p1] P: Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Relationship:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-agent-licence-policy-no-adj",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent Licence: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Licence:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-blank-agent-licence-policy-no-sep",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent Licence:\n[p1] P: Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Licence:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-kv-insured-person-n-after-policy-details",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Policy Details ⏎ Insured Person 1: Tara Rao ⏎ Relationship: Self ⏎ Insured Person 2: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policy Details\nInsured Person 1: Tara Rao\nRelationship: Self\nInsured Person 2: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-kv-name-rel-after-policy-details",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Policy Details ⏎ Name: Tara Rao ⏎ Relationship: Self ⏎ Name: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policy Details\nName: Tara Rao\nRelationship: Self\nName: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-kv-insured-name-after-nominee-details",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Insured Name: Tara Rao ⏎ Relationship: Self ⏎ Insured Name: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nInsured Name: Tara Rao\nRelationship: Self\nInsured Name: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-kv-insured-person-n-after-proposer-details",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details: ⏎ Proposer Name: Tara Rao ⏎ Insured Person 1: Tara Rao ⏎ Relationship: Self ⏎ Insured Person 2: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details:\nProposer Name: Tara Rao\nInsured Person 1: Tara Rao\nRelationship: Self\nInsured Person 2: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d-drop-kv-insured-person-n-after-agent-blank",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Agent: ⏎ Insured Person 1: Tara Rao ⏎ Relationship: Self ⏎ Insured Person 2: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent:\nInsured Person 1: Tara Rao\nRelationship: Self\nInsured Person 2: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-proposer-name-mobile-then-heading-para-then-table",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details ⏎ Proposer Name: Tara Rao ⏎ Mobile: 9000000000\n[p1] P: Insured Persons Details\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details\nProposer Name: Tara Rao\nMobile: 9000000000"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Insured Persons Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-proposer-name-mobile-then-titled-table",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details ⏎ Proposer Name: Tara Rao ⏎ Mobile: 9000000000\n[p1] T: Details of Insured Persons / Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details\nProposer Name: Tara Rao\nMobile: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Details of Insured Persons</td></tr><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-proposer-name-mobile-then-name-of-insured-header",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details ⏎ Proposer Name: Tara Rao ⏎ Mobile: 9000000000\n[p1] T: Name of Insured | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details\nProposer Name: Tara Rao\nMobile: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name of Insured</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-nominee-name-nominee-relationship-then-titled-table",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Nominee Relationship: Wife\n[p1] T: Details of Insured Persons / Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nNominee Relationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Details of Insured Persons</td></tr><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-proposer-details-name-relationship-self-plain-table",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Proposer Details: ⏎ Name: Tara Rao ⏎ Relationship: Self\n[p1] T: Name | Relationship | Age / Tara Rao | Self | 40 / Dev Rao | Son | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details:\nName: Tara Rao\nRelationship: Self"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Tara Rao</td><td>Self</td><td>40</td></tr><tr><td>Dev Rao</td><td>Son</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-insured-person-no-number-kv",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Policy Details ⏎ Insured Person: Tara Rao ⏎ Relationship: Self ⏎ Insured Person: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policy Details\nInsured Person: Tara Rao\nRelationship: Self\nInsured Person: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-name-of-insured-kv",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Name of Insured: Tara Rao ⏎ Relationship: Self ⏎ Name of Insured: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Name of Insured: Tara Rao\nRelationship: Self\nName of Insured: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-insured-person-1-kv-no-heading",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Insured Person 1: Tara Rao ⏎ Relationship: Self ⏎ Insured Person 2: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Insured Person 1: Tara Rao\nRelationship: Self\nInsured Person 2: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d2-member-1-kv",
+      "direction": "drop",
+      "source": "R1d",
+      "wantMembers": 2,
+      "wantNames": [
+        "Dev Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Member 1 Name: Tara Rao ⏎ Relationship: Self ⏎ Member 2 Name: Dev Rao ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Member 1 Name: Tara Rao\nRelationship: Self\nMember 2 Name: Dev Rao\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d3-nominee-details-colon",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d3-agent-details-colon",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Agent Details:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d3-tpa-information-colon",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: TPA Information:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA Information:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "r1d3-proposer-particulars-colon",
+      "direction": "leak",
+      "source": "R1d",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Proposer Particulars:\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Particulars:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l1",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 4,
+      "wantNames": [
+        "Asha Verma",
+        "Kabir Verma",
+        "Ravi Verma",
+        "Sunita Verma"
+      ],
+      "text": "[p1] headline: Northwind Health-style (synthetic) - Family Floater Policy Schedule\n[p1] P: Policy number: SYN-100001\n[p1] T: Sr No | Insured Name | Relationship | Age | Pre-existing Condition / 1 | Ravi Verma | Self | 42 | None / 2 | Asha Verma | Spouse | 39 | None / 3 | Kabir Verma | Son | 12 | None\n[p2] T: 4 | Sunita Verma | Mother | 66 | Diabetes Mellitus\n[p2] P: Sum insured: Rs. 5,00,000 floater",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Northwind Health-style (synthetic) - Family Floater Policy Schedule"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100001"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Sr No</td><td>Insured Name</td><td>Relationship</td><td>Age</td><td>Pre-existing Condition</td></tr><tr><td>1</td><td>Ravi Verma</td><td>Self</td><td>42</td><td>None</td></tr><tr><td>2</td><td>Asha Verma</td><td>Spouse</td><td>39</td><td>None</td></tr><tr><td>3</td><td>Kabir Verma</td><td>Son</td><td>12</td><td>None</td></tr></table>"
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>4</td><td>Sunita Verma</td><td>Mother</td><td>66</td><td>Diabetes Mellitus</td></tr></table>"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Sum insured: Rs. 5,00,000 floater"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l2",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 4,
+      "wantNames": [
+        "Arjun Iyer",
+        "Biju Thomas",
+        "Leela Iyer",
+        "Meera Iyer"
+      ],
+      "text": "[p1] headline: Harborline Care-style (synthetic) - Policy Schedule\n[p1] P: Policy number: SYN-100002\n[p1] T: Name of Insured | Relation to Proposer | Age / Arjun Iyer | Self | 45 / Meera Iyer | Wife | 41 / Leela Iyer | Daughter | 9 / Biju Thomas | Father-in-law | 70",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Harborline Care-style (synthetic) - Policy Schedule"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100002"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name of Insured</td><td>Relation to Proposer</td><td>Age</td></tr><tr><td>Arjun Iyer</td><td>Self</td><td>45</td></tr><tr><td>Meera Iyer</td><td>Wife</td><td>41</td></tr><tr><td>Leela Iyer</td><td>Daughter</td><td>9</td></tr><tr><td>Biju Thomas</td><td>Father-in-law</td><td>70</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l3",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 3,
+      "wantNames": [
+        "Farhan Qureshi",
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] headline: Crestview Assurance-style (synthetic) - Schedule of Insured Persons\n[p1] P: Policy number: SYN-100003\n[p1] T: Insured Person | Relationship | Age / Nazia Qureshi | Self | 36 / Farhan Qureshi | Husband | 38 / Imran Qureshi | Son | 6",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Crestview Assurance-style (synthetic) - Schedule of Insured Persons"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100003"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Person</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Self</td><td>36</td></tr><tr><td>Farhan Qureshi</td><td>Husband</td><td>38</td></tr><tr><td>Imran Qureshi</td><td>Son</td><td>6</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l4",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 4,
+      "wantNames": [
+        "Ananya Das",
+        "Harjit Sandhu",
+        "Joydeep Das",
+        "Paromita Das"
+      ],
+      "text": "[p1] headline: Meridian General-style (synthetic) - Members Covered\n[p1] P: Policy number: SYN-100004\n[p1] T: Insured Name | Joydeep Das | Paromita Das | Ananya Das | Harjit Sandhu / Relationship | Self | Spouse | Mother | Father / Age | 47 | 44 | 71 | 74",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Meridian General-style (synthetic) - Members Covered"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100004"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Name</td><td>Joydeep Das</td><td>Paromita Das</td><td>Ananya Das</td><td>Harjit Sandhu</td></tr><tr><td>Relationship</td><td>Self</td><td>Spouse</td><td>Mother</td><td>Father</td></tr><tr><td>Age</td><td>47</td><td>44</td><td>71</td><td>74</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l5",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 4,
+      "wantNames": [
+        "Joydeep Das",
+        "Sneha Rao",
+        "Tara Rao",
+        "Vikram Rao"
+      ],
+      "text": "[p1] headline: Silverleaf Health-style (synthetic) - Policy Schedule\n[p1] P: Policy number: SYN-100005\n[p1] T: Role | Name | Age / Proposer | Vikram Rao | 43 / Spouse | Sneha Rao | 40 / Son | Joydeep Das | 14 / Daughter | Tara Rao | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Silverleaf Health-style (synthetic) - Policy Schedule"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100005"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Role</td><td>Name</td><td>Age</td></tr><tr><td>Proposer</td><td>Vikram Rao</td><td>43</td></tr><tr><td>Spouse</td><td>Sneha Rao</td><td>40</td></tr><tr><td>Son</td><td>Joydeep Das</td><td>14</td></tr><tr><td>Daughter</td><td>Tara Rao</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l6",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 3,
+      "wantNames": [
+        "Gurpreet Sandhu",
+        "Harjit Sandhu",
+        "Kabir Verma"
+      ],
+      "text": "[p1] headline: Lakeshore Mutual-style (synthetic) - Insured Members\n[p1] P: Policy number: SYN-100006\n[p1] P: 1. Gurpreet Sandhu - Self - age 40\n[p1] P: 2. Harjit Sandhu - Spouse - age 38\n[p1] P: 3. Kabir Verma - Son - age 8",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Lakeshore Mutual-style (synthetic) - Insured Members"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100006"
+            },
+            {
+              "tag": "paragraph",
+              "text": "1. Gurpreet Sandhu - Self - age 40"
+            },
+            {
+              "tag": "paragraph",
+              "text": "2. Harjit Sandhu - Spouse - age 38"
+            },
+            {
+              "tag": "paragraph",
+              "text": "3. Kabir Verma - Son - age 8"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l7",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] headline: Riverbend Health-style (synthetic) - Parents Policy Schedule\n[p1] P: Policy number: SYN-100007\n[p1] P: Proposer (premium payer, not insured): Farhan Qureshi\n[p1] T: Insured Name | Relationship to Proposer | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Riverbend Health-style (synthetic) - Parents Policy Schedule"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100007"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Proposer (premium payer, not insured): Farhan Qureshi"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Name</td><td>Relationship to Proposer</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l8",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 3,
+      "wantNames": [
+        "Gurpreet Sandhu",
+        "Harjit Sandhu",
+        "Kabir Verma"
+      ],
+      "text": "[p1] headline: Sundial Care-style (synthetic) - Bima Suchi\n[p1] P: Policy number: SYN-100008\n[p1] T: Naam | Rishta | Umar / Gurpreet Sandhu | Self | 41 / Harjit Sandhu | Patni | 39 / Kabir Verma | Beta | 7",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Sundial Care-style (synthetic) - Bima Suchi"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100008"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Naam</td><td>Rishta</td><td>Umar</td></tr><tr><td>Gurpreet Sandhu</td><td>Self</td><td>41</td></tr><tr><td>Harjit Sandhu</td><td>Patni</td><td>39</td></tr><tr><td>Kabir Verma</td><td>Beta</td><td>7</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l9",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 4,
+      "wantNames": [
+        "Biju Thomas",
+        "Sneha Rao",
+        "Tara Rao",
+        "Vikram Rao"
+      ],
+      "text": "[p1] headline: Ironbark Health-style (synthetic) - Policy Schedule\n[p1] P: Policy number: SYN-100009\n[p1] T: Insured Name | Relationship | Age / Sneha Rao | Self | 39 / Vikram Rao | Spouse | 42 / Tara Rao | Child | 11 / Biju Thomas | Parent | 69",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Ironbark Health-style (synthetic) - Policy Schedule"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100009"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Sneha Rao</td><td>Self</td><td>39</td></tr><tr><td>Vikram Rao</td><td>Spouse</td><td>42</td></tr><tr><td>Tara Rao</td><td>Child</td><td>11</td></tr><tr><td>Biju Thomas</td><td>Parent</td><td>69</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l10",
+      "direction": "drop",
+      "source": "L-layout",
+      "wantMembers": 2,
+      "wantNames": [
+        "Arjun Iyer",
+        "Meera Iyer"
+      ],
+      "text": "[p1] headline: Quillstone Health-style (synthetic) - Policy Cover\n[p1] P: Policy number: SYN-100010\n[p1] P: Insured members are listed on page 2\n[p2] T: Insured Name | Relationship | Age / Meera Iyer | Self | 37 / Arjun Iyer | Spouse | 39",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Quillstone Health-style (synthetic) - Policy Cover"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100010"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Insured members are listed on page 2"
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Meera Iyer</td><td>Self</td><td>37</td></tr><tr><td>Arjun Iyer</td><td>Spouse</td><td>39</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "layout-l11",
+      "direction": "leak",
+      "source": "L-layout",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] headline: Oakridge General-style (synthetic) - Policy Contacts\n[p1] P: Policy number: SYN-100011\n[p1] T: Role | Name / Nominee | Gurpreet Sandhu / Agent | Harjit Sandhu / TPA contact | Paromita Das",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "headline",
+              "text": "Oakridge General-style (synthetic) - Policy Contacts"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Policy number: SYN-100011"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Role</td><td>Name</td></tr><tr><td>Nominee</td><td>Gurpreet Sandhu</td></tr><tr><td>Agent</td><td>Harjit Sandhu</td></tr><tr><td>TPA contact</td><td>Paromita Das</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-kv-insured-person-numbered-son",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 3,
+      "wantNames": [
+        "Asha Verma",
+        "Kabir Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] P: Insured Person 1: Ravi Verma ⏎ Relationship: Self ⏎ Insured Person 2: Asha Verma ⏎ Relationship: Spouse ⏎ Insured Person 3: Kabir Verma ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Insured Person 1: Ravi Verma\nRelationship: Self\nInsured Person 2: Asha Verma\nRelationship: Spouse\nInsured Person 3: Kabir Verma\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-kv-member-numbered-name",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 3,
+      "wantNames": [
+        "Asha Verma",
+        "Kabir Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] P: Member 1 Name: Ravi Verma ⏎ Relationship: Self ⏎ Member 2 Name: Asha Verma ⏎ Relationship: Spouse ⏎ Member 3 Name: Kabir Verma ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Member 1 Name: Ravi Verma\nRelationship: Self\nMember 2 Name: Asha Verma\nRelationship: Spouse\nMember 3 Name: Kabir Verma\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-kv-insured-person-numbered-blocks",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Kabir Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] P: Insured Person 1: Ravi Verma\n[p1] P: Relationship: Self\n[p1] P: Insured Person 2: Kabir Verma\n[p1] P: Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Insured Person 1: Ravi Verma"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Self"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Insured Person 2: Kabir Verma"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-kv-insured-person-numbered-after-nominee-record",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Kabir Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Relationship: Wife\n[p1] P: Insured Person 1: Ravi Verma ⏎ Relationship: Self ⏎ Insured Person 2: Kabir Verma ⏎ Relationship: Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nRelationship: Wife"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Insured Person 1: Ravi Verma\nRelationship: Self\nInsured Person 2: Kabir Verma\nRelationship: Son"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-kv-member-numbered-no-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Member 1 Name: Nazia Qureshi ⏎ Relationship: Mother ⏎ Member 2 Name: Imran Qureshi ⏎ Relationship: Father",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Member 1 Name: Nazia Qureshi\nRelationship: Mother\nMember 2 Name: Imran Qureshi\nRelationship: Father"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-split-nominee-details-then-member-heading-and-table",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee\n[p1] P: Details\n[p1] T: Name | Relationship | Age / Synthetic Nominee | Son | 12\n[p1] P: Insured Persons\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Insured Persons"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-g2-record-then-parents-adj",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details: ⏎ Name: Synthetic Nominee ⏎ Relationship: Wife\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:\nName: Synthetic Nominee\nRelationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-g2-record-then-parents-sep",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details:\n[p1] P: Name: Synthetic Nominee\n[p1] P: Relationship: Wife\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Name: Synthetic Nominee"
+            },
+            {
+              "tag": "paragraph",
+              "text": "Relationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-name-relation-keys-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Nominee Relationship: Wife\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nNominee Relationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-proposer-record-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Proposer Details ⏎ Proposer Name: Farhan Qureshi ⏎ Mobile: 9000000000\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details\nProposer Name: Farhan Qureshi\nMobile: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-proposer-heading-only-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Proposer Details\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Proposer Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-agent-record-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Agent Details ⏎ Agent Name: Synthetic Agent ⏎ Agent Code: SYN99\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details\nAgent Name: Synthetic Agent\nAgent Code: SYN99"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-tpa-record-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: TPA Details: ⏎ TPA Name: Synthetic Administrator\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA Details:\nTPA Name: Synthetic Administrator"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-blank-tpa-label-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: TPA: ⏎ Policy No: SYN-1\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "TPA:\nPolicy No: SYN-1"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-only-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "Structurally identical to the nominee leak rows (party heading directly above, plain Name/Relationship/Age table, no Self, no member column). Expected known residual."
+    },
+    {
+      "id": "new-nominee-share-line-then-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: NOMINEE DETAILS ⏎ Nominee Share: 100%\n[p1] T: Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "NOMINEE DETAILS\nNominee Share: 100%"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "Structurally identical to r1c-h4-h1-nominee-details-nominee-share-100-adj. Expected known residual."
+    },
+    {
+      "id": "new-nominee-heading-then-parents-sum-insured",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Relationship | Sum Insured / Nazia Qureshi | Mother | 500000 / Imran Qureshi | Father | 500000",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Sum Insured</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>500000</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>500000</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-parents-ped",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Relationship | Pre-existing Disease / Nazia Qureshi | Mother | Diabetes / Imran Qureshi | Father | None",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Pre-existing Disease</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>Diabetes</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>None</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-parents-dob",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Relationship | Date of Birth / Nazia Qureshi | Mother | 01/01/1961 / Imran Qureshi | Father | 01/01/1957",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Date of Birth</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>01/01/1961</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>01/01/1957</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-parents-insured-since",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Relationship | Insured Since / Nazia Qureshi | Mother | 01/04/2019 / Imran Qureshi | Father | 01/04/2019",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Insured Since</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>01/04/2019</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>01/04/2019</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-minor-nominee-dob",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Relationship | Date of Birth / Synthetic Nominee | Son | 01/01/2014",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Date of Birth</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>01/01/2014</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "A minor nominee printed with a date of birth and no Share or Appointee column. Date of birth counts as member evidence, so this reads: expected known residual (a leak, one tap in S2)."
+    },
+    {
+      "id": "new-no-heading-nominee-table-share-column",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] T: Name | Relationship | Share % / Synthetic Nominee | Son | 100",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Share %</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>100</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-no-heading-nominee-table-appointee-column",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] T: Name | Relationship | Age | Appointee / Synthetic Nominee | Son | 12 | Synthetic Appointee",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Appointee</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td><td>Synthetic Appointee</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-no-heading-nominee-titled-table",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] T: Nominee Details / Name | Relationship | Age / Synthetic Nominee | Son | 12",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Nominee Details</td></tr><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>12</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-then-nominee-share-table",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age / Ravi Verma | Self | 42 / Asha Verma | Spouse | 39\n[p1] T: Name | Relationship | Share % / Synthetic Nominee | Son | 100",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td></tr></table>"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Share %</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>100</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-self-table",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Arjun Iyer",
+        "Meera Iyer"
+      ],
+      "text": "[p1] P: Nominee Details:\n[p1] T: Name | Relationship | Age / Arjun Iyer | Self | 41 / Meera Iyer | Spouse | 38",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Arjun Iyer</td><td>Self</td><td>41</td></tr><tr><td>Meera Iyer</td><td>Spouse</td><td>38</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-agent-heading-then-insured-titled-table",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Agent Details:\n[p1] T: Insured Persons / Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Agent Details:"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Persons</td></tr><tr><td>Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-insured-name-header",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] T: Insured Name | Relationship | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Name</td><td>Relationship</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-relation-header-names-proposer-not-party",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] P: Nominee Details ⏎ Nominee Name: Synthetic Nominee ⏎ Relationship: Wife\n[p1] T: Name | Relationship with Proposer | Age / Nazia Qureshi | Mother | 64 / Imran Qureshi | Father | 68",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details\nNominee Name: Synthetic Nominee\nRelationship: Wife"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship with Proposer</td><td>Age</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-insured-table-with-nominee-columns",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Insured Name | Relationship | Nominee Name | Nominee Relationship / Ravi Verma | Self | Synthetic Nominee | Son / Asha Verma | Spouse | Synthetic Nominee | Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Insured Name</td><td>Relationship</td><td>Nominee Name</td><td>Nominee Relationship</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>Synthetic Nominee</td><td>Son</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>Synthetic Nominee</td><td>Son</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-tpa-id-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | TPA ID / Ravi Verma | Self | 42 | SYN-T1 / Asha Verma | Spouse | 39 | SYN-T2",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>TPA ID</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>SYN-T1</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>SYN-T2</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-copay-percentage-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Co-pay Percentage / Ravi Verma | Self | 42 | 10 / Asha Verma | Spouse | 39 | 10",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Co-pay Percentage</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>10</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>10</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-tpa-id-column-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | TPA ID / Nazia Qureshi | Mother | 64 | SYN-T1 / Imran Qureshi | Father | 68 | SYN-T2",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>TPA ID</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td><td>SYN-T1</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td><td>SYN-T2</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-copay-percentage-column-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Co-pay Percentage / Nazia Qureshi | Mother | 64 | 20 / Imran Qureshi | Father | 68 | 20",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Co-pay Percentage</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td><td>20</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td><td>20</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-hospital-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Preferred Hospital / Ravi Verma | Self | 42 | Synthetic Care / Asha Verma | Spouse | 39 | Synthetic Care",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Preferred Hospital</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>Synthetic Care</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>Synthetic Care</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-employer-column-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Employer / Ravi Verma | Self | Synthetic Ltd / Asha Verma | Spouse | Synthetic Ltd",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Employer</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>Synthetic Ltd</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>Synthetic Ltd</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-agent-code-column-parents",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Imran Qureshi",
+        "Nazia Qureshi"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Agent Code / Nazia Qureshi | Mother | 64 | SYN / Imran Qureshi | Father | 68 | SYN",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Agent Code</td></tr><tr><td>Nazia Qureshi</td><td>Mother</td><td>64</td><td>SYN</td></tr><tr><td>Imran Qureshi</td><td>Father</td><td>68</td><td>SYN</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-member-table-plain-header-nominee-share-columns-self",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Asha Verma",
+        "Ravi Verma"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Nominee | Share % / Ravi Verma | Self | 42 | Synthetic Nominee | 100 / Asha Verma | Spouse | 39 | Synthetic Nominee | 100",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee</td><td>Share %</td></tr><tr><td>Ravi Verma</td><td>Self</td><td>42</td><td>Synthetic Nominee</td><td>100</td></tr><tr><td>Asha Verma</td><td>Spouse</td><td>39</td><td>Synthetic Nominee</td><td>100</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-no-heading-nominee-table-dob-and-share",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] T: Name | Relationship | Date of Birth | Share % / Synthetic Nominee | Son | 01/01/2014 | 100",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Date of Birth</td><td>Share %</td></tr><tr><td>Synthetic Nominee</td><td>Son</td><td>01/01/2014</td><td>100</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-label-first-card",
+      "direction": "leak",
+      "source": "new",
+      "wantMembers": 0,
+      "wantNames": [],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Synthetic Nominee / Relationship | Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Synthetic Nominee</td></tr><tr><td>Relationship</td><td>Son</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-nominee-heading-then-label-first-self-card",
+      "direction": "drop",
+      "source": "new",
+      "wantMembers": 2,
+      "wantNames": [
+        "Sneha Rao",
+        "Tara Rao"
+      ],
+      "text": "[p1] P: Nominee Details\n[p1] T: Name | Sneha Rao / Relation | Self / Name | Tara Rao / Relation | Daughter",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Nominee Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Sneha Rao</td></tr><tr><td>Relation</td><td>Self</td></tr><tr><td>Name</td><td>Tara Rao</td></tr><tr><td>Relation</td><td>Daughter</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": []
+    },
+    {
+      "id": "new-parents-table-nominee-name-columns",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] T: Name | Relationship | Date of Birth | Sum Insured | Nominee Name | Nominee Relationship / Synth F | Father | 01/01/1955 | 500000 | Synth S | Son / Synth M | Mother | 01/01/1955 | 500000 | Synth S | Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Date of Birth</td><td>Sum Insured</td><td>Nominee Name</td><td>Nominee Relationship</td></tr><tr><td>Synth F</td><td>Father</td><td>01/01/1955</td><td>500000</td><td>Synth S</td><td>Son</td></tr><tr><td>Synth M</td><td>Mother</td><td>01/01/1955</td><td>500000</td><td>Synth S</td><td>Son</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: nominee columns beside a plain Name column describe each insured member; the table is a member table."
+    },
+    {
+      "id": "new-parents-table-bare-nominee-column",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Nominee / Synth F | Father | 70 | Synth S / Synth M | Mother | 70 | Synth S",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee</td></tr><tr><td>Synth F</td><td>Father</td><td>70</td><td>Synth S</td></tr><tr><td>Synth M</td><td>Mother</td><td>70</td><td>Synth S</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: bare Nominee column inside a member table."
+    },
+    {
+      "id": "new-insured-line-parents-nominee-relationship",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] P: Insured Persons\n[p1] T: Name | Relationship | Sum Insured | Nominee Relationship / Synth F | Father | 500000 | Son / Synth M | Mother | 500000 | Son",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Insured Persons"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Sum Insured</td><td>Nominee Relationship</td></tr><tr><td>Synth F</td><td>Father</td><td>500000</td><td>Son</td></tr><tr><td>Synth M</td><td>Mother</td><td>500000</td><td>Son</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: plain Insured Persons line, nominee relationship column."
+    },
+    {
+      "id": "new-split-floater-repeated-header-nominee-column",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 4,
+      "wantNames": [
+        "Synth A",
+        "Synth B",
+        "Synth C",
+        "Synth D"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Nominee Name / Synth A | Self | 45 | Synth N / Synth B | Spouse | 42 | Synth N\n[p2] T: Name | Relationship | Age | Nominee Name / Synth C | Son | 12 | Synth N / Synth D | Daughter | 9 | Synth N",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee Name</td></tr><tr><td>Synth A</td><td>Self</td><td>45</td><td>Synth N</td></tr><tr><td>Synth B</td><td>Spouse</td><td>42</td><td>Synth N</td></tr></table>"
+            }
+          ]
+        },
+        {
+          "page": 2,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Nominee Name</td></tr><tr><td>Synth C</td><td>Son</td><td>12</td><td>Synth N</td></tr><tr><td>Synth D</td><td>Daughter</td><td>9</td><td>Synth N</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: floater split over two pages, header repeated with a nominee column; page 2 has no Self row."
+    },
+    {
+      "id": "new-label-first-parents-nominee-name",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] T: Name | Synth F | Synth M / Relationship | Father | Mother / Nominee Name | Synth S | Synth S",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Synth F</td><td>Synth M</td></tr><tr><td>Relationship</td><td>Father</td><td>Mother</td></tr><tr><td>Nominee Name</td><td>Synth S</td><td>Synth S</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: label-first card with a nominee name row."
+    },
+    {
+      "id": "new-group-table-premium-share-column",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 3,
+      "wantNames": [
+        "Synth E",
+        "Synth K",
+        "Synth W"
+      ],
+      "text": "[p1] P: Member Details\n[p1] T: Name | Relationship | Age | Sum Insured | Employee Premium Share / Synth E | Employee | 35 | 300000 | 100% / Synth W | Spouse | 33 | 300000 | 0 / Synth K | Son | 5 | 300000 | 0",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Member Details"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Sum Insured</td><td>Employee Premium Share</td></tr><tr><td>Synth E</td><td>Employee</td><td>35</td><td>300000</td><td>100%</td></tr><tr><td>Synth W</td><td>Spouse</td><td>33</td><td>300000</td><td>0</td></tr><tr><td>Synth K</td><td>Son</td><td>5</td><td>300000</td><td>0</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: group policy premium share is not a nominee share."
+    },
+    {
+      "id": "new-group-dependents-cost-share",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth K",
+        "Synth W"
+      ],
+      "text": "[p1] T: Name | Relationship | Age | Cost Share / Synth W | Spouse | 33 | 0 / Synth K | Son | 5 | 0",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship</td><td>Age</td><td>Cost Share</td></tr><tr><td>Synth W</td><td>Spouse</td><td>33</td><td>0</td></tr><tr><td>Synth K</td><td>Son</td><td>5</td><td>0</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: cost share column on a dependents table."
+    },
+    {
+      "id": "new-policy-holder-two-words-record-then-parents",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] P: Policy Holder Details ⏎ Policy Holder Name: Synth P ⏎ Mobile No: 9000000000\n[p1] T: Name | Relationship with Proposer | Age | Gender / Synth F | Father | 70 | M / Synth M | Mother | 66 | F",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policy Holder Details\nPolicy Holder Name: Synth P\nMobile No: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship with Proposer</td><td>Age</td><td>Gender</td></tr><tr><td>Synth F</td><td>Father</td><td>70</td><td>M</td></tr><tr><td>Synth M</td><td>Mother</td><td>66</td><td>F</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: two-word Policy Holder record printed, so the section is spent."
+    },
+    {
+      "id": "new-name-of-policy-holder-record-then-parents",
+      "direction": "drop",
+      "source": "R5",
+      "wantMembers": 2,
+      "wantNames": [
+        "Synth F",
+        "Synth M"
+      ],
+      "text": "[p1] P: Policy Holder Details ⏎ Name of Policy Holder: Synth P ⏎ Mobile No: 9000000000\n[p1] T: Name | Relationship with Proposer | Age | Gender / Synth F | Father | 70 | M / Synth M | Mother | 66 | F",
+      "pages": [
+        {
+          "page": 1,
+          "blocks": [
+            {
+              "tag": "paragraph",
+              "text": "Policy Holder Details\nName of Policy Holder: Synth P\nMobile No: 9000000000"
+            },
+            {
+              "tag": "table",
+              "text": "<table><tr><td>Name</td><td>Relationship with Proposer</td><td>Age</td><td>Gender</td></tr><tr><td>Synth F</td><td>Father</td><td>70</td><td>M</td></tr><tr><td>Synth M</td><td>Mother</td><td>66</td><td>F</td></tr></table>"
+            }
+          ]
+        }
+      ],
+      "alsoIn": [],
+      "note": "R5 review: \"Name of Policy Holder\" record printed, so the section is spent."
+    }
+  ]
+}

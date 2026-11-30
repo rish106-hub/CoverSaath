@@ -46,9 +46,10 @@ export class MemoryDocumentRepository {
   /**
    * People covered by the holding, opened. Erased members are left out. Sources, in order:
    *   1. the legacy policy_members of the holding's policy;
-   *   2. the holding's holding_members rows (migration 076) of the same policy: `confirmed` and owner-added rows are covered, a `read` row
-   *      is shown as `unconfirmed` (as printed on the schedule, not yet checked by the owner), `not_on_policy` rows are left out.
-   * A member present in both sources is listed once, with the holding_members detail added. With neither source, every member of the household.
+   *   2. the holding's holding_members rows (migration 076) of the same policy: only people the owner decided are covered, by the same rule as
+   *      coveredMemberIds (`confirmed`, or owner-added and not `not_on_policy`). A `read` row (as printed, not yet checked by the owner) and a
+   *      `not_on_policy` row are left out, so an undecided or rejected name never reaches the memory document or the chat.
+   * A member present in both sources is listed once, with the holding_members detail added. With neither source and no holding_members row at all (a legacy holding), every member of the household; a holding whose rows are all undecided or rejected lists nobody.
    * The policy is the only key the callers hold, so holding_members is reached through policy_holdings.policy_id, household-scoped.
    * [{ id, name, relationship, kind, state, sourcePageId, ageBand, conditions, page, confirmed }]
    * `state` is null only for the fallback "every household member" rows. `conditions` (listed on the schedule) and `page` are null when the
@@ -64,8 +65,15 @@ export class MemoryDocumentRepository {
       FROM holding_members slot
       JOIN policy_holdings holding ON holding.id = slot.holding_id AND holding.household_id = slot.household_id
       LEFT JOIN household_members member ON member.id = slot.member_id AND member.household_id = slot.household_id
-      WHERE slot.household_id = ? AND holding.policy_id = ? AND slot.state <> 'not_on_policy'
-      ORDER BY (slot.state = 'read'), slot.page NULLS LAST, slot.block_index NULLS LAST, slot.created_at, slot.id LIMIT 50`, [householdId, policyId]) : [];
+      WHERE slot.household_id = ? AND holding.policy_id = ?
+        AND (slot.state = 'confirmed' OR (slot.source = 'owner_added' AND slot.state <> 'not_on_policy'))
+      ORDER BY slot.page NULLS LAST, slot.block_index NULLS LAST, slot.created_at, slot.id LIMIT 50`, [householdId, policyId]) : [];
+
+    // The fallback to "every household member" is for legacy holdings that never had holding_members rows. A holding that has rows but
+    // none confirmed has an unknown cover list, never everyone (same rule as coveredMemberIds).
+    const anyHeldRow = policyId ? await this.database.one(`SELECT 1 AS found FROM holding_members slot
+      JOIN policy_holdings holding ON holding.id = slot.holding_id AND holding.household_id = slot.household_id
+      WHERE slot.household_id = ? AND holding.policy_id = ? LIMIT 1`, [householdId, policyId]) : null;
 
     // The page behind a document row, as the source_pages id the service already knows how to cite.
     const documentIds = [...new Set(held.map(slot => slot.document_id).filter(Boolean))];
@@ -96,7 +104,7 @@ export class MemoryDocumentRepository {
           continue;
         }
         const opened = this.crypto.openRow('household_members', { id: slot.linked_member_id, display_name: slot.member_display_name, relationship_label: slot.member_relationship_label }, ['display_name', 'relationship_label']);
-        const entry = { id: slot.linked_member_id, name: opened.display_name, relationship: opened.relationship_label ?? slot.relation_to_owner ?? slot.relation_printed ?? null, kind: slot.member_kind, state: 'confirmed', sourcePageId: detail.sourcePageId, ageBand: slot.member_age_band ?? null, conditions: detail.conditions, page: detail.page, confirmed: slot.state !== 'read' };
+        const entry = { id: slot.linked_member_id, name: opened.display_name, relationship: opened.relationship_label ?? slot.relation_to_owner ?? slot.relation_printed ?? null, kind: slot.member_kind, state: slot.state, sourcePageId: detail.sourcePageId, ageBand: slot.member_age_band ?? null, conditions: detail.conditions, page: detail.page, confirmed: slot.state !== 'read' };
         byMember.set(entry.id, entry);
         covered.push(entry);
       } else {
@@ -104,7 +112,7 @@ export class MemoryDocumentRepository {
         covered.push({ id: slot.id, name: detail.printedName, relationship: slot.relation_printed ?? null, kind: 'policyholder', state: 'unconfirmed', sourcePageId: detail.sourcePageId, ageBand: null, conditions: detail.conditions, page: detail.page, confirmed: false });
       }
     }
-    const rows = covered.length > 0 ? covered : (await this.database.many(
+    const rows = covered.length > 0 ? covered : anyHeldRow ? [] : (await this.database.many(
       'SELECT member.*, NULL AS membership_state, NULL AS source_page_id FROM household_members member WHERE member.household_id = ? ORDER BY member.created_at, member.id LIMIT 50', [householdId])).map(row => {
       const opened = this.crypto.openRow('household_members', row, ['display_name', 'relationship_label']);
       return { id: row.id, name: opened.display_name, relationship: opened.relationship_label ?? null, kind: row.member_kind, state: null, sourcePageId: null, ageBand: row.age_band ?? null, conditions: null, page: null, confirmed: false };

@@ -1,22 +1,26 @@
-import { createHash } from 'node:crypto';
-import { householdLock } from '../database/postgres/locks.js';
-import { pedWaitingFor } from '../../features/insurance-rules/index.js';
-import { proposeMatches } from '../../features/policy-members/index.js';
-import { checkSetupAnswer, describeStep, nextStep, setupRevision } from '../../features/holding-setup/index.js';
-import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
-
 // Holding setup service (chat-quality plan T2.2): serves the 4-5 button setup steps of one holding and applies the owner's answers.
 // The step machine (src/features/holding-setup) decides which step is next and what its buttons are; this service only loads the state
 // it needs, checks an answer with the machine, writes it through the existing repositories, and records a monotonic revision.
 // Why a stored revision: the machine's own revision is a count of recorded facts, and a removed member, a revoked grant or a deleted
 // declaration lowers that count, so an old ifMatch could match again. policy_holdings.setup_revision (migration 077) only grows.
 // Why a stored answer hash: a double-submit of the same answer must return the current step, not a conflict and not a second write.
+// Why the hash is keyed (HMAC under the data key, blindIndex) and not plain sha256: answers are a small closed set (condition chips, relations),
+// so a plain digest of a known answer could be guessed offline from a database copy. Member erasure clears the hash (erasure-repository.js).
 // Deterministic code only: no model, no provider. The one outside read is the existing confirm-product path of the first step.
 // Names and conditions are personal data of the owner's family: they are never logged; events carry ids, the step and an outcome.
 // FOR LEGAL REVIEW: the wording of the ready summary below, and the storing of declared conditions of family members, children included.
+import { householdLock } from '../database/postgres/locks.js';
+import { resolveColumnCrypto } from '../security/column-crypto.js';
+import { requireGrant } from '../repositories/holdings-common.js';
+import { pedWaitingFor } from '../../features/insurance-rules/index.js';
+import { proposeMatches } from '../../features/policy-members/index.js';
+import { checkSetupAnswer, describeStep, nextStep, setupRevision } from '../../features/holding-setup/index.js';
+import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
 
 const CHECK_ANSWER_TO_FLAG = Object.freeze({ yes: true, no: false, unsure: null });
 const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
+// Statuses that carry a value the owner may be shown: a reading not yet verified, the owner's own statement, a reviewed reference.
+const USABLE_FACT_STATUSES = new Set(['extracted_unverified', 'user_confirmed', 'reviewed_reference']);
 const GRANT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const BODY_KEYS = ['step', 'answers', 'inputKind', 'ifMatch', 'consentGrantId'];
 
@@ -44,7 +48,7 @@ function canonical(value) {
   if (value && typeof value === 'object') return `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical(value[key])}`).join(',')}}`;
   return JSON.stringify(value) ?? 'null';
 }
-const hashAnswer = ({ step, ifMatch, answers, inputKind }) => createHash('sha256').update(canonical({ step, ifMatch, answers, inputKind })).digest('hex');
+const ANSWER_HASH_LABEL = 'policy_holdings.setup_last_answer_hash';
 
 const formatDay = iso => {
   const [year, month, day] = String(iso).split('-').map(Number);
@@ -55,11 +59,13 @@ const formatDay = iso => {
 const unwrapped = fact => (fact?.value && typeof fact.value === 'object' && 'value' in fact.value ? fact.value.value : fact?.value) ?? null;
 
 export function createHoldingSetupService({
-  database, policyHoldings, memberRepository, declarations, households, app, consents, readPolicyFacts, clock = () => new Date(), onEvent = () => {},
+  database, policyHoldings, memberRepository, declarations, households, app, consents, readPolicyFacts, columnCrypto = null, clock = () => new Date(), onEvent = () => {},
 }) {
   for (const [name, dependency] of Object.entries({ database, policyHoldings, memberRepository, declarations, households, app, consents, readPolicyFacts })) {
     if (!dependency) throw new TypeError(`${name} is required.`);
   }
+  const crypto = columnCrypto ?? resolveColumnCrypto();
+  const hashAnswer = ({ step, ifMatch, answers, inputKind }) => crypto.blindIndex(ANSWER_HASH_LABEL, canonical({ step, ifMatch, answers, inputKind }));
   const emit = event => { try { onEvent(event); } catch { /* observability never breaks setup */ } };
 
   async function currentGrantId({ householdId, adultId, named }) {
@@ -132,11 +138,17 @@ export function createHoldingSetupService({
       const waiting = facts.find(fact => fact.factKey === 'waiting_ped');
       const start = facts.find(fact => fact.factKey === 'start_date');
       const period = facts.find(fact => fact.factKey === 'policy_period');
-      const days = unwrapped(waiting)?.days;
-      const startIso = unwrapped(start)?.iso ?? unwrapped(period)?.startIso ?? null;
+      // A conflicting or unknown fact is not a value: using its number would print a "covered from" date nobody established.
+      const usable = fact => (fact && USABLE_FACT_STATUSES.has(fact.status) ? fact : null);
+      const usableWaiting = usable(waiting);
+      const usableStart = usable(start);
+      const usablePeriod = usable(period);
+      const days = unwrapped(usableWaiting)?.days;
+      const startIso = unwrapped(usableStart)?.iso ?? unwrapped(usablePeriod)?.startIso ?? null;
+      const startFact = unwrapped(usableStart)?.iso ? usableStart : usablePeriod;
       return {
-        waitingPed: Number.isInteger(days) ? { days, factId: waiting.sourceIds?.[0] ?? 'waiting_ped', status: waiting.status } : null,
-        coverStart: startIso ? { date: startIso, factId: (start ?? period).sourceIds?.[0] ?? 'start_date', status: (start ?? period).status } : null,
+        waitingPed: Number.isInteger(days) ? { days, factId: usableWaiting.sourceIds?.[0] ?? 'waiting_ped', status: usableWaiting.status } : null,
+        coverStart: startIso && startFact ? { date: startIso, factId: startFact.sourceIds?.[0] ?? 'start_date', status: startFact.status } : null,
       };
     } catch {
       // Missing or unreadable facts leave the PED result unknown; setup itself must not fail on them.
@@ -176,9 +188,24 @@ export function createHoldingSetupService({
     return people;
   }
 
-  async function buildView({ holding, principal, revision }) {
+  // The candidate the policy step shows: product and insurer names only, never the UIN. Without `products` (or when detection fails)
+  // the step shows no candidate and a confirmation cannot match one.
+  async function shownCandidate({ holding, principal, products }) {
+    if (!products) return [];
+    try {
+      const document = await products.loadDocument();
+      const { candidates } = await products.holdingProducts.candidates({ holding, document, adultUserId: principal.adultId });
+      const best = bestCandidate(candidates);
+      return best ? [{ candidateId: best.candidateId, insurerName: best.insurerName, productName: best.productName }] : [];
+    } catch {
+      return [];
+    }
+  }
+
+  async function buildView({ holding, principal, revision, products = null }) {
     const state = await loadState({ holding, principal });
     const view = { ...describeStep(state), revision };
+    if (view.step === 'confirm_policy') view.items = await shownCandidate({ holding, principal, products });
     if (view.step === 'confirm_people' && state.members.length === 0) {
       view.householdMembers = state.householdMembers.map(member => ({ memberId: member.id, displayName: member.displayName }));
     }
@@ -203,6 +230,9 @@ export function createHoldingSetupService({
   async function applyPeople({ holding, principal, grantId, state, answers }) {
     const { householdId } = holding;
     const adultId = principal.adultId;
+    // Naming who is covered is the owner's statement about family members, so it needs the same grant as declaring conditions.
+    // Rows are written one by one by repositories that do not check it, so it is checked once here, before the first write.
+    await requireGrant(database, { householdId, grantId, purpose: 'profile_intake', subjectAdultId: adultId, now: clock().toISOString() });
     const owner = ownerMemberOf(state.householdMembers);
     const confirmed = answers.members.filter(entry => entry.action === 'confirm');
     // Printed relations are relative to the proposer, so they help matching only when the printed Self row was answered "Me".
@@ -210,9 +240,13 @@ export function createHoldingSetupService({
     const linked = new Set(state.members.filter(row => row.state === 'confirmed' && row.memberId).map(row => row.memberId));
     const pool = state.householdMembers.filter(member => !linked.has(member.id) && member.id !== owner?.id)
       .map(member => ({ memberId: member.id, householdId, name: member.displayName, relationship: member.relationship }));
-    const printed = confirmed.filter(entry => entry.relationToOwner !== 'self' && entry.nameFix === undefined).map(entry => {
+    // A corrected name is matched by name like any printed name, so "fix the name" onto an existing household member links that member
+    // instead of creating a duplicate dependent. The printed relation belongs to the printed spelling, so it is not used with a fixed name.
+    const printed = confirmed.filter(entry => entry.relationToOwner !== 'self').map(entry => {
       const row = state.members.find(item => item.rowId === entry.rowId);
-      return { rowKey: entry.rowId, printedName: row.displayName, relationPrinted: row.relationPrinted };
+      return entry.nameFix === undefined
+        ? { rowKey: entry.rowId, printedName: row.displayName, relationPrinted: row.relationPrinted }
+        : { rowKey: entry.rowId, printedName: entry.nameFix, relationPrinted: null };
     });
     const matches = new Map(proposeMatches({ printed, household: pool, ownerIsProposer, householdId }).map(match => [match.rowKey, match.memberId]));
     const taken = new Set();
@@ -266,26 +300,29 @@ export function createHoldingSetupService({
     const adultId = principal.adultId;
     const rowIds = new Set();
     for (const item of answers.items) {
-      const row = state.members.find(candidate => candidate.memberId === item.memberId && candidate.state === 'confirmed');
-      const targets = state.declarations.filter(declaration => declaration.memberId === item.memberId && declaration.conditionId === item.conditionId && declaration.listed === false);
-      for (const target of targets) {
-        const declaration = state.own.find(stored => stored.id === target.storedDeclarationId);
-        await declarations.update({
-          householdId, adultId, declarationId: declaration.id, label: declaration.label, declaredOn: declaration.declaredOn,
-          declaredToInsurer: CHECK_ANSWER_TO_FLAG[item.answer], ifMatch: null, consentGrantId: grantId,
-        });
-      }
+      // One answer is for one declaration: two declarations of the same condition for one person are two questions, each answered alone.
+      const target = state.declarations.find(declaration => declaration.declarationId === item.declarationId && declaration.listed === false);
+      const declaration = state.own.find(stored => stored.id === target.storedDeclarationId);
+      const row = state.members.find(candidate => candidate.memberId === target.memberId && candidate.state === 'confirmed');
+      await declarations.update({
+        householdId, adultId, declarationId: declaration.id, label: declaration.label, declaredOn: declaration.declaredOn,
+        declaredToInsurer: CHECK_ANSWER_TO_FLAG[item.answer], ifMatch: null, consentGrantId: grantId,
+      });
       rowIds.add(row.rowId);
     }
     for (const rowId of rowIds) await memberRepository.markSetupAnswered({ householdId, adultId, holdingId: holding.id, rowId, step: 'insurer_check' });
   }
 
   // The first step reuses the existing confirm-product path with the best-ranked candidate; the owner confirmed it on screen.
-  async function applyPolicy({ holding, principal, products }) {
+  // The owner confirms what the screen showed: the candidate they were shown must still be the best one now, else the screen is stale.
+  const bestCandidate = candidates => [...candidates].sort((a, b) => a.rank - b.rank)[0];
+
+  async function applyPolicy({ holding, principal, products, candidateId }) {
     const document = await products.loadDocument();
     const { candidates, profileVersion } = await products.holdingProducts.candidates({ holding, document, adultUserId: principal.adultId });
-    const best = [...candidates].sort((a, b) => a.rank - b.rank)[0];
+    const best = bestCandidate(candidates);
     if (!best) throw coded(SETUP_RESULT_CODES.stepInvalid, 'We could not identify this policy yet. Try again shortly.', 409);
+    if (typeof candidateId !== 'string' || candidateId !== best.candidateId) throw STEP_FAILURES[SETUP_RESULT_CODES.revisionConflict]();
     await products.holdingProducts.confirmProduct({
       holding, document, adultUserId: principal.adultId, body: { candidateId: best.candidateId, expectedVersion: profileVersion },
       idempotencyKey: `setup-${holding.id}-${profileVersion}`,
@@ -294,9 +331,9 @@ export function createHoldingSetupService({
 
   return Object.freeze({
     /** The step the owner is on, with its buttons. Same state in, same step out, so a returning owner resumes where they stopped. */
-    async view({ holding, principal }) {
+    async view({ holding, principal, products = null }) {
       const setup = await policyHoldings.getSetup({ householdId: holding.householdId, holdingId: holding.id });
-      return buildView({ holding: await withCurrentProfile(holding), principal, revision: setup?.revision ?? 0 });
+      return buildView({ holding: await withCurrentProfile(holding), principal, revision: setup?.revision ?? 0, products });
     },
 
     /**
@@ -319,7 +356,7 @@ export function createHoldingSetupService({
         const preState = await loadState({ holding, principal });
         const preCheck = checkSetupAnswer(preState, { ...body, ifMatch: setupRevision(preState) });
         if (!preCheck.ok) throw STEP_FAILURES[preCheck.code]();
-        await applyPolicy({ holding, principal, products });
+        await applyPolicy({ holding, principal, products, candidateId: preCheck.answers.candidateId });
       }
 
       return database.transaction(async () => {

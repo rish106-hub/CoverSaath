@@ -2,7 +2,7 @@
 // sentence window, or says nothing when no clause carries the question's content terms. Retrieval aid only: it never states
 // eligibility or money; the text it returns is verbatim wording from a clause. Wording of the fixed sentences is DRAFT, FOR LEGAL REVIEW.
 
-export const NOT_IN_DOCUMENTS_TEXT = 'I did not find this in the policy documents you uploaded, so I cannot confirm it from them. It may simply not be printed there. Please check with your insurer.';
+export const NOT_IN_DOCUMENTS_TEXT = 'I did not find this in the policy documents you uploaded, so I cannot confirm it from them.';
 export const MAX_WINDOW_CHARS = 280;
 const RELEVANCE_FLOOR = 0.5;
 

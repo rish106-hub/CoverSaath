@@ -54,7 +54,7 @@ test('a label-like line beats a line that only mentions the term later; the unkn
   });
   assert.equal(picked.clause.id, 'b');
   assert.match(NOT_IN_DOCUMENTS_TEXT, /did not find this/);
-  assert.match(NOT_IN_DOCUMENTS_TEXT, /may simply not be printed/);
+  assert.doesNotMatch(NOT_IN_DOCUMENTS_TEXT, /may simply not be printed|check with your insurer/i);
 });
 
 test('a question of frame words only ("waiting periods") finds the waiting-period lines; a heading brings the line under it', async () => {

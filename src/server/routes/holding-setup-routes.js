@@ -24,11 +24,11 @@ export async function handleHoldingSetupRoute({ req, url, principal, services, r
   if (!(view && req.method === 'GET') && !(answers && req.method === 'POST')) return null;
   if (!services.holdings.enabled()) throw Object.assign(new Error('Holdings are disabled.'), { code: 'HOLDINGS_DISABLED', statusCode: 503 });
   const holding = await requireOwnedHolding({ services, principal, holdingId: (view ?? answers)[1] });
-  if (view) return { status: 200, body: await services.holdingSetup.view({ holding, principal }) };
-  const body = await readBody(req);
   const products = {
     holdingProducts: services.holdingProducts,
     loadDocument: () => requireOwnedDocument({ services, documentUploads, principal, documentId: holding.documentId, write: true }),
   };
+  if (view) return { status: 200, body: await services.holdingSetup.view({ holding, principal, products }) };
+  const body = await readBody(req);
   return { status: 200, body: await services.holdingSetup.answer({ holding, principal, body, products }) };
 }

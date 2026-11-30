@@ -28,7 +28,10 @@ Object.assign(process.env, {
   PORT: '8787', HOST: '127.0.0.1', NODE_ENV: 'development',
   HOLDINGS_ENABLED: 'true', POLICY_FACTS_ENABLED: 'true', REFERENCE_DATA_ENABLED: 'true', SARVAM_OCR_ENABLED: 'true',
   MEMORY_ENABLED: 'true', CHAT_MODEL_ENABLED: 'true', CHAT_ENABLED: 'true', DOCUMENT_READBACK_ENABLED: 'true',
+  // The hand-off needs its own switch and an allow-list entry equal to the base URL; without them chat measures the registry failure, not chat.
   REFERENCE_DATA_BASE_URL: fssUrl, REFERENCE_DATA_API_KEY: fssKey,
+  FSS_HANDOFF_ENABLED: 'true',
+  REFERENCE_DATA_ALLOWED_BASE_URLS: fssUrl,
   DOCUMENT_SCAN_MODE: 'clamd', CLAMD_HOST: '127.0.0.1', CLAMD_PORT: '3310',
   ANALYTICS_ENABLED: 'false', RATE_LIMIT_BACKEND: 'database',
 });
