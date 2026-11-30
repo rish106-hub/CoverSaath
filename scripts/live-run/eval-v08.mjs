@@ -16,6 +16,7 @@
 // errors only), budget_refused, api_rate_limited, model_called, facts_used_n,
 // reply (and answer, same text), cited_pages, trace_chunk_ids, retrieval_hit, plus every scoreRow field.
 // Disputes (key_ok != heur_ok) go to --disputes <file> (default disputes.jsonl next to --out).
+// LIVE_RUN_BASE: API base URL (default http://127.0.0.1:8787; the AWS API container listens on http://127.0.0.1:8080).
 // Usage: JOURNEY_STATE=<path> node scripts/live-run/eval-v08.mjs --arm deterministic --out <file> [--limit N] [--ids a,b]
 import { readFile, writeFile } from 'node:fs/promises';
 import { resolveAdultId } from './v08-adult-id.mjs';
@@ -67,7 +68,7 @@ if (oracle && !rescore) {
 }
 if (arg('lines')) linesMap = JSON.parse(await readFile(arg('lines'), 'utf8'));
 
-const BASE = 'http://127.0.0.1:8787';
+const BASE = process.env.LIVE_RUN_BASE ?? 'http://127.0.0.1:8787';
 let state = null; let headers = null;
 async function api(path, body) {
   const res = await fetch(BASE + path, { method: body ? 'POST' : 'GET', headers, body: body ? JSON.stringify(body) : undefined });
