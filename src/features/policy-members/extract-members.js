@@ -35,12 +35,21 @@ const NAME_LABELS = new Set([
 const NUMBER_LABELS = new Set(['sr no', 'sr', 's no', 'sl no', 'sno', 'serial no', 'serial number', 'member no', 'member number', 'member id', 'no', 'sr number']);
 const BLOCKED_WORDS = new Set(['nominee', 'appointee', 'agent', 'tpa', 'broker', 'advisor', 'intermediary', 'hospital', 'employer']);
 
+// Insurers print "Nominee(s)", "Nominee's" and "Nominees" for the same section; all must read as the singular party word.
+// Only the listed party words are folded, so a real word such as "members" is never touched.
+const PARTY_PLURALS = new Map([
+  ['nominees', 'nominee'], ['appointees', 'appointee'], ['agents', 'agent'], ['tpas', 'tpa'], ['brokers', 'broker'],
+  ['advisors', 'advisor'], ['advisers', 'advisor'], ['adviser', 'advisor'], ['intermediaries', 'intermediary'],
+  ['proposers', 'proposer'], ['policyholders', 'policyholder'],
+]);
+const foldPartyWord = word => PARTY_PLURALS.get(word) ?? word;
+
 // Returns { kind, insured } for a header cell or a key, or null when the label means nothing here.
 function classifyLabel(text) {
   const normalized = normalizeLabel(text);
   if (!normalized) return null;
   const words = wordsOf(normalized);
-  if (words.some(word => BLOCKED_WORDS.has(word))) return null;
+  if (words.some(word => BLOCKED_WORDS.has(foldPartyWord(word)))) return null;
   const insured = words.includes('insured') || words.includes('member') || words.includes('members');
   if (words.some(word => ['relation', 'relationship', 'rishta', 'sambandh'].includes(word))) return { kind: 'relation', insured, roleOnly: false };
   if (normalized === 'role') return { kind: 'relation', insured, roleOnly: true };
@@ -69,7 +78,7 @@ function specFromRow(cells) {
 // A heading (a short line with no colon) that names a party other than an insured member.
 function partyOfHeading(text) {
   const normalized = normalizeLabel(text);
-  const words = wordsOf(normalized);
+  const words = wordsOf(normalized).map(foldPartyWord);
   if (!words.length || words.length > MAX_HEADING_WORDS) return null;
   if (words.includes('insured') || words.includes('member') || words.includes('members') || words.includes('covered')) return null;
   if (words.includes('nominee') || words.includes('appointee')) return 'nominee';
@@ -79,16 +88,30 @@ function partyOfHeading(text) {
   return null;
 }
 
-// A key that ends in a colon with nothing after it is a section heading only when it is a bare party word ("Nominee:") or a party word
-// plus Details, Information or Particulars. "Agent Code:", "Nominee Name:" or "TPA No:" are blank fields of a form, not headings:
-// treating them as headings guarded the member table that followed and dropped every insured member.
-const HEADING_SUFFIX_WORDS = new Set(['details', 'information', 'particulars']);
-const BARE_PARTY_WORDS = new Set(['nominee', 'appointee', 'agent', 'tpa', 'proposer']);
+// A key that ends in a colon with nothing after it is a section heading when partyOfHeading recognises it ("Nominee Details:",
+// "Details of Nominee:", "Third Party Administrator:"), unless its last word is a field word: "Agent Code:", "Nominee Name:" or
+// "TPA No:" are blank fields of a form. A deny-list of field words was chosen over an allow-list of heading shapes because
+// insurers print too many heading wordings to enumerate, while the blank fields of a form are a small closed set.
+const FIELD_LAST_WORDS = new Set(['name', 'code', 'no', 'number', 'id', 'mobile', 'phone', 'email', 'address', 'share', 'age', 'dob']);
 
 function partyOfBlankKey(key) {
   const words = wordsOf(normalizeLabel(key));
-  if (words.length === 2 && HEADING_SUFFIX_WORDS.has(words[1])) words.pop();
-  return words.length === 1 && BARE_PARTY_WORDS.has(words[0]) ? partyOfHeading(words[0]) : null;
+  if (!words.length || FIELD_LAST_WORDS.has(words[words.length - 1])) return null;
+  return partyOfHeading(key);
+}
+
+// A bare "TPA:" or "Agent:" label is usually a blank form field followed by other fields, so it guards a table only when nothing
+// but the table follows. Every other recognised heading keeps its guard across unrelated field lines.
+function isBareFormLabel(key) {
+  const words = wordsOf(normalizeLabel(key));
+  return words.length === 1 && ['tpa', 'agent'].includes(foldPartyWord(words[0]));
+}
+
+// A name-label key ("Name", "Nominee Name", "TPA Name") printed inside a party section: the start of that party's own record.
+function isOwnNameKey(key) {
+  const words = wordsOf(normalizeLabel(key)).map(foldPartyWord);
+  if (!words.length || words[words.length - 1] !== 'name') return false;
+  return words.slice(0, -1).every(word => BLOCKED_WORDS.has(word) || word === 'proposer' || word === 'policyholder' || word === 'of');
 }
 
 const NOT_A_NAME = new Set(['total', 'grand total', 'sub total', 'subtotal', 'name', 'none', 'nil', 'na', 'n a', 'not applicable']);
@@ -164,8 +187,19 @@ export function extractInsuredMembers(pages) {
   const warnings = new Set();
   let proposer = null;
   let section = null;
-  // True once a key-value line followed the heading that set `section`: the heading then guards those lines, not a later table.
+  // What the key-value lines after the heading that set `section` printed. The heading stops guarding a later table only when
+  // those lines were the party's own record (a name line and a relationship line, the G2 shape); share, appointee, policy
+  // number or mobile lines say nothing about who the next table lists. A bare "TPA:" form label lifts on any line (G1).
+  let sectionOwnName = false;
+  let sectionOwnRelation = false;
+  let sectionBareFormLabel = false;
   let sectionHasKeyValueLines = false;
+  const resetSectionLines = (bareFormLabel = false) => {
+    sectionOwnName = false;
+    sectionOwnRelation = false;
+    sectionBareFormLabel = bareFormLabel;
+    sectionHasKeyValueLines = false;
+  };
   let tableState = null;
   let kvRecord = null;
   let kvRecords = [];
@@ -271,9 +305,9 @@ export function extractInsuredMembers(pages) {
 
   function processTable(rows, page, blockIndex) {
     let guard = section;
-    const guardKeptByKeyValueLinesOnly = sectionHasKeyValueLines;
+    const partyRecordPrinted = (sectionOwnName && sectionOwnRelation) || (sectionBareFormLabel && sectionHasKeyValueLines);
     section = null;
-    sectionHasKeyValueLines = false;
+    resetSectionLines();
     let headerIndex = -1;
     let spec = null;
     for (let index = 0; index < Math.min(HEADER_SCAN_ROWS, rows.length); index += 1) {
@@ -282,8 +316,8 @@ export function extractInsuredMembers(pages) {
     }
     if (spec) {
       const titleParty = rows.slice(0, headerIndex).map(cells => partyOfHeading(cells.join(' '))).find(Boolean);
-      // A nominee block printed as key-value lines is over once a member header table (name + relation, no party word) starts.
-      if (guardKeptByKeyValueLinesOnly && !titleParty) guard = null;
+      // A party record printed as key-value lines is over once a member header table (name + relation, no party word) starts.
+      if (partyRecordPrinted && !titleParty) guard = null;
       const party = titleParty ?? guard;
       if (party && !spec.insured) {
         if (party === 'proposer' && rows[headerIndex + 1]) setProposer(rows[headerIndex + 1][spec.name] ?? '', page, blockIndex);
@@ -317,9 +351,13 @@ export function extractInsuredMembers(pages) {
     // "Nominee Details:" is a heading that happens to end in a colon: the key names a blocked party and nothing follows it on the line,
     // so it guards the next table and key-value lines exactly like the same heading without the colon.
     const headingParty = value.trim() === '' ? partyOfBlankKey(key) : null;
-    if (headingParty) { section = headingParty; sectionHasKeyValueLines = false; kvRecord = null; return; }
-    if (section) sectionHasKeyValueLines = true;
+    if (headingParty) { section = headingParty; resetSectionLines(isBareFormLabel(key)); kvRecord = null; return; }
     const label = classifyLabel(key);
+    if (section) {
+      sectionHasKeyValueLines = true;
+      if (isOwnNameKey(key) && looksLikeName(value)) sectionOwnName = true;
+      else if (label?.kind === 'relation' && value.trim()) sectionOwnRelation = true;
+    }
     if (!label) return;
     if (label.kind === 'party') { setProposer(value, page, blockIndex); return; }
     if (section && !(label.kind === 'name' && label.insured)) {
@@ -345,7 +383,7 @@ export function extractInsuredMembers(pages) {
     const pair = /^\s*([^:：]{1,70}?)\s*[:：]\s*(.*)$/.exec(line);
     if (pair) { processKeyValue(pair[1], pair[2], page, blockIndex, lineIndex); return; }
     section = partyOfHeading(line);
-    sectionHasKeyValueLines = false;
+    resetSectionLines();
     kvRecord = null;
   }
 

@@ -246,3 +246,47 @@ test('G2 a nominee key-value block followed by a member header table does not hi
   const titled = table([['Nominee Details'], ['Name', 'Relationship'], ['Biju Thomas', 'Son']]);
   assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [nomineeBlock, titled] }])), []);
 });
+
+// ---- T1.R3 fix round (H1-H3) ----
+
+const nomineeRowTable = () => table([['Name', 'Relationship', 'Age'], ['Synthetic Nominee', 'Son', '12']]);
+const memberCountOf = blocks => extractInsuredMembers([{ page: 1, blocks }]).members.length;
+
+test('H1 a party heading keeps its guard across unrelated field lines, adjacent or across blocks', () => {
+  const cases = [
+    ['NOMINEE DETAILS', 'Nominee Share: 100%'],
+    ['NOMINEE DETAILS', 'Appointee: NA'],
+    ['NOMINEE DETAILS', 'Policy No: SYN-1'],
+    ['Proposer Details', 'Mobile: 9000000000'],
+  ];
+  for (const [heading, field] of cases) {
+    assert.equal(memberCountOf([paragraph(`${heading}\n${field}`), nomineeRowTable()]), 0, `${heading} + ${field} adjacent`);
+    assert.equal(memberCountOf([paragraph(heading), paragraph(field), nomineeRowTable()]), 0, `${heading} + ${field} across blocks`);
+  }
+});
+
+test('H2 a blank key that names a party is a heading unless it ends in a field word', () => {
+  const headings = [
+    'Nominee Detail:', 'Nominee Info:', 'Details of Nominee:', 'Details of the Nominee:', 'Particulars of Nominee:',
+    'Intermediary Details:', 'Broker Details:', 'Advisor Details:', 'Agent / Broker Details:', 'Nominee & Appointee Details:',
+    'Third Party Administrator:', 'Policyholder Details:',
+  ];
+  for (const heading of headings) assert.equal(memberCountOf([paragraph(heading), nomineeRowTable()]), 0, heading);
+  assert.equal(memberCountOf([paragraph('TPA Details:\nTPA Name: Synthetic Administrator'), nomineeRowTable()]), 0, 'TPA Details + TPA Name');
+  // G1 kept: a bare blank "TPA:" label followed by a field line and a member table still reads the members.
+  assert.equal(memberCountOf([paragraph('TPA:\nPolicy No: SYN-1'), plainMemberTable()]), 2, 'blank TPA label');
+  for (const blankKey of ['Agent Code:', 'Nominee Name:', 'TPA No:']) {
+    assert.equal(memberCountOf([paragraph(`${blankKey}\nPolicy No: SYN-1`), plainMemberTable()]), 2, blankKey);
+  }
+});
+
+test('H3 plural and possessive party words fold to the singular heading', () => {
+  for (const base of ['Nominee(s) Details', "Nominee's Details", 'Nominees Details']) {
+    for (const heading of [base, `${base}:`]) assert.equal(memberCountOf([paragraph(heading), nomineeRowTable()]), 0, heading);
+  }
+});
+
+test('H1 a party record printed as name and relationship lines still lets the next member table read (G2 kept)', () => {
+  const nomineeBlock = paragraph('Nominee Details:\nNominee Name: Synthetic Nominee\nRelationship: Son');
+  assert.equal(memberCountOf([nomineeBlock, plainMemberTable()]), 2);
+});
