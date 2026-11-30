@@ -271,3 +271,77 @@ test('holding members: eraseMemoryForHousehold deletes every row of the househol
   assert.equal(await count('household_id = $1', [a.household]), 0);
   assert.equal(await count('household_id = $1', [b.household]), 1);
 });
+
+// ---- T1.R1 fix round (R1 review findings) ----
+
+test('F1 unlinkDocument deletes every holding_members row read from the unlinked document, confirmed rows included', opts, async t => {
+  const { services, a, count, store } = await erasureWorld(t);
+  const pipeline = services.holdingPipelineRepository;
+  await pipeline.linkDocument({ householdId: a.household, holdingId: a.holding, documentId: a.wording, kind: 'wording' });
+  // The owner confirmed the person read from the wording: the decision rests on that document, so it goes with the link.
+  const wordingRow = (await store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding })).members.find(member => member.documentId === a.wording);
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: wordingRow.id, memberId: a.member, relationToOwner: 'spouse', state: 'confirmed' });
+  assert.equal(await count('document_id = $1', [a.wording]), 1);
+  const result = await pipeline.unlinkDocument({ householdId: a.household, holdingId: a.holding, documentId: a.wording });
+  assert.equal(result.unlinked, true);
+  assert.equal(await count('document_id = $1', [a.wording]), 0, 'no row of the unlinked document survives, confirmed or not');
+  assert.equal(await count('document_id = $1', [a.document]), 1, 'the holding\'s own document rows stay');
+  assert.equal(await count("source = 'owner_added'"), 2, 'owner-added rows stay');
+  // Another household's unlink of the same ids touches nothing.
+  const other = await pipeline.unlinkDocument({ householdId: 'household-b', holdingId: a.holding, documentId: a.document });
+  assert.equal(other.unlinked, false);
+  assert.equal(await count(), 3);
+});
+
+test('F6 absorbing a standalone holding refuses when the owner decided on one of its holding_members rows', opts, async t => {
+  for (const state of ['confirmed', 'not_on_policy', 'read']) {
+    const { services, store, a, pool } = await world(t);
+    a.wording = `wording-${state}`;
+    await insert(pool, 'document_uploads', { id: a.wording, household_id: a.household, case_id: a.case, uploaded_by_adult_id: a.adult, consent_grant_id: a.consent, document_kind: 'policy_wording' });
+    const standalone = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.wording, kind: 'retail_health', policyId: a.policy });
+    const filled = await store.replaceRead({ householdId: a.household, holdingId: standalone.id, documentId: a.wording, consentGrantId: a.consent, members: [readMember('s-1', NAME_A)] });
+    if (state !== 'read') {
+      await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: standalone.id, rowId: filled.rows[0].id, state: 'not_on_policy', ...(state === 'confirmed' ? { memberId: a.member, state: 'confirmed' } : {}) });
+    }
+    const link = services.holdingPipelineRepository.linkDocument({ householdId: a.household, holdingId: a.holding, documentId: a.wording, kind: 'wording' });
+    if (state === 'read') {
+      assert.deepEqual(await link, { linked: true }, 'an unreviewed standalone holding is still absorbed');
+      assert.equal(Number((await pool.query('SELECT count(*) AS c FROM policy_holdings WHERE id = $1', [standalone.id])).rows[0].c), 0);
+    } else {
+      await assert.rejects(link, code('HOLDING_DOCUMENT_HAS_HOLDING'));
+      assert.equal(Number((await pool.query('SELECT count(*) AS c FROM policy_holdings WHERE id = $1', [standalone.id])).rows[0].c), 1, `${state}: nothing was deleted`);
+    }
+  }
+});
+
+test('F7 a re-read that prints another person at a decided key keeps the owner row and writes the new person under a suffixed key', opts, async t => {
+  const { store, a, count, pool } = await world(t);
+  const call = members => store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members });
+  const first = await call([readMember('k1', NAME_A), readMember('k2', 'Zephyr Placeholder', { page: 2 })]);
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: first.rows[0].id, memberId: a.member, relationToOwner: 'self', state: 'confirmed' });
+  const names = async () => (await store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding })).members.map(member => [member.rowKey, member.printedName, member.state]).sort((left, right) => (left[0] < right[0] ? -1 : 1));
+
+  // OCR changed: position k1 now prints somebody else. The owner's decision about NAME_A must not be applied to NAME_B.
+  const shifted = [readMember('k1', NAME_B), readMember('k2', 'Zephyr Placeholder', { page: 2 })];
+  const second = await call(shifted);
+  assert.deepEqual(await names(), [['k1', NAME_A, 'confirmed'], ['k1#1', NAME_B, 'read'], ['k2', 'Zephyr Placeholder', 'read']]);
+  assert.deepEqual(second.rows.map(row => [row.rowKey, row.state]), [['k1#1', 'read'], ['k2', 'read']]);
+  // Idempotent: the same shifted read again keeps the same ids and revisions and adds nothing.
+  const third = await call(shifted);
+  assert.deepEqual(third.rows, second.rows);
+  assert.equal(third.removed, 0);
+  assert.equal(await count(), 3);
+  // The owner's row keeps its decision and its own printed name.
+  assert.equal((await pool.query(`SELECT state FROM holding_members WHERE id = $1`, [first.rows[0].id])).rows[0].state, 'confirmed');
+  // The original person printed at k1 again: the decision applies again, and the stale suffixed read row goes.
+  const back = await call([readMember('k1', NAME_A), readMember('k2', 'Zephyr Placeholder', { page: 2 })]);
+  assert.equal(back.removed, 1);
+  assert.deepEqual(await names(), [['k1', NAME_A, 'confirmed'], ['k2', 'Zephyr Placeholder', 'read']]);
+});
+
+test('F8 replaceRead needs a document_processing grant: a grant for another purpose stores nothing', opts, async t => {
+  const { store, a, pool, count } = await world(t);
+  await insert(pool, 'consent_grants', { id: 'consent-intake-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await assert.rejects(store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: 'consent-intake-a', members: [readMember('r1', NAME_A)] }), code('CONSENT_REQUIRED'));
+  assert.equal(await count(), 0);
+});

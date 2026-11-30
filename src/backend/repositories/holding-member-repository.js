@@ -71,9 +71,12 @@ export class HoldingMemberRepository {
 
   /**
    * Stores what the reading of one document found for a holding: one transaction under the household lock. `read` rows of THIS document
-   * that are not in the new set are deleted (a stale reading must not outlive a better one); a `confirmed` or `not_on_policy` row is the
+   * that are not in the new set are hard deleted (a stale reading must not outlive a better one); a `confirmed` or `not_on_policy` row is the
    * owner's decision and is never touched, even when the re-read omits it. Rows are upserted by `rowKey`: an unchanged row keeps its id
-   * and revision, so a re-read is idempotent. Resolves { rows: [{ id, rowKey, state, revision }], removed }.
+   * and revision, so a re-read is idempotent. A decided row is kept at its key only while the new reading prints the same name there;
+   * a different printed name is written under `<rowKey>#<n>` and the owner row stays as it was. The grant must be a document_processing
+   * grant (the reading grant), not any grant of the household.
+   * Resolves { rows: [{ id, rowKey, state, revision }], removed }.
    */
   async replaceRead({ householdId, holdingId, documentId, consentGrantId, members }) {
     str(householdId, 'householdId');
@@ -92,19 +95,40 @@ export class HoldingMemberRepository {
       if (!document) fail('DOCUMENT_NOT_FOUND', 'Document not found.', 404);
       // Consent is re-checked in the committing transaction (invariant 2) and held FOR SHARE, so a concurrent revocation waits and then
       // erases these rows; without it a row written after the revocation would outlive the grant it was read under.
-      const grant = await db.one(`SELECT id FROM consent_grants WHERE id = ? AND household_id = ? AND revoked_at IS NULL
+      const grant = await db.one(`SELECT id FROM consent_grants WHERE id = ? AND household_id = ? AND purpose = 'document_processing' AND revoked_at IS NULL
         AND (expires_at IS NULL OR julianday(expires_at) > julianday(?)) FOR SHARE`, [consentGrantId, householdId, at]);
       if (!grant) fail('CONSENT_REQUIRED', 'Active consent is required before this information can be stored.', 403);
 
+      // Resolve where each printed person is stored before anything is deleted. Row keys are positions, so a re-OCR can print another person
+      // at a key whose row the owner already decided on. A decision is about one printed name: it is kept only when the opened printed name
+      // equals the new one. Otherwise the owner row stays untouched and the new person goes to `<key>#<n>` (the first key that is free, holds
+      // a read row, or holds a decided row with this same name), so a repeated read adds no rows. Names are compared after opening, in code
+      // (ciphertext cannot be compared and is never searched in SQL).
+      const used = new Set();
+      const placed = [];
+      for (const member of checked) {
+        let rowKey = member.rowKey;
+        let existing = null;
+        for (let attempt = 0; ; attempt += 1) {
+          if (attempt > MAX_MEMBERS_PER_READ * 2) invalid('Too many different people were read at one position.');
+          rowKey = attempt === 0 ? member.rowKey : `${member.rowKey.slice(0, 100 - `#${attempt}`.length)}#${attempt}`;
+          existing = await db.one(`SELECT * FROM ${TABLE} WHERE holding_id = ? AND row_key = ? FOR UPDATE`, [holdingId, rowKey]);
+          if (existing && existing.household_id !== householdId) holdingNotFound();
+          const decidedForSomeoneElse = existing && existing.state !== 'read' && existing.printed_name_enc !== null
+            && this.#dto(existing).printedName !== member.printedName;
+          if (!used.has(rowKey) && !decidedForSomeoneElse) break;
+        }
+        used.add(rowKey);
+        placed.push({ member, rowKey, existing });
+      }
+
       // Scoped to this document: a holding can be read from several documents (its own and linked ones) and one reading must not erase another's rows.
-      const keep = checked.map(member => member.rowKey);
+      const keep = placed.map(item => item.rowKey);
       const removed = (await db.run(`DELETE FROM ${TABLE} WHERE household_id = ? AND holding_id = ? AND source = 'document' AND document_id = ? AND state = 'read'
         AND NOT (row_key = ANY(CAST(? AS text[])))`, [householdId, holdingId, documentId, keep])).changes;
 
       const rows = [];
-      for (const member of checked) {
-        const existing = await db.one(`SELECT * FROM ${TABLE} WHERE holding_id = ? AND row_key = ? FOR UPDATE`, [holdingId, member.rowKey]);
-        if (existing && existing.household_id !== householdId) holdingNotFound();
+      for (const { member, rowKey, existing } of placed) {
         if (existing && existing.state !== 'read') { rows.push({ id: existing.id, rowKey: existing.row_key, state: existing.state, revision: existing.revision }); continue; }
         if (existing && this.#sameReading(existing, member, documentId, consentGrantId)) { rows.push({ id: existing.id, rowKey: existing.row_key, state: 'read', revision: existing.revision }); continue; }
         const rowId = existing?.id ?? `hmem-${randomUUID()}`;
@@ -122,7 +146,7 @@ export class HoldingMemberRepository {
           await db.run(`INSERT INTO ${TABLE} (id, household_id, holding_id, source, document_id, consent_grant_id, row_key, printed_name_enc, relation_printed, listed_conditions_enc,
               insured_since_enc, page, block_index, state, revision, created_at, updated_at)
             VALUES (?, ?, ?, 'document', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'read', 1, ?, ?)`,
-          [rowId, householdId, holdingId, documentId, consentGrantId, member.rowKey, sealed[0], member.relationPrinted, sealed[1], sealed[2], member.page, member.blockIndex, at, at]);
+          [rowId, householdId, holdingId, documentId, consentGrantId, rowKey, sealed[0], member.relationPrinted, sealed[1], sealed[2], member.page, member.blockIndex, at, at]);
         }
         const written = await db.one(`SELECT id, row_key, state, revision FROM ${TABLE} WHERE id = ?`, [rowId]);
         rows.push({ id: written.id, rowKey: written.row_key, state: written.state, revision: written.revision });

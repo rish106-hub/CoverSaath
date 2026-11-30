@@ -178,16 +178,18 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
+  // holding_members (migration 076) serves two purposes: a row read from a document rests on the document_processing (reading) grant, which
+  // replaceRead re-checks on write; the owner's confirmation of that row and an owner-added row rest on profile_intake. FOR LEGAL REVIEW.
   table('holding_members.printed_name_enc', {
-    category: 'identity', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    category: 'identity', purposes: ['profile_intake', 'document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
   table('holding_members.listed_conditions_enc', {
-    category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    category: 'health_or_policy_content', purposes: ['profile_intake', 'document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
   table('holding_members.insured_since_enc', {
-    category: 'demographic', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    category: 'demographic', purposes: ['profile_intake', 'document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
   table('premium_payments.amount_enc', {

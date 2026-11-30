@@ -221,3 +221,53 @@ test('refresh logs no member name or condition on the happy path either', opts, 
   const text = JSON.stringify(w.events);
   for (const name of [...NAMES, 'Diabetes', 'diabetes']) assert.equal(text.includes(name), false, `no ${name} in the event lines`);
 });
+
+// ---- T1.R1 fix round (F3) ----
+
+const pedPages = pedText => [{ page: 1, blocks: [
+  { index: 0, tag: 'table', text: table([['Sr No', 'Insured Name', 'Relationship', 'Age', 'Pre-existing Condition'], ['1', 'Ravi Verma', 'Self', '42', pedText]]) },
+] }];
+
+test('F3 more than 20 listed conditions, or one over 200 characters, are capped and the refresh does not throw', opts, async t => {
+  const w = await world(t);
+  const many = Array.from({ length: 25 }, (_, index) => `synthetic condition ${index + 1}`);
+  const long = 'x'.repeat(300);
+  const result = await w.refresh({ getDocumentBlockPages: async () => ({ complete: true, pages: pedPages([...many, long].join(', ')) }) });
+  assert.equal(result.written, 1);
+  assert.equal(result.skipped, 0);
+  assert.equal(await w.count(), 1);
+  const [member] = await w.list();
+  assert.equal(member.listedConditions.raw.length, 20, 'items capped to 20');
+  assert.ok(member.listedConditions.ids.length <= 20);
+  assert.ok([...member.listedConditions.raw, ...member.listedConditions.ids].every(item => item.length > 0 && item.length <= 200));
+  const longOnly = await w.refresh({ getDocumentBlockPages: async () => ({ complete: true, pages: pedPages(long) }) });
+  assert.equal(longOnly.written, 1);
+  assert.equal((await w.list())[0].listedConditions.raw[0].length, 200, 'a long item is truncated, not rejected');
+});
+
+test('F3 a document whose members the store refuses is counted as skipped and the loop carries on with the next document', async () => {
+  const written = [];
+  const memberRepository = {
+    async replaceRead({ documentId, members }) {
+      if (documentId === 'doc-bad') throw Object.assign(new Error('printed text echoed here'), { code: 'INVALID_REQUEST' });
+      written.push([documentId, members.length]);
+      return { rows: members.map(member => ({ rowKey: member.rowKey })), removed: 0 };
+    },
+  };
+  const holdingRepository = {
+    getHolding: async () => ({ documentId: 'doc-bad' }),
+    linkedDocuments: async () => [{ documentId: 'doc-good' }],
+    readableDocuments: async ({ documentIds }) => new Set(documentIds),
+  };
+  const ocr = {
+    getLatestJobForDocument: async () => ({ status: 'succeeded' }),
+    getJobsHoldingPages: async () => [{ provider: 'sarvam', authorization: { consentGrantId: 'grant-1', requestedByAdultId: 'adult-1' } }],
+    getReadyDocument: async () => ({}),
+    getDocumentBlockPages: async () => ({ complete: true, pages: pedPages('None') }),
+  };
+  const events = [];
+  const result = await createHoldingMembersService({ holdingRepository, memberRepository, ocr, onEvent: event => events.push(event) }).refresh({ householdId: 'h-1', holdingId: 'hold-1' });
+  assert.deepEqual(result, { status: 'refreshed', documents: 1, written: 1, removed: 0, skipped: 1 });
+  assert.deepEqual(written, [['doc-good', 1]]);
+  assert.equal(JSON.stringify(events).includes('printed text'), false, 'no error message in the event');
+});

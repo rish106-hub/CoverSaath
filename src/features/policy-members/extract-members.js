@@ -200,13 +200,20 @@ export function extractInsuredMembers(pages) {
 
   // Layouts (e) and the one-column-per-member variant: labels in column 1, one record per value column, a repeated name
   // label starts the next record.
-  function readLabelFirstTable(rows, page, blockIndex) {
+  function readLabelFirstTable(rows, page, blockIndex, guard) {
     const kinds = rows.map(cells => classifyLabel(cells[0] ?? ''));
     const hasName = kinds.some(label => label?.kind === 'name');
     const hasRelation = kinds.some(label => label?.kind === 'relation');
     if (!hasName || !hasRelation) return false;
     const insuredLabel = kinds.some(label => label?.kind === 'name' && label.insured);
-    if (section && !insuredLabel) return true;
+    // The heading guard is passed in: processTable has already cleared `section`, so reading it here would never see a party heading.
+    if (guard && !insuredLabel) {
+      if (guard === 'proposer') {
+        const nameRow = rows.find(cells => classifyLabel(cells[0] ?? '')?.kind === 'name');
+        if (nameRow) setProposer(nameRow[1] ?? '', page, blockIndex);
+      }
+      return true;
+    }
     const columns = Math.max(...rows.map(cells => cells.length));
     for (let column = 1; column < columns; column += 1) {
       let record = null;
@@ -274,7 +281,7 @@ export function extractInsuredMembers(pages) {
     for (const cells of rows) {
       if (classifyLabel(cells[0] ?? '')?.kind === 'party' && cells[1]) setProposer(cells[1], page, blockIndex);
     }
-    if (readLabelFirstTable(rows, page, blockIndex)) { tableState = null; return; }
+    if (readLabelFirstTable(rows, page, blockIndex, guard)) { tableState = null; return; }
     if (guard === 'proposer') {
       const nameRow = rows.find(cells => classifyLabel(cells[0] ?? '')?.kind === 'name');
       if (nameRow) setProposer(nameRow[1] ?? '', page, blockIndex);
@@ -289,6 +296,10 @@ export function extractInsuredMembers(pages) {
   }
 
   function processKeyValue(key, value, page, blockIndex, lineIndex) {
+    // "Nominee Details:" is a heading that happens to end in a colon: the key names a blocked party and nothing follows it on the line,
+    // so it guards the next table and key-value lines exactly like the same heading without the colon.
+    const headingParty = value.trim() === '' ? partyOfHeading(key) : null;
+    if (headingParty) { section = headingParty; kvRecord = null; return; }
     const label = classifyLabel(key);
     if (!label) return;
     if (label.kind === 'party') { setProposer(value, page, blockIndex); return; }
