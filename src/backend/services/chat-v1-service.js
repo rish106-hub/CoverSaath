@@ -13,11 +13,12 @@ import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectC
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
+import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
-import { INSURER_UNCHECKED_LABEL, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
+import { INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
 import { guardTurnAnswer } from './chat-answer-card.js';
-import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
@@ -216,8 +217,6 @@ const restsOnNothing = ({ citesInsurer, citesOwn, text }) => (!citesInsurer && !
 // Purpose words for a contact line. The contact value itself never enters text: the card carries a contact id and the guard resolves it (C10).
 const CONTACT_PURPOSE_WORDS = Object.freeze({ claims: 'claims', service: 'service', grievance: 'grievance' });
 
-// The memory file's clash tail, built from its one constant so the two never drift apart.
-const CLASH_TAIL_PATTERN = new RegExp(`\\s*${CLASH_TAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 const TRAILING_SOURCE_TAG =/\s*\[(own_pdf|insurer_wording|owner statement|reference)[^\]]*\]\s*$/;
 // Trace ids are stored in a 100-char column; a long contact id is hashed so the turn still persists.
 const TRACE_ID_MAX = 100;
@@ -235,13 +234,10 @@ export function memoryAnswerFrom(composed, intent, question = '') {
   const lines = [];
   const actions = [];
   const contacts = {};
-  let askInsurer = false;
   for (const picked of selected) {
     // The source tag is shown on the card by the guard, so the answer text drops the trailing one and keeps the [Policy X] prefix.
     const line = { ...picked, text: picked.text.replace(TRAILING_SOURCE_TAG, '') };
     if (intent !== 'contact') {
-      // A clash line ends with the memory file's clash tail; chat shows it as an action instead (the memory file keeps the words).
-      if (CLASH_TAIL_PATTERN.test(line.text)) { line.text = line.text.replace(CLASH_TAIL_PATTERN, '').trim(); askInsurer = true; }
       lines.push(line);
       continue;
     }
@@ -255,7 +251,6 @@ export function memoryAnswerFrom(composed, intent, question = '') {
     }
   }
   if (lines.length === 0) return null;
-  if (askInsurer && actions.length < ANSWER_CARD_LIMITS.actions) actions.push({ kind: 'call_insurer', label: 'Ask insurer' });
   const trace = { factIds: [], chunkIds: [], holdingIds: [] };
   for (const { id } of lines) {
     if (id.startsWith('fact:')) trace.factIds.push(id.slice('fact:'.length));
@@ -336,7 +331,24 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
       for (const [id, place] of await holdingRepository.ownFactSources({ householdId, rows })) places.set(id, place);
       for (const [id, place] of insurerPlaces) places.set(id, place);
-      for (const conflict of await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true })) conflicts.push({ id: conflict.id, factKey: conflict.factKey, holdingId });
+      // T3.6c: each open conflict also carries the owner's choices (one per reading), built from rows already loaded above (no new query).
+      // chosenFactId on the resolve route is the candidate row id; a reading with several alternative values needs alternativeIndex, which the
+      // card does not carry, so such a reading is left out and a conflict with fewer than two tappable readings offers no choices.
+      for (const conflict of await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true })) {
+        const entry = getPolicyFactKey(conflict.factKey);
+        const choices = [];
+        for (const id of conflict.candidateFactIds) {
+          const row = rows.find(item => item.id === id);
+          if (!row || !entry) continue;
+          const value = row.status === 'conflicting' ? (row.alternatives.length === 1 ? row.alternatives[0] : null) : row.value;
+          const valueText = value === null ? '' : formatFactValue(entry.type, value);
+          if (!valueText) continue;
+          const source = factSourceName({ sourceTier: row.tier, status: row.status });
+          const page = places.get(id)?.page;
+          choices.push({ conflictId: conflict.id, factId: id, label: (source ? `${valueText} (${source})` : valueText).slice(0, ANSWER_CARD_LIMITS.label), page: Number.isInteger(page) && page >= 1 ? page : null });
+        }
+        conflicts.push({ id: conflict.id, factKey: conflict.factKey, holdingId, choices: choices.length >= 2 ? choices.slice(0, ANSWER_CARD_LIMITS.choices) : [] });
+      }
       const holding = await holdingRepository.getHolding({ householdId, holdingId });
       if (holding?.documentId) documents.push({ holdingId, documentId: holding.documentId });
       // Documents linked to the holding (its wording, endorsements) are searched too.
@@ -1071,7 +1083,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
-              guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], focus: insurerQuoteFocus(asked) }, { contacts: memoryAnswer?.contacts ?? {} });
+              guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], focus: insurerQuoteFocus(asked), choices: context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices).slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }

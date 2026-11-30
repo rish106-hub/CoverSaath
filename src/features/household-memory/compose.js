@@ -42,7 +42,7 @@ export const DIGEST_STATE_TEXT = Object.freeze({
   document_unreadable: 'Insurer wording summary: hidden, a document it was built from can no longer be read.',
   no_lines: 'Insurer wording summary: built, but no line passed the checks.',
 });
-export const CLASH_TAIL = 'Check with the insurer.';
+export const CLASH_TAIL = 'Choose the right one.';
 const FACT_WHO = Object.freeze({ own_pdf: 'your policy document', insurer_wording: "the insurer's wording", reference: "the insurer's published terms", 'owner statement': 'your own entry' });
 const NOTHING_TEXT = 'Nothing recorded for this section.';
 const HOSPITALS_NEARBY_MAX = 5;
@@ -253,7 +253,7 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
 
     // Open conflicts.
     for (const conflict of holding.conflicts ?? []) {
-      plain('open_questions', `[${tag}] Two readings of ${words(conflict.key)} disagree (${words(conflict.reason)}). Check with the insurer.`);
+      plain('open_questions', `[${tag}] Two readings of ${words(conflict.key)} disagree (${words(conflict.reason)}). Choose the right one.`);
     }
 
     // TPA and hospitals.

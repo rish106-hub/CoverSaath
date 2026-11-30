@@ -43,15 +43,17 @@ export const NOT_FOUND_TEXT = "This isn't in your documents or the insurer's wor
 /**
  * facts: [{ factKey, entry, status, value, sourceIds, sourceTier, checkWithInsurer, holdingId }] (confirmed only).
  * conflictKeys: Set of fact keys with an open conflict. clauses: [{ id, page, text }] keyword hits (used only when no fact answers).
- * Resolves { text, usedFacts, status } with status evidence_found | unknown.
+ * Resolves { text, usedFacts, status, shownConflictKeys } with status evidence_found | unknown. `shownConflictKeys` are the keys whose open
+ * conflict the text asks the owner to settle; the caller attaches the choices for them to the card (T3.6c).
  */
 export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, question = '', topicPhrase: _ignoredTopicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
   const used = [];
+  const shownConflictKeys = [];
 
-  if (holdingLines.length > 0) return Object.freeze({ text: holdingLines.join('\n'), usedFacts: [], status: 'evidence_found' });
+  if (holdingLines.length > 0) return Object.freeze({ text: holdingLines.join('\n'), usedFacts: [], status: 'evidence_found', shownConflictKeys });
 
   if (intent === 'procedure_planning' && plan) {
     for (const check of plan.checks) lines.push(`- ${check.detail}`);
@@ -75,6 +77,7 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
         // The status ("not checked", "not confirmed") is a label on the card source, never prose; only the plain source name stays in the line.
         lines.push(`${phrase.replace(/\.$/, '')} (${factSourceName(fact) ?? 'on record'}).`);
       } else if (conflictKeys.has(key)) {
+        shownConflictKeys.push(key);
         lines.push(`- Your policy document and the insurer's wording disagree about this (${topicName(key)}). Review the difference and choose which is right.`);
       }
     }
@@ -117,5 +120,5 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
       }
     }
   }
-  return Object.freeze({ text: lines.join('\n'), usedFacts: used, status: used.length > 0 || (intent === 'procedure_planning' && plan?.checks.length > 0) ? 'evidence_found' : 'unknown' });
+  return Object.freeze({ text: lines.join('\n'), usedFacts: used, shownConflictKeys, status: used.length > 0 || (intent === 'procedure_planning' && plan?.checks.length > 0) ? 'evidence_found' : 'unknown' });
 }

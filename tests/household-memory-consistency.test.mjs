@@ -25,7 +25,7 @@ test('b: a health-note condition missing from the policy declarations is reporte
   const base = holding('h1', '1');
   const positive = findInconsistencies({ holdings: [base], members, healthConditions: [{ memberId: 'm1', condition: 'asthma' }] });
   assert.deepEqual(reasonsOf(positive), ['condition_not_declared']);
-  assert.match(positive[0].text, /asthma .*is in your health notes but not in Policy A's declared conditions\. Check with the insurer\.$/);
+  assert.match(positive[0].text, /asthma .*is in your health notes but not in Policy A's declared conditions\. Add it to the declaration or remove it from your notes\.$/);
   const negative = findInconsistencies({ holdings: [holding('h1', '1', { declarations: [{ id: 'd1', memberId: 'm1', condition: 'asthma' }] })], members, healthConditions: [{ memberId: 'm1', condition: 'asthma' }] });
   assert.deepEqual(negative, []);
   const notOnPolicy = findInconsistencies({ holdings: [base], members: [...members, { id: 'm9', relationship: 'father' }], healthConditions: [{ memberId: 'm9', condition: 'asthma' }] });
@@ -63,14 +63,15 @@ test('d: different stated ages for one person across policies are reported; equa
   assert.deepEqual(missing, []);
 });
 
-test('wording is neutral: ends with "Check with the insurer.", no ranking, no legal finding', () => {
+test('wording is neutral: ends with a concrete next step, never "check with the insurer", no ranking, no legal finding', () => {
   const findings = findInconsistencies({
     holdings: [holding('h1', '1', { conflicts: [{ id: 'c1', key: 'sum_insured', reason: 'own_vs_declaration' }] }), holding('h2', '2', { members: [{ memberId: 'm1', relationship: 'self', statedAge: 41 }] })],
     members: [...members, { id: 'm2', relationship: 'spouse' }], healthConditions: [{ memberId: 'm1', condition: 'asthma' }],
   });
   assert.equal(new Set(reasonsOf(findings)).size, 4);
   for (const finding of findings) {
-    assert.match(finding.text, /Check with the insurer\.$/);
+    assert.doesNotMatch(finding.text, /insurer/i);
+    assert.match(finding.text, /(Choose which is right|Add it to the declaration or remove it from your notes|Add them to a policy or mark them not covered|Correct the age on the policy that has it wrong)\.$/);
     assert.doesNotMatch(finding.text, /\bbetter\b|\bbest\b|fraud|misrepresent|illegal|breach|void/i);
     assert.deepEqual(Object.keys(finding).sort(), ['memberId', 'policy', 'reason', 'text']);
   }
@@ -92,4 +93,14 @@ test('b: enum other never raises a finding; an unmatched label still does', () =
 
 test('b: a declaration of another kind never counts as a declared condition', () => {
   assert.deepEqual(reasonsOf(check(declaredAs('nominee', 'asthma'), 'asthma')), ['condition_not_declared']);
+});
+
+// T3.6c: the exact owner-facing finding texts (FOR LEGAL REVIEW). Each ends in a step the owner can take, none sends them to the insurer.
+test('finding texts are pinned and give the owner a next step', () => {
+  const declared = findInconsistencies({ holdings: [holding('h1', '1', { conflicts: [{ id: 'c1', key: 'sum_insured', reason: 'own_vs_declaration', memberId: 'm1' }] })], members });
+  assert.equal(declared[0].text, 'Policy A: what you declared for sum insured differs from what the policy document says. Choose which is right.');
+  const notDeclared = findInconsistencies({ holdings: [holding('h1', '1')], members, healthConditions: [{ memberId: 'm1', condition: 'asthma' }] });
+  assert.equal(notDeclared[0].text, "asthma (self) is in your health notes but not in Policy A's declared conditions. Add it to the declaration or remove it from your notes.");
+  const onNoPolicy = findInconsistencies({ holdings: [holding('h1', '1')], members: [...members, { id: 'm2', relationship: 'spouse' }] });
+  assert.equal(onNoPolicy[0].text, 'Your spouse is in your household but on none of your policies. Add them to a policy or mark them not covered.');
 });
