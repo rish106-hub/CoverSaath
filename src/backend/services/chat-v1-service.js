@@ -1156,6 +1156,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               for (const fact of usedFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
                 if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place.quote });
+                else if (place?.quote && fact.sourceTier === 'ida_wording') sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, page: place.page, quote: place.quote.slice(0, 160) });
               }
 
               // answer-card/v1 (#138): the card is built from the evidence above and released only through the guard, BEFORE anything is
@@ -1174,7 +1175,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 }
               }
               // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
-              for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: item.chunkId, text: item.line, tier: 'ida_wording', view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
+              for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: `${item.chunkId}|${createHash('sha256').update(item.line).digest('hex').slice(0, 16)}`, text: item.line, tier: 'ida_wording', view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
               for (const item of wordingEvidence) if (item.tier === 'own_pdf' && item.documentId !== 'household-memory') item.view = await ownView(householdId, item.documentId, item.page);
               // Computed checks (procedure planning) are code, not wording: their detail counts as evidence of the facts they read.
               const checkDetail = new Map();
