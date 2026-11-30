@@ -878,7 +878,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, topicPhrase: topicPhrase(asked) });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, question: asked, topicPhrase: topicPhrase(asked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked }), usedFacts: [] };

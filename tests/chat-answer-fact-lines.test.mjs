@@ -34,7 +34,7 @@ test('W5: the free look line leads with its statement name, and the name map onl
   const entry = POLICY_FACT_KEYS.find((item) => item.key === 'free_look_period');
   const fact = { factKey: entry.key, entry, status: 'extracted_unverified', value: { days: 30 }, sourceIds: ['row-fl'], sourceTier: 'own_pdf', checkWithInsurer: false };
   const { text } = buildDeterministicAnswer({ intent: 'fact_question', factKeys: [entry.key], primaryKeys: [entry.key], facts: [fact] });
-  assert.match(text, /^- Free look period: 30 days \(/);
+  assert.match(text, /^Free look period: 30 days \(/);
   assert.doesNotMatch(text, /you have/i);
   for (const key of Object.keys(FACT_LINE_NAME)) assert.ok(POLICY_FACT_KEYS.some((item) => item.key === key), key);
 });

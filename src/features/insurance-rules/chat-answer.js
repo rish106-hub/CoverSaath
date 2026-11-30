@@ -1,4 +1,4 @@
-import { formatFactValue } from './fact-format.js';
+import { factAnswerPhrase } from './fact-answer-phrases.js';
 import { NOT_IN_DOCUMENTS_TEXT } from './clause-answer.js';
 import { factSourceName } from './fact-source-label.js';
 
@@ -45,7 +45,7 @@ export const NOT_FOUND_TEXT = "This isn't in your documents or the insurer's wor
  * conflictKeys: Set of fact keys with an open conflict. clauses: [{ id, page, text }] keyword hits (used only when no fact answers).
  * Resolves { text, usedFacts, status } with status evidence_found | unknown.
  */
-export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, topicPhrase: _ignoredTopicPhrase = '' }) {
+export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, question = '', topicPhrase: _ignoredTopicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
@@ -68,11 +68,12 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
     for (const key of topicKeys) {
       const fact = byKey.get(key);
       if (fact) {
-        const value = formatFactValue(fact.entry.type, fact.value);
-        if (value === null) continue;
+        // The answer comes first: a statement of the fact, never the registry question (fact-answer-phrases.js).
+        const phrase = factAnswerPhrase(fact, { question });
+        if (phrase === null) continue;
         used.push(fact);
         // The status ("not checked", "not confirmed") is a label on the card source, never prose; only the plain source name stays in the line.
-        lines.push(`- ${FACT_LINE_NAME[fact.factKey] ?? fact.entry.label} ${value} (${factSourceName(fact) ?? 'on record'}).`);
+        lines.push(`${phrase.replace(/\.$/, '')} (${factSourceName(fact) ?? 'on record'}).`);
       } else if (conflictKeys.has(key)) {
         lines.push(`- Your policy document and the insurer's wording disagree about this (${topicName(key)}). Review the difference and choose which is right.`);
       }
