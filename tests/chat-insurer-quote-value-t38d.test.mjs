@@ -106,3 +106,27 @@ test('L1: chat_answer_dropped keeps the guard check codes in `checks`, filters b
   assert.equal(notArray.checks, null);
   assert.equal(notArray.droppedFields, undefined);
 });
+
+// Phase C: the cut quote is repaired from the insurer pack clause that holds the number; a duration printed in months still matches its days.
+const FULL_PRE_CLAUSE = `${PRE_QUOTE} Section B-1.1 (Hospitalization Expenses). Such expenses shall be indemnified if the same were incurred upto 60 days unless otherwise specified in the Policy Schedule, immediately prior to the date of admission.`;
+const FULL_POST_CLAUSE = `${POST_QUOTE.slice(0, -3)}ation under Section B-1.1 (Hospitalization Expenses). Such expenses shall be indemnified if the same were incurred upto 180 days from the date of discharge.`;
+
+test('Q4: the pack holds the full clause behind the cut quote -> 60 days, released, turn source quote holds "60 days"', opts, async t => {
+  const s = await scenario(t, { chunks: [`${FULL_PRE_CLAUSE} 1.6. Post-Hospitalization Expenses are covered. ${FULL_POST_CLAUSE}`], facts: PRE_AND_POST_CUT });
+  const { answer, dropped } = await s.turn('How many days before admission are covered?');
+  assert.deepEqual(dropped, [], `guard dropped the card: ${JSON.stringify(dropped)}`);
+  assert.notEqual(answer.answer, DROPPED);
+  assert.equal(answer.status, 'evidence_found');
+  assert.match(answer.answer, /60 days/);
+  const src = answer.sources.find(item => item.kind === 'insurer_wording' && item.fact_key === 'pre_hospitalisation_days');
+  assert.ok(src, JSON.stringify(answer.sources));
+  assert.match(src.quote, /60 days/);
+});
+
+test('W1: waiting_ped 1095 days with a quote in months is still served (no regression)', opts, async t => {
+  const s = await scenario(t, { chunks: ['Ambulance charges are paid for road ambulance only.'], facts: [
+    ['waiting_ped', { days: 1095 }, 'Pre-existing diseases are covered after 36 months of continuous coverage with the Company.', 4]] });
+  const { answer } = await s.turn('What is the waiting period for pre-existing diseases?');
+  assert.notEqual(answer.answer, DROPPED);
+  assert.match(answer.answer, /1095 days|36 months/);
+});
