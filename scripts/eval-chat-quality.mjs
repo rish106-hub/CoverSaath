@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { createOfflineChat } from './lib/chat-quality-harness.mjs';
 import { INSURER_SOURCE_LINE } from '../src/backend/services/chat-v1-service.js';
 import { isNoisyWindow } from '../src/features/insurance-rules/clause-answer.js';
+import { NOT_FOUND_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { containsContactValue, containsIdentifier } from '../src/features/chat-answer-guard/index.js';
 import { FIXTURE_TOPICS } from '../tests/fixtures/chat-quality/optima-like-pack.mjs';
 import { BOTH_SIDES_SENTENCE } from '../src/backend/services/chat-v1-service.js';
@@ -78,7 +79,7 @@ for (const variant of VARIANTS) {
     const topic = TOPIC_BY_QUESTION.get(item.q);
     if (topic && FALLBACK_VARIANTS.has(variant) && (!topic.answer.test(text) || answer?.status !== 'evidence_found' || (topic.both && !text.includes(BOTH_SIDES_SENTENCE)))) fails.push('miss_when_fixture_has_text');
     // After a model unknown the answer must be the fixed not-found text: status unknown and no insurer quote (#254).
-    if (topic && variant === 'unknown' && (answer?.status !== 'unknown' || /^"(.*)"$/m.test(text) || !/I could not find/.test(text))) fails.push('unknown_not_declined');
+    if (topic && variant === 'unknown' && (answer?.status !== 'unknown' || /^"(.*)"$/m.test(text) || !(text.includes(NOT_FOUND_TEXT) || /I could not find/.test(text)))) fails.push('unknown_not_declined');
     rows.push({ variant, item, status: answer?.status ?? 'error', source: answer?.answer_source ?? '-', text, fails });
   }
 }
