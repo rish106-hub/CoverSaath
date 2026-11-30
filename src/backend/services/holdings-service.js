@@ -18,6 +18,7 @@ import { holdingInputSha, holdingJobDedupeKey } from './holding-pipeline.js';
 //                   Own-PDF facts are those of the holding's document AND of every readable document linked to it (wording, endorsement):
 //                   same tier, no precedence between documents. Equal values collapse; different values make the slot `conflicting` with
 //                   both alternatives (collate.js ownIntent); nothing is overwritten and a user_confirmed fact or resolved conflict stays.
+//                   After the write it fills holding_members from the same documents (holding-members-service.js); a failure there is logged by code and never fails collate.
 //   memorise        settles the status (conflicts or ready), then embeds confirmed facts and own-PDF passages into memory_chunks through the
 //                   memory service (privacy gate, model gateway, provider_calls; ADR 0031). Off unless MEMORY_ENABLED; never blocks the status
 //   facts / conflicts / resolveConflict   the owner's reads and choice (routes in holdings-routes.js)
@@ -33,7 +34,7 @@ const permanent = (code, message) => coded(code, message, 409, { retryable: fals
 /** The reference port: values deterministic code read from the IDA reference for a holding. Default: none (reference agent wires it). */
 export const emptyReferenceFacts = Object.freeze({ async forHolding() { return []; } });
 
-export function createHoldingsService({ repository, jobQueue, fssHandoff = null, policyFacts = null, referenceFacts = emptyReferenceFacts, memory = null, analytics = null, policyDigest = null, onEvent = () => {}, env = process.env, clock = () => new Date() }) {
+export function createHoldingsService({ repository, jobQueue, fssHandoff = null, policyFacts = null, referenceFacts = emptyReferenceFacts, memory = null, analytics = null, policyDigest = null, holdingMembers = null, onEvent = () => {}, env = process.env, clock = () => new Date() }) {
   const enabled = () => holdingsEnabled(env);
   const requireEnabled = () => { if (!enabled()) throw coded('HOLDINGS_DISABLED', 'Holdings are disabled.', 503); };
 
@@ -250,6 +251,11 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       // ADR 0040: queues the policy digest build when the own parse, the insurer pack and the inputs make it stale. Identifiers only; a failure here never fails collate.
       if (policyDigest) {
         try { await policyDigest.queueIfStale({ householdId, holdingId }); } catch (error) { try { onEvent({ type: 'policy_digest.queue_failed', code: typeof error?.code === 'string' ? error.code.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) : 'UNKNOWN' }); } catch { /* observability never breaks collate */ } }
+      }
+      // T1.3: the insured members the documents print go into the sealed holding_members store. refreshSafely logs a fixed code on failure and
+      // never throws; the catch is a second guard so nothing here can fail collate.
+      if (holdingMembers) {
+        try { await holdingMembers.refreshSafely({ householdId, holdingId }); } catch { /* the fill is never a reason to fail collate */ }
       }
       return Object.freeze({ status, ...written });
     },

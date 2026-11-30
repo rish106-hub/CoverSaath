@@ -20,6 +20,8 @@ import { createPolicyProfileService, policyFactsEnabled } from './policy-profile
 import { createFssHandoffService } from './fss-handoff-service.js';
 import { HoldingPipelineRepository } from '../repositories/holding-pipeline-repository.js';
 import { createHoldingsService } from './holdings-service.js';
+import { createHoldingMembersService } from './holding-members-service.js';
+import { HoldingMemberRepository } from '../repositories/holding-member-repository.js';
 import { createPolicyDigestService } from './policy-digest-service.js';
 import { PolicyDigestRepository } from '../repositories/policy-digest-repository.js';
 import { createFssReferenceFacts } from './fss-reference-facts.js';
@@ -191,7 +193,8 @@ export function createBackendServices(database, options = {}) {
     database, repository: policyDigestRepository, holdingRepository: holdingPipelineRepository, fssHandoffs, referenceCache: referenceCacheRepository,
     jobQueue, clauses, gateway: modelGateway, providerConsent, loadKnownIdentifiers, env, clock: options.clock, onEvent: options.onWarn,
   });
-  const holdings = createHoldingsService({ repository: holdingPipelineRepository, jobQueue, fssHandoff, policyFacts, referenceFacts, memory, analytics, policyDigest, onEvent: options.onWarn, env, clock: options.clock });
+  const holdingMembers = createHoldingMembersService({ holdingRepository: holdingPipelineRepository, memberRepository: new HoldingMemberRepository(database, { ...shared, households }), ocr, onEvent: options.onWarn, clock: options.clock });
+  const holdings = createHoldingsService({ repository: holdingPipelineRepository, jobQueue, fssHandoff, policyFacts, referenceFacts, memory, analytics, policyDigest, holdingMembers, onEvent: options.onWarn, env, clock: options.clock });
   holdingsHook = holdings;
   const chatRepository = new ChatRepository(database, { ...shared, households });
   const insurerWording = createInsurerWording({ fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository });
@@ -258,7 +261,7 @@ export function createBackendServices(database, options = {}) {
   return {
     ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
-    holdings, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
+    holdings, holdingMembers, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,
     // Async: callers await it, so a denial (a rejection) stops the request.
     async requireDocumentProcessingConsent({ consentGrantId, subjectAdultId, documentId = null }) {
