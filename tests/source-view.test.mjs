@@ -13,7 +13,7 @@ const WORDING_QUOTE = 'Pre-existing diseases are covered after thirty six months
 const page = (number, text) => ({ page: number, status: 'stored', blocks: [{ blockIndex: 0, text }] });
 
 function world({ grantLive = true, linked = [{ documentId: 'doc-wording', kind: 'wording' }], pdfs = {} } = {}) {
-  const calls = { linkedDocuments: [] };
+  const calls = { linkedDocuments: [], pageReads: 0, grantChecks: 0 };
   const records = {
     'doc-schedule': { id: 'doc-schedule', householdId: HOUSEHOLD, lifecycleState: 'active', mimeType: 'application/pdf', logicalDocumentId: null, version: 1 },
     'doc-wording': { id: 'doc-wording', householdId: HOUSEHOLD, lifecycleState: 'active', mimeType: 'application/pdf', logicalDocumentId: null, version: 1 },
@@ -28,8 +28,8 @@ function world({ grantLive = true, linked = [{ documentId: 'doc-wording', kind: 
   const ocr = {
     async getLatestJobForDocument() { return { status: 'succeeded', authorization: { consentGrantId: 'grant-1' } }; },
     async getJobsHoldingPages() { return [{ provider: 'sarvam', authorization: { consentGrantId: 'grant-1', requestedByAdultId: 'adult-1' } }]; },
-    async getReadyDocument() { return grantLive ? { ready: true } : null; },
-    async getDocumentBlockPages({ documentId }) { return { documentId, complete: true, pages: pages[documentId] }; },
+    async getReadyDocument() { calls.grantChecks += 1; return grantLive ? { ready: true } : null; },
+    async getDocumentBlockPages({ documentId }) { calls.pageReads += 1; return { documentId, complete: true, pages: pages[documentId] }; },
   };
   const consents = { async get() { return { revoked_at: grantLive ? null : '2026-11-30T00:00:00.000Z' }; } };
   const documents = {
@@ -105,4 +105,28 @@ test('a lookup failure leaves a null view instead of throwing', async () => {
   });
   assert.equal(await resolver.ownDocument({ householdId: HOUSEHOLD, documentId: 'doc-schedule', page: 1 }), null);
   assert.equal(await resolver.insurerQuote({ householdId: HOUSEHOLD, holdingIds: ['holding-1'], quote: WORDING_QUOTE, page: 1 }), null);
+});
+
+test('S8: within one turn three sources on the same document read its pages and grant once; a new turn reads again', async () => {
+  const { resolver, calls } = world();
+  const turn = resolver.forTurn();
+  assert.deepEqual(await turn.ownDocument({ householdId: HOUSEHOLD, documentId: 'doc-schedule', page: 1 }), { documentId: 'doc-schedule', page: 1 });
+  assert.deepEqual(await turn.ownDocument({ householdId: HOUSEHOLD, documentId: 'doc-schedule', page: 2 }), { documentId: 'doc-schedule', page: 2 });
+  assert.equal(await turn.ownDocument({ householdId: HOUSEHOLD, documentId: 'doc-schedule', page: 9 }), null);
+  assert.equal(calls.pageReads, 1);
+  assert.equal(calls.grantChecks, 1);
+  // The memo is the turn's own: the next turn re-checks the grant, so a revocation is never remembered across turns.
+  await resolver.forTurn().ownDocument({ householdId: HOUSEHOLD, documentId: 'doc-schedule', page: 1 });
+  assert.equal(calls.pageReads, 2);
+});
+
+test('S8: the insurer quote search shares the turn memo and the plain resolver still reads fresh each call', async () => {
+  const { resolver, calls } = world();
+  const turn = resolver.forTurn();
+  await turn.insurerQuote({ householdId: HOUSEHOLD, holdingIds: ['holding-1'], quote: WORDING_QUOTE, page: 3 });
+  await turn.insurerQuote({ householdId: HOUSEHOLD, holdingIds: ['holding-1'], quote: WORDING_QUOTE, page: 3 });
+  assert.equal(calls.pageReads, 1);
+  await resolver.ownDocument({ householdId: HOUSEHOLD, documentId: 'doc-wording', page: 1 });
+  await resolver.ownDocument({ householdId: HOUSEHOLD, documentId: 'doc-wording', page: 1 });
+  assert.equal(calls.pageReads, 3);
 });

@@ -1,5 +1,5 @@
 import { assertModelTask } from './responsibility-matrix.js';
-import { CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_PLACEHOLDER, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, isGatewayTask } from './gateway-contract.js';
+import { CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, isGatewayTask } from './gateway-contract.js';
 import { EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, STRUCTURING_EXTRACT_TASK, STRUCTURING_OUTPUT_SCHEMAS, isStructuringTask } from './structuring-contract.js';
 
 const SOURCE_STATES = Object.freeze(['known', 'unknown', 'conflict']);
@@ -242,14 +242,9 @@ function validateStructuringOutput(task, output) {
 function validateGatewayInput(task, input) {
   exactObject(input, ['payload'], 'Gateway task input');
   const payload = input.payload;
-  // A chat caller that resolves no member sends none: absent means null.
-  exactObject(payload, task === CHAT_ANSWER_TASK && !Object.hasOwn(payload, 'member') ? GATEWAY_PAYLOAD_KEYS[task].filter(key => key !== 'member') : GATEWAY_PAYLOAD_KEYS[task], 'Gateway payload');
+  exactObject(payload, GATEWAY_PAYLOAD_KEYS[task], 'Gateway payload');
   if (task === CHAT_ANSWER_TASK) {
     text(payload.question, 2000, 'question');
-    if (payload.member !== undefined && payload.member !== null) {
-      exactObject(payload.member, ['relation', 'placeholder'], 'member');
-      if (!CHAT_MEMBER_RELATIONS.includes(payload.member.relation) || typeof payload.member.placeholder !== 'string' || !CHAT_MEMBER_PLACEHOLDER.test(payload.member.placeholder)) fail('invalid_schema', 'member must hold a relation and a placeholder, never a name.');
-    }
     boundedArray(payload.history, 0, 8, 'history');
     for (const turn of payload.history) { exactObject(turn, ['role', 'text'], 'history turn'); text(turn.text, 2000, 'history text'); if (!['user', 'assistant'].includes(turn.role)) fail('invalid_schema', 'History role is invalid.'); }
     boundedArray(payload.facts, 0, 60, 'facts');
@@ -303,8 +298,9 @@ function validateGatewayOutput(task, output, input) {
     text(output.headline, CHAT_HEADLINE_MAX, 'headline');
     text(output.answer, CHAT_ANSWER_MAX, 'answer');
     if (countSentences(output.answer) > CHAT_ANSWER_SENTENCES_MAX) fail('invalid_schema', `answer must be at most ${CHAT_ANSWER_SENTENCES_MAX} sentences.`);
-    // member is the relation code resolved, or null; a name, or a relation code did not supply, is refused.
-    if (output.member !== null && (!CHAT_MEMBER_RELATIONS.includes(output.member) || output.member !== payload.member?.relation)) fail('invalid_schema', 'member must be the supplied relation or null.');
+    // member is null or a relation from the fixed list; a name is refused. It is never compared with the question: the member travels only as a token in the
+    // question, and rejecting a correct answer over this field would waste a paid call (R3 S5).
+    if (output.member !== null && !CHAT_MEMBER_RELATIONS.includes(output.member)) fail('invalid_schema', 'member must be a relation from the fixed list or null.');
     boundedArray(output.factsUsed, 0, 60, 'factsUsed');
     const known = new Set(payload.facts.map(fact => fact.fact_id));
     boundedArray(output.evidence, 0, CHAT_EVIDENCE_MAX, 'evidence');

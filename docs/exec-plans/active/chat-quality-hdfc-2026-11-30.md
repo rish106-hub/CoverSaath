@@ -637,7 +637,7 @@ Invariants (AI.md): **I1** household ownership on every protected read and write
 | T2.3 covered members | owner check unchanged | n/a | reads only | n/a | n/a | new memory lines FOR LEGAL REVIEW | none | opened in code |
 | T2.4 PED rule | pure | n/a | n/a | n/a | n/a | n/a | none | n/a |
 | T3.1 resolver | pure | tokenised message is the only model form | n/a | n/a | n/a | n/a | none | n/a |
-| T3.1b tokenise | members opened for the owner only | names and aliases replaced by relation tokens before any model or store; other identifiers stripped as today | stored turn holds tokens, erased as today | n/a | n/a | n/a | none | turn text sealed |
+| T3.1b tokenise | members opened for the owner only | names and aliases replaced by relation tokens before any model or store; other identifiers stripped as today | stored turn holds the person's own words (names kept, numbers stripped), sealed; member erasure by `member:<id>` trace id | n/a | n/a | n/a | none | turn text sealed |
 | T3.2 member answers | `mayReadFacts` + owner repos | no model on this path | existing PR-B2 path erases turns citing a changed member or declaration; test added | after every decline | n/a | card wording FOR LEGAL REVIEW | none | turn text sealed (`chat_turns.content_enc`) |
 | T3.4 quote | n/a | n/a | n/a | n/a | n/a | n/a | none | n/a |
 | T3.8a stub pipeline | synthetic household | stub model only, records prompts, asserts no names | n/a | n/a | synthetic only | n/a | none | n/a |
