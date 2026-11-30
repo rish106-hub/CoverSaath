@@ -1,11 +1,3 @@
-import { householdLock } from '../database/postgres/locks.js';
-import { resolveColumnCrypto } from '../security/column-crypto.js';
-import { requireGrant } from '../repositories/holdings-common.js';
-import { pedWaitingFor } from '../../features/insurance-rules/index.js';
-import { proposeMatches } from '../../features/policy-members/index.js';
-import { checkSetupAnswer, describeStep, nextStep, setupRevision } from '../../features/holding-setup/index.js';
-import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
-
 // Holding setup service (chat-quality plan T2.2): serves the 4-5 button setup steps of one holding and applies the owner's answers.
 // The step machine (src/features/holding-setup) decides which step is next and what its buttons are; this service only loads the state
 // it needs, checks an answer with the machine, writes it through the existing repositories, and records a monotonic revision.
@@ -17,6 +9,13 @@ import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETU
 // Deterministic code only: no model, no provider. The one outside read is the existing confirm-product path of the first step.
 // Names and conditions are personal data of the owner's family: they are never logged; events carry ids, the step and an outcome.
 // FOR LEGAL REVIEW: the wording of the ready summary below, and the storing of declared conditions of family members, children included.
+import { householdLock } from '../database/postgres/locks.js';
+import { resolveColumnCrypto } from '../security/column-crypto.js';
+import { requireGrant } from '../repositories/holdings-common.js';
+import { pedWaitingFor } from '../../features/insurance-rules/index.js';
+import { proposeMatches } from '../../features/policy-members/index.js';
+import { checkSetupAnswer, describeStep, nextStep, setupRevision } from '../../features/holding-setup/index.js';
+import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
 
 const CHECK_ANSWER_TO_FLAG = Object.freeze({ yes: true, no: false, unsure: null });
 const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
