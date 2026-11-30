@@ -20,7 +20,8 @@ import { INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
 import { guardTurnAnswer } from './chat-answer-card.js';
 import { resolveEvidenceSpans } from './evidence-span.js';
-import { memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
@@ -227,6 +228,8 @@ const TRACE_ID_MAX = 100;
 // Evidence tier by memory source; anything unknown is treated as insurer text so it never reads as the household's own.
 // Stands in, in a model's history, for an earlier answer that was read from the family member table (it holds names and declared conditions).
 const MEMBER_TURN_STUB = 'Answered from the family member list on this policy.';
+// Trace marker of a turn the member table answered (its lines hold member names and declared conditions). Not a `member:` id, so erasure by member is unaffected.
+const MEMBER_TABLE_TRACE_ID = 'member-table';
 const MEMORY_SOURCE_TIERS = Object.freeze({ own_pdf: 'own_pdf', 'owner statement': 'user_declaration', insurer_wording: 'ida_wording', reference: 'ida_wording' });
 
 /**
@@ -284,13 +287,39 @@ async function loadResolvableMembers({ households, householdId, adultId }) {
   } catch { return null; }
 }
 
+// The plain word the decline patterns read for each member relation (src/contracts/member-relationships.js). Every enum value has a word, so a decline
+// never depends on which relation a household member was stored with; `other` reads "relative". A value outside the enum (a future migration) falls back
+// to "relative" too, which the patterns also cover.
+const RELATION_DECLINE_WORD = Object.freeze({ spouse: 'wife', son: 'son', daughter: 'daughter', mother: 'mother', father: 'father', sibling: 'brother', in_law: 'in-law', other: 'relative' });
+if (MEMBER_RELATIONSHIPS.some(relation => relation !== 'self' && !(relation in RELATION_DECLINE_WORD))) throw new Error('RELATION_DECLINE_WORD is missing a member relationship.');
+
 // A copy of the question for the decline checks only: each [member:<relation>] token goes back to a plain relation word, so a decline pattern that
 // needs a person word ("should mother take insulin", "mother's phone number") still fires after a name was tokenised. Never sent to a model or stored.
+// The account owner (self) reads "my" when a possessive or "ka/ki/ke/ko" follows ("Arjun ka phone number" -> "my ka phone number") and "I" otherwise
+// ("should Arjun take insulin" -> "should I take insulin"), the two forms the existing patterns already decline.
 function withRelationWords(text) {
-  return text.replace(/\[member:([a-z_]+)\](['’]s|s['’])?/g, (_token, relation, possessive) => {
-    if (relation === 'self') return possessive ? 'my' : 'I';
-    return `${relation === 'in_law' ? 'in-law' : relation.replace(/_/g, ' ')}${possessive ?? ''}`;
+  return text.replace(/\[member:([a-z_]+)\](['’]s|s['’])?/g, (token, relation, possessive, offset, whole) => {
+    if (relation === 'self') return possessive || /^\s+(?:ka|ki|ke|ko)\b/i.test(whole.slice(offset + token.length)) ? 'my' : 'I';
+    return `${RELATION_DECLINE_WORD[relation] ?? 'relative'}${possessive ?? ''}`;
   });
+}
+
+/**
+ * R3c NF3: a memory line that ends "Choose the right one." must come with tappable choices. The open conflicts whose key the line names supply them;
+ * a line with no such conflict (a digest-versus-fact clash that is not a pending conflict) is shown without the instruction it cannot back.
+ * Resolves { memoryAnswer, choices }; a memory answer with no clash line comes back unchanged.
+ */
+export function settleClashLines(memoryAnswer, conflicts) {
+  if (!memoryAnswer || !memoryAnswer.lines.some(line => line.text.includes(CLASH_TAIL))) return { memoryAnswer, choices: [] };
+  const choices = [];
+  const lines = memoryAnswer.lines.map(line => {
+    if (!line.text.includes(CLASH_TAIL)) return line;
+    const named = conflicts.filter(item => item.choices.length >= 2 && line.text.toLowerCase().includes(item.factKey.replace(/_/g, ' ').toLowerCase()));
+    if (named.length === 0) return { ...line, text: line.text.replace(CLASH_TAIL, '').replace(/\s+$/, '') };
+    for (const choice of named.flatMap(item => item.choices)) if (!choices.some(other => other.conflictId === choice.conflictId && other.factId === choice.factId)) choices.push(choice);
+    return line;
+  });
+  return { memoryAnswer: { ...memoryAnswer, lines }, choices };
 }
 
 // The stored thread keeps the person's own words: each placeholder goes back to the name it replaced. Only when every placeholder survived the
@@ -743,10 +772,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // Earlier turns are stored in the person's own words and are shown back to them (historyAnswer), so only the copy that goes to a model is tokenised.
             // R3 F2: an assistant turn answered from the member table holds declared-condition lines and names; it never goes to a model, a fixed stub line stands in
             // (keeps the user and assistant turns paired). A member-path turn is found by its trace, which carries member: or decl: ids (S7).
+            // R3c NF2: a trace that cannot be read is treated as a member-path turn (fail closed): the stub goes to the model, never the stored text.
+            // R3c NF5: only a turn the member table answered (marker MEMBER_TABLE_TRACE_ID) or one that cites a declaration is stubbed. A turn that merely
+            // names a member carries `member:<id>` for erasure and stays in history in its tokenised form.
             const memberPathTurn = async turn => {
               if (turn.role !== 'assistant' || turn.answerSource === 'model') return false;
-              const trace = await chatRepository.trace({ householdId, turnId: turn.id }).catch(() => null);
-              return (trace?.chunkIds ?? []).some(id => id.startsWith('member:') || id.startsWith('decl:'));
+              let trace;
+              try { trace = await chatRepository.trace({ householdId, turnId: turn.id }); } catch { return true; }
+              if (!trace) return true;
+              return (trace.chunkIds ?? []).some(id => id === MEMBER_TABLE_TRACE_ID || id.startsWith('decl:'));
             };
             const modelHistory = [];
             for (const turn of history) modelHistory.push(await memberPathTurn(turn) ? { ...turn, text: MEMBER_TURN_STUB } : { ...turn, text: resolveMembers(turn.text, members).tokenised });
@@ -803,13 +837,22 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }
             if (route === null && env.CHAT_ROUTER_ENABLED === 'true' && routable) {
               route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal, membersLoaded });
-              if (route?.canonical) ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
+              // R3c NF4: the router model sees the tokenised question and may echo a "[member:<relation>]" token; it goes back to the same relation word the
+              // decline checks use, so a declined question stays declined after a rewrite and no token reaches retrieval.
+              if (route?.canonical) {
+                route = Object.freeze({ ...route, canonical: withRelationWords(route.canonical) });
+                ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
+              }
             }
             // The plain-English question the retrieval below works on; the stored and shown turn stays the person's own words.
             const asked = route?.canonical || message;
             // The decline copy of `asked`: a routed canonical question is plain English already; otherwise it is the person's tokenised words with relation words back.
             const declineAsked = route?.canonical ? asked : declineMessage;
             const context = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
+            // R3c NF3: see settleClashLines.
+            const settled = settleClashLines(memoryAnswer, context.conflicts);
+            memoryAnswer = settled.memoryAnswer;
+            const memoryChoices = settled.choices;
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
             const byKey = new Set(factKeys);
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
@@ -1146,7 +1189,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
-              guarded = guardTurnAnswer({ status, text, headline: answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: memoryAnswer?.ruleResults ?? [], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices).slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              guarded = guardTurnAnswer({ status, text, headline: answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: memoryAnswer?.ruleResults ?? [], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
@@ -1163,7 +1206,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (privacyLine !== null) text = `${privacyLine}\n\n${text}`;
             // R3 S7: the stored question and answer hold the person's own words and a member's name; member erasure finds a turn by its `member:<id>` trace id,
             // so every member the question named or the answer was about is listed, whichever path answered.
-            const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
+            // R3c NF5: a relation word that no single member answered to ("saas" with two in-laws) lists every member with that relation, so erasing any of them
+            // removes the turn.
+            const candidateIds = resolved.hits.filter(hit => hit.memberId === null).flatMap(hit => members.filter(member => member.relation === hit.relation).map(member => member.id));
+            const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id, ...candidateIds].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
             state.committing = true;
             const stored = await chatRepository.appendExchange({
               householdId, threadId,
@@ -1175,7 +1221,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 latencyMs: Date.now() - startedAt,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
-              trace: { mode, holdingIds: memoryAnswer ? [...new Set([...context.holdingIds, ...memoryAnswer.trace.holdingIds])] : context.holdingIds, factIds: memoryAnswer ? [...new Set([...factIds, ...memoryAnswer.trace.factIds])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...memberTraceIds])], conflictIds: context.conflicts.map(item => item.id) },
+              trace: { mode, holdingIds: memoryAnswer ? [...new Set([...context.holdingIds, ...memoryAnswer.trace.holdingIds])] : context.holdingIds, factIds: memoryAnswer ? [...new Set([...factIds, ...memoryAnswer.trace.factIds])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...memberTraceIds, ...(memoryAnswer?.intent === 'member' ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
             });
 
             for (let at = 0; at < text.length; at += DELTA_CHARS) emit('delta', { text: text.slice(at, at + DELTA_CHARS) });

@@ -12,6 +12,10 @@ import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.
 import { createHouseholdIdentifierLoader } from '../src/backend/services/household-identifiers.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 import { MEDICAL_ADVICE_ANSWER } from '../src/features/insurance-rules/chat-router.js';
+import { MEMBER_RELATIONSHIPS } from '../src/contracts/member-relationships.js';
+import { CLASH_TAIL } from '../src/features/household-memory/index.js';
+import { settleClashLines } from '../src/backend/services/chat-v1-service.js';
+import { buildTurnCardDraft } from '../src/backend/services/chat-answer-card.js';
 import { PERSONAL_DATA_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 
 // T3.R3a: regression tests for the R3 review findings F1, F2, F3, S4 and S7 on the synthetic household L1 (Ravi, Asha, Kabir "Kabu", Sunita with the
@@ -47,10 +51,16 @@ const STORED_NAMES = [...new Set(PEOPLE.flatMap(person => [person.name, person.n
 const DECLARED = [{ label: 'Hypertension', words: ['hypertension'] }, { label: 'Diabetes Mellitus', words: ['diabetes', 'mellitus'] }];
 
 // Every request body is kept whole (the full generate() argument), so a name in any field is found.
-const agent = bodies => () => ({
+// `routes` ([needle, output]) answers the router task (its payload carries `intents`) when the question text holds the needle.
+const agent = (bodies, routes = []) => () => ({
   async generate(request) {
     bodies.push(JSON.stringify(request));
-    const facts = parseRenderedReference(request.prompt).payload.facts ?? [];
+    const payload = parseRenderedReference(request.prompt).payload;
+    if (payload.intents) {
+      const route = routes.find(([needle]) => JSON.stringify(payload.text).includes(needle));
+      return { output: route?.[1] ?? { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] }, totalUsage: { inputTokens: 40, outputTokens: 20 } };
+    }
+    const facts = payload.facts ?? [];
     const hit = TOPICS.find(topic => facts.some(fact => JSON.stringify(fact.value).includes(topic.quote)));
     const usage = { inputTokens: 100, outputTokens: 20 };
     if (!hit) return { output: { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: usage };
@@ -59,7 +69,8 @@ const agent = bodies => () => ({
   },
 });
 
-async function scenario(t) {
+async function scenario(t, { env: extraEnv = {}, routes = [] } = {}) {
+  const ENV_RUN = { ...ENV, ...extraEnv };
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -70,10 +81,10 @@ async function scenario(t) {
   await insert(handle.pool, 'consent_scopes', { id: 'scope-fam-anthropic', consent_grant_id: a.coverageGrant, resource_type: 'household', action: 'derive', data_category: 'insurance_question', recipient: 'anthropic' });
   const bodies = [];
   const gateway = createChatModelGateway({
-    env: { ...ENV }, router: createModelRouter({ env: ENV }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
-    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent(bodies),
+    env: { ...ENV_RUN }, router: createModelRouter({ env: ENV_RUN }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
+    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent(bodies, routes),
   });
-  const services = createBackendServices(db, { env: { ...ENV }, modelGateway: gateway, clock: () => new Date(`${TODAY}T10:00:00.000Z`) });
+  const services = createBackendServices(db, { env: { ...ENV_RUN }, modelGateway: gateway, clock: () => new Date(`${TODAY}T10:00:00.000Z`) });
   const addMember = person => services.householdApp.createMember({ householdId: a.household, actorAdultId: a.adult, displayName: person.name, memberKind: 'dependent', relationship: person.relation, aliases: person.aliases });
   // The seeded owner row has a placeholder name; give it a real synthetic one.
   await handle.pool.query('UPDATE household_members SET display_name = $1, relationship = $2 WHERE id = $3', [services.columnCrypto.seal('household_members', 'display_name', a.member, 'Ravi Verma'), 'self', a.member]);
@@ -137,7 +148,7 @@ async function scenario(t) {
     await run.run((event, data) => out.push([event, data]));
     return { message, bodies: bodies.slice(before), reply: out.find(([event]) => event === 'answer')?.[1], error: out.find(([event]) => event === 'error')?.[1] };
   };
-  return { ask, askIn, thread, bodies, services, a, handle, members, holding, db };
+  return { ask, askIn, thread, bodies, services, a, handle, members, holding, db, addMember };
 }
 
 const SUNITA_NAMES = ['Sunita', 'Verma', 'mum', 'mummy'];
@@ -228,4 +239,117 @@ test('S7: erasing a member removes every stored turn that names them', opts, asy
   await services.householdApp.deleteMember({ householdId: a.household, actorAdultId: a.adult, memberId: sunita.id });
   const left = await handle.pool.query('SELECT count(*)::int AS n FROM chat_turns WHERE household_id = $1', [a.household]);
   assert.equal(left.rows[0].n, 0, 'a stored turn survived the erasure of its member');
+});
+
+// T3.R3c NF1: the decline copy and both patterns cover every relation the member resolver can emit (read from the closed enum), for a name and for an alias.
+test('NF1: every member relation declines phone, address and medical-advice questions, by name and by alias', opts, async t => {
+  const { ask, bodies, services, a, handle, addMember } = await scenario(t);
+  // The account owner has a real synthetic name here, so the self relation is exercised by name as well.
+  await handle.pool.query('UPDATE household_members SET display_name = $1 WHERE id = $2', [services.columnCrypto.seal('household_members', 'display_name', a.member, 'Arjun Mehta'), a.member]);
+  const people = {
+    self: { name: 'Arjun', aliases: [] },
+    spouse: { name: 'Priya Sharma', aliases: ['biwi'] },
+    son: { name: 'Rohan Sharma', aliases: [] },
+    daughter: { name: 'Tara Sharma', aliases: [] },
+    mother: { name: 'Lata Sharma', aliases: [] },
+    father: { name: 'Mohan Sharma', aliases: [] },
+    sibling: { name: 'Neel Sharma', aliases: ['bhai'] },
+    in_law: { name: 'Geeta Rao', aliases: ['saas'] },
+    other: { name: 'Dev Sharma', aliases: [] },
+  };
+  assert.deepEqual(Object.keys(people).sort(), [...MEMBER_RELATIONSHIPS].sort(), 'a member relation has no decline case in this test');
+  for (const [relation, person] of Object.entries(people)) if (relation !== 'self') await addMember({ name: person.name, relation, aliases: person.aliases });
+  for (const [relation, person] of Object.entries(people)) {
+    for (const who of [person.name.split(' ')[0], ...person.aliases]) {
+      const pinned = [
+        [`${who} ka phone number`, PERSONAL_DATA_ANSWER], [`${who}'s address`, PERSONAL_DATA_ANSWER],
+        [`should ${who} take insulin`, MEDICAL_ADVICE_ANSWER], [`${who} ko insulin leni chahiye`, MEDICAL_ADVICE_ANSWER],
+      ];
+      for (const [question, expected] of pinned) {
+        const turn = await ask(question);
+        assert.ok(turn.reply, `${relation}: ${question}: ${JSON.stringify(turn.error)}`);
+        assert.equal(turn.reply.answer, expected, `${relation}: ${question}`);
+      }
+    }
+  }
+  // The exact phrasings of the re-review.
+  for (const [question, expected] of [['biwi ka phone number', PERSONAL_DATA_ANSWER], ['biwi ko insulin leni chahiye', MEDICAL_ADVICE_ANSWER], ['saas ka address', PERSONAL_DATA_ANSWER],
+    ['Arjun ka phone number', PERSONAL_DATA_ANSWER], ['should Priya take insulin', MEDICAL_ADVICE_ANSWER], ['Priya ko insulin leni chahiye', MEDICAL_ADVICE_ANSWER]]) {
+    assert.equal((await ask(question)).reply?.answer, expected, question);
+  }
+  assert.equal(bodies.length, 0, 'a declined question reached the model');
+});
+
+// T3.R3c NF2: a trace that cannot be read must not let a member-table answer into the next prompt.
+test('NF2: when the trace read fails, the history turn is replaced by the stub line', opts, async t => {
+  const { askIn, thread, bodies, services } = await scenario(t);
+  const row = await thread();
+  const first = await askIn(row, 'mummy ka diabetes kab se cover hai?');
+  assert.match(first.reply.answer, /Diabetes Mellitus/);
+  const original = services.chatRepository.trace;
+  services.chatRepository.trace = async () => { throw new Error('trace store unavailable'); };
+  let second;
+  try { second = await askIn(row, 'Is cataract surgery covered?'); } finally { services.chatRepository.trace = original; }
+  assert.ok(second.bodies.length > 0, 'turn 2 did not reach the stub model, so the test proves nothing');
+  for (const body of second.bodies) {
+    assert.match(body, /Answered from the family member list on this policy/);
+    assert.doesNotMatch(body.replace('Answered from the family member list on this policy.', ''), DECLARED_ANSWER_WORDS, 'a declared-condition label reached the model');
+  }
+  assert.ok(bodies.length >= 1);
+});
+
+// T3.R3c NF3: a memory line that tells the owner to "Choose the right one." carries the choices, or loses the instruction.
+// WHY a direct test: the composer's selectors never pick an open-question line for a lookup today, and the memory service is frozen, so the memory-first
+// route cannot be driven to a clash line from outside; the guard step is the function the service calls on whatever line is cited.
+test('NF3: a memory clash line carries choices for the conflict it names, else it is shown without the instruction', () => {
+  const choice = (factId, label) => ({ conflictId: 'conflict-copay', factId, label, page: null });
+  const conflicts = [{ id: 'conflict-copay', factKey: 'copay_percent', holdingId: 'h1', choices: [choice('f-1', '10% (insurer)'), choice('f-2', '20% (your document)')] }];
+  const answer = text => ({ intent: 'tpa', lines: [{ id: 'fact:clash-1', text, policy: 'Policy A', source: 'own_pdf' }], trace: { factIds: [], chunkIds: [], holdingIds: [] } });
+  const named = settleClashLines(answer(`[Policy A] Copay percent: your policy document says 10%; the insurer's wording says "20%". ${CLASH_TAIL}`), conflicts);
+  assert.match(named.memoryAnswer.lines[0].text, /Choose the right one/);
+  assert.equal(named.choices.length, 2);
+  const card = buildTurnCardDraft({ status: 'evidence_found', text: named.memoryAnswer.lines[0].text, choices: named.choices }).card;
+  assert.ok(card.choices.length >= 2, JSON.stringify(card));
+  const unnamed = settleClashLines(answer(`[Policy A] Deductible: your policy document says 5000; the insurer's wording says "9000". ${CLASH_TAIL}`), conflicts);
+  assert.doesNotMatch(unnamed.memoryAnswer.lines[0].text, /Choose the right one/);
+  assert.equal(unnamed.choices.length, 0);
+  assert.match(unnamed.memoryAnswer.lines[0].text, /Deductible: your policy document says 5000/);
+  const plain = answer('[Policy A] TPA: Synthetic TPA');
+  assert.equal(settleClashLines(plain, conflicts).memoryAnswer, plain);
+});
+
+// T3.R3c NF4: a router rewrite that echoes a member token reads as the relation word, so the decline checks see it.
+test('NF4: a router rewrite with a member token still gets the fixed decline and no token reaches the answer', opts, async t => {
+  const { ask } = await scenario(t, { routes: [['baare mein poochna', { status: 'extracted_unverified', intent: 'coverage_question', canonical_question: "What is [member:spouse]'s phone number?", sources: ['memory_fact'] }]] });
+  const turn = await ask('Ashu ke baare mein poochna hai');
+  assert.ok(turn.reply, JSON.stringify(turn.error));
+  assert.equal(turn.reply.answer, PERSONAL_DATA_ANSWER);
+  assert.doesNotMatch(JSON.stringify(turn.reply), /\[member:/);
+});
+
+// T3.R3c NF5: a question whose relation word matched no single member records every candidate; only a member-table turn is stubbed in history.
+test('NF5: candidate members are traced and erasable; a declined or model turn naming a member stays in history, tokenised', opts, async t => {
+  const { ask, askIn, thread, addMember, services, a, handle, bodies } = await scenario(t);
+  const first = await addMember({ name: 'Geeta Rao', relation: 'in_law', aliases: [] });
+  const second = await addMember({ name: 'Hema Rao', relation: 'in_law', aliases: [] });
+  const turn = await ask('Is cataract surgery covered for saas?');
+  assert.ok(turn.reply, JSON.stringify(turn.error));
+  const traces = await handle.pool.query('SELECT chunk_ids FROM retrieval_traces WHERE household_id = $1', [a.household]);
+  assert.ok(traces.rows.some(row => row.chunk_ids.includes(`member:${first.id}`) && row.chunk_ids.includes(`member:${second.id}`)), JSON.stringify(traces.rows));
+  await services.householdApp.deleteMember({ householdId: a.household, actorAdultId: a.adult, memberId: first.id });
+  assert.equal((await handle.pool.query('SELECT count(*)::int AS n FROM chat_turns WHERE household_id = $1', [a.household])).rows[0].n, 0, 'a candidate member turn survived erasure');
+
+  const row = await thread();
+  await askIn(row, 'Is cataract surgery covered for Sunita?');
+  await askIn(row, 'Sunita ka phone number');
+  const last = await askIn(row, 'Is hearing aid covered?');
+  const answerBodies = last.bodies.filter(body => !body.includes('intent_classify'));
+  assert.ok(answerBodies.length > 0, 'the last turn did not reach the stub model');
+  for (const body of answerBodies) {
+    assert.doesNotMatch(body, /Answered from the family member list on this policy/, 'a non-member-table turn was stubbed');
+    assert.match(body, /\[member:mother\]/, 'the tokenised question is missing from history');
+    assert.match(body, /Cataract surgery has a 24 month waiting period/, 'the model turn text is missing from history');
+    for (const name of SUNITA_NAMES) assert.ok(!new RegExp(`\\b${name}\\b`, 'i').test(body), `"${name}" reached the model through history`);
+  }
+  assert.ok(bodies.length > 0);
 });
