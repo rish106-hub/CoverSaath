@@ -216,3 +216,33 @@ test('extractor tolerates empty and malformed input without a member', () => {
     assert.deepEqual(extractInsuredMembers(input).members, []);
   }
 });
+
+// ---- T1.R2 fix round (G1, G2) ----
+
+const plainMemberTable = () => table([['Name', 'Relationship', 'Age'], ['Arjun Iyer', 'Self', '41'], ['Meera Iyer', 'Spouse', '38']]);
+
+test('G1 a blank key that ends in a name, code or number is a field, not a section heading', () => {
+  for (const blankKey of ['Agent Code:', 'Nominee Name:', 'Proposer Name:', 'TPA:', 'Agent No:', 'Nominee ID:', 'TPA Number:']) {
+    const result = extractInsuredMembers([{ page: 1, blocks: [paragraph(`${blankKey}\nPolicy No: SYN-1`), plainMemberTable()] }]);
+    assert.deepEqual(namesOf(result), ['Arjun Iyer', 'Meera Iyer'], blankKey);
+  }
+  const proposerFirst = extractInsuredMembers([{ page: 1, blocks: [paragraph('Proposer Name:\nPolicy No: SYN-1'), plainMemberTable()] }]);
+  assert.ok(namesOf(proposerFirst).includes('Arjun Iyer'), 'the first insured is still a member');
+});
+
+test('G1 a bare party word or a party word with Details, Information or Particulars still guards the next member table', () => {
+  for (const heading of ['Nominee Details:', 'NOMINEE DETAILS :', 'Agent Details:', 'TPA Information:', 'Proposer Particulars:', 'Nominee:', 'Appointee Details:']) {
+    const result = extractInsuredMembers([{ page: 1, blocks: [paragraph(heading), plainMemberTable()] }]);
+    assert.deepEqual(namesOf(result), [], heading);
+  }
+});
+
+test('G2 a nominee key-value block followed by a member header table does not hide the members', () => {
+  const nomineeBlock = paragraph('Nominee Details:\nName: Biju Thomas\nRelationship: Son');
+  const result = extractInsuredMembers([{ page: 1, blocks: [nomineeBlock, plainMemberTable()] }]);
+  assert.deepEqual(namesOf(result), ['Arjun Iyer', 'Meera Iyer']);
+  assert.ok(!namesOf(result).includes('Biju Thomas'));
+  // A table that names its own party still stays out, even after key-value lines.
+  const titled = table([['Nominee Details'], ['Name', 'Relationship'], ['Biju Thomas', 'Son']]);
+  assert.deepEqual(namesOf(extractInsuredMembers([{ page: 1, blocks: [nomineeBlock, titled] }])), []);
+});

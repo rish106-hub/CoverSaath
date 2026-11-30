@@ -79,6 +79,18 @@ function partyOfHeading(text) {
   return null;
 }
 
+// A key that ends in a colon with nothing after it is a section heading only when it is a bare party word ("Nominee:") or a party word
+// plus Details, Information or Particulars. "Agent Code:", "Nominee Name:" or "TPA No:" are blank fields of a form, not headings:
+// treating them as headings guarded the member table that followed and dropped every insured member.
+const HEADING_SUFFIX_WORDS = new Set(['details', 'information', 'particulars']);
+const BARE_PARTY_WORDS = new Set(['nominee', 'appointee', 'agent', 'tpa', 'proposer']);
+
+function partyOfBlankKey(key) {
+  const words = wordsOf(normalizeLabel(key));
+  if (words.length === 2 && HEADING_SUFFIX_WORDS.has(words[1])) words.pop();
+  return words.length === 1 && BARE_PARTY_WORDS.has(words[0]) ? partyOfHeading(words[0]) : null;
+}
+
 const NOT_A_NAME = new Set(['total', 'grand total', 'sub total', 'subtotal', 'name', 'none', 'nil', 'na', 'n a', 'not applicable']);
 
 function looksLikeName(text) {
@@ -152,6 +164,8 @@ export function extractInsuredMembers(pages) {
   const warnings = new Set();
   let proposer = null;
   let section = null;
+  // True once a key-value line followed the heading that set `section`: the heading then guards those lines, not a later table.
+  let sectionHasKeyValueLines = false;
   let tableState = null;
   let kvRecord = null;
   let kvRecords = [];
@@ -256,8 +270,10 @@ export function extractInsuredMembers(pages) {
   }
 
   function processTable(rows, page, blockIndex) {
-    const guard = section;
+    let guard = section;
+    const guardKeptByKeyValueLinesOnly = sectionHasKeyValueLines;
     section = null;
+    sectionHasKeyValueLines = false;
     let headerIndex = -1;
     let spec = null;
     for (let index = 0; index < Math.min(HEADER_SCAN_ROWS, rows.length); index += 1) {
@@ -266,6 +282,8 @@ export function extractInsuredMembers(pages) {
     }
     if (spec) {
       const titleParty = rows.slice(0, headerIndex).map(cells => partyOfHeading(cells.join(' '))).find(Boolean);
+      // A nominee block printed as key-value lines is over once a member header table (name + relation, no party word) starts.
+      if (guardKeptByKeyValueLinesOnly && !titleParty) guard = null;
       const party = titleParty ?? guard;
       if (party && !spec.insured) {
         if (party === 'proposer' && rows[headerIndex + 1]) setProposer(rows[headerIndex + 1][spec.name] ?? '', page, blockIndex);
@@ -298,8 +316,9 @@ export function extractInsuredMembers(pages) {
   function processKeyValue(key, value, page, blockIndex, lineIndex) {
     // "Nominee Details:" is a heading that happens to end in a colon: the key names a blocked party and nothing follows it on the line,
     // so it guards the next table and key-value lines exactly like the same heading without the colon.
-    const headingParty = value.trim() === '' ? partyOfHeading(key) : null;
-    if (headingParty) { section = headingParty; kvRecord = null; return; }
+    const headingParty = value.trim() === '' ? partyOfBlankKey(key) : null;
+    if (headingParty) { section = headingParty; sectionHasKeyValueLines = false; kvRecord = null; return; }
+    if (section) sectionHasKeyValueLines = true;
     const label = classifyLabel(key);
     if (!label) return;
     if (label.kind === 'party') { setProposer(value, page, blockIndex); return; }
@@ -326,6 +345,7 @@ export function extractInsuredMembers(pages) {
     const pair = /^\s*([^:：]{1,70}?)\s*[:：]\s*(.*)$/.exec(line);
     if (pair) { processKeyValue(pair[1], pair[2], page, blockIndex, lineIndex); return; }
     section = partyOfHeading(line);
+    sectionHasKeyValueLines = false;
     kvRecord = null;
   }
 
