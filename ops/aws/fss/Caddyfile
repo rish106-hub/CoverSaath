@@ -1,0 +1,23 @@
+{
+	# Admin API off: nothing needs runtime config changes; apply edits with a container restart.
+	admin off
+}
+
+3-106-156-158.sslip.io {
+	# The admin page is for the owner only; hide it from the public internet.
+	@admin path /admin /admin/*
+	handle @admin {
+		respond 404
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		-Server
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
+}

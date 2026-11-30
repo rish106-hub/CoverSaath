@@ -73,12 +73,21 @@ ssh coversaath-syd sudo /opt/coversaath/smoke.sh
 
 Scripts: `ops/aws/fss/`. Secrets in `/etc/fss/secrets.env` (root only: `DATABASE_URL`, `S3_*` for the document bucket, `WEBHOOK_SETTINGS_ENCRYPTION_KEY`).
 
-Insurer documents live in S3 bucket `coversaath-fss-docs-659817810072-apse2` (private, versioned, SSE-S3; old versions expire after 30 days). The FSS reads it with `S3_ENDPOINT=https://s3.ap-southeast-2.amazonaws.com`, `S3_REGION=ap-southeast-2` and `S3_CREDENTIALS=instance-role` (no access key in the file): each request signs with the `coversaath-ec2-data` instance role's temporary credentials from IMDSv2 (insurance-data-api #36). The role's `fss-docs-bucket` policy allows get, put and list on that bucket, no delete.
+Insurer documents live in S3 bucket `coversaath-fss-docs-659817810072-apse2` (private, versioned, SSE-S3; old versions expire after 30 days). The FSS reads it with `S3_ENDPOINT=https://s3.ap-southeast-2.amazonaws.com`, `S3_REGION=ap-southeast-2` and `S3_CREDENTIALS=instance-role` (no access key in the file): each request signs with the `coversaath-fss-host` instance role's temporary credentials from IMDSv2 (insurance-data-api #36).
 
-Rollback, newest first, all on the FSS host:
+Each host has its own least-privilege instance role (hardening H1, 2026-11-30), so a bug in one host cannot read the other host's data or any database backup. Trust for both: `ec2.amazonaws.com` with `aws:SourceAccount=<acct>`.
 
-- Static key: `/etc/fss/secrets.env.static-key-2026-11-28` holds the key of IAM user `coversaath-fss-s3` (bucket-scoped). The key is **inactive**; reactivate it with `aws iam update-access-key --user-name coversaath-fss-s3 --access-key-id <id> --status Active`, copy the file over `secrets.env`, run `sudo /opt/fss/fss-start.sh`. The previous image is tagged `fss-api:pre-role-2026-11-28`.
-- Cloudflare R2: `/etc/fss/secrets.env.r2-2026-11-28`. R2 is no longer read and stops being a fallback once it is deleted.
+| Role / instance profile | Host | Inline policy | Allows |
+| --- | --- | --- | --- |
+| `coversaath-api-host` | API | `backup-put` | `s3:PutObject`, `s3:AbortMultipartUpload` on `coversaath-data-<acct>-apse2/backups/daily/api/*`. No read, no list. |
+| `coversaath-fss-host` | FSS | `fss-docs` | `s3:GetObject`, `s3:PutObject` on `coversaath-fss-docs-<acct>-apse2/*`; `s3:ListBucket` on that bucket. No delete. |
+| `coversaath-fss-host` | FSS | `backup-put` | `s3:PutObject`, `s3:AbortMultipartUpload` on `coversaath-data-<acct>-apse2/backups/daily/fss/*`. |
+
+Both S3 buckets also carry a bucket policy `DenyInsecureTransport` (deny everything when `aws:SecureTransport` is `false`), and EBS default encryption is on in `ap-southeast-2`. Pre-change snapshots are tagged `purpose=pre-hardening-2026-11-30`.
+
+Rollback to the old shared role (kept until the owner deletes it): find the association with `aws ec2 describe-iam-instance-profile-associations`, then `aws ec2 replace-iam-instance-profile-association --association-id <id> --iam-instance-profile Name=coversaath-ec2-data`. The swap is live; no restart is needed. If a bucket policy breaks access, `aws s3api delete-bucket-policy --bucket <bucket>`.
+
+No file fallbacks remain: the static-key and Cloudflare R2 copies of `secrets.env` and the IAM user `coversaath-fss-s3` were deleted on 2026-11-30, so the static-key fallback no longer exists. `/etc/fss` holds only the database password file and `secrets.env`. The previous image is tagged `fss-api:pre-role-2026-11-28`.
 
 Ingestion run from a laptop needs the AWS bucket too: set `S3_ENDPOINT`, `S3_BUCKET`, `S3_REGION` as above and take temporary credentials from `aws login` with `eval "$(aws configure export-credentials --format env)"`, then map them: `S3_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID S3_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY S3_SESSION_TOKEN=$AWS_SESSION_TOKEN`. `sh ops/aws/local-env-to-aws.sh <env-file> --s3` rewrites the `S3_*` lines (backup kept) and lists, by name only, any setting that still names Fly, Supabase or Cloudflare. A laptop `DATABASE_URL` stays on a local PostgreSQL; never point it at production.
 
@@ -97,7 +106,7 @@ Check: `curl -s https://<fss-ip-with-dashes>.sslip.io/healthz` and `ssh coversaa
 
 ## Database backups (nightly to S3)
 
-Each host runs `db-backup.timer` every night at 18:30 UTC (00:00 IST). It calls `/opt/coversaath-backup/db-backup.sh`, which writes a `pg_dump -Fc` of the local database and uploads it to `s3://coversaath-data-659817810072-apse2/backups/daily/<api|fss>/`. The bucket is private, versioned and encrypted; a lifecycle rule deletes daily backups after 35 days. The hosts use the `coversaath-ec2-data` instance role, which can put and read objects but not delete them. One local copy stays in `/var/backups/coversaath`.
+Each host runs `db-backup.timer` every night at 18:30 UTC (00:00 IST). It calls `/opt/coversaath-backup/db-backup.sh`, which writes a `pg_dump -Fc` of the local database and uploads it to `s3://coversaath-data-659817810072-apse2/backups/daily/<api|fss>/`. The bucket is private, versioned and encrypted; a lifecycle rule deletes daily backups after 35 days. Each host uses its own instance role (`coversaath-api-host`, `coversaath-fss-host`), which can only put objects under its own prefix: no read, list or delete (see the FSS host section for the permissions and rollback). Restores run from a laptop with `aws login`, never from a host. One local copy stays in `/var/backups/coversaath`.
 
 Install or update (from `ops/aws/`), per host:
 
@@ -127,6 +136,24 @@ The dumps hold sealed columns as ciphertext. They are useless without the keys b
 ## Back up the keys
 
 `sudo cat /etc/coversaath/secrets.env` in your own terminal only, into a password manager. Never paste it into a chat or commit it. Losing the encryption keys makes sealed columns unreadable.
+
+## Host hardening (FSS host and API host done)
+
+What (FSS host and API host, both done 2026-11-30; the same sshd drop-in and dnf-automatic settings on both):
+
+- sshd drop-in `ops/aws/sshd-hardening.conf` -> `/etc/ssh/sshd_config.d/50-hardening.conf` (no root login, no X11, local forwarding only, no agent forwarding (`AllowAgentForwarding no`), 3 tries, idle timeout, `AllowUsers ec2-user`). It sorts before `50-redhat.conf`, so it wins.
+- `dnf-automatic-install.timer` enabled (security updates only, applied automatically; `docker*`, `containerd*`, `runc*` excluded via `[base] excludepkgs` in `/etc/dnf/automatic.conf`). Timer is `Persistent=true`, so it survives the nightly stop/start.
+- Caddy (FSS): `ops/aws/fss/Caddyfile` -> `/opt/fss/Caddyfile`. `/admin` answers 404 publicly; HSTS, nosniff, DENY framing, no `Server` header.
+- Caddy (API): `ops/aws/Caddyfile` -> `/opt/coversaath/Caddyfile` (container `coversaath-caddy`). Only the API site gets HSTS, nosniff, DENY framing and no `Server` header; the app site block is unchanged because Next.js sets its own headers. `/admin` is not served by the API and already answers 404.
+
+Apply sshd changes safely: arm `sudo systemd-run --on-active=10min --unit=sshd-revert /bin/sh -c 'rm -f /etc/ssh/sshd_config.d/50-hardening.conf; systemctl reload sshd'` first, install, `sudo sshd -t`, reload, then open a NEW session with `ssh -o ControlMaster=no -o ControlPath=none <alias> true`; only after it works run `sudo systemctl stop sshd-revert.timer`.
+
+Apply Caddy changes: write the file in place (`sudo sh -c 'cat new > /opt/fss/Caddyfile'`, the container bind-mounts that single file, so do not replace the inode), `docker exec fss-caddy caddy validate --config /etc/caddy/Caddyfile`, then apply with `sudo docker restart fss-caddy` (API host: `coversaath-caddy`). The Caddy admin API is off (`admin off` in the global block at the top of both Caddyfiles), so `caddy reload` cannot work; the restart drops connections for a few seconds. Restart only the Caddy container, never an app or database container.
+
+Verify: `sudo sshd -T | grep -iE '^(permitrootlogin|allowusers|maxauthtries) '`; `systemctl is-enabled dnf-automatic-install.timer`; `curl -s -o /dev/null -w '%{http_code}' https://3-106-156-158.sslip.io/admin` is 404 and `/healthz` is 200; `curl -sI .../healthz` shows the three headers and no `server:`.
+
+Rollback (API host: same commands with `/opt/coversaath/Caddyfile`, `coversaath-caddy` and `Caddyfile.bak-2026-11-30`): `sudo rm /etc/ssh/sshd_config.d/50-hardening.conf && sudo systemctl reload sshd`; `sudo systemctl disable --now dnf-automatic-install.timer` and restore `/etc/dnf/automatic.conf.bak-2026-11-30`; `sudo sh -c 'cat /opt/fss/Caddyfile.bak-2026-11-30 > /opt/fss/Caddyfile'` then `sudo docker restart fss-caddy` as above.
+Rollback for the H6 changes (admin off, agent forwarding): restore `Caddyfile.bak-h6-2026-11-30` in place (`sudo sh -c 'cat <path>.bak-h6-2026-11-30 > <path>'`) and `sudo docker restart <caddy container>`; for sshd `sudo cp /etc/ssh/sshd_config.d/50-hardening.conf.bak-h6 /etc/ssh/sshd_config.d/50-hardening.conf && sudo systemctl reload sshd`.
 
 ## Tear down
 
