@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createApiServer } from '../src/server/create-server.js';
@@ -68,7 +69,7 @@ async function world(t, { schedule = SCHEDULE, env = ENV } = {}) {
   let confirmCalls = 0;
   const holdingProducts = {
     enabled: () => true,
-    async candidates() { return { holdingId: holding.id, profileVersion: 0, candidates: [{ candidateId: 'cand-2', rank: 2 }, { candidateId: 'cand-1', rank: 1 }] }; },
+    async candidates() { return { holdingId: holding.id, profileVersion: 0, candidates: [{ candidateId: 'cand-2', insurerName: 'Other Insurer', productName: 'Other Plan', rank: 2 }, { candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan', rank: 1 }] }; },
     async confirmProduct({ body }) {
       confirmCalls += 1;
       assert.equal(body.candidateId, 'cand-1');
@@ -95,10 +96,12 @@ async function world(t, { schedule = SCHEDULE, env = ENV } = {}) {
   const get = (token = tokenA, id = holding.id) => app.call(path(id), { token });
   const post = (body, { token = tokenA, id = holding.id } = {}) => app.call(`${path(id)}/answers`, { method: 'POST', token, body });
   const count = async (table, where = '1=1', params = []) => Number((await pool.query(`SELECT count(*) AS c FROM ${table} WHERE ${where}`, params)).rows[0].c);
-  return { ...fresh, pool, services, a, b, holding, holdingB, app, get, post, count, tokenA, tokenB, tokenA2, confirmCalls: () => confirmCalls };
+  return { ...fresh, pool, services, wording, a, b, holding, holdingB, app, get, post, count, tokenA, tokenB, tokenA2, confirmCalls: () => confirmCalls };
 }
 
 const rowOf = (view, name) => view.items.find(item => item.displayName === name);
+// The policy step is answered with the candidate the screen showed (T2.R1 check 6).
+const confirmPolicy = view => ({ choice: 'confirm', candidateId: view.items[0].candidateId });
 const tap = (step, answers, view, extra = {}) => ({ step, answers, inputKind: 'tap', ifMatch: view.revision, ...extra });
 
 // One accepted POST, then a fresh GET that must show the same next step.
@@ -114,7 +117,7 @@ async function advance(w, view, body) {
 
 async function toConditions(w) {
   let view = (await w.get()).data;
-  view = await advance(w, view, tap('confirm_policy', { choice: 'confirm' }, view));
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
   const people = ['Ravi Verma:self', 'Asha Verma:spouse', 'Kabir Verma:son', 'Sunita Verma:mother'].map(entry => {
     const [name, relationToOwner] = entry.split(':');
     return { rowId: rowOf(view, name).rowId, action: 'confirm', relationToOwner };
@@ -135,7 +138,7 @@ test('walk: five steps with taps only; the ready step names each person, conditi
   assert.equal(view.step, 'check_declared');
   assert.equal(view.items.length, 1, 'only Asha is asked: Sunita\'s condition is listed in the policy');
   assert.match(view.items[0].question, /Asha Verma/);
-  view = await advance(w, view, tap('check_declared', { items: [{ memberId: view.items[0].memberId, conditionId: 'hypertension', answer: 'no' }] }, view));
+  view = await advance(w, view, tap('check_declared', { items: [{ declarationId: view.items[0].declarationId, answer: 'no' }] }, view));
   assert.equal(view.step, 'ready');
   const lines = view.summary.detailLines;
   assert.ok(lines.includes('Mother (Sunita Verma) - Diabetes - listed in your policy - PED wait 1095 days, covered from 31 Mar 2028'), lines.join('\n'));
@@ -160,7 +163,7 @@ test('resume: a fresh request mid-walk returns the same pending step', opts, asy
 test('no skip: answering check_declared while confirm_people is pending writes nothing', opts, async t => {
   const w = await world(t);
   let view = (await w.get()).data;
-  view = await advance(w, view, tap('confirm_policy', { choice: 'confirm' }, view));
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
   const before = [await w.count('member_declarations'), await w.count('holding_members', "state = 'confirmed'")];
   const result = await w.post(tap('check_declared', { items: [] }, view));
   assert.deepEqual([result.status, result.data.error.code], [409, 'SETUP_STEP_INVALID']);
@@ -180,7 +183,7 @@ test('double-submit: a replay returns the same body and writes nothing; a stale 
   assert.deepEqual(replay.data, first.data);
   assert.equal(await w.count('member_declarations'), declarations);
   // Two answers later the old body is stale, not a replay.
-  const checkBody = tap('check_declared', { items: [{ memberId: first.data.items[0].memberId, conditionId: 'hypertension', answer: 'yes' }] }, first.data);
+  const checkBody = tap('check_declared', { items: [{ declarationId: first.data.items[0].declarationId, answer: 'yes' }] }, first.data);
   assert.equal((await w.post(checkBody)).status, 200);
   const stale = await w.post(body);
   assert.deepEqual([stale.status, stale.data.error.code], [409, 'SETUP_REVISION_CONFLICT']);
@@ -216,7 +219,7 @@ test('typed answers: a typed field on a tap step is refused, unknown keys are re
 test('extractor read nobody: the step lists household members and Add a person; the pick becomes an owner_added row', opts, async t => {
   const w = await world(t, { schedule: [] });
   let view = (await w.get()).data;
-  view = await advance(w, view, tap('confirm_policy', { choice: 'confirm' }, view));
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
   assert.equal(view.step, 'confirm_people');
   assert.deepEqual(view.items, []);
   assert.ok(view.edgeOptions.some(option => option.value === 'add_person'));
@@ -235,7 +238,7 @@ test('extractor read nobody: the step lists household members and Add a person; 
 test('"Is this you?" on the printed Self row decides the owner link', opts, async t => {
   const w = await world(t);
   let view = (await w.get()).data;
-  view = await advance(w, view, tap('confirm_policy', { choice: 'confirm' }, view));
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
   const members = view.items.map(item => ({ rowId: item.rowId, action: item.displayName === 'Ravi Verma' ? 'confirm' : 'not_on_policy', ...(item.displayName === 'Ravi Verma' ? { relationToOwner: 'self' } : {}) }));
   const done = await w.post(tap('confirm_people', { members }, view));
   assert.equal(done.status, 200, done.text);
@@ -244,7 +247,7 @@ test('"Is this you?" on the printed Self row decides the owner link', opts, asyn
   // Answered as someone else, the printed Self row does not link the owner's own member.
   const other = await world(t);
   let otherView = (await other.get()).data;
-  otherView = await advance(other, otherView, tap('confirm_policy', { choice: 'confirm' }, otherView));
+  otherView = await advance(other, otherView, tap('confirm_policy', confirmPolicy(otherView), otherView));
   const asSpouse = otherView.items.map(item => ({ rowId: item.rowId, action: item.displayName === 'Ravi Verma' ? 'confirm' : 'not_on_policy', ...(item.displayName === 'Ravi Verma' ? { relationToOwner: 'spouse' } : {}) }));
   assert.equal((await other.post(tap('confirm_people', { members: asSpouse }, otherView))).status, 200);
   const linked = (await other.pool.query("SELECT member_id FROM holding_members WHERE state = 'confirmed'")).rows[0].member_id;
@@ -257,7 +260,7 @@ test('insurer check: No stores false, Not sure leaves null and still answers the
     let view = await toConditions(w);
     view = await advance(w, view, tap('declare_conditions', { members: view.items.map(item => ({ rowId: item.rowId, conditions: [item.displayName === 'Asha Verma' ? 'hypertension' : 'none'] })) }, view));
     assert.equal(view.items.length, 1);
-    view = await advance(w, view, tap('check_declared', { items: [{ memberId: view.items[0].memberId, conditionId: 'hypertension', answer }] }, view));
+    view = await advance(w, view, tap('check_declared', { items: [{ declarationId: view.items[0].declarationId, answer }] }, view));
     assert.equal(view.step, 'ready');
     const [row] = (await w.pool.query('SELECT declared_to_insurer FROM member_declarations')).rows;
     assert.equal(row.declared_to_insurer, expected);
@@ -326,4 +329,144 @@ test('error bodies carry a code and a safe message only', opts, async t => {
     assert.deepEqual(Object.keys(result.data.error).sort(), ['code', 'message']);
     assert.equal(/Ravi|Asha|Kabir|Sunita|Hypertension|at \w+ \(|SELECT/.test(result.text), false);
   }
+});
+
+// Same canonical text the service hashes (keys sorted); only here to prove the stored value is not its plain digest.
+const canonicalText = value => (Array.isArray(value) ? `[${value.map(canonicalText).join(',')}]`
+  : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonicalText(value[key])}`).join(',')}}`
+    : JSON.stringify(value) ?? 'null');
+
+test('answer hash is keyed: not the plain sha256 of the answer, 64 hex chars; replay and stale still behave (T2.R1 check 1)', opts, async t => {
+  const w = await world(t);
+  const view = (await w.get()).data;
+  const body = tap('confirm_policy', confirmPolicy(view), view);
+  const first = await w.post(body);
+  assert.equal(first.status, 200, first.text);
+  const stored = (await w.pool.query('SELECT setup_last_answer_hash AS h FROM policy_holdings WHERE id = $1', [w.holding.id])).rows[0].h;
+  assert.match(stored, /^[0-9a-f]{64}$/);
+  const plain = createHash('sha256').update(canonicalText({ step: body.step, ifMatch: body.ifMatch, answers: body.answers, inputKind: body.inputKind })).digest('hex');
+  assert.notEqual(stored, plain, 'a plain digest of a closed answer set could be guessed from a database copy');
+  const keyed = w.services.columnCrypto.blindIndex('policy_holdings.setup_last_answer_hash', canonicalText({ step: body.step, ifMatch: body.ifMatch, answers: body.answers, inputKind: body.inputKind }));
+  assert.equal(stored, keyed, 'HMAC under the data key with the column label');
+  // Same answer again: replay path (same body, no second confirmation). A different answer at the stale revision: conflict.
+  const replay = await w.post(body);
+  assert.deepEqual([replay.status, replay.data], [200, first.data]);
+  assert.equal(w.confirmCalls(), 1);
+  const different = await w.post({ ...body, answers: { choice: 'confirm', candidateId: 'cand-1', ...{} }, inputKind: 'voice' });
+  assert.deepEqual([different.status, different.data.error.code], [409, 'SETUP_REVISION_CONFLICT']);
+});
+
+test('policy step shows the best candidate and the POST must echo its candidateId (T2.R1 check 6)', opts, async t => {
+  const w = await world(t);
+  const view = (await w.get()).data;
+  assert.deepEqual(view.items, [{ candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan' }]);
+  assert.equal(JSON.stringify(view).toLowerCase().includes('uin'), false, 'no registry identifier is shown');
+  const refused = async answers => {
+    const result = await w.post(tap('confirm_policy', answers, view));
+    assert.deepEqual([result.status, result.data.error.code], [409, 'SETUP_REVISION_CONFLICT']);
+    assert.equal(w.confirmCalls(), 0, 'nothing was confirmed');
+    assert.equal((await w.get()).data.revision, view.revision);
+  };
+  await refused({ choice: 'confirm', candidateId: 'cand-2' });
+  await refused({ choice: 'confirm', candidateId: 'cand-unknown' });
+  await refused({ choice: 'confirm' });
+  const malformed = await w.post(tap('confirm_policy', { choice: 'confirm', candidateId: 7 }, view));
+  assert.deepEqual([malformed.status, malformed.data.error.code], [400, 'SETUP_ANSWER_INVALID']);
+  const accepted = await w.post(tap('confirm_policy', confirmPolicy(view), view));
+  assert.equal(accepted.status, 200, accepted.text);
+  assert.equal(w.confirmCalls(), 1);
+  assert.equal(accepted.data.step, 'confirm_people');
+});
+
+test('people step needs the profile_intake grant: revoked, the POST is refused and no row changes (T2.R1 check 7)', opts, async t => {
+  const w = await world(t);
+  let view = (await w.get()).data;
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
+  await w.pool.query("UPDATE consent_grants SET revoked_at = '2026-11-30T00:00:00.000Z' WHERE id = 'pi-a'");
+  const members = view.items.map(item => ({ rowId: item.rowId, action: 'confirm', relationToOwner: item.displayName === 'Ravi Verma' ? 'self' : 'other' }));
+  const householdMembersBefore = await w.count('household_members');
+  const blocked = await w.post(tap('confirm_people', { members }, view));
+  assert.deepEqual([blocked.status, blocked.data.error.code], [403, 'CONSENT_REQUIRED']);
+  assert.equal(await w.count('holding_members', "state = 'confirmed'"), 0);
+  assert.equal(await w.count('household_members'), householdMembersBefore, 'no dependent was created');
+  assert.equal((await w.get()).data.revision, view.revision);
+  // Add-a-person is the same step and the same rule.
+  const added = await w.post({ step: 'confirm_people', answers: { members: members.map(entry => ({ ...entry, action: 'not_on_policy', relationToOwner: undefined })), added: [{ name: 'Someone New', relationToOwner: 'other' }] }, inputKind: 'typed', ifMatch: view.revision });
+  assert.deepEqual([added.status, added.data.error.code], [403, 'CONSENT_REQUIRED']);
+  assert.equal(await w.count('household_members'), householdMembersBefore);
+});
+
+test('no duplicate people: a fixed name matches an existing household member; a second "Me" is refused (T2.R1 check 8)', opts, async t => {
+  const schedule = [reading('r1', 'Ravi Verma', 'self'), reading('r2', 'Ashaa Vrma', 'spouse')];
+  const w = await world(t, { schedule });
+  await insert(w.pool, 'household_members', { id: 'm-asha', household_id: w.a.household, display_name: 'Asha Verma', relationship_label: 'Spouse', member_kind: 'dependent', adult_user_id: null });
+  let view = (await w.get()).data;
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
+  const ravi = rowOf(view, 'Ravi Verma');
+  const asha = rowOf(view, 'Ashaa Vrma');
+  // Two "Me" answers: refused with 400 and nothing written.
+  const membersBefore = await w.count('household_members');
+  const twoSelf = await w.post(tap('confirm_people', { members: [{ rowId: ravi.rowId, action: 'confirm', relationToOwner: 'self' }, { rowId: asha.rowId, action: 'confirm', relationToOwner: 'self' }] }, view));
+  assert.deepEqual([twoSelf.status, twoSelf.data.error.code], [400, 'SETUP_ANSWER_INVALID']);
+  assert.equal(await w.count('holding_members', "state = 'confirmed'"), 0);
+  assert.equal(await w.count('household_members'), membersBefore);
+  // The corrected spelling is the existing member: linked, not created again.
+  const fixed = await w.post({ step: 'confirm_people', inputKind: 'typed', ifMatch: view.revision, answers: { members: [
+    { rowId: ravi.rowId, action: 'confirm', relationToOwner: 'self' },
+    { rowId: asha.rowId, action: 'confirm', relationToOwner: 'spouse', nameFix: 'Asha Verma' },
+  ] } });
+  assert.equal(fixed.status, 200, fixed.text);
+  assert.equal(await w.count('household_members'), membersBefore, 'no duplicate dependent');
+  const linked = (await w.pool.query("SELECT member_id FROM holding_members WHERE state = 'confirmed' AND relation_to_owner = 'spouse'")).rows;
+  assert.deepEqual(linked, [{ member_id: 'm-asha' }]);
+});
+
+async function walkToReady(w) {
+  let view = await toConditions(w);
+  view = await advance(w, view, tap('declare_conditions', { members: view.items.map(item => ({ rowId: item.rowId, conditions: [item.displayName === 'Sunita Verma' ? 'diabetes' : 'none'] })) }, view));
+  assert.equal(view.step, 'ready');
+  return view;
+}
+
+test('PED facts by status: a conflicting or unknown fact gives "cannot be worked out", never a covered-from date (T2.R1 check 5)', opts, async t => {
+  for (const status of ['extracted_unverified', 'conflicting', 'unknown']) {
+    const w = await world(t);
+    if (status !== 'extracted_unverified') {
+      // Facts are immutable; a newer row supersedes the first, as a re-read of the wording would.
+      await w.services.memoryFacts.insertFact({
+        householdId: w.a.household, holdingId: w.holding.id, factKey: 'waiting_ped', tier: 'ida_wording', status,
+        value: status === 'unknown' ? null : { value: { days: 1095 }, alternatives: [{ days: 730 }] },
+        consentGrantId: w.wording, provenance: { sourceDocumentId: w.a.document },
+        referenceRef: { refId: 'ref-ped', cacheKey: 'cache-1', version: '1', quote: 'synthetic wording quote' },
+      });
+    }
+    const view = await walkToReady(w);
+    const line = view.summary.detailLines.find(item => item.startsWith('Mother (Sunita Verma)'));
+    if (status === 'extracted_unverified') assert.match(line, /PED wait 1095 days, covered from 31 Mar 2028$/);
+    else {
+      assert.equal(line, 'Mother (Sunita Verma) - Diabetes - listed in your policy - waiting period cannot be worked out yet');
+      assert.equal(/covered from|PED wait/.test(JSON.stringify(view.summary)), false);
+    }
+  }
+});
+
+test('check_declared completes with two declarations of the same member and condition (T2.R1 check 4)', opts, async t => {
+  const w = await world(t);
+  let view = await toConditions(w);
+  // Two typed free-text conditions for one person arrive as two "other" declarations.
+  const asha = rowOf(view, 'Asha Verma');
+  view = await advance(w, view, { step: 'declare_conditions', inputKind: 'typed', ifMatch: view.revision, answers: { members: view.items.map(item => (item.rowId === asha.rowId
+    ? { rowId: item.rowId, conditions: ['other'], otherLabel: 'Migraine' } : { rowId: item.rowId, conditions: ['none'] })) } });
+  assert.equal(view.step, 'check_declared');
+  // A second declaration of the same kind, written the way a later edit would: same member, another free-text condition.
+  await w.services.declarations.create({ householdId: w.a.household, adultId: w.a.adult, memberId: view.items[0].memberId, kind: 'pre_existing_disease', label: 'Sciatica', holdingId: w.holding.id, declaredToInsurer: null, consentGrantId: 'pi-a' });
+  view = (await w.get()).data;
+  assert.equal(view.step, 'check_declared');
+  assert.equal(view.items.length, 2);
+  assert.equal(new Set(view.items.map(item => item.declarationId)).size, 2, 'two distinct items');
+  assert.deepEqual(view.items.map(item => item.conditionId), ['other', 'other']);
+  const done = await advance(w, view, tap('check_declared', { items: view.items.map((item, index) => ({ declarationId: item.declarationId, answer: index === 0 ? 'yes' : 'no' })) }, view));
+  assert.equal(done.step, 'ready');
+  const rows = (await w.pool.query('SELECT declared_to_insurer FROM member_declarations ORDER BY declared_to_insurer')).rows;
+  assert.deepEqual(rows.map(row => row.declared_to_insurer), [false, true]);
 });

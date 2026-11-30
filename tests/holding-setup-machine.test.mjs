@@ -32,8 +32,8 @@ const household = (overrides = {}) => ({
     member('r4', 'Sunita Verma', 'mother', { conditionsAnsweredAt: ANSWERED }),
   ],
   declarations: [
-    { memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false },
-    { memberId: 'm-r4', conditionId: 'diabetes', conditionLabel: 'Diabetes Mellitus', declaredToInsurer: null, listed: true },
+    { memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false, declarationId: 'd-r2' },
+    { memberId: 'm-r4', conditionId: 'diabetes', conditionLabel: 'Diabetes Mellitus', declaredToInsurer: null, listed: true, declarationId: 'listed:r4:diabetes' },
   ],
   now: ANSWERED,
   ...overrides,
@@ -85,6 +85,7 @@ test('check step asks only the unlisted declaration, never the listed one', () =
   assert.equal(view.items.length, 1);
   assert.equal(view.items[0].memberId, 'm-r2');
   assert.equal(view.items[0].conditionId, 'hypertension');
+  assert.equal(view.items[0].declarationId, 'd-r2');
   assert.match(view.items[0].question, /Asha Verma/);
   assert.match(view.items[0].question, /Hypertension/);
   assert.ok(!view.items.some(item => /Diabetes/.test(item.question)));
@@ -171,7 +172,7 @@ test('ifMatch: stale or missing revisions are rejected with a coded result', () 
   const state = household();
   const revision = setupRevision(state);
   assert.ok(Number.isInteger(revision));
-  const answers = { items: [{ memberId: 'm-r2', conditionId: 'hypertension', answer: 'yes' }] };
+  const answers = { items: [{ declarationId: 'd-r2', answer: 'yes' }] };
   const accepted = checkSetupAnswer(state, { step: 'check_declared', ifMatch: revision, inputKind: 'tap', answers });
   assert.equal(accepted.ok, true);
   assert.equal(accepted.revision, revision);
@@ -226,10 +227,55 @@ test('happy path walks five steps with buttons only', () => {
   state = {
     ...state,
     members: state.members.map(row => ({ ...row, conditionsAnsweredAt: ANSWERED })),
-    declarations: [{ memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false }],
+    declarations: [{ memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false, declarationId: 'd-r2' }],
   };
-  accept('check_declared', { items: [{ memberId: 'm-r2', conditionId: 'hypertension', answer: 'unsure' }] });
+  accept('check_declared', { items: [{ declarationId: 'd-r2', answer: 'unsure' }] });
   state = { ...state, members: state.members.map(row => (row.rowId === 'r2' ? { ...row, insurerCheckAnsweredAt: ANSWERED } : row)) };
   assert.equal(nextStep(state), 'ready');
   assert.deepEqual(seen, ['confirm_policy', 'confirm_people', 'declare_conditions', 'check_declared']);
+});
+
+test('check step: two declarations of the same member and condition are two items, and the step can be completed (T2.R1 check 4)', () => {
+  const twoOther = household({
+    declarations: [
+      { memberId: 'm-r2', conditionId: 'other', conditionLabel: 'Migraine', declaredToInsurer: null, listed: false, declarationId: 'd-a' },
+      { memberId: 'm-r2', conditionId: 'other', conditionLabel: 'Sciatica', declaredToInsurer: null, listed: false, declarationId: 'd-b' },
+      { memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false, declarationId: 'd-c' },
+      { memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false, declarationId: 'd-d' },
+    ],
+  });
+  const view = describeStep(twoOther);
+  assert.deepEqual(view.items.map(item => item.declarationId), ['d-a', 'd-b', 'd-c', 'd-d']);
+  const submit = items => checkSetupAnswer(twoOther, { step: 'check_declared', ifMatch: setupRevision(twoOther), inputKind: 'tap', answers: { items } });
+  const all = ['d-a', 'd-b', 'd-c', 'd-d'].map(declarationId => ({ declarationId, answer: 'no' }));
+  const done = submit(all);
+  assert.equal(done.ok, true, JSON.stringify(done));
+  assert.deepEqual(done.answers.items.map(item => item.declarationId), ['d-a', 'd-b', 'd-c', 'd-d']);
+  // Answering one twice and another never is still refused: every offered declaration exactly once.
+  assert.equal(submit([all[0], all[0], all[2], all[3]]).code, 'SETUP_ANSWER_INVALID');
+  assert.equal(submit(all.slice(0, 3)).code, 'SETUP_ANSWER_INVALID');
+  // The old member-and-condition key is no longer an answer.
+  assert.equal(submit([{ memberId: 'm-r2', conditionId: 'other', answer: 'no' }]).code, 'SETUP_ANSWER_INVALID');
+});
+
+test('policy step: candidateId is optional in shape, must be a plain string, and is echoed in the normalised answer (T2.R1 check 6)', () => {
+  const fresh = { profileConfirmed: false, members: [], declarations: [] };
+  const submit = answers => checkSetupAnswer(fresh, { step: 'confirm_policy', ifMatch: setupRevision(fresh), inputKind: 'tap', answers });
+  assert.deepEqual(submit({ choice: 'confirm', candidateId: 'cand-1' }).answers, { choice: 'confirm', candidateId: 'cand-1' });
+  assert.equal(submit({ choice: 'confirm' }).ok, true, 'the service, not the machine, refuses a missing candidate with a conflict');
+  for (const bad of [7, '', null, 'x'.repeat(201)]) assert.equal(submit({ choice: 'confirm', candidateId: bad }).code, 'SETUP_ANSWER_INVALID');
+});
+
+test('people step: a second "Me" is refused, against a confirmed self row and inside one answer (T2.R1 check 8)', () => {
+  const withSelf = { profileConfirmed: true, members: [member('r1', 'Ravi Verma', 'self'), member('r2', 'Asha Verma', 'spouse', { state: 'read' })], declarations: [] };
+  const submit = (state, answers, inputKind = 'tap') => checkSetupAnswer(state, { step: 'confirm_people', ifMatch: setupRevision(state), inputKind, answers });
+  assert.equal(submit(withSelf, { members: [{ rowId: 'r2', action: 'confirm', relationToOwner: 'spouse' }] }).ok, true);
+  const second = submit(withSelf, { members: [{ rowId: 'r2', action: 'confirm', relationToOwner: 'self' }] });
+  assert.deepEqual([second.ok, second.code, second.reason], [false, 'SETUP_ANSWER_INVALID', 'second_self']);
+  const addedSecond = submit(withSelf, { members: [{ rowId: 'r2', action: 'not_on_policy' }], added: [{ name: 'Ravi V', relationToOwner: 'self' }] }, 'typed');
+  assert.equal(addedSecond.reason, 'second_self');
+  const twoRows = { profileConfirmed: true, members: [member('r1', 'Ravi Verma', 'self', { state: 'read' }), member('r2', 'Ravi V', 'self', { state: 'read' })], declarations: [] };
+  const both = submit(twoRows, { members: [{ rowId: 'r1', action: 'confirm', relationToOwner: 'self' }, { rowId: 'r2', action: 'confirm', relationToOwner: 'self' }] });
+  assert.equal(both.reason, 'second_self');
+  assert.equal(submit(twoRows, { members: [{ rowId: 'r1', action: 'confirm', relationToOwner: 'self' }, { rowId: 'r2', action: 'not_on_policy' }] }).ok, true);
 });

@@ -347,15 +347,23 @@ test('covered members: confirmed holding_members rows count, read and not_on_pol
   const covered = async () => (await services.policyHoldings.coveredMemberIds({ householdId: a.household, adultId: a.adult, holdings: list })).get(holdingA.id) ?? [];
   const shown = () => memoryRepository.members({ householdId: a.household, policyId: a.policy });
 
-  // Zero policy_members rows, rows only proposed by the reading: nobody is covered yet, but memory shows them as unconfirmed.
+  // Zero policy_members rows, rows only proposed by the reading (T2.R1 check 3): nobody is covered, and memory shows no printed name of
+  // an undecided row. With no covered person it falls back to the household's own members (state null, never "unconfirmed").
   assert.equal(Number((await db.one('SELECT count(*) AS c FROM policy_members WHERE policy_id = ?', [a.policy])).c), 0);
   assert.deepEqual(await covered(), []);
-  const unconfirmed = await shown();
-  assert.equal(unconfirmed.length, 4);
-  assert.ok(unconfirmed.every(member => member.state === 'unconfirmed' && member.confirmed === false));
-  assert.equal(unconfirmed.find(member => member.relationship === 'mother').name, 'SUNITA VERMA');
+  const undecided = await shown();
+  // A holding with rows but none decided lists nobody: unknown, never everyone. Only a legacy holding with no rows falls back to the household.
+  assert.deepEqual(undecided, [], JSON.stringify(undecided));
+  assert.equal(Number((await db.one('SELECT count(*) AS c FROM holding_members WHERE holding_id = ?', [holdingB.id])).c), 0);
+  assert.equal((await memoryRepository.members({ householdId: b.household, policyId: b.policy })).map(member => member.name).includes('Other Family Person'), true, 'legacy fallback still lists the household');
 
-  for (const person of people) {
+  // One person confirmed, three still undecided: only the confirmed one is covered and shown, with the stored state.
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: holdingA.id, rowId: rowOf(people[0]).id, memberId: people[0].id, relationToOwner: 'self', state: 'confirmed' });
+  assert.deepEqual(await covered(), ['m-ravi']);
+  const partial = await shown();
+  assert.deepEqual(partial.map(member => [member.id, member.state, member.confirmed]), [['m-ravi', 'confirmed', true]]);
+
+  for (const person of people.slice(1)) {
     await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: holdingA.id, rowId: rowOf(person).id, memberId: person.id, relationToOwner: person.relation, state: 'confirmed' });
   }
   assert.deepEqual([...(await covered())].sort(), people.map(person => person.id).sort());
