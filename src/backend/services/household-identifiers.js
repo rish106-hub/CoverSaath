@@ -10,7 +10,7 @@ export function createHouseholdIdentifierLoader({ database, columnCrypto }) {
   return async function loadKnownIdentifiers(householdId) {
     try {
       if (typeof householdId !== 'string' || householdId === '') throw unavailable();
-      const members = await database.many('SELECT id, display_name, date_of_birth FROM household_members WHERE household_id = ? ORDER BY created_at, id LIMIT ?', [householdId, MAX + 1]);
+      const members = await database.many('SELECT id, display_name, aliases, date_of_birth FROM household_members WHERE household_id = ? ORDER BY created_at, id LIMIT ?', [householdId, MAX + 1]);
       const adults = await database.many(`SELECT adult.id, adult.display_name, adult.contact_email, adult.contact_phone FROM adult_users adult
         WHERE adult.id IN (SELECT adult_user_id FROM household_members WHERE household_id = ? AND adult_user_id IS NOT NULL
           UNION SELECT adult_user_id FROM household_roles WHERE household_id = ?) ORDER BY adult.created_at, adult.id LIMIT ?`, [householdId, householdId, MAX + 1]);
@@ -29,6 +29,10 @@ export function createHouseholdIdentifierLoader({ database, columnCrypto }) {
       for (const member of members) {
         add('NAME', columnCrypto.open('household_members', 'display_name', member.id, member.display_name));
         add('DOB', columnCrypto.open('household_members', 'date_of_birth', member.id, member.date_of_birth));
+        // WHY: the chat resolver tokenises aliases ("mummy", "Kabu") before a prompt is built; if the member list fails to load there, the gate is the
+        // backstop that still removes them, so an alias never reaches a provider as a name.
+        const aliases = columnCrypto.openJson('household_members', 'aliases', member.id, member.aliases);
+        for (const alias of Array.isArray(aliases) ? aliases : []) if (typeof alias === 'string' && alias.trim().length >= 2) add('NAME', alias);
       }
       for (const adult of adults) {
         add('NAME', columnCrypto.open('adult_users', 'display_name', adult.id, adult.display_name));

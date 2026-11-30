@@ -67,11 +67,16 @@ const ADDRESS_RELATION = Object.freeze({ beta: 'son', beti: 'daughter', bhai: 's
 const RELATION_TERMS = ['mum', 'mom', 'mummy', 'mother', 'maa', 'amma', 'ammi', 'mataji', 'dad', 'papa', 'father', 'pitaji', 'abbu', 'wife', 'wifey', 'husband', 'hubby', 'biwi',
   'patni', 'pati', 'missus', 'son', 'daughter', 'brother', 'sister', 'behen', 'behan', 'beta', 'beti', 'ladka', 'ladki', 'bhai', 'didi', 'baba', 'ma', 'parent', 'parents', 'saas', 'sasur',
   'in', 'law', 'laws', 'children', 'kids', 'siblings', 'maabaap', 'baap', 'family', 'member', 'members', 'people', 'person', 'one', 'ones', 'dono', 'sab', 'sabhi'];
+// WHY no amount or hospital words (kitna, hospital, stay, hospitalisation, admission): "mummy ka kitna cover hai" asks for an amount, which the
+// member table cannot answer; a member line there is a wrong answer (R3 F3). Such a question falls to the normal fact and wording answer.
 const INTENT_TERMS = ['cover', 'covered', 'covers', 'listed', 'list', 'naam', 'insured', 'policy', 'plan', 'pre', 'existing', 'ped', 'pehle', 'bimari', 'waiting', 'period', 'condition', 'conditions',
-  'disease', 'diseases', 'illness', 'mellitus', 'blood', 'pressure', 'sugar', 'kitna', 'kab', 'start', 'starts', 'begin', 'begins', 'hospital', 'stay', 'hospitalisation', 'hospitalization', 'admission'];
+  'disease', 'diseases', 'illness', 'mellitus', 'blood', 'pressure', 'sugar', 'kab', 'start', 'starts', 'begin', 'begins'];
 const FILLER_TERMS = ['is', 'are', 'am', 'was', 'be', 'do', 'does', 'did', 'have', 'has', 'had', 'there', 'any', 'a', 'an', 'the', 'this', 'that', 'it', 'its', 'my', 'our', 'me', 'i', 'under', 'in', 'for',
   'of', 'on', 'at', 'to', 'as', 'by', 'with', 'and', 'or', 'also', 'when', 'what', 'which', 'who', 'all', 'from', 'since', 'now', 'yet', 'still', 'then', 'please', 'tell', 'hai', 'hain', 'ho', 'hoga',
   'hogi', 'kya', 'ka', 'ki', 'ke', 'ko', 'ne', 'mein', 'me', 'se', 'koi', 'aur', 'ya', 'likha', 'hua', 'mera', 'meri', 'mere', 'apna', 'apni', 'uska', 'uski', 'kaun', 'kiska', 'kisko', 'hota', 'hoti', 'kab'];
+// "kitna" (how much / how long) belongs to a member question only beside a condition or waiting word ("maa ki diabetes ka waiting period kitna hai");
+// alone it asks for an amount ("mummy ka kitna cover hai"), which the member table cannot answer.
+const CONDITION_ONLY_TERMS = new Set(['kitna']);
 const ALLOWED_TERMS = new Set([...RELATION_TERMS, ...INTENT_TERMS, ...FILLER_TERMS]);
 
 const plainText = message => String(message ?? '').normalize('NFKC').toLowerCase()
@@ -79,9 +84,9 @@ const plainText = message => String(message ?? '').normalize('NFKC').toLowerCase
   .replace(/['’]s\b/g, ' ');
 
 // Every word is allowed or part of a named condition; a leftover word is something else the person asked.
-function hasOnlyMemberWords(message) {
+function hasOnlyMemberWords(message, conditionAsked) {
   const words = plainText(message).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  return words.every(word => ALLOWED_TERMS.has(word) || CONDITION_GROUPS.some(group => group.pattern.test(word)));
+  return words.every(word => ALLOWED_TERMS.has(word) || (conditionAsked && CONDITION_ONLY_TERMS.has(word)) || CONDITION_GROUPS.some(group => group.pattern.test(word)));
 }
 
 /**
@@ -96,7 +101,7 @@ export function classifyMemberQuestion(message, resolved, members = []) {
   const conditionAsked = conditionKeys.length > 0 || PED_PATTERN.test(text);
   const listedAsked = LISTED_PATTERN.test(text);
   if (!conditionAsked && !listedAsked) return null;
-  if (!hasOnlyMemberWords(message)) return null;
+  if (!hasOnlyMemberWords(message, conditionAsked)) return null;
 
   const hits = [...(resolved?.hits ?? [])];
   if (hits.length > 0) {
