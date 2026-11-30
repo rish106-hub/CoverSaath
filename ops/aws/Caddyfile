@@ -1,3 +1,4 @@
+# Rendered by ops/aws/start.sh at every boot; edit the script, not this file.
 {
 	# Admin API off: nothing needs runtime config changes; apply edits with a container restart.
 	admin off

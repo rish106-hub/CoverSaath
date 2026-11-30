@@ -20,7 +20,37 @@ host=$(public_hostname)
 
 # The API on the bare name; the frontend app (frontend.sh, loopback port 3200) on app.<name>. The frontend container
 # restarts by itself through Docker, so this script only routes to it.
-printf '%s {\n\treverse_proxy 127.0.0.1:8080\n}\napp.%s {\n\treverse_proxy 127.0.0.1:3200\n}\n' "$host" "$host" > "$APP_DIR/Caddyfile"
+# Hardened proxy config, rendered at every boot so a boot cannot undo hardening. PRINT_CADDYFILE_ONLY=1 prints it
+# and exits before any write or docker command (used to prove this script equals the file on the host).
+render_caddyfile() {
+  cat <<EOF
+# Rendered by ops/aws/start.sh at every boot; edit the script, not this file.
+{
+	# Admin API off: nothing needs runtime config changes; apply edits with a container restart.
+	admin off
+}
+
+$host {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:8080
+}
+app.$host {
+	reverse_proxy 127.0.0.1:3200
+}
+EOF
+}
+
+if [ "${PRINT_CADDYFILE_ONLY:-}" = 1 ]; then
+  render_caddyfile
+  exit 0
+fi
+render_caddyfile > "$APP_DIR/Caddyfile"
 chmod 644 "$APP_DIR/Caddyfile"
 docker rm -f coversaath-caddy >/dev/null 2>&1 || true
 docker run -d --name coversaath-caddy --restart unless-stopped --network host \
