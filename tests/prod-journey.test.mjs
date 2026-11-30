@@ -11,6 +11,7 @@ import { createModelRouter, createVoyageEmbedClient } from '../src/integrations/
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { buildJobHandlers } from '../src/server/worker.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // The production journey for one household and one holding, over local stubs only (Sarvam, Gemini, Anthropic, Voyage, reference data):
 // upload (schedule and wording) -> OCR -> structuring -> holdings jobs (detect, confirm-product, parse, reference, collate, memorise)
@@ -57,11 +58,11 @@ const chatAgent = sent => () => ({ async generate({ prompt }) {
   const fact = pick(/pre-existing/i, /pre-existing/i);
   const insured = pick(/sum insured/i, /sum insured/i);
   const clause = pick(/cosmetic/i, /cosmetic surgery is excluded/i);
-  if (insured) return { output: { status: 'extracted_unverified', answer: 'Your sum insured reads Rs. 5,00,000 on the schedule (not yet confirmed).', factsUsed: [insured.fact_id] }, totalUsage: { inputTokens: 80, outputTokens: 20 } };
-  if (clause) return { output: { status: 'extracted_unverified', answer: 'Cosmetic surgery is excluded under the wording.', factsUsed: [clause.fact_id] }, totalUsage: { inputTokens: 80, outputTokens: 20 } };
+  if (insured) return { output: { ...V6_FIELDS, status: 'extracted_unverified', answer: 'Your sum insured reads Rs. 5,00,000 on the schedule (not yet confirmed).', factsUsed: [insured.fact_id] }, totalUsage: { inputTokens: 80, outputTokens: 20 } };
+  if (clause) return { output: { ...V6_FIELDS, status: 'extracted_unverified', answer: 'Cosmetic surgery is excluded under the wording.', factsUsed: [clause.fact_id] }, totalUsage: { inputTokens: 80, outputTokens: 20 } };
   return fact
-    ? { output: { status: 'extracted_unverified', answer: 'The pre-existing disease waiting period is 1095 days.', factsUsed: [fact.fact_id] }, totalUsage: { inputTokens: 80, outputTokens: 20 } }
-    : { output: { status: 'unknown', answer: 'No answer.', factsUsed: [] }, totalUsage: { inputTokens: 80, outputTokens: 5 } };
+    ? { output: { ...V6_FIELDS, status: 'extracted_unverified', answer: 'The pre-existing disease waiting period is 1095 days.', factsUsed: [fact.fact_id] }, totalUsage: { inputTokens: 80, outputTokens: 20 } }
+    : { output: { ...V6_FIELDS, status: 'unknown', answer: 'No answer.', factsUsed: [] }, totalUsage: { inputTokens: 80, outputTokens: 5 } };
 } });
 const vectorOf = text => { const d = createHash('sha256').update(text).digest(); return Array.from({ length: 1024 }, (_, i) => ((d[i % 32] - 127.5) / 127.5) + (i % 7) * 0.001); };
 

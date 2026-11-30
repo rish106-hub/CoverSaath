@@ -8,6 +8,7 @@ import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { createProviderModelLoader } from '../src/features/ai-analysis/ai-sdk-runner.js';
 import { gateTextForHousehold, sealModelInput } from '../src/features/ai-analysis/privacy-evidence-gate.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 const opts = postgresTestOptions();
 const SECRET = 'sk-test-not-a-real-key-0123456789';
@@ -27,7 +28,7 @@ async function chatInput() {
   return sealModelInput('chat_answer', { payload: { question: gated, history: [], facts: [{ fact_id: 'fact_0123456789abcdef01234567', label: fact.gated, value: value.gated }] } });
 }
 
-const ANSWER = { status: 'extracted_unverified', answer: 'Room rent is capped at 1% of the sum insured per day.', factsUsed: ['fact_0123456789abcdef01234567'] };
+const ANSWER = { ...V6_FIELDS, status: 'extracted_unverified', answer: 'Room rent is capped at 1% of the sum insured per day.', factsUsed: ['fact_0123456789abcdef01234567'] };
 const stubAgent = (seen, output = ANSWER) => settings => ({ generate: async () => { seen.push({ model: settings.model, temperature: settings.temperature, instructions: settings.instructions }); return { output, totalUsage: { inputTokens: 50, outputTokens: 10 } }; } });
 
 test('each adapter builds a real SDK language model from its key without a network call', async () => {

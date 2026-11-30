@@ -15,6 +15,7 @@ import { hex } from './support/postgres-fixtures.mjs';
 import { memoryIntent, selectMemoryLines } from '../src/features/household-memory/index.js';
 import { compose } from '../src/features/household-memory/index.js';
 import { memoryAnswerFrom } from '../src/backend/services/chat-v1-service.js';
+import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Memory-first chat (ADR 0041): behind CHAT_MEMORY_FIRST_ENABLED an owner's personal cover question ("whom do I call for a claim", "when is
 // renewal", "who is covered") is answered by code from the Household Cover Memory, cited, with zero model calls. Flag off changes nothing.
@@ -57,7 +58,7 @@ async function scenario(t, override = {}) {
   const gateway = createChatModelGateway({
     env, router: createModelRouter({ env }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1 }),
     loadModel: async ({ provider }) => ({ stub: true, provider }),
-    createAgent: settings => ({ async generate({ prompt }) { sent.push(`${settings.instructions}\n${prompt}`); if (parseRenderedReference(prompt).payload.intents) calls.router += 1; return { output: { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 1, outputTokens: 1 } }; } }),
+    createAgent: settings => ({ async generate({ prompt }) { sent.push(`${settings.instructions}\n${prompt}`); if (parseRenderedReference(prompt).payload.intents) calls.router += 1; return { output: { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 1, outputTokens: 1 } }; } }),
   });
   const services = createBackendServices(db, { env, modelGateway: gateway, onWarn: event => events.push(event) });
   a.holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
