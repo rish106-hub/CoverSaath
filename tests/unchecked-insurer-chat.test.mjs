@@ -83,16 +83,18 @@ test('chat turn (model path): a fact without a quote is not served; the insurer 
   assert.equal(card.status, 'evidence_found');
   assert.equal(card.verdict, 'unknown');
   assert.deepEqual([card.sources[0].tier, card.sources[0].status, card.sources[0].page, card.sources[0].quote], ['ida_wording', 'extracted_unverified', 7, QUOTE]);
-  assert.ok(card.explanation.includes(INSURER_UNCHECKED_LABEL), 'explanation carries the canonical label');
+  assert.equal(card.sources[0].label, INSURER_UNCHECKED_LABEL, 'the source carries the canonical label (ADR 0036 D7 addendum)');
   assert.ok(card.explanation.length <= 280);
-  assert.ok(card.answer.includes(INSURER_UNCHECKED_LABEL), 'answer carries the canonical label');
+  assert.ok(!card.explanation.includes(INSURER_UNCHECKED_LABEL) && !card.answer.includes(INSURER_UNCHECKED_LABEL), 'the label is a chip, not prose');
 });
 
 test('chat turn (no model): the deterministic answer and the card name the unchecked insurer source; no cited fact for the quote-less copay', opts, async t => {
   const s = await scenario(t, { env: { ANTHROPIC_API_KEY: '' } });
   const answer = answerOf(await s.turn('How much room rent does my policy allow per day?'));
   assert.equal(answer.answer_source, 'deterministic');
-  assert.match(answer.answer, /From the insurer's wording, not checked/);
+  assert.match(answer.answer, /\(from the insurer's wording\)/);
+  assert.doesNotMatch(answer.answer, /not checked|check with your insurer/i);
+  assert.equal(answer.card.sources[0].label, "From the insurer's wording, not checked");
   assert.equal(answer.card.sources[0].tier, 'ida_wording');
   assert.equal(answer.card.sources[0].page, 7);
   assert.equal(answer.card.sources.some(source => source.factIds.includes(s.ids.copay)), false);

@@ -14,7 +14,7 @@ import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
 import { guardTurnAnswer } from './chat-answer-card.js';
-import { memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
@@ -166,11 +166,11 @@ function validateProcedure(raw) {
 
 // ADR 0039 D9. The reply when the insurer's wording for the linked plan answers a question the person's own documents did not. The answer text comes
 // first and ONE source line follows it; the text never calls insurer wording "your documents". FOR LEGAL REVIEW: draft wording, not final (ADR 0039 D9).
-export const INSURER_SOURCE_LINE = "Source: the insurer's general wording for your plan, not your uploaded documents. Not a claim decision.";
+export const INSURER_SOURCE_LINE = "Source: the insurer's general wording for your plan, not your uploaded documents.";
 // FOR LEGAL REVIEW: draft wording, not final. Used when an answer rests on the person's own document AND the insurer's wording.
-export const INSURER_AND_OWN_SOURCE_LINE = "Source: your uploaded documents and the insurer's general wording for your plan. Not a claim decision.";
+export const INSURER_AND_OWN_SOURCE_LINE = "Source: your uploaded documents and the insurer's general wording for your plan.";
 // FOR LEGAL REVIEW: draft wording, not final. Shown when the insurer's wording has a line that covers and a line that excludes the same thing (G9).
-export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this; ask your insurer which applies.';
+export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this.';
 // ADR 0039 addendum (2026-11-23): the label of an insurer line sent to the model. It tells the model the text is the insurer's general product text,
 // not the household's document. FOR LEGAL REVIEW.
 export const INSURER_MODEL_LABEL = "Insurer wording for the linked plan (general product text, not the household's uploaded document, not checked)";
@@ -213,7 +213,9 @@ const restsOnNothing = ({ citesInsurer, citesOwn, text }) => (!citesInsurer && !
 // Purpose words for a contact line. The contact value itself never enters text: the card carries a contact id and the guard resolves it (C10).
 const CONTACT_PURPOSE_WORDS = Object.freeze({ claims: 'claims', service: 'service', grievance: 'grievance' });
 
-const TRAILING_SOURCE_TAG = /\s*\[(own_pdf|insurer_wording|owner statement|reference)[^\]]*\]\s*$/;
+// The memory file's clash tail, built from its one constant so the two never drift apart.
+const CLASH_TAIL_PATTERN = new RegExp(`\\s*${CLASH_TAIL.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
+const TRAILING_SOURCE_TAG =/\s*\[(own_pdf|insurer_wording|owner statement|reference)[^\]]*\]\s*$/;
 // Trace ids are stored in a 100-char column; a long contact id is hashed so the turn still persists.
 const TRACE_ID_MAX = 100;
 // Evidence tier by memory source; anything unknown is treated as insurer text so it never reads as the household's own.
@@ -230,10 +232,16 @@ export function memoryAnswerFrom(composed, intent, question = '') {
   const lines = [];
   const actions = [];
   const contacts = {};
+  let askInsurer = false;
   for (const picked of selected) {
     // The source tag is shown on the card by the guard, so the answer text drops the trailing one and keeps the [Policy X] prefix.
     const line = { ...picked, text: picked.text.replace(TRAILING_SOURCE_TAG, '') };
-    if (intent !== 'contact') { lines.push(line); continue; }
+    if (intent !== 'contact') {
+      // A clash line ends with the memory file's clash tail; chat shows it as an action instead (the memory file keeps the words).
+      if (CLASH_TAIL_PATTERN.test(line.text)) { line.text = line.text.replace(CLASH_TAIL_PATTERN, '').trim(); askInsurer = true; }
+      lines.push(line);
+      continue;
+    }
     const contact = trusted[line.id.slice('contact:'.length)];
     if (!contact) continue;
     const grievance = contact.purpose === 'grievance';
@@ -244,6 +252,7 @@ export function memoryAnswerFrom(composed, intent, question = '') {
     }
   }
   if (lines.length === 0) return null;
+  if (askInsurer && actions.length < ANSWER_CARD_LIMITS.actions) actions.push({ kind: 'call_insurer', label: 'Ask insurer' });
   const trace = { factIds: [], chunkIds: [], holdingIds: [] };
   for (const { id } of lines) {
     if (id.startsWith('fact:')) trace.factIds.push(id.slice('fact:'.length));
@@ -533,7 +542,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const factEvidence = evidenceFacts.map(fact => {
       const place = context.places.get(fact.sourceIds[0]);
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-      return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText };
+      return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true };
     });
     const guarded = guardTurnAnswer({ status: 'evidence_found', text, wording, facts: factEvidence });
     if (!guarded.released) {
@@ -818,13 +827,23 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // (a reserve is kept for the model call) and the abort signal, until the pack is readable. Still not there: a "still fetching" answer, never
             // "your documents don't say".
             let wordingPending = false;
+            // The insurer's wording could not be asked for at all (hand-off absent, switched off, or failing): a state line, never a false not-found.
+            let wordingUnavailable = false;
             // WHY not for procedure turns: the planner answer rests on stored facts, so a missing pack must not hold the turn; wording found is an extra.
-            if (insurerSearched && fssHandoff && intent !== 'procedure_planning' && !(await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds }))) {
+            if (insurerSearched && intent !== 'procedure_planning' && !(await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds }))) {
+              // WHY checked here and not from expedite's 'off': expedite also answers 'off' for an unconfirmed plan or a revoked consent, which keep today's answer.
+              const handoffGap = !fssHandoff ? 'handoff_absent' : typeof fssHandoff.enabled === 'function' && !fssHandoff.enabled() ? 'handoff_disabled' : null;
               const states = [];
-              for (const holdingId of context.holdingIds.slice(0, MAX_HOLDINGS)) {
+              for (const holdingId of handoffGap ? [] : context.holdingIds.slice(0, MAX_HOLDINGS)) {
                 // Bounded like the wait: an aborted turn or one too close to its deadline stops nudging (each nudge can take the household lock).
                 if (signal?.aborted || Date.now() >= state.deadlineAt - WORDING_WAIT_RESERVE_MS) break;
-                states.push(await fssHandoff.expedite({ householdId, holdingId }).catch(() => 'off'));
+                states.push(await fssHandoff.expedite({ householdId, holdingId }).catch(() => 'error'));
+              }
+              // An open or queued fetch wins over a failure on another holding: the wait below still applies.
+              const gapReason = handoffGap ?? (states.includes('error') ? 'expedite_error' : null);
+              if (gapReason && !states.some(value => value === 'pending' || value === 'queued')) {
+                wordingUnavailable = true;
+                try { onEvent?.({ event: 'chat_wording_unavailable', reason: gapReason }); } catch { /* logging never breaks a turn */ }
               }
               if (states.some(value => value === 'pending' || value === 'queued')) {
                 wordingPending = true;
@@ -836,7 +855,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_wording_wait', outcome: wordingPending ? 'timeout' : 'ready' }); } catch { /* logging never breaks a turn */ }
               }
             }
-            if (insurerSearched && !wordingPending) {
+            if (insurerSearched && !wordingPending && !wordingUnavailable) {
               // Code answers quote only floor-clearing lines (unchanged: floor order, G9 benefit/exclusion pair). The model gets those first (they
               // count against the character budget), then ranked lines (no floor, IDF-weighted) with score above CHAT_INSURER_MIN_SCORE, in score order
               // while the total stays within CHAT_INSURER_CHARS. The first ranked line is always taken, so a long best line is never starved out.
@@ -859,7 +878,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, topicPhrase: topicPhrase(asked) });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, topicPhrase: topicPhrase(asked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked }), usedFacts: [] };
@@ -933,7 +952,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
               let declinedAfterUnknown = false;
               if (intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
-                const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true });
+                const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }
               // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
@@ -977,7 +996,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const factEvidence = evidenceFacts.map(fact => {
                 const place = context.places.get(fact.sourceIds[0]);
                 const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-                return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText };
+                return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: place?.quote ?? '', valueText, notConfirmed: fact.checkWithInsurer === true };
               });
               guarded = guardTurnAnswer({ status, text, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [] }, { contacts: memoryAnswer?.contacts ?? {} });
               if (!guarded.released) {

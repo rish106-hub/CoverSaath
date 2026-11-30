@@ -21,6 +21,10 @@ const TRAILERS = [
   [/\s*check with your insurer to be sure\.?/gi, ''],
   [/\s*not a claim decision\.?/gi, ''],
   [/\(read from your policy schedule, not yet confirmed by you\)/gi, '(policy schedule)'],
+  // Since plan T3.6 the status words are a chip on the card source and the fact line names only the source. The old trailers above stay so that
+  // rows recorded before that change still rescore the same way.
+  [/\s*\(from the insurer's wording\)/gi, ''],
+  [/\(from your policy schedule\)/gi, '(policy schedule)'],
 ];
 export const stripTrailers = s => TRAILERS.reduce((t, [re, to]) => t.replace(re, to), String(s ?? '').replace(/[‘’]/g, "'")).trim();
 // Also drops the deterministic question echo ("- How long is ...? 1095 days").

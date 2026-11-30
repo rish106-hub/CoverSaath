@@ -31,3 +31,13 @@
 - The unchecked label is added by code to every card that cites an unchecked insurer fact (`explanation` and `answer`, from `fact-source-label.js`), never left to model text. The grounding evidence for such a fact is its quote only.
 - Follow-up (not in this change): reviewed insurer facts (`reviewed_reference`) are not yet given insurer places in chat context, so a reviewed insurer fact is cited by value only as before. Giving them page and quote needs its own task and test.
 - Pack facts (ADR 0037, handoff pull) are held as unchecked whatever FSS flags, until FSS carries conditions and exceptions on published facts; see docs/contracts/fss-handoff-v1.md.
+
+## Addendum (2026-11-30): D7 label moves from answer prose to the source chip (FOR LEGAL REVIEW)
+
+Plan: `docs/exec-plans/active/chat-quality-hdfc-2026-11-30.md`, task T3.6 (section 5, H2 and H3). Append-only; D7 itself is not rewritten.
+
+- The canonical label ("From the insurer's wording, not checked", `INSURER_UNCHECKED_LABEL`) is no longer added to the card `explanation` or `answer`. Code now sets it as the `label` of every card source that rests on an unchecked insurer fact or insurer passage, so every card that cites such a source still shows it, beside the page and the quote. A model still cannot drop it: the label is set by `chat-answer-card.js`, never taken from model text.
+- A fact line in chat prose names only where the value comes from ("the insurer's wording", "your policy schedule"). The status words stay in the label, the memory file and the model slot suffix, which are unchanged.
+- An own-document fact that is not yet confirmed carries the chip "Read from your policy schedule, not yet confirmed by you"; a fact flagged for the insurer to confirm carries "Not confirmed". Both are on the source, never in prose.
+- Why: the owner wants the answer first. The status stays visible, but as a structured chip, so the answer prose does not carry a hedge.
+- FOR LEGAL REVIEW: the chip words, and the decision that the label may sit on the source instead of in the answer text.

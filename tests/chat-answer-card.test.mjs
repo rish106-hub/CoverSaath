@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildTurnCardDraft, guardTurnAnswer, quoteFrom, splitAnswerText } from '../src/backend/services/chat-answer-card.js';
 import { isReleasedCard } from '../src/features/chat-answer-guard/index.js';
+import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
 import { ANSWER_CARD_LIMITS, validateAnswerCardShape } from '../src/contracts/answer-card.js';
 
 // Chat turn -> answer-card/v1, released only through the guard. Synthetic wording only.
@@ -57,4 +58,39 @@ test('limits: long text and long evidence fit the card, quotes stay exact substr
   const many = Array.from({ length: 12 }, (_, i) => ({ ...clause, ref: `clause:${i}` }));
   const { card } = buildTurnCardDraft({ status: 'evidence_found', text: 'The wait is 24 months.', wording: many });
   assert.equal(card.sources.length, ANSWER_CARD_LIMITS.sources);
+});
+
+// Plan T3.6 (ADR 0036 D7 addendum): status is a label on the source, never in the answer prose.
+test('chips: an unchecked insurer source carries the canonical label on the source and nothing is added to the prose', () => {
+  const insurerClause = { ...clause, tier: 'ida_wording' };
+  const text = 'Listed surgeries have a waiting period of 24 months. It runs from the policy start date.';
+  const r = guardTurnAnswer({ status: 'evidence_found', text, wording: [insurerClause] });
+  assert.equal(r.released, true, JSON.stringify(r.failedChecks));
+  assert.equal(r.card.sources[0].label, INSURER_UNCHECKED_LABEL);
+  assert.equal(r.card.answer, text);
+  assert.ok(!r.card.explanation.includes('not checked') && !r.card.answer.includes('not checked'));
+  const insurerFact = { ...fact, tier: 'ida_wording', status: 'extracted_unverified' };
+  const factCard = guardTurnAnswer({ status: 'evidence_found', text: 'The room rent limit is Rs 5,000 per day.', facts: [insurerFact] });
+  assert.equal(factCard.released, true, JSON.stringify(factCard.failedChecks));
+  assert.equal(factCard.card.sources[0].label, INSURER_UNCHECKED_LABEL);
+});
+
+test('chips: an own-document wording source is "As printed", an unconfirmed own fact has its chip, a fact flagged for the insurer is "Not confirmed"', () => {
+  const printed = guardTurnAnswer({ status: 'evidence_found', text: 'Listed surgeries have a waiting period of 24 months.', wording: [clause] });
+  assert.equal(printed.card.sources[0].label, 'As printed');
+  const own = guardTurnAnswer({ status: 'evidence_found', text: 'The room rent limit is Rs 5,000 per day.', facts: [{ ...fact, status: 'extracted_unverified' }] });
+  assert.equal(own.card.sources[0].label, 'Read from your policy schedule, not yet confirmed by you');
+  const flagged = guardTurnAnswer({ status: 'evidence_found', text: 'The room rent limit is Rs 5,000 per day.', facts: [{ ...fact, status: 'extracted_unverified', notConfirmed: true }] });
+  assert.equal(flagged.card.sources[0].label, 'Not confirmed');
+  const confirmed = guardTurnAnswer({ status: 'evidence_found', text: 'The room rent limit is Rs 5,000 per day.', facts: [fact] });
+  assert.equal(confirmed.card.sources[0].label, undefined, 'a reviewed fact needs no chip');
+});
+
+test('the fixed unknown card has an empty explanation and still carries the call_insurer action', () => {
+  const dropped = guardTurnAnswer({ status: 'evidence_found', text: 'Listed surgeries have a waiting period of 36 months.', wording: [clause] });
+  assert.equal(dropped.released, false);
+  assert.equal(dropped.card.explanation, '');
+  assert.equal(dropped.card.answer, "Your documents don't say.");
+  assert.ok(dropped.card.actions.some(action => action.kind === 'call_insurer'));
+  assert.equal(validateAnswerCardShape(dropped.card).valid, true);
 });

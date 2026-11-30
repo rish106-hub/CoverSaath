@@ -52,3 +52,13 @@ Status: Proposed. Owner decision 2026-11-23 ("send wording to model"). Needs an 
 Not changed: no migration, no new store. FSS packs for this plan carry no room rent fact (data gap in FSS, tracked separately), so room rent answers come from wording lines.
 
 Verification: `tests/fss-autolink.test.mjs` (pending incl. a stale send code, stale outcome, NULL stays NULL), `tests/policy-md-insurer-tier.test.mjs` (model routing with a stub, no own fact in the prompt, fallbacks incl. "your policy", usage kept, room ranking, hyphen and private room, pointer line). Independent review 2026-11-23 (Opus, read-only): 2 bugs (stale send code read as not pending; own facts beside insurer lines under insurer framing) and 10 risks fixed in this change. Untested: own wins every key after a stale code (the `hasInsurerRows` check covers it in code).
+
+## Addendum (2026-11-30): D9 framing keeps one source line and drops the claim-decision tail (FOR LEGAL REVIEW)
+
+Plan: `docs/exec-plans/active/chat-quality-hdfc-2026-11-30.md`, task T3.6 (section 5, H5 to H7, H10, H13, H15, H16). Append-only; D9 itself is not rewritten.
+
+- The deterministic and model insurer answers still end with ONE source line, and the answer text still never calls the insurer's wording "your documents". The opening "The documents you uploaded don't say." named in D9 is dropped, and so is the tail "Not a claim decision." on both source lines: claim-decision questions already get their own fixed decline, and the source carries the insurer-wording label as a chip (see the ADR 0036 addendum of the same date).
+- The covers-and-excludes sentence reads "The wording both covers and excludes this." The advice to ask the insurer is gone from the prose; the card keeps its `call_insurer` action.
+- The not-found sentences no longer end with "Please check with your insurer." or "It may simply not be printed there."; the first sentence stays, and the `call_insurer` action carries the next step.
+- When the insurer's wording cannot be reached at all (hand-off absent, switched off, or failing), the turn says "I can't reach your insurer's wording for this plan right now." with status unknown and a coded log reason. It never says "could not find", because nobody looked. An unconfirmed plan, or a hand-off that ended without a match, keeps today's answer.
+- FOR LEGAL REVIEW: the shortened source lines and the new state line.
