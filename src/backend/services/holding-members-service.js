@@ -14,7 +14,23 @@ import { createStoredPagesReader } from './readable-document.js';
 
 // A log code, not a thrown error: the failure line must never carry an error message, which could echo a printed name.
 export const HOLDING_MEMBERS_REFRESH_FAILED = 'HOLDING_MEMBERS_REFRESH_FAILED';
+// Only the "nothing was written, and that is expected" outcomes are skips. INVALID_REQUEST is not one: the rows are capped below to
+// what the store accepts, so a refusal now means a real defect and is reported as holding_members.document_rejected instead of hidden.
 const REFRESH_SKIPS = new Set(['CONSENT_REQUIRED', 'DOCUMENT_NOT_FOUND', 'HOLDING_NOT_FOUND']);
+
+// The store accepts at most 20 listed items of at most 200 characters each, and a schedule cell can be a whole paragraph. The items are
+// capped here so a long cell is stored cut short instead of failing the whole refresh.
+const MAX_CONDITION_ITEMS = 20;
+const MAX_CONDITION_TEXT = 200;
+const cappedItems = items => items.map(item => String(item).slice(0, MAX_CONDITION_TEXT)).filter(item => item.length > 0).slice(0, MAX_CONDITION_ITEMS);
+
+// The store accepts at most 50 rows of one reading and a printed name of at most 200 characters. A row is cut to fit instead of failing
+// the whole document: a long name is truncated (its first 200 characters still identify the person) and rows past the cap are dropped.
+const MAX_MEMBERS_PER_DOCUMENT = 50;
+const MAX_PRINTED_NAME = 200;
+export function capReadMembers(members) {
+  return members.slice(0, MAX_MEMBERS_PER_DOCUMENT).map(member => ({ ...member, printedName: member.printedName.slice(0, MAX_PRINTED_NAME) }));
+}
 
 // The extractor's row keys are positions (page:block:row), so two documents of one holding can print different people under the same key.
 // The store is unique on (holding, row key); a digest of the document id keeps each document's rows apart and the key short and stable.
@@ -52,15 +68,15 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
         const consentGrantId = await readingGrantOf(documentId);
         if (!consentGrantId) { skipped += 1; continue; }
         const found = extractInsuredMembers(stored.pages.map(page => ({ page: page.page, blocks: page.blocks })));
-        const members = found.members.map(member => ({
+        const members = capReadMembers(found.members.map(member => ({
           rowKey: documentRowKey(documentId, member.rowKey),
           printedName: member.printedName,
           relationPrinted: member.relation,
-          listedConditions: member.listedConditions.length || member.listedConditionsRaw.length ? { ids: member.listedConditions, raw: member.listedConditionsRaw } : null,
+          listedConditions: member.listedConditions.length || member.listedConditionsRaw.length ? { ids: cappedItems(member.listedConditions), raw: cappedItems(member.listedConditionsRaw) } : null,
           insuredSince: member.insuredSince,
           page: member.page,
           blockIndex: member.blockIndex,
-        }));
+        })));
         try {
           const result = await memberRepository.replaceRead({ householdId, holdingId, documentId, consentGrantId, members });
           documents += 1;
@@ -68,8 +84,14 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
           removed += result.removed;
         } catch (error) {
           // Consent withdrawn (or the document or holding gone) between the page read and the commit: nothing was written.
-          if (!REFRESH_SKIPS.has(error?.code)) throw error;
-          skipped += 1;
+          if (REFRESH_SKIPS.has(error?.code)) { skipped += 1; continue; }
+          // The store refused this document's rows. One odd document must not stop the others; the event carries the code only, never the message.
+          if (error?.code === 'INVALID_REQUEST') {
+            emit({ type: 'holding_members.document_rejected', code: 'INVALID_REQUEST' });
+            skipped += 1;
+            continue;
+          }
+          throw error;
         }
       }
       emit({ type: 'holding_members.refreshed', count: written, removed, skipped });

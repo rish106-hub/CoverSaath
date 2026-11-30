@@ -17,8 +17,9 @@
 --   * a document row carries its document, reading grant, printed name and page; an owner-added row carries its member and
 --     profile_intake grant and never a printed name, page or listed conditions (row CHECK).
 -- Erased with its holding and its document (ON DELETE CASCADE), and by the application erasure paths (memory-erasure.js) on
--- withdrawal of the consent grant, removal of the member, document withdrawal and household erasure. The member FK is ON DELETE SET NULL
--- because a removed member row becomes a tombstone (cascade would not fire), so eraseMemoryForMember deletes these rows explicitly.
+-- withdrawal of the consent grant, removal of the member, document withdrawal and household erasure. A removed household member is a hard
+-- delete (no tombstone), so the member FK is ON DELETE SET NULL only as a backstop: eraseMemoryForMember deletes these rows explicitly
+-- first, because a row whose member link was nulled would otherwise keep a printed name of a person who was erased.
 -- Row level security is on with no policy and the Data API roles get no privileges (see 016_data_api_lockdown.sql).
 -- Consent, privacy and notice wording around this store is a DRAFT. FOR LEGAL REVIEW: holding family members' names and listed
 -- conditions, including children's, under the reading and profile_intake grants.

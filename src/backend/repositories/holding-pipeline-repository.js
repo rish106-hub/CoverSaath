@@ -127,8 +127,9 @@ export class HoldingPipelineRepository {
         OR EXISTS (SELECT 1 FROM premium_dues due WHERE due.household_id = ? AND due.holding_id = ?)
         OR EXISTS (SELECT 1 FROM chat_threads thread WHERE thread.household_id = ? AND thread.holding_id = ?)
         OR EXISTS (SELECT 1 FROM member_declarations declaration WHERE declaration.household_id = ? AND declaration.holding_id = ?)
+        OR EXISTS (SELECT 1 FROM holding_members person WHERE person.household_id = ? AND person.holding_id = ? AND person.state <> 'read')
       ) AS acted`, [own.status, householdId, documentId, householdId, own.id, householdId, own.id, householdId, own.id, householdId, own.id,
-      householdId, own.id, householdId, own.id, householdId, own.id]);
+      householdId, own.id, householdId, own.id, householdId, own.id, householdId, own.id]);
     if (acted.acted) throw coded('HOLDING_DOCUMENT_HAS_HOLDING', 'That document already has its own holding that you have worked on.', 409);
     await db.run(`DELETE FROM job_queue WHERE household_id = ? AND document_id = ? AND status = 'queued' AND kind LIKE 'holding.%'`, [householdId, documentId]);
     await eraseDigestsForHoldings(db, { householdId, holdingIds: [own.id] });
@@ -141,7 +142,9 @@ export class HoldingPipelineRepository {
 
   /**
    * Removes a link, the memory chunks that came from the unlinked document for this holding, and the own-PDF memory rows that cite it
-   * (retired, so no fact read only from that document stays current; the caller re-collates to rebuild what the other documents give).
+   * (retired, so no fact read only from that document stays current; the caller re-collates to rebuild what the other documents give),
+   * and the holding_members rows read from it (hard delete, confirmed rows included: the printed names came from that document and must
+   * not outlive the link; the caller re-reads the remaining documents).
    * A user declaration or a resolved conflict is never touched. Resolves { unlinked }.
    */
   async unlinkDocument({ householdId, holdingId, documentId }) {
@@ -153,6 +156,7 @@ export class HoldingPipelineRepository {
         await db.run('DELETE FROM memory_chunks WHERE household_id = ? AND holding_id = ? AND source_document_id = ?', [householdId, holdingId, documentId]);
         await db.run(`UPDATE ${MEMORY} SET superseded_at = ? WHERE household_id = ? AND holding_id = ? AND source_document_id = ? AND source_tier = 'own_pdf' AND superseded_at IS NULL`,
           [this.clock().toISOString(), householdId, holdingId, documentId]);
+        await db.run('DELETE FROM holding_members WHERE household_id = ? AND holding_id = ? AND document_id = ?', [householdId, holdingId, documentId]);
       }
       return Object.freeze({ unlinked: removed.changes === 1 });
     }, { locks: [householdLock(householdId)] });

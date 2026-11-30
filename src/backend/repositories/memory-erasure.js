@@ -145,7 +145,8 @@ export async function eraseMemoryForMember(db, { householdId, memberId }) {
   counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [`member:${memberId}`, ...declarationIds] });
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND subject_member_id = ?', [householdId, memberId]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
-  // The member row becomes a tombstone on removal, so the ON DELETE SET NULL never fires and these rows are deleted explicitly.
+  // The member row is hard deleted right after this runs (no tombstone), and the member FK is only ON DELETE SET NULL, which would leave
+  // the row with its printed name and no link. So these rows are deleted explicitly here, before the member row goes.
   counts.holdingMembers = count(await db.run('DELETE FROM holding_members WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
   await db.run('UPDATE premium_payments SET payer_member_id = NULL WHERE household_id = ? AND payer_member_id = ?', [householdId, memberId]);
   return counts;
