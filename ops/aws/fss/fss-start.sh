@@ -11,7 +11,42 @@ IMAGE=fss-api
 token=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H 'X-aws-ec2-metadata-token-ttl-seconds: 60')
 ip=$(curl -sf -H "X-aws-ec2-metadata-token: $token" http://169.254.169.254/latest/meta-data/public-ipv4)
 host="${ip//./-}.sslip.io"
-printf '%s {\n\treverse_proxy 127.0.0.1:8080\n}\n' "$host" > "$APP_DIR/Caddyfile"
+# Hardened proxy config, rendered at every boot so a boot cannot undo hardening. PRINT_CADDYFILE_ONLY=1 prints it
+# and exits before any write or docker command (used to prove this script equals the file on the host).
+render_caddyfile() {
+  cat <<EOF
+# Rendered by ops/aws/fss/fss-start.sh at every boot; edit the script, not this file.
+{
+	# Admin API off: nothing needs runtime config changes; apply edits with a container restart.
+	admin off
+}
+
+$host {
+	# The admin page is for the owner only; hide it from the public internet.
+	@admin path /admin /admin/*
+	handle @admin {
+		respond 404
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		-Server
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:8080
+	}
+}
+EOF
+}
+
+if [ "${PRINT_CADDYFILE_ONLY:-}" = 1 ]; then
+  render_caddyfile
+  exit 0
+fi
+render_caddyfile > "$APP_DIR/Caddyfile"
 chmod 644 "$APP_DIR/Caddyfile"
 docker rm -f fss-caddy >/dev/null 2>&1 || true
 docker run -d --name fss-caddy --restart unless-stopped --network host --log-opt max-size=10m --log-opt max-file=3 \

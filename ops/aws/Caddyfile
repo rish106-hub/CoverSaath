@@ -1,0 +1,19 @@
+# Rendered by ops/aws/start.sh at every boot; edit the script, not this file.
+{
+	# Admin API off: nothing needs runtime config changes; apply edits with a container restart.
+	admin off
+}
+
+13-236-62-19.sslip.io {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		-Server
+	}
+
+	reverse_proxy 127.0.0.1:8080
+}
+app.13-236-62-19.sslip.io {
+	reverse_proxy 127.0.0.1:3200
+}
