@@ -1,0 +1,86 @@
+[
+  {
+    "event": "meta",
+    "data": {
+      "thread_id": "<threadId>",
+      "intent": "coverage_question",
+      "retrieval_mode": "facts_only",
+      "facts_available": 1,
+      "open_conflicts": 0
+    }
+  },
+  {
+    "event": "delta",
+    "data": {
+      "text": "No. Cover starts only after a 30-day initial wai"
+    }
+  },
+  {
+    "event": "delta",
+    "data": {
+      "text": "ting period. From the insurer's published terms."
+    }
+  },
+  {
+    "event": "answer",
+    "data": {
+      "turn_id": "<turn_id>",
+      "status": "evidence_found",
+      "intent": "coverage_question",
+      "answer": "No. Cover starts only after a 30-day initial waiting period. From the insurer's published terms.",
+      "answer_source": "deterministic",
+      "facts_used": [
+        {
+          "fact_id": "<factId:waiting_initial>",
+          "fact_key": "waiting_initial",
+          "label": "How long is the initial waiting period?",
+          "status": "reviewed_reference",
+          "source_tier": "ida_wording",
+          "value_text": "30 days",
+          "holding_id": "<holdingId>",
+          "check_with_insurer": false
+        }
+      ],
+      "sources": [],
+      "card": {
+        "contract": "answer-card/v1",
+        "status": "evidence_found",
+        "verdict": "not_covered",
+        "ruleResultId": "fact_verdict:<factId:waiting_initial>",
+        "headline": "Cover starts only after a 30-day initial waiting period.",
+        "explanation": "From the insurer's published terms.",
+        "conditions": [],
+        "sources": [
+          {
+            "id": "<sourceId:0>",
+            "factIds": [
+              "<factId:waiting_initial>"
+            ],
+            "tier": "ida_wording",
+            "status": "reviewed_reference",
+            "view": null,
+            "page": null,
+            "clause": null,
+            "quote": "30 days",
+            "holdingId": "<holdingId>"
+          }
+        ],
+        "gaps": [],
+        "actions": [],
+        "followups": [],
+        "speech": null,
+        "answer": "No. Cover starts only after a 30-day initial waiting period. From the insurer's published terms.",
+        "legalReview": "pending"
+      },
+      "computed": null,
+      "open_conflicts": [],
+      "audio_retained": false,
+      "created_at": "2026-12-01T00:00:00.000Z",
+      "elapsed_ms": 0
+    }
+  },
+  {
+    "event": "done",
+    "data": {}
+  }
+]
