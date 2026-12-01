@@ -353,6 +353,11 @@ test('round 2 (14a): the bool token must sit right after the label', () => {
   const maternity = quote => run({ question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(false))], quotes: { maternity_covered: quote } });
   assert.equal(maternity('Maternity: Rs 50,000 limit, no waiting for newborn').ruleResult.verdict, 'depends');
   assert.equal(maternity('Maternity: Not covered').ruleResult.verdict, 'not_covered');
+  // The gap after the label stops at the next separator, and "No waiting period" is not a negative reading.
+  assert.equal(maternity('Maternity benefit (Section 4); Day Care: No').ruleResult.verdict, 'depends');
+  assert.equal(maternity('Maternity Cover: No waiting period').ruleResult.verdict, 'depends');
+  assert.equal(maternity('Maternity benefit (Section 4) Day Care: No').ruleResult.verdict, 'depends');
+  assert.equal(maternity('Maternity Cover: No').ruleResult.verdict, 'not_covered');
   const dayCare = quote => run({ question: 'Is day care covered?', groups: [group('day_care_covered')], facts: [mk('day_care_covered', flag(false))], quotes: { day_care_covered: quote } });
   assert.equal(dayCare('Day Care Procedures: 140 listed, no co-pay').ruleResult.verdict, 'depends');
   assert.equal(dayCare('Day Care Procedures: No').ruleResult.verdict, 'not_covered');

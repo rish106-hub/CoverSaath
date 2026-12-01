@@ -82,9 +82,12 @@ export function askedEventAmountMinor(question) {
 // another figure ("Maternity: Rs 50,000 limit, no waiting for newborn" holds "no" but does not say maternity is not covered). "Not covered" starts with "not", so
 // the positive pattern never matches it.
 const POSITIVE_TOKEN = '(?:covered|yes|available|included)';
-const NEGATIVE_TOKEN = '(?:not\\s+covered|not\\s+available|no|nil|excluded)';
+// A bare "no" that starts a phrase ("No waiting period", "No co-pay", "No sub-limit") is not a negative reading.
+const NEGATIVE_TOKEN = '(?:not\\s+covered|not\\s+available|no(?!\\s+(?:waiting|co-?pay|sub-?limit|limit|cap|deductible|claim))|nil|excluded)';
+// The gap between the label and its colon stays inside one label: no separator, and no other topic's label word ("Maternity benefit Day Care: No").
+const OTHER_LABELS = stem => Object.values(BOOL_TOPICS).map(topic => topic.stem.source).filter(source => source !== stem.source).concat(['room', 'icu', 'co-?pay', 'waiting']).join('|');
 const boolQuoteHolds = (flag, stem) => {
-  const labelled = new RegExp(`(?:${stem.source})[^:]*:\\s*${flag ? POSITIVE_TOKEN : NEGATIVE_TOKEN}\\b`, 'i');
+  const labelled = new RegExp(`(?:${stem.source})(?:(?!${OTHER_LABELS(stem)})[^:;,\\n]){0,40}:\\s*${flag ? POSITIVE_TOKEN : NEGATIVE_TOKEN}\\b`, 'i');
   return quote => labelled.test(String(quote ?? ''));
 };
 
