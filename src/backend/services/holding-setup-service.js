@@ -442,6 +442,15 @@ export function createHoldingSetupService({
   }
 
   return Object.freeze({
+    /**
+     * The confirmed people of one holding with their conditions and PED results, at any step (the cover profile reads it). Read only:
+     * the same loader and summary as the ready step, so nothing is copied. The caller has proved ownership.
+     */
+    async peopleFor({ holding, principal }) {
+      const state = await loadState({ holding: await withCurrentProfile(holding), principal });
+      return readySummaryFor({ holding, state });
+    },
+
     /** The step the owner is on, with its buttons. Same state in, same step out, so a returning owner resumes where they stopped. */
     async view({ holding, principal, products = null }) {
       const setup = await policyHoldings.getSetup({ householdId: holding.householdId, holdingId: holding.id });

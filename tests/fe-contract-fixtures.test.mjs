@@ -287,11 +287,49 @@ test('fe-contract: chat SSE event sequence and error bodies match the committed 
   assert.deepEqual([foreign.status, foreign.data.error.code], [404, 'CHAT_THREAD_NOT_FOUND']);
 });
 
-test('fe-contract: cover-profile fixtures (TODO until GET /households/{id}/cover-profile exists, task T4)', opts, async t => {
-  const routes = readFileSync(new URL('../src/server/routes/v1-backend-routes.js', import.meta.url), 'utf8');
-  if (!routes.includes('cover-profile')) {
-    t.skip('TODO(T4): cover-profile route is absent; add fixtures cover-profile/v1/*.json when it ships');
-    return;
+// RM2.5 (T4): the cover profile of the synthetic household with two holdings. Holding 1 is at confirm_people with one confirmed person and
+// facts of every kind (own PDF reading, conflicting, owner statement, unknown); holding 2 is ready. The route output is the only producer.
+test('fe-contract: cover-profile v1 matches the committed fixture and refuses a stranger like a missing household', opts, async t => {
+  const w = await world(t);
+  const { a, pool, services, holding } = w;
+  await insertProfile(w);
+  await pool.query("UPDATE policy_holdings SET status = 'parsed', members_refresh_outcome = 'refreshed', members_refreshed_at = now() WHERE id = $1", [holding.id]);
+  await pool.query("UPDATE holding_members SET state = 'confirmed' WHERE holding_id = $1 AND row_key = 'r1'", [holding.id]);
+  // Holding 2: its own document and profile, one person whose step answers are stored, so nothing is left to ask (ready).
+  await insert(pool, 'document_uploads', { id: 'document-a2', household_id: a.household, case_id: a.case, uploaded_by_adult_id: a.adult, consent_grant_id: a.consent });
+  const second = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: 'document-a2', kind: 'retail_health', policyId: a.policy });
+  await insert(pool, 'policy_profiles', { id: 'profile-a2', household_id: a.household, case_id: a.case, document_id: 'document-a2', source_version: '1', uin: 'ABCHLIP12345V022021', uin_state: 'reported', confirmation_source: 'user_statement', confirmed_at: NOW.toISOString(), confirmed_by_adult_id: a.adult });
+  await services.policyHoldings.link({ householdId: a.household, adultId: a.adult, holdingId: second.id, policyProfileId: 'profile-a2' });
+  await pool.query("UPDATE policy_holdings SET status = 'parsed', members_refresh_outcome = 'refreshed', members_refreshed_at = now() WHERE id = $1", [second.id]);
+  await new HoldingMemberRepository(w.db, { households: services.households, columnCrypto: services.columnCrypto })
+    .replaceRead({ householdId: a.household, holdingId: second.id, documentId: 'document-a2', consentGrantId: a.consent, members: [reading('r3', 'Kabir Verma', 'son')] });
+  await pool.query("UPDATE holding_members SET state = 'confirmed', relation_to_owner = 'son', conditions_answered_at = now(), insurer_check_answered_at = now() WHERE holding_id = $1", [second.id]);
+  const reconstruction = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
+    scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+  const own = (factKey, status, value) => services.memoryFacts.insertFact({
+    householdId: a.household, holdingId: holding.id, factKey, tier: 'own_pdf', status, value, consentGrantId: reconstruction,
+    provenance: { sourceDocumentId: a.document, sourcePageId: a.page }, blockIndex: 3,
+  });
+  await own('sum_insured', 'extracted_unverified', { value: { amountMinor: 50000000 }, alternatives: [] });
+  await own('end_date', 'conflicting', { value: { iso: '2026-03-31' }, alternatives: [] });
+  await services.memoryFacts.insertFact({ householdId: a.household, adultId: a.adult, holdingId: holding.id, factKey: 'start_date', tier: 'user_declaration', status: 'user_confirmed', value: { value: { iso: '2025-04-01' }, alternatives: [] }, consentGrantId: 'pi-a', captureMethod: 'typed' });
+  w.ids.register(second.id, '<holdingId:2>');
+  w.ids.register(a.page, '<pageId>');
+  await w.registerRows();
+  for (const row of (await pool.query('SELECT id, row_key, member_id FROM holding_members WHERE holding_id = $1', [second.id])).rows) {
+    w.ids.register(row.id, `<rowId:${row.row_key}>`);
+    if (row.member_id) w.ids.register(row.member_id, `<memberId:${row.row_key}>`);
   }
-  assert.fail('cover-profile route exists: add its fixtures to this file');
+  const response = await w.call(`/api/v1/households/${a.household}/cover-profile`);
+  assert.equal(response.status, 200, response.text);
+  assert.equal(response.text.includes(INVENTED_UIN), false);
+  assert.deepEqual(response.data.holdings.map(item => item.setupStep).sort(), ['confirm_people', 'ready']);
+  // The route orders by creation, then id; both holdings may share a timestamp, so the fixture is keyed by setup step order of ids it knows.
+  const ordered = { ...response.data, holdings: [...response.data.holdings].sort((x, y) => x.setupStep.localeCompare(y.setupStep)) };
+  checkFixture('cover-profile/v1', 'two-holdings', { status: response.status, body: w.ids.scrub(ordered) });
+  const stranger = await w.call(`/api/v1/households/${a.household}/cover-profile`, { token: w.tokenB });
+  const missing = await w.call('/api/v1/households/household-missing/cover-profile');
+  assert.deepEqual([stranger.status, stranger.data.error.code], [404, 'HOLDING_NOT_FOUND']);
+  assert.equal(stranger.text, missing.text);
+  checkFixture('error-coded/v1', 'cover-profile-not-found', { status: stranger.status, body: w.ids.scrub(stranger.data) });
 });

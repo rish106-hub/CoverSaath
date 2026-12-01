@@ -34,6 +34,7 @@ import { createNetworkHospitalService } from './network-hospital-service.js';
 import { NetworkHospitalRepository } from '../repositories/network-hospital-repository.js';
 import { createInsurerContacts } from './insurer-contacts.js';
 import { createHouseholdMemoryService } from './household-memory-service.js';
+import { createCoverProfileService } from './cover-profile-service.js';
 import { createHoldingProductService, DETECT_INSURER_JOB_KIND } from './holding-product-service.js';
 import { HOLDING_CREATE_JOB_KIND, HOLDING_JOB_MAX_ATTEMPTS } from '../../contracts/holdings.js';
 import { createHash } from 'node:crypto';
@@ -247,6 +248,9 @@ export function createBackendServices(database, options = {}) {
 
   const networkHospitals = createNetworkHospitalService({ repository: new NetworkHospitalRepository(database), holdingRepository: holdingProductRepository, policyHoldings, referenceCache: new ReferenceCacheRepository(database), analytics, env: options.env ?? process.env, client: options.referenceClient ?? null });
 
+  // The owner's cover profile (RM2.5): read only, composed from holdings and setup (services/cover-profile-service.js).
+  const coverProfile = createCoverProfileService({ households, policyHoldings, holdings, holdingSetup, env: options.env ?? process.env });
+
   // The household cover memory (ADR 0041): one file across all holdings, rendered on demand, nothing stored (services/household-memory-service.js).
   const hospitalRepository = new NetworkHospitalRepository(database);
   const insurerContacts = createInsurerContacts({ referenceCache: referenceCacheRepository, client: options.referenceClient ?? null, env: options.env ?? process.env });
@@ -268,7 +272,7 @@ export function createBackendServices(database, options = {}) {
   });
 
   return {
-    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
+    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, coverProfile, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
     holdings, holdingMembers, holdingSetup, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,

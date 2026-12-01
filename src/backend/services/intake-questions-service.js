@@ -1,4 +1,6 @@
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
+import { findCollectionGrant } from '../repositories/holdings-common.js';
+import { SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST } from '../../contracts/holding-setup.js';
 import { CATALOGUE_V1, QUESTION_CATALOGUE_VERSION, planNextQuestions, recordAnswer } from '../../features/question-planner/index.js';
 
 // Intake questions for one holding (architecture v1 section 3, question planner #139). Deterministic: no model call, no text is
@@ -90,18 +92,24 @@ export function createIntakeQuestionsService({ database, memoryFacts, clock = ()
     if (body === null || typeof body !== 'object' || Array.isArray(body)) throw invalid('The body must be an object.');
     const memberId = body.memberId ?? null;
     if (memberId !== null && (typeof memberId !== 'string' || !MEMBER_ID.test(memberId))) throw invalid('memberId is invalid.');
-    if (typeof body.consentGrantId !== 'string' || !body.consentGrantId || body.consentGrantId.length > 100) throw invalid('consentGrantId is required.');
+    // consentGrantId is optional (RM2.5): when it is absent the acting adult's own setup-scope grant is used. A present value must still be a valid string.
+    const named = body.consentGrantId;
+    if (named !== undefined && (typeof named !== 'string' || !named || named.length > 100)) throw invalid('consentGrantId is invalid.');
     const recorded = recordAnswer({ questionId: body.questionId, memberId, optionIds: body.optionIds, catalogueVersion: body.catalogueVersion });
     if (memberId !== null) {
       const member = await database.one('SELECT id FROM household_members WHERE id = ? AND household_id = ?', [memberId, holding.householdId]);
       if (!member) throw Object.assign(new Error('The member was not found.'), { code: 'MEMBER_NOT_FOUND', statusCode: 404 });
     }
     let stored = false;
+    // The grant is resolved only for an answer that is stored: "not sure" and other answers that write nothing need no consent.
+    // Why the same lookup as setup ownGrantId: the screen's consent card and this write must agree on which grant counts.
     if (recorded.writeMemoryRow) {
+      const consentGrantId = named ?? await findCollectionGrant(database, { householdId: holding.householdId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: clock().toISOString() });
+      if (!consentGrantId) throw Object.assign(new Error('Consent is required before this answer can be stored.'), { code: 'CONSENT_REQUIRED', statusCode: 403 });
       const result = await memoryFacts.insertFact({
         householdId: holding.householdId, adultId, holdingId: holding.id, memberId, memberScope: recorded.memberScope,
         factKey: recorded.factKey, scopeKey: recorded.scopeKey ?? '', tier: 'user_declaration', status: 'user_confirmed',
-        value: storedValueOf(recorded), consentGrantId: body.consentGrantId, captureMethod: recorded.captureMethod,
+        value: storedValueOf(recorded), consentGrantId, captureMethod: recorded.captureMethod,
       });
       stored = result.written;
     }
