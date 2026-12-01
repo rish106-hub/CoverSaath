@@ -25,16 +25,26 @@ export const MODEL_ENV = Object.freeze({
 /**
  * Stub agents. `mode`:
  *   off       no gateway (the deterministic answer stands)
+ *   ok        alias of cite (the default of scripts/eval-chat-paths.mjs)
  *   unknown   the model answers "unknown" and cites nothing
  *   failure   the provider fails with a 400 (not retried)
  *   cite      the model quotes the insurer passage it was given (else the first passage) and cites it
  *   cite_own  the model quotes its own-document passage and cites it
+ *   schema    the model answers with a chat_answer that breaks the output schema (three sentences, over 280 characters): the gateway reports invalid_schema
+ * `taskAware` (opt-in, default off keeps every old caller byte-identical): an intent_classify call (the router) gets a valid "unknown" router shape instead of a
+ * chat_answer shape, so the router runs cleanly and the keyword path decides, as it does when the real router has no confident answer.
  */
-export function stubAgent(mode, sent = []) {
+export function stubAgent(mode, sent = [], { taskAware = false } = {}) {
   return settings => ({
     async generate({ prompt }) {
       sent.push(`${settings.instructions}\n${prompt}`);
       if (mode === 'failure') throw Object.assign(new Error('provider refused'), { statusCode: 400 });
+      // The router task is told apart by its output contract, which only the intent_classify prompt names (prompt-pack.js).
+      if (taskAware && /canonical_question/.test(String(settings.instructions))) return { output: { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] }, totalUsage: { inputTokens: 50, outputTokens: 10 } };
+      if (mode === 'schema') {
+        const longAnswer = 'The policy covers this treatment under its terms. The room rent limit applies to the stay as printed in the schedule. Any waiting period must also have ended before the claim. ' + 'Please check the schedule for the exact amounts and conditions that apply to your plan.';
+        return { output: { status: 'extracted_unverified', headline: 'It depends on the policy.', member: null, evidence: [], answer: longAnswer, factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 60 } };
+      }
       const facts = parseRenderedReference(prompt).payload.facts ?? [];
       if (mode === 'unknown' || facts.length === 0) return { output: { status: 'unknown', headline: 'The documents do not say.', answer: 'The documents do not say.', member: null, evidence: [], factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
       const ownFirst = mode === 'cite_own';
@@ -60,11 +70,12 @@ const FAMILY_FACTS = Object.freeze([
   { factKey: 'policy_period', value: { startIso: '2025-04-01', endIso: '2026-03-31' } },
   { factKey: 'start_date', value: { iso: '2025-04-01' } },
 ]);
-const familyPorts = () => ({
+// `rowState` is the holding_members state the family rows carry: 'confirmed' (the owner confirmed the listing) or 'read' (only read from the schedule).
+const familyPorts = (rowState = 'confirmed') => ({
   households: { async listMembers() { return FAMILY_MEMBERS.map(({ conditions: _conditions, ...row }) => row); } },
   holdingMemberRepository: {
     async list({ holdingId }) {
-      return { truncated: false, members: FAMILY_MEMBERS.map((member, index) => ({ id: `hmem-${index}`, holdingId, memberId: member.id, state: 'confirmed', page: 2, insuredSince: null,
+      return { truncated: false, members: FAMILY_MEMBERS.map((member, index) => ({ id: `hmem-${index}`, holdingId, memberId: member.id, state: rowState, page: 2, insuredSince: null,
         listedConditions: member.conditions.length ? { ids: [], raw: [...member.conditions] } : null })) };
     },
   },
@@ -78,11 +89,31 @@ const familyPorts = () => ({
   }),
 });
 
+// Stand-in for the household memory composer's output (src/features/household-memory/compose.js shape): one policy with one claims contact (a valid
+// toll-free helpline, synthetic) and a people section, each line cited by an anchor id so selectMemoryLines may serve it. Used only when the caller asks
+// for householdMemory: true, and only read when CHAT_MEMORY_FIRST_ENABLED is "true".
+export const STUB_CLAIMS_CONTACT = Object.freeze({ id: 'contact-claims-quality', kind: 'phone', value: '1800-220-233', purpose: 'claims' });
+export function stubHouseholdMemory() {
+  const composed = {
+    sections: [
+      { key: 'people', markdown: '## People\n\n- [Policy A] Self, 40s [owner statement] ^member:m-ravi\n- [Policy A] Spouse, 30s [owner statement] ^member:m-asha\n' },
+      { key: 'contacts', markdown: `## Contacts\n\n- [Policy A] Synthetic Insurer claims and service helpline: ${STUB_CLAIMS_CONTACT.value} ^contact:${STUB_CLAIMS_CONTACT.id}\n` },
+    ],
+    lines: [
+      { id: 'member:m-ravi', policy: 'Policy A', factClass: 'personal_value', source: 'owner statement' },
+      { id: 'member:m-asha', policy: 'Policy A', factClass: 'personal_value', source: 'owner statement' },
+      { id: `contact:${STUB_CLAIMS_CONTACT.id}`, policy: 'Policy A', factClass: 'contact', source: 'reference' },
+    ],
+    contacts: { 'ins-quality': [{ ...STUB_CLAIMS_CONTACT }] },
+  };
+  return { async build() { return structuredClone(composed); } };
+}
+
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
-  const familyOn = family === true ? familyPorts() : null;
+  const familyOn = family === true ? familyPorts(familyRowState) : null;
   if (familyOn) ownFacts = FAMILY_FACTS;
   const row = pack ? { body: pack, signature: signatureFor(pack) } : null;
   const referenceCache = { async get(key) { return row && key === packCacheKey('pages', versionId) ? row : null; } };
@@ -113,7 +144,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
   if (mode !== 'off') {
     gateway = createChatModelGateway({
       env: fullEnv, router: createModelRouter({ env: fullEnv }), providerCalls, budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
-      loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent ?? stubAgent(mode, sent),
+      loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent ?? stubAgent(mode, sent, { taskAware }),
     });
   }
   const service = createChatV1Service({
@@ -129,6 +160,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     providerConsent: providerConsent ?? { async resolve() { return 'grant-quality'; }, async require() {} },
     gateway, insurerWording: createInsurerWording({ fssHandoffs, referenceCache, holdingRepository }),
     loadKnownIdentifiers: async () => [], env: fullEnv, onEvent,
+    ...(householdMemory ? { householdMemory: householdMemory === true ? stubHouseholdMemory() : householdMemory } : {}),
     ...(familyOn ? { holdingMemberRepository: familyOn.holdingMemberRepository, getDeclarations: familyOn.getDeclarations, clock: () => new Date(FAMILY_TODAY) } : {}),
   });
   return {

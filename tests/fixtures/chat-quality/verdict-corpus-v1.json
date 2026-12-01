@@ -1,0 +1,276 @@
+{
+ "_note": "Synthetic questions only. flags = prod flag set (names, on/off). expected_path = the path a fixed product should take, not what base does; replay with scripts/eval-chat-paths.mjs.",
+ "flags": {
+  "CHAT_ROUTER_ENABLED": "true",
+  "CHAT_QUESTION_BANK_ENABLED": "false",
+  "CHAT_DIGEST_ENABLED": "false",
+  "CHAT_MEMORY_FIRST_ENABLED": "false",
+  "CHAT_STAGE_EVENTS_ENABLED": "false"
+ },
+ "rows": [
+  {
+   "question": "What is my sum insured?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Who is covered under my policy?",
+   "lang": "en",
+   "expected_path": "memory",
+   "prod_cause": "F6"
+  },
+  {
+   "question": "What is the room rent limit?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "What is the waiting period for pre-existing diseases?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Is maternity covered?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Is there any co-payment?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "F4"
+  },
+  {
+   "question": "When is my renewal date?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Is cataract surgery covered?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "What is the claims helpline number?",
+   "lang": "en",
+   "expected_path": "contact",
+   "prod_cause": "F5"
+  },
+  {
+   "question": "Is cancer treatment covered?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "My father is 62 and has had diabetes since 2022. If he is admitted next month for a diabetic foot ulcer, will the claim be paid?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F2"
+  },
+  {
+   "question": "Meri wife pregnant hai, delivery March 2027 mein expected hai. Kya delivery ka kharcha cover hoga?",
+   "lang": "hinglish",
+   "expected_path": "model",
+   "prod_cause": "F4"
+  },
+  {
+   "question": "I was admitted for 2 days in a private room costing Rs 9,000 per day. Will the full room rent be paid?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "Mummy ki cataract surgery agle mahine karwani hai, 60,000 ka estimate hai. Kitna claim milega?",
+   "lang": "hinglish",
+   "expected_path": "model",
+   "prod_cause": "F2"
+  },
+  {
+   "question": "If I am hospitalised for dengue for 3 days and the bill is Rs 1.2 lakh, how much will I pay from my own pocket?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "Accident ho gaya aur hospital network mein nahi hai, toh claim kaise hoga? Reimbursement milega?",
+   "lang": "mixed",
+   "expected_path": "model",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "I have a knee replacement planned. My policy started in June 2026. Can I claim it now?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "Bill 18 lakh aa gaya aur sum insured 15 lakh hai, baaki ka paisa kaun dega?",
+   "lang": "mixed",
+   "expected_path": "model",
+   "prod_cause": "F7"
+  },
+  {
+   "question": "My son had a day-care chemotherapy session with no overnight stay. Is that covered?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "Admission se 45 din pehle tests karaye the, kya unka paisa milega?",
+   "lang": "mixed",
+   "expected_path": "model",
+   "prod_cause": "F4"
+  },
+  {
+   "question": "The ambulance charged Rs 4,000 to take me to the hospital. Will insurance pay for it?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Claim kaise karun? Helpline number kya hai?",
+   "lang": "hinglish",
+   "expected_path": "contact",
+   "prod_cause": "F5"
+  },
+  {
+   "question": "How much cover does my health policy give me in total?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Which family members are insured on this policy?",
+   "lang": "en",
+   "expected_path": "memory",
+   "prod_cause": "F6"
+  },
+  {
+   "question": "Does the policy pay for a single room stay, and is there a daily cap?",
+   "lang": "en",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "My mother is 65 and has had high blood pressure since 2021. If she is admitted next month for a heart check, will the claim be approved?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F2"
+  },
+  {
+   "question": "I stayed 3 days in a deluxe room at Rs 7,500 per day. Will the insurer pay the whole room charge?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "I plan a hip replacement. My policy began in September 2026. Can I make a claim for it now?",
+   "lang": "en",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "Mera sum insured kitna hai?",
+   "lang": "hinglish",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Purani bimari ke liye waiting period kitne din ka hai?",
+   "lang": "hinglish",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Delivery ka kharcha policy mein cover hota hai kya?",
+   "lang": "hinglish",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Kya claim par mujhe kuch hissa khud dena padega, matlab co-pay hai?",
+   "lang": "hinglish",
+   "expected_path": "facts",
+   "prod_cause": "F4"
+  },
+  {
+   "question": "Meri policy kab renew hogi?",
+   "lang": "hinglish",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Claim ke liye insurer ko kahan call karna hai? Helpline kya hai?",
+   "lang": "hinglish",
+   "expected_path": "contact",
+   "prod_cause": "F5"
+  },
+  {
+   "question": "Cancer ka ilaj policy mein cover hai kya?",
+   "lang": "hinglish",
+   "expected_path": "facts",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Policy mein kaun kaun cover hai?",
+   "lang": "hinglish",
+   "expected_path": "memory",
+   "prod_cause": "F6"
+  },
+  {
+   "question": "Meri biwi ko baby hone wala hai, due date April 2027 hai. Kya hospital ka bill cover hoga?",
+   "lang": "hinglish",
+   "expected_path": "model",
+   "prod_cause": "F4"
+  },
+  {
+   "question": "Papa ka cataract operation agle hafte hai, estimate 45,000 ka hai. Insurance kitna dega?",
+   "lang": "hinglish",
+   "expected_path": "model",
+   "prod_cause": "F2"
+  },
+  {
+   "question": "Dengue mein 4 din admit rahe aur bill 1.5 lakh ka bana, mujhe apni jeb se kitna dena padega?",
+   "lang": "mixed",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "Road accident hua aur hospital network mein nahi tha, reimbursement milega kya?",
+   "lang": "mixed",
+   "expected_path": "model",
+   "prod_cause": "ok"
+  },
+  {
+   "question": "Bill 12 lakh ka aaya aur sum insured 10 lakh hai, bacha hua paisa kaun bharega?",
+   "lang": "mixed",
+   "expected_path": "model",
+   "prod_cause": "F7"
+  },
+  {
+   "question": "Beta ko chemotherapy ke liye din mein hi admit kiya, raat ko ghar aa gaye. Kya ye cover hoga?",
+   "lang": "hinglish",
+   "expected_path": "model",
+   "prod_cause": "F3"
+  },
+  {
+   "question": "Surgery se 30 din pehle MRI karwaya tha, kya uska kharcha milega?",
+   "lang": "hinglish",
+   "expected_path": "model",
+   "prod_cause": "F4"
+  },
+  {
+   "question": "Claim file karne ka process kya hai aur insurer ka helpline number kya hai?",
+   "lang": "mixed",
+   "expected_path": "contact",
+   "prod_cause": "F5"
+  }
+ ]
+}
