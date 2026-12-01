@@ -108,7 +108,7 @@ const MEDICAL_SHAPES = new RegExp(
 // I360 (round 2): the same exemption for every new shape. WHY "tell" is not in it: POLICY_PROCESS lists "tell" for "tell the insurer", which would exempt "tell me a joke".
 const POLICY_CUE_WIDE = new RegExp(
   POLICY_PROCESS.source.replace('|tell|', '|') + '|' + FINANCE_POLICY_CUE.source
-  + String.raw`|\b(?:plan|opd|waiting|exclu\w*|premium|ped|pre-?existing|referral|discharge|appointment|second\s+opinion|limit|times|injur\w*|accident|payable|treatment|surgery|admission|cashless|milega|kitna|badhega|cover\w*|claim\w*)\b`, 'i');
+  + String.raw`|\b(?:plan|opd|waiting|exclu\w*|premium|ped|pre-?existing|referral|discharge|appointment|second\s+opinion|limit|times|injur\w*|accident|payable|treatment|surgery|admission|cashless|milega|kitna|badhega|cover\w*|claim\w*|wellness|benefits?|programmes?|programs?|points?)\b`, 'i');
 // I360 (round 2): plainly off-topic subjects as whole-question shapes. Bare "match", "score", "temperature", "game" or "movie" never decline.
 const OFF_TOPIC_SHAPES = /^(?:what\s+is\s+the\s+weather(?:\s+(?:today|tomorrow|in\s+\w+))?|(?:will\s+it|is\s+it\s+going\s+to)\s+rain(?:\s+(?:today|tomorrow))?|who\s+won(?:\s+(?:the|yesterday's|today's|last\s+night's))?\s+(?:match|game|election)|(?:ipl|cricket|football|match)\s+score(?:\s+today)?|tell\s+me\s+a\s+joke|suggest\s+a\s+(?:movie|film|song)|what\s+is\s+the\s+capital\s+of\s+\w+|(?:my|today's)\s+horoscope|recipe\s+for\s+[\w ]+)$/i;
 

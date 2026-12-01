@@ -30,7 +30,7 @@ const POLICY_QUESTIONS = [
   "Can I get a doctor's second opinion under this plan", 'book a doctor appointment online through the app?', 'does papa have diabetes waiting period left', 'do we have thyroid exclusion',
   'does mum have heart disease exclusion listed', 'papa ko sugar hai kya, kitna milega', 'mummy ko bp hai kya to kya premium badhega', 'what do my test results mean for the PED',
   'are football injuries excluded', 'hurt playing cricket, cashless milega?', 'cricket khelte chot lagi, surgery ka waiting period', 'injury while shooting a film, is treatment payable',
-  'are x-ray films payable', 'heat stroke from the weather, is admission payable', 'nominee name change process', "how to change nominee's address", 'does the nominee need a PAN card to claim',
+  'are x-ray films payable', 'recipe for diabetic diet under wellness benefit', 'recipe for a healthy heart programme', 'recipe for wellness points', 'heat stroke from the weather, is admission payable', 'nominee name change process', "how to change nominee's address", 'does the nominee need a PAN card to claim',
   'can nominee claim without aadhaar', 'nominee address proof needed for death claim', 'will a nominee name mismatch block the claim',
 ];
 // One English word per closed relationship (src/contracts/member-relationships.js); a new enum value fails the coverage assertion below.
