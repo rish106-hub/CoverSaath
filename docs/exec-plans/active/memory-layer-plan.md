@@ -1,5 +1,7 @@
 # Memory layer plan (R4) — implementation of ADR 0023
 
+> Superseded (2026-12-01): see `docs/adr/0032-thin-holdings-and-memory-conflicts.md` and `docs/adr/0041-household-cover-memory.md`.
+
 Status: proposed, not started. Not independently reviewed. Synthetic data only. Consent, notice and retention wording is FOR LEGAL REVIEW.
 Decision record: `docs/adr/0023-personal-memory-layer.md`. This file is the build plan; the ADR wins on conflict.
 

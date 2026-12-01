@@ -1,5 +1,9 @@
 # Chat quality for family policies (HDFC demo first): staged plan, 2026-11-30
 
+Status 2026-12-01: S3 chat stage closed (issue #310); chat reliability continues as RM1 (issue #338).
+Merged 2026-12-01: #333 (T3.8e turn deadline), #334 (T3.8f), #335 (T3.8g router thinking low), #336 (T3.9 failure sub-code, router budget 8 s).
+Plan of record: `docs/exec-plans/active/roadmap-2026-12.md` (PR #337).
+
 - Status: approved by owner 2026-11-30 (Q1-Q5 all yes); S0 done, S1 built (R1 review), S2 next. Written by the architect pass on 2026-11-30 from the brief and an advisor review, with every fact below read from code on that day.
 - ADR: [0044 owner PDF view and quote highlight](../../adr/0044-owner-pdf-view-and-quote-highlight.md) (proposed). Two more ADR addenda are tasks here (T3.6 for ADR 0036 D7 and ADR 0039 D9).
 - Repos: backend `CoverSaath` (this repo, base `origin/main` at 0b5737b). Frontend `Knowvia Frontend` (remote CoverSaath-Frontend), base **`origin/main` at 0965ffe**, NOT the local branch `feat/production-ui` (see section 0, correction C1). FSS `insurance-data-api` (only for T0.6).

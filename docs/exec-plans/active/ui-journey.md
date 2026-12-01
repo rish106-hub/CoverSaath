@@ -1,5 +1,7 @@
 # UI journey plan (run C record)
 
+> Superseded (2026-12-01): see `docs/exec-plans/active/roadmap-2026-12.md` (RM3, RM4).
+
 Status: proposed. Synthetic data only. Wording marked DRAFT needs legal and medical review. Decisions: [ADR 0012](../../adr/0012-ui-journey-bff-and-intake-blocks.md).
 
 ## Flow
