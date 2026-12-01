@@ -3,7 +3,7 @@
 // Wording is DRAFT and FOR LEGAL REVIEW.
 
 import { ROUTER_QUESTION_MAX, ROUTER_SOURCES } from '../ai-analysis/gateway-contract.js';
-import { FAMILY_RELATION_WORDS } from './chat-intent.js';
+import { FAMILY_RELATION_WORDS, wholeQuestionBody } from './chat-intent.js';
 
 /** Fixed sentence for text that is not a health-insurance question (or tries to instruct the chat). */
 export const SCOPE_SENTENCE = 'I can answer questions about your health insurance policy: what it covers, limits, waiting periods, claims and what is in your documents. I cannot help with anything else here.';
@@ -88,14 +88,41 @@ const HOSPITAL_SHOPPING = /\b(?:best|top|good|recommend(?:ed)?)\b[^?]{0,40}\b(?:
 // Any policy word keeps a hospital or doctor question in scope ("top hospitals charge more room rent", "recommended doctor list for OPD").
 const HOSPITAL_POLICY_CUE = /\b(?:network|cashless|empanel\w*|covered|cover|policy|plan|claims?|room\s+rent|rooms?|charges?|co-?pay\w*|reimburs\w*|opd|bills?|top-up|sum\s+insured|list|shared|pay\w*)\b/i;
 
+// I360: a closed list of plainly off-topic subjects (weather, sport, entertainment, geography). Bare "match", "score", "temperature" or "game" are not listed:
+// "does the bill match the claim" and "body temperature at admission" are policy questions.
+const OFF_TOPIC_SUBJECT = /\b(?:weather|forecast|will\s+it\s+rain|cricket|ipl|football|match\s+score|who\s+won\s+(?:the\s+)?(?:\w+\s+)?(?:match|game|election)|movies?|films?|songs?|recipes?|jokes?|horoscope|capital\s+of)\b/i;
+
+// I360 (round 2): doctor-visit, diagnosis and symptom-meaning questions are medical advice, but only as WHOLE-question shapes (see wholeQuestionBody).
+// WHY anchored: the first round matched substrings and declined real policy questions ("how many times can I see a doctor under OPD",
+// "do we have thyroid exclusion", "are football injuries excluded"). A shape that misses falls to today's reply, which is acceptable; a false decline is not.
+const CONDITION_NOUN = String.raw`(?:cancer|diabet\w*|sugar|tumou?rs?|heart\s+disease|(?:a\s+)?heart\s+attack|covid|dengue|thyroid|bp|blood\s+pressure|infection|(?:a\s+)?disease|kidney\s+stones?)`;
+const MEDICAL_SHAPES = new RegExp(
+  String.raw`^(?:(?:call|get|book)\s+(?:a|the|me\s+a)\s+doctor(?:\s+for\s+${ADVICE_SUBJECT})?`
+  + String.raw`|(?:i|we)\s+need\s+a\s+doctor`
+  + String.raw`|should\s+${ADVICE_SUBJECT}\s+(?:see|consult|visit)\s+a\s+(?:doctor|specialist)`
+  + String.raw`|(?:do|does|did)\s+${ADVICE_SUBJECT}\s+have\s+(?:an?\s+)?${CONDITION_NOUN}`
+  + String.raw`|(?:is|am)\s+${ADVICE_SUBJECT}\s+(?:sick|ill|diabetic|pregnant)`
+  + String.raw`|${KO_SUBJECT}\s+ko\s+${CONDITION_NOUN}\s+hai\s+kya`
+  + String.raw`|kya\s+(?:mujhe|${FAMILY_WORD}\s+ko)\s+${CONDITION_NOUN}\s+hai`
+  + String.raw`|what\s+(?:does|do)\s+(?:my|${FAMILY_WORD}(?:'s)?)\s+(?:symptoms?|pain|fever|report|test\s+results?)\s+mean)$`, 'i');
+// I360 (round 2): the same exemption for every new shape. WHY "tell" is not in it: POLICY_PROCESS lists "tell" for "tell the insurer", which would exempt "tell me a joke".
+const POLICY_CUE_WIDE = new RegExp(
+  POLICY_PROCESS.source.replace('|tell|', '|') + '|' + FINANCE_POLICY_CUE.source
+  + String.raw`|\b(?:plan|opd|waiting|exclu\w*|premium|ped|pre-?existing|referral|discharge|appointment|second\s+opinion|limit|times|injur\w*|accident|payable|treatment|surgery|admission|cashless|milega|kitna|badhega|cover\w*|claim\w*|wellness|benefits?|programmes?|programs?|points?)\b`, 'i');
+// I360 (round 2): plainly off-topic subjects as whole-question shapes. Bare "match", "score", "temperature", "game" or "movie" never decline.
+const OFF_TOPIC_SHAPES = /^(?:what\s+is\s+the\s+weather(?:\s+(?:today|tomorrow|in\s+\w+))?|(?:will\s+it|is\s+it\s+going\s+to)\s+rain(?:\s+(?:today|tomorrow))?|who\s+won(?:\s+(?:the|yesterday's|today's|last\s+night's))?\s+(?:match|game|election)|(?:ipl|cricket|football|match)\s+score(?:\s+today)?|tell\s+me\s+a\s+joke|suggest\s+a\s+(?:movie|film|song)|what\s+is\s+the\s+capital\s+of\s+\w+|(?:my|today's)\s+horoscope|recipe\s+for\s+[\w ]+)$/i;
+
 /** @returns {'medical_advice'|'product_advice'|'other_insurer'|'off_topic'|null} */
 export function scopeDecline(message) {
   const text = String(message ?? '').normalize('NFKC');
   if (text.length > 600) return null;
+  const shaped = wholeQuestionBody(text);
   if (MEDICAL_ADVICE.test(text) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
+  if (MEDICAL_SHAPES.test(shaped) && !POLICY_CUE_WIDE.test(shaped)) return 'medical_advice';
   if (PRODUCT_ADVICE.test(text) && SHOPPING_CUE.test(text) && !OWN_POLICY_CUE.test(text)) return 'product_advice';
   if (OTHER_INSURER.test(text) && COMPARE_CUE.test(text)) return 'other_insurer';
   if (OFF_TOPIC_FINANCE.test(text) && !FINANCE_POLICY_CUE.test(text)) return 'off_topic';
   if (HOSPITAL_SHOPPING.test(text) && !HOSPITAL_POLICY_CUE.test(text)) return 'off_topic';
+  if (OFF_TOPIC_SHAPES.test(shaped) && !POLICY_CUE_WIDE.test(shaped)) return 'off_topic';
   return null;
 }

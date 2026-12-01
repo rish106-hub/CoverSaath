@@ -99,10 +99,19 @@ const PERSONAL_DATA = /\b(?:my|the\s+policy\s*holder'?s?|policy\s*holder'?s?|ins
 // Hinglish forms the member resolver already reads) live here once. "relative" is the decline word for the relation `other`.
 export const FAMILY_RELATION_WORDS = String.raw`(?:(?:mother|father|son|daughter|brother|sister)[\s-]*in[\s-]*law|in[\s-]*law|mum|mummy|mom|mother|maa|amma|ammi|mataji|papa|dad|father|pitaji|abbu|baba|wife|wifey|biwi|husband|hubby|pati|patni|missus|spouse|son|beta|ladka|daughter|beti|ladki|brother|sister|sibling|bhai|behen|behan|didi|saas|sasur|sasural|relative)`;
 const FAMILY_PERSONAL_DATA = new RegExp(String.raw`\b(?:${FAMILY_RELATION_WORDS}(?:'?s\b|\s+(?:ka|ki|ke)\b)|parents'?\s*)[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?)\b`, 'i');
+// I360 (round 2): the question as one whole shape: trimmed, an optional leading "please", "can you" or "hey" and trailing "?", "." or "!" removed.
+// The new decline patterns are anchored on this, so none of them can match a substring of a longer question.
+// WHY "tell me" is not stripped here: "tell me a joke" is itself a decline shape.
+export function wholeQuestionBody(message) {
+  return String(message ?? '').normalize('NFKC').trim().replace(/^(?:please|can\s+you|hey)\s+/i, '').replace(/[\s?.!]+$/, '');
+}
+// I360 (round 2): nominee contact lookup, whole question only. "what is my nominee's name" keeps its earlier reply, and process questions
+// ("nominee address proof needed for death claim", "how to change nominee's address") never match because the shape is the whole sentence.
+const NOMINEE_LOOKUP = /^(?:(?:please|can\s+you|tell\s+me|hey)\s+)?(?:(?:what\s+is|give\s+me|show)\s+)?(?:(?:my|the)\s+)?nominee(?:'s|\s+ka|\s+ki|\s+ke)?\s+(?:(?:phone|mobile|contact)(?:\s+number)?|(?:address|e-?mail|dob|date\s+of\s+birth|aadhaa?r|pan)(?:\s+(?:number|card))?)$/i;
 export const isPersonalDataQuestion = message => {
   const text = String(message ?? '').normalize('NFKC');
   // "my plan name" and "my insurer" are the plan identity question, answered separately.
-  return (PERSONAL_DATA.test(text) || FAMILY_PERSONAL_DATA.test(text)) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
+  return (PERSONAL_DATA.test(text) || FAMILY_PERSONAL_DATA.test(text) || NOMINEE_LOOKUP.test(wholeQuestionBody(text))) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
 };
 export const PERSONAL_DATA_ANSWER = "I don't show personal details like email, phone, address or name in this chat. They are on your policy schedule.";
 
