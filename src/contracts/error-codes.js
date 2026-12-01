@@ -12,7 +12,7 @@
 // stored on a task/run (last_error_code / terminal_reason) and never returned as an HTTP error.
 // retryable: whether repeating the same request later can succeed without a change.
 //
-// ADR: docs/adr/0001-workflow-v6-contracts.md
+// ADR: docs/reference/adr/0001-workflow-v6-contracts.md
 
 const entry = (httpStatus, category, retryable) => Object.freeze({ httpStatus, category, retryable });
 

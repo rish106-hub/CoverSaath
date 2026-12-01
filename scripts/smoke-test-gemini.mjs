@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Gemini live smoke run for policy structuring (B2). Runbook: docs/runbooks/gemini-live-run.md
+ * Gemini live smoke run for policy structuring (B2). Runbook: docs/STATE.md
  *
  *   node scripts/smoke-test-gemini.mjs                dry run (default): offline, no provider call, no key needed
  *   node scripts/smoke-test-gemini.mjs --dry-run      same, explicit

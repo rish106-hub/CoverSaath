@@ -6,7 +6,7 @@
  * number. Exit code is non-zero only for a harness error (bad set, bad flags, API failure), never for a low score.
  * synthetic (default): offline, deterministic, no network, key or cost. Scores do NOT measure real-policy accuracy.
  * real: owner-run against own documents and API; refuses unless RUN_POLICY_QUESTIONS_LIVE=1. See
- *   scripts/lib/real-policy-pipeline.mjs for environment variable names and docs/runbooks/eval-100-questions.md.
+ *   scripts/lib/real-policy-pipeline.mjs for environment variable names and docs/STATE.md.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';

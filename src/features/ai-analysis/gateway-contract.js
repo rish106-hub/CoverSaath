@@ -33,7 +33,7 @@ export const ROUTER_QUESTION_MAX = 300;
 export const MAX_EMBED_TEXTS = 64;
 export const MAX_EMBED_DIMENSIONS = 4096;
 
-// Chat answer v6 (docs/exec-plans/active/chat-system-prompt-v6-draft.md). The member is resolved by code before the model runs and reaches it only as a
+// Chat answer v6 (tests/fixtures/chat-prompt-v6-draft.md). The member is resolved by code before the model runs and reaches it only as a
 // "[member:<relation>]" token inside the question (no payload slot: the privacy gate allow-list is unchanged). The model only ever returns the relation, never a name.
 export const CHAT_MEMBER_RELATIONS = Object.freeze(['self', 'spouse', 'son', 'daughter', 'mother', 'father', 'sibling', 'in_law', 'other']);
 export const CHAT_HEADLINE_MAX = 90;

@@ -1,4 +1,4 @@
-// Privacy gate golden corpus and brand probes (ADR 0017 D6; docs/architecture/privacy-gate-golden-corpus.md).
+// Privacy gate golden corpus and brand probes (ADR 0017 D6; docs/reference/architecture/privacy-gate-golden-corpus.md).
 // SYNTHETIC DATA ONLY. Every number, name and address below is generated or invented. NEVER DIAL OR WRITE TO A VALUE
 // IN THIS FILE: no fictional Indian mobile range is known (ADR 0017 Q3), so phones are seeded generated values.
 import { gateText } from '../../src/features/ai-analysis/privacy-evidence-gate.js';

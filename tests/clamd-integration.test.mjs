@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createClamdScanner } from '../src/features/input/clamd-scanner.js';
 
-// Opt-in: runs only against a real clamd configured per docs/runbooks/clamav.md.
+// Opt-in: runs only against a real clamd configured per docs/reference/runbooks/clamav.md.
 // CLAMD_TEST_HOST=127.0.0.1 CLAMD_TEST_PORT=3310 node --test tests/clamd-integration.test.mjs
 const host = process.env.CLAMD_TEST_HOST;
 const port = Number(process.env.CLAMD_TEST_PORT || 3310);

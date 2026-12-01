@@ -55,8 +55,8 @@ test('registry classifies every table of the live catalog, and delete-blocking t
     if (store.erasure === 'redact_only') assert.ok(blocked.has(store.table), `${store.table} is not append-only`);
   }
   // The erasure map document names every table.
-  const doc = readFileSync(new URL('../docs/architecture/data-lifecycle.md', import.meta.url), 'utf8');
-  for (const name of live) assert.ok(doc.includes(`\`${name}\``), `${name} is missing from docs/architecture/data-lifecycle.md`);
+  const doc = readFileSync(new URL('../docs/reference/architecture/data-lifecycle.md', import.meta.url), 'utf8');
+  for (const name of live) assert.ok(doc.includes(`\`${name}\``), `${name} is missing from docs/reference/architecture/data-lifecycle.md`);
   // Every scoped store has an export decision recorded (null is a decision) and a note.
   for (const store of DATA_STORES) assert.ok(store.note.length > 0);
 });

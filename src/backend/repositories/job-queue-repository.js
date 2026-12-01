@@ -269,7 +269,7 @@ export class JobQueueRepository {
   }
 
   /**
-   * Erasure (AI.md invariant 3): deletes every job, in any state, of the given documents in this household and every job
+   * Erasure (AGENTS.md invariant 3): deletes every job, in any state, of the given documents in this household and every job
    * tied to the consent grant. Joins the caller's transaction. A running worker then fails its next heartbeat or complete and
    * must stop. Returns the number of rows deleted.
    */

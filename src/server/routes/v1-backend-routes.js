@@ -367,7 +367,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const result = await services.userData.access(await readBody(req));
       return { status: result.returning ? 200 : 201, body: result };
     }
-    // FSS signed notice (ADR 0037, docs/contracts/fss-handoff-v1.md). No bearer: the HMAC over the raw body is the credential. Off (404)
+    // FSS signed notice (ADR 0037, docs/reference/contracts/fss-handoff-v1.md). No bearer: the HMAC over the raw body is the credential. Off (404)
     // unless FSS_HANDOFF_ENABLED. Every refusal is the same coded 401; a notice for an unknown or erased request is dropped with a 200.
     if (req.method === 'POST' && url.pathname === '/api/v1/fss/notices') {
       if (!services.fssHandoff.enabled()) throw Object.assign(new Error('Not found.'), { code: 'ROUTE_NOT_FOUND', statusCode: 404 });

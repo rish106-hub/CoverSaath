@@ -1,4 +1,4 @@
-// Live-run launcher (docs/runbooks/live-run.md). Loads .env.local (provider keys) exactly like `npm run dev`, then
+// Live-run launcher (docs/STATE.md). Loads .env.local (provider keys) exactly like `npm run dev`, then
 // points the app at a disposable local database, the local FSS stub and clamd with the P0 flags on.
 // Prints nothing from the env file. Run from the repo root:
 //   LIVE_RUN_BOOTSTRAP_TOKEN=<32+ chars> LIVE_RUN_ENCRYPTION_KEY_BASE64=<32 bytes, base64> \

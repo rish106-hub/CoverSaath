@@ -1,0 +1,71 @@
+# Reference (frozen)
+
+Open a file here only when a task or a code comment cites it. Do not edit existing files; the one allowed addition is a new ADR, docs/reference/adr/NNNN-<slug>.md (next number 0045). Paths written inside these files are as of the 2026-12 cleanup and may name files that were removed; recover them with: git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:<path> (tag pre-cleanup-2026-12, local until pushed).
+
+- `adr/0001-workflow-v6-contracts.md`: ADR 0001: Coverage-analysis workflow v6 and frozen task contracts
+- `adr/0002-persistence-port.md`: ADR 0002: Persistence port for the coverage-analysis runtime
+- `adr/0003-ai-authority.md`: ADR 0003: AI authority matrix
+- `adr/0004-postgresql-runtime.md`: ADR 0004: PostgreSQL runtime and schema translation
+- `adr/0005-document-intake-validation-and-scanning.md`: ADR 0005: Document intake validation and malware scanning
+- `adr/0006-policy-document-structuring.md`: ADR 0006: Whole-document policy structuring
+- `adr/0008-evidence-first-reasoning.md`: ADR 0008: Evidence-first policy reasoning
+- `adr/0009-reviewed-facts-and-decision-catalogue.md`: ADR 0009: Decision catalogue and reviewed facts
+- `adr/0010-signed-curated-actions-and-derived-text.md`: ADR 0010: Signed curated actions and byte-derived source text
+- `adr/0011-supabase-master-database.md`: ADR 0011: Supabase PostgreSQL as the master database
+- `adr/0012-ui-journey-bff-and-intake-blocks.md`: ADR 0012: UI journey, BFF boundary and intake blocks
+- `adr/0013-column-encryption-and-db-document-bytes.md`: ADR 0013: Column encryption, document bytes in the database, stored profile answers and RLS
+- `adr/0014-app-events-and-shared-runtime-limits.md`: ADR 0014: Application events and shared runtime limits
+- `adr/0015-user-data-store.md`: ADR 0015: User-data store (permissions, places, preferences, onboarding, scenarios, contact lookup)
+- `adr/0016-structured-logging-and-error-reporting.md`: ADR 0016: Structured logging (pino) and error reporting (Sentry)
+- `adr/0017-branded-gated-text.md`: ADR 0017: Branded gated text at the model boundary
+- `adr/0018-privacy-risk-acceptance.md`: ADR 0018: Privacy risk-acceptance decisions before real data
+- `adr/0019-metrics-and-alert-rules.md`: ADR 0019: Metrics registry and alert rules
+- `adr/0020-kms-envelope-keys.md`: ADR 0020: AWS KMS as the root of trust for data keys (envelope encryption)
+- `adr/0021-ida-hosting.md`: ADR 0021: Reference data without a second service (insurance-data-api hosting)
+- `adr/0022-production-upload-scan-and-scale-path.md`: ADR 0022: Production upload, scan and parse path, and the scale path beyond two machines
+- `adr/0023-personal-memory-layer.md`: ADR 0023: Personal memory layer (household facts correlated from own PDF, insurer wording and declarations)
+- `adr/0024-policy-profile-and-page-count.md`: ADR 0024: Policy profile and document page count (policy facts, slice 1)
+- `adr/0025-policy-facts-and-fact-evidence.md`: ADR 0025: Policy facts and fact evidence (policy facts, slice 2)
+- `adr/0026-capture-person-records.md`: ADR 0026: Person records and member details (capture slice 1, migration 047)
+- `adr/0027-auth-sessions-and-jwt.md`: ADR 0027: Web sessions, JWT access tokens and rotating refresh tokens
+- `adr/0028-sync-change-log.md`: ADR 0028: Sync change log (pull by cursor, snapshot, batched idempotent push)
+- `adr/0029-voice-transcripts.md`: ADR 0029: Voice transcripts are stored, sealed and erasable (migration 054)
+- `adr/0030-model-gateway-anthropic-redaction.md`: ADR 0030: Model gateway routing, Anthropic provider and redaction evidence (migration 056)
+- `adr/0031-pgvector-memory-chunks.md`: ADR 0031: pgvector memory chunks, embeddings and chat v1 retrieval (migrations 053 and 054)
+- `adr/0032-thin-holdings-and-memory-conflicts.md`: ADR 0032: Thin policy holdings, memory conflicts, member declarations and premium records
+- `adr/0033-posthog-analytics-outbox.md`: ADR 0033: Product analytics through a consent-gated outbox (PostHog)
+- `adr/0034-fss-insurer-tier.md`: ADR 0034: FSS as the insurer tier, read directly
+- `adr/0035-sanitise-active-pdf-content.md`: ADR 0035: Sanitise active PDF content, gate non-insurance PDFs at upload
+- `adr/0036-unchecked-insurer-facts.md`: ADR 0036: Show model-extracted insurer facts as "not checked"
+- `adr/0037-fss-async-handoff.md`: ADR 0037: Hand insurer work to FSS as an asynchronous task, with mapped insurer, product and UIN tables
+- `adr/0038-chat-source-router.md`: ADR 0038: A small router decides which source answers each chat question
+- `adr/0039-policy-md-insurer-tier.md`: ADR 0039: Insurer tier in policy.md, an optional prose pass behind a guard, and insurer wording in chat v1
+- `adr/0040-policy-digest.md`: ADR 0040: A stored, model-built policy digest per holding, answered from first, with raw wording as fallback
+- `adr/0041-household-cover-memory.md`: ADR 0041: A household cover memory composed by code across all holdings, read first by chat
+- `adr/0042-razorpay-payments-test-mode.md`: ADR 0042: Server-verified, idempotent Razorpay payments in test mode (extends migration 067)
+- `adr/0043-aws-ec2-trial-host.md`: ADR 0043: One lean AWS EC2 trial host next to Fly
+- `adr/0044-owner-pdf-view-and-quote-highlight.md`: ADR 0044: Owner-only PDF view route and quote highlight in the owner's own PDF
+- `architecture/data-lifecycle.md`: Data lifecycle: erasure, export and retention (S3)
+- `architecture/data.md`: Data architecture
+- `architecture/dpdp-purpose-registry.md`: DPDP field-to-purpose registry (spec)
+- `architecture/privacy-gate-golden-corpus.md`: Privacy gate golden corpus, fuzzing and second detector (ADR 0017 D6)
+- `architecture/processor-register.md`: Processor register
+- `architecture/reviewer-security.md`: Reviewer and curator security (Block 3)
+- `architecture/security.md`: Security, privacy and consent model
+- `contracts/fss-handoff-v1.md`: FSS handoff v1 (ADR 0037, Proposed)
+- `runbooks/alerts.md`: Runbook: metrics and alerts
+- `runbooks/aws-ec2.md`: Runbook: AWS production (EC2)
+- `runbooks/clamav.md`: Runbook: ClamAV for document scanning
+- `runbooks/curated-sources.md`: Runbook: curated insurer sources
+- `runbooks/db-roles.md`: Runbook: least-privilege database roles (S1)
+- `runbooks/demo-journey.md`: Runbook: demo journey (P0): one household, one policy, two PDFs, grounded chat
+- `runbooks/incident-response.md`: Runbook: personal data breach and incident response (S6)
+- `runbooks/local-postgres.md`: Runbook: local PostgreSQL
+- `runbooks/payments-test-mode.md`: Payments test mode (Razorpay, Rs 199)
+
+## Kept because code comments cite them (review of the cleanup PR)
+Migrations are append-only, so their comments keep the old paths. The files they cite live here, at the same path under `docs/reference/`:
+- `docs/runbooks/migration-030-rollback.md` (migration 030) -> `docs/reference/runbooks/migration-030-rollback.md`
+- `docs/runbooks/monitoring.md` (health-check workflow) -> `docs/reference/runbooks/monitoring.md`
+- `docs/architecture/db-schema-review.md`, `docs/exec-plans/active/backend-ops.md`, `docs/runbooks/fly-deploy.md` (migrations 024, 035, 036, 039, 053) -> same names under `docs/reference/`
+- `building/policy-parameters.md` (source label in `policy-parameter-registry.js`) -> `docs/reference/building/policy-parameters.md`

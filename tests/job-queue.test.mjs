@@ -279,7 +279,7 @@ test('payload_json must be a JSON object: arrays, scalars and text are refused b
 });
 
 // ---------------------------------------------------------------------------------------------
-// Erasure (AI.md invariant 3): revocation and document erasure delete the queued work of what was withdrawn.
+// Erasure (AGENTS.md invariant 3): revocation and document erasure delete the queued work of what was withdrawn.
 // ---------------------------------------------------------------------------------------------
 
 const GRANT = 'consent-parameters';

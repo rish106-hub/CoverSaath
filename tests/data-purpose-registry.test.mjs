@@ -1,4 +1,4 @@
-// DPDP field-to-purpose registry rules R1 to R11 (docs/architecture/dpdp-purpose-registry.md). Everything legal in the
+// DPDP field-to-purpose registry rules R1 to R11 (docs/reference/architecture/dpdp-purpose-registry.md). Everything legal in the
 // registry is a draft FOR LEGAL REVIEW. The registry is checked here by tests only; no runtime code reads it in v1.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';

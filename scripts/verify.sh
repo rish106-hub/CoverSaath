@@ -2,7 +2,7 @@
 # Single completion gate for CoverSaath, local and CI.
 # Runs the checks AGENTS.md requires before any change is called done:
 # architecture + all tests + entry point (npm run check), safety evals, whitespace.
-# Local runs: export TEST_DATABASE_URL (see docs/runbooks/local-postgres.md);
+# Local runs: export TEST_DATABASE_URL (see docs/reference/runbooks/local-postgres.md);
 # REQUIRE_POSTGRES=1 is set whenever a URL is present, so DB tests fail instead of skipping.
 set -euo pipefail
 

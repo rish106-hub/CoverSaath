@@ -4,7 +4,7 @@
 // catalog: a table that is not classified here fails the build, so a new store cannot ship without an erasure decision.
 //
 // FOR LEGAL REVIEW: the classes, retention periods and the "retained after erasure" rows below are engineering
-// placeholders. They are not legal advice and are not final. See docs/architecture/data-lifecycle.md.
+// placeholders. They are not legal advice and are not final. See docs/reference/architecture/data-lifecycle.md.
 //
 // Erasure kinds
 //   delete            every row of the erased scope is deleted.
@@ -159,7 +159,7 @@ export const EXPORT_EXCLUSIONS = Object.freeze([
   { section: 'credentials', reason: 'Session tokens and sign-in identity hashes are never exported.' },
 ]);
 
-// Retention periods are configuration with documented placeholders (docs/architecture/data-lifecycle.md). A null period
+// Retention periods are configuration with documented placeholders (docs/reference/architecture/data-lifecycle.md). A null period
 // means "not scheduled": the sweep reports nothing and deletes nothing for it. FOR LEGAL REVIEW.
 export const RETENTION_RULES = Object.freeze([
   { key: 'closedCaseDays', env: 'RETENTION_CLOSED_CASE_DAYS', placeholder: 365, appliesTo: 'cases that are closed or revoked', action: 'erase the case' },

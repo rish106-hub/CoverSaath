@@ -9,7 +9,7 @@ import { createApiServer } from '../src/server/create-server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 
-// Frontend contract fixtures (RM0.7, docs/build/fe-backend-contract-2026-12.md section 12). The frontend team builds its mocks from these
+// Frontend contract fixtures (RM0.7, docs/PLAN.md section 12). The frontend team builds its mocks from these
 // files, so they must come from the real producers: this test builds the synthetic family L1 (Ravi, Asha, Kabir and Sunita Verma), calls
 // the real services and routes over HTTP, scrubs ids to stable placeholders and compares the bodies with the committed JSON. Any drift in a
 // wire shape fails here until the fixture is rewritten on purpose with UPDATE_FE_FIXTURES=1 and reviewed. The only fakes are the

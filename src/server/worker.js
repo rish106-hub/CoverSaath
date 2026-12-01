@@ -23,7 +23,7 @@ import { DETECT_INSURER_JOB_KIND, REFERENCE_IMPORT_JOB_KIND } from '../backend/s
 // the Postgres queue (job_queue, migration 034) and runs the handler registered for the job's kind.
 //
 // Handlers are registered one kind at a time. Each receives identifiers only, re-checks household ownership and current consent,
-// and sends nothing to a provider without the privacy gate (AI.md invariants 1 and 2). Today: policy_facts.extract (ADR 0025),
+// and sends nothing to a provider without the privacy gate (AGENTS.md invariants 1 and 2). Today: policy_facts.extract (ADR 0025),
 // registered only while POLICY_FACTS_ENABLED is exactly "true"; with nothing registered the worker claims nothing.
 export const jobHandlers = Object.freeze({});
 

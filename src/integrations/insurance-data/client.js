@@ -133,7 +133,7 @@ export const SERVICE_ENDPOINTS = Object.freeze({
     parse: schemas.parseProductExport,
     maxBytes: EXPORT_MAX_RESPONSE_BYTES,
   },
-  // UIN reference pack of a MATCHED handoff (insurance-data-api GET /v1/handoffs/{id}/pack, docs/contracts/fss-handoff-v1.md): the pack of the version FSS
+  // UIN reference pack of a MATCHED handoff (insurance-data-api GET /v1/handoffs/{id}/pack, docs/reference/contracts/fss-handoff-v1.md): the pack of the version FSS
   // matched (version-pinned, not the newest), with every gate re-checked when served. 409 handoff_not_matched -> REFERENCE_DATA_CONFLICT (retry later);
   // 404 pack_not_available -> REFERENCE_DATA_NOT_FOUND (a gate no longer holds: permanent, do not retry). No UIN is sent: the handoff id is the key.
   'handoff.pack': {

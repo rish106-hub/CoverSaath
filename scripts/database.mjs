@@ -1,5 +1,5 @@
 // db:init: applies the PostgreSQL migrations, then validates the schema. It connects with MIGRATION_DATABASE_URL (the
-// migrator role, docs/runbooks/db-roles.md) when that is set, otherwise with DATABASE_URL.
+// migrator role, docs/reference/runbooks/db-roles.md) when that is set, otherwise with DATABASE_URL.
 // DATABASE_SSL_CA_PATH optionally names a PEM CA for a hosted database. Output never contains
 // the connection string or driver text.
 import {

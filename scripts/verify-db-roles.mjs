@@ -1,4 +1,4 @@
-// Owner verification after the S1 cutover (docs/runbooks/db-roles.md). Read-only: forbidden statements run in
+// Owner verification after the S1 cutover (docs/reference/runbooks/db-roles.md). Read-only: forbidden statements run in
 // transactions that are always rolled back. Prints check names, pass/fail and SQLSTATE codes only; never a URL,
 // password or driver message. Exit code 1 if any check fails or the old credential is not proven rejected.
 //

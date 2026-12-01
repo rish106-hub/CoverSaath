@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
 import { fail, str } from './holdings-common.js';
 
-// FSS handoff state (migration 068, ADR 0037, docs/contracts/fss-handoff-v1.md): one task per holding handed to FSS, and the mapping of
+// FSS handoff state (migration 068, ADR 0037, docs/reference/contracts/fss-handoff-v1.md): one task per holding handed to FSS, and the mapping of
 // a holding to the FSS product it matched. Identifiers, closed enums, a counter and times only: never an insurer name, product name or UIN.
 // Callers are jobs and the signed-notice receiver (no person behind them), so the household scope is the holding's own household, enforced
 // by the migration's scope trigger. A repeated notice is idempotent; a final state never changes; an unknown request id is dropped.

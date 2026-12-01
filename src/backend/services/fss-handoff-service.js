@@ -4,7 +4,7 @@ import { FSS_MAX_ATTEMPTS } from '../repositories/fss-handoff-repository.js';
 import { chunkExport, EXPORT_TTL_MS } from './holding-product-service.js';
 import { packCacheKey, signatureFor } from './reference-data-port.js';
 
-// FSS handoff service (ADR 0037, docs/contracts/fss-handoff-v1.md). Identifiers only leave this process: an opaque request id, the insurer and
+// FSS handoff service (ADR 0037, docs/reference/contracts/fss-handoff-v1.md). Identifiers only leave this process: an opaque request id, the insurer and
 // product name the owner confirmed, and the confirmed UIN (to FSS's server only). No document, person, policy number or text.
 //
 //   queueForHolding  after the product is confirmed: one open handoff per holding, one outbox job `holding.fss_handoff` per handoff. The row and the

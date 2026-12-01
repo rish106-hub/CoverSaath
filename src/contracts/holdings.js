@@ -44,7 +44,7 @@ export const HOLDING_STATUSES = Object.freeze(['uploaded', 'insurer_pending', 'p
 export const CONFLICT_REASONS = Object.freeze(['own_vs_insurer', 'two_pages', 'model_disagree', 'own_vs_declaration']);
 export const CONFLICT_RESOLUTIONS = Object.freeze(['pending', 'user_chose', 'insurer_wins', 'own_wins', 'dismissed']);
 
-// Resolved slot statuses a read can return. No bare "confirmed" (AI.md, ADR 0003, ADR 0009).
+// Resolved slot statuses a read can return. No bare "confirmed" (AGENTS.md, ADR 0003, ADR 0009).
 export const RESOLVED_STATUSES = Object.freeze(['extracted_unverified', 'conflicting', 'unknown', 'reviewed_reference', 'user_confirmed']);
 
 // `summary` of a holding in GET /api/v1/households/{id}/holdings and /holdings/{holdingId} (deterministic, stored data only):

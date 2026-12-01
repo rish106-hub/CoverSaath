@@ -45,3 +45,10 @@ scripts/live-run/v08-ground-truth.json
 golden-v08-draft.json
 synthetic-optima-secure-schedule.pdf
 setup.sh
+
+# Tool state and generated files (cleanup 2026-12)
+.agents/
+.claude/skills/
+skills-lock.json
+__pycache__/
+*.pyc

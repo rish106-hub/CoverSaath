@@ -12,7 +12,7 @@ IMAGE=coversaath-web
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 [ -f "$SECRETS" ] || { echo "Set up the API database first (local-db.sh or connect-db.sh)." >&2; exit 1; }
-docker image inspect "$IMAGE" >/dev/null 2>&1 || { echo "Build the $IMAGE image first (docs/runbooks/aws-ec2.md)." >&2; exit 1; }
+docker image inspect "$IMAGE" >/dev/null 2>&1 || { echo "Build the $IMAGE image first (docs/reference/runbooks/aws-ec2.md)." >&2; exit 1; }
 umask 077
 
 cookie_secret=$(grep '^SESSION_COOKIE_SECRET=' "$WEB_ENV" 2>/dev/null | cut -d= -f2- || true)
