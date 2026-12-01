@@ -6,7 +6,7 @@ import { createApiServer } from '../src/server/create-server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { MEMBER_RELATIONSHIPS } from '../src/contracts/member-relationships.js';
-import { SETUP_CONSENT_REQUEST, SETUP_WORDING } from '../src/contracts/holding-setup.js';
+import { SETUP_CONSENT_REQUEST, SETUP_STEPS, SETUP_WORDING } from '../src/contracts/holding-setup.js';
 import { PURPOSES } from '../src/contracts/data-purposes.js';
 import { DATA_PURPOSE_REGISTRY } from '../src/contracts/data-purpose-registry.js';
 import { describeStep } from '../src/features/holding-setup/index.js';
@@ -162,6 +162,40 @@ test('f: a consentGrantId in the body is never used; a foreign grant writes noth
   assert.equal(accepted.status, 200, accepted.text);
   assert.equal(await w.count('holding_members', 'consent_grant_id = $1', [foreign.id]), 0);
   assert.equal(await w.count('member_declarations', 'consent_grant_id = $1', [foreign.id]), 0);
+});
+
+// Every step that writes under the consent grant, read from the step map: all but the registry step (no person data) and the last one.
+const WRITE_STEPS = SETUP_STEPS.filter(step => !['confirm_policy', 'ready'].includes(step));
+
+test('f2: on every write step a body naming another adult\'s grant is refused without an own grant and writes no row carrying it', opts, async t => {
+  const w = await world(t, { granted: true, env: { ...ENV, SETUP_OTHER_CONDITIONS_ENABLED: 'true' } });
+  const foreign = await w.services.consents.grant({ householdId: w.a.household, subjectAdultId: 'adult-a2', purpose: 'profile_intake', scopes: [{ resourceType: 'profile_field', action: 'collect', dataCategory: 'health_or_policy_content', recipient: null }] });
+  const answersFor = {
+    confirm_people: peopleAnswers,
+    declared_conditions: view => ({ members: view.items.map(item => ({ rowId: item.rowId, keptListed: item.listed.map(listed => listed.conditionId), added: ['none'] })) }),
+    other_conditions: () => ({ choice: 'skip' }),
+  };
+  const carriers = () => Promise.all(['holding_members', 'member_declarations', 'household_memory_facts'].map(table => w.count(table, 'consent_grant_id = $1', [foreign.id])));
+  let view = (await w.post(policyBody((await w.get()).data))).data;
+  const visited = [];
+  while (WRITE_STEPS.includes(view.step)) {
+    visited.push(view.step);
+    const body = { step: view.step, answers: answersFor[view.step](view), inputKind: 'tap', ifMatch: view.revision, consentGrantId: foreign.id };
+    const ownGrant = (await w.get()).data.consent;
+    assert.equal(ownGrant.needed, false);
+    // Revoke the caller's own grants so only the foreign one remains in the household.
+    const own = await w.pool.query("SELECT id FROM consent_grants WHERE subject_adult_id = $1 AND purpose = 'profile_intake' AND revoked_at IS NULL", [w.a.adult]);
+    for (const row of own.rows) assert.equal((await w.call(`/api/v1/consents/${row.id}/revoke`, { method: 'POST', body: {} })).status, 200);
+    const refused = await w.post(body);
+    assert.deepEqual([refused.status, refused.data.error.code], [403, 'CONSENT_REQUIRED'], view.step);
+    assert.deepEqual(await carriers(), [0, 0, 0], view.step);
+    assert.equal((await w.grantOverHttp()).status, 201);
+    const accepted = await w.post(body);
+    assert.equal(accepted.status, 200, accepted.text);
+    assert.deepEqual(await carriers(), [0, 0, 0], view.step);
+    view = accepted.data;
+  }
+  assert.deepEqual(visited, WRITE_STEPS);
 });
 
 test('g: every step of the machine carries holdingId equal to the path id and the three-key consent object', opts, async t => {

@@ -17,7 +17,7 @@
 // fact reader). Erasure is the existing memory-fact erasure (grant revocation, member, document, holding, household).
 import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
-import { requireGrant } from '../repositories/holdings-common.js';
+import { findCollectionGrant, requireCollectionGrant } from '../repositories/holdings-common.js';
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { proposeMatches } from '../../features/policy-members/index.js';
 import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, checkSetupAnswer, describeStep, encodeDisputes, nextStep, setupRevision } from '../../features/holding-setup/index.js';
@@ -149,12 +149,13 @@ export function createHoldingSetupService({
   // The acting adult's own active profile_intake grant, or null. Why one lookup for the view flag and for the writes: the screen
   // shows the consent card exactly when a write would be refused.
   async function ownGrantId({ householdId, adultId }) {
-    const { consents: grants } = await consents.listForSubject({ householdId, subjectAdultId: adultId, limit: 50 });
-    return grants.find(grant => grant.purpose === SETUP_CONSENT_PURPOSE && grant.status === 'active')?.id ?? null;
+    // The lookup runs in SQL (newest matching grant) so a long consent history cannot hide the grant, and it matches the scope the
+    // setup consent card asks for, so a grant of another category or action never counts.
+    return findCollectionGrant(database, { householdId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: clock().toISOString() });
   }
 
   // A consentGrantId in the body is accepted for older clients but never used: a grant named by the client could be another adult's.
-  // The write always runs under the acting adult's own grant, and requireGrant re-checks it (subject, purpose, revoked, expiry) at write time.
+  // The write always runs under the acting adult's own grant, and requireCollectionGrant re-checks it (subject, purpose, scope, revoked, expiry) at write time.
   async function currentGrantId({ householdId, adultId, named }) {
     if (named !== undefined && named !== null && (typeof named !== 'string' || !GRANT_ID.test(named))) throw answerInvalid();
     return ownGrantId({ householdId, adultId });
@@ -324,7 +325,7 @@ export function createHoldingSetupService({
     const adultId = principal.adultId;
     // Naming who is covered is the owner's statement about family members, so it needs the same grant as declaring conditions.
     // Rows are written one by one by repositories that do not check it, so it is checked once here, before the first write.
-    await requireGrant(database, { householdId, grantId, purpose: 'profile_intake', subjectAdultId: adultId, now: clock().toISOString() });
+    await requireCollectionGrant(database, { householdId, grantId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: clock().toISOString() });
     const owner = ownerMemberOf(state.householdMembers);
     const confirmed = answers.members.filter(entry => entry.action === 'confirm');
     // Printed relations are relative to the proposer, so they help matching only when the printed Self row was answered "Me".
@@ -381,6 +382,8 @@ export function createHoldingSetupService({
   async function applyDeclared({ holding, principal, grantId, state, answers }) {
     const { householdId } = holding;
     const adultId = principal.adultId;
+    // Checked once before the first write: the repositories below do not check the grant's scope.
+    await requireCollectionGrant(database, { householdId, grantId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: clock().toISOString() });
     for (const entry of answers.members) {
       const row = state.members.find(item => item.rowId === entry.rowId);
       for (const conditionId of entry.added) {
@@ -408,6 +411,8 @@ export function createHoldingSetupService({
   async function applyOther({ holding, principal, grantId, state, answers }) {
     const { householdId } = holding;
     const adultId = principal.adultId;
+    // Checked once before the first write: the repositories below do not check the grant's scope.
+    await requireCollectionGrant(database, { householdId, grantId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: clock().toISOString() });
     const answered = answers.choice === 'save' ? answers.members.map(entry => entry.rowId) : state.members.filter(row => row.state === 'confirmed' && !row.insurerCheckAnsweredAt).map(row => row.rowId);
     for (const entry of answers.members) {
       const row = state.members.find(item => item.rowId === entry.rowId);
