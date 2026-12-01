@@ -84,7 +84,7 @@ const events = (out, name) => out.filter(([event]) => event === name);
 const answerOf = out => events(out, 'answer')[0][1];
 
 test('T3.8e budgets are the pinned values and are exported', () => {
-  assert.equal(ROUTER_BUDGET_MS, 6000);
+  assert.equal(ROUTER_BUDGET_MS, 8000);
   assert.equal(MODEL_ANSWER_RESERVE_MS, 4000);
 });
 
