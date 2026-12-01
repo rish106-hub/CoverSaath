@@ -11,8 +11,11 @@ logo from a name, and the user cannot check the UIN against the document. A wron
 
 ## Design (pinned)
 1. Candidate (`holding-product-service.js` `candidates()`) gains `uin` (the value `profileUin(product.uinRaw)` gives; same helper `confirmProduct` uses)
-   and `insurerSlug` (pinned by evals): lowercase kebab string from a closed map in `src/contracts/insurer-slugs.js`
-   (export `INSURER_SLUGS`, frozen, insurer registry id -> slug; export `insurerSlugFor(insurerId)` returning the slug or `null`).
+   and `insurerSlug` (pinned by evals): lowercase kebab string derived in code from the registry insurer's `canonicalName` by
+   `insurerSlugFor(canonicalName)` in `src/contracts/insurer-slugs.js` (owner decision 2026-12-01: no id map, no invented ids). Rule: NFKD,
+   drop non-ASCII, lowercase, every run of non `[a-z0-9]` becomes one `-`, trim `-`, cut to 60 chars then trim `-`; empty or non-string -> `null`.
+   `detect()` in `holding-product-service.js` may also return the registry it read so `candidates()` can look up the product and insurer by
+   `candidateId` (approved; `src/features/insurer-detection/detect.js` stays unchanged).
    Unknown insurer id -> `null`, never a guess from the name, never a thrown error.
 2. Setup view `items[0]` for step `confirm_policy` becomes `{ candidateId, insurerName, productName, uin, insurerSlug }`. Still no other field.
 3. `uin` is display only. `confirmProduct` still reads the UIN from the registry by `candidateId`; a `uin` or `insurerSlug` in a request body is
@@ -33,8 +36,9 @@ logo from a name, and the user cannot check the UIN against the document. A wron
 1. New test file `tests/holding-confirm-card-rm21.test.mjs`, synthetic registry only, covers:
    (a) happy: registry product with `uinRaw` "SYNTH-UIN-0001" and a mapped insurer -> `candidates()` row has `uin` equal to `profileUin("SYNTH-UIN-0001")`
    and `insurerSlug` equal to the mapped slug; `GET` setup view at `confirm_policy` returns the same two values in `items[0]`.
-   (b) unknown insurer: product whose insurer id is not in `INSURER_SLUGS` -> `insurerSlug === null`, `uin` still present, status 200, no throw.
-   (c) every `INSURER_SLUGS` value matches `/^[a-z0-9]+(-[a-z0-9]+)*$/`; loop over every entry, not one sample; `insurerSlugFor('nope') === null`.
+   (b) insurer with empty or missing `canonicalName` -> `insurerSlug === null`, `uin` still present, status 200, no throw.
+   (c) `insurerSlugFor` table test: 'HDFC ERGO General Insurance Co. Ltd.' -> 'hdfc-ergo-general-insurance-co-ltd'; '  Star  Health & Allied ' ->
+   'star-health-allied'; 'Bajaj Allianz' -> 'bajaj-allianz'; '' / null / 42 -> null; every non-null output matches `/^[a-z0-9]+(-[a-z0-9]+)*$/` and is at most 60 chars.
    (d) ownership: a second adult's token reading the first adult's holding setup view -> 403/404 as in existing routes tests; no `uin` in the body.
    (e) no member fallback: step `confirm_policy` view has no `members`, `householdMembers` or printed names beyond the item.
    (f) confirm still server-side: POST confirm with extra `uin: "X"` or `insurerSlug: "x"` -> 400 `HOLDING_PRODUCT_INVALID`; with a valid body the stored UIN is the
