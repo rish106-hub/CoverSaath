@@ -143,7 +143,7 @@ test('tier gate: over every status and tier a Yes needs confirmed, reviewed or a
   }
 });
 
-test('tier gate: a quote without the value, a missing page, a missing quote or checkWithInsurer gives depends with the same reason', () => {
+test('tier gate: a quote without the value, a missing page, or a missing quote gives depends with the same reason', () => {
   const same = 'Your room rent is covered at actuals, so there is no per-day cap on the room. ';
   const base = { question: ROOM_ASK, groups: [group('room_rent_text')] };
   const fact = () => mk('room_rent_text', textOf('At Actuals'));
@@ -152,13 +152,17 @@ test('tier gate: a quote without the value, a missing page, a missing quote or c
     'no place': run({ ...base, facts: [fact()], quotes: { room_rent_text: null } }),
     'empty quote': run({ ...base, facts: [fact()], quotes: { room_rent_text: '   ' } }),
     'page 0': run({ ...base, facts: [fact()], page: 0 }),
-    'checkWithInsurer': run({ ...base, facts: [mk('room_rent_text', textOf('At Actuals'), { check: true })], quotes: { room_rent_text: 'Room Rent: At Actuals' } }),
   };
   for (const [name, result] of Object.entries(cases)) {
     assert.equal(result.ruleResult.verdict, 'depends', name);
     assert.ok(result.text.startsWith(same), `${name}: ${result.text}`);
     assert.ok(!result.ruleResult.inputs.some(input => input.basis === 'as_printed'), name);
   }
+  // checkWithInsurer is true for every unreviewed product_term (collate.js:193): an own printed reading is exempt (ADR 0045 D4 item 3), an insurer-tier one never reaches a Yes.
+  const flagged = run({ ...base, facts: [mk('room_rent_text', textOf('At Actuals'), { check: true })], quotes: { room_rent_text: 'Room Rent: At Actuals' } });
+  assert.equal(flagged.ruleResult.verdict, 'covered');
+  const insurerFlagged = run({ ...base, facts: [mk('room_rent_text', textOf('At Actuals'), { check: true, tier: 'ida_wording' })], quotes: { room_rent_text: 'Room Rent: At Actuals' } });
+  assert.equal(insurerFlagged.ruleResult.verdict, 'depends');
   assert.ok(cases['no place'].text.endsWith('As printed on your policy schedule.'));
 });
 

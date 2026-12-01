@@ -90,7 +90,9 @@ Topic words (`${topic}`): maternity → `maternity`, day care → `day-care proc
 **Tier gate, applied inside `fact-verdict.js` before returning.** It mirrors C9, so the guard does not need to downgrade in normal operation. A `covered` or `not_covered` verdict becomes `depends`, with the same reason and a source sentence from the real tier, unless every input fact meets one of these:
 
 - (a) status `user_confirmed` or `reviewed_reference`, or
-- (b) tier `own_pdf`, status `extracted_unverified`, `places.get(id)` has an integer page of 1 or more and a non-empty quote, the quote holds the value, `checkWithInsurer !== true`, and no other fact in `facts` has the same key with a different value. The quote holds the value when: `quoteHoldsValue` passes for money, duration and percent; for NO_CAP text, the quote contains the matched phrase; for a bool, the quote contains the stem (`/maternity|delivery/i`, `/day\s*-?\s*care/i`, `/mental/i`, `/restor|recharge|reinstat|refill/i`, `/cashless/i`).
+- (b) tier `own_pdf`, status `extracted_unverified`, `places.get(id)` has an integer page of 1 or more and a non-empty quote, the quote holds the value, and no other fact in `facts` has the same key with a different value. The quote holds the value when: `quoteHoldsValue` passes for money, duration and percent; for NO_CAP text, the quote contains the matched phrase; for a bool, the quote contains the stem (`/maternity|delivery/i`, `/day\s*-?\s*care/i`, `/mental/i`, `/restor|recharge|reinstat|refill/i`, `/cashless/i`).
+
+`checkWithInsurer` is true for every unreviewed product_term (collate.js:193), so as-printed own readings are exempt; insurer-tier facts still need it false.
 
 Inputs passing through (b) carry `{ factId, status, tier: 'own_pdf', basis: 'as_printed', page }`. All other inputs carry `{ factId, status, tier }`.
 
@@ -257,6 +259,7 @@ Order: T0 → (T1 ∥ T2) → T3 → T4 ∥ T5 → T6 (optional). T7 runs only i
   - harness importers: `tests/chat-code-fully-answers.test.mjs`, `tests/chat-member-answers.test.mjs`, `tests/chat-paths-replay.test.mjs`, `tests/chat-provider-retry.test.mjs`, `tests/chat-router-scope.test.mjs`, `tests/holding-setup-v2-rm24.test.mjs`, `tests/provider-error-class.test.mjs`, `tests/v08-offline-harness.test.mjs`; scripts `scripts/eval-chat-quality.mjs`, `scripts/eval-family.mjs`, `scripts/live-run/v08-offline.mjs`;
   - `tests/evals/safety-evaluator.test.mjs` (`npm run eval:safety`).
 - Closed registries: flag table `docs/STATE.md:50-60`; `CHAT_STAGE_IDS` (`src/contracts/chat.js:41`) unchanged (no new stage); logger `FIELD_SHAPES` unchanged (no new log field in S1).
+- A day-one question that names several waiting-period groups ("knee replacement" + "day one") is decided across them: the most specific held wait wins (maternity, specific, ped, initial).
 - Fence: no prompt, schema, gateway or intent change; digest path untouched.
 
 ### T4 Live scorer

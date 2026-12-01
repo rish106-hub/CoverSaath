@@ -105,3 +105,12 @@ test('reason form: no page prints no page, and a question with no polarity has a
   assert.deepEqual(none, { polarity: null, text: '', reason: '', page: null });
   assert.deepEqual(polarityLine({ question: 'Is sterility covered?', lines: [] }), { polarity: null, text: '', reason: '', page: null });
 });
+
+test('insurerPassageAnswer with a verdict lead uses the reason form; without it the text is byte-identical', () => {
+  const lead = insurerPassageAnswer([STERILITY], { question: 'Is sterility covered?', verdictLead: true });
+  assert.match(lead, /^The insurer's wording lists this as an exclusion \(page 12\)\.\n\nFrom the insurer's wording/);
+  assert.doesNotMatch(lead, /^No\b|\bYes\b/);
+  const plain = insurerPassageAnswer([STERILITY], { question: 'Is sterility covered?' });
+  assert.match(plain, /^No — /);
+  assert.equal(insurerPassageAnswer([STERILITY], { question: 'Is sterility covered?', verdictLead: false }), plain);
+});

@@ -117,6 +117,10 @@ test('pin 4 arm B (verdict facts + clock): the room row is the worked example; m
 
 test('pin 5: a quote that no longer holds the value, or a missing page, never gives Yes', async () => {
   const roomQuestion = corpus.rows[ROOM_ROW].question;
+  // The control: with the printed quote and page intact the same row is a Yes, so the Depends below is the gate and not a missing feature.
+  const control = await askOne(roomQuestion, { env: FLAG_ON, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK });
+  assert.equal(control.answer.card.verdict, 'covered');
+  assert.ok(control.answer.answer.startsWith('Yes. '));
   for (const replace of [{ room_rent_text: { quote: 'Room Rent: Category A' } }, { room_rent_text: { page: undefined, quote: undefined } }]) {
     const result = await askOne(roomQuestion, { env: FLAG_ON, ownFacts: withVerdictFacts({ replace }), clock: VERDICT_CLOCK });
     assert.equal(result.answer.card.verdict, 'depends', JSON.stringify(replace));
@@ -126,6 +130,9 @@ test('pin 5: a quote that no longer holds the value, or a missing page, never gi
 });
 
 test('pin 6: a 20% co-payment turns the room Yes into depends and names the co-payment', async () => {
+  // The control: without the co-payment the same row is a Yes.
+  const control = await askOne(corpus.rows[ROOM_ROW].question, { env: FLAG_ON, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK });
+  assert.equal(control.answer.card.verdict, 'covered');
   const ownFacts = withVerdictFacts({ add: [{ factKey: 'copay_percent', value: { bp: 2000 }, page: 6, quote: 'Co-payment: 20%' }] });
   const result = await askOne(corpus.rows[ROOM_ROW].question, { env: FLAG_ON, ownFacts, clock: VERDICT_CLOCK });
   assert.equal(result.answer.card.verdict, 'depends');

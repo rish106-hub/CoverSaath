@@ -272,9 +272,10 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   if (inputs.some(({ fact }) => clashing(fact.factKey))) return null;
 
   // Tier gate (mirrors guard C9): a Yes or No needs every input confirmed, reviewed, or read from the household's own schedule with a page and a quote that holds the value.
+  // checkWithInsurer is true for every unreviewed product_term (collate.js:193), so an own printed reading is exempt from it (ADR 0045 D4 item 3); insurer-tier facts never reach as-printed.
   const asPrinted = ({ fact, holds }) => {
     const spot = place(fact);
-    return fact.sourceTier === 'own_pdf' && fact.status === 'extracted_unverified' && fact.checkWithInsurer !== true
+    return fact.sourceTier === 'own_pdf' && fact.status === 'extracted_unverified'
       && Number.isInteger(spot?.page) && spot.page >= 1 && typeof spot.quote === 'string' && spot.quote.trim().length > 0 && holds(spot.quote);
   };
   const passes = item => VERIFIED_STATUSES.has(item.fact.status) || asPrinted(item);

@@ -26,6 +26,9 @@ import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
+import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
+import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
+import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
 import { isValidContact } from '../../features/chat-answer-guard/insurer-contact.js';
@@ -209,13 +212,15 @@ const hasTopicWords = (text, hasProcedure) => {
 };
 
 export const insurerQuoteFocus = question => [...contentTerms(question), ...(String(question ?? '').match(/\d+(?:\.\d+)?%?/g) ?? [])];
-export function insurerPassageAnswer(lines, { focus = [], question = '' } = {}) {
+export function insurerPassageAnswer(lines, { focus = [], question = '', verdictLead = false } = {}) {
   const shown = lines.slice(0, 2);
   const ordered = [...shown.filter(item => !item.excluded), ...shown.filter(item => item.excluded)];
   const quotes = ordered.map(item => displayQuote(quoteAround(item.line, focus))).join('\n');
   const conflict = shown.some(item => item.excluded) && shown.some(item => !item.excluded) ? `\n${BOTH_SIDES_SENTENCE}` : '';
   // B6: a code-owned polarity line first, only for a yes/no question and a coded exclusion on a shown line. FOR LEGAL REVIEW (wording in yes-no-polarity.js).
-  const polarity = polarityLine({ question, lines: shown }).text;
+  // With a verdict lead (ADR 0045) the coded exclusion is the reason of a Depends, not a code-owned No: insurer wording never backs a Yes or No.
+  const polarityResult = polarityLine({ question, lines: shown });
+  const polarity = verdictLead ? polarityResult.reason : polarityResult.text;
   return `${polarity ? `${polarity}\n\n` : ''}From the insurer's wording for your plan:\n${quotes}${conflict}\n\n${INSURER_SOURCE_LINE}`;
 }
 
@@ -384,25 +389,11 @@ function restoreMemberWords(text, replaced) {
   return text.replace(/\[member:([a-z_]+)\]/g, token => (intact ? queue.get(token)?.shift() : null) ?? token.slice(8, -1).replace('_', ' '));
 }
 
-// WHY: an insurer quote cut off before its number cannot back the number the card prints (the guard drops the card as number_grounded and the
-// user reads "Your documents don't say."). A numeric fact is served only when its whole-number token is in the quote, not inside a longer digit
-// run (60 must not match 160). Enum, bool, text and date facts have no number to check and are unchanged.
-function quoteHoldsValue(type, value, quote) {
-  const text = String(quote ?? '').replace(/(\d),(?=\d)/g, '$1');
-  const whole = number => new RegExp(`(?<!\\d|\\d\\.)${String(number).replace(/\./g, '\\.')}(?!\\d|\\.\\d)`).test(text);
-  const followed = (number, unit) => new RegExp(`(?<!\\d|\\d\\.)${number}(?!\\d|\\.\\d)\\s*-?\\s*${unit}\\b`, 'i').test(text);
-  if (type === 'duration') {
-    const days = value?.days;
-    if (!Number.isInteger(days)) return true;
-    // WHY units: a stored duration is in days, the insurer prints "36 months" or "3 years" for the same period (1095 days).
-    return whole(days) || (days > 0 && days % 365 === 0 && (followed(days / 365, 'years?') || followed(days * 12 / 365, 'months?'))) || (days > 0 && days % 30 === 0 && followed(days / 30, 'months?'));
-  }
-  let token = null;
-  if (type === 'number') token = value?.n;
-  else if (type === 'percent') token = Number.isInteger(value?.bp) ? value.bp / 100 : null;
-  else if (type === 'money') token = Number.isInteger(value?.amountMinor) ? Math.floor(value.amountMinor / 100) : null;
-  else return true;
-  return Number.isFinite(token) ? whole(token) : true;
+// ADR 0045 D1: a model answer never leads with a verdict. A leading yes or no word is removed and the next letter capitalised; the card builder then adds the
+// code-owned lead (always Depends for a model answer). Text that is only "Yes." has nothing after the word, so it is left as it is.
+export function stripLeadingYesNo(text) {
+  const stripped = String(text ?? '').replace(/^(?:yes|no|haan|nahi|nahin)\b[\s,.:;\u2014\u2013-]*(?=\S)/i, '');
+  return stripped === String(text ?? '') ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
 export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
@@ -411,6 +402,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
   // CHAT_MEMORY_FIRST_ENABLED exactly "true" and a memory source: off means no build call and today's path, byte for byte.
   const memoryOn = () => env.CHAT_MEMORY_FIRST_ENABLED === 'true' && Boolean(householdMemory);
+  // CHAT_VERDICT_ENABLED exactly "true" (ADR 0045): code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
+  const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
 
   // The insurer and plan names the person confirmed (policy_profiles, sealed), one line per holding. No model, no passage search; never a UIN.
   async function holdingNameLines({ householdId, holdingIds }) {
@@ -973,6 +966,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const asked = route?.canonical || message;
             // The decline copy of `asked`: a routed canonical question is plain English already; otherwise it is the person's tokenised words with relation words back.
             const declineAsked = route?.canonical ? asked : declineMessage;
+            // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
+            const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
             const context = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
             // R3c NF3: see settleClashLines.
             const settled = settleClashLines(memoryAnswer, context.conflicts);
@@ -1189,7 +1184,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, question: asked, topicPhrase: topicPhrase(asked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
-            const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked }), usedFacts: [] };
+            const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk }), usedFacts: [] };
             // No current chat grant for any ready provider (purpose + recipient + scope) means no model call: the deterministic answer stands (audit F1).
             // Nothing in the wording or the facts speaks to a coverage question: no model call, the fixed unknown answer stands.
             const nothingRelevant = searchedClauses && clauseHits.length === 0 && passages.length === 0 && insurerModelLines.length === 0 && !answersTopic;
@@ -1213,13 +1208,17 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const citedKeys = new Set(deterministicBase.usedFacts.map(fact => fact.factKey));
             const factsAnswerAll = intent !== 'procedure_planning' && deterministicBase.status === 'evidence_found' && primaryKeys.length > 0 && missingTopics.length === 0
               && topicsFullyCovered(citedKeys) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
+            // ADR 0045: a coverage yes/no question answered from the household's own facts gets its verdict from code (fact-verdict.js), never from the model. No model call then.
+            // WHY these conditions: a decline, a memory or digest answer, or a planner turn already has its own answer; the verdict applies to none of them.
+            const codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
+              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts }) : null;
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
               model = digestAnswer.model;
             } else {
-              model = !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+              model = !codeVerdict && !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await (stage('model'), modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded })) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
@@ -1237,6 +1236,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               text = showInsurerDeterministic ? insurerDeterministic.text : deterministicBase.text;
               answerSource = 'deterministic';
               usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
+              if (codeVerdict) { text = codeVerdict.text; usedFacts = codeVerdict.factsUsed; showInsurerDeterministic = false; }
               let usedChunks = [];
               assistantMeta = {};
               // A model answer that rests on nothing it was given is not served. On the insurer-only path it must cite an insurer line and must not call that text
@@ -1246,6 +1246,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const modelRestsOnNothing = model && !model.failed && insurerPassages.length > 0 && restsOnNothing({ citesInsurer, citesOwn, text: model.text });
               if (model && !model.failed && !modelRestsOnNothing) {
                 text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
+                // The model never leads with a verdict: a leading yes or no word is removed, and the code lead (always Depends for a model answer) is added by the card builder.
+                if (verdictAsk) text = stripLeadingYesNo(text);
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
                 if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
@@ -1257,7 +1259,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
               // G5: the model was asked (with the insurer's lines beside the person's own passages) and gave no answer the code accepts; the insurer's lines answer in code
               // instead of a weak own schedule row. A turn that never asked a model keeps the own deterministic answer.
-              if (answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && !modelSaidUnknown && (model.failed || modelRestsOnNothing)) {
+              if (!codeVerdict && answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && !modelSaidUnknown && (model.failed || modelRestsOnNothing)) {
                 showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = [];
               }
               // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
@@ -1273,7 +1275,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 showInsurerDeterministic = insurerLines.length > 0;
                 if (showInsurerDeterministic) text = `${text}\n\n${insurerDeterministic.text.replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE)}`;
               }
-              const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown ? clauseHits : [];
+              const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
@@ -1317,15 +1319,23 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               for (const check of plan?.checks ?? []) for (const id of check.factIds ?? []) checkDetail.set(id, [checkDetail.get(id), check.detail].filter(Boolean).join(' '));
               const evidenceFacts = [...usedFacts, ...context.facts.filter(fact => checkDetail.has(fact.sourceIds[0]) && !usedFacts.includes(fact))];
               const factEvidence = [];
+              const asPrintedFactIds = new Set((codeVerdict?.ruleResult.inputs ?? []).filter(input => input.basis === 'as_printed').map(input => input.factId));
               for (const fact of evidenceFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
                 const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page) });
+                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, // A fact backing an as-printed code verdict carries the "not yet confirmed by you" chip (guard C9 needs it); every other source keeps today's label.
+                notConfirmed: fact.checkWithInsurer === true && !asPrintedFactIds.has(fact.sourceIds[0]), holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page) });
               }
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
-              guarded = guardTurnAnswer({ status, text, headline: answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: memoryAnswer?.ruleResults ?? [], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              // ADR 0045: the lead and the claim line come from the final card verdict. A code verdict carries its own rule result; any other evidence-backed answer to a verdict question
+              // is `depends` (a model answer or an insurer quote never backs a Yes or No). The model headline is not used then, so the headline is the first sentence of the body.
+              const verdictRules = codeVerdict ? [codeVerdict.ruleResult]
+                : verdictAsk && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
+              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: verdictAsk && isClaimShaped(asked), wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(memoryAnswer?.ruleResults ?? []), ...verdictRules], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
+              if (verdictAsk && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }

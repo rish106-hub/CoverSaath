@@ -2,11 +2,15 @@
 // in-memory ports of scripts/lib/chat-quality-harness.mjs and prints, per question, which path answered it: a fixed decline, the member table, memory, code
 // facts, the model, the fixed not-found text, or a guard drop. It exists so the later verdict and case-question stages are proven base vs branch on the same
 // questions: run it on the base tree and on the branch and diff the two outputs.
-// Offline: no network, no database, no provider key (the model is a local stub). No flags: `node scripts/eval-chat-paths.mjs`.
+// Offline: no network, no database, no provider key (the model is a local stub).
+// Usage: `node scripts/eval-chat-paths.mjs [--verdict [--facts verdict-v1]]`. With no flag the output is the S0 output, unchanged. `--verdict` switches CHAT_VERDICT_ENABLED on, adds a
+// verdict column and a summary line (verdict-shaped / with lead / yes / no / depends); `--facts verdict-v1` replays over the synthetic schedule readings with pages
+// (tests/fixtures/chat-quality/verdict-facts-v1.mjs) and its clock, which is where Yes and No can appear.
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createOfflineChat } from './lib/chat-quality-harness.mjs';
+import { isVerdictQuestion } from '../src/features/insurance-rules/verdict-question.js';
 import { CLAIM_DECISION_ANSWER, NOMINEE_ANSWER, OPTIONAL_COVERS_ANSWER, PAYOUT_CALC_ANSWER, PERSONAL_DATA_ANSWER, REGISTRY_ID_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE } from '../src/features/insurance-rules/chat-router.js';
 import { NOT_FOUND_TEXT, WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
@@ -76,11 +80,12 @@ export function pathLabel({ answer, events, notes }) {
  * Replays every corpus row on the current src. `mode` is the model stub mode (ok by default: the stub cites the first passage it is given).
  * Resolves [{ row, path, answer_source, model_status, status }].
  */
-export async function replayCorpus({ mode = 'ok', corpus = loadCorpus() } = {}) {
+export async function replayCorpus({ mode = 'ok', corpus = loadCorpus(), env: extraEnv = {}, facts = null, clock = null } = {}) {
   let notes = [];
   // CHAT_STAGE_EVENTS_ENABLED is forced on here, whatever the corpus pins: stage frames only report progress and change no answer, and the path label reads them.
-  const env = { ...corpus.flags, CHAT_STAGE_EVENTS_ENABLED: 'true' };
-  const chat = createOfflineChat({ mode, env, householdMemory: true, taskAware: true, onEvent: event => notes.push(event.event) });
+  // `extraEnv` (for example CHAT_VERDICT_ENABLED) is merged over the corpus flags; the corpus `flags` key set itself stays pinned by tests/chat-paths-replay.test.mjs.
+  const env = { ...corpus.flags, CHAT_STAGE_EVENTS_ENABLED: 'true', ...extraEnv };
+  const chat = createOfflineChat({ mode, env, householdMemory: true, taskAware: true, onEvent: event => notes.push(event.event), ...(facts ? { ownFacts: facts } : {}), ...(clock ? { clock } : {}) });
   const out = [];
   for (const row of corpus.rows) {
     notes = [];
@@ -93,6 +98,7 @@ export async function replayCorpus({ mode = 'ok', corpus = loadCorpus() } = {}) 
       model_status: answer?.model_status ? `${answer.model_status}${answer.model_error_class ? `/${answer.model_error_class}` : ''}` : '-',
       status: answer?.status ?? 'error',
       answer: answer?.answer ?? '',
+      verdict: answer?.card?.verdict ?? '-',
     });
   }
   return out;
@@ -102,13 +108,30 @@ export function formatLine({ row, path, answer_source, model_status }) {
   return `${row.question.slice(0, 40)} | ${path} | ${answer_source} | ${model_status}`;
 }
 
+const DEPENDS_LEAD = 'Depends - check with your insurer. ';
+
+/** The verdict summary line: questions of verdict shape that were answered (not declined), how many carry a lead, and the card verdict counts. */
+export function verdictSummary(results) {
+  const shaped = results.filter(result => isVerdictQuestion(result.row.question) && !result.path.startsWith('decline'));
+  const lead = result => result.answer.startsWith(DEPENDS_LEAD) || /^(?:Yes|No)\. /.test(result.answer);
+  const count = verdict => shaped.filter(result => result.verdict === verdict).length;
+  return `verdict-shaped: ${shaped.length}, with lead: ${shaped.filter(lead).length}, yes: ${count('covered')}, no: ${count('not_covered')}, depends: ${count('depends')}`;
+}
+
 async function main() {
-  const results = await replayCorpus();
-  for (const result of results) console.log(formatLine(result));
+  const args = process.argv.slice(2);
+  const verdict = args.includes('--verdict');
+  const factsName = args.includes('--facts') ? args[args.indexOf('--facts') + 1] : null;
+  if (factsName !== null && factsName !== 'verdict-v1') throw new Error(`Unknown --facts set "${factsName}" (known: verdict-v1).`);
+  let facts = null; let clock = null;
+  if (factsName === 'verdict-v1') ({ VERDICT_FACTS: facts, VERDICT_CLOCK: clock } = await import('../tests/fixtures/chat-quality/verdict-facts-v1.mjs'));
+  const results = await replayCorpus({ env: verdict ? { CHAT_VERDICT_ENABLED: 'true' } : {}, facts, clock });
+  for (const result of results) console.log(verdict ? `${formatLine(result)} | ${result.verdict}` : formatLine(result));
   const counts = new Map();
   for (const { path } of results) counts.set(path, (counts.get(path) ?? 0) + 1);
   console.log(`\n${results.length} questions replayed on current src (model stub ok, no network).`);
   console.log(`path counts: ${[...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([path, count]) => `${path}: ${count}`).join(', ')}`);
+  if (verdict) console.log(verdictSummary(results));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
