@@ -52,7 +52,7 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
     if (!isGatewayRequest(request)) throw Object.assign(new Error('Model input did not come from the privacy gate.'), { code: 'ungated_model_input', modelDispatched: false });
     const { task, prompt, outputSchema, maxOutputTokens, maxRetries, abortSignal } = request;
     const startedAt = Date.now();
-    const providerOptions = providerOptionsFor(provider, task, { chatThinking });
+    const providerOptions = providerOptionsFor(provider, task, { chatThinking, model });
     const languageModel = await loadModel({ provider, model, modelVersion });
     const agent = createAgent({
       id: `knowvia-${task}`,
@@ -64,7 +64,7 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
       maxRetries,
       // Lowest sampling temperature the provider accepts (prompt-pack.js): grounded extraction, not creative text.
       ...samplingFor(provider),
-      // Gemini thinking level (prompt-pack.js providerOptionsFor): thinking tokens count against maxOutputTokens.
+      // Gemini thinking control (prompt-pack.js providerOptionsFor, chosen by model family): thinking tokens count against maxOutputTokens.
       ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
       output: Output.object({ schema: jsonSchema(outputSchema) }),
     });
