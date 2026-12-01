@@ -31,6 +31,12 @@ const COVERED_FILES = [
   'src/backend/repositories/holding-pipeline-repository.js',
   'src/features/insurance-rules/collate.js',
   'src/features/insurance-rules/holding-status.js',
+  'src/server/routes/holding-setup-routes.js',
+  'src/server/routes/chat-v1-routes.js',
+  'src/server/routes/holding-product-routes.js',
+  'src/backend/services/holding-setup-service.js',
+  'src/backend/services/holding-product-service.js',
+  'src/backend/services/document-view-service.js',
 ];
 
 const source = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -50,7 +56,8 @@ function codesIn(text) {
 }
 
 // Privacy-gate and dispatch reason codes are their own family (ADR 0001 scope note).
-const OTHER_FAMILIES = new Set(['COMMIT_RECHECK_ERROR', 'DISPATCH_VALIDATION_ERROR', 'DISPATCH_AUDIT_FAILED']);
+// REFERENCE_DATA_NOT_FOUND is an integration-provider code, mapped to HOLDING_PRODUCT_NOT_FOUND at holding-product-service.js:272.
+const OTHER_FAMILIES = new Set(['COMMIT_RECHECK_ERROR', 'DISPATCH_VALIDATION_ERROR', 'DISPATCH_AUDIT_FAILED', 'REFERENCE_DATA_NOT_FOUND']);
 
 test('P1-A errors: the scanner recognises each way a code is raised or stored', () => {
   const samples = {

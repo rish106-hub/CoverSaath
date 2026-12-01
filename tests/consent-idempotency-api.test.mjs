@@ -140,3 +140,11 @@ test('a malformed Idempotency-Key is refused', postgresTestOptions(), async t =>
   assert.equal(short.status, 400);
   assert.equal(short.data.error.code, 'IDEMPOTENCY_KEY_REQUIRED');
 });
+
+test('a grant with no scopes is refused as 400 CONSENT_SCOPES_REQUIRED', postgresTestOptions(), async t => {
+  const app = await start(t);
+  const who = await app.household('Synthetic Scopes');
+  const refused = await app.call('/api/v1/consents', { method: 'POST', token: who.token, idempotencyKey: 'consent-key-00000009', body: { ...grantBody(who, 'case-unused'), scopes: [] } });
+  assert.equal(refused.status, 400);
+  assert.equal(refused.data.error.code, 'CONSENT_SCOPES_REQUIRED');
+});
