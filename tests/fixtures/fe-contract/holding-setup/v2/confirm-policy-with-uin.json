@@ -1,0 +1,44 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v2",
+    "step": "confirm_policy",
+    "revision": 0,
+    "legalReview": "pending",
+    "prompt": "Is this the right policy?",
+    "why": "We read this from your policy document. Please check it before we go on.",
+    "items": [
+      {
+        "candidateId": "cand-1",
+        "insurerName": "Synthetic Insurer",
+        "productName": "Synthetic Plan",
+        "uin": "SYNTHHLIP00001V012526",
+        "insurerSlug": "synthetic-insurer"
+      }
+    ],
+    "buttons": [
+      {
+        "kind": "confirm",
+        "value": "confirm",
+        "label": "Yes, this is my policy"
+      }
+    ],
+    "edgeOptions": [
+      {
+        "value": "something_else",
+        "label": "Something else"
+      }
+    ],
+    "jobs": {
+      "reading": "done",
+      "wording": "done"
+    },
+    "holdingId": "<holdingId>",
+    "consent": {
+      "needed": false,
+      "purpose": "profile_intake",
+      "grantRequest": null
+    },
+    "members": []
+  }
+}

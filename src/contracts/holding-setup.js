@@ -7,15 +7,19 @@
 import { MEMBER_RELATIONSHIPS } from './member-relationships.js';
 import { RECORD_TYPES } from './capture-registry.js';
 
-export const HOLDING_SETUP_VERSION = 'holding-setup/v1';
+export const HOLDING_SETUP_VERSION = 'holding-setup/v2';
 
-export const SETUP_STEPS = Object.freeze(['confirm_policy', 'confirm_people', 'declare_conditions', 'check_declared', 'ready']);
+// v2 (RM2.4): the declared-conditions step (told to the insurer, with the schedule's own listing prefilled) and the optional step for
+// conditions the insurer was not told about. other_conditions exists only when SETUP_OTHER_CONDITIONS_ENABLED is exactly "true"
+// (FOR LEGAL REVIEW, roadmap risk K); the machine skips it otherwise.
+export const SETUP_STEPS = Object.freeze(['confirm_policy', 'confirm_people', 'declared_conditions', 'other_conditions', 'ready']);
+export const OTHER_CONDITIONS_FLAG = 'SETUP_OTHER_CONDITIONS_ENABLED';
 
 // The state of one background job of the setup view (`jobs.reading`, `jobs.wording`): a closed set, so the app renders a status and never
 // invents one. `off` = the job is switched off for this environment or holding; no error text or timestamp ever rides with a state.
 export const SETUP_JOB_STATES = Object.freeze(['queued', 'running', 'done', 'failed', 'off']);
 
-export const BUTTON_KINDS = Object.freeze(['confirm', 'choose_one', 'choose_many', 'yes_no_unsure']);
+export const BUTTON_KINDS = Object.freeze(['confirm', 'choose_one', 'choose_many']);
 
 // The only two places a person may type. Every other answer is a tap on a button the backend offered.
 export const TYPED_INPUTS = Object.freeze({
@@ -62,14 +66,8 @@ export const CONDITION_LABELS = Object.freeze({
 export const NO_CONDITION_VALUE = 'none';
 export const NO_CONDITION_LABEL = 'None';
 
-export const CHECK_ANSWERS = Object.freeze(['yes', 'no', 'unsure']);
+export const OTHER_CONDITIONS_CHOICES = Object.freeze(['save', 'skip']);
 export const PEOPLE_ACTIONS = Object.freeze(['confirm', 'not_on_policy']);
-
-const YES_NO_UNSURE_BUTTONS = Object.freeze([
-  Object.freeze({ value: 'yes', label: 'Yes' }),
-  Object.freeze({ value: 'no', label: 'No' }),
-  Object.freeze({ value: 'unsure', label: 'Not sure' }),
-]);
 
 // FOR LEGAL REVIEW: every string a person reads in setup.
 export const SETUP_WORDING = Object.freeze({
@@ -91,21 +89,26 @@ export const SETUP_WORDING = Object.freeze({
     relationQuestion: name => `How is ${name} related to you?`,
     selfQuestion: name => `Is ${name} you?`,
   }),
-  declare_conditions: Object.freeze({
+  declared_conditions: Object.freeze({
     prompt: name => `Does ${name} have any health conditions?`,
+    promptNothingListed: name => `Did you tell the insurer about any health conditions of ${name}?`,
     why: 'Pick all that apply. This helps us check waiting periods. We do not diagnose anything.',
     otherLabel: 'Other condition',
-    listedHint: label => `Listed in your policy: ${label}`,
+    notSureLabel: 'Not sure',
   }),
-  check_declared: Object.freeze({
-    prompt: (name, conditionLabel) => `Did you tell the insurer about ${name}'s ${conditionLabel} when you bought the policy?`,
-    why: 'Your policy does not list this condition. Whether it was disclosed can change when cover starts for it.',
+  other_conditions: Object.freeze({
+    prompt: 'Is there anything else you did not tell the insurer about?',
+    why: 'These are conditions you have not told the insurer. We use them to work out waiting periods.',
+    otherLabel: 'Other condition',
+    saveLabel: 'Save',
+    skipLabel: 'Skip',
   }),
   ready: Object.freeze({
     prompt: 'You are all set.',
     why: 'Here is what we have. You can ask about your cover now.',
     noConditions: 'no conditions declared',
     line: (relationLabel, name, conditionText) => `${relationLabel} (${name}): ${conditionText}`,
+    listedDisputedSuffix: ' (listed in your policy; you said it does not apply)',
   }),
 });
 
@@ -127,7 +130,8 @@ export const conditionChips = () => [
   { value: NO_CONDITION_VALUE, label: NO_CONDITION_LABEL },
 ];
 
-export const yesNoUnsureButtons = () => YES_NO_UNSURE_BUTTONS.map(button => ({ ...button }));
+// The step-5 chips: the same conditions, without "None" (an empty save says the same).
+export const otherConditionChips = () => CONDITIONS.map(value => ({ value, label: CONDITION_LABELS[value] }));
 
 // Length is counted in characters after trimming, so a name made of spaces never passes.
 export function validateTypedInput(inputName, text) {

@@ -205,7 +205,7 @@ export function createBackendServices(database, options = {}) {
   const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });
   const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
-  const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, holdingMemberRepository, getDeclarations: () => declarations, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
+  const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock });
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
   const householdApp = new HouseholdAppRepository(database, shared);
   const app = createHouseholdAppService({ access, appRepository: householdApp, consents, clock: options.clock });
@@ -235,14 +235,14 @@ export function createBackendServices(database, options = {}) {
   });
 
   // The owner's memory document: rendered on demand, nothing stored (services/memory-document.js).
-  const memoryDocument = createMemoryDocumentService({ holdingRepository: holdingPipelineRepository, holdings, repository: new MemoryDocumentRepository(database, shared), declarations, premiums, households, gateway: modelGateway, providerConsent, loadKnownIdentifiers, onEvent: options.onWarn, env: options.env ?? process.env, clock: options.clock });
+  const memoryDocument = createMemoryDocumentService({ holdingRepository: holdingPipelineRepository, holdings, repository: new MemoryDocumentRepository(database, shared), declarations, memoryFacts, premiums, households, gateway: modelGateway, providerConsent, loadKnownIdentifiers, onEvent: options.onWarn, env: options.env ?? process.env, clock: options.clock });
 
   // Overview and policies of a household, on holdings (not the legacy policies): owner only, off unless HOLDINGS_ENABLED=true.
   const holdingOverview = createHoldingOverviewService({ access, app, policyHoldings, holdings, premiums, env });
 
   // The setup steps of a holding (plan T2.2): the step machine's answers written through the member, declaration and holding repositories.
   const holdingSetup = createHoldingSetupService({
-    database, policyHoldings, memberRepository: holdingMemberRepository, declarations, households, app, consents, readPolicyFacts: args => holdings.facts(args), columnCrypto, clock: options.clock, onEvent: options.onWarn,
+    database, policyHoldings, memberRepository: holdingMemberRepository, declarations, memoryFacts, households, app, consents, readPolicyFacts: args => holdings.facts(args), columnCrypto, env: options.env ?? process.env, clock: options.clock, onEvent: options.onWarn,
   });
 
   const networkHospitals = createNetworkHospitalService({ repository: new NetworkHospitalRepository(database), holdingRepository: holdingProductRepository, policyHoldings, referenceCache: new ReferenceCacheRepository(database), analytics, env: options.env ?? process.env, client: options.referenceClient ?? null });
@@ -251,7 +251,7 @@ export function createBackendServices(database, options = {}) {
   const hospitalRepository = new NetworkHospitalRepository(database);
   const insurerContacts = createInsurerContacts({ referenceCache: referenceCacheRepository, client: options.referenceClient ?? null, env: options.env ?? process.env });
   const householdMemory = createHouseholdMemoryService({
-    database, holdingRepository: holdingPipelineRepository, holdings, repository: new MemoryDocumentRepository(database, shared), declarations, premiums, households,
+    database, holdingRepository: holdingPipelineRepository, holdings, repository: new MemoryDocumentRepository(database, shared), declarations, memoryFacts, premiums, households,
     policyDigests, insurerContacts, networkHospitals, hospitalRepository, personRecordRepository, userDataRepository, env: options.env ?? process.env, clock: options.clock,
   });
 

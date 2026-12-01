@@ -1,0 +1,23 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v2",
+    "step": "confirm_people",
+    "revision": 0,
+    "legalReview": "pending",
+    "jobs": {
+      "reading": "queued",
+      "wording": "queued"
+    },
+    "reading": "queued",
+    "prompt": "We are about to read your policy. Your family list will show up here once it is read.",
+    "items": [],
+    "members": [],
+    "holdingId": "<holdingId>",
+    "consent": {
+      "needed": false,
+      "purpose": "profile_intake",
+      "grantRequest": null
+    }
+  }
+}

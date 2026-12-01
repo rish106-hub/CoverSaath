@@ -9,13 +9,20 @@
 // Deterministic code only: no model, no provider. The one outside read is the existing confirm-product path of the first step.
 // Names and conditions are personal data of the owner's family: they are never logged; events carry ids, the step and an outcome.
 // FOR LEGAL REVIEW: the wording of the ready summary below, and the storing of declared conditions of family members, children included.
+//
+// Listed-condition disagreement (RM2.4, docs/build/evals/RM2.6.md "T3 design"): a person who unticks a condition the schedule lists is
+// recording a statement about a family member, not deleting the reading. It is written as ONE member-scoped user_declaration memory fact
+// (key listed_condition_disputed, scope 'listed', ids sealed in the value) next to the untouched holding_members listing. The PED rule and
+// the chat answer read both and say "depends"; nothing from this fact reaches a model (memory-fact scope-key filters keep it out of every
+// fact reader). Erasure is the existing memory-fact erasure (grant revocation, member, document, holding, household).
 import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { requireGrant } from '../repositories/holdings-common.js';
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { proposeMatches } from '../../features/policy-members/index.js';
-import { checkSetupAnswer, describeStep, nextStep, setupRevision } from '../../features/holding-setup/index.js';
-import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
+import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, checkSetupAnswer, describeStep, encodeDisputes, nextStep, setupRevision } from '../../features/holding-setup/index.js';
+import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, OTHER_CONDITIONS_FLAG, RELATION_LABELS, SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
+import { disputesByMember } from './listed-disputes-join.js';
 
 // Job states of the setup view (RM2.2). Reading = the policy PDF read and the insured members stored; wording = the insurer terms.
 // Why the reading state needs the stored member-refresh marker and not only the holding status: collate sets the status to parsed before
@@ -50,7 +57,6 @@ function wordingState({ status, referenceOutcome }) {
   return BEFORE_PRODUCT_STATUSES.has(status) ? 'queued' : 'running';
 }
 
-const CHECK_ANSWER_TO_FLAG = Object.freeze({ yes: true, no: false, unsure: null });
 const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
 // Statuses that carry a value the owner may be shown: a reading not yet verified, the owner's own statement, a reviewed reference.
 const USABLE_FACT_STATUSES = new Set(['extracted_unverified', 'user_confirmed', 'reviewed_reference']);
@@ -60,10 +66,12 @@ const BODY_KEYS = ['step', 'answers', 'inputKind', 'ifMatch', 'consentGrantId'];
 // FOR LEGAL REVIEW.
 const READY_WORDING = Object.freeze({
   listedInPolicy: 'listed in your policy',
+  listedDisputed: 'listed in your policy, you said it does not apply',
   declaredByYou: 'you told us',
   notDeclaredToInsurer: 'not declared to the insurer',
   pedWait: (days, coveredFrom) => `PED wait ${days} days, covered from ${coveredFrom}`,
   pedUnknown: 'waiting period cannot be worked out yet',
+  pedDepends: days => (Number.isInteger(days) ? `if the insurer has it on record, PED wait ${days} days` : 'waiting period depends on what the insurer has on record'),
   noConditions: 'no conditions declared',
 });
 
@@ -91,10 +99,47 @@ const formatDay = iso => {
 // The fact value comes wrapped differently by tier ({ days } or { value: { days } }); both are read, nothing is guessed.
 const unwrapped = fact => (fact?.value && typeof fact.value === 'object' && 'value' in fact.value ? fact.value.value : fact?.value) ?? null;
 
+/**
+ * The per-person ready lines: each condition with its source and its PED result. Pure: the policy facts and the day come in as arguments.
+ * A listed condition the person disputes keeps its reading but says so, and its PED result is `conflicting` (verdict depends).
+ */
+export function readySummary({ state, waitingPed, coverStart, today }) {
+  const people = [];
+  for (const member of state.members.filter(item => item.state === 'confirmed')) {
+    const conditions = [];
+    for (const declaration of state.declarations.filter(item => item.memberId === member.memberId)) {
+      const label = declaration.conditionLabel || CONDITION_LABELS[declaration.conditionId] || declaration.conditionId;
+      const insuredSince = typeof member.insuredSince === 'string' ? { date: member.insuredSince, rowId: member.rowId } : null;
+      const ped = pedWaitingFor({
+        waitingPed, coverStart, insuredSince, today,
+        declaration: { declaredToInsurer: declaration.declaredToInsurer, listed: declaration.listed, declarationId: declaration.declarationId, disputedListed: declaration.disputedListed === true },
+      });
+      const days = ped.values.find(value => value.kind === 'duration_days')?.value ?? null;
+      const pedText = ped.coveredFrom ? READY_WORDING.pedWait(days, formatDay(ped.coveredFrom))
+        : ped.state === 'conflicting' ? READY_WORDING.pedDepends(days)
+          : ped.state === 'not_declared' ? READY_WORDING.notDeclaredToInsurer : READY_WORDING.pedUnknown;
+      const source = declaration.listed ? (declaration.disputedListed === true ? READY_WORDING.listedDisputed : READY_WORDING.listedInPolicy) : READY_WORDING.declaredByYou;
+      conditions.push({
+        conditionId: declaration.conditionId, label, listedInPolicy: declaration.listed, declaredToInsurer: declaration.declaredToInsurer,
+        ped: { ruleResultId: ped.ruleResultId, state: ped.state, verdict: ped.verdict, coveredFrom: ped.coveredFrom, waitingDays: days, inputs: ped.inputs },
+        line: `${label} - ${source} - ${pedText}`,
+      });
+    }
+    const relation = RELATION_LABELS[member.relationToOwner] ?? RELATION_LABELS.other;
+    const heading = `${relation} (${member.displayName})`;
+    people.push({
+      rowId: member.rowId, memberId: member.memberId, displayName: member.displayName, relationToOwner: member.relationToOwner, conditions,
+      line: conditions.length > 0 ? conditions.map(condition => `${heading} - ${condition.line}`).join('; ') : `${heading} - ${READY_WORDING.noConditions}`,
+    });
+  }
+  return people;
+}
+
 export function createHoldingSetupService({
-  database, policyHoldings, memberRepository, declarations, households, app, consents, readPolicyFacts, columnCrypto = null, clock = () => new Date(), onEvent = () => {},
+  database, policyHoldings, memberRepository, declarations, households, app, consents, memoryFacts, readPolicyFacts, columnCrypto = null, env = process.env,
+  clock = () => new Date(), onEvent = () => {},
 }) {
-  for (const [name, dependency] of Object.entries({ database, policyHoldings, memberRepository, declarations, households, app, consents, readPolicyFacts })) {
+  for (const [name, dependency] of Object.entries({ database, policyHoldings, memberRepository, declarations, households, app, consents, memoryFacts, readPolicyFacts })) {
     if (!dependency) throw new TypeError(`${name} is required.`);
   }
   const crypto = columnCrypto ?? resolveColumnCrypto();
@@ -135,6 +180,9 @@ export function createHoldingSetupService({
     const nameOfMember = new Map(householdMembers.map(member => [member.id, member.displayName]));
     const { declarations: stored } = await declarations.list({ householdId, adultId });
     const own = stored.filter(declaration => declaration.holdingId === holding.id && declaration.kind === 'pre_existing_disease');
+    // The person's disagreements with the schedule listing. Only the fixed 'listed' scope counts; any other row of the key is not read.
+    const { facts: disputeFacts } = await memoryFacts.listCurrent({ householdId, adultId, holdingId: holding.id, factKeys: [DISPUTE_FACT_KEY], tier: 'user_declaration' });
+    const disputes = disputesByMember(disputeFacts.filter(fact => fact.scopeKey === DISPUTE_SCOPE_KEY), { holdingId: holding.id });
 
     const members = rows.map(row => ({
       rowId: row.id,
@@ -142,6 +190,7 @@ export function createHoldingSetupService({
       displayName: (row.memberId && nameOfMember.get(row.memberId)) || row.printedName || '',
       relationToOwner: row.relationToOwner,
       relationPrinted: row.relationPrinted,
+      documentId: row.documentId,
       page: row.page,
       state: row.state,
       conditionsAnsweredAt: row.conditionsAnsweredAt,
@@ -160,6 +209,7 @@ export function createHoldingSetupService({
         machineDeclarations.push({
           memberId: member.memberId, conditionId, ...(conditionId === 'other' && listedRaw.length === 1 ? { conditionLabel: listedRaw[0] } : {}),
           listed: true, declaredToInsurer: null, declarationId: `listed:${member.rowId}:${conditionId}`,
+          disputedListed: disputes.get(member.memberId)?.ids.has(conditionId) === true,
         });
       }
       for (const declaration of own.filter(item => item.memberId === member.memberId)) {
@@ -172,7 +222,9 @@ export function createHoldingSetupService({
       }
     }
     return {
-      profileConfirmed: Boolean(holding.policyProfileId), members, declarations: machineDeclarations, own, householdMembers,
+      profileConfirmed: Boolean(holding.policyProfileId), members, declarations: machineDeclarations, own, householdMembers, disputes,
+      // Step 5 exists only when the flag is exactly "true" (FOR LEGAL REVIEW, roadmap risk K).
+      otherConditionsEnabled: env[OTHER_CONDITIONS_FLAG] === 'true',
     };
   }
 
@@ -200,36 +252,9 @@ export function createHoldingSetupService({
     }
   }
 
-  async function readySummary({ holding, state }) {
+  async function readySummaryFor({ holding, state }) {
     const { waitingPed, coverStart } = await pedFacts(holding);
-    const today = clock().toISOString().slice(0, 10);
-    const people = [];
-    for (const member of state.members.filter(item => item.state === 'confirmed')) {
-      const conditions = [];
-      for (const declaration of state.declarations.filter(item => item.memberId === member.memberId)) {
-        const label = declaration.conditionLabel || CONDITION_LABELS[declaration.conditionId] || declaration.conditionId;
-        const insuredSince = typeof member.insuredSince === 'string' ? { date: member.insuredSince, rowId: member.rowId } : null;
-        const ped = pedWaitingFor({
-          waitingPed, coverStart, insuredSince, today,
-          declaration: { declaredToInsurer: declaration.declaredToInsurer, listed: declaration.listed, declarationId: declaration.declarationId },
-        });
-        const days = ped.values.find(value => value.kind === 'duration_days')?.value ?? null;
-        const pedText = ped.coveredFrom ? READY_WORDING.pedWait(days, formatDay(ped.coveredFrom)) : ped.state === 'not_declared' ? READY_WORDING.notDeclaredToInsurer : READY_WORDING.pedUnknown;
-        const source = declaration.listed ? READY_WORDING.listedInPolicy : READY_WORDING.declaredByYou;
-        conditions.push({
-          conditionId: declaration.conditionId, label, listedInPolicy: declaration.listed, declaredToInsurer: declaration.declaredToInsurer,
-          ped: { ruleResultId: ped.ruleResultId, state: ped.state, verdict: ped.verdict, coveredFrom: ped.coveredFrom, waitingDays: days, inputs: ped.inputs },
-          line: `${label} - ${source} - ${pedText}`,
-        });
-      }
-      const relation = RELATION_LABELS[member.relationToOwner] ?? RELATION_LABELS.other;
-      const heading = `${relation} (${member.displayName})`;
-      people.push({
-        rowId: member.rowId, memberId: member.memberId, displayName: member.displayName, relationToOwner: member.relationToOwner, conditions,
-        line: conditions.length > 0 ? conditions.map(condition => `${heading} - ${condition.line}`).join('; ') : `${heading} - ${READY_WORDING.noConditions}`,
-      });
-    }
-    return people;
+    return readySummary({ state, waitingPed, coverStart, today: clock().toISOString().slice(0, 10) });
   }
 
   // The candidate the policy step shows: public registry fields only (names, the product UIN for the user to check against the document,
@@ -280,7 +305,7 @@ export function createHoldingSetupService({
       rowId: member.rowId, memberId: member.memberId, displayName: member.displayName, relationToOwner: member.relationToOwner,
     }));
     if (view.step === 'ready') {
-      const people = await readySummary({ holding, state });
+      const people = await readySummaryFor({ holding, state });
       view.summary = { ...view.summary, people, detailLines: people.map(person => person.line) };
     }
     return view;
@@ -343,41 +368,56 @@ export function createHoldingSetupService({
     }
   }
 
-  async function applyConditions({ holding, principal, grantId, state, answers }) {
+  // A declaration is written once per person and label: a repeated tap, or a condition already declared in another step, is not a second row.
+  async function declareOnce({ holding, adultId, grantId, state, memberId, label, declaredToInsurer }) {
+    if (state.own.some(declaration => declaration.memberId === memberId && declaration.label === label)) return;
+    await declarations.create({
+      householdId: holding.householdId, adultId, memberId, kind: 'pre_existing_disease', label, holdingId: holding.id, declaredToInsurer, consentGrantId: grantId,
+    });
+  }
+
+  // Step 4. A kept listed chip stays the schedule's reading (machine declaration, listed: true, no row written). An unticked one is the person's
+  // disagreement: one dispute fact, the reading untouched. `added` chips are the person's statement about what they told the insurer.
+  async function applyDeclared({ holding, principal, grantId, state, answers }) {
     const { householdId } = holding;
     const adultId = principal.adultId;
     for (const entry of answers.members) {
       const row = state.members.find(item => item.rowId === entry.rowId);
-      const listedIds = new Set(row.listedConditions?.ids ?? []);
-      for (const conditionId of entry.conditions) {
-        if (conditionId === NO_CONDITION_VALUE || listedIds.has(conditionId)) continue;
-        const label = conditionId === 'other' ? entry.otherLabel : conditionId;
-        // A repeated tap is not a second declaration.
-        if (state.own.some(declaration => declaration.memberId === row.memberId && declaration.label === label)) continue;
-        await declarations.create({
-          householdId, adultId, memberId: row.memberId, kind: 'pre_existing_disease', label, holdingId: holding.id, declaredToInsurer: null, consentGrantId: grantId,
+      for (const conditionId of entry.added) {
+        if (conditionId === NO_CONDITION_VALUE) continue;
+        await declareOnce({ holding, adultId, grantId, state, memberId: row.memberId, label: conditionId === 'other' ? entry.otherLabel : conditionId, declaredToInsurer: entry.notSure ? null : true });
+      }
+      const listedIds = row.listedConditions?.ids ?? [];
+      const dropped = listedIds.filter(id => !entry.keptListed.includes(id));
+      const hadDispute = (state.disputes.get(row.memberId)?.ids.size ?? 0) > 0;
+      // Only a row with its own listing and document can carry a dispute; an owner-added row has neither and never writes one.
+      if (row.documentId && (dropped.length > 0 || hadDispute)) {
+        // insertFact checks the person, the grant and the holding but not the guardian rules; the same check as a declaration write runs first.
+        await declarations.assertMemberWritable({ householdId, adultId, memberId: row.memberId, kind: 'pre_existing_disease' });
+        await memoryFacts.insertFact({
+          householdId, adultId, holdingId: holding.id, memberId: row.memberId, memberScope: row.relationToOwner === 'self' ? 'policyholder' : 'dependent',
+          factKey: DISPUTE_FACT_KEY, scopeKey: DISPUTE_SCOPE_KEY, tier: 'user_declaration', status: 'user_confirmed', value: encodeDisputes(dropped),
+          consentGrantId: grantId, captureMethod: 'box_confirm', provenance: { sourceDocumentId: row.documentId },
         });
       }
       await memberRepository.markSetupAnswered({ householdId, adultId, holdingId: holding.id, rowId: row.rowId, step: 'conditions' });
     }
   }
 
-  async function applyChecks({ holding, principal, grantId, state, answers }) {
+  // Step 5 (flagged): conditions the person has but did not tell the insurer. Nothing here is sent to a model; the rule reads declared_to_insurer = false.
+  async function applyOther({ holding, principal, grantId, state, answers }) {
     const { householdId } = holding;
     const adultId = principal.adultId;
-    const rowIds = new Set();
-    for (const item of answers.items) {
-      // One answer is for one declaration: two declarations of the same condition for one person are two questions, each answered alone.
-      const target = state.declarations.find(declaration => declaration.declarationId === item.declarationId && declaration.listed === false);
-      const declaration = state.own.find(stored => stored.id === target.storedDeclarationId);
-      const row = state.members.find(candidate => candidate.memberId === target.memberId && candidate.state === 'confirmed');
-      await declarations.update({
-        householdId, adultId, declarationId: declaration.id, label: declaration.label, declaredOn: declaration.declaredOn,
-        declaredToInsurer: CHECK_ANSWER_TO_FLAG[item.answer], ifMatch: null, consentGrantId: grantId,
-      });
-      rowIds.add(row.rowId);
+    const answered = answers.choice === 'save' ? answers.members.map(entry => entry.rowId) : state.members.filter(row => row.state === 'confirmed' && !row.insurerCheckAnsweredAt).map(row => row.rowId);
+    for (const entry of answers.members) {
+      const row = state.members.find(item => item.rowId === entry.rowId);
+      const listedIds = new Set(row.listedConditions?.ids ?? []);
+      for (const conditionId of entry.conditions) {
+        if (listedIds.has(conditionId)) continue;
+        await declareOnce({ holding, adultId, grantId, state, memberId: row.memberId, label: conditionId === 'other' ? entry.otherLabel : conditionId, declaredToInsurer: false });
+      }
     }
-    for (const rowId of rowIds) await memberRepository.markSetupAnswered({ householdId, adultId, holdingId: holding.id, rowId, step: 'insurer_check' });
+    for (const rowId of answered) await memberRepository.markSetupAnswered({ householdId, adultId, holdingId: holding.id, rowId, step: 'insurer_check' });
   }
 
   // The first step reuses the existing confirm-product path with the best-ranked candidate; the owner confirmed it on screen.
@@ -448,7 +488,7 @@ export function createHoldingSetupService({
         }
         if (checked.step !== 'confirm_policy') {
           const grantId = await currentGrantId({ householdId, adultId, named: body.consentGrantId });
-          const apply = { confirm_people: applyPeople, declare_conditions: applyConditions, check_declared: applyChecks }[checked.step];
+          const apply = { confirm_people: applyPeople, declared_conditions: applyDeclared, other_conditions: applyOther }[checked.step];
           await apply({ holding: fresh, principal, grantId, state, answers: checked.answers });
         }
         const revision = await policyHoldings.recordSetupAnswer({ householdId, holdingId: holding.id, answerHash });

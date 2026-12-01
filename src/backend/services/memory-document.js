@@ -3,7 +3,9 @@ import { factSourceLabel } from '../../features/insurance-rules/fact-source-labe
 import { checkProseLine } from '../../features/chat-answer-guard/index.js';
 import { gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from '../../features/ai-analysis/gateway-contract.js';
-import { CLASH_TAIL, maskPolicyNumber } from '../../features/household-memory/compose.js';
+import { CLASH_TAIL, DISPUTED_LABEL_SUFFIX, maskPolicyNumber } from '../../features/household-memory/compose.js';
+import { DISPUTE_FACT_KEY } from '../../features/holding-setup/index.js';
+import { disputesByMember, isDisputedLabel } from './listed-disputes-join.js';
 import { holdingsEnabled } from './holdings-flag.js';
 import { memoryEnabled } from './memory-service.js';
 
@@ -86,10 +88,10 @@ const citation = ({ documentKind, pageNumber, clauseLabel }) => {
 const factLine = (sentence, tail, factClass, factKey = null) => ({ text: `- ${sentence}${tail}`, sentence, tail, factClass, factKey });
 const lineText = line => (typeof line === 'string' ? line : line.text);
 
-export function createMemoryDocumentService({ holdingRepository, holdings, repository, declarations, premiums, households, gateway = null, providerConsent = null, loadKnownIdentifiers = null, env = process.env, clock = () => new Date(), proseTimeoutMs = null, onEvent = null }) {
+export function createMemoryDocumentService({ holdingRepository, holdings, repository, declarations, memoryFacts, premiums, households, gateway = null, providerConsent = null, loadKnownIdentifiers = null, env = process.env, clock = () => new Date(), proseTimeoutMs = null, onEvent = null }) {
   // POLICY_DOC_PROSE_TIMEOUT_MS (50 to 60000) bounds the whole prose pass; a bad value keeps the default.
   const timeoutMs = Number.isInteger(proseTimeoutMs) ? proseTimeoutMs : (Number.isInteger(Number(env.POLICY_DOC_PROSE_TIMEOUT_MS)) && Number(env.POLICY_DOC_PROSE_TIMEOUT_MS) >= 50 && Number(env.POLICY_DOC_PROSE_TIMEOUT_MS) <= 60_000 ? Number(env.POLICY_DOC_PROSE_TIMEOUT_MS) : PROSE_TIMEOUT_MS);
-  for (const [name, dependency] of Object.entries({ holdingRepository, holdings, repository, declarations, premiums, households })) if (!dependency) throw new TypeError(`${name} is required.`);
+  for (const [name, dependency] of Object.entries({ holdingRepository, holdings, repository, declarations, memoryFacts, premiums, households })) if (!dependency) throw new TypeError(`${name} is required.`);
 
   const enabled = () => holdingsEnabled(env) && memoryEnabled(env);
   const requireEnabled = () => {
@@ -131,6 +133,9 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
     const declared = (await declarations.list({ householdId: hid, adultId })).declarations.filter(item => item.holdingId === holding.id || item.holdingId === null);
     const payments = await premiums.listPayments({ householdId: hid, adultId, holdingId: holding.id });
     const dues = await premiums.listDues({ householdId: hid, adultId, holdingId: holding.id });
+    // The person's disagreements with the schedule listing (RM2.4): a disputed label is printed with the suffix, never as a plain condition.
+    const { facts: disputeFacts } = await memoryFacts.listCurrent({ householdId: hid, adultId, holdingId: holding.id, factKeys: [DISPUTE_FACT_KEY], tier: 'user_declaration' });
+    const disputes = disputesByMember(disputeFacts, { holdingId: holding.id });
 
     // Pages and clauses behind every source row that appears below.
     const sourcesOf = fact => fact.sources ?? [];
@@ -217,7 +222,9 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
       const page = member.sourcePageId ? pages.get(member.sourcePageId) : null;
       // FOR LEGAL REVIEW: "unconfirmed" and "listed conditions" wording. Conditions are the ones the schedule lists for this person (holding_members).
       const unconfirmed = member.state === 'unconfirmed' ? ', unconfirmed' : '';
-      const listed = Array.isArray(member.conditions) && member.conditions.length > 0 ? `, listed conditions: ${member.conditions.map(oneLine).join('; ')}` : '';
+      const disputedIds = disputes.get(member.id)?.ids;
+      const listed = Array.isArray(member.conditions) && member.conditions.length > 0
+        ? `, listed conditions: ${member.conditions.map(label => (isDisputedLabel(label, disputedIds) ? `${oneLine(label)} ${DISPUTED_LABEL_SUFFIX}` : oneLine(label))).join('; ')}` : '';
       const cited = page ? citation({ documentKind: page.documentKind, pageNumber: page.pageNumber }) : Number.isInteger(member.page) ? `[page ${member.page}]` : '[unknown]';
       return `- ${oneLine(member.name)}${member.relationship ? ` (${oneLine(member.relationship)})` : ''}, ${member.kind}${unconfirmed}${listed} ${cited}`;
     });

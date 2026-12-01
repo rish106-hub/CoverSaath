@@ -1,0 +1,9 @@
+{
+  "status": 409,
+  "body": {
+    "error": {
+      "code": "SETUP_STEP_INVALID",
+      "message": "That step is not the current step. Reload and try again."
+    }
+  }
+}

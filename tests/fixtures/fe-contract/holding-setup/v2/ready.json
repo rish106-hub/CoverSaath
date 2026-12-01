@@ -1,0 +1,125 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v2",
+    "step": "ready",
+    "revision": 3,
+    "legalReview": "pending",
+    "prompt": "You are all set.",
+    "why": "Here is what we have. You can ask about your cover now.",
+    "summary": {
+      "lines": [
+        "Me (Ravi Verma): no conditions declared",
+        "Spouse (Asha Verma): no conditions declared",
+        "Son (Kabir Verma): no conditions declared",
+        "Mother (Sunita Verma): Diabetes (listed in your policy; you said it does not apply)"
+      ],
+      "suggestedQuestions": [
+        "When does cover start for the conditions we noted?",
+        "What is the waiting period for pre-existing conditions?",
+        "Is a hospital stay covered without paying first?"
+      ],
+      "people": [
+        {
+          "rowId": "<rowId:r1>",
+          "memberId": "<memberId:owner>",
+          "displayName": "Ravi Verma",
+          "relationToOwner": "self",
+          "conditions": [],
+          "line": "Me (Ravi Verma) - no conditions declared"
+        },
+        {
+          "rowId": "<rowId:r2>",
+          "memberId": "<memberId:r2>",
+          "displayName": "Asha Verma",
+          "relationToOwner": "spouse",
+          "conditions": [],
+          "line": "Spouse (Asha Verma) - no conditions declared"
+        },
+        {
+          "rowId": "<rowId:r3>",
+          "memberId": "<memberId:r3>",
+          "displayName": "Kabir Verma",
+          "relationToOwner": "son",
+          "conditions": [],
+          "line": "Son (Kabir Verma) - no conditions declared"
+        },
+        {
+          "rowId": "<rowId:r4>",
+          "memberId": "<memberId:r4>",
+          "displayName": "Sunita Verma",
+          "relationToOwner": "mother",
+          "conditions": [
+            {
+              "conditionId": "diabetes",
+              "label": "Diabetes",
+              "listedInPolicy": true,
+              "declaredToInsurer": null,
+              "ped": {
+                "ruleResultId": "ped_waiting:listed:<rowId:r4>:diabetes",
+                "state": "conflicting",
+                "verdict": "depends",
+                "coveredFrom": null,
+                "waitingDays": 1095,
+                "inputs": [
+                  {
+                    "factId": "<factId:waiting_ped>",
+                    "status": "extracted_unverified"
+                  },
+                  {
+                    "factId": "<factId:start_date>",
+                    "status": "user_confirmed"
+                  }
+                ]
+              },
+              "line": "Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, PED wait 1095 days"
+            }
+          ],
+          "line": "Mother (Sunita Verma) - Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, PED wait 1095 days"
+        }
+      ],
+      "detailLines": [
+        "Me (Ravi Verma) - no conditions declared",
+        "Spouse (Asha Verma) - no conditions declared",
+        "Son (Kabir Verma) - no conditions declared",
+        "Mother (Sunita Verma) - Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, PED wait 1095 days"
+      ]
+    },
+    "jobs": {
+      "reading": "done",
+      "wording": "done"
+    },
+    "holdingId": "<holdingId>",
+    "consent": {
+      "needed": false,
+      "purpose": "profile_intake",
+      "grantRequest": null
+    },
+    "members": [
+      {
+        "rowId": "<rowId:r1>",
+        "memberId": "<memberId:owner>",
+        "displayName": "Ravi Verma",
+        "relationToOwner": "self"
+      },
+      {
+        "rowId": "<rowId:r2>",
+        "memberId": "<memberId:r2>",
+        "displayName": "Asha Verma",
+        "relationToOwner": "spouse"
+      },
+      {
+        "rowId": "<rowId:r3>",
+        "memberId": "<memberId:r3>",
+        "displayName": "Kabir Verma",
+        "relationToOwner": "son"
+      },
+      {
+        "rowId": "<rowId:r4>",
+        "memberId": "<memberId:r4>",
+        "displayName": "Sunita Verma",
+        "relationToOwner": "mother"
+      }
+    ]
+  }
+}

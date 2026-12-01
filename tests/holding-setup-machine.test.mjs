@@ -1,5 +1,5 @@
-// Tests for the pure holding setup machine (chat-quality plan T2.1). Synthetic household L-S2 only: Ravi Verma (Self/owner),
-// Asha Verma (Spouse, Hypertension declared and not listed), Kabir Verma (Son), Sunita Verma (Mother, Diabetes Mellitus listed).
+// Tests for the pure holding setup machine (chat-quality plan T2.1, holding-setup/v2 from RM2.4). Synthetic household L-S2 only: Ravi Verma
+// (Self/owner), Asha Verma (Spouse, Hypertension declared and not listed), Kabir Verma (Son), Sunita Verma (Mother, Diabetes Mellitus listed).
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -18,7 +18,7 @@ const deepFreeze = value => {
 };
 
 const member = (rowId, displayName, relationToOwner, overrides = {}) => ({
-  rowId, state: 'confirmed', memberId: `m-${rowId}`, displayName, relationToOwner, conditionsAnsweredAt: null, insurerCheckAnsweredAt: null, ...overrides,
+  rowId, state: 'confirmed', memberId: `m-${rowId}`, displayName, relationToOwner, page: 1, conditionsAnsweredAt: null, insurerCheckAnsweredAt: null, ...overrides,
 });
 
 const ANSWERED = '2026-11-30T00:00:00.000Z';
@@ -40,23 +40,26 @@ const household = (overrides = {}) => ({
 });
 
 test('SETUP_STEPS and version are the pinned values', () => {
-  assert.deepEqual(SETUP_STEPS, ['confirm_policy', 'confirm_people', 'declare_conditions', 'check_declared', 'ready']);
-  assert.equal(HOLDING_SETUP_VERSION, 'holding-setup/v1');
+  assert.deepEqual(SETUP_STEPS, ['confirm_policy', 'confirm_people', 'declared_conditions', 'other_conditions', 'ready']);
+  assert.equal(HOLDING_SETUP_VERSION, 'holding-setup/v2');
   assert.deepEqual(CONTRACT_STEPS, SETUP_STEPS);
   assert.equal(CONTRACT_VERSION, HOLDING_SETUP_VERSION);
   assert.equal(SETUP_WORDING.legalReview, 'pending');
 });
 
-test('fixed order: each step follows the one before it', () => {
+test('fixed order: each step follows the one before it; other_conditions only with the flag on', () => {
   assert.equal(nextStep({ profileConfirmed: false, members: [], declarations: [] }), 'confirm_policy');
   assert.equal(nextStep({ profileConfirmed: true, members: [], declarations: [] }), 'confirm_people');
   const unconfirmedRead = { profileConfirmed: true, members: [member('r1', 'Ravi Verma', 'self', { state: 'read' })], declarations: [] };
   assert.equal(nextStep(unconfirmedRead), 'confirm_people');
   const needConditions = household({ members: household().members.map(row => ({ ...row, conditionsAnsweredAt: null })) });
-  assert.equal(nextStep(needConditions), 'declare_conditions');
-  assert.equal(nextStep(household()), 'check_declared');
-  const nothingToAsk = household({ declarations: [household().declarations[1]] });
-  assert.equal(nextStep(nothingToAsk), 'ready');
+  assert.equal(nextStep(needConditions), 'declared_conditions');
+  assert.equal(nextStep({ ...needConditions, otherConditionsEnabled: true }), 'declared_conditions');
+  assert.equal(nextStep(household()), 'ready', 'flag off: step 5 never appears');
+  for (const flag of [false, undefined, 'true', 1]) assert.equal(nextStep(household({ otherConditionsEnabled: flag })), 'ready', `flag value ${String(flag)}`);
+  assert.equal(nextStep(household({ otherConditionsEnabled: true })), 'other_conditions');
+  const answered = household({ otherConditionsEnabled: true, members: household().members.map(row => ({ ...row, insurerCheckAnsweredAt: ANSWERED })) });
+  assert.equal(nextStep(answered), 'ready');
 });
 
 test('no skip: later data never lets an earlier step be passed', () => {
@@ -65,7 +68,7 @@ test('no skip: later data never lets an earlier step be passed', () => {
   const withDeclarations = household({ members: household().members.map((row, index) => (index === 1 ? { ...row, state: 'read' } : row)) });
   assert.equal(nextStep(withDeclarations), 'confirm_people');
   for (const members of [[], [member('r1', 'Ravi Verma', 'self', { state: 'not_on_policy' })]]) {
-    assert.notEqual(nextStep({ profileConfirmed: true, members, declarations: [] }), 'declare_conditions');
+    assert.notEqual(nextStep({ profileConfirmed: true, members, declarations: [] }), 'declared_conditions');
     assert.equal(nextStep({ profileConfirmed: true, members, declarations: [] }), 'confirm_people');
   }
 });
@@ -76,22 +79,43 @@ test('resumable: pure, repeatable, input never mutated', () => {
   assert.deepEqual(describeStep(state), describeStep(state));
   assert.doesNotThrow(() => describeStep(state));
   assert.doesNotThrow(() => setupRevision(state));
-  assert.doesNotThrow(() => checkSetupAnswer(state, { step: 'check_declared', ifMatch: 0, inputKind: 'tap', answers: {} }));
+  assert.doesNotThrow(() => checkSetupAnswer(state, { step: 'other_conditions', ifMatch: 0, inputKind: 'tap', answers: {} }));
 });
 
-test('check step asks only the unlisted declaration, never the listed one', () => {
-  const view = describeStep(household());
-  assert.equal(view.step, 'check_declared');
-  assert.equal(view.items.length, 1);
-  assert.equal(view.items[0].memberId, 'm-r2');
-  assert.equal(view.items[0].conditionId, 'hypertension');
-  assert.equal(view.items[0].declarationId, 'd-r2');
-  assert.match(view.items[0].question, /Asha Verma/);
-  assert.match(view.items[0].question, /Hypertension/);
-  assert.ok(!view.items.some(item => /Diabetes/.test(item.question)));
-  assert.ok(!JSON.stringify(view).includes('Sunita'));
-  const answered = household({ members: household().members.map(row => (row.rowId === 'r2' ? { ...row, insurerCheckAnsweredAt: ANSWERED } : row)) });
-  assert.equal(nextStep(answered), 'ready');
+test('other step (flag on) asks every confirmed member once, with the 9 conditions and no None; save and skip buttons', () => {
+  const view = describeStep(household({ otherConditionsEnabled: true }));
+  assert.equal(view.step, 'other_conditions');
+  assert.equal(view.version, 'holding-setup/v2');
+  assert.deepEqual(view.items.map(item => item.rowId), ['r1', 'r2', 'r3', 'r4']);
+  for (const item of view.items) {
+    assert.deepEqual(item.buttons.map(button => button.value), CONDITIONS);
+    assert.deepEqual(item.edgeOptions.map(option => [option.value, option.typedInput]), [['other', 'other_condition_label']]);
+    assert.deepEqual(Object.keys(item).sort(), ['buttons', 'displayName', 'edgeOptions', 'kind', 'memberId', 'relationToOwner', 'rowId']);
+  }
+  assert.deepEqual(view.buttons.map(button => [button.kind, button.value]), [['confirm', 'save'], ['confirm', 'skip']]);
+  const answered = household({ otherConditionsEnabled: true, members: household().members.map(row => (row.rowId === 'r2' ? { ...row, insurerCheckAnsweredAt: ANSWERED } : row)) });
+  assert.deepEqual(describeStep(answered).items.map(item => item.rowId), ['r1', 'r3', 'r4']);
+});
+
+test('declared step: one item per confirmed member with listed chips, 9 chips plus none, other and not_sure edge options', () => {
+  const state = household({ members: household().members.map(row => ({ ...row, conditionsAnsweredAt: null })) });
+  const view = describeStep(state);
+  assert.equal(view.step, 'declared_conditions');
+  assert.deepEqual(view.items.map(item => item.rowId), ['r1', 'r2', 'r3', 'r4']);
+  const sunita = view.items.find(item => item.rowId === 'r4');
+  assert.deepEqual(sunita.listed, [{ conditionId: 'diabetes', label: 'Diabetes Mellitus', page: 1 }]);
+  assert.deepEqual(view.items.find(item => item.rowId === 'r1').listed, []);
+  assert.equal(view.items.find(item => item.rowId === 'r1').question, SETUP_WORDING.declared_conditions.promptNothingListed('Ravi Verma'));
+  assert.equal(sunita.question, SETUP_WORDING.declared_conditions.prompt('Sunita Verma'));
+  assert.equal(view.prompt, view.items[0].question);
+  assert.deepEqual(sunita.buttons.map(button => button.value), [...CONDITIONS, 'none']);
+  assert.deepEqual(sunita.edgeOptions, [
+    { value: 'other', label: 'Other condition', typedInput: 'other_condition_label' },
+    { value: 'not_sure', label: 'Not sure' },
+  ]);
+  // A dispute is a reading note, not a button: the listed array is the same whether or not the person disputed.
+  const disputed = describeStep({ ...state, declarations: state.declarations.map(item => (item.listed ? { ...item, disputedListed: true } : item)) });
+  assert.deepEqual(disputed.items.find(item => item.rowId === 'r4').listed, sunita.listed);
 });
 
 test('ready lists one line per confirmed member with relation and condition, and exactly three suggested questions', () => {
@@ -108,8 +132,8 @@ test('ready lists one line per confirmed member with relation and condition, and
   assert.equal(fixed.length, 3);
 });
 
-test('buttons: only the four button kinds, relation labels and condition chips are pinned', () => {
-  assert.deepEqual(BUTTON_KINDS, ['confirm', 'choose_one', 'choose_many', 'yes_no_unsure']);
+test('buttons: only the three button kinds, relation labels and condition chips are pinned', () => {
+  assert.deepEqual(BUTTON_KINDS, ['confirm', 'choose_one', 'choose_many']);
   const people = describeStep({ profileConfirmed: true, members: [member('r1', 'Ravi Verma', 'self', { state: 'read' })], declarations: [] });
   assert.deepEqual(people.items[0].relationButtons.map(button => button.label), [
     'Me', 'Spouse', 'Son', 'Daughter', 'Mother', 'Father', 'Brother or sister', 'In-law', 'Someone else',
@@ -124,10 +148,12 @@ test('buttons: only the four button kinds, relation labels and condition chips a
   policy.buttons.forEach(button => kinds.add(button.kind));
   people.items.forEach(item => { item.actions.forEach(action => kinds.add(action.kind)); kinds.add(item.relationKind); });
   conditions.items.forEach(item => kinds.add(item.kind));
-  describeStep(household()).items.forEach(item => kinds.add(item.kind));
+  describeStep(household({ otherConditionsEnabled: true })).items.forEach(item => kinds.add(item.kind));
+  describeStep(household({ otherConditionsEnabled: true })).buttons.forEach(button => kinds.add(button.kind));
   for (const kind of kinds) assert.ok(BUTTON_KINDS.includes(kind), kind);
   // Typed input is only ever an edge option naming one of the two typed inputs.
-  const typedNames = [...people.items[0].edgeOptions, ...people.edgeOptions, ...conditions.items[0].edgeOptions].map(option => option.typedInput);
+  const typedNames = [...people.items[0].edgeOptions, ...people.edgeOptions, ...conditions.items[0].edgeOptions].map(option => option.typedInput).filter(Boolean);
+  assert.equal(typedNames.length, 3);
   for (const name of typedNames) assert.ok(Object.keys(TYPED_INPUTS).includes(name), name);
 });
 
@@ -155,11 +181,11 @@ test('typed text is rejected outside the two typed inputs', () => {
   assert.equal(checkSetupAnswer(people, { ...base, inputKind: 'typed', answers: { members: [{ ...tap, nameFix: 'x'.repeat(81) }] } }).ok, false);
 
   const conditions = household({ members: household().members.map(row => ({ ...row, conditionsAnsweredAt: null })) });
-  const conditionBase = { step: 'declare_conditions', ifMatch: setupRevision(conditions) };
-  const row = (rowId, picks, extra = {}) => ({ rowId, conditions: picks, ...extra });
-  const everyone = picks => ({ members: ['r1', 'r2', 'r3', 'r4'].map(rowId => row(rowId, picks)) });
+  const conditionBase = { step: 'declared_conditions', ifMatch: setupRevision(conditions) };
+  const row = (rowId, added, extra = {}) => ({ rowId, keptListed: rowId === 'r4' ? ['diabetes'] : [], added, ...extra });
+  const everyone = added => ({ members: ['r1', 'r2', 'r3', 'r4'].map(rowId => row(rowId, added)) });
   assert.equal(checkSetupAnswer(conditions, { ...conditionBase, inputKind: 'tap', answers: everyone(['none']) }).ok, true);
-  assert.equal(checkSetupAnswer(conditions, { ...conditionBase, inputKind: 'tap', answers: everyone(['diabetes', 'none']) }).ok, false);
+  assert.equal(checkSetupAnswer(conditions, { ...conditionBase, inputKind: 'tap', answers: everyone(['asthma', 'none']) }).ok, false);
   const withOther = { members: ['r1', 'r2', 'r3', 'r4'].map(rowId => row(rowId, rowId === 'r2' ? ['other'] : ['none'], rowId === 'r2' ? { otherLabel: 'Migraine' } : {})) };
   assert.equal(checkSetupAnswer(conditions, { ...conditionBase, inputKind: 'typed', answers: withOther }).ok, true);
   const shortLabel = { members: withOther.members.map(entry => (entry.otherLabel ? { ...entry, otherLabel: 'M' } : entry)) };
@@ -169,23 +195,22 @@ test('typed text is rejected outside the two typed inputs', () => {
 });
 
 test('ifMatch: stale or missing revisions are rejected with a coded result', () => {
-  const state = household();
+  const state = household({ otherConditionsEnabled: true });
   const revision = setupRevision(state);
   assert.ok(Number.isInteger(revision));
-  const answers = { items: [{ declarationId: 'd-r2', answer: 'yes' }] };
-  const accepted = checkSetupAnswer(state, { step: 'check_declared', ifMatch: revision, inputKind: 'tap', answers });
+  const answers = { choice: 'skip' };
+  const accepted = checkSetupAnswer(state, { step: 'other_conditions', ifMatch: revision, inputKind: 'tap', answers });
   assert.equal(accepted.ok, true);
   assert.equal(accepted.revision, revision);
-  const stale = checkSetupAnswer(state, { step: 'check_declared', ifMatch: revision - 1, inputKind: 'tap', answers });
+  const stale = checkSetupAnswer(state, { step: 'other_conditions', ifMatch: revision - 1, inputKind: 'tap', answers });
   assert.deepEqual([stale.ok, stale.code], [false, 'SETUP_REVISION_CONFLICT']);
-  const missing = checkSetupAnswer(state, { step: 'check_declared', inputKind: 'tap', answers });
-  assert.deepEqual([missing.ok, missing.code], [false, 'SETUP_ANSWER_INVALID']);
-  const textual = checkSetupAnswer(state, { step: 'check_declared', ifMatch: String(revision), inputKind: 'tap', answers });
-  assert.equal(textual.ok, false);
+  const missing = checkSetupAnswer(state, { step: 'other_conditions', inputKind: 'tap', answers });
+  assert.deepEqual([missing.ok, missing.code, missing.reason], [false, 'SETUP_ANSWER_INVALID', 'if_match_missing']);
+  for (const bad of [String(revision), 1.5, null, NaN]) assert.equal(checkSetupAnswer(state, { step: 'other_conditions', ifMatch: bad, inputKind: 'tap', answers }).code, 'SETUP_ANSWER_INVALID', String(bad));
   // An accepted answer changes state, so the old revision is stale afterwards.
-  const after = household({ members: state.members.map(row => (row.rowId === 'r2' ? { ...row, insurerCheckAnsweredAt: ANSWERED } : row)) });
+  const after = household({ otherConditionsEnabled: true, members: state.members.map(row => (row.rowId === 'r2' ? { ...row, insurerCheckAnsweredAt: ANSWERED } : row)) });
   assert.ok(setupRevision(after) > revision);
-  assert.equal(checkSetupAnswer(after, { step: 'check_declared', ifMatch: revision, inputKind: 'tap', answers }).code, 'SETUP_REVISION_CONFLICT');
+  assert.equal(checkSetupAnswer(after, { step: 'other_conditions', ifMatch: revision, inputKind: 'tap', answers }).code, 'SETUP_REVISION_CONFLICT');
 });
 
 test('a step cannot be skipped by answering a later one', () => {
@@ -211,8 +236,8 @@ test('people step with nobody read offers add-a-person and never completes with 
   assert.equal(added.ok, true);
 });
 
-test('happy path walks five steps with buttons only', () => {
-  let state = { profileConfirmed: false, members: [member('r1', 'Ravi Verma', 'self', { state: 'read' }), member('r2', 'Asha Verma', 'spouse', { state: 'read' })], declarations: [] };
+test('happy path walks the steps with buttons only (flag on)', () => {
+  let state = { profileConfirmed: false, otherConditionsEnabled: true, members: [member('r1', 'Ravi Verma', 'self', { state: 'read' }), member('r2', 'Asha Verma', 'spouse', { state: 'read' })], declarations: [] };
   const seen = [];
   const accept = (step, answers) => {
     const result = checkSetupAnswer(state, { step, ifMatch: setupRevision(state), inputKind: 'tap', answers });
@@ -223,39 +248,93 @@ test('happy path walks five steps with buttons only', () => {
   state = { ...state, profileConfirmed: true };
   accept('confirm_people', { members: [{ rowId: 'r1', action: 'confirm', relationToOwner: 'self' }, { rowId: 'r2', action: 'confirm', relationToOwner: 'spouse' }] });
   state = { ...state, members: state.members.map(row => ({ ...row, state: 'confirmed' })) };
-  accept('declare_conditions', { members: [{ rowId: 'r1', conditions: ['none'] }, { rowId: 'r2', conditions: ['hypertension'] }] });
+  accept('declared_conditions', { members: [{ rowId: 'r1', keptListed: [], added: ['none'] }, { rowId: 'r2', keptListed: [], added: ['hypertension'], notSure: true }] });
   state = {
     ...state,
     members: state.members.map(row => ({ ...row, conditionsAnsweredAt: ANSWERED })),
     declarations: [{ memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false, declarationId: 'd-r2' }],
   };
-  accept('check_declared', { items: [{ declarationId: 'd-r2', answer: 'unsure' }] });
-  state = { ...state, members: state.members.map(row => (row.rowId === 'r2' ? { ...row, insurerCheckAnsweredAt: ANSWERED } : row)) };
+  accept('other_conditions', { choice: 'save', members: [{ rowId: 'r1', conditions: [] }, { rowId: 'r2', conditions: ['asthma'] }] });
+  state = { ...state, members: state.members.map(row => ({ ...row, insurerCheckAnsweredAt: ANSWERED })) };
   assert.equal(nextStep(state), 'ready');
-  assert.deepEqual(seen, ['confirm_policy', 'confirm_people', 'declare_conditions', 'check_declared']);
+  assert.deepEqual(seen, ['confirm_policy', 'confirm_people', 'declared_conditions', 'other_conditions']);
 });
 
-test('check step: two declarations of the same member and condition are two items, and the step can be completed (T2.R1 check 4)', () => {
-  const twoOther = household({
-    declarations: [
-      { memberId: 'm-r2', conditionId: 'other', conditionLabel: 'Migraine', declaredToInsurer: null, listed: false, declarationId: 'd-a' },
-      { memberId: 'm-r2', conditionId: 'other', conditionLabel: 'Sciatica', declaredToInsurer: null, listed: false, declarationId: 'd-b' },
-      { memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false, declarationId: 'd-c' },
-      { memberId: 'm-r2', conditionId: 'hypertension', declaredToInsurer: null, listed: false, declarationId: 'd-d' },
-    ],
-  });
-  const view = describeStep(twoOther);
-  assert.deepEqual(view.items.map(item => item.declarationId), ['d-a', 'd-b', 'd-c', 'd-d']);
-  const submit = items => checkSetupAnswer(twoOther, { step: 'check_declared', ifMatch: setupRevision(twoOther), inputKind: 'tap', answers: { items } });
-  const all = ['d-a', 'd-b', 'd-c', 'd-d'].map(declarationId => ({ declarationId, answer: 'no' }));
-  const done = submit(all);
-  assert.equal(done.ok, true, JSON.stringify(done));
-  assert.deepEqual(done.answers.items.map(item => item.declarationId), ['d-a', 'd-b', 'd-c', 'd-d']);
-  // Answering one twice and another never is still refused: every offered declaration exactly once.
-  assert.equal(submit([all[0], all[0], all[2], all[3]]).code, 'SETUP_ANSWER_INVALID');
-  assert.equal(submit(all.slice(0, 3)).code, 'SETUP_ANSWER_INVALID');
-  // The old member-and-condition key is no longer an answer.
-  assert.equal(submit([{ memberId: 'm-r2', conditionId: 'other', answer: 'no' }]).code, 'SETUP_ANSWER_INVALID');
+test('declared answers: every rule of contract 6.4 is a 400 SETUP_ANSWER_INVALID, the valid forms normalise (RM2.4 check 5)', () => {
+  const state = household({ members: household().members.map(row => ({ ...row, conditionsAnsweredAt: null })) });
+  const submit = (members, inputKind = 'tap', extra = {}) => checkSetupAnswer(state, { step: 'declared_conditions', ifMatch: setupRevision(state), inputKind, answers: { members }, ...extra });
+  const base = rowId => ({ rowId, keptListed: rowId === 'r4' ? ['diabetes'] : [], added: ['none'] });
+  const all = () => ['r1', 'r2', 'r3', 'r4'].map(base);
+  const withRow = (rowId, change) => all().map(entry => (entry.rowId === rowId ? { ...entry, ...change } : entry));
+  const ok = submit(all());
+  assert.equal(ok.ok, true, JSON.stringify(ok));
+  assert.deepEqual(ok.answers.members.find(entry => entry.rowId === 'r4'), { rowId: 'r4', keptListed: ['diabetes'], added: ['none'], notSure: false });
+  const invalid = [
+    ['keptListed not a subset of listed', withRow('r4', { keptListed: ['asthma'] })],
+    ['keptListed on a member with nothing listed', withRow('r1', { keptListed: ['diabetes'] })],
+    ['keptListed missing', withRow('r4', { keptListed: undefined })],
+    ['keptListed repeated', withRow('r4', { keptListed: ['diabetes', 'diabetes'] })],
+    ['added empty', withRow('r1', { added: [] })],
+    ['added missing', withRow('r1', { added: undefined })],
+    ['none mixed', withRow('r1', { added: ['none', 'asthma'] })],
+    ['added is a listed id', withRow('r4', { added: ['diabetes'] })],
+    ['unknown chip', withRow('r1', { added: ['gout'] })],
+    ['other without label', withRow('r1', { added: ['other'] })],
+    ['label without other', withRow('r1', { otherLabel: 'Migraine' })],
+    ['one-character label', withRow('r1', { added: ['other'], otherLabel: 'M' })],
+    ['61-character label', withRow('r1', { added: ['other'], otherLabel: 'a'.repeat(61) })],
+    ['notSure with none', withRow('r1', { notSure: true })],
+    ['notSure not a boolean', withRow('r1', { added: ['asthma'], notSure: 'yes' })],
+    ['unknown key', withRow('r1', { extra: 1 })],
+    ['missing member', all().slice(1)],
+    ['duplicate member', [...all().slice(1), base('r2')]],
+    ['extra member', [...all(), base('r9')]],
+  ];
+  for (const [name, members] of invalid) {
+    const result = submit(members, 'typed');
+    assert.deepEqual([result.ok, result.code], [false, 'SETUP_ANSWER_INVALID'], name);
+  }
+  assert.equal(submit(withRow('r1', { added: ['other'], otherLabel: 'a'.repeat(60) }), 'typed').ok, true);
+  assert.equal(submit(withRow('r1', { added: ['other'], otherLabel: 'aa' }), 'typed').ok, true);
+  assert.equal(submit(withRow('r1', { added: ['asthma', 'thyroid'], notSure: true })).answers.members[0].notSure, true);
+  // An untick of the listed chip is a valid answer: the machine only reports it, the service records the dispute.
+  assert.deepEqual(submit(withRow('r4', { keptListed: [] })).answers.members[3].keptListed, []);
+  // ifMatch must be an integer.
+  assert.equal(submit(all(), 'tap', { ifMatch: '3' }).code, 'SETUP_ANSWER_INVALID');
+});
+
+test('other answers: skip or save with every offered member; empty conditions allowed; typed only with other (RM2.4 check 6)', () => {
+  const state = household({ otherConditionsEnabled: true });
+  const submit = (answers, inputKind = 'tap') => checkSetupAnswer(state, { step: 'other_conditions', ifMatch: setupRevision(state), inputKind, answers });
+  const rows = conditions => ['r1', 'r2', 'r3', 'r4'].map(rowId => ({ rowId, conditions }));
+  assert.deepEqual(submit({ choice: 'skip' }).answers, { choice: 'skip', members: [] });
+  assert.equal(submit({ choice: 'skip', members: [] }).code, 'SETUP_ANSWER_INVALID');
+  assert.equal(submit({ choice: 'save', members: rows([]) }).ok, true, 'empty conditions are a valid save');
+  assert.equal(submit({ choice: 'save', members: rows(['asthma', 'kidney']) }).ok, true);
+  for (const bad of [undefined, 'later', 'SAVE', null]) assert.equal(submit({ choice: bad }).code, 'SETUP_ANSWER_INVALID', String(bad));
+  assert.equal(submit({ choice: 'save', members: rows([]).slice(1) }).code, 'SETUP_ANSWER_INVALID', 'coversExactly: missing');
+  assert.equal(submit({ choice: 'save', members: [...rows([]), { rowId: 'r1', conditions: [] }] }).code, 'SETUP_ANSWER_INVALID', 'coversExactly: duplicate');
+  assert.equal(submit({ choice: 'save', members: [...rows([]), { rowId: 'r9', conditions: [] }] }).code, 'SETUP_ANSWER_INVALID', 'coversExactly: extra');
+  assert.equal(submit({ choice: 'save', members: rows(['none']) }).code, 'SETUP_ANSWER_INVALID', 'none is not a step-5 chip');
+  assert.equal(submit({ choice: 'save', members: rows(['asthma', 'asthma']) }).code, 'SETUP_ANSWER_INVALID');
+  const typed = members => submit({ choice: 'save', members }, 'typed');
+  assert.equal(typed(rows([]).map(entry => (entry.rowId === 'r1' ? { rowId: 'r1', conditions: ['other'], otherLabel: 'Migraine' } : entry))).ok, true);
+  assert.equal(typed(rows([]).map(entry => (entry.rowId === 'r1' ? { rowId: 'r1', conditions: ['other'] } : entry))).code, 'SETUP_ANSWER_INVALID');
+  assert.equal(typed(rows([]).map(entry => (entry.rowId === 'r1' ? { ...entry, otherLabel: 'Migraine' } : entry))).code, 'SETUP_ANSWER_INVALID');
+  // A tap step that carries typed text, and a typed answer without any, are both refused.
+  assert.equal(submit({ choice: 'save', members: rows([]).map(entry => (entry.rowId === 'r1' ? { rowId: 'r1', conditions: ['other'], otherLabel: 'Migraine' } : entry)) }).code, 'SETUP_ANSWER_INVALID');
+  assert.equal(submit({ choice: 'skip' }, 'typed').code, 'SETUP_ANSWER_INVALID');
+  // With the flag off the step is not current: a POST for it is a step error, never an answer.
+  const off = household();
+  assert.equal(checkSetupAnswer(off, { step: 'other_conditions', ifMatch: setupRevision(off), inputKind: 'tap', answers: { choice: 'skip' } }).code, 'SETUP_STEP_INVALID');
+});
+
+test('listed disputes render as a note on the ready line, never as a plain condition', () => {
+  const state = household({ declarations: household().declarations.map(item => (item.listed ? { ...item, disputedListed: true } : item)) });
+  const view = describeStep(state);
+  const sunita = view.summary.lines.find(line => line.startsWith('Mother (Sunita Verma)'));
+  assert.equal(sunita, `Mother (Sunita Verma): Diabetes Mellitus${SETUP_WORDING.ready.listedDisputedSuffix}`);
+  assert.equal(describeStep(household()).summary.lines.find(line => line.startsWith('Mother')), 'Mother (Sunita Verma): Diabetes Mellitus');
 });
 
 test('policy step: candidateId is optional in shape, must be a plain string, and is echoed in the normalised answer (T2.R1 check 6)', () => {

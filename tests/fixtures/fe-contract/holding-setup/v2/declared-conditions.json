@@ -1,0 +1,303 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v2",
+    "step": "declared_conditions",
+    "revision": 1,
+    "legalReview": "pending",
+    "prompt": "Did you tell the insurer about any health conditions of Ravi Verma?",
+    "why": "Pick all that apply. This helps us check waiting periods. We do not diagnose anything.",
+    "items": [
+      {
+        "rowId": "<rowId:r1>",
+        "memberId": "<memberId:owner>",
+        "displayName": "Ravi Verma",
+        "relationToOwner": "self",
+        "question": "Did you tell the insurer about any health conditions of Ravi Verma?",
+        "kind": "choose_many",
+        "listed": [],
+        "buttons": [
+          {
+            "value": "diabetes",
+            "label": "Diabetes"
+          },
+          {
+            "value": "hypertension",
+            "label": "Hypertension"
+          },
+          {
+            "value": "asthma",
+            "label": "Asthma"
+          },
+          {
+            "value": "heart_disease",
+            "label": "Heart disease"
+          },
+          {
+            "value": "thyroid",
+            "label": "Thyroid"
+          },
+          {
+            "value": "kidney",
+            "label": "Kidney disease"
+          },
+          {
+            "value": "cancer_history",
+            "label": "Cancer history"
+          },
+          {
+            "value": "mental_health",
+            "label": "Mental health"
+          },
+          {
+            "value": "other",
+            "label": "Other"
+          },
+          {
+            "value": "none",
+            "label": "None"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "other",
+            "label": "Other condition",
+            "typedInput": "other_condition_label"
+          },
+          {
+            "value": "not_sure",
+            "label": "Not sure"
+          }
+        ]
+      },
+      {
+        "rowId": "<rowId:r2>",
+        "memberId": "<memberId:r2>",
+        "displayName": "Asha Verma",
+        "relationToOwner": "spouse",
+        "question": "Did you tell the insurer about any health conditions of Asha Verma?",
+        "kind": "choose_many",
+        "listed": [],
+        "buttons": [
+          {
+            "value": "diabetes",
+            "label": "Diabetes"
+          },
+          {
+            "value": "hypertension",
+            "label": "Hypertension"
+          },
+          {
+            "value": "asthma",
+            "label": "Asthma"
+          },
+          {
+            "value": "heart_disease",
+            "label": "Heart disease"
+          },
+          {
+            "value": "thyroid",
+            "label": "Thyroid"
+          },
+          {
+            "value": "kidney",
+            "label": "Kidney disease"
+          },
+          {
+            "value": "cancer_history",
+            "label": "Cancer history"
+          },
+          {
+            "value": "mental_health",
+            "label": "Mental health"
+          },
+          {
+            "value": "other",
+            "label": "Other"
+          },
+          {
+            "value": "none",
+            "label": "None"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "other",
+            "label": "Other condition",
+            "typedInput": "other_condition_label"
+          },
+          {
+            "value": "not_sure",
+            "label": "Not sure"
+          }
+        ]
+      },
+      {
+        "rowId": "<rowId:r3>",
+        "memberId": "<memberId:r3>",
+        "displayName": "Kabir Verma",
+        "relationToOwner": "son",
+        "question": "Did you tell the insurer about any health conditions of Kabir Verma?",
+        "kind": "choose_many",
+        "listed": [],
+        "buttons": [
+          {
+            "value": "diabetes",
+            "label": "Diabetes"
+          },
+          {
+            "value": "hypertension",
+            "label": "Hypertension"
+          },
+          {
+            "value": "asthma",
+            "label": "Asthma"
+          },
+          {
+            "value": "heart_disease",
+            "label": "Heart disease"
+          },
+          {
+            "value": "thyroid",
+            "label": "Thyroid"
+          },
+          {
+            "value": "kidney",
+            "label": "Kidney disease"
+          },
+          {
+            "value": "cancer_history",
+            "label": "Cancer history"
+          },
+          {
+            "value": "mental_health",
+            "label": "Mental health"
+          },
+          {
+            "value": "other",
+            "label": "Other"
+          },
+          {
+            "value": "none",
+            "label": "None"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "other",
+            "label": "Other condition",
+            "typedInput": "other_condition_label"
+          },
+          {
+            "value": "not_sure",
+            "label": "Not sure"
+          }
+        ]
+      },
+      {
+        "rowId": "<rowId:r4>",
+        "memberId": "<memberId:r4>",
+        "displayName": "Sunita Verma",
+        "relationToOwner": "mother",
+        "question": "Does Sunita Verma have any health conditions?",
+        "kind": "choose_many",
+        "listed": [
+          {
+            "conditionId": "diabetes",
+            "label": "Diabetes",
+            "page": 1
+          }
+        ],
+        "buttons": [
+          {
+            "value": "diabetes",
+            "label": "Diabetes"
+          },
+          {
+            "value": "hypertension",
+            "label": "Hypertension"
+          },
+          {
+            "value": "asthma",
+            "label": "Asthma"
+          },
+          {
+            "value": "heart_disease",
+            "label": "Heart disease"
+          },
+          {
+            "value": "thyroid",
+            "label": "Thyroid"
+          },
+          {
+            "value": "kidney",
+            "label": "Kidney disease"
+          },
+          {
+            "value": "cancer_history",
+            "label": "Cancer history"
+          },
+          {
+            "value": "mental_health",
+            "label": "Mental health"
+          },
+          {
+            "value": "other",
+            "label": "Other"
+          },
+          {
+            "value": "none",
+            "label": "None"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "other",
+            "label": "Other condition",
+            "typedInput": "other_condition_label"
+          },
+          {
+            "value": "not_sure",
+            "label": "Not sure"
+          }
+        ]
+      }
+    ],
+    "jobs": {
+      "reading": "done",
+      "wording": "done"
+    },
+    "holdingId": "<holdingId>",
+    "consent": {
+      "needed": false,
+      "purpose": "profile_intake",
+      "grantRequest": null
+    },
+    "members": [
+      {
+        "rowId": "<rowId:r1>",
+        "memberId": "<memberId:owner>",
+        "displayName": "Ravi Verma",
+        "relationToOwner": "self"
+      },
+      {
+        "rowId": "<rowId:r2>",
+        "memberId": "<memberId:r2>",
+        "displayName": "Asha Verma",
+        "relationToOwner": "spouse"
+      },
+      {
+        "rowId": "<rowId:r3>",
+        "memberId": "<memberId:r3>",
+        "displayName": "Kabir Verma",
+        "relationToOwner": "son"
+      },
+      {
+        "rowId": "<rowId:r4>",
+        "memberId": "<memberId:r4>",
+        "displayName": "Sunita Verma",
+        "relationToOwner": "mother"
+      }
+    ]
+  }
+}

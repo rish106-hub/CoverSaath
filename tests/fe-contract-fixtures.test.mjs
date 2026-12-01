@@ -61,11 +61,11 @@ function checkFixture(contract, name, body) {
   assert.deepEqual(JSON.parse(text), JSON.parse(readFileSync(url, 'utf8')), `${contract}/${name}.json drifted from the real producer`);
 }
 
-async function world(t) {
+async function world(t, { env = ENV } = {}) {
   const fresh = await freshDatabase(t);
   const { handle, db } = fresh;
   const pool = handle.pool;
-  const services = createBackendServices(db, { env: ENV, clock: () => NOW });
+  const services = createBackendServices(db, { env, clock: () => NOW });
   const a = await seedWorld(pool, 'a');
   const b = await seedWorld(pool, 'b');
   await insert(pool, 'consent_grants', { id: 'pi-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
@@ -84,7 +84,7 @@ async function world(t) {
     async candidates() { return { holdingId: holding.id, profileVersion: 0, candidates }; },
     async confirmProduct() { return { replay: false }; },
   };
-  const server = createApiServer({ database: db, env: ENV, backendServices: { ...services, holdingProducts } });
+  const server = createApiServer({ database: db, env, backendServices: { ...services, holdingProducts } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -107,7 +107,11 @@ async function world(t) {
   ids.register(a.adult, '<adultId>');
   ids.register(a.member, '<memberId:owner>');
   const registerRows = async () => {
-    for (const row of (await pool.query('SELECT id, row_key FROM holding_members WHERE holding_id = $1', [holding.id])).rows) ids.register(row.id, `<rowId:${row.row_key}>`);
+    for (const row of (await pool.query('SELECT id, row_key, member_id FROM holding_members WHERE holding_id = $1', [holding.id])).rows) {
+      ids.register(row.id, `<rowId:${row.row_key}>`);
+      // A member created or linked by a setup answer is named after its schedule row, so the placeholder never depends on a random id.
+      if (row.member_id && row.member_id !== a.member) ids.register(row.member_id, `<memberId:${row.row_key}>`);
+    }
     for (const row of (await pool.query('SELECT id FROM household_members WHERE household_id = $1 ORDER BY id', [a.household])).rows) if (!ids.scrub(row.id).startsWith('<')) ids.register(row.id, `<memberId:${row.id.slice(-6)}>`);
   };
   return {
@@ -116,13 +120,13 @@ async function world(t) {
   };
 }
 
-test('fe-contract: setup views (policy, wait, people, fallbacks) and error bodies match the committed fixtures', opts, async t => {
+test('fe-contract: setup v2 views (policy, wait, people, consent, fallbacks) and error bodies match the committed fixtures', opts, async t => {
   const w = await world(t);
   const save = (name, response, status = 200) => {
     assert.equal(response.status, status, `${name}: ${response.text}`);
     // The UIN is on the confirm_policy item only (contract section 4.5 rule 2).
     if (name !== 'confirm-policy-with-uin') assert.equal(response.text.includes(INVENTED_UIN), false, `${name} must not carry a UIN`);
-    checkFixture('holding-setup/v1', name, { status: response.status, body: w.ids.scrub(response.data) });
+    checkFixture('holding-setup/v2', name, { status: response.status, body: w.ids.scrub(response.data) });
   };
   await w.leave({ status: 'parsed', marker: 'refreshed', reference: 'attached' });
   await w.registerRows();
@@ -152,6 +156,13 @@ test('fe-contract: setup views (policy, wait, people, fallbacks) and error bodie
   assert.equal(people.data.step, 'confirm_people');
   assert.equal(people.data.items.length, 4);
   save('confirm-people', people);
+  // The consent card: the same people view when the acting adult has no active profile_intake grant (needed true, with the grant request to post).
+  await w.pool.query("UPDATE consent_grants SET revoked_at = '2026-11-30T00:00:00.000Z' WHERE id = 'pi-a'");
+  const consentNeeded = await w.getSetup();
+  assert.deepEqual([consentNeeded.data.consent.needed, consentNeeded.data.consent.grantRequest?.purpose], [true, 'profile_intake']);
+  save('confirm-people-consent-needed', consentNeeded);
+  await w.pool.query("UPDATE consent_grants SET revoked_at = NULL WHERE id = 'pi-a'");
+  assert.equal((await w.getSetup()).data.consent.needed, false);
 
   // Errors: coded envelope { error: { code, message } } for each setup failure.
   const view = people.data;
@@ -175,6 +186,53 @@ test('fe-contract: setup views (policy, wait, people, fallbacks) and error bodie
   save('confirm-people-fallback-read-failed', await w.getSetup());
   await w.leave({ status: 'parsed', marker: 'skipped', reference: 'disabled' });
   save('confirm-people-fallback-not-read', await w.getSetup());
+});
+
+// The v2 step bodies (RM2.4): declared_conditions with a listed chip, other_conditions (flag on), and the ready summary after a dispute.
+test('fe-contract: setup v2 declared_conditions, other_conditions and ready match the committed fixtures', opts, async t => {
+  const w = await world(t, { env: { ...ENV, SETUP_OTHER_CONDITIONS_ENABLED: 'true' } });
+  const { a, holding, services } = w;
+  const save = (name, response) => {
+    assert.equal(response.status, 200, `${name}: ${response.text}`);
+    assert.equal(response.text.includes(INVENTED_UIN), false, `${name} must not carry a UIN`);
+    assert.equal(response.data.version, 'holding-setup/v2');
+    checkFixture('holding-setup/v2', name, { status: response.status, body: w.ids.scrub(response.data) });
+  };
+  // PED facts for the ready step: wait 1095 days, cover start 1 Apr 2025.
+  const wording = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
+    scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+  // The rule inputs name these fact ids, which are random, so they get stable placeholders.
+  const waiting = await services.memoryFacts.insertFact({
+    householdId: a.household, holdingId: holding.id, factKey: 'waiting_ped', tier: 'ida_wording', status: 'extracted_unverified', value: { value: { days: 1095 }, alternatives: [] },
+    consentGrantId: wording, provenance: { sourceDocumentId: a.document }, referenceRef: { refId: 'ref-ped', cacheKey: 'cache-1', version: '1', quote: 'synthetic wording quote' },
+  });
+  const start = await services.memoryFacts.insertFact({
+    householdId: a.household, adultId: a.adult, holdingId: holding.id, factKey: 'start_date', tier: 'user_declaration', status: 'user_confirmed', value: { value: { iso: '2025-04-01' }, alternatives: [] },
+    consentGrantId: 'pi-a', captureMethod: 'typed',
+  });
+  w.ids.register(waiting.fact.id, '<factId:waiting_ped>');
+  w.ids.register(start.fact.id, '<factId:start_date>');
+  await w.leave({ status: 'parsed', marker: 'refreshed', reference: 'attached' });
+  await w.registerRows();
+  await insertProfile(w);
+  const people = (await w.getSetup()).data;
+  const relation = { 'Ravi Verma': 'self', 'Asha Verma': 'spouse', 'Kabir Verma': 'son', 'Sunita Verma': 'mother' };
+  const confirmed = await w.postSetup({ step: 'confirm_people', answers: { members: people.items.map(item => ({ rowId: item.rowId, action: 'confirm', relationToOwner: relation[item.displayName] })) }, inputKind: 'tap', ifMatch: people.revision });
+  assert.equal(confirmed.status, 200, confirmed.text);
+  await w.registerRows();
+  const declared = await w.getSetup();
+  assert.equal(declared.data.step, 'declared_conditions');
+  assert.deepEqual(declared.data.items.find(item => item.displayName === 'Sunita Verma').listed, [{ conditionId: 'diabetes', label: 'Diabetes', page: 1 }]);
+  save('declared-conditions', declared);
+  // Sunita unticks her listed diabetes: a dispute is recorded and the step moves on to step 5.
+  const answered = await w.postSetup({ step: 'declared_conditions', answers: { members: declared.data.items.map(item => ({ rowId: item.rowId, keptListed: [], added: ['none'] })) }, inputKind: 'tap', ifMatch: declared.data.revision });
+  assert.equal(answered.status, 200, answered.text);
+  assert.equal(answered.data.step, 'other_conditions');
+  save('other-conditions', answered);
+  const skipped = await w.postSetup({ step: 'other_conditions', answers: { choice: 'skip' }, inputKind: 'tap', ifMatch: answered.data.revision });
+  assert.equal(skipped.data.step, 'ready');
+  assert.ok(skipped.data.summary.detailLines.some(line => line.includes('you said it does not apply')));
+  save('ready', skipped);
 });
 
 async function insertProfile(w) {

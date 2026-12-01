@@ -63,7 +63,7 @@ const agent = bodies => () => ({
   },
 });
 
-async function scenario(t) {
+async function scenario(t, { env: scenarioEnv = ENV, openablePlanName = false } = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -74,10 +74,10 @@ async function scenario(t) {
   await insert(handle.pool, 'consent_scopes', { id: 'scope-fam-anthropic', consent_grant_id: a.coverageGrant, resource_type: 'household', action: 'derive', data_category: 'insurance_question', recipient: 'anthropic' });
   const bodies = [];
   const gateway = createChatModelGateway({
-    env: { ...ENV }, router: createModelRouter({ env: ENV }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
+    env: { ...scenarioEnv }, router: createModelRouter({ env: ENV }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
     loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent(bodies),
   });
-  const services = createBackendServices(db, { env: { ...ENV }, modelGateway: gateway, clock: () => new Date(`${TODAY}T10:00:00.000Z`) });
+  const services = createBackendServices(db, { env: { ...scenarioEnv }, modelGateway: gateway, clock: () => new Date(`${TODAY}T10:00:00.000Z`) });
   const addMember = person => services.householdApp.createMember({ householdId: a.household, actorAdultId: a.adult, displayName: person.name, memberKind: 'dependent', relationship: person.relation, aliases: person.aliases });
   // The seeded owner row has a placeholder name; give it a real synthetic one.
   await handle.pool.query('UPDATE household_members SET display_name = $1, relationship = $2 WHERE id = $3', [services.columnCrypto.seal('household_members', 'display_name', a.member, 'Ravi Verma'), 'self', a.member]);
@@ -86,7 +86,7 @@ async function scenario(t) {
   const holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
   await handle.pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
   await insert(handle.pool, 'policy_profiles', { id: 'profile-fam', household_id: a.household, case_id: a.case, document_id: a.document, source_version: '1', uin: 'ABCHLIP12345V012021', uin_state: 'reported',
-    policy_name_enc: 'enc2.k1.AAAA.BBBB.CCCC', policy_name_state: 'reported', confirmation_source: 'user_statement', confirmed_at: at, confirmed_by_adult_id: a.adult });
+    policy_name_enc: openablePlanName ? services.columnCrypto.seal('policy_profiles', 'policy_name_enc', 'profile-fam', 'Synthetic Plan') : 'enc2.k1.AAAA.BBBB.CCCC', policy_name_state: 'reported', confirmation_source: 'user_statement', confirmed_at: at, confirmed_by_adult_id: a.adult });
   await handle.pool.query('UPDATE policy_holdings SET policy_profile_id = $1 WHERE id = $2', ['profile-fam', holding.id]);
   await services.fssHandoffs.link({ householdId: a.household, holdingId: holding.id, productId: 'prod_fam', versionId: VERSION, matchedBy: 'uin', confidence: 'high' });
   await services.referenceCache.put({ key: packCacheKey('pages', VERSION), body: packBody, signature: signatureFor(packBody) });
@@ -132,7 +132,7 @@ async function scenario(t) {
     await run.run((event, data) => out.push([event, data]));
     return { message, bodies: bodies.slice(before), reply: out.find(([event]) => event === 'answer')?.[1], error: out.find(([event]) => event === 'error')?.[1] };
   };
-  return { ask, bodies };
+  return { ask, bodies, services, handle, a, members, holding, principal };
 }
 
 const FAMILY_FILE = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/family-eval-v1.json', import.meta.url), 'utf8'));
@@ -226,4 +226,56 @@ test('family pipeline: stub model, synthetic household L1, T0.1 family items, de
     assert.equal(byQuestion.get("is mummy's diabetes covered").reply.card.headline, 'Mother (Sunita Verma): Diabetes Mellitus - PED wait 1095 days, covered from 31 Mar 2028.');
     assert.match(byQuestion.get('what is the PED waiting period for my wife').reply.card.headline, /^Spouse \(Asha Verma\): Hypertension - not declared to the insurer\./);
   });
+});
+
+// RM2.4 T3: the answers of step 5 (declared_to_insurer = false) and the listed-condition dispute are health statements about family members. No model
+// request may carry them: not a chat turn, and not the memory-document prose pass (POLICY_DOC_PROSE_ENABLED). The dispute is also kept out of every
+// reader that takes facts by key (scope key "listed"), so it cannot reach the facts view or the embedded passages.
+test('no model request carries a step-5 declaration, the dispute key or the dispute wording (chat turns and the prose pass)', opts, async t => {
+  const STEP5_LABEL = 'Zorblax syndrome';
+  // The document view opens the plan name, so this scenario seals a real one.
+  const s = await scenario(t, { env: { ...ENV, POLICY_DOC_PROSE_ENABLED: 'true' }, openablePlanName: true });
+  const { services, a, holding } = s;
+  const kabir = s.members.find(person => person.name === 'Kabir Verma').member;
+  const sunita = s.members.find(person => person.name === 'Sunita Verma').member;
+  await services.declarations.create({ householdId: a.household, adultId: a.adult, memberId: kabir.id, kind: 'pre_existing_disease', label: STEP5_LABEL, declaredToInsurer: false, holdingId: holding.id, consentGrantId: a.profileGrant });
+  const dispute = await services.memoryFacts.insertFact({
+    householdId: a.household, adultId: a.adult, holdingId: holding.id, memberId: sunita.id, memberScope: 'dependent', factKey: 'listed_condition_disputed', scopeKey: 'listed',
+    tier: 'user_declaration', status: 'user_confirmed', value: { value: { text: 'diabetes' }, alternatives: [] }, consentGrantId: a.profileGrant, captureMethod: 'box_confirm', provenance: { sourceDocumentId: a.document },
+  });
+  const turns = [];
+  for (const question of ["is mummy's diabetes covered", 'Does Kabu have any pre-existing condition?', 'what is the PED waiting period for my wife', 'Which member has diabetes in the policy?', ...POLICY_QUESTIONS.slice(0, 6)]) turns.push(await s.ask(question));
+  // The dispute is shown to the person (so there is something that could leak), and the model path was reached.
+  assert.ok(turns[0].reply.answer.includes('you said it does not apply'), turns[0].reply.answer);
+  assert.ok(turns.some(turn => turn.bodies.length > 0), 'the stub model was never reached in a chat turn');
+  const modelBefore = s.bodies.length;
+  const proseDocument = await services.memoryDocument.renderWithProse({ holdingId: holding.id, adultId: a.adult });
+  assert.ok(proseDocument.text.includes('you said it does not apply'), 'the document shows the dispute to its owner');
+  assert.ok(proseDocument.text.includes(STEP5_LABEL));
+  assert.ok(s.bodies.length > modelBefore, `the prose pass was not reached (${proseDocument.source}/${proseDocument.reason})`);
+  const forbidden = [STEP5_LABEL, STEP5_LABEL.toLowerCase(), 'listed_condition_disputed', 'does not apply', 'listed in the schedule', dispute.fact.id];
+  for (const body of s.bodies) for (const text of forbidden) assert.equal(body.includes(text), false, `"${text}" reached a model request`);
+});
+
+test('the dispute row is skipped by every reader that takes memory facts by key (scope key listed, not empty)', opts, async t => {
+  const { resolvedConfirmedFacts } = await import('../src/backend/services/memory-service.js');
+  const s = await scenario(t, { openablePlanName: true });
+  const { services, a, holding } = s;
+  const sunita = s.members.find(person => person.name === 'Sunita Verma').member;
+  const written = await services.memoryFacts.insertFact({
+    householdId: a.household, adultId: a.adult, holdingId: holding.id, memberId: sunita.id, memberScope: 'dependent', factKey: 'listed_condition_disputed', scopeKey: 'listed',
+    tier: 'user_declaration', status: 'user_confirmed', value: { value: { text: 'diabetes' }, alternatives: [] }, consentGrantId: a.profileGrant, captureMethod: 'box_confirm', provenance: { sourceDocumentId: a.document },
+  });
+  assert.equal(written.written, true);
+  const rows = (await services.memoryFacts.listCurrent({ householdId: a.household, adultId: a.adult, holdingId: holding.id })).facts;
+  assert.ok(rows.some(row => row.id === written.fact.id), 'the row exists in the store');
+  assert.equal(resolvedConfirmedFacts(rows, { includeUnverified: true }).some(fact => fact.factKey === 'listed_condition_disputed'), false, 'the embed and answer resolver skips it');
+  const holdingView = await services.policyHoldings.get({ householdId: a.household, adultId: a.adult, holdingId: holding.id });
+  const view = await services.holdings.facts({ holding: holdingView });
+  assert.equal(view.facts.some(fact => fact.factKey === 'listed_condition_disputed'), false, 'the facts view has no fact line for it');
+  assert.equal(JSON.stringify(view.facts).includes('diabetes'), false, 'its value is not in the facts view');
+  // Like every memory-only registry key it is listed by NAME among the keys with no fact (a registry listing, no value): the write changes nothing there.
+  assert.ok(view.unknownKeys.includes('listed_condition_disputed'));
+  const memory = await services.householdMemory.build({ householdId: a.household, adultId: a.adult });
+  assert.equal(JSON.stringify(memory).includes('listed_condition_disputed'), false, 'the cover memory has no fact line for it');
 });

@@ -38,6 +38,8 @@ const STATEMENT_STEM = Object.freeze({
   declared_employer_cover: 'Employer health cover', home_city: 'City of residence', preference_cashless: 'Preference in a hospital stay',
   preference_language: 'Preferred language', purchase_channel: 'Bought through',
   room_rent_text: 'Room rent', icu_limit_text: 'ICU charge limit',
+  // FOR LEGAL REVIEW: the stem. The key is memory-only and never reaches chat as a fact line.
+  listed_condition_disputed: 'Conditions on the schedule that this person says do not apply',
 });
 
 // Keys the plan names that are not registry keys: the same statements under the names the plan and the evals use.

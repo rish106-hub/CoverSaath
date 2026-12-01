@@ -323,3 +323,38 @@ test('memory document: People covered lists the holding_members rows with relati
   const other = await s.app.call(path(s.b.holding), { token: s.b.token });
   assert.equal(other.text.includes('Sunita'), false);
 });
+
+// RM2.4 T3: a disputed listed condition is shown with the dispute note in People covered, never as a plain listed condition, and no prose pass sees it.
+test('memory document: a listed condition the person disputes is printed with the dispute note; a replay and an undisputed member stay plain', opts, async t => {
+  const s = await world(t);
+  const { handle, db, services, a } = s;
+  const store = new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto });
+  for (const [id, name] of [['m-sunita', 'Sunita Verma'], ['m-asha', 'Asha Verma']]) {
+    await insert(handle.pool, 'household_members', { id, household_id: a.household, display_name: name, relationship_label: id === 'm-asha' ? 'Spouse' : 'Mother', member_kind: 'dependent', adult_user_id: null });
+  }
+  const read = await store.replaceRead({
+    householdId: a.household, holdingId: a.holding.id, documentId: a.document, consentGrantId: a.consent,
+    members: [
+      { rowKey: 'row-m-sunita', printedName: 'Sunita Verma', relationPrinted: 'mother', listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] }, insuredSince: null, page: 2, blockIndex: 0 },
+      { rowKey: 'row-m-asha', printedName: 'Asha Verma', relationPrinted: 'spouse', listedConditions: { ids: ['asthma'], raw: ['Asthma'] }, insuredSince: null, page: 2, blockIndex: 1 },
+    ],
+  });
+  for (const [id, relation] of [['m-sunita', 'mother'], ['m-asha', 'spouse']]) {
+    const row = read.rows.find(item => item.rowKey === `row-${id}`);
+    await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding.id, rowId: row.id, memberId: id, relationToOwner: relation, state: 'confirmed' });
+  }
+  const peopleSection = async () => (await s.app.call(path(a.holding), { token: a.token })).text.split('## People covered')[1].split('\n## ')[0];
+  assert.match(await peopleSection(), /Sunita Verma \(Mother\).*listed conditions: Diabetes Mellitus \[/, 'before the dispute the listing is plain');
+  await services.memoryFacts.insertFact({
+    householdId: a.household, adultId: a.adult, holdingId: a.holding.id, memberId: 'm-sunita', memberScope: 'dependent', factKey: 'listed_condition_disputed', scopeKey: 'listed',
+    tier: 'user_declaration', status: 'user_confirmed', value: { value: { text: 'diabetes' }, alternatives: [] }, consentGrantId: a.profileGrant, captureMethod: 'box_confirm', provenance: { sourceDocumentId: a.document },
+  });
+  const section = await peopleSection();
+  assert.match(section, /Sunita Verma \(Mother\).*listed conditions: Diabetes Mellitus \(listed in the schedule; you said it does not apply\) \[/, section);
+  assert.equal(/listed conditions: Diabetes Mellitus \[/.test(section), false, 'never a plain listed condition');
+  assert.match(section, /Asha Verma \(Spouse\).*listed conditions: Asthma \[/);
+  // The dispute row is not a fact of the document: it appears in no fact section and no open question.
+  const whole = (await s.app.call(path(a.holding), { token: a.token })).text;
+  assert.equal(whole.includes('listed_condition_disputed'), false);
+  assert.equal(whole.includes('do not apply?'), false);
+});

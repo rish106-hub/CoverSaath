@@ -36,7 +36,8 @@ function unknownResult(ruleResultId, inputs, state = 'unknown') {
  * @param {{days:number, factId:string, status:string}|null} args.waitingPed  PED wait in days from the policy facts
  * @param {{date:string, factId:string, status:string}|null} args.coverStart  policy period start
  * @param {{date:string, rowId:string}|null} args.insuredSince  member's printed insured-since date (continuous cover)
- * @param {{declaredToInsurer:boolean|null, listed:boolean, declarationId:string}|null} args.declaration
+ * @param {{declaredToInsurer:boolean|null, listed:boolean, declarationId:string, disputedListed?:boolean}|null} args.declaration
+ *   `disputedListed`: the person says a condition the schedule lists does not apply to them (RM2.4). The reading stays; the result is `conflicting`.
  * @param {string} args.today  ISO date, passed in so the rule stays pure
  */
 export function pedWaitingFor({ waitingPed = null, coverStart = null, insuredSince = null, declaration = null, today } = {}) {
@@ -47,6 +48,17 @@ export function pedWaitingFor({ waitingPed = null, coverStart = null, insuredSin
 
   const listed = declaration?.listed === true;
   const declaredToInsurer = declaration?.declaredToInsurer ?? null;
+  // A listed condition the person disputes: the schedule says yes, the person says no, and code does not pick a side. When the wait is already
+  // served, cover holds on either reading, so the normal listed result stands; otherwise the verdict is `depends`.
+  if (listed && declaration?.disputedListed === true) {
+    const undisputed = pedWaitingFor({ waitingPed, coverStart, insuredSince, declaration: { ...declaration, disputedListed: false }, today });
+    if (undisputed.state === 'served') return undisputed;
+    const disputedDays = waitingPed?.days;
+    return {
+      ruleResultId, verdict: 'depends', state: 'conflicting', coveredFrom: null,
+      values: Number.isInteger(disputedDays) && disputedDays >= 0 ? [{ kind: 'duration_days', value: disputedDays }] : [], inputs,
+    };
+  }
   if (!listed && declaredToInsurer === false) return unknownResult(ruleResultId, inputs, 'not_declared');
   // "Not sure", no answer, or no declaration at all: the wait cannot be applied to this condition.
   if (!listed && declaredToInsurer !== true) return unknownResult(ruleResultId, inputs);

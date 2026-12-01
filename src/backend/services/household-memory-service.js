@@ -1,4 +1,6 @@
 import { compose } from '../../features/household-memory/index.js';
+import { DISPUTE_FACT_KEY } from '../../features/holding-setup/index.js';
+import { disputesByMember, isDisputedLabel } from './listed-disputes-join.js';
 import { holdingsEnabled } from './holdings-flag.js';
 import { memoryEnabled } from './memory-service.js';
 
@@ -25,11 +27,11 @@ const isoDay = value => {
 };
 
 export function createHouseholdMemoryService({
-  database, holdingRepository, holdings, repository, declarations, premiums, households, policyDigests, insurerContacts, networkHospitals,
+  database, holdingRepository, holdings, repository, declarations, memoryFacts, premiums, households, policyDigests, insurerContacts, networkHospitals,
   hospitalRepository, personRecordRepository, userDataRepository, env = process.env, clock = () => new Date(),
 }) {
   for (const [name, dependency] of Object.entries({
-    database, holdingRepository, holdings, repository, declarations, premiums, households, policyDigests, insurerContacts, networkHospitals,
+    database, holdingRepository, holdings, repository, declarations, memoryFacts, premiums, households, policyDigests, insurerContacts, networkHospitals,
     hospitalRepository, personRecordRepository, userDataRepository,
   })) if (!dependency) throw new TypeError(`${name} is required.`);
 
@@ -73,7 +75,7 @@ export function createHouseholdMemoryService({
   }
 
   // Everything the composer needs for one readable holding, in the composer's input shape. A missing source stays null or [].
-  async function gatherHolding({ holding, householdId, adultId, declared }) {
+  async function gatherHolding({ holding, householdId, adultId, declared, disputeFacts }) {
     const [factsView, conflictsView, names, policy, covered] = await Promise.all([
       holdings.facts({ holding }),
       holdings.conflicts({ holding }),
@@ -118,6 +120,8 @@ export function createHouseholdMemoryService({
       digestLines: [],
       // `state` is null for the fallback "every household member" rows: those are not people covered by this policy.
       members: covered.filter(member => member.state !== null).map(member => ({
+        // The listed labels this person says do not apply (RM2.4): joined here, printed by the composer.
+        disputedConditions: (member.conditions ?? []).filter(label => isDisputedLabel(label, disputesByMember(disputeFacts, { holdingId: holding.id }).get(member.id)?.ids)),
         memberId: member.id, relationship: member.relationship ?? 'member', memberKind: member.kind === 'dependent' ? 'dependent' : 'policyholder',
         statedAge: null, dobIso: null, ageBand: member.ageBand ?? null,
         // From holding_members (T2.3): the name and listed conditions are opened in the repository; compose prints them, `confirmed` false = as printed, not yet checked.
@@ -148,12 +152,13 @@ export function createHouseholdMemoryService({
       const declarationList = holdingIds.length > 0 ? await declarations.list({ householdId, adultId }) : { declarations: [], truncated: false };
       const declared = declarationList.declarations;
       const rows = [];
+      const { facts: disputeFacts } = holdingIds.length > 0 ? await memoryFacts.listCurrent({ householdId, adultId, factKeys: [DISPUTE_FACT_KEY], tier: 'user_declaration' }) : { facts: [] };
       for (const holdingId of holdingIds) {
         const holding = await holdingRepository.getHolding({ householdId, holdingId });
         if (!holding) continue;
         const readable = await holdingRepository.readableDocuments({ householdId, documentIds: [holding.documentId] });
         if (!readable.has(holding.documentId)) { rows.push({ id: holding.id, createdAt: holding.createdAt, unreadable: true }); continue; }
-        rows.push(await gatherHolding({ holding, householdId, adultId, declared }));
+        rows.push(await gatherHolding({ holding, householdId, adultId, declared, disputeFacts }));
       }
       const readableRows = rows.filter(row => !row.unreadable);
 

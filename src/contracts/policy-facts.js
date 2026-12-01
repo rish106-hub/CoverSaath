@@ -126,6 +126,10 @@ export const POLICY_FACT_KEYS = Object.freeze([
   // ---- Text limits as printed in the schedule ("At Actuals"); a fact type each (fact-types.js), deterministic reading only ----
   mapped('room_rent_text', 'text', 'none', 'limits', 'What does the policy print for the room rent limit?', 'product_term'),
   mapped('icu_limit_text', 'text', 'none', 'limits', 'What does the policy print for the ICU charge limit?', 'product_term'),
+  // ---- The person's disagreement with a condition the schedule lists (RM2.4 T3). Memory-only, never resolved, shown or embedded as a fact:
+  // it sits under the fixed scope key 'listed' and is read only by holding setup and the member answer (src/features/holding-setup/listed-disputes.js).
+  // FOR LEGAL REVIEW: the label.
+  memory('listed_condition_disputed', 'text', 'none', 'declarations', 'Which conditions printed on the schedule does this person say do not apply?', 'household_declaration'),
 ]);
 
 export const POLICY_FACT_KEY_NAMES = Object.freeze(POLICY_FACT_KEYS.map(entry => entry.key));

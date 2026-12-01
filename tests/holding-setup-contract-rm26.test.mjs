@@ -30,11 +30,11 @@ const SCHEDULE = [
   reading('r4', 'Sunita Verma', 'mother', { listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] } }),
 ];
 
-async function world(t, { schedule = SCHEDULE, granted = false } = {}) {
+async function world(t, { schedule = SCHEDULE, granted = false, env = ENV } = {}) {
   const fresh = await freshDatabase(t);
   const { handle, db } = fresh;
   const pool = handle.pool;
-  const services = createBackendServices(db, { env: ENV, clock: () => NOW });
+  const services = createBackendServices(db, { env, clock: () => NOW });
   const a = await seedWorld(pool, 'a');
   const b = await seedWorld(pool, 'b');
   await insert(pool, 'adult_users', { id: 'adult-a2' });
@@ -56,7 +56,7 @@ async function world(t, { schedule = SCHEDULE, granted = false } = {}) {
       return { replay: false };
     },
   };
-  const server = createApiServer({ database: db, env: ENV, backendServices: { ...services, holdingProducts } });
+  const server = createApiServer({ database: db, env, backendServices: { ...services, holdingProducts } });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise(resolve => server.close(resolve)));
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -165,13 +165,14 @@ test('f: a consentGrantId in the body is never used; a foreign grant writes noth
 });
 
 test('g: every step of the machine carries holdingId equal to the path id and the three-key consent object', opts, async t => {
-  const w = await world(t, { granted: true });
+  const w = await world(t, { granted: true, env: { ...ENV, SETUP_OTHER_CONDITIONS_ENABLED: 'true' } });
   const seen = [];
   const check = view => {
     seen.push(view.step);
     assert.equal(view.holdingId, w.holding.id);
     assert.deepEqual(Object.keys(view.consent).sort(), [...KEYS].sort());
     assert.equal(view.consent.purpose, 'profile_intake');
+    assert.equal(view.version, 'holding-setup/v2');
   };
   let view = (await w.get()).data;
   check(view);
@@ -179,14 +180,14 @@ test('g: every step of the machine carries holdingId equal to the path id and th
   check(view);
   view = (await w.post({ step: 'confirm_people', answers: peopleAnswers(view), inputKind: 'tap', ifMatch: view.revision })).data;
   check(view);
-  assert.equal(view.step, 'declare_conditions');
-  view = (await w.post({ step: 'declare_conditions', answers: { members: view.items.map(item => ({ rowId: item.rowId, conditions: [item.displayName === 'Asha Verma' ? 'hypertension' : 'none'] })) }, inputKind: 'tap', ifMatch: view.revision })).data;
+  assert.equal(view.step, 'declared_conditions');
+  view = (await w.post({ step: 'declared_conditions', answers: { members: view.items.map(item => ({ rowId: item.rowId, keptListed: item.listed.map(listed => listed.conditionId), added: [item.displayName === 'Asha Verma' ? 'hypertension' : 'none'] })) }, inputKind: 'tap', ifMatch: view.revision })).data;
   check(view);
-  assert.equal(view.step, 'check_declared');
-  view = (await w.post({ step: 'check_declared', answers: { items: view.items.map(item => ({ declarationId: item.declarationId, answer: 'yes' })) }, inputKind: 'tap', ifMatch: view.revision })).data;
+  assert.equal(view.step, 'other_conditions');
+  view = (await w.post({ step: 'other_conditions', answers: { choice: 'skip' }, inputKind: 'tap', ifMatch: view.revision })).data;
   check(view);
   assert.equal(view.step, 'ready');
-  assert.deepEqual(new Set(seen), new Set(['confirm_policy', 'confirm_people', 'declare_conditions', 'check_declared', 'ready']));
+  assert.deepEqual(new Set(seen), new Set(['confirm_policy', 'confirm_people', 'declared_conditions', 'other_conditions', 'ready']));
   // (j) the UIN is on confirm_policy items[0] only.
   for (const body of [JSON.stringify(view)]) for (const uin of STUBBED_UINS) assert.equal(body.includes(uin), false, uin);
 });

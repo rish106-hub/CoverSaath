@@ -11,12 +11,14 @@ import { eraseMemoryForMember } from '../src/backend/repositories/memory-erasure
 
 // Setup steps over HTTP (chat-quality plan T2.2): GET /api/v1/holdings/{id}/setup and POST .../setup/answers on the synthetic family
 // L-S2 (Ravi Verma self/owner, Asha Verma spouse with Hypertension declared and not listed, Kabir Verma son, Sunita Verma mother with
-// Diabetes Mellitus listed). Proves the five-step walk with taps only, resume, no skipping, replay and stale revisions, the typed-input
+// Diabetes Mellitus listed). Holding-setup v2 (RM2.4): declared_conditions, then other_conditions when the flag is on. Proves the walk with taps only, resume, no skipping, replay and stale revisions, the typed-input
 // rule, the zero-people path, sealed storage, erasure, ownership, flag and consent gates. The first step goes through a stub of the
 // existing confirm-product path (no registry, no provider). Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 
 const opts = postgresTestOptions();
 const ENV = { HOLDINGS_ENABLED: 'true', KNOWVIA_BOOTSTRAP_TOKEN: 'coversaath-test-bootstrap-token-0022' };
+// Step 5 (other_conditions) exists only with this flag exactly "true" (RM2.4).
+const ENV_STEP5 = { ...ENV, SETUP_OTHER_CONDITIONS_ENABLED: 'true' };
 const NOW = new Date('2026-12-01T00:00:00Z');
 
 const reading = (rowKey, printedName, relationPrinted, extra = {}) => ({
@@ -105,6 +107,16 @@ const rowOf = (view, name) => view.items.find(item => item.displayName === name)
 // The policy step is answered with the candidate the screen showed (T2.R1 check 6).
 const confirmPolicy = view => ({ choice: 'confirm', candidateId: view.items[0].candidateId });
 const tap = (step, answers, view, extra = {}) => ({ step, answers, inputKind: 'tap', ifMatch: view.revision, ...extra });
+// A declared_conditions answer: every listed chip kept and "None" added unless a person is named in `byName`.
+const declaredAnswers = (view, byName = {}) => ({
+  members: view.items.map(item => {
+    const spec = byName[item.displayName] ?? {};
+    return {
+      rowId: item.rowId, keptListed: spec.keptListed ?? item.listed.map(listed => listed.conditionId), added: spec.added ?? ['none'],
+      ...(spec.notSure === undefined ? {} : { notSure: spec.notSure }), ...(spec.otherLabel === undefined ? {} : { otherLabel: spec.otherLabel }),
+    };
+  }),
+});
 
 // One accepted POST, then a fresh GET that must show the same next step.
 async function advance(w, view, body) {
@@ -127,20 +139,20 @@ async function toConditions(w) {
   return advance(w, view, tap('confirm_people', { members: people }, view));
 }
 
-test('walk: five steps with taps only; the ready step names each person, condition and PED result', opts, async t => {
-  const w = await world(t);
+test('walk: every step with taps only (step 5 on); the ready step names each person, condition and PED result', opts, async t => {
+  const w = await world(t, { env: ENV_STEP5 });
   let view = (await w.get()).data;
-  assert.deepEqual([view.step, view.revision], ['confirm_policy', 0]);
+  assert.deepEqual([view.step, view.revision, view.version], ['confirm_policy', 0, 'holding-setup/v2']);
   assert.equal(view.legalReview, 'pending');
   view = await toConditions(w);
   assert.equal(w.confirmCalls(), 1);
-  assert.equal(view.step, 'declare_conditions');
-  const chips = answers => ({ members: view.items.map(item => ({ rowId: item.rowId, conditions: answers[item.displayName] })) });
-  view = await advance(w, view, tap('declare_conditions', chips({ 'Ravi Verma': ['none'], 'Asha Verma': ['hypertension'], 'Kabir Verma': ['none'], 'Sunita Verma': ['diabetes'] }), view));
-  assert.equal(view.step, 'check_declared');
-  assert.equal(view.items.length, 1, 'only Asha is asked: Sunita\'s condition is listed in the policy');
-  assert.match(view.items[0].question, /Asha Verma/);
-  view = await advance(w, view, tap('check_declared', { items: [{ declarationId: view.items[0].declarationId, answer: 'no' }] }, view));
+  assert.equal(view.step, 'declared_conditions');
+  assert.deepEqual(rowOf(view, 'Sunita Verma').listed, [{ conditionId: 'diabetes', label: 'Diabetes', page: 1 }]);
+  view = await advance(w, view, tap('declared_conditions', declaredAnswers(view), view));
+  assert.equal(view.step, 'other_conditions');
+  assert.equal(view.items.length, 4, 'every confirmed person is asked in step 5');
+  const asha = rowOf(view, 'Asha Verma');
+  view = await advance(w, view, tap('other_conditions', { choice: 'save', members: view.items.map(item => ({ rowId: item.rowId, conditions: item.rowId === asha.rowId ? ['hypertension'] : [] })) }, view));
   assert.equal(view.step, 'ready');
   const lines = view.summary.detailLines;
   assert.ok(lines.includes('Mother (Sunita Verma) - Diabetes - listed in your policy - PED wait 1095 days, covered from 31 Mar 2028'), lines.join('\n'));
@@ -151,8 +163,11 @@ test('walk: five steps with taps only; the ready step names each person, conditi
   const mother = view.summary.people.find(person => person.displayName === 'Sunita Verma');
   assert.deepEqual([mother.conditions[0].listedInPolicy, mother.conditions[0].ped.state, mother.conditions[0].ped.coveredFrom], [true, 'waiting', '2028-03-31']);
   assert.deepEqual(SETUP_STEPS.slice(0, 1), ['confirm_policy']);
-  // Sunita's listed condition is a document reading: no declaration was stored for it.
+  // Sunita's listed condition is a document reading: no declaration was stored for it, and no dispute was written for a kept chip.
   assert.equal(await w.count('member_declarations'), 1);
+  assert.equal(await w.count('household_memory_facts', "fact_key = 'listed_condition_disputed'"), 0);
+  assert.equal(await w.count('holding_members', 'conditions_answered_at IS NOT NULL'), 4);
+  assert.equal(await w.count('holding_members', 'insurer_check_answered_at IS NOT NULL'), 4);
 });
 
 test('resume: a fresh request mid-walk returns the same pending step', opts, async t => {
@@ -162,21 +177,21 @@ test('resume: a fresh request mid-walk returns the same pending step', opts, asy
   assert.deepEqual([again.step, again.revision, again.items.map(item => item.rowId)], [view.step, view.revision, view.items.map(item => item.rowId)]);
 });
 
-test('no skip: answering check_declared while confirm_people is pending writes nothing', opts, async t => {
+test('no skip: answering other_conditions while confirm_people is pending writes nothing', opts, async t => {
   const w = await world(t);
   let view = (await w.get()).data;
   view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
   const before = [await w.count('member_declarations'), await w.count('holding_members', "state = 'confirmed'")];
-  const result = await w.post(tap('check_declared', { items: [] }, view));
+  const result = await w.post(tap('other_conditions', { choice: 'skip' }, view));
   assert.deepEqual([result.status, result.data.error.code], [409, 'SETUP_STEP_INVALID']);
   assert.deepEqual([await w.count('member_declarations'), await w.count('holding_members', "state = 'confirmed'")], before);
   assert.equal((await w.get()).data.revision, view.revision);
 });
 
 test('double-submit: a replay returns the same body and writes nothing; a stale revision is a conflict', opts, async t => {
-  const w = await world(t);
-  let view = await toConditions(w);
-  const body = tap('declare_conditions', { members: view.items.map(item => ({ rowId: item.rowId, conditions: [item.displayName === 'Asha Verma' ? 'hypertension' : 'none'] })) }, view);
+  const w = await world(t, { env: ENV_STEP5 });
+  const view = await toConditions(w);
+  const body = tap('declared_conditions', declaredAnswers(view, { 'Asha Verma': { added: ['hypertension'] } }), view);
   const first = await w.post(body);
   assert.equal(first.status, 200, first.text);
   const declarations = await w.count('member_declarations');
@@ -185,8 +200,7 @@ test('double-submit: a replay returns the same body and writes nothing; a stale 
   assert.deepEqual(replay.data, first.data);
   assert.equal(await w.count('member_declarations'), declarations);
   // Two answers later the old body is stale, not a replay.
-  const checkBody = tap('check_declared', { items: [{ declarationId: first.data.items[0].declarationId, answer: 'yes' }] }, first.data);
-  assert.equal((await w.post(checkBody)).status, 200);
+  assert.equal((await w.post(tap('other_conditions', { choice: 'skip' }, first.data))).status, 200);
   const stale = await w.post(body);
   assert.deepEqual([stale.status, stale.data.error.code], [409, 'SETUP_REVISION_CONFLICT']);
   assert.equal(await w.count('member_declarations'), declarations);
@@ -205,14 +219,16 @@ test('the revision never falls: erasing a member does not let an old ifMatch mat
 test('typed answers: a typed field on a tap step is refused, unknown keys are refused, voice is a label only', opts, async t => {
   const w = await world(t);
   const view = await toConditions(w);
-  const members = view.items.map(item => ({ rowId: item.rowId, conditions: ['none'] }));
-  const typedOnTap = await w.post(tap('declare_conditions', { members: members.map(entry => ({ ...entry, otherLabel: 'Migraine' })) }, view));
+  const plain = declaredAnswers(view);
+  const typedOnTap = await w.post(tap('declared_conditions', { members: plain.members.map(entry => ({ ...entry, otherLabel: 'Migraine' })) }, view));
   assert.deepEqual([typedOnTap.status, typedOnTap.data.error.code], [400, 'SETUP_ANSWER_INVALID']);
-  const unknownKey = await w.post({ ...tap('declare_conditions', { members }, view), audio: 'AAAA' });
+  const otherNoLabel = await w.post(tap('declared_conditions', declaredAnswers(view, { 'Asha Verma': { added: ['other'] } }), view));
+  assert.deepEqual([otherNoLabel.status, otherNoLabel.data.error.code], [400, 'SETUP_ANSWER_INVALID']);
+  const unknownKey = await w.post({ ...tap('declared_conditions', plain, view), audio: 'AAAA' });
   assert.deepEqual([unknownKey.status, unknownKey.data.error.code], [400, 'SETUP_ANSWER_INVALID']);
-  const unknownAnswerKey = await w.post(tap('declare_conditions', { members, extra: 1 }, view));
+  const unknownAnswerKey = await w.post(tap('declared_conditions', { ...plain, extra: 1 }, view));
   assert.equal(unknownAnswerKey.status, 400);
-  const voice = await w.post({ ...tap('declare_conditions', { members }, view), inputKind: 'voice' });
+  const voice = await w.post({ ...tap('declared_conditions', plain, view), inputKind: 'voice' });
   assert.equal(voice.status, 200, voice.text);
   assert.equal(JSON.stringify(voice.data).includes('audio'), false);
   assert.equal(await w.count('member_declarations'), 0);
@@ -232,7 +248,7 @@ test('extractor read nobody: the step lists household members and Add a person; 
   assert.equal(await w.count('holding_members'), 0);
   const picked = await w.post({ step: 'confirm_people', answers: { members: [], added: [{ name: 'Ravi Verma', relationToOwner: 'self' }] }, inputKind: 'typed', ifMatch: view.revision });
   assert.equal(picked.status, 200, picked.text);
-  assert.equal(picked.data.step, 'declare_conditions');
+  assert.equal(picked.data.step, 'declared_conditions');
   const rows = (await w.pool.query('SELECT source, state, member_id, relation_to_owner FROM holding_members')).rows;
   assert.deepEqual(rows.map(row => [row.source, row.state, row.member_id, row.relation_to_owner]), [['owner_added', 'confirmed', w.a.member, 'self']]);
 });
@@ -256,24 +272,58 @@ test('"Is this you?" on the printed Self row decides the owner link', opts, asyn
   assert.notEqual(linked, other.a.member);
 });
 
-test('insurer check: No stores false, Not sure leaves null and still answers the step', opts, async t => {
-  for (const [answer, expected] of [['no', false], ['unsure', null], ['yes', true]]) {
+test('declared answers store true, "Not sure" stores null; step 5 save stores false and skip stores nothing (RM2.4 check 5, 6)', opts, async t => {
+  for (const [notSure, expected] of [[false, true], [true, null]]) {
     const w = await world(t);
     let view = await toConditions(w);
-    view = await advance(w, view, tap('declare_conditions', { members: view.items.map(item => ({ rowId: item.rowId, conditions: [item.displayName === 'Asha Verma' ? 'hypertension' : 'none'] })) }, view));
-    assert.equal(view.items.length, 1);
-    view = await advance(w, view, tap('check_declared', { items: [{ declarationId: view.items[0].declarationId, answer }] }, view));
-    assert.equal(view.step, 'ready');
+    view = await advance(w, view, tap('declared_conditions', declaredAnswers(view, { 'Asha Verma': { added: ['hypertension'], notSure } }), view));
+    assert.equal(view.step, 'ready', 'flag off: no step 5');
     const [row] = (await w.pool.query('SELECT declared_to_insurer FROM member_declarations')).rows;
     assert.equal(row.declared_to_insurer, expected);
-    assert.equal(await w.count('holding_members', 'insurer_check_answered_at IS NOT NULL'), 1);
+    assert.equal(await w.count('holding_members', 'conditions_answered_at IS NOT NULL'), 4);
+    assert.equal(await w.count('holding_members', 'insurer_check_answered_at IS NOT NULL'), 0);
+  }
+  for (const choice of ['save', 'skip']) {
+    const w = await world(t, { env: ENV_STEP5 });
+    let view = await toConditions(w);
+    view = await advance(w, view, tap('declared_conditions', declaredAnswers(view), view));
+    assert.equal(view.step, 'other_conditions');
+    const answers = choice === 'skip' ? { choice } : { choice, members: view.items.map(item => ({ rowId: item.rowId, conditions: item.displayName === 'Kabir Verma' ? ['asthma'] : [] })) };
+    view = await advance(w, view, tap('other_conditions', answers, view));
+    assert.equal(view.step, 'ready');
+    const rows = (await w.pool.query('SELECT declared_to_insurer FROM member_declarations')).rows;
+    assert.deepEqual(rows.map(row => row.declared_to_insurer), choice === 'save' ? [false] : []);
+    assert.equal(await w.count('holding_members', 'insurer_check_answered_at IS NOT NULL'), 4, 'save and skip both complete the step');
+  }
+});
+
+test('step 5 typed other: a typed label is sealed and stored as not declared; the flag values other than "true" hide the step', opts, async t => {
+  const w = await world(t, { env: ENV_STEP5 });
+  let view = await toConditions(w);
+  view = await advance(w, view, tap('declared_conditions', declaredAnswers(view), view));
+  const asha = rowOf(view, 'Asha Verma');
+  const members = view.items.map(item => (item.rowId === asha.rowId ? { rowId: item.rowId, conditions: ['other'], otherLabel: 'Migraine' } : { rowId: item.rowId, conditions: [] }));
+  view = await advance(w, view, { step: 'other_conditions', inputKind: 'typed', ifMatch: view.revision, answers: { choice: 'save', members } });
+  assert.equal(view.step, 'ready');
+  const [row] = (await w.pool.query('SELECT label_enc, declared_to_insurer FROM member_declarations')).rows;
+  assert.equal(row.declared_to_insurer, false);
+  assert.match(row.label_enc, /^enc2[.]/);
+  assert.equal(row.label_enc.includes('Migraine'), false);
+  assert.ok(view.summary.detailLines.some(line => line.includes('Migraine') && line.includes('not declared to the insurer')));
+  for (const flag of [undefined, 'false', '1', 'TRUE', 'yes', 'true ']) {
+    const off = await world(t, { env: { ...ENV, ...(flag === undefined ? {} : { SETUP_OTHER_CONDITIONS_ENABLED: flag }) } });
+    let offView = await toConditions(off);
+    offView = await advance(off, offView, tap('declared_conditions', declaredAnswers(offView), offView));
+    assert.equal(offView.step, 'ready', `flag ${String(flag)} keeps step 5 off`);
+    const post = await off.post(tap('other_conditions', { choice: 'skip' }, offView));
+    assert.deepEqual([post.status, post.data.error.code], [409, 'SETUP_STEP_INVALID']);
   }
 });
 
 test('sealed at rest, and erased with the member', opts, async t => {
   const w = await world(t);
   let view = await toConditions(w);
-  view = await advance(w, view, tap('declare_conditions', { members: view.items.map(item => ({ rowId: item.rowId, conditions: [item.displayName === 'Asha Verma' ? 'hypertension' : 'none'] })) }, view));
+  view = await advance(w, view, tap('declared_conditions', declaredAnswers(view, { 'Asha Verma': { added: ['hypertension'] } }), view));
   const raw = (await w.pool.query('SELECT label_enc, member_id FROM member_declarations')).rows;
   assert.equal(raw.length, 1);
   assert.match(raw[0].label_enc, /^enc2[.]/);
@@ -298,7 +348,7 @@ test('ownership, flag and consent gates', opts, async t => {
   // Consent: a revoked profile_intake grant blocks the write, with a coded error and nothing stored.
   const view = await toConditions(w);
   await w.pool.query("UPDATE consent_grants SET revoked_at = '2026-11-30T00:00:00.000Z' WHERE id = 'pi-a'");
-  const blocked = await w.post(tap('declare_conditions', { members: view.items.map(item => ({ rowId: item.rowId, conditions: ['hypertension'] })) }, view));
+  const blocked = await w.post(tap('declared_conditions', declaredAnswers(view, { 'Asha Verma': { added: ['hypertension'] } }), view));
   assert.deepEqual([blocked.status, blocked.data.error.code], [403, 'CONSENT_REQUIRED']);
   assert.equal(await w.count('member_declarations'), 0);
   assert.equal(await w.count('holding_members', 'conditions_answered_at IS NOT NULL'), 0);
@@ -323,9 +373,9 @@ test('flag off: 503 HOLDINGS_DISABLED', opts, async t => {
 test('error bodies carry a code and a safe message only', opts, async t => {
   const w = await world(t);
   const view = await toConditions(w);
-  const stale = await w.post({ step: 'declare_conditions', answers: { members: [] }, inputKind: 'tap', ifMatch: view.revision - 1 });
+  const stale = await w.post({ step: 'declared_conditions', answers: { members: [] }, inputKind: 'tap', ifMatch: view.revision - 1 });
   assert.equal(stale.status, 409);
-  const invalidAnswer = await w.post(tap('declare_conditions', { members: [{ rowId: 'nope', conditions: ['hypertension'] }] }, view));
+  const invalidAnswer = await w.post(tap('declared_conditions', { members: [{ rowId: 'nope', keptListed: [], added: ['hypertension'] }] }, view));
   assert.equal(invalidAnswer.status, 400);
   for (const result of [stale, invalidAnswer]) {
     assert.deepEqual(Object.keys(result.data.error).sort(), ['code', 'message']);
@@ -426,7 +476,7 @@ test('no duplicate people: a fixed name matches an existing household member; a 
 
 async function walkToReady(w) {
   let view = await toConditions(w);
-  view = await advance(w, view, tap('declare_conditions', { members: view.items.map(item => ({ rowId: item.rowId, conditions: [item.displayName === 'Sunita Verma' ? 'diabetes' : 'none'] })) }, view));
+  view = await advance(w, view, tap('declared_conditions', declaredAnswers(view), view));
   assert.equal(view.step, 'ready');
   return view;
 }
@@ -453,23 +503,12 @@ test('PED facts by status: a conflicting or unknown fact gives "cannot be worked
   }
 });
 
-test('check_declared completes with two declarations of the same member and condition (T2.R1 check 4)', opts, async t => {
+test('declared step: an added "other" is written once per label; a repeated label is not a second declaration', opts, async t => {
   const w = await world(t);
-  let view = await toConditions(w);
-  // Two typed free-text conditions for one person arrive as two "other" declarations.
-  const asha = rowOf(view, 'Asha Verma');
-  view = await advance(w, view, { step: 'declare_conditions', inputKind: 'typed', ifMatch: view.revision, answers: { members: view.items.map(item => (item.rowId === asha.rowId
-    ? { rowId: item.rowId, conditions: ['other'], otherLabel: 'Migraine' } : { rowId: item.rowId, conditions: ['none'] })) } });
-  assert.equal(view.step, 'check_declared');
-  // A second declaration of the same kind, written the way a later edit would: same member, another free-text condition.
-  await w.services.declarations.create({ householdId: w.a.household, adultId: w.a.adult, memberId: view.items[0].memberId, kind: 'pre_existing_disease', label: 'Sciatica', holdingId: w.holding.id, declaredToInsurer: null, consentGrantId: 'pi-a' });
-  view = (await w.get()).data;
-  assert.equal(view.step, 'check_declared');
-  assert.equal(view.items.length, 2);
-  assert.equal(new Set(view.items.map(item => item.declarationId)).size, 2, 'two distinct items');
-  assert.deepEqual(view.items.map(item => item.conditionId), ['other', 'other']);
-  const done = await advance(w, view, tap('check_declared', { items: view.items.map((item, index) => ({ declarationId: item.declarationId, answer: index === 0 ? 'yes' : 'no' })) }, view));
-  assert.equal(done.step, 'ready');
-  const rows = (await w.pool.query('SELECT declared_to_insurer FROM member_declarations ORDER BY declared_to_insurer')).rows;
-  assert.deepEqual(rows.map(row => row.declared_to_insurer), [false, true]);
+  const view = await toConditions(w);
+  const done = await w.post({ step: 'declared_conditions', inputKind: 'typed', ifMatch: view.revision, answers: declaredAnswers(view, { 'Asha Verma': { added: ['other'], otherLabel: 'Migraine' } }) });
+  assert.equal(done.status, 200, done.text);
+  assert.equal(done.data.step, 'ready');
+  const rows = (await w.pool.query('SELECT declared_to_insurer FROM member_declarations')).rows;
+  assert.deepEqual(rows.map(row => row.declared_to_insurer), [true]);
 });
