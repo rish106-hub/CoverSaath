@@ -115,6 +115,10 @@ export function selectInsurerModelLines({ floorLines, ranked, modelCap, charBudg
   return [...floorLines, ...rankedTaken].slice(0, Math.max(modelCap, floorLines.length));
 }
 const WORDING_WAIT_RESERVE_MS = 12000;
+// T3.8e (M2 run): the turn deadline is 25 s but one model call may run 30 s, so a slow call used to time the whole turn out while a code answer was
+// ready. The router gets its own short budget, and an answer call must stop this long before the turn deadline so the code answer can still be served.
+export const ROUTER_BUDGET_MS = 6000;
+export const MODEL_ANSWER_RESERVE_MS = 4000;
 /**
  * True when a model answer rests only on stored facts of other topics than the one asked, although a stored fact of the asked topic exists and the
  * model cites no passage or insurer line (a waiting-period question answered with the room rent limit). Code rejects such an answer and the code answer
@@ -507,7 +511,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       let memoLoad;
       const gated = (await gateTextForHousehold(message, { householdId, loadKnownIdentifiers: () => (memoLoad ??= loadKnownIdentifiers(householdId)) })).gated;
       const input = sealModelInput('intent_classify', { payload: { text: gated, intents: [...CHAT_INTENTS] } });
-      const result = await gateway.callRouted({ task: 'intent_classify', input, householdId, signal, authorize: chatAuthorizer({ householdId, adultId }) });
+      const budgetSignal = AbortSignal.timeout(ROUTER_BUDGET_MS);
+      const callSignal = signal ? AbortSignal.any([signal, budgetSignal]) : budgetSignal;
+      let result;
+      try {
+        result = await gateway.callRouted({ task: 'intent_classify', input, householdId, signal: callSignal, authorize: chatAuthorizer({ householdId, adultId }) });
+      } catch (error) {
+        // Only the router's own budget turns into ROUTER_TIMEOUT; a turn abort keeps its own error, whatever the gateway rethrew.
+        if (budgetSignal.aborted && !signal?.aborted) { const timeout = new Error('router budget exceeded'); timeout.code = 'ROUTER_TIMEOUT'; throw timeout; }
+        throw error;
+      }
       if (result.metadata.calls === 0) return null;
       return readRoute(result.output);
     } catch (error) {
@@ -581,15 +594,23 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     let attempts = 0;
     const authorizeFor = chatAuthorizer({ householdId, adultId });
     const authorize = async provider => { const grant = await authorizeFor(provider); if (grant) attempts += 1; return grant; };
+    // T3.8e: keep MODEL_ANSWER_RESERVE_MS of the turn for the code answer. Too little time left: no call at all.
+    const hasDeadline = typeof deadlineAt === 'number';
+    const callDeadlineAt = hasDeadline ? deadlineAt - MODEL_ANSWER_RESERVE_MS : null;
+    if (hasDeadline && callDeadlineAt - Date.now() <= 0) return { failed: 'provider_failure', errorClass: 'timeout', calls: 0 };
+    const budgetSignal = hasDeadline ? AbortSignal.timeout(Math.max(0, callDeadlineAt - Date.now())) : null;
+    const callSignal = budgetSignal ? (signal ? AbortSignal.any([signal, budgetSignal]) : budgetSignal) : signal;
     try {
-      if (gateway.callRouted) result = await gateway.callRouted({ task: 'chat_answer', input, householdId, signal, authorize, retryTransient: true, deadlineAt });
+      if (gateway.callRouted) result = await gateway.callRouted({ task: 'chat_answer', input, householdId, signal: callSignal, authorize, retryTransient: true, deadlineAt: callDeadlineAt });
       else {
         // A gateway without a failover chain (a test fixture): one call, still under the anthropic grant.
         const authorization = await authorize('anthropic');
         if (!authorization) return { failed: 'consent_required', calls: 0, errorClass: 'consent_required' };
-        result = { ...(await gateway.call({ task: 'chat_answer', input, householdId, signal })), authorization };
+        result = { ...(await gateway.call({ task: 'chat_answer', input, householdId, signal: callSignal })), authorization };
       }
     } catch (error) {
+      // The call's own budget fired and the turn did not: serve the code answer, whatever the gateway threw (it may rethrow a raw abort without a code).
+      if (budgetSignal?.aborted && !signal?.aborted) return { failed: 'provider_failure', errorClass: 'timeout', calls: Math.max(attempts, 1) };
       // A refused budget or consent stopped before any dispatch; a provider_failure ran at least one attempt (retries and failover included).
       if (error?.code) return { failed: error.code, errorClass: failureClass(error), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
       throw error;

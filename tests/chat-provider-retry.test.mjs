@@ -113,7 +113,8 @@ test('G10 in a chat turn: transient then success is a model answer; a 400 or a l
   assert.equal(hard.answer.model_status, 'provider_failure');
   assert.equal(hard.state.calls, 1);
   assert.match(hard.answer.answer, /dialysis/i, 'the deterministic insurer answer stands');
-  const late = await turn([transient(503)], { env: { CHAT_TURN_DEADLINE_MS: '2000' } });
+  // T3.8e: the answer call stops 4 s before the turn deadline, so 6.5 s leaves under 3 s for the call: one attempt, no retry.
+  const late = await turn([transient(503)], { env: { CHAT_TURN_DEADLINE_MS: '6500' } });
   assert.equal(late.state.calls, 1);
   assert.equal(late.answer.answer_source, 'deterministic');
   let checks = 0;

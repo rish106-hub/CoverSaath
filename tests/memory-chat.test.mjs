@@ -826,17 +826,32 @@ const hangingAgent = seen => sent => settings => ({
 });
 const turnCount = s => s.count('chat_turns');
 
-test('deadline: a slow model call ends in CHAT_TURN_TIMEOUT, the call is aborted and nothing is stored', opts, async t => {
+// T3.8e: the answer call is cut MODEL_ANSWER_RESERVE_MS before the turn deadline, so a hung answer call no longer times the turn out: the code answer is served.
+test('deadline: a hung answer call is cut before the turn deadline, the code answer is served and the turn is stored', opts, async t => {
   const seen = [];
   const s = await scenario(t, { env: DEADLINE_ENV, agent: hangingAgent(seen) });
   const conversation = await s.thread();
   const started = Date.now();
   const out = await s.rawTurn({ threadId: conversation.id, body: { message: 'what is the room rent limit?' } });
   assert.ok(Date.now() - started < 2500, 'ends near the deadline, not at the model');
+  assert.deepEqual(out.filter(([event]) => event === 'error'), [], 'no timeout error');
+  assert.equal(answerOf(out).answer_source, 'deterministic');
+  assert.equal(seen.length, 0, 'the deadline is inside the reserve, so the model is not called');
+  assert.equal(await turnCount(s), 2, 'one user turn and one assistant turn');
+});
+
+// A hung router with a deadline below ROUTER_BUDGET_MS is the way to reach the turn abort now.
+test('deadline: a turn abort ends in CHAT_TURN_TIMEOUT, the router call is aborted and nothing is stored', opts, async t => {
+  const seen = [];
+  const s = await scenario(t, { env: { ...DEADLINE_ENV, CHAT_ROUTER_ENABLED: 'true' }, agent: hangingAgent(seen) });
+  const conversation = await s.thread();
+  const started = Date.now();
+  const out = await s.rawTurn({ threadId: conversation.id, body: { message: 'room rant ki limit kya hai?' } });
+  assert.ok(Date.now() - started < 2500, 'ends near the deadline, not at the model');
   assert.deepEqual(out.filter(([event]) => event === 'error'), [['error', { code: 'CHAT_TURN_TIMEOUT' }]]);
   assert.ok(!out.some(([event]) => event === 'answer' || event === 'done' || event === 'delta'), 'no partial answer');
-  assert.equal(seen.length, 1, 'the model was called');
-  assert.equal(seen[0]?.aborted, true, 'the model call received an aborted signal');
+  assert.equal(seen.length, 1, 'the router was called');
+  assert.equal(seen[0]?.aborted, true, 'the router call received an aborted signal');
   await new Promise(resolve => setTimeout(resolve, 150)); // a straggling body must not store or emit anything late
   assert.equal(await turnCount(s), 0);
   assert.equal(await s.count('retrieval_traces'), 0);
@@ -866,10 +881,18 @@ test('deadline: heartbeat is the first event, repeats while waiting, and meta pr
 
 test('deadline: the same message sent again after a timeout is a clean turn (one stored exchange, no duplicate)', opts, async t => {
   let slow = true;
-  const agent = sent => settings => (slow ? hangingAgent([])(sent)(settings) : answerStub(sent)(settings));
-  const s = await scenario(t, { env: DEADLINE_ENV, agent });
+  // After the slow phase the router answers with a valid route (as in chat-router.test.mjs), so the retry reaches the answer model.
+  const answering = sent => settings => ({
+    async generate(args) {
+      if (parseRenderedReference(args.prompt).payload.intents) return { output: { status: 'extracted_unverified', intent: 'coverage_question', canonical_question: 'What is the room rent limit?', sources: ['memory_fact'] }, totalUsage: { inputTokens: 40, outputTokens: 20 } };
+      return answerStub(sent)(settings).generate(args);
+    },
+  });
+  const agent = sent => settings => (slow ? hangingAgent([])(sent)(settings) : answering(sent)(settings));
+  // 5.5 s: below ROUTER_BUDGET_MS (so the hung router ends in the turn abort) and above MODEL_ANSWER_RESERVE_MS (so the retry may call the model).
+  const s = await scenario(t, { env: { ...DEADLINE_ENV, CHAT_TURN_DEADLINE_MS: '5500', CHAT_ROUTER_ENABLED: 'true' }, agent });
   const conversation = await s.thread();
-  const body = { message: 'what is the room rent limit?' };
+  const body = { message: 'room rant ki limit kya hai?' };
   const first = await s.rawTurn({ threadId: conversation.id, body });
   assert.equal(first.find(([event]) => event === 'error')[1].code, 'CHAT_TURN_TIMEOUT');
   assert.equal(await turnCount(s), 0);
