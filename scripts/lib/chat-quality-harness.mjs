@@ -111,7 +111,7 @@ export function stubHouseholdMemory() {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true ? familyPorts(familyRowState) : null;
   if (familyOn) ownFacts = FAMILY_FACTS;
@@ -121,7 +121,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async getHolding() { return { id: HOLDING, documentId: DOCUMENT }; },
     async confirmedNames() { return new Map(); },
     async currentMemory() { return factRows(ownFacts); },
-    async ownFactSources() { return new Map(); },
+    // Opt-in: an ownFacts entry may carry `page` and `quote` (the printed place of the reading). Entries without them add nothing, so every existing caller keeps an empty map.
+    async ownFactSources() { return new Map(ownFacts.flatMap((fact, index) => (fact.page === undefined ? [] : [[`fact-${index}`, { documentId: DOCUMENT, page: fact.page, quote: fact.quote }]]))); },
     async listConflicts() { return []; },
     async linkedDocuments() { return []; },
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
@@ -151,7 +152,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     chatRepository: {
       async getThread() { return { id: 'thread-quality', householdId: HOUSEHOLD, holdingId: HOLDING }; },
       ...(familyOn ? { households: familyOn.households } : {}),
-      async mayReadHoldingFacts() { return true; },
+      // Opt-in `mayReadFacts: false` plays a non-owner member (holding facts are owner-only).
+      async mayReadHoldingFacts() { return mayReadFacts; },
       async recentTurns() { return []; },
       async appendExchange() { return { assistantTurnId: 'turn-quality' }; },
     },
@@ -161,6 +163,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     gateway, insurerWording: createInsurerWording({ fssHandoffs, referenceCache, holdingRepository }),
     loadKnownIdentifiers: async () => [], env: fullEnv, onEvent,
     ...(householdMemory ? { householdMemory: householdMemory === true ? stubHouseholdMemory() : householdMemory } : {}),
+    // The family clock still wins when `family` is true; a plain `clock` (a Date or an ISO string) only fixes "today" for date arithmetic.
+    ...(clock !== null && !familyOn ? { clock: () => new Date(clock) } : {}),
     ...(familyOn ? { holdingMemberRepository: familyOn.holdingMemberRepository, getDeclarations: familyOn.getDeclarations, clock: () => new Date(FAMILY_TODAY) } : {}),
   });
   return {

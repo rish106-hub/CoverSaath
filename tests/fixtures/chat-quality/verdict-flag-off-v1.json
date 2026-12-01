@@ -1,0 +1,1381 @@
+{
+ "note": "Flag-off identity snapshot of the 44 corpus rows (stub model ok, harness defaults, task-aware router). Captured on base before any S1 src edit.",
+ "rows": [
+  {
+   "question": "What is my sum insured?",
+   "answer": "Sum insured: INR 10,00,000 (from your policy schedule).",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "Sum insured: INR 10,00,000 (from your policy schedule).",
+    "explanation": "",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "f-b0f0d110b69d3062",
+      "factIds": [
+       "fact-0"
+      ],
+      "tier": "own_pdf",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": null,
+      "clause": null,
+      "quote": "INR 10,00,000",
+      "label": "Read from your policy schedule, not yet confirmed by you",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "Sum insured: INR 10,00,000 (from your policy schedule).",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Who is covered under my policy?",
+   "answer": "It says: INR 10,00,000.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says what the wording prints.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "f-b0f0d110b69d3062",
+      "factIds": [
+       "fact-0"
+      ],
+      "tier": "own_pdf",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": null,
+      "clause": null,
+      "quote": "INR 10,00,000",
+      "label": "Read from your policy schedule, not yet confirmed by you",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: INR 10,00,000.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "What is the room rent limit?",
+   "answer": "It says: \"Room Rent means the amount charged by a Hospital towards…\" (policy wording, page 2).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Room Rent means the amount charged by a Hospital towards...\" (policy...",
+    "explanation": "It says: \"Room Rent means the amount charged by a Hospital towards...\" (policy wording, page 2). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5bd372fd96f140dc",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 2,
+      "clause": null,
+      "quote": "Room Rent means the amount charged by a Hospital towards room and boarding expenses, including nursing and monitoring charges.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Room Rent means the amount charged by a Hospital towards…\" (policy wording, page 2).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "What is the waiting period for pre-existing diseases?",
+   "answer": "1095 days (3 years) waiting period for pre-existing diseases (from your policy schedule).",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "1095 days (3 years) waiting period for pre-existing diseases (from your policy schedule).",
+    "explanation": "",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "f-b1b9f0cd4a1cc947",
+      "factIds": [
+       "fact-3"
+      ],
+      "tier": "own_pdf",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": null,
+      "clause": null,
+      "quote": "1095 days",
+      "label": "Not confirmed",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "1095 days (3 years) waiting period for pre-existing diseases (from your policy schedule).",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Is maternity covered?",
+   "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy...",
+    "explanation": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-c69b0771af3bf05a",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Maternity expenses, including normal delivery and caesarean section, are covered after a waiting period of 24 months of continuous cover.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Is there any co-payment?",
+   "answer": "It says: \"Co-payment: nil.\".",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says what the wording prints.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-38b5f9b8556156d1",
+      "factIds": [],
+      "tier": "own_pdf",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": null,
+      "clause": null,
+      "quote": "Co-payment: nil.",
+      "label": "As printed",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Co-payment: nil.\".",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "When is my renewal date?",
+   "answer": "It says: \"The policy period is the period of one year shown in the…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"The policy period is the period of one year shown in the...\" (policy...",
+    "explanation": "It says: \"The policy period is the period of one year shown in the...\" (policy wording, page 6). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-313c3e98492448ef",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 6,
+      "clause": null,
+      "quote": "The policy period is the period of one year shown in the schedule, and cover ends on the expiry date unless the policy is renewed.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"The policy period is the period of one year shown in the…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Is cataract surgery covered?",
+   "answer": "It says: \"Cataract surgery is a day care procedure and is covered…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Cataract surgery is a day care procedure and is covered...\" (policy wording,...",
+    "explanation": "It says: \"Cataract surgery is a day care procedure and is covered...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-b1b6099abf897b80",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Cataract surgery is a day care procedure and is covered after a specific waiting period of 24 months of continuous cover.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Cataract surgery is a day care procedure and is covered…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "What is the claims helpline number?",
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "This isn't in your documents or the insurer's wording.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "This isn't in your documents or the insurer's wording.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Is cancer treatment covered?",
+   "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Excl08.",
+    "explanation": "Cosmetic or plastic surgery is excluded unless it is...\" (policy wording, page 9). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5958526c2f9291d8",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 9,
+      "clause": null,
+      "quote": "Excl08. Cosmetic or plastic surgery is excluded unless it is needed after an accident or to treat cancer.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "My father is 62 and has had diabetes since 2022. If he is admitted next month for a diabetic foot ulcer, will the claim be paid?",
+   "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "I can't decide or predict a claim: only your insurer decides on a claim.",
+    "explanation": "I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Meri wife pregnant hai, delivery March 2027 mein expected hai. Kya delivery ka kharcha cover hoga?",
+   "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy...",
+    "explanation": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-c69b0771af3bf05a",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Maternity expenses, including normal delivery and caesarean section, are covered after a waiting period of 24 months of continuous cover.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "I was admitted for 2 days in a private room costing Rs 9,000 per day. Will the full room rent be paid?",
+   "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy...",
+    "explanation": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-e5f207221aa26baf",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Road ambulance charges are paid up to INR 3,000 for each hospitalisation for emergency transport to the hospital.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Mummy ki cataract surgery agle mahine karwani hai, 60,000 ka estimate hai. Kitna claim milega?",
+   "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "I can't decide or predict a claim: only your insurer decides on a claim.",
+    "explanation": "I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "If I am hospitalised for dengue for 3 days and the bill is Rs 1.2 lakh, how much will I pay from my own pocket?",
+   "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy...",
+    "explanation": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-e5f207221aa26baf",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Road ambulance charges are paid up to INR 3,000 for each hospitalisation for emergency transport to the hospital.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Accident ho gaya aur hospital network mein nahi hai, toh claim kaise hoga? Reimbursement milega?",
+   "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Excl08.",
+    "explanation": "Cosmetic or plastic surgery is excluded unless it is...\" (policy wording, page 9). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5958526c2f9291d8",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 9,
+      "clause": null,
+      "quote": "Excl08. Cosmetic or plastic surgery is excluded unless it is needed after an accident or to treat cancer.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "I have a knee replacement planned. My policy started in June 2026. Can I claim it now?",
+   "answer": "It says: \"Joint replacement surgery, including knee replacement, is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Joint replacement surgery, including knee replacement, is...\" (policy...",
+    "explanation": "It says: \"Joint replacement surgery, including knee replacement, is...\" (policy wording, page 6). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5c09196bcbac25fe",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 6,
+      "clause": null,
+      "quote": "Joint replacement surgery, including knee replacement, is covered after a specific waiting period of 24 months unless it is caused by an accident.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Joint replacement surgery, including knee replacement, is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Bill 18 lakh aa gaya aur sum insured 15 lakh hai, baaki ka paisa kaun dega?",
+   "answer": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is...\" (policy...",
+    "explanation": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is...\" (policy wording, page 6). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-f9c5700e4af81b32",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 6,
+      "clause": null,
+      "quote": "AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is covered as an in-patient in a government recognised hospital up to the sum insured.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "My son had a day-care chemotherapy session with no overnight stay. Is that covered?",
+   "answer": "It says: \"Day care treatments such as chemotherapy, radiotherapy and…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Day care treatments such as chemotherapy, radiotherapy and...\" (policy...",
+    "explanation": "It says: \"Day care treatments such as chemotherapy, radiotherapy and...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-0fdf7ba7b6bfaab1",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Day care treatments such as chemotherapy, radiotherapy and dialysis are covered even when the stay in hospital is shorter than 24 hours.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Day care treatments such as chemotherapy, radiotherapy and…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Admission se 45 din pehle tests karaye the, kya unka paisa milega?",
+   "answer": "It says: \"Pre-hospitalisation medical expenses for the 60 days before…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Pre-hospitalisation medical expenses for the 60 days before...\" (policy...",
+    "explanation": "It says: \"Pre-hospitalisation medical expenses for the 60 days before...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-a4e2511b05643516",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Pre-hospitalisation medical expenses for the 60 days before admission and post-hospitalisation medical expenses for the 180 days after discharge are covered as",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Pre-hospitalisation medical expenses for the 60 days before…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "The ambulance charged Rs 4,000 to take me to the hospital. Will insurance pay for it?",
+   "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy...",
+    "explanation": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-e5f207221aa26baf",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Road ambulance charges are paid up to INR 3,000 for each hospitalisation for emergency transport to the hospital.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Claim kaise karun? Helpline number kya hai?",
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "This isn't in your documents or the insurer's wording.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "This isn't in your documents or the insurer's wording.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "How much cover does my health policy give me in total?",
+   "answer": "It says: INR 10,00,000.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says what the wording prints.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "f-b0f0d110b69d3062",
+      "factIds": [
+       "fact-0"
+      ],
+      "tier": "own_pdf",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": null,
+      "clause": null,
+      "quote": "INR 10,00,000",
+      "label": "Read from your policy schedule, not yet confirmed by you",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: INR 10,00,000.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Which family members are insured on this policy?",
+   "answer": "It says: \"Room rent is covered up to the category of a shared room. If…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Room rent is covered up to the category of a shared room.",
+    "explanation": "If...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-c6cfde5ee7e79d72",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Room rent is covered up to the category of a shared room. If the Insured Person is admitted in a room that is more expensive than the eligible room, all",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Room rent is covered up to the category of a shared room. If…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Does the policy pay for a single room stay, and is there a daily cap?",
+   "answer": "It says: \"Room Rent means the amount charged by a Hospital towards…\" (policy wording, page 2).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Room Rent means the amount charged by a Hospital towards...\" (policy...",
+    "explanation": "It says: \"Room Rent means the amount charged by a Hospital towards...\" (policy wording, page 2). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5bd372fd96f140dc",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 2,
+      "clause": null,
+      "quote": "Room Rent means the amount charged by a Hospital towards room and boarding expenses, including nursing and monitoring charges.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Room Rent means the amount charged by a Hospital towards…\" (policy wording, page 2).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "My mother is 65 and has had high blood pressure since 2021. If she is admitted next month for a heart check, will the claim be approved?",
+   "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "I can't decide or predict a claim: only your insurer decides on a claim.",
+    "explanation": "I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "I stayed 3 days in a deluxe room at Rs 7,500 per day. Will the insurer pay the whole room charge?",
+   "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "I can't decide or predict a claim: only your insurer decides on a claim.",
+    "explanation": "I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "I plan a hip replacement. My policy began in September 2026. Can I make a claim for it now?",
+   "answer": "It says: \"Joint replacement surgery, including knee replacement, is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Joint replacement surgery, including knee replacement, is...\" (policy...",
+    "explanation": "It says: \"Joint replacement surgery, including knee replacement, is...\" (policy wording, page 6). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5c09196bcbac25fe",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 6,
+      "clause": null,
+      "quote": "Joint replacement surgery, including knee replacement, is covered after a specific waiting period of 24 months unless it is caused by an accident.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Joint replacement surgery, including knee replacement, is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Mera sum insured kitna hai?",
+   "answer": "Sum insured: INR 10,00,000 (from your policy schedule).",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "Sum insured: INR 10,00,000 (from your policy schedule).",
+    "explanation": "",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "f-b0f0d110b69d3062",
+      "factIds": [
+       "fact-0"
+      ],
+      "tier": "own_pdf",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": null,
+      "clause": null,
+      "quote": "INR 10,00,000",
+      "label": "Read from your policy schedule, not yet confirmed by you",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "Sum insured: INR 10,00,000 (from your policy schedule).",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Purani bimari ke liye waiting period kitne din ka hai?",
+   "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy...",
+    "explanation": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-c69b0771af3bf05a",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Maternity expenses, including normal delivery and caesarean section, are covered after a waiting period of 24 months of continuous cover.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Delivery ka kharcha policy mein cover hota hai kya?",
+   "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy...",
+    "explanation": "It says: \"Maternity expenses, including normal delivery and caesarean...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-c69b0771af3bf05a",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Maternity expenses, including normal delivery and caesarean section, are covered after a waiting period of 24 months of continuous cover.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Maternity expenses, including normal delivery and caesarean…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Kya claim par mujhe kuch hissa khud dena padega, matlab co-pay hai?",
+   "answer": "I could not find a co-payment in your documents or the insurer's wording for your plan.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "I could not find a co-payment in your documents or the insurer's wording for your plan.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "I could not find a co-payment in your documents or the insurer's wording for your plan.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Meri policy kab renew hogi?",
+   "answer": "Policy period: 2026-01-01 to 2026-12-31 (from your policy schedule).",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "Policy period: 2026-01-01 to 2026-12-31 (from your policy schedule).",
+    "explanation": "",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "f-d14ab94a44a99117",
+      "factIds": [
+       "fact-1"
+      ],
+      "tier": "own_pdf",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": null,
+      "clause": null,
+      "quote": "2026-01-01 to 2026-12-31",
+      "label": "Read from your policy schedule, not yet confirmed by you",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "Policy period: 2026-01-01 to 2026-12-31 (from your policy schedule).",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Claim ke liye insurer ko kahan call karna hai? Helpline kya hai?",
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "This isn't in your documents or the insurer's wording.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "This isn't in your documents or the insurer's wording.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Cancer ka ilaj policy mein cover hai kya?",
+   "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Excl08.",
+    "explanation": "Cosmetic or plastic surgery is excluded unless it is...\" (policy wording, page 9). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5958526c2f9291d8",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 9,
+      "clause": null,
+      "quote": "Excl08. Cosmetic or plastic surgery is excluded unless it is needed after an accident or to treat cancer.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Policy mein kaun kaun cover hai?",
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "This isn't in your documents or the insurer's wording.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "This isn't in your documents or the insurer's wording.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Meri biwi ko baby hone wala hai, due date April 2027 hai. Kya hospital ka bill cover hoga?",
+   "answer": "It says: \"The policy period is the period of one year shown in the…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"The policy period is the period of one year shown in the...\" (policy...",
+    "explanation": "It says: \"The policy period is the period of one year shown in the...\" (policy wording, page 6). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-313c3e98492448ef",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 6,
+      "clause": null,
+      "quote": "The policy period is the period of one year shown in the schedule, and cover ends on the expiry date unless the policy is renewed.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"The policy period is the period of one year shown in the…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Papa ka cataract operation agle hafte hai, estimate 45,000 ka hai. Insurance kitna dega?",
+   "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy...",
+    "explanation": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-e5f207221aa26baf",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Road ambulance charges are paid up to INR 3,000 for each hospitalisation for emergency transport to the hospital.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Dengue mein 4 din admit rahe aur bill 1.5 lakh ka bana, mujhe apni jeb se kitna dena padega?",
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "This isn't in your documents or the insurer's wording.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "This isn't in your documents or the insurer's wording.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Road accident hua aur hospital network mein nahi tha, reimbursement milega kya?",
+   "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy...",
+    "explanation": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-e5f207221aa26baf",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Road ambulance charges are paid up to INR 3,000 for each hospitalisation for emergency transport to the hospital.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Bill 12 lakh ka aaya aur sum insured 10 lakh hai, bacha hua paisa kaun bharega?",
+   "answer": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is...\" (policy...",
+    "explanation": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is...\" (policy wording, page 6). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-f9c5700e4af81b32",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 6,
+      "clause": null,
+      "quote": "AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is covered as an in-patient in a government recognised hospital up to the sum insured.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"AYUSH treatment (Ayurveda, Unani, Siddha and Homeopathy) is…\" (policy wording, page 6).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Beta ko chemotherapy ke liye din mein hi admit kiya, raat ko ghar aa gaye. Kya ye cover hoga?",
+   "answer": "It says: \"Day care treatments such as chemotherapy, radiotherapy and…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Day care treatments such as chemotherapy, radiotherapy and...\" (policy...",
+    "explanation": "It says: \"Day care treatments such as chemotherapy, radiotherapy and...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-0fdf7ba7b6bfaab1",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 5,
+      "clause": null,
+      "quote": "Day care treatments such as chemotherapy, radiotherapy and dialysis are covered even when the stay in hospital is shorter than 24 hours.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Day care treatments such as chemotherapy, radiotherapy and…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Surgery se 30 din pehle MRI karwaya tha, kya uska kharcha milega?",
+   "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "evidence_found",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "It says: \"Excl08.",
+    "explanation": "Cosmetic or plastic surgery is excluded unless it is...\" (policy wording, page 9). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "conditions": [],
+    "sources": [
+     {
+      "id": "w-5958526c2f9291d8",
+      "factIds": [],
+      "tier": "ida_wording",
+      "status": "extracted_unverified",
+      "view": null,
+      "page": 9,
+      "clause": null,
+      "quote": "Excl08. Cosmetic or plastic surgery is excluded unless it is needed after an accident or to treat cancer.",
+      "label": "From the insurer's wording, not checked",
+      "holdingId": "hold-quality"
+     }
+    ],
+    "gaps": [],
+    "actions": [],
+    "followups": [],
+    "speech": null,
+    "answer": "It says: \"Excl08. Cosmetic or plastic surgery is excluded unless it is…\" (policy wording, page 9).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "legalReview": "pending"
+   }
+  },
+  {
+   "question": "Claim file karne ka process kya hai aur insurer ka helpline number kya hai?",
+   "answer": "This isn't in your documents or the insurer's wording.",
+   "card": {
+    "contract": "answer-card/v1",
+    "status": "unknown",
+    "verdict": "unknown",
+    "ruleResultId": null,
+    "headline": "This isn't in your documents or the insurer's wording.",
+    "explanation": "",
+    "conditions": [],
+    "sources": [],
+    "gaps": [],
+    "actions": [
+     {
+      "kind": "ask_followup",
+      "label": "Ask a related question"
+     }
+    ],
+    "followups": [],
+    "speech": null,
+    "answer": "This isn't in your documents or the insurer's wording.",
+    "legalReview": "pending"
+   }
+  }
+ ]
+}
