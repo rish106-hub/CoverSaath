@@ -5,7 +5,10 @@
 
 const INTENT_PATTERNS = Object.freeze([
   // Narrow phrases, each with a veto: "call a doctor", "my phone number" or "renewal waiting period" are not lookups of the insurer's contact or renewal date.
-  ['contact', /\b(helpline|toll[- ]?free|customer care|grievance|(whom|who) (do i|should i|to|can i) (call|contact)|(call|contact|phone|reach) (the |my )?insurer|insurer'?s? (phone|number|contact|helpline)|claims? (number|helpline|contact))\b/i, /\b(doctor|ambulance|emergency|nominee|my (own )?(phone|mobile|number|e-?mail|address))\b/i],
+  ['contact', /\b(helpline|toll[- ]?free|customer care|grievance|(whom|who) (do i|should i|to|can i) (call|contact)|(call|contact|phone|reach) (the |my )?insurer|insurer'?s? (phone|number|contact|helpline)|claims? (number|helpline|contact))\b|\bhelpline (number )?kya\b|\bkisko (call|phone) kar|\b(claim|insurer) ka number\b|\b(helpline|insurer|claim)\b.*\bnumber (do|dijiye|batao)\b|\bnumber (do|dijiye|batao)\b.*\b(helpline|insurer|claim)\b/i, /\b(doctor|ambulance|emergency|nominee|my (own )?(phone|mobile|number|e-?mail|address))\b/i],
+  // Hinglish and plural phrasings of the member list ("kaun kaun cover hai"). Kept as its own entry with a veto: "which family members are covered for
+  // cataract" is a coverage question, not the member list, so a topic or condition word sends it on to the normal pipeline.
+  ['covered', /\b(kaun kaun (cover|covered|insured)|kis kis ko cover|who all (is|are) (insured|covered)|which family members (is|are) (insured|covered))\b/i, /\b(for|if|when|during|after|surgery|treatment|disease|claim|waiting|cataract|kaise)\b/i],
   ['renewal', /\b(renew(al|s|ed|ing)?|due date|expir(y|e|es|ed|ation))\b/i, /\b(waiting|grace|ped|pre-?existing|moratorium|free[- ]look|bonus|loading)\b/i],
   ['premium', /\bpremium\b/i, /\b(waiting|grace|ped|pre-?existing|moratorium|free[- ]look|tax|80d|deduct\w*|increase\w*|why|reduce|calculat\w*)\b/i],
   ['covered', /\b(who (all )?(is|are) covered|covered members|which members)\b/i],
