@@ -273,8 +273,10 @@ export function createHoldingProductService({
           throw coded('HOLDING_REGISTRY_UNAVAILABLE', 'The product list is not ready yet. Try again shortly.', 503, { retryable: true });
         }
         const insurer = registry.insurers.find(item => item.id === product.insurerId);
-        if (!insurer || !product.uinRaw) throw coded('HOLDING_PRODUCT_NOT_FOUND', 'That product was not found.', 404);
-        resolved = { productName: product.productName, insurerName: insurer.canonicalName, uin: profileUin(product.uinRaw) };
+        // The stored UIN is the one the confirm card showed (cardUinFor); one that fails the pattern is as good as missing.
+        const uin = cardUinFor(product.uinRaw);
+        if (!insurer || !uin) throw coded('HOLDING_PRODUCT_NOT_FOUND', 'That product was not found.', 404);
+        resolved = { productName: product.productName, insurerName: insurer.canonicalName, uin };
       } catch (error) {
         if (error?.code === 'HOLDING_REGISTRY_UNAVAILABLE') throw error;
         if (error instanceof ReferenceDataError) {
