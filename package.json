@@ -17,6 +17,7 @@
     "retention:sweep": "node --env-file-if-exists=.env.local scripts/retention-sweep.mjs",
     "eval:safety": "node scripts/run-safety-evals.mjs",
     "eval:chat-quality": "node scripts/eval-chat-quality.mjs",
+    "eval:chat-paths": "node scripts/eval-chat-paths.mjs",
     "eval:household": "node scripts/eval-household-reasoning.mjs",
     "eval:retrieval": "node scripts/eval-retrieval-recall.mjs",
     "eval:questions": "node scripts/eval-policy-questions.mjs",
