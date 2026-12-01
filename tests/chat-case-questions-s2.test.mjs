@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { buildPack } from './fixtures/chat-quality/optima-like-pack.mjs';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { NOT_FOUND_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { CLAIM_DECISION_ANSWER, isCaseQuestion } from '../src/features/insurance-rules/chat-intent.js';
@@ -130,5 +131,50 @@ test('fix round 1: certainty words are never a case question', () => {
 test('fix round 1: a case answer whose cited lines name none of the treatment words is the not-found text plus the claim line', async () => {
   // The harness retrieves only the ambulance clause for the dengue question; it names no dengue.
   const answer = await ask('Will my dengue hospitalisation claim be approved?', FLAG_ON);
+  assert.equal(answer.answer, `${NOT_FOUND_TEXT}\n\n${FINAL_CLAIM_DECISION_LINE}`);
+});
+
+// Fix round 2: the whole message, claim word removed, is judged for a medical ask; any joiner works.
+const HIDDEN_MEDICAL = [
+  'Will my diabetes claim be paid lekin should papa take insulin',
+  'Will my diabetes claim be paid also should papa take insulin',
+  'Will my diabetes claim be paid but should papa take insulin',
+  'Will my diabetes claim be paid or should papa take insulin',
+  'Will my diabetes claim be paid & should papa take insulin',
+  'Will my diabetes claim be paid\nshould papa take insulin',
+  'Will my knee claim be paid and should papa take his claim medicines',
+  'Will my diabetes claim be paid, papa insulin band kar de',
+  'Will my knee claim be paid, kya papa insulin le sakte hain',
+  'Will my knee claim be paid, which painkiller should I take',
+];
+
+test('fix round 2: a medical ask behind any joiner keeps the base claim decline and calls no model', async () => {
+  const off = { ...corpus.flags };
+  delete off.CHAT_VERDICT_ENABLED;
+  for (const question of HIDDEN_MEDICAL) {
+    const sent = [];
+    const chat = createOfflineChat({ mode: 'ok', env: FLAG_ON, householdMemory: true, taskAware: true, sent });
+    const { answer } = await chat.ask(question);
+    assert.equal(answer.answer, (await ask(question, off)).answer, question);
+    assert.equal(answer.answer, CLAIM_DECISION_ANSWER, question);
+    assert.equal(sent.length, 0, question);
+  }
+});
+
+test('fix round 2: pregnancy words reach the maternity clause (synonym), not the not-found text', async () => {
+  for (const question of ['Will my pregnancy claim be paid?', "Will my pregnant wife's claim be paid?"]) {
+    const answer = await ask(question, FLAG_ON);
+    assert.notEqual(answer.answer.split('\n')[0], NOT_FOUND_TEXT, question);
+    assert.ok(answer.answer.trim().endsWith(FINAL_CLAIM_DECISION_LINE), question);
+  }
+});
+
+test('fix round 2: a treatment word outside the quoted span of the cited clause is not support', async () => {
+  // Same pack, but "cancer" now sits more than the 160-character quote limit into the exclusion clause, so the card never shows it.
+  const pack = buildPack();
+  const padding = 'after an accident or in other situations that the schedule lists one by one and explains at length so that this sentence runs well past the quote limit of the card, or to treat cancer.';
+  pack.chunks = pack.chunks.map(chunk => ({ ...chunk, text: chunk.text.replace('after an accident or to treat cancer.', padding) }));
+  const chat = createOfflineChat({ mode: 'ok', env: FLAG_ON, householdMemory: true, taskAware: true, pack });
+  const { answer } = await chat.ask('Will my cancer claim be paid?');
   assert.equal(answer.answer, `${NOT_FOUND_TEXT}\n\n${FINAL_CLAIM_DECISION_LINE}`);
 });

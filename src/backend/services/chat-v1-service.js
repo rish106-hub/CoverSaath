@@ -18,7 +18,7 @@ import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
-import { guardTurnAnswer } from './chat-answer-card.js';
+import { guardTurnAnswer, quoteFrom } from './chat-answer-card.js';
 import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
@@ -138,6 +138,19 @@ const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ig
 // Stems of generic condition nouns: they name what a waiting period applies to, not a condition beyond the held fact.
 // "Is it safe to stop insulin": a body question scopeDecline's shapes miss. Checked per clause for the S2 case lift only, so today's declines stay untouched.
 const SAFE_TO_STOP_ASK = /\b(?:safe|ok|okay|fine|advisable|alright)\s+(?:for\s+\w+\s+)?to\s+(?:stop|skip|take|start|delay|continue|postpone|reduce)\b|\b(?:stop|skip|reduce)\s+(?:my\s+|his\s+|her\s+|the\s+)?(?:insulin|medicines?|medication|tablets?|pills?|dose)\b/i;
+// "papa insulin band kar de", "kya papa insulin le sakte hain", "which painkiller should I take": medicine asks in English and Hinglish that scopeDecline's shapes miss.
+const MEDICINE_ASK = new RegExp([
+  String.raw`\b(?:band|bandh)\s+kar`, String.raw`\ble\s+sakt[eai]`, String.raw`\blen[ai]\s+chahiye`, String.raw`\bkhan[ai]\s+chahiye`,
+  String.raw`\bwhich\s+\w+\s+should\s+(?:i|he|she|we|they|papa|mummy|mum|dad)\b`,
+  String.raw`\bshould\s+(?:i|he|she|we|they|papa|mummy|mum|dad|my\s+\w+)\s+(?:take|stop|start|continue|skip|use)\b`,
+  String.raw`(?=[^]*\b(?:dose|dosage|tablet|tablets|medicine|medicines|insulin|painkiller|antibiotic)s?\b)[^]*\b(?:take|stop|start|band|le|lena|khana|skip|increase|reduce)\b`,
+].join('|'), 'i');
+// Lay words a question uses for the clause the policy prints under another name (S2 relevance floor): pregnancy is printed as maternity, bp as hypertension.
+const CASE_WORD_SYNONYMS = Object.freeze([
+  [/^pregnan/, ['maternity', 'delivery', 'pregnan']], [/^(?:bp|hypertension|blood pressure)$/, ['hypertension', 'blood pressure']],
+  [/^knee$/, ['knee', 'joint replacement']], [/^diabet/, ['diabet']], [/^heart/, ['heart', 'cardiac']],
+]);
+const caseWordForms = word => CASE_WORD_SYNONYMS.find(([pattern]) => pattern.test(word))?.[1] ?? [word];
 const GENERIC_CONDITION_NOUN = /^(?:illness|disease|sickness|ailment)/;
 const pause = (ms, signal) => new Promise(resolve => {
   if (signal?.aborted || ms <= 0) { resolve(); return; }
@@ -907,14 +920,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const declineMessage = withRelationWords(message);
             // S2: with the verdict switch on, a claim-shaped question that names a treatment is answered from the policy, so the claim-decision declines below step aside for it.
             // Every other decline still runs first and unchanged. Off, the switch leaves today's chain byte for byte.
-            // WHY clause by clause: scopeDecline skips any text that mentions a claim, so "will my diabetes claim be paid, and is it safe to stop insulin" would pass as a whole.
-            // Each clause without a claim word is checked on its own; one declined clause keeps the claim decline and no model runs.
-            const clauseDeclines = text => text.split(/[?.,;]|\band\b|\baur\b/i).some(clause => clause.trim() !== '' && !/\bclaims?\b/i.test(clause) && (scopeDecline(clause) !== null || SAFE_TO_STOP_ASK.test(clause)));
+            // WHY the whole message with the claim word removed: scopeDecline skips any text that mentions a claim, so "will my diabetes claim be paid lekin should papa take insulin"
+            // slipped past it. Without the claim word the same text is judged as the medical question it also is. A clause splitter was rejected: a joiner it does not list
+            // ("lekin", "also", "but", "&", a line break) hides the second ask again.
+            const medicalSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); return scopeDecline(stripped) !== null || SAFE_TO_STOP_ASK.test(stripped) || MEDICINE_ASK.test(stripped); };
             // WHY one question mark at most: scopeDecline exempts any message that mentions a claim, so "will my knee claim be paid? should I take insulin?" would not be seen as
             // medical advice on the whole text. A message that asks a second question keeps today's reply instead of answering one half and skipping the other's decline.
             // WHY it also yields only when no other decline matches: a combined question ("will my cataract claim be paid? show my Aadhaar number") keeps today's reply, so the claim
             // decline can never be lifted off a message that another decline would have to refuse.
-            const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !clauseDeclines(text) && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
+            const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !medicalSmuggled(text) && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
             stage('declines');
             // Memory-first (ADR 0041): an owner's personal cover question is answered by code from the cited memory lines, with no model call.
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
@@ -1380,8 +1394,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY generic words are set aside when a specific one is named: "hospitalisation" or "surgery" appears in almost every clause, so it would let an ambulance clause pass for dengue.
               const caseSpecificWords = caseNamedWords.filter(word => !/^(?:surgery|operation|procedure|admit(?:ted)?|admission|hospitali[sz](?:e|ed|ation)|room)$/.test(word));
               const caseWords = caseSpecificWords.length > 0 ? caseSpecificWords : caseNamedWords;
-              const caseEvidenceText = [...wordingEvidence.map(item => item.text), ...factEvidence.map(item => `${item.quote ?? ''} ${item.valueText ?? ''}`)].join(' ').toLowerCase();
-              const caseIrrelevant = caseAnswer && caseWords.length > 0 && !caseWords.some(word => caseEvidenceText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
+              // WHY the quoted span: the card shows only the span each source quotes, so a word elsewhere in the clause window is not what the person is shown.
+              const caseQuotedSpans = [...wordingEvidence.map(item => (item.tier === 'own_pdf' ? quoteAround(item.text, insurerQuoteFocus(asked)).quote : quoteFrom(item.text))), ...factEvidence.map(item => quoteFrom(item.quote || item.valueText || ''))].join(' ').toLowerCase();
+              const caseIrrelevant = caseAnswer && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
               if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
               guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: caseIrrelevant ? [] : wordingEvidence, facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(memoryAnswer?.ruleResults ?? []), ...verdictRules], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
