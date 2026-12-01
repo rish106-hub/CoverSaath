@@ -226,9 +226,9 @@ function resolveContacts(card, contacts) {
   };
 }
 
-// contacts: { [contactId]: { id, kind, value, purpose } } from FSS for the insurer of this policy. fallbackContactId names the
-// contact the dropped card should offer (pickInsurerContact); an unknown or invalid id gives the policy-card wording instead.
-export function guardAnswerCard({ card, evidence = {}, ruleResults = {}, mode = 'text', contacts = {}, fallbackContactId = null } = {}) {
+// contacts: { [contactId]: { id, kind, value, purpose } } from FSS for the insurer of this policy. A dropped card never carries a contact:
+// it offers the one fixed follow-up action (unknownCard).
+export function guardAnswerCard({ card, evidence = {}, ruleResults = {}, mode = 'text', contacts = {} } = {}) {
   const shape = validateAnswerCardShape(card);
   const failedChecks = (shape.valid ? runChecks(card, evidence, ruleResults, mode, contacts) : [GUARD_CHECK_IDS.shape]).sort();
   if (failedChecks.length === 0) {
@@ -240,8 +240,7 @@ export function guardAnswerCard({ card, evidence = {}, ruleResults = {}, mode = 
     return { released: true, card: next, downgraded: verdictChanged, downgradedFactIds };
   }
   const retryable = mode === 'text' && failedChecks.every((id) => RETRYABLE.has(id));
-  const fallback = fallbackContactId != null && Object.hasOwn(contacts ?? {}, fallbackContactId) ? contacts[fallbackContactId] : null;
-  const dropped = deepFreeze(unknownCard({ contact: fallback }));
+  const dropped = deepFreeze(unknownCard());
   RELEASED.add(dropped);
   return { released: false, card: dropped, failedChecks, retryable };
 }

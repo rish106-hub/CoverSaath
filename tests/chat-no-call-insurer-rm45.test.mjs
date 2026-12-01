@@ -222,9 +222,11 @@ test('1b: contact intent over one contact per purpose: grievance keeps grievance
       for (const action of answer.actions) {
         assert.notEqual(action.kind, 'call_insurer');
         if (purpose === 'grievance') assert.equal(action.kind, 'grievance_path');
+        // I362: a claims or service contact is shown through show_contact (the guard attaches its value); nothing else is handed to the guard.
+        else if (purpose === 'claims' || purpose === 'service') assert.equal(action.kind, 'show_contact');
         else { assert.deepEqual(action, { kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }); }
       }
-      if (purpose !== 'grievance') assert.deepEqual(answer.contacts, {}, 'a non-grievance contact is never handed to the guard as an action target');
+      if (purpose !== 'grievance' && purpose !== 'claims' && purpose !== 'service') assert.deepEqual(answer.contacts, {}, 'an untagged contact is never handed to the guard as an action target');
     }
   }
 });

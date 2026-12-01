@@ -23,11 +23,12 @@ import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
-import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
+import { isValidContact } from '../../features/chat-answer-guard/insurer-contact.js';
 import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
 import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
@@ -249,6 +250,7 @@ export function memoryAnswerFrom(composed, intent, question = '') {
   const lines = [];
   const actions = [];
   const contacts = {};
+  let hasNonGrievanceLine = false;
   for (const picked of selected) {
     // The source tag is shown on the card by the guard, so the answer text drops the trailing one and keeps the [Policy X] prefix.
     const line = { ...picked, text: picked.text.replace(TRAILING_SOURCE_TAG, '') };
@@ -260,15 +262,25 @@ export function memoryAnswerFrom(composed, intent, question = '') {
     if (!contact) continue;
     const grievance = contact.purpose === 'grievance';
     lines.push({ ...line, text: `${line.policy} insurer ${contact.kind === 'email' ? 'e-mail' : 'helpline'} (${CONTACT_PURPOSE_WORDS[contact.purpose] ?? 'general queries'})` });
-    // Only a grievance contact is offered as an action that carries a contact reference. Every other contact line is answered in text, and the card
-    // offers one fixed follow-up (never "call the insurer"; the contact value stays in the answer line the guard has already checked).
-    if (grievance && actions.length < ANSWER_CARD_LIMITS.actions && !actions.some(action => action.contactId === contact.id)) {
-      actions.push({ kind: 'grievance_path', label: contact.kind === 'email' ? 'Write to your insurer' : 'Call your insurer', contactId: contact.id });
-      contacts[contact.id] = contact;
-    } else if (!grievance && actions.length < ANSWER_CARD_LIMITS.actions && !actions.some(action => action.kind === 'ask_followup')) {
-      actions.push({ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL });
+    // A grievance contact keeps its grievance action. A valid claims or service contact is shown through a show_contact action that carries only the
+    // contact id; the guard attaches the value from the trusted contact (C10), so the text never holds it. Any other contact (purpose other or missing,
+    // or not a valid toll-free number or e-mail) is never shown: the card offers one fixed follow-up instead.
+    if (!grievance) hasNonGrievanceLine = true;
+    const known = actions.some(action => action.contactId === contact.id);
+    if (grievance) {
+      if (actions.length < ANSWER_CARD_LIMITS.actions && !known) {
+        actions.push({ kind: 'grievance_path', label: contact.kind === 'email' ? 'Write to your insurer' : 'Call your insurer', contactId: contact.id });
+        contacts[contact.id] = contact;
+      }
+    } else if ((contact.purpose === 'claims' || contact.purpose === 'service') && isValidContact(contact) && SHOW_CONTACT_LABELS[contact.kind]) {
+      if (actions.length < ANSWER_CARD_LIMITS.actions && !known) {
+        actions.push({ kind: 'show_contact', label: SHOW_CONTACT_LABELS[contact.kind][contact.purpose], contactId: contact.id });
+        contacts[contact.id] = contact;
+      }
     }
   }
+  // Without a shown contact the card still offers its one fixed follow-up, as before.
+  if (hasNonGrievanceLine && !actions.some(action => action.kind === 'show_contact') && actions.length < ANSWER_CARD_LIMITS.actions) actions.push({ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL });
   if (lines.length === 0) return null;
   const trace = { factIds: [], chunkIds: [], holdingIds: [] };
   for (const { id } of lines) {
@@ -278,6 +290,36 @@ export function memoryAnswerFrom(composed, intent, question = '') {
     else trace.chunkIds.push(id.length > TRACE_ID_MAX ? `${id.split(':')[0]}:sha256:${createHash('sha256').update(id).digest('hex').slice(0, 40)}` : id);
   }
   return { intent, lines, actions, contacts, trace: { factIds: [...new Set(trace.factIds)], chunkIds: [...new Set(trace.chunkIds)], holdingIds: [...new Set(trace.holdingIds)] } };
+}
+
+/**
+ * RM4.5: the holding each cited wording document belongs to, as a Map(documentId -> holdingId | null). A document the turn already ties to a holding keeps it;
+ * otherwise a case sibling (same case_id) shares its holding; with exactly one holding in scope that holding is used; with several and no link the holding
+ * stays null rather than guessed. The case of every cited and in-scope document is read in ONE query, and only when some document needs it.
+ */
+export async function holdingsOfWordingDocuments({ database, householdId, citedDocumentIds, documents = [], holdingIds = [] }) {
+  const cited = [...new Set(citedDocumentIds.filter(Boolean))];
+  const linkedHolding = documentId => documents.find(item => item.documentId === documentId)?.holdingId ?? null;
+  const needsCase = cited.filter(documentId => linkedHolding(documentId) === null);
+  let caseOf = new Map();
+  if (needsCase.length > 0) {
+    const ids = [...new Set([...cited, ...documents.map(item => item.documentId)].filter(Boolean))];
+    const rows = await database.many(`SELECT id, case_id FROM document_uploads WHERE household_id = ? AND id = ANY(CAST(? AS text[]))`, [householdId, ids]);
+    caseOf = new Map(rows.map(row => [row.id, row.case_id]));
+  }
+  const result = new Map();
+  for (const documentId of cited) {
+    let found = linkedHolding(documentId);
+    if (found === null) {
+      const ownCase = caseOf.get(documentId);
+      if (ownCase) for (const item of documents) {
+        if (caseOf.get(item.documentId) === ownCase) { found = item.holdingId; break; }
+      }
+    }
+    if (found === null && holdingIds.length === 1) found = holdingIds[0];
+    result.set(documentId, found);
+  }
+  return result;
 }
 
 // Household members for the resolver: the owner's own household only (the thread was opened by this adult), opened server-side from the sealed
@@ -486,23 +528,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   async function wordingSources({ householdId, passageList, clauseList, documents = [], holdingIds = [] }) {
     const out = [];
     const seen = new Set();
-    const holdingOf = new Map();
-    // RM4.5: the holding a document belongs to is read from the stored holding-document links (a case sibling shares its holding). With one holding in scope
-    // the answer is unambiguous; with several and no link the holding stays null rather than guessed.
-    const holdingOfDocument = async documentId => {
-      if (holdingOf.has(documentId)) return holdingOf.get(documentId);
-      let found = documents.find(item => item.documentId === documentId)?.holdingId ?? null;
-      if (found === null) {
-        const own = await database.one(`SELECT case_id FROM document_uploads WHERE id = ? AND household_id = ?`, [documentId, householdId]);
-        if (own?.case_id) for (const item of documents) {
-          const linked = await database.one(`SELECT case_id FROM document_uploads WHERE id = ? AND household_id = ?`, [item.documentId, householdId]);
-          if (linked?.case_id === own.case_id) { found = item.holdingId; break; }
-        }
-      }
-      if (found === null && holdingIds.length === 1) found = holdingIds[0];
-      holdingOf.set(documentId, found);
-      return found;
-    };
+    let holdingByDocument = null;
+    const holdingOfDocument = documentId => holdingByDocument.get(documentId);
     const pending = [];
     const push = (documentId, page, ref, blockIndex = null) => { const key = `${documentId}|${page}|${ref}`; if (documentId && !seen.has(key)) { seen.add(key); const source = { kind: 'wording', document_id: documentId, page, ref, ...(Number.isInteger(blockIndex) ? { block_index: blockIndex } : {}) }; out.push(source); pending.push(source); } };
     for (const clause of clauseList) push(clause.documentId, clause.page, `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, clause.blockIndex);
@@ -514,7 +541,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
       push(passage.sourceDocumentId, byDocument.get(passage.sourceDocumentId).get(passage.sourceRef) ?? null, passage.sourceRef);
     }
-    for (const source of pending) source.holding_id = await holdingOfDocument(source.document_id);
+    holdingByDocument = await holdingsOfWordingDocuments({ database, householdId, citedDocumentIds: pending.map(source => source.document_id), documents, holdingIds });
+    for (const source of pending) source.holding_id = holdingOfDocument(source.document_id);
     return out;
   }
 

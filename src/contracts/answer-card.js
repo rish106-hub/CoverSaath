@@ -6,7 +6,15 @@ export const ANSWER_CARD_VERDICTS = Object.freeze(['covered', 'not_covered', 'pa
 export const ANSWER_CARD_CONDITION_KINDS = Object.freeze(['waiting_period', 'sublimit', 'copay', 'deductible', 'exclusion', 'room_rent', 'document_needed']);
 export const ANSWER_CARD_SOURCE_TIERS = Object.freeze(['own_pdf', 'ida_wording', 'user_declaration']);
 export const ANSWER_CARD_SOURCE_STATUSES = Object.freeze(['extracted_unverified', 'reviewed_reference', 'user_confirmed', 'conflicting', 'unknown']);
-export const ANSWER_CARD_ACTION_KINDS = Object.freeze(['answer_question', 'find_hospital', 'upload_document', 'ask_followup', 'grievance_path']);
+export const ANSWER_CARD_ACTION_KINDS = Object.freeze(['answer_question', 'find_hospital', 'upload_document', 'ask_followup', 'grievance_path', 'show_contact']);
+// FOR LEGAL REVIEW: fixed labels of the show_contact action, by contact kind and purpose. None says "call": chat shows the insurer's public
+// contact and never tells a person to phone anyone. The contact value itself is attached only by the answer guard, never written in text.
+export const SHOW_CONTACT_LABELS = Object.freeze({
+  phone: Object.freeze({ claims: 'Claims helpline', service: 'Customer care helpline' }),
+  email: Object.freeze({ claims: 'Claims e-mail', service: 'Customer care e-mail' }),
+});
+// Kinds that may reference a trusted contact by id.
+const CONTACT_ACTION_KINDS = Object.freeze(['grievance_path', 'show_contact']);
 // FOR LEGAL REVIEW: the one fixed label of the follow-up action on an unknown card. Chat never tells a person to call the insurer.
 export const ASK_FOLLOWUP_LABEL = 'Ask a related question';
 export const ANSWER_CARD_LIMITS = Object.freeze({
@@ -91,7 +99,7 @@ export function validateAnswerCardShape(card) {
     actions.forEach((action, index) => {
       if (!isObject(action) || !ANSWER_CARD_ACTION_KINDS.includes(action.kind) || !isString(action.label)) errors.push(`actions[${index}]`);
       // An action may reference a trusted contact by id; only the guard attaches `contact` (C10 rejects a draft carrying one).
-      else if (action.contactId != null && (!isString(action.contactId) || action.kind !== 'grievance_path')) errors.push(`actions[${index}].contact`);
+      else if (action.contactId != null && (!isString(action.contactId) || !CONTACT_ACTION_KINDS.includes(action.kind))) errors.push(`actions[${index}].contact`);
       else if (action.contact != null && (action.contactId == null || !isObject(action.contact) || !isString(action.contact.kind) || !isString(action.contact.value))) errors.push(`actions[${index}].contact`);
     });
   }

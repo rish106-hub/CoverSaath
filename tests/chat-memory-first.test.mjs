@@ -15,7 +15,7 @@ import { hex } from './support/postgres-fixtures.mjs';
 import { memoryIntent, selectMemoryLines } from '../src/features/household-memory/index.js';
 import { compose } from '../src/features/household-memory/index.js';
 import { memoryAnswerFrom } from '../src/backend/services/chat-v1-service.js';
-import { ASK_FOLLOWUP_LABEL } from '../src/contracts/answer-card.js';
+import { SHOW_CONTACT_LABELS } from '../src/contracts/answer-card.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Memory-first chat (ADR 0041): behind CHAT_MEMORY_FIRST_ENABLED an owner's personal cover question ("whom do I call for a claim", "when is
@@ -133,7 +133,8 @@ test('memoryAnswerFrom: a contact line never carries the value; the action refer
   const answer = memoryAnswerFrom(composed, 'contact');
   assert.equal(answer.lines.length, 1);
   assert.equal(answer.lines[0].text, 'Policy A insurer helpline (claims)');
-  assert.deepEqual(answer.actions, [{ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }]);
+  // I362: a claims contact is shown through show_contact; the action holds the contact id only, the guard attaches the value.
+  assert.deepEqual(answer.actions, [{ kind: 'show_contact', label: SHOW_CONTACT_LABELS.phone.claims, contactId: 'k-phone' }]);
   assert.deepEqual(answer.trace.chunkIds, ['contact:k-phone']);
   assert.equal(JSON.stringify(answer.lines).includes('1800'), false);
 });
@@ -152,10 +153,10 @@ test('flag on: contact, renewal and covered questions make 0 model calls, cite i
   assert.match(contact.answer.answer, /Policy A insurer helpline \(claims\)/);
   assert.equal(contact.answer.card.status, 'evidence_found');
   // RM4.5: a claims contact is never a "call the insurer" action; the card offers the fixed follow-up and holds no contact value at all.
-  // The grievance contact keeps its action; the claims phone is never an action and its value is nowhere on the card.
-  assert.deepEqual(contact.answer.card.actions.map(item => item.kind).sort(), ['ask_followup', 'grievance_path']);
-  assert.deepEqual(contact.answer.card.actions.find(item => item.kind === 'ask_followup'), { kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL });
-  assert.equal(JSON.stringify(contact.answer.card).includes(PHONE), false);
+  // I362: the grievance contact keeps its action; the claims phone is shown through show_contact and its value rides only in the guard-attached contact.
+  assert.deepEqual(contact.answer.card.actions.map(item => item.kind).sort(), ['grievance_path', 'show_contact']);
+  assert.equal(contact.answer.card.actions.find(item => item.kind === 'show_contact').contact.value, PHONE);
+  assert.equal(JSON.stringify({ ...contact.answer.card, actions: [] }).includes(PHONE), false);
   assert.ok(contact.trace.chunkIds.includes('contact:k-phone'));
   assert.equal(contact.trace.mode, 'facts_only');
 

@@ -37,7 +37,7 @@ export const WORDING_PENDING_TEXT = "I'm still fetching your insurer's policy wo
  */
 export const WORDING_UNAVAILABLE_TEXT = "I can't reach your insurer's wording for this plan right now.";
 
-// FOR LEGAL REVIEW: fixed not-found wording. Never interpolates user text (W4). The call_insurer action on the card carries the next step.
+// FOR LEGAL REVIEW: fixed not-found wording. Never interpolates user text (W4). The card offers the fixed follow-up action.
 export const NOT_FOUND_TEXT = "This isn't in your documents or the insurer's wording.";
 
 /**
