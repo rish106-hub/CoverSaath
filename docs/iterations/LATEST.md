@@ -1,6 +1,10 @@
 # Latest iteration
 
-State of `origin/main` at 42b8e30 (PR #300 merged) plus the payments follow-ups, updated 2026-11-29 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. **Live for real users since 2026-11-29**: production holds real personal data; everything outside the production database stays synthetic. **Deployed** (updated 2026-11-28): AWS, two EC2 hosts in `ap-southeast-2` (API host and FSS host, each with a local PostgreSQL 17), ADR 0043 addendum, runbook [aws-ec2](../runbooks/aws-ec2.md). All production work targets AWS. Fly is retired (machines stopped 2026-11-28).
+State of `origin/main` at 42b8e30 (PR #300 merged) plus the payments follow-ups, updated 2026-11-29 (first written 2026-11-11). Earlier iteration notes (blocks 1 to 5, S3 erasure, app data routes, Supabase) were replaced by this file; they remain in git history. Plan of record: `docs/exec-plans/active/complete.md`; the live run log of both squads is `docs/exec-plans/active/two-squads-2026-11-14.md`. **Live for real users since 2026-11-29**: production holds real personal data; everything outside the production database stays synthetic. **Deployed** (updated 2026-12-01): AWS, two EC2 hosts in `ap-southeast-2` (API host and FSS host, each with a local PostgreSQL 17), ADR 0043 addendum, runbook [aws-ec2](../runbooks/aws-ec2.md). All production work targets AWS. Fly is retired (machines stopped 2026-11-28).
+
+## 2026-12-01
+
+- Merged: #333 T3.8e turn deadline; #334 T3.8f; #335 T3.8g router thinking low; #336 T3.9 failure sub-code and router budget 8 s. Plan of record: `docs/exec-plans/active/roadmap-2026-12.md` (PR #337). Chat reliability continues as RM1 (issue #338).
 
 ## 2026-11-28 to 2026-11-29
 
@@ -41,7 +45,7 @@ State of `origin/main` at 42b8e30 (PR #300 merged) plus the payments follow-ups,
 | #144 | Import-mode reference jobs read `owner_approved` registry and per-UIN export files (no FSS server on the serve path) |
 | #147, #148 | ADR 0036 (proposed): show model-extracted insurer facts as "not checked"; built after the first extraction run |
 
-Prod state 2026-11-15 (owner approved): the stage 5 reference export (10 parts, sha-verified, 2,230 entries) is imported and the registry snapshot is built (61 insurers, 1,935 products, 274 UIN exports). On: `HOLDINGS_ENABLED`, `MEMORY_ENABLED`, `CHAT_ENABLED`, `CHAT_MODEL_ENABLED`, `SARVAM_OCR_ENABLED`, `POLICY_FACTS_ENABLED`, `REFERENCE_DATA_ENABLED`, `DOCUMENT_READBACK_ENABLED`. `MODEL_PROVIDERS=anthropic` is pinned so Gemini is never routed; no Anthropic, OpenAI or Voyage key is set, so chat answers through the no-key path (code, stored facts, wording search) and embeddings are skipped. Owner decision 2026-11-15: the chat model will be Gemini Flash once approved (then `MODEL_PROVIDERS=gemini` plus a `gemini` chat grant in the beta BFF); OpenAI is used only for FSS insurer-PDF parsing, never for CoverSaath chat. Off: `POLICY_EVIDENCE_ENABLED` and `POLICY_STRUCTURING_ENABLED` (they use `LLM_PROVIDER=google`, Gemini, held), `ANALYTICS_ENABLED` (no PostHog key), voice (no route, O5). Not yet walked end to end on prod with a real PDF.
+Prod state 2026-11-15 (owner approved; chat model line superseded, see the 2026-12-01 Gemini line): the stage 5 reference export (10 parts, sha-verified, 2,230 entries) is imported and the registry snapshot is built (61 insurers, 1,935 products, 274 UIN exports). On: `HOLDINGS_ENABLED`, `MEMORY_ENABLED`, `CHAT_ENABLED`, `CHAT_MODEL_ENABLED`, `SARVAM_OCR_ENABLED`, `POLICY_FACTS_ENABLED`, `REFERENCE_DATA_ENABLED`, `DOCUMENT_READBACK_ENABLED`. `MODEL_PROVIDERS=anthropic` is pinned so Gemini is never routed; no Anthropic, OpenAI or Voyage key is set, so chat answers through the no-key path (code, stored facts, wording search) and embeddings are skipped. Owner decision 2026-11-15: the chat model will be Gemini Flash once approved (then `MODEL_PROVIDERS=gemini` plus a `gemini` chat grant in the beta BFF); OpenAI is used only for FSS insurer-PDF parsing, never for CoverSaath chat. Off: `POLICY_EVIDENCE_ENABLED` and `POLICY_STRUCTURING_ENABLED` (they use `LLM_PROVIDER=google`, Gemini, held), `ANALYTICS_ENABLED` (no PostHog key), voice (no route, O5). Not yet walked end to end on prod with a real PDF.
 
 ## Merged in this run
 
@@ -105,8 +109,8 @@ Related and pre-existing: `REFERENCE_DATA_ENABLED` (reference import), `SARVAM_O
 - Analytics consent: no consent UI exists and the consent and notice wording is a draft. **FOR LEGAL REVIEW.**
 - Retention for expired (not revoked) consent is an open owner decision (review F3): expiry blocks new use but does not erase derived data.
 - Voice transcript storage, cross-border model calls (Anthropic, Voyage) and all consent, privacy and notice wording are drafts. **FOR LEGAL REVIEW.**
-- Tests use local stubs and a local PostgreSQL 17 with pgvector. Paid provider runs (Gemini) are on hold by owner choice; the chat model arm and the digest rebuild wait on that (#240, #202).
-- Migrations run 001 to 075 (075 `payment_events`). Production runs them on the AWS API host (`docs/runbooks/aws-ec2.md`); a new migration still needs owner approval per environment.
+- Tests use local stubs and a local PostgreSQL 17 with pgvector. Gemini is active: prod chat model is `gemini-3.8-flash` (seen in production `provider_calls.model`, 2026-12-01; env override of the code default in `src/integrations/gemini/index.js:7`); eval budget is a $3 hard cap.
+- Migrations run 001 to 078 (078 `document_view_event`; 076 `holding_members`, 077 `holding_setup_revision`). Production runs them on the AWS API host (`docs/runbooks/aws-ec2.md`); a new migration still needs owner approval per environment.
 - Rate limit and model budget are shared through PostgreSQL (ADR 0014 addendum); the scan worker and the evidence in-flight cap are still per process.
 - Reviews: the no-review order was lifted on 2026-11-19; migration, consent, security, money and AI changes get an independent Opus review again.
 
