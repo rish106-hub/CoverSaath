@@ -17,9 +17,11 @@ const FLAG_ON = { ...FLAGS, CHAT_VERDICT_ENABLED: 'true' };
 const DEPENDS_LEAD = 'Depends - check with your insurer. ';
 const CLAIM_LINE = "The final claim decision is your insurer's.";
 
-// The 20 coverage yes/no rows of the corpus (design section 2), by row index. Rows 10, 25 and 26 hit the claim-decision decline, which S1 leaves alone.
+// The 20 coverage yes/no rows of the corpus (design section 2), by row index. Rows 10, 25 and 26 are claim-shaped case questions: S1 declined them, S2 answers them under the same flag, so all 20 are eligible.
 const VERDICT_ROWS = [4, 7, 9, 10, 11, 12, 15, 16, 18, 19, 20, 25, 26, 27, 30, 34, 36, 39, 41, 42];
-const DECLINED_ROWS = [10, 25, 26];
+const DECLINED_ROWS = [];
+// Case rows that are not yes/no shaped ("Kitna claim milega?"): S2 answers them with the claim line instead of the decline.
+const CASE_ONLY_ROWS = [13];
 const ELIGIBLE_ROWS = VERDICT_ROWS.filter(index => !DECLINED_ROWS.includes(index));
 const ROOM_ROW = 12;
 const MATERNITY_ROW = 4;
@@ -69,15 +71,17 @@ test('pin 2 flag off: all 44 answers and cards deep-equal the snapshot captured 
   assert.deepEqual(almost.map(withoutNotes), snapshot.rows);
 });
 
-test('pin 3 arm A (flag on, default facts): 17 eligible rows are depends with the lead; the other 27 rows equal flag off; no new guard drop', async () => {
+test('pin 3 arm A (flag on, default facts): 20 eligible rows are depends with the lead; row 13 ends with the claim line; the other 23 rows equal flag off; no new guard drop', async () => {
   const on = await runCorpus({ env: FLAG_ON });
   const off = await runCorpus();
-  assert.equal(ELIGIBLE_ROWS.length, 17);
+  assert.equal(ELIGIBLE_ROWS.length, 20);
   on.forEach((row, index) => {
     if (ELIGIBLE_ROWS.includes(index)) {
       assert.equal(row.card.verdict, 'depends', row.question);
       assert.ok(row.answer.startsWith(DEPENDS_LEAD), `${row.question}: ${row.answer}`);
       assert.equal(row.card.answer, row.answer, row.question);
+    } else if (CASE_ONLY_ROWS.includes(index)) {
+      assert.ok(row.answer.endsWith(CLAIM_LINE), `${row.question}: ${row.answer}`);
     } else {
       assert.deepEqual(withoutNotes(row), withoutNotes(off[index]), `row ${index} must equal its flag-off answer and card`);
     }
