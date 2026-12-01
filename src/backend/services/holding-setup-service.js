@@ -15,7 +15,7 @@ import { requireGrant } from '../repositories/holdings-common.js';
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { proposeMatches } from '../../features/policy-members/index.js';
 import { checkSetupAnswer, describeStep, nextStep, setupRevision } from '../../features/holding-setup/index.js';
-import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
+import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
 
 // Job states of the setup view (RM2.2). Reading = the policy PDF read and the insured members stored; wording = the insurer terms.
 // Why the reading state needs the stored member-refresh marker and not only the holding status: collate sets the status to parsed before
@@ -101,13 +101,23 @@ export function createHoldingSetupService({
   const hashAnswer = ({ step, ifMatch, answers, inputKind }) => crypto.blindIndex(ANSWER_HASH_LABEL, canonical({ step, ifMatch, answers, inputKind }));
   const emit = event => { try { onEvent(event); } catch { /* observability never breaks setup */ } };
 
-  async function currentGrantId({ householdId, adultId, named }) {
-    if (named !== undefined && named !== null) {
-      if (typeof named !== 'string' || !GRANT_ID.test(named)) throw answerInvalid();
-      return named;
-    }
+  // The acting adult's own active profile_intake grant, or null. Why one lookup for the view flag and for the writes: the screen
+  // shows the consent card exactly when a write would be refused.
+  async function ownGrantId({ householdId, adultId }) {
     const { consents: grants } = await consents.listForSubject({ householdId, subjectAdultId: adultId, limit: 50 });
-    return grants.find(grant => grant.purpose === 'profile_intake' && grant.status === 'active')?.id ?? null;
+    return grants.find(grant => grant.purpose === SETUP_CONSENT_PURPOSE && grant.status === 'active')?.id ?? null;
+  }
+
+  // A consentGrantId in the body is accepted for older clients but never used: a grant named by the client could be another adult's.
+  // The write always runs under the acting adult's own grant, and requireGrant re-checks it (subject, purpose, revoked, expiry) at write time.
+  async function currentGrantId({ householdId, adultId, named }) {
+    if (named !== undefined && named !== null && (typeof named !== 'string' || !GRANT_ID.test(named))) throw answerInvalid();
+    return ownGrantId({ householdId, adultId });
+  }
+
+  async function consentFor({ householdId, adultId }) {
+    const needed = (await ownGrantId({ householdId, adultId })) === null;
+    return { needed, purpose: SETUP_CONSENT_PURPOSE, grantRequest: needed ? structuredClone(SETUP_CONSENT_REQUEST) : null };
   }
 
   // The route read the holding before this request's writes; the first step links the profile, so the link is read again where it matters.
@@ -132,6 +142,7 @@ export function createHoldingSetupService({
       displayName: (row.memberId && nameOfMember.get(row.memberId)) || row.printedName || '',
       relationToOwner: row.relationToOwner,
       relationPrinted: row.relationPrinted,
+      page: row.page,
       state: row.state,
       conditionsAnsweredAt: row.conditionsAnsweredAt,
       insurerCheckAnsweredAt: row.insurerCheckAnsweredAt,
@@ -252,12 +263,13 @@ export function createHoldingSetupService({
     const state = await loadState({ holding, principal });
     const { jobs, markerOutcome } = await readJobs({ holding, state });
     const described = describeStep(state);
+    const consent = await consentFor({ householdId: holding.householdId, adultId: principal.adultId });
     // The member list is never shown before the policy is read: no names, no buttons, only the state and one line to wait on.
     if (described.step === 'confirm_people' && jobs.reading !== 'done') {
       const { version, step, legalReview } = described;
-      return { version, step, revision, legalReview, jobs, reading: jobs.reading, prompt: READING_WAIT_WORDING[jobs.reading] ?? READING_WAIT_WORDING.running, items: [], members: [] };
+      return { version, step, revision, legalReview, jobs, reading: jobs.reading, prompt: READING_WAIT_WORDING[jobs.reading] ?? READING_WAIT_WORDING.running, items: [], members: [], holdingId: holding.id, consent };
     }
-    const view = { ...described, revision, jobs };
+    const view = { ...described, revision, jobs, holdingId: holding.id, consent };
     if (view.step === 'confirm_policy') view.items = await shownCandidate({ holding, principal, products });
     // Once the read is done, the household list is only a fallback for a schedule that listed nobody, a failed read or a skipped one.
     if (view.step === 'confirm_people' && state.members.length === 0 && markerOutcome) {

@@ -15,9 +15,21 @@
         "label": "Yes, this is my policy"
       }
     ],
+    "edgeOptions": [
+      {
+        "value": "something_else",
+        "label": "Something else"
+      }
+    ],
     "jobs": {
       "reading": "done",
       "wording": "done"
+    },
+    "holdingId": "<holdingId>",
+    "consent": {
+      "needed": false,
+      "purpose": "profile_intake",
+      "grantRequest": null
     },
     "members": []
   }

@@ -69,7 +69,11 @@
             "label": "Fix the name",
             "typedInput": "member_name_fix"
           }
-        ]
+        ],
+        "page": 1,
+        "suggestedRelation": "self",
+        "ageBand": null,
+        "selfQuestion": "Is Ravi Verma you?"
       },
       {
         "rowId": "<rowId:r2>",
@@ -132,7 +136,11 @@
             "label": "Fix the name",
             "typedInput": "member_name_fix"
           }
-        ]
+        ],
+        "page": 1,
+        "suggestedRelation": "spouse",
+        "ageBand": null,
+        "selfQuestion": null
       },
       {
         "rowId": "<rowId:r3>",
@@ -195,7 +203,11 @@
             "label": "Fix the name",
             "typedInput": "member_name_fix"
           }
-        ]
+        ],
+        "page": 1,
+        "suggestedRelation": "son",
+        "ageBand": null,
+        "selfQuestion": null
       },
       {
         "rowId": "<rowId:r4>",
@@ -258,7 +270,11 @@
             "label": "Fix the name",
             "typedInput": "member_name_fix"
           }
-        ]
+        ],
+        "page": 1,
+        "suggestedRelation": "mother",
+        "ageBand": null,
+        "selfQuestion": null
       }
     ],
     "edgeOptions": [
@@ -309,6 +325,12 @@
     "jobs": {
       "reading": "done",
       "wording": "done"
+    },
+    "holdingId": "<holdingId>",
+    "consent": {
+      "needed": false,
+      "purpose": "profile_intake",
+      "grantRequest": null
     },
     "members": []
   }
