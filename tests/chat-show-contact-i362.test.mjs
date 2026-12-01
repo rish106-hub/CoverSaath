@@ -181,13 +181,13 @@ const OUT_OF_SCOPE_ROUTES = ['call a doctor', 'have cancer', 'the weather', 'who
   .map(needle => [needle, { status: 'extracted_unverified', intent: 'unknown', canonical_question: needle, sources: ['out_of_scope'] }]);
 const WAITING_ANSWER = "Cataract surgery has a 24 month waiting period (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.";
 const FIXED = [
-  ['my phone number', PERSONAL_DATA_ANSWER], ['what is my mobile number', PERSONAL_DATA_ANSWER], ['call a doctor', SCOPE_SENTENCE],
+  ['my phone number', PERSONAL_DATA_ANSWER], ['what is my mobile number', PERSONAL_DATA_ANSWER], ['call a doctor', MEDICAL_ADVICE_ANSWER],
   ['which doctor should I call', MEDICAL_ADVICE_ANSWER], ['should mum take insulin', MEDICAL_ADVICE_ANSWER], ["Sunita's phone number", PERSONAL_DATA_ANSWER],
-  ['renewal waiting period', WAITING_ANSWER], ['do I have cancer', SCOPE_SENTENCE], ['what is the weather', SCOPE_SENTENCE], ['who won the match', SCOPE_SENTENCE],
+  ['renewal waiting period', WAITING_ANSWER], ['do I have cancer', MEDICAL_ADVICE_ANSWER], ['what is the weather', SCOPE_SENTENCE], ['who won the match', SCOPE_SENTENCE],
 ];
 const TEMPLATES = [
   ["{who}'s phone number", PERSONAL_DATA_ANSWER], ["what is {who}'s mobile number", PERSONAL_DATA_ANSWER], ['should {who} take insulin', MEDICAL_ADVICE_ANSWER],
-  ['does {who} have cancer', SCOPE_SENTENCE], ['call a doctor for {who}', SCOPE_SENTENCE],
+  ['does {who} have cancer', MEDICAL_ADVICE_ANSWER], ['call a doctor for {who}', MEDICAL_ADVICE_ANSWER],
 ];
 const kinds = card => (card.actions ?? []).map(action => action.kind);
 // Recorded on base (before the single-query change): the same source -> holding mapping must hold after it.
@@ -269,10 +269,9 @@ test('3: guard: show_contact carries the trusted value after release; an untrust
 test('4: declines keep their fixed reply and never carry show_contact', opts, async t => {
   const { ask } = await scenario(t, { routes: OUT_OF_SCOPE_ROUTES });
   const declines = [
-    ['my phone number', PERSONAL_DATA_ANSWER], ["Sunita's phone number", PERSONAL_DATA_ANSWER], ['call a doctor', SCOPE_SENTENCE],
+    ['my phone number', PERSONAL_DATA_ANSWER], ["Sunita's phone number", PERSONAL_DATA_ANSWER], ['call a doctor', MEDICAL_ADVICE_ANSWER],
     ['call an ambulance', "I could not find an ambulance limit in your documents or the insurer's wording for your plan."],
-    // Recorded on base: this phrasing already fell back to the not-found line; unchanged here (a separate follow-up, not this task).
-    ['nominee phone number', "This isn't in your documents or the insurer's wording."],
+    ['nominee phone number', PERSONAL_DATA_ANSWER],
   ];
   for (const [question, expected] of declines) {
     const turn = await ask(question);

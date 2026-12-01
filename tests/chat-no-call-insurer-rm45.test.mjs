@@ -176,13 +176,13 @@ const OUT_OF_SCOPE_ROUTES = ['call a doctor', 'have cancer', 'the weather', 'who
   .map(needle => [needle, { status: 'extracted_unverified', intent: 'unknown', canonical_question: needle, sources: ['out_of_scope'] }]);
 const WAITING_ANSWER = "Cataract surgery has a 24 month waiting period (policy wording, page 1).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.";
 const FIXED = [
-  ['my phone number', PERSONAL_DATA_ANSWER], ['what is my mobile number', PERSONAL_DATA_ANSWER], ['call a doctor', SCOPE_SENTENCE],
+  ['my phone number', PERSONAL_DATA_ANSWER], ['what is my mobile number', PERSONAL_DATA_ANSWER], ['call a doctor', MEDICAL_ADVICE_ANSWER],
   ['which doctor should I call', MEDICAL_ADVICE_ANSWER], ['should mum take insulin', MEDICAL_ADVICE_ANSWER], ["Sunita's phone number", PERSONAL_DATA_ANSWER],
-  ['renewal waiting period', WAITING_ANSWER], ['do I have cancer', SCOPE_SENTENCE], ['what is the weather', SCOPE_SENTENCE], ['who won the match', SCOPE_SENTENCE],
+  ['renewal waiting period', WAITING_ANSWER], ['do I have cancer', MEDICAL_ADVICE_ANSWER], ['what is the weather', SCOPE_SENTENCE], ['who won the match', SCOPE_SENTENCE],
 ];
 const TEMPLATES = [
   ["{who}'s phone number", PERSONAL_DATA_ANSWER], ["what is {who}'s mobile number", PERSONAL_DATA_ANSWER], ['should {who} take insulin', MEDICAL_ADVICE_ANSWER],
-  ['does {who} have cancer', SCOPE_SENTENCE], ['call a doctor for {who}', SCOPE_SENTENCE],
+  ['does {who} have cancer', MEDICAL_ADVICE_ANSWER], ['call a doctor for {who}', MEDICAL_ADVICE_ANSWER],
 ];
 const kinds = card => (card.actions ?? []).map(action => action.kind);
 const isFollowUp = action => action.kind === 'ask_followup' && action.label === ASK_FOLLOWUP_LABEL && Object.keys(action).length === 2;
