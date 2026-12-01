@@ -287,6 +287,36 @@ test('fe-contract: chat SSE event sequence and error bodies match the committed 
   assert.deepEqual([foreign.status, foreign.data.error.code], [404, 'CHAT_THREAD_NOT_FOUND']);
 });
 
+// S1 (ADR 0045): the same real route with CHAT_VERDICT_ENABLED on and a reviewed insurer fact. A day-one question gets a code verdict: the answer leads with "No." and names
+// the source tier, and the card carries verdict not_covered. The fixture is written by this test's own writer (UPDATE_FE_FIXTURES=1), never by hand.
+test('fe-contract: a verdict turn (switch on) leads with the code-owned No and matches its committed fixture', opts, async t => {
+  const w = await world(t, { env: { ...ENV, CHAT_VERDICT_ENABLED: 'true' } });
+  const { a, holding, services, pool } = w;
+  await pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+  await insertProfile(w);
+  const wording = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
+    scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+  await services.memoryFacts.insertFact({
+    householdId: a.household, holdingId: holding.id, factKey: 'waiting_initial', tier: 'ida_wording', status: 'reviewed_reference', value: { value: { days: 30 }, alternatives: [] },
+    consentGrantId: wording, provenance: { sourceDocumentId: a.document }, referenceRef: { refId: 'ref-1', cacheKey: 'cache-1', version: '1', quote: 'as published' },
+  });
+  const created = await w.call('/api/v1/chat/threads', { method: 'POST', body: { household_id: a.household, holding_id: holding.id } });
+  assert.equal(created.status, 201, created.text);
+  w.ids.register(created.data.thread.id, '<threadId>');
+  const turn = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', body: { message: 'Is treatment covered from day one?' } });
+  assert.equal(turn.status, 200, turn.text);
+  const frames = parseSse(turn.text);
+  const answer = frames.find(frame => frame.event === 'answer').data;
+  assert.ok(answer.answer.startsWith('No. '), answer.answer);
+  assert.match(answer.answer, /From the insurer's published terms\./);
+  assert.equal(answer.card.verdict, 'not_covered');
+  assert.equal(answer.card.answer, answer.answer);
+  for (const frame of frames) for (const key of ['turn_id', 'message_id']) w.ids.register(frame.data?.[key], `<${key}>`);
+  for (const fact of answer.facts_used ?? []) w.ids.register(fact.fact_id, `<factId:${fact.fact_key}>`);
+  answer.card.sources.forEach((source, index) => w.ids.register(source.id, `<sourceId:${index}>`));
+  checkFixture('chat-sse/v1', 'turn-verdict-day-one', w.ids.scrub(frames));
+});
+
 // RM2.5 (T4): the cover profile of the synthetic household with two holdings. Holding 1 is at confirm_people with one confirmed person and
 // facts of every kind (own PDF reading, conflicting, owner statement, unknown); holding 2 is ready. The route output is the only producer.
 test('fe-contract: cover-profile v1 matches the committed fixture and refuses a stranger like a missing household', opts, async t => {
