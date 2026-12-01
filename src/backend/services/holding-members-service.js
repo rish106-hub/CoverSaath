@@ -98,14 +98,34 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
       return Object.freeze({ status: 'refreshed', documents, written, removed, skipped });
     },
 
-    /** refresh for the collate step: never throws, and a failure is one log event carrying HOLDING_MEMBERS_REFRESH_FAILED only. */
+    /**
+     * refresh for the collate step: never throws, and a failure is one log event carrying HOLDING_MEMBERS_REFRESH_FAILED only.
+     * The outcome is stored on the holding (migration 079) so the setup steps can tell "no one was found" from "not read yet".
+     * Why 'skipped' when no document was read: a refresh that read nothing (consent withdrawn, no complete reading) found no members
+     * because it could not look, which is not the same as a schedule that lists nobody.
+     */
     async refreshSafely(scope) {
+      let result;
       try {
-        return await this.refresh(scope);
+        const refreshed = await this.refresh(scope);
+        result = refreshed.status === 'refreshed' && refreshed.documents === 0 ? Object.freeze({ ...refreshed, status: 'skipped' }) : refreshed;
       } catch {
         emit({ type: 'holding_members.refresh_failed', code: HOLDING_MEMBERS_REFRESH_FAILED });
-        return Object.freeze({ status: 'failed', documents: 0, written: 0, removed: 0, skipped: 0 });
+        result = Object.freeze({ status: 'failed', documents: 0, written: 0, removed: 0, skipped: 0 });
       }
+      // One retry: a lost marker leaves the setup people step waiting, so a transient write error gets a second try before it is swallowed.
+      const marker = { householdId: scope?.householdId, holdingId: scope?.holdingId, outcome: result.status };
+      try {
+        try {
+          await holdingRepository.recordMembersRefresh(marker);
+        } catch {
+          await holdingRepository.recordMembersRefresh(marker);
+        }
+      } catch {
+        // The marker is an aid for the setup view; losing it must never fail collate. The log carries the fixed code only.
+        emit({ type: 'holding_members.marker_failed', code: HOLDING_MEMBERS_REFRESH_FAILED });
+      }
+      return result;
     },
   });
 }

@@ -11,6 +11,10 @@ export const HOLDING_SETUP_VERSION = 'holding-setup/v1';
 
 export const SETUP_STEPS = Object.freeze(['confirm_policy', 'confirm_people', 'declare_conditions', 'check_declared', 'ready']);
 
+// The state of one background job of the setup view (`jobs.reading`, `jobs.wording`): a closed set, so the app renders a status and never
+// invents one. `off` = the job is switched off for this environment or holding; no error text or timestamp ever rides with a state.
+export const SETUP_JOB_STATES = Object.freeze(['queued', 'running', 'done', 'failed', 'off']);
+
 export const BUTTON_KINDS = Object.freeze(['confirm', 'choose_one', 'choose_many', 'yes_no_unsure']);
 
 // The only two places a person may type. Every other answer is a tap on a button the backend offered.

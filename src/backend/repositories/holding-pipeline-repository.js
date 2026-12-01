@@ -39,6 +39,8 @@ function requireId(value, name) {
   return value;
 }
 
+const MEMBERS_REFRESH_OUTCOMES = Object.freeze(['refreshed', 'failed', 'skipped']);
+
 const isoOrNull = value => (value instanceof Date ? value.toISOString() : typeof value === 'string' ? value : null);
 
 const holdingShape = row => (row ? Object.freeze({
@@ -314,6 +316,14 @@ export class HoldingPipelineRepository {
     const at = this.clock().toISOString();
     return (await this.database.run('UPDATE policy_holdings SET reference_outcome = ?, reference_checked_at = ? WHERE id = ? AND household_id = ?',
       [outcome, at, holdingId, householdId])).changes === 1;
+  }
+
+  /** Stores the outcome of one insured-member refresh (migration 079): a closed code and the time it finished, nothing else. */
+  async recordMembersRefresh({ householdId, holdingId, outcome }) {
+    requireId(householdId, 'householdId'); requireId(holdingId, 'holdingId');
+    if (!MEMBERS_REFRESH_OUTCOMES.includes(outcome)) throw Object.assign(new Error('outcome is invalid.'), { code: 'INVALID_REQUEST', statusCode: 400 });
+    return (await this.database.run('UPDATE policy_holdings SET members_refresh_outcome = ?, members_refreshed_at = ? WHERE id = ? AND household_id = ?',
+      [outcome, this.clock().toISOString(), holdingId, householdId])).changes === 1;
   }
 
   /**
