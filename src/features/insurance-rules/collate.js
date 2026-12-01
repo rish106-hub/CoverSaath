@@ -7,7 +7,7 @@
 //   declaration  the current user_declaration memory row of the slot, or null.
 // and returns the machine-tier rows to hold (own_pdf, ida_wording) and the conflict to record, if any.
 //
-// Authority (AI.md, ADR 0003, ADR 0009, complete.md 9.1):
+// Authority (AGENTS.md, ADR 0003, ADR 0009, complete.md 9.1):
 //   * This module never produces a user_declaration row or the status user_confirmed. Only the conflict-resolve route writes those,
 //     from an adult's own choice.
 //   * reviewed_reference is produced only for an IDA value whose origin is `reference` (deterministic). A model-proposed IDA value is

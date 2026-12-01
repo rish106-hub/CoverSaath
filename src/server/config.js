@@ -89,7 +89,7 @@ function readEventsConfig(env) {
 }
 
 // Retention periods (S3) are opt-in: an unset variable means "not scheduled" and the sweep does nothing for it. The documented
-// placeholders live in src/contracts/data-lifecycle.js (RETENTION_RULES) and docs/architecture/data-lifecycle.md and are not
+// placeholders live in src/contracts/data-lifecycle.js (RETENTION_RULES) and docs/reference/architecture/data-lifecycle.md and are not
 // final. FOR LEGAL REVIEW. 0 is allowed for the document tombstone rule (prune as soon as the bytes are gone).
 export function readRetentionConfig(env = process.env) {
   const days = (name, { zeroAllowed = false } = {}) => {

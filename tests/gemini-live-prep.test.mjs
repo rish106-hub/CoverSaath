@@ -9,7 +9,7 @@ import { LIVE_RUN_CEILING_USD, main, parseArgs, planRun } from '../scripts/smoke
 import { SYNTHETIC_BANNER, SYNTHETIC_CANARIES, SYNTHETIC_POLICY_PAGES, buildSyntheticPolicyPdf, stripTags } from '../scripts/fixtures/synthetic-policy-pages.mjs';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 
-// B2 live-run preparation (docs/runbooks/gemini-live-run.md). Everything here is stubbed: the model driver is a
+// B2 live-run preparation (docs/STATE.md). Everything here is stubbed: the model driver is a
 // local fake and global fetch is replaced so that any real network call fails the test. Synthetic data only.
 
 const FAKE_KEY = 'synthetic-test-key-not-a-secret';

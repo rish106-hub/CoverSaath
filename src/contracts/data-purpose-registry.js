@@ -1,4 +1,4 @@
-// DPDP field-to-purpose registry (docs/architecture/dpdp-purpose-registry.md). One frozen, testable table that ties a
+// DPDP field-to-purpose registry (docs/reference/architecture/dpdp-purpose-registry.md). One frozen, testable table that ties a
 // stored column, a model-payload slot or an event key to a purpose, a recipient, a retention rule and an erasure path.
 //
 // EVERYTHING LEGAL HERE IS A DRAFT FOR LEGAL REVIEW: the classification of personal, health and government-identifier

@@ -3,7 +3,7 @@
 //
 // FOR LEGAL REVIEW: every word in this file is draft engineering text. It is not final consent, privacy or legal wording
 // and must not be shown to a real person until counsel has approved it and `legalReview` is changed by a reviewed commit.
-// Retention periods are not decided (docs/adr/0018-privacy-risk-acceptance.md, Q1); notices say "until you withdraw or the
+// Retention periods are not decided (docs/reference/adr/0018-privacy-risk-acceptance.md, Q1); notices say "until you withdraw or the
 // household is closed, then removed on the schedule in the retention policy" and carry no number.
 //
 // `items[].categories` must match the personal-data categories the purpose registry

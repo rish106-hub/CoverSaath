@@ -1,7 +1,7 @@
 # CoverSaath API (Fly app knowvia-api). Nothing is deployed until `fly deploy` is run (owner approval required).
 app = "knowvia-api"
 # Owner decision (P1): Singapore. Fly has no Mumbai region, and Singapore is the nearest to India. The database is still
-# in Sydney until the Mumbai migration (docs/runbooks/mumbai-migration.md), so every query crosses regions until then.
+# in Sydney until the Mumbai migration (docs/STATE.md), so every query crosses regions until then.
 # No latency has been measured; do not claim a number.
 primary_region = "sin"
 
@@ -22,7 +22,7 @@ primary_region = "sin"
   DOCUMENT_SCAN_MODE = "clamd"
   CLAMD_HOST = "127.0.0.1"
   DOCUMENT_SCAN_REQUIRED = "true"
-  # Provider features stay off here and are turned on as staged Fly secrets after the keys exist (docs/runbooks/fly-deploy.md,
+  # Provider features stay off here and are turned on as staged Fly secrets after the keys exist (docs/STATE.md,
   # "Real workflow"), which keeps the paid step separate and reversible. Equivalent env lines, if ever committed here:
   #   SARVAM_OCR_ENABLED = "true"          needs SARVAM_API_KEY
   #   POLICY_STRUCTURING_ENABLED = "true"  needs GEMINI_API_KEY, LLM_MODEL and the two LLM_*_USD_PER_MILLION rates
@@ -36,7 +36,7 @@ primary_region = "sin"
 # are enabled, GEMINI_API_KEY, SARVAM_API_KEY.
 # DATABASE_URL is the Supabase transaction pooler (port 6543) for the API, but use port 6543 only after
 # scripts/probe-pooler.mjs reports ok: true (not yet run); until then use the session pooler (port 5432). Migrations (npm run db:init) must use the direct
-# host or the session pooler (port 5432), never this URL. See docs/runbooks/fly-deploy.md.
+# host or the session pooler (port 5432), never this URL. See docs/STATE.md.
 
 [http_service]
   internal_port = 8080
@@ -44,7 +44,7 @@ primary_region = "sin"
   auto_stop_machines = "off"
   auto_start_machines = false
   # min_machines_running does not create machines while auto-stop is off: scale to two explicitly and check `fly status`
-  # after every deploy (docs/runbooks/fly-deploy.md).
+  # after every deploy (docs/STATE.md).
   min_machines_running = 2
 
   # Fly proxy load-balances and sheds load above the hard limit (free, built in). Limits are per machine.
@@ -66,7 +66,7 @@ primary_region = "sin"
 # pending document; the persistence guards make that harmless). The request limit, the per-adult service limits, the model
 # spend cap, the evidence claim and document bytes are in PostgreSQL (ADR 0014). Sizing is an estimate, not a measurement: clamd needs roughly 1.2 GB resident for the signature
 # database, plus Node, the PDF sandbox children and headroom. Watch `fly machine status` memory and any OOM kill after the
-# first deploy and adjust (docs/runbooks/fly-deploy.md, "Real workflow").
+# first deploy and adjust (docs/STATE.md, "Real workflow").
 [[vm]]
   size = "shared-cpu-2x"
   memory = "3gb"

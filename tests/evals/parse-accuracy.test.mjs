@@ -1,6 +1,6 @@
 // Opt-in: RUN_PARSE_EVAL=1 needs .local/eval/sarvam-raw.json (from `eval-parse.mjs digitise`) and a human-verified
 // .local/eval/golden.json. Add RUN_GEMINI_LIVE=1 for the billable negative-control call.
-// Thresholds mirror docs/exec-plans/active/sarvam-gemini-parse-validation.xml. No document values are printed.
+// Thresholds mirror docs/PLAN.md. No document values are printed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

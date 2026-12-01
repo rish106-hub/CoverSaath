@@ -1,4 +1,4 @@
-// Live P0 journey driver (docs/runbooks/demo-journey.md steps 1-7) against a local API. Synthetic PDFs only.
+// Live P0 journey driver (docs/reference/runbooks/demo-journey.md steps 1-7) against a local API. Synthetic PDFs only.
 // Prints statuses and coded errors; never prints tokens and writes nothing to disk. With --eval, also asks the
 // 100 eval questions through chat v1 in the same process (scripts/live-run/eval-v1.mjs).
 import { readFile } from 'node:fs/promises';

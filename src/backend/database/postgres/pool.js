@@ -150,7 +150,7 @@ export function postgresPoolOptionsFromEnv(env = process.env) {
   return { connectionString, sslCa };
 }
 
-// db:init and scripts/postgres-migrate.mjs connect as the migrator role (S1, docs/runbooks/db-roles.md) when
+// db:init and scripts/postgres-migrate.mjs connect as the migrator role (S1, docs/reference/runbooks/db-roles.md) when
 // MIGRATION_DATABASE_URL is set, and as DATABASE_URL otherwise. Other owner-only scripts (encrypt-existing-rows,
 // backfill-adult-contacts) still read DATABASE_URL only. The running API never reads MIGRATION_DATABASE_URL.
 // Errors name the variable that was set, never its value.

@@ -1,4 +1,4 @@
-// Read-only health check for the owner's monitoring (CS #207, docs/runbooks/monitoring.md).
+// Read-only health check for the owner's monitoring (CS #207, docs/STATE.md).
 // Why it exists: the owner must hear about an outage, an error spike, a stuck job queue or model overspend before users do.
 // Why a script and not a route: a new HTTP route would add an auth surface; this runs from cron or an uptime service and only
 // issues SELECT statements. It reads counts and timestamps only: no enc1 column, no document text, no household field.

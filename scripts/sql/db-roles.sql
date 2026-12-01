@@ -1,5 +1,5 @@
 -- CoverSaath least-privilege database roles (S1, ADR 0011 D5). Idempotent: safe to run again, and it MUST be
--- run again after any migration that adds a table, view or sequence (see docs/runbooks/db-roles.md).
+-- run again after any migration that adds a table, view or sequence (see docs/reference/runbooks/db-roles.md).
 --
 -- Run as the current owner/admin of the CoverSaath database (Supabase: the `postgres` user), connected to the
 -- `coversaath` database, never to the default `postgres` database. One command, one transaction:
@@ -10,7 +10,7 @@
 -- busy table makes the run fail and roll back instead of stalling live traffic: retry in a quieter moment.
 --
 -- No password appears here and none may be added. A new role has no password and so cannot log in over
--- password authentication until the owner sets one (docs/runbooks/db-roles.md, step 3).
+-- password authentication until the owner sets one (docs/reference/runbooks/db-roles.md, step 3).
 --
 --   knowvia_migrator  Owns every table, view, sequence and function in `public`. DDL only through db:init and
 --                     the other owner-only scripts. NOT superuser, NOBYPASSRLS (it is the owner, so RLS does not

@@ -275,7 +275,7 @@ test('pool, queue and budget gauges read live state from PostgreSQL', postgresTe
 
 test('alert rules file: required alerts, thresholds, and only metrics this service exports', async () => {
   const rules = await readFile(new URL('../ops/alerts.rules.yml', import.meta.url), 'utf8');
-  const runbook = await readFile(new URL('../docs/runbooks/alerts.md', import.meta.url), 'utf8');
+  const runbook = await readFile(new URL('../docs/reference/runbooks/alerts.md', import.meta.url), 'utf8');
   const alerts = [...rules.matchAll(/^\s*- alert: (\w+)/gm)].map(match => match[1]);
   for (const name of ['CoverSaathHigh5xxRate', 'CoverSaathModelBudgetHigh', 'CoverSaathPrivacyRefusalSpike', 'CoverSaathDbConnectionsHigh']) {
     assert.ok(alerts.includes(name), `missing alert ${name}`);

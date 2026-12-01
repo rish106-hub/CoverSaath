@@ -8,8 +8,8 @@ import { TASK_OUTPUT_SCHEMAS, validateTaskInput, validateTaskOutput } from '../s
 import { unknownOutput } from '../src/features/ai-analysis/gateway-contract.js';
 import { guardTurnAnswer } from '../src/backend/services/chat-answer-card.js';
 
-// Chat system prompt v6 (docs/exec-plans/active/chat-system-prompt-v6-draft.md is the single source). Synthetic data only; no model call.
-const DRAFT = readFileSync(new URL('../docs/exec-plans/active/chat-system-prompt-v6-draft.md', import.meta.url), 'utf8');
+// Chat system prompt v6 (tests/fixtures/chat-prompt-v6-draft.md is the single source). Synthetic data only; no model call.
+const DRAFT = readFileSync(new URL('./fixtures/chat-prompt-v6-draft.md', import.meta.url), 'utf8');
 const DRAFT_XML = /```xml\n([\s\S]*?)\n```/.exec(DRAFT)[1];
 const NEW_TAGS = ['context', 'expectations', 'process', 'guardrails', 'examples'];
 

@@ -8,7 +8,7 @@ set -euo pipefail
 APP_DIR=/opt/coversaath
 ENV_DIR=/etc/coversaath
 SECRETS=$ENV_DIR/secrets.env
-# Same pinned image and C locale as CI and docs/runbooks/local-postgres.md (schema validation requires the C collation).
+# Same pinned image and C locale as CI and docs/reference/runbooks/local-postgres.md (schema validation requires the C collation).
 PG_IMAGE=pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }

@@ -7,7 +7,7 @@
 // array (`of`, [min, max]) and object (exactly `fields`).
 //
 // FOR LEGAL REVIEW: which slots may carry personal data after gating is a draft classification (see
-// docs/architecture/dpdp-purpose-registry.md).
+// docs/reference/architecture/dpdp-purpose-registry.md).
 import { CLAUSE_KINDS } from '../../contracts/policy-evidence.js';
 import { POLICY_PARAMETER_REGISTRY_VERSION, POLICY_PARAMETER_VALUE_TYPES, getPolicyParameterRegistry } from '../coverage-analysis/policy-parameter-registry.js';
 import { CHAT_ANSWER_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from './gateway-contract.js';

@@ -8,7 +8,7 @@
 // Principle: a model may propose. Deterministic code (or a human reviewer through
 // deterministic code) authorises, calculates, transitions state and releases.
 //
-// ADR: docs/adr/0003-ai-authority.md
+// ADR: docs/reference/adr/0003-ai-authority.md
 
 export const AI_AUTHORITY_MATRIX_VERSION = 'knowvia-ai-authority-v1';
 

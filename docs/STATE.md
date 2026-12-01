@@ -1,0 +1,107 @@
+# CoverSaath state
+
+Condensed 2026-12-01 from `docs/iterations/LATEST.md`, README sections 2-4 and the AWS runbook, at commit `47cfdfa1b73310f4dfdfecf582577af468fc7bc5`. Anything removed in the 2026-12 cleanup is readable with `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:<path>` (the tag `pre-cleanup-2026-12` points at it; the tag is local until pushed).
+
+## 1. How to read the docs
+
+- Agents read three files: `AGENTS.md` (rules and orientation), this file (state, ops, flags, gaps) and `docs/PLAN.md` (roadmap).
+- `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it, for example "ADR 0013 D3" means `docs/reference/adr/0013-column-encryption-and-db-document-bytes.md`. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
+- Facts here carry a date. A fact that disagrees with code or a test is stale: trust the code and fix this file.
+
+## 2. Production (as of 2026-12-01)
+
+- **Live for real users since 2026-11-29.** Production holds real personal data. Everything outside the production database stays synthetic: code, logs, prompts, fixtures, tests, commits, local databases. Never copy production rows to a laptop or into a chat.
+- **Hosting: AWS only**, region `ap-southeast-2`, two EC2 hosts with Elastic IPs and a local PostgreSQL 17 (pgvector) each (ADR 0043 and its addendum). API host `ssh coversaath-syd`: container `coversaath-api` (API process, job worker and ClamAV under one entrypoint that stops all three if one stops), container `coversaath-web` (the app and its BFF, loopback port 3200), Caddy on 80/443, PostgreSQL container `coversaath-db`. FSS host `ssh coversaath-fss`: insurance-data-api plus its worker and PostgreSQL behind Caddy. Fly is retired (machines stopped 2026-11-28); never deploy, migrate or set secrets there. Runbook: `docs/reference/runbooks/aws-ec2.md`.
+- **Deploys** need an explicit owner "deploy now". Migrations are not run by the start script: after a change that adds one, run `sudo /opt/coversaath/local-db.sh` on the API host (safe to repeat, keeps data and keys). A new migration needs owner approval per environment.
+- **Migrations**: 001 to 078 (076 `holding_members`, 077 `holding_setup_revision`, 078 `document_view_event`). Append-only: CI fails any edit of an existing migration.
+- **Model**: Gemini is active. The prod chat model is `gemini-3.8-flash`, an env override of the code default in `src/integrations/gemini/index.js:7`; check `provider_calls.model` before any model fix. Eval budget is a $3 hard cap (held amounts count until RM1.2 releases them). `CHAT_DAILY_BUDGET_USD` (default 0.5) caps production chat per household per day.
+- **Flags**: every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). The names that were on in production at the 2026-11-15 import: `HOLDINGS_ENABLED`, `MEMORY_ENABLED`, `CHAT_ENABLED`, `CHAT_MODEL_ENABLED`, `SARVAM_OCR_ENABLED`, `POLICY_FACTS_ENABLED`, `REFERENCE_DATA_ENABLED`, `DOCUMENT_READBACK_ENABLED`. Later changes (router, memory-first, payments, view route, question bank) are not recorded here: RM0.2 reads the real list from the host (names and on/off only).
+- **Reference data on prod** (2026-11-15 import, owner approved): 61 insurers, 1,935 products, 274 UIN exports in the registry snapshot.
+- **Payments**: Razorpay, off unless `PAYMENTS_ENABLED=true`; the runbook says payments are on in production with live keys, and the live-versus-test question is still open in #291. No refunds by any path. Price and no-refund wording are FOR LEGAL REVIEW.
+- **Not yet done**: the owner's real PDF walked end to end on production (RM6); a timed restore drill (RM0.3).
+
+## 3. Architecture
+
+Three repositories plus a landing site:
+
+| Repo | Role |
+|---|---|
+| `CoverSaath` (this one) | Backend API, job worker, schema, evidence, rules, chat. Node 25+ ES modules, one process image, one PostgreSQL database |
+| `CoverSaath-Frontend` | The app and its server-side BFF (Next.js). The BFF calls this API server to server; the API answers 403 to any `Host` other than loopback or `PUBLIC_HOSTS`, and to any browser `Origin` except the dev one. No CORS |
+| `insurance-data-api` (FSS) | Insurer wording and product facts by UIN; answers CoverSaath handoffs. TypeScript API and worker plus a Python PDF worker |
+| `Knowvia_website` | Landing page and waitlist only (frozen) |
+
+Modular monolith, one database. Code map: `src/server` (routes, auth, host and origin guard), `src/backend` (services, repositories, migrations, security), `src/features` (input, policy-evidence, policy-structuring, insurance-rules, household-reasoning, household-memory, holding-setup, policy-members, question-bank, chat-answer-guard, ai-analysis), `src/integrations` (provider adapters, import through `src/integrations/index.js` only), `src/contracts` (closed registries and error codes).
+
+**Pipeline.** Upload (consent first) -> ClamAV scan -> Sarvam OCR -> holding created -> insurer detected from the text -> two jobs in parallel (own-PDF parse; FSS handoff and UIN pack pull, async, signed notice, ADR 0037) -> collate facts -> members and declarations -> setup machine (`src/features/holding-setup/`) -> chat.
+
+**Chat ladder** (`src/backend/services/chat-v1-service.js`): declines first (personal data, claim decisions, registry ids, medical advice, other insurers, off-topic) -> member answers -> memory-first (owner cover questions by code from the household cover memory, ADR 0041) -> code question bank (`CHAT_QUESTION_BANK_ENABLED`) -> model source router (ADR 0038) -> wording search and the model answer. Every answer passes the answer guard C0-C10 before it is stored or streamed. The model never decides consent, eligibility, money or release.
+
+**AI layer.** One provider-neutral XML prompt per purpose (`src/features/ai-analysis/prompt-pack.js`; the chat system prompt v6 is word for word `tests/fixtures/chat-prompt-v6-draft.md`). Routing chain for chat: gemini, anthropic, openai, deepseek, kimi (`src/integrations/model-routing/index.js`); a provider with no key or not in `MODEL_PROVIDERS` answers a typed unavailable and the next is tried. DeepSeek and Kimi are China-hosted processors and stay out of `MODEL_PROVIDERS` until legal review. Every call goes through the privacy gate and current exact consent, is recorded in `provider_calls` (counts, payload hash, `prompt_version`), and its output is only `extracted_unverified`, `conflicting` or `unknown`.
+
+**Security shape.** Household ownership is checked on every protected read and write. Sensitive text columns are sealed (`enc1.`/`enc2.` envelopes through `src/backend/security/column-crypto.js`, ADR 0013) and never searched in SQL. Every table enables RLS and revokes `anon` and `authenticated` in its own migration. Revocation erases derived data; every derived store has an erasure path and a test. Rate limit, model budget and the evidence claim are shared through PostgreSQL and fail closed with 503 if the database errors (ADR 0014). Audit events are append-only and hash-chained. Consent, privacy and legal wording is a draft FOR LEGAL REVIEW; the processor register and purpose registry are in `docs/reference/architecture/`.
+
+## 4. Feature flags (all off unless exactly `true`)
+
+| Flag | Gates |
+|---|---|
+| `SARVAM_OCR_ENABLED` | OCR jobs through Sarvam |
+| `POLICY_STRUCTURING_ENABLED`, `POLICY_EVIDENCE_ENABLED` | Clause structuring runs; evidence retrieval (both use Gemini, `LLM_PROVIDER=google`) |
+| `POLICY_FACTS_ENABLED` | Policy facts, fact evidence and their worker jobs |
+| `DOCUMENT_READBACK_ENABLED` | Deterministic read-facts and passages routes (no model call) |
+| `REFERENCE_DATA_ENABLED`, `FSS_HANDOFF_ENABLED` | Reference import; FSS handoff, signed notice route, hourly poll (needs the `REFERENCE_DATA_*` settings) |
+| `HOLDINGS_ENABLED` | Holdings, declarations, premiums, dues, hospitals routes and holdings worker jobs |
+| `MEMORY_ENABLED` | Memory writes and retrieval, chat v1 threads and turns |
+| `CHAT_ENABLED`, `CHAT_MODEL_ENABLED` | Chat v0; the model wording step (without it chat answers from code and stored facts) |
+| `CHAT_ROUTER_ENABLED`, `CHAT_QUESTION_BANK_ENABLED`, `CHAT_MEMORY_FIRST_ENABLED` | Model source router; code question bank (after every decline, before the router); memory-first answers |
+| `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding, ADR 0040); chat reads the stored digest first |
+| `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over fact sentences (ADR 0039); never stored |
+| `DOCUMENT_VIEW_ENABLED` | Owner-only PDF view route and quote highlight (ADR 0044) |
+| `ANALYTICS_ENABLED`, `VOICE_AUDIO_RETAIN` | Consent-gated analytics outbox (also needs salt, key, host and an active grant); keep voice-note audio |
+| `PAYMENTS_ENABLED` | Paid policy slot routes (migration 067); off answers 503 |
+| `RATE_LIMIT_BACKEND`, `MODEL_BUDGET_BACKEND`, `EVIDENCE_CLAIM_BACKEND` | PostgreSQL by default; `memory` is the test-only off switch |
+
+Settings are documented in `.env.example`. Never read or print `.env*` or `.local/`.
+
+## 5. Ops essentials
+
+- **Check a deploy**: `curl -s https://<ip-with-dashes>.sslip.io/api/v1/ready`; `ssh coversaath-syd sudo /opt/coversaath/smoke.sh` (runs on the host, no paid call, leaves one synthetic household).
+- **Deploy API** (from the repo root on a laptop, after the owner's go): `git archive --format=tar.gz HEAD | ssh coversaath-syd 'sudo mkdir -p /opt/coversaath/src && sudo tar -xzf - -C /opt/coversaath/src'`, copy `ops/aws/*` as the runbook lists, then `ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-api . && sudo /opt/coversaath/start.sh'`. The image is built from committed files only (`git archive`), so nothing git-ignored reaches the host. Exact steps, the frontend deploy, the FSS host, nightly backups to S3, key backup, hardening and tear down: `docs/reference/runbooks/aws-ec2.md`.
+- **Money and incidents**: `docs/reference/runbooks/payments-test-mode.md`, `incident-response.md`, `db-roles.md`, `alerts.md` (metrics endpoint and alert rules; `ops/alerts.rules.yml`).
+- **Demo journey** (one household, schedule PDF plus wording PDF, holding, facts, grounded chat): `docs/reference/runbooks/demo-journey.md`.
+- **Local tests**: Node 25+, `npm ci`, PostgreSQL 17 with pgvector in `TEST_DATABASE_URL` (`docs/reference/runbooks/local-postgres.md`); set `REQUIRE_POSTGRES=1` or DB tests skip silently. Commands: `npm run check`, `npm run eval:safety`, `node scripts/eval-chat-quality.mjs` (offline), `git diff --check`, `gitleaks git .`. A privacy-scan timing test (200 ms) can fail under a loaded full run; rerun it alone first.
+- **Provider features** (`SARVAM_OCR_ENABLED`, `POLICY_EVIDENCE_ENABLED`, `POLICY_STRUCTURING_ENABLED`) cost money per call. Tests use local stubs; live tests (`test:sarvam-live`, `test:gnani-live`) are opt-in.
+- **Reviews**: migration, consent, security, money and AI changes get an independent Opus review. AI review bots (CodeRabbit and similar) never gate merges; the required CI check is `verify`.
+
+## 6. Open gaps
+
+- Chat procedure planning (`planProcedure`) is not wired to `network_hospitals`: a procedure answer does not list hospitals.
+- Analytics event `voice_turn` is allow-listed but nothing emits it (no voice route). Analytics consent has no UI and its wording is a draft.
+- Retention for expired (not revoked) consent is an open owner decision (review F3): expiry blocks new use but does not erase derived data.
+- Voice transcript storage, cross-border model calls (Anthropic, Voyage) and all consent, privacy and notice wording are drafts FOR LEGAL REVIEW.
+- Still per process (not shared through PostgreSQL): the scan worker and the evidence in-flight cap.
+- Paid chat arm is not good enough yet (M3b: 9 of 21 wording questions right, schema rejects, timeouts, slow router); RM1 in `docs/PLAN.md` fixes it. Deterministic V08 dev arm: 83/301 correct, 93/301 false declines.
+
+## 7. Run log (last 10 rows, newest first)
+
+| When | What |
+|---|---|
+| 2026-12-01 | #339 RM0.1 docs sync; #337 roadmap 2026-12 (owner "rec all"); chat reliability continues as RM1 (issue #338) |
+| 2026-12-01 | #333 T3.8e turn deadline; #334 T3.8f; #335 T3.8g router thinking low; #336 T3.9 failure sub-code and router budget 8 s |
+| 2026-11-28/29 | #301 payments review follow-ups: one Razorpay order across a transaction retry; extra captures counted in `payment_extra_captures_total{source}` |
+| 2026-11-28/29 | #293 to #300 production moved from Fly to AWS; nightly database backups to S3; docs say production is AWS only |
+| 2026-11-28/29 | #292 code-only question bank before the model router (off unless flag) |
+| 2026-11-28/29 | #290 chat T9: insurer line reach for lay and procedure questions; product UINs cut from wording windows |
+| 2026-11-28/29 | #288 Razorpay test-mode payments for the Rs 199 policy slot (ADR 0042, migration 075); sandbox run and BFF counterpart open in #291 |
+| 2026-11-27 | Cover Memory sync (#277, #280): digest lines deduped against owner facts, own-PDF lines labelled, age bands, stale insurer contacts served, read-only render script |
+| 2026-11-26 | #273 household cover memory route (ADR 0041) and chat memory-first (flag `CHAT_MEMORY_FIRST_ENABLED`) |
+| 2026-11-12 to 15 | #126 to #148: honest `unknown` chat (#135), PDF sanitising (#136, ADR 0035), answer-card guard C0-C10 (#138, #145), intake planner (#139, #142), Gnani adapter (#140), product name search (#143), stage 5 reference export imported |
+
+Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
+
+## 8. In flight 2026-12-01
+
+- #353 T4 cover-profile route: branch `feat/t4-cover-profile`, parked for the S6 real-PDF run.
+- S6: the owner's real PDF walked end to end on production (counts-only checks; the real document is never read or copied outside production).
+- RM1 (#338): chat reliability and latency, see `docs/PLAN.md` section 4 and 6.
+- Kept in-flight evals and plans (fold into `docs/PLAN.md` in phase 2, then delete): `docs/build/evals/` I358, I360, I362, RM2.*, RM4.5, T3.8c, T3.9, T3.10*, T3.11; `docs/build/fe-backend-contract-2026-12.md`; `docs/exec-plans/active/chat-quality-hdfc-2026-11-30.md`; `docs/exec-plans/active/roadmap-2026-12.md`.

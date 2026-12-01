@@ -5,7 +5,7 @@
 // These constants document behaviour; they do not drive it yet. tests/p1a-execution-policy.test.mjs
 // proves each one against the running code, so a PostgreSQL adapter can be held to the same rules.
 //
-// ADR: docs/adr/0001-workflow-v6-contracts.md, docs/adr/0002-persistence-port.md
+// ADR: docs/reference/adr/0001-workflow-v6-contracts.md, docs/reference/adr/0002-persistence-port.md
 
 export const EXECUTION_POLICY_VERSION = 'knowvia-execution-policy-v1';
 

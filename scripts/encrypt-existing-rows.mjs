@@ -6,7 +6,7 @@
 // never a stored value. Idempotent: a second run changes 0 rows. --dry-run changes nothing. --rotate also re-seals values
 // sealed under a previous key id (set DATA_ENCRYPTION_KEY_ID to the new id and keep the old key in
 // DATA_ENCRYPTION_PREVIOUS_KEYS_JSON until the run finishes). --unseal is the reverse direction, for rolling the code back to a
-// build older than the sealed columns (docs/runbooks/migration-030-rollback.md): it writes readable data back, so it also needs
+// build older than the sealed columns (docs/STATE.md): it writes readable data back, so it also needs
 // --i-understand-this-writes-plaintext (not with --dry-run, which only counts). By default it unseals only the columns sealed by
 // migration 030 (D2); --include-e1 also unseals the earlier ones (names, e-mail, text, answers), which a build from before D2 can
 // still read. After an unseal never set DATA_ENCRYPTION_LEGACY_PLAINTEXT=false: that refuses plaintext on read.

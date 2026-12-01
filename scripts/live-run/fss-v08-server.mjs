@@ -62,7 +62,7 @@ function decide(body) {
 }
 async function sendNotice(h) {
   if (!noticeUrl) return;
-  // Contract: docs/contracts/fss-handoff-v1.md. No UIN, name, reason or fact in the notice.
+  // Contract: docs/reference/contracts/fss-handoff-v1.md. No UIN, name, reason or fact in the notice.
   const raw = JSON.stringify({ handoff_id: h.handoff_id, request_id: h.request_id, state: h.state, version_id: h.version_id });
   const t = Date.now();
   const mac = createHmac('sha256', noticeSecret).update(`${t}.${raw}`).digest('hex');

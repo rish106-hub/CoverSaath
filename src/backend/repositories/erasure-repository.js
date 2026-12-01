@@ -4,7 +4,7 @@ import { ERASED_NAME, ERASURE_REASONS, STORE_BY_TABLE } from '../../contracts/da
 import { eraseMemoryForHousehold } from './memory-erasure.js';
 
 // Erasure of a case, a household member or a whole household (S3), and the cleanup that follows the removal of document
-// bytes. Table-by-table treatment: src/contracts/data-lifecycle.js and docs/architecture/data-lifecycle.md.
+// bytes. Table-by-table treatment: src/contracts/data-lifecycle.js and docs/reference/architecture/data-lifecycle.md.
 //
 // How it works
 //   1. Everything runs in ONE transaction under the household advisory lock (lock order: household, grant rows, runs,

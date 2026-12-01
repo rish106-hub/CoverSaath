@@ -1,6 +1,6 @@
 # Security, privacy and consent model
 
-Status: describes controls present in the repository at the commit that added this file; it is not a certification. Vulnerability disclosure: [SECURITY.md](../../SECURITY.md). Companion documents: [system.md](system.md), [data.md](data.md).
+Status: describes controls present in the repository at the commit that added this file; it is not a certification. Vulnerability disclosure: [SECURITY.md](../../../SECURITY.md). Companion documents: [system.md](system.md), [data.md](data.md).
 
 ## Assets
 

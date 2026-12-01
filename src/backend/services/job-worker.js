@@ -3,7 +3,7 @@ import { DEFAULT_LEASE_MS } from '../repositories/job-queue-repository.js';
 // The loop that runs queued jobs (plan B4). It claims one due job at a time per slot, renews the lease by heartbeat while the
 // handler runs, and reports the outcome to the queue. It knows nothing about OCR, models or documents: a handler is
 // `async ({ job, signal }) => void`, receives identifiers only, and must itself re-check household ownership and current
-// consent before it calls a provider or commits (AI.md invariants 1 and 2).
+// consent before it calls a provider or commits (AGENTS.md invariants 1 and 2).
 //
 // A handler that throws an error with `reschedule: { delayMs }` puts the job back after the delay without counting the attempt.
 // A handler that throws fails the attempt (retried with backoff until max_attempts, then dead-lettered). Throw an error with

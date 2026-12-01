@@ -3,7 +3,7 @@
 // no imports. Validators reject unknown and missing fields; deeper semantic rules
 // (owners, model tasks, payload schemas) live with the workflow that owns them.
 //
-// ADR: docs/adr/0001-workflow-v6-contracts.md
+// ADR: docs/reference/adr/0001-workflow-v6-contracts.md
 
 export const TASK_CONTRACTS_VERSION = 'knowvia-task-contracts-v1';
 

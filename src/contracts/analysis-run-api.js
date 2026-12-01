@@ -9,7 +9,7 @@ import { IDEMPOTENCY_KEY_LENGTH, PERSISTED_RUN_STATES, PERSISTED_TASK_STATES } f
 //   GET  /api/v1/jobs/:jobId                   -> 200 job
 //   GET  /api/v1/tasks/:taskId                 -> 200 task summary
 //
-// ADR: docs/adr/0001-workflow-v6-contracts.md
+// ADR: docs/reference/adr/0001-workflow-v6-contracts.md
 
 export const ANALYSIS_RUN_API_VERSION = 'v1';
 export const API_CONTRACT_ERROR_CODE = 'API_CONTRACT_INVALID';

@@ -1,4 +1,4 @@
-// Leak oracle for the privacy gate corpus (docs/architecture/privacy-gate-golden-corpus.md section 4).
+// Leak oracle for the privacy gate corpus (docs/reference/architecture/privacy-gate-golden-corpus.md section 4).
 // Test support only. SYNTHETIC DATA ONLY. It returns a verdict and never the matched text.
 
 const PLACEHOLDER = /<[A-Z]+(?:_[A-Z]+)*_[1-9]\d{0,5}>/g;

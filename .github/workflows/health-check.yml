@@ -1,4 +1,4 @@
-# Scheduled health check for the hosted API (CS #207, docs/runbooks/monitoring.md, section "Alert delivery").
+# Scheduled health check for the hosted API (CS #207, docs/STATE.md, section "Alert delivery").
 # Why it exists: no scheduler ran scripts/ops/health-check.mjs, so nobody was told about an outage, a stuck job queue or
 # model overspend. A failed run here makes GitHub notify the owner, which needs no new paid service.
 # Read-only: the script sends SELECT statements and one GET /api/v1/health. The database URL is a repository secret and is
@@ -52,7 +52,7 @@ jobs:
         run: |
           set -eu
           if [ -z "${DATABASE_URL:-}" ]; then
-            echo "::notice::HEALTH_DATABASE_URL secret is not set. Health check skipped. See docs/runbooks/monitoring.md, Alert delivery."
+            echo "::notice::HEALTH_DATABASE_URL secret is not set. Health check skipped. See docs/STATE.md, Alert delivery."
             exit 0
           fi
           # Secret set but a variable missing is a misconfiguration: fail closed so the owner hears about it, never skip.

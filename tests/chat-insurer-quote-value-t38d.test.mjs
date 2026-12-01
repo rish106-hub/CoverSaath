@@ -1,4 +1,4 @@
-// T3.8d (docs/build/evals/T3.8d.md): two bugs found by the prod-quote replay of the AWS no-model V08 run (2026-11-30). Synthetic pack lines and household;
+// T3.8d (docs/PLAN.md): two bugs found by the prod-quote replay of the AWS no-model V08 run (2026-11-30). Synthetic pack lines and household;
 // no model call (no chat consent: consent_required, like journey-v08 --no-model).
 // C1: an unchecked insurer fact whose quote is cut off before its number is served; the answer then has no quote behind the number, the guard drops the
 // card as number_grounded and the user reads "Your documents don't say." (14 V08 rows). The prod quotes below are the real cut-off wording.
