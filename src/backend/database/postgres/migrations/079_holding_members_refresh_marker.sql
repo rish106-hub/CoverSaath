@@ -14,3 +14,9 @@ ALTER TABLE public.policy_holdings
 ALTER TABLE public.policy_holdings
   ADD COLUMN IF NOT EXISTS members_refresh_outcome text
     CHECK (members_refresh_outcome IS NULL OR members_refresh_outcome IN ('refreshed', 'failed', 'skipped'));
+-- Backfill: a holding that was already collated before this migration has no marker, and its member refresh outcome is unknown. 'skipped'
+-- lets the setup people step open at once with the household list as fallback, instead of waiting for a refresh that will not run again.
+-- Idempotent: only rows without a marker are touched, so a second run changes nothing.
+UPDATE public.policy_holdings
+  SET members_refresh_outcome = 'skipped', members_refreshed_at = now()
+  WHERE status IN ('parsed', 'conflicts', 'ready') AND members_refresh_outcome IS NULL;

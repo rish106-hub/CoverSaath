@@ -113,8 +113,14 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
         emit({ type: 'holding_members.refresh_failed', code: HOLDING_MEMBERS_REFRESH_FAILED });
         result = Object.freeze({ status: 'failed', documents: 0, written: 0, removed: 0, skipped: 0 });
       }
+      // One retry: a lost marker leaves the setup people step waiting, so a transient write error gets a second try before it is swallowed.
+      const marker = { householdId: scope?.householdId, holdingId: scope?.holdingId, outcome: result.status };
       try {
-        await holdingRepository.recordMembersRefresh({ householdId: scope?.householdId, holdingId: scope?.holdingId, outcome: result.status });
+        try {
+          await holdingRepository.recordMembersRefresh(marker);
+        } catch {
+          await holdingRepository.recordMembersRefresh(marker);
+        }
       } catch {
         // The marker is an aid for the setup view; losing it must never fail collate. The log carries the fixed code only.
         emit({ type: 'holding_members.marker_failed', code: HOLDING_MEMBERS_REFRESH_FAILED });

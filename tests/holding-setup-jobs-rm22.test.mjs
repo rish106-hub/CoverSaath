@@ -11,6 +11,7 @@ import { createHoldingMembersService } from '../src/backend/services/holding-mem
 import { SETUP_JOB_STATES } from '../src/contracts/holding-setup.js';
 import { HOLDING_STATUSES, REFERENCE_OUTCOMES } from '../src/contracts/holdings.js';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
+import { eraseMemoryForConsentGrant } from '../src/backend/repositories/memory-erasure.js';
 
 // Setup job rows (roadmap RM2.2): the setup view carries jobs { reading, wording }, and the people step waits while the policy is not read.
 // Real application and real PostgreSQL over HTTP; the holding status and the stored refresh marker (migration 079) are set directly, the
@@ -31,7 +32,9 @@ async function world(t, { schedule = SCHEDULE } = {}) {
   const fresh = await freshDatabase(t);
   const { handle, db } = fresh;
   const pool = handle.pool;
-  const services = createBackendServices(db, { env: ENV, clock: () => NOW });
+  // The clock is injectable so the safety net (a lost marker) can be proved without waiting.
+  let now = NOW;
+  const services = createBackendServices(db, { env: ENV, clock: () => now });
   const a = await seedWorld(pool, 'a');
   const b = await seedWorld(pool, 'b');
   await insert(pool, 'consent_grants', { id: 'pi-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
@@ -65,7 +68,8 @@ async function world(t, { schedule = SCHEDULE } = {}) {
     'UPDATE policy_holdings SET status = $2, members_refresh_outcome = $3, members_refreshed_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END, reference_outcome = $4 WHERE id = $1',
     [holding.id, status, marker, reference]);
   const memberRows = async () => Number((await pool.query('SELECT count(*) AS c FROM holding_members WHERE holding_id = $1', [holding.id])).rows[0].c);
-  return { ...fresh, pool, services, a, holding, get, post, leave, memberRows, tokenB, call, path };
+  const advance = ms => { now = new Date(now.getTime() + ms); };
+  return { ...fresh, advance, pool, services, a, holding, get, post, leave, memberRows, tokenB, call, path };
 }
 
 const NAMES = ['Ravi Verma', 'Asha Verma', 'Kabir Verma', 'Sunita Verma'];
@@ -282,4 +286,70 @@ test('(j) migration 079 up then down then up: columns come and go, existing hold
   assert.deepEqual(await columns(), ['members_refresh_outcome', 'members_refreshed_at']);
   assert.deepEqual((await w.pool.query('SELECT id, status, setup_revision FROM policy_holdings ORDER BY id')).rows, before);
   assert.equal((await w.pool.query('SELECT count(*) AS c FROM policy_holdings WHERE members_refresh_outcome IS NOT NULL')).rows[0].c, '0');
+});
+
+const MIGRATION_079 = readFileSync(new URL('../src/backend/database/postgres/migrations/079_holding_members_refresh_marker.sql', import.meta.url), 'utf8');
+
+test('(k) backfill: a holding collated before 079 (parsed, no marker, no member rows) opens step 3 with the fallback after migrate; a rerun changes nothing', opts, async t => {
+  const w = await world(t, { schedule: [] });
+  await w.leave({ status: 'parsed', marker: null });
+  assert.equal((await w.get()).data.reading, 'running', 'before the backfill the holding waits');
+  await w.pool.query(MIGRATION_079);
+  const first = (await w.pool.query('SELECT members_refresh_outcome AS outcome, members_refreshed_at AS at FROM policy_holdings WHERE id = $1', [w.holding.id])).rows[0];
+  assert.equal(first.outcome, 'skipped');
+  const view = (await w.get()).data;
+  assert.equal(view.jobs.reading, 'done');
+  assert.equal(view.step, 'confirm_people');
+  assert.equal(view.householdMembersReason, 'not_read');
+  assert.ok(view.householdMembers.length >= 1);
+  await w.pool.query(MIGRATION_079);
+  const second = (await w.pool.query('SELECT members_refreshed_at AS at FROM policy_holdings WHERE id = $1', [w.holding.id])).rows[0];
+  assert.deepEqual(second.at, first.at);
+  // A holding still being read is not touched by the backfill.
+  await w.leave({ status: 'product_reported', marker: null });
+  await w.pool.query(MIGRATION_079);
+  assert.equal((await w.pool.query('SELECT members_refresh_outcome AS o FROM policy_holdings WHERE id = $1', [w.holding.id])).rows[0].o, null);
+});
+
+test('(l) a lost marker write is retried once; when both writes fail the holding opens after 120 s with the fallback', opts, async t => {
+  const w = await refreshWorld(t);
+  const scope = { householdId: w.s.householdId, holdingId: w.holdingId };
+  let calls = 0;
+  const flaky = failures => new Proxy(w.repository, { get: (target, name) => (name === 'recordMembersRefresh' ? async args => { calls += 1; if (calls <= failures) throw new Error('write failed'); return target.recordMembersRefresh(args); } : target[name]?.bind?.(target) ?? target[name]) });
+  assert.equal((await w.service(flaky(1)).refreshSafely(scope)).status, 'refreshed');
+  assert.equal(calls, 2);
+  assert.equal((await w.marker()).outcome, 'refreshed', 'the retry stored the marker');
+  await w.app.database.run('UPDATE policy_holdings SET members_refresh_outcome = NULL, members_refreshed_at = NULL WHERE id = ?', [w.holdingId]);
+  calls = 0;
+  assert.equal((await w.service(flaky(2)).refreshSafely(scope)).status, 'refreshed', 'a lost marker never fails the refresh');
+  assert.equal(calls, 2);
+  assert.equal((await w.marker()).outcome, null);
+  assert.deepEqual(w.events.at(-1), { type: 'holding_members.marker_failed', code: 'HOLDING_MEMBERS_REFRESH_FAILED' });
+});
+
+test('(l2) safety net: parsed, no marker, no rows: running until 120 s after the holding last changed, then done with the fallback', opts, async t => {
+  const w = await world(t, { schedule: [] });
+  await w.leave({ status: 'parsed', marker: null });
+  assert.equal((await w.get()).data.jobs.reading, 'running');
+  w.advance(119 * 1000);
+  assert.equal((await w.get()).data.jobs.reading, 'running');
+  w.advance(2 * 1000);
+  const view = (await w.get()).data;
+  assert.equal(view.jobs.reading, 'done');
+  assert.equal(view.householdMembersReason, 'not_read');
+  assert.ok(view.householdMembers.length >= 1);
+});
+
+test('(m) erasing member rows clears the marker: after revocation the reason is not_read, never none_found', opts, async t => {
+  const w = await world(t);
+  await w.leave({ status: 'parsed', marker: 'refreshed' });
+  assert.equal((await w.get()).data.items.length, 4);
+  await eraseMemoryForConsentGrant(w.db, { householdId: w.a.household, consentGrantId: w.a.consent });
+  assert.equal(await w.memberRows(), 0);
+  const cleared = (await w.pool.query('SELECT members_refresh_outcome AS o, members_refreshed_at AS at FROM policy_holdings WHERE id = $1', [w.holding.id])).rows[0];
+  assert.deepEqual([cleared.o, cleared.at], [null, null]);
+  w.advance(121 * 1000);
+  const view = (await w.get()).data;
+  assert.equal(view.householdMembersReason, 'not_read');
+  assert.notEqual(view.householdMembersReason, 'none_found');
 });

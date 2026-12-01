@@ -32,10 +32,15 @@ const READING_WAIT_WORDING = Object.freeze({
   running: 'We are reading your policy. Your family list will show up here once it is read.',
 });
 
-function readingState({ status, markerOutcome, hasMemberRows }) {
+// Safety net: if the marker write was lost (or cleared by an erasure) the holding would wait for ever. After this long with the status
+// already past collate and no marker, the read counts as done and the fallback list is shown.
+const MARKER_GRACE_MS = 120 * 1000;
+
+function readingState({ status, markerOutcome, hasMemberRows, updatedAtMs, nowMs }) {
   if (BEFORE_PRODUCT_STATUSES.has(status)) return 'queued';
   if (!READ_STATUSES.has(status)) return 'running';
-  return markerOutcome || hasMemberRows ? 'done' : 'running';
+  if (markerOutcome || hasMemberRows) return 'done';
+  return Number.isFinite(updatedAtMs) && nowMs - updatedAtMs > MARKER_GRACE_MS ? 'done' : 'running';
 }
 
 function wordingState({ status, referenceOutcome }) {
@@ -232,13 +237,14 @@ export function createHoldingSetupService({
 
   // Read fresh from the row (the route's holding may be older than this request's writes). Ids and closed codes only.
   async function readJobs({ holding, state }) {
-    const row = await database.one('SELECT status, reference_outcome, members_refresh_outcome FROM policy_holdings WHERE id = ? AND household_id = ?', [holding.id, holding.householdId]);
+    const row = await database.one('SELECT status, reference_outcome, members_refresh_outcome, updated_at FROM policy_holdings WHERE id = ? AND household_id = ?', [holding.id, holding.householdId]);
     const status = row?.status ?? holding.status;
     const markerOutcome = row?.members_refresh_outcome ?? null;
-    const reading = readingState({ status, markerOutcome, hasMemberRows: state.members.length > 0 });
+    const reading = readingState({ status, markerOutcome, hasMemberRows: state.members.length > 0, updatedAtMs: Date.parse(row?.updated_at), nowMs: clock().getTime() });
     const wording = wordingState({ status, referenceOutcome: row?.reference_outcome ?? null });
     if (!SETUP_JOB_STATES.includes(reading) || !SETUP_JOB_STATES.includes(wording)) throw new Error('Setup job state is outside the closed set.');
-    return { jobs: { reading, wording }, markerOutcome };
+    // A read that finished without a marker (net above) is shown like a skipped one: the household list, reason not_read.
+    return { jobs: { reading, wording }, markerOutcome: markerOutcome ?? (reading === 'done' ? 'skipped' : null) };
   }
 
   async function buildView({ holding, principal, revision, products = null }) {

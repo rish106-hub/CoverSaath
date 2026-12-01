@@ -40,6 +40,10 @@ export async function deleteChatDerivedFrom(db, { householdId = null, holdingIds
   [holdingIds, holdingIds, factIds, chunkIds, ...extra]));
 }
 
+// The refresh marker (migration 079) says "the members were read". Once rows of a holding are erased that is no longer true, so the marker is
+// cleared before the delete (while the affected holdings can still be found); the setup view then shows "not read", never "nobody on the policy".
+const CLEAR_MARKER = 'UPDATE policy_holdings SET members_refresh_outcome = NULL, members_refreshed_at = NULL WHERE household_id = ?';
+
 /** Everything of one household (household erasure). */
 export async function eraseMemoryForHousehold(db, { householdId }) {
   const counts = empty();
@@ -90,6 +94,7 @@ export async function eraseMemoryForDocuments(db, { householdId = null, document
   counts.digests = count(await db.run(`DELETE FROM policy_digests WHERE (own_document_ids && CAST(? AS text[]) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   counts.chunks = count(await db.run(`DELETE FROM memory_chunks WHERE (source_document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   // Members read from the document (also when it is only linked to another holding) and every member row of an erased holding. Counted here, not left to the cascade.
+  await db.run(`UPDATE policy_holdings SET members_refresh_outcome = NULL, members_refreshed_at = NULL WHERE id IN (SELECT holding_id FROM holding_members WHERE (document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope})`, [documentIds, holdingIdList, ...extra]);
   counts.holdingMembers = count(await db.run(`DELETE FROM holding_members WHERE (document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   if (holdings.length > 0) {
     const holdingIds = holdings.map(row => row.id);
@@ -131,6 +136,7 @@ export async function eraseMemoryForConsentGrant(db, { householdId, consentGrant
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
   if (linkedIds.length > 0) counts.facts += count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND id = ANY(CAST(? AS text[]))', [householdId, linkedIds]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
+  await db.run(`${CLEAR_MARKER} AND id IN (SELECT holding_id FROM holding_members WHERE household_id = ? AND consent_grant_id = ?)`, [householdId, householdId, consentGrantId]);
   counts.holdingMembers = count(await db.run('DELETE FROM holding_members WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
   return counts;
 }
@@ -147,6 +153,7 @@ export async function eraseMemoryForMember(db, { householdId, memberId }) {
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
   // The member row is hard deleted right after this runs (no tombstone), and the member FK is only ON DELETE SET NULL, which would leave
   // the row with its printed name and no link. So these rows are deleted explicitly here, before the member row goes.
+  await db.run(`${CLEAR_MARKER} AND id IN (SELECT holding_id FROM holding_members WHERE household_id = ? AND member_id = ?)`, [householdId, householdId, memberId]);
   counts.holdingMembers = count(await db.run('DELETE FROM holding_members WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
   await db.run('UPDATE premium_payments SET payer_member_id = NULL WHERE household_id = ? AND payer_member_id = ?', [householdId, memberId]);
   return counts;
