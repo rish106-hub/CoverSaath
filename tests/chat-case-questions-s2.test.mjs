@@ -178,3 +178,11 @@ test('fix round 2: a treatment word outside the quoted span of the cited clause 
   const { answer } = await chat.ask('Will my cancer claim be paid?');
   assert.equal(answer.answer, `${NOT_FOUND_TEXT}\n\n${FINAL_CLAIM_DECISION_LINE}`);
 });
+
+test('review round 3: a treatment word only in the card quote, cut from the shown answer, is not support', async () => {
+  // The harness retrieves only Excl08 (cosmetic surgery) for these; its answer text stops before "accident" and "cancer", so it would read as "excluded".
+  for (const question of ['Will my cancer claim be paid?', 'Papa ka accident hua, claim milega?']) {
+    const answer = await ask(question, FLAG_ON);
+    assert.equal(answer.answer, `${NOT_FOUND_TEXT}\n\n${FINAL_CLAIM_DECISION_LINE}`, question);
+  }
+});
