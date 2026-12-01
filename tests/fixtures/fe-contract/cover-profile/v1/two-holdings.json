@@ -1,0 +1,170 @@
+{
+  "status": 200,
+  "body": {
+    "version": "cover-profile/v1",
+    "householdId": "<householdId>",
+    "holdings": [
+      {
+        "holdingId": "<holdingId>",
+        "status": "parsed",
+        "insurerName": null,
+        "productName": null,
+        "insurerSlug": null,
+        "setupStep": "confirm_people",
+        "facts": [
+          {
+            "factKey": "sum_insured",
+            "status": "extracted_unverified",
+            "value": {
+              "amountMinor": 50000000
+            },
+            "sourceTier": "own_pdf",
+            "page": {
+              "pageId": "<pageId>",
+              "blockIndex": 3,
+              "documentKind": "policy_schedule",
+              "pageNumber": 2
+            },
+            "addable": false
+          },
+          {
+            "factKey": "premium_total",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "start_date",
+            "status": "user_confirmed",
+            "value": {
+              "iso": "2025-04-01"
+            },
+            "sourceTier": "user_declaration",
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "end_date",
+            "status": "conflicting",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "renewal_date",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "seller_type",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "purchase_channel",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": true
+          }
+        ],
+        "people": [
+          {
+            "rowId": "<rowId:r1>",
+            "memberId": null,
+            "displayName": "Ravi Verma",
+            "relationToOwner": null,
+            "conditions": [],
+            "line": "Someone else (Ravi Verma) - no conditions declared"
+          }
+        ]
+      },
+      {
+        "holdingId": "<holdingId:2>",
+        "status": "parsed",
+        "insurerName": null,
+        "productName": null,
+        "insurerSlug": null,
+        "setupStep": "ready",
+        "facts": [
+          {
+            "factKey": "sum_insured",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "premium_total",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "start_date",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "end_date",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "renewal_date",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "seller_type",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": false
+          },
+          {
+            "factKey": "purchase_channel",
+            "status": "unknown",
+            "value": null,
+            "sourceTier": null,
+            "page": null,
+            "addable": true
+          }
+        ],
+        "people": [
+          {
+            "rowId": "<rowId:r3>",
+            "memberId": null,
+            "displayName": "Kabir Verma",
+            "relationToOwner": "son",
+            "conditions": [],
+            "line": "Son (Kabir Verma) - no conditions declared"
+          }
+        ]
+      }
+    ]
+  }
+}

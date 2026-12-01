@@ -1,0 +1,9 @@
+{
+  "status": 404,
+  "body": {
+    "error": {
+      "code": "HOLDING_NOT_FOUND",
+      "message": "The household was not found."
+    }
+  }
+}

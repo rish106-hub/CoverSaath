@@ -96,7 +96,8 @@ test('intake: plan, answer, followup, sealed store, consent, validation, erasure
     [answer(a, 'members.confirm', ['yes'], { catalogueVersion: 'question-catalogue/v0' }), 'QUESTION_ANSWER_INVALID'],
     [answer(a, 'members.confirm', ['maybe']), 'QUESTION_ANSWER_INVALID'],
     [answer(a, 'members.confirm', ['yes'], { memberId: b.member }), 'MEMBER_NOT_FOUND'],
-    [answer(a, 'members.confirm', ['yes'], { consentGrantId: undefined }), 'INTAKE_REQUEST_INVALID'],
+    // RM2.5 D6: an absent id resolves the adult's setup-scope grant
+    [answer(a, 'members.confirm', ['yes'], { consentGrantId: undefined }), 'CONSENT_REQUIRED'],
     [answer(a, 'members.confirm', ['yes'], { consentGrantId: b.profileGrant }), 'CONSENT_REQUIRED'],
     [answer(a, 'members.confirm', ['yes'], { consentGrantId: a.consent }), 'CONSENT_REQUIRED'],
   ]) {

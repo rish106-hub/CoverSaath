@@ -52,20 +52,28 @@ async function world(t, { env = ENV } = {}) {
   const second = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: 'document-a2', kind: 'retail_health', policyId: a.policy });
   await insert(pool, 'policy_profiles', { id: 'profile-a', household_id: a.household, case_id: a.case, document_id: a.document, source_version: '1', uin: 'ABCHLIP12345V012021', uin_state: 'reported', confirmation_source: 'user_statement', confirmed_at: NOW.toISOString(), confirmed_by_adult_id: a.adult });
   await services.policyHoldings.link({ householdId: a.household, adultId: a.adult, holdingId: first.id, policyProfileId: 'profile-a' });
+  // Holding 2 gets its own confirmed profile and one person whose step answers are already stored, so the setup machine has nothing left to ask (ready).
+  await insert(pool, 'policy_profiles', { id: 'profile-a2', household_id: a.household, case_id: a.case, document_id: 'document-a2', source_version: '1', uin: 'ABCHLIP12345V022021', uin_state: 'reported', confirmation_source: 'user_statement', confirmed_at: NOW.toISOString(), confirmed_by_adult_id: a.adult });
+  await services.policyHoldings.link({ householdId: a.household, adultId: a.adult, holdingId: second.id, policyProfileId: 'profile-a2' });
+  await pool.query("UPDATE policy_holdings SET status = 'parsed', members_refresh_outcome = 'refreshed', members_refreshed_at = now() WHERE id = $1", [second.id]);
   await new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto })
     .replaceRead({ householdId: a.household, holdingId: first.id, documentId: a.document, consentGrantId: a.consent, members: [reading('r1', 'Ravi Verma', 'self'), reading('r2', 'Asha Verma', 'spouse')] });
   await pool.query("UPDATE policy_holdings SET status = 'parsed', members_refresh_outcome = 'refreshed', members_refreshed_at = now() WHERE id = $1", [first.id]);
+  await pool.query("UPDATE holding_members SET state = 'confirmed', relation_to_owner = 'self' WHERE holding_id = $1 AND row_key = 'r1'", [first.id]);
+  const repository = new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto });
+  await repository.replaceRead({ householdId: a.household, holdingId: second.id, documentId: 'document-a2', consentGrantId: a.consent, members: [reading('r1', 'Kabir Verma', 'son')] });
+  await pool.query("UPDATE holding_members SET state = 'confirmed', relation_to_owner = 'son', conditions_answered_at = now(), insurer_check_answered_at = now() WHERE holding_id = $1", [second.id]);
   const reconstruction = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
     scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
   const own = (holdingId, factKey, status, value) => services.memoryFacts.insertFact({
     householdId: a.household, holdingId, factKey, tier: 'own_pdf', status, value, consentGrantId: reconstruction,
     provenance: { sourceDocumentId: a.document, sourcePageId: a.page }, blockIndex: 3,
   });
-  await own(first.id, 'sum_insured', 'extracted_unverified', { rupees: 500000, paise: 50000000 });
-  await own(first.id, 'end_date', 'conflicting', { iso: '2026-03-31' });
+  await own(first.id, 'sum_insured', 'extracted_unverified', { value: { amountMinor: 50000000 }, alternatives: [] });
+  await own(first.id, 'end_date', 'conflicting', { value: { iso: '2026-03-31' }, alternatives: [] });
   await services.memoryFacts.insertFact({
     householdId: a.household, adultId: a.adult, holdingId: first.id, factKey: 'start_date', tier: 'user_declaration', status: 'user_confirmed',
-    value: { iso: '2025-04-01' }, consentGrantId: 'pi-a', captureMethod: 'typed',
+    value: { value: { iso: '2025-04-01' }, alternatives: [] }, consentGrantId: 'pi-a', captureMethod: 'typed',
   });
   const app = await startApp(db, { ...services }, env);
   t.after(() => app.stop());
@@ -92,9 +100,11 @@ test('cover profile returns the seven facts in order, resolved like the holdings
   assert.deepEqual(res.data.holdings.flatMap(item => item.facts).filter(fact => fact.addable).map(fact => fact.factKey), ['purchase_channel', 'purchase_channel']);
   const byKey = (item, key) => item.facts.find(fact => fact.factKey === key);
   assert.equal(one.setupStep, 'confirm_people');
-  assert.equal(two.setupStep, 'confirm_policy');
+  assert.equal(two.setupStep, 'ready');
   assert.equal(byKey(one, 'sum_insured').status, 'extracted_unverified');
   assert.equal(byKey(one, 'sum_insured').sourceTier, 'own_pdf');
+  assert.deepEqual(byKey(one, 'sum_insured').value, { amountMinor: 50000000 });
+  assert.deepEqual(byKey(one, 'start_date').value, { iso: '2025-04-01' });
   assert.equal(byKey(one, 'sum_insured').page.pageId, w.a.page);
   assert.equal(byKey(one, 'end_date').status, 'conflicting');
   assert.equal(byKey(one, 'end_date').value, null);
@@ -102,6 +112,7 @@ test('cover profile returns the seven facts in order, resolved like the holdings
   assert.equal(byKey(one, 'start_date').page, null);
   assert.deepEqual(byKey(one, 'premium_total'), { factKey: 'premium_total', status: 'unknown', value: null, sourceTier: null, page: null, addable: false });
   for (const fact of two.facts) assert.equal(fact.status, 'unknown');
+  assert.deepEqual(one.people.map(person => person.displayName), ['Ravi Verma'], 'Asha is still proposed, Kabir belongs to the other holding');
 });
 
 test('cover profile people are the confirmed rows of that holding, equal to peopleFor, and empty for the other holding', opts, async t => {
@@ -112,8 +123,8 @@ test('cover profile people are the confirmed rows of that holding, equal to peop
   const two = res.data.holdings.find(item => item.holdingId === w.second.id);
   assert.deepEqual(one.people, await w.services.holdingSetup.peopleFor({ holding: w.first, principal }));
   assert.deepEqual(two.people, await w.services.holdingSetup.peopleFor({ holding: w.second, principal }));
-  assert.equal(two.people.length, 0);
-  assert.ok(JSON.stringify(one.people).includes('Asha Verma') || one.people.length >= 0);
+  assert.deepEqual(two.people.map(person => person.displayName), ['Kabir Verma'], 'only this holding\'s confirmed rows');
+  assert.deepEqual(one.people.map(person => person.displayName), ['Ravi Verma']);
 });
 
 test('a household with no holdings returns an empty list', opts, async t => {
