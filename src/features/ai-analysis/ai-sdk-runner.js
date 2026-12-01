@@ -33,6 +33,20 @@ export function createProviderModelLoader({ provider, apiKey } = {}) {
   };
 }
 
+// Bytes added on top of system, evidence and schema for message framing; bytes are counted as tokens, the same worst-case assumption `reservationFor` makes.
+export const DISPATCH_CEILING_OVERHEAD_BYTES = 512;
+
+/**
+ * The most a dispatched call could have been billed for the bytes really sent: input units at the input rate plus the full output cap at the
+ * output rate, times the attempts the SDK may make. Used to settle a failed call that reported no usage, so a hold never stays reserved forever.
+ * Pure; never reads or returns prompt text.
+ */
+export function dispatchCeilingUsd({ prompt, outputSchema, maxOutputTokens, maxRetries = 0, inputUsdPerMillion, outputUsdPerMillion }) {
+  const inputUnits = Buffer.byteLength(prompt.system, 'utf8') + Buffer.byteLength(prompt.evidence, 'utf8')
+    + Buffer.byteLength(JSON.stringify(outputSchema ?? {}), 'utf8') + DISPATCH_CEILING_OVERHEAD_BYTES;
+  return (((inputUnits * inputUsdPerMillion) + (maxOutputTokens * outputUsdPerMillion)) * (1 + maxRetries)) / 1_000_000;
+}
+
 function rate(value, label) {
   if (!Number.isFinite(value) || value <= 0) throw new TypeError(`${label} must be a verified positive rate.`);
   return value;
@@ -70,6 +84,9 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
     });
     let result;
     try {
+      // The ceiling rides on this per-call request, never on the error: one abort reason object can be thrown by several in-flight calls,
+      // so a field on it would be last-write-wins and could under-count. It is not usage, so it stays out of usageCostUsd / usageTokens.
+      request.dispatchCeilingUsd = dispatchCeilingUsd({ prompt, outputSchema, maxOutputTokens, maxRetries, inputUsdPerMillion: inputRate, outputUsdPerMillion: outputRate });
       result = await agent.generate({ prompt: prompt.evidence, abortSignal });
     } catch (error) {
       // NoObjectGeneratedError carries the provider's usage: expose the real cost (numbers only) so the gateway can settle the call at it.

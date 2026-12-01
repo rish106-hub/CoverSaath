@@ -109,12 +109,14 @@ test('a failed call that reports its usage is settled at the real cost, not held
   assert.ok(Math.abs(snap.reservedUsd) < 1e-9, 'nothing stays reserved');
 });
 
-test('a failed call with no usage stays reserved (the provider may have charged)', async () => {
+test('a failed call with no usage settles at a ceiling that counts the full output cap, never at zero', async () => {
   const failing = async () => { throw Object.assign(new Error('boom'), { code: 'ECONNRESET' }); };
   const { gateway, budget } = build(ENV(), { agent: failing });
   await assert.rejects(gateway.call({ task: POLICY_DIGEST_BUILD_TASK, input: digestInput(), householdId: 'h1' }));
   const snap = await budget('h1').snapshot();
-  assert.ok(snap.reservedUsd > 0.01, JSON.stringify(snap));
+  assert.ok(Math.abs(snap.reservedUsd) < 1e-9, JSON.stringify(snap));
+  assert.ok(snap.spentUsd >= 8192 * 3 / 1_000_000, JSON.stringify(snap));
+  assert.ok(snap.spentUsd < (48_000 * 0.5 + 8192 * 3) / 1_000_000, JSON.stringify(snap));
 });
 
 const usageError = (usage, extra = {}) => Object.assign(new Error('No object generated.'), { name: 'AI_NoObjectGeneratedError', ...extra, ...(usage ? { usage } : {}) });
@@ -130,8 +132,9 @@ test('usageCostUsd settle cases: finite settles at cost; negative, NaN and missi
   assert.ok(Math.abs(ok.snap.spentUsd - 0.001) < 1e-9 && Math.abs(ok.snap.reservedUsd) < 1e-9, JSON.stringify(ok.snap));
   for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
     const held = await settleCase(Object.assign(new Error('x'), { code: 'ECONNRESET', usageCostUsd: bad, usageTokens: { inputTokens: 1, outputTokens: 1 } }));
-    assert.equal(held.snap.spentUsd, 0, String(bad));
-    assert.ok(held.snap.reservedUsd > 0.01, String(bad));
+    assert.ok(Math.abs(held.snap.reservedUsd) < 1e-9, String(bad));
+    assert.ok(held.snap.spentUsd >= 8192 * 3 / 1_000_000, String(bad));
+    assert.ok(held.snap.spentUsd < (48_000 * 0.5 + 8192 * 3) / 1_000_000, String(bad));
   }
   const released = await settleCase(Object.assign(new Error('x'), { modelDispatched: false, usageCostUsd: 0.001, usageTokens: { inputTokens: 1, outputTokens: 1 } }));
   assert.equal(released.snap.spentUsd, 0);

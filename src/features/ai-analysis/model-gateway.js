@@ -59,7 +59,16 @@ function validateExecutionResult(result, request, mode) {
   if (!Number.isFinite(metadata.latencyMs) || metadata.latencyMs < 0) fail('invalid_model_result', 'Latency must be recorded.');
   if (!Number.isFinite(metadata.costUsd) || metadata.costUsd < 0) fail('invalid_model_result', 'Actual model cost must be recorded.');
   if (mode === 'fixture' && (metadata.inputTokens !== 0 || metadata.outputTokens !== 0 || metadata.costUsd !== 0)) fail('invalid_model_result', 'Fixture execution cannot report provider usage or cost.');
-  return { output: validateTaskOutput(request.task, result.output, request.input), metadata: structuredClone(metadata) };
+  try {
+    return { output: validateTaskOutput(request.task, result.output, request.input), metadata: structuredClone(metadata) };
+  } catch (error) {
+    // The provider answered and billed; the metadata passed the checks above, so carry its real cost on the reject for the settle in `execute`.
+    if (mode === 'live' && error && typeof error === 'object' && !Number.isFinite(error.usageCostUsd)) {
+      error.usageCostUsd = metadata.costUsd;
+      error.usageTokens = { inputTokens: metadata.inputTokens, outputTokens: metadata.outputTokens };
+    }
+    throw error;
+  }
 }
 
 // `onEvent` (optional) hears one metadata-only event per live call: { task, outcome, latencyMs, dispatched, inputTokens,
@@ -160,10 +169,11 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
         const abortSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
         let result;
         let acquired = false;
+        let request = null;
         try {
           await acquire(abortSignal);
           acquired = true;
-          const request = {
+          request = {
             task,
             provider: provider ?? null,
             input: structuredClone(input),
@@ -189,15 +199,21 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
           // runner refused it before dispatch) releases its reservation; any
           // other failure keeps it reserved, since the provider may have charged.
           const dispatched = acquired && error?.modelDispatched !== false;
-          // A failure that still reports real usage (a cut-off or unparsable answer) is settled at that cost; otherwise it stays reserved.
-          // A reported cost above the reservation is settled at the reservation (the ledger never books more than it reserved), the real tokens and
-          // cost go on the audit row, and the call ends as reservation_exceeded (as the success path does): further paid work must stop.
+          // Settle order, one budget.settle call each:
+          // (i) the failure reports real usage (a cut-off or unparsable answer, or a schema reject after a real answer): settle at that cost. A reported
+          //     cost above the reservation is settled at the reservation (the ledger never books more than it reserved), the real tokens and cost go on
+          //     the audit row, and the call ends as reservation_exceeded (as the success path does): further paid work must stop.
+          // (ii) dispatched, no usage, but the runner set a dispatch ceiling on the request (bytes sent x rates + full output cap): settle at the
+          //     ceiling, capped at the reservation. An estimate is never reservation_exceeded.
+          // (iii) otherwise a dispatched failure stays reserved (the provider may have charged) and an undispatched one is released.
           const reported = dispatched && Number.isFinite(error?.usageCostUsd) && error.usageCostUsd >= 0 ? error.usageCostUsd : null;
           const over = reported !== null && reported > reservation.amountUsd;
           const actual = reported === null ? null : over ? reservation.amountUsd : reported;
           const tokens = reported === null ? { inputTokens: 0, outputTokens: 0 } : error.usageTokens;
           emit({ task, outcome: over ? 'reservation_exceeded' : GATEWAY_OUTCOME_CODES.has(error?.code) ? error.code : `provider_${providerErrorClass(error)}`, latencyMs: Date.now() - startedAt, dispatched, inputTokens: tokens.inputTokens, outputTokens: tokens.outputTokens, costUsd: reported ?? 0, ...gate, ...audit });
+          const ceiling = request?.dispatchCeilingUsd;
           if (actual !== null) await budget.settle(reservation, actual);
+          else if (dispatched && Number.isFinite(ceiling) && ceiling > 0) await budget.settle(reservation, Math.min(ceiling, reservation.amountUsd));
           else await budget.settle(reservation, dispatched ? null : 0, { failed: dispatched });
           if (over) throw Object.assign(new Error('Actual model cost exceeded the reserved amount. Further paid work must stop.'), { code: 'reservation_exceeded', usageCostUsd: reported, usageTokens: error.usageTokens });
           throw error;
