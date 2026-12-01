@@ -87,7 +87,8 @@ test('cover profile returns the seven facts in order, resolved like the holdings
   assert.equal(res.status, 200, res.text);
   assert.equal(res.data.version, 'cover-profile/v1');
   assert.equal(res.data.householdId, w.a.household);
-  assert.deepEqual(res.data.holdings.map(item => item.holdingId).sort(), [w.first.id, w.second.id].sort());
+  // The overview's own list order (created_at, id), not re-sorted.
+  assert.deepEqual(res.data.holdings.map(item => item.holdingId), (await w.services.policyHoldings.list({ householdId: w.a.household, adultId: w.a.adult })).map(item => item.id));
   const one = res.data.holdings.find(item => item.holdingId === w.first.id);
   const two = res.data.holdings.find(item => item.holdingId === w.second.id);
   for (const item of res.data.holdings) {
@@ -141,7 +142,11 @@ test('only the owner reads it: non-owner, other household and missing household 
   assert.equal(new Set(bodies.map(res => res.text)).size, 1);
   assert.equal(bodies[0].data.error?.code ?? bodies[0].data.code, 'HOLDING_NOT_FOUND');
   assert.equal((await w.get(w.a.household, w.tokens.a)).status, 200);
-  assert.equal((await w.app.call(`/api/v1/households/${w.a.household}/cover-profile`, { method: 'POST', token: w.tokens.a })).status >= 400, true);
+  // Another method is not served by this route: the same answer as the household-memory route gives for the same method.
+  const post = await w.app.call(`/api/v1/households/${w.a.household}/cover-profile`, { method: 'POST', token: w.tokens.a });
+  const memoryPost = await w.app.call(`/api/v1/households/${w.a.household}/cover-memory`, { method: 'POST', token: w.tokens.a });
+  assert.deepEqual([post.status, post.data.error?.code], [404, 'ROUTE_NOT_FOUND']);
+  assert.deepEqual([post.status, post.data.error?.code], [memoryPost.status, memoryPost.data.error?.code]);
 });
 
 test('the flag off answers 503 HOLDINGS_DISABLED', opts, async t => {

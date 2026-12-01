@@ -100,11 +100,12 @@ export function createIntakeQuestionsService({ database, memoryFacts, clock = ()
       const member = await database.one('SELECT id FROM household_members WHERE id = ? AND household_id = ?', [memberId, holding.householdId]);
       if (!member) throw Object.assign(new Error('The member was not found.'), { code: 'MEMBER_NOT_FOUND', statusCode: 404 });
     }
-    // Why the same lookup as setup ownGrantId: the screen's consent card and this write must agree on which grant counts.
-    const consentGrantId = named ?? await findCollectionGrant(database, { householdId: holding.householdId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: clock().toISOString() });
-    if (!consentGrantId) throw Object.assign(new Error('Consent is required before this answer can be stored.'), { code: 'CONSENT_REQUIRED', statusCode: 403 });
     let stored = false;
+    // The grant is resolved only for an answer that is stored: "not sure" and other answers that write nothing need no consent.
+    // Why the same lookup as setup ownGrantId: the screen's consent card and this write must agree on which grant counts.
     if (recorded.writeMemoryRow) {
+      const consentGrantId = named ?? await findCollectionGrant(database, { householdId: holding.householdId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: clock().toISOString() });
+      if (!consentGrantId) throw Object.assign(new Error('Consent is required before this answer can be stored.'), { code: 'CONSENT_REQUIRED', statusCode: 403 });
       const result = await memoryFacts.insertFact({
         householdId: holding.householdId, adultId, holdingId: holding.id, memberId, memberScope: recorded.memberScope,
         factKey: recorded.factKey, scopeKey: recorded.scopeKey ?? '', tier: 'user_declaration', status: 'user_confirmed',
