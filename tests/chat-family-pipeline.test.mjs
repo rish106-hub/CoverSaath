@@ -63,7 +63,7 @@ const agent = bodies => () => ({
   },
 });
 
-async function scenario(t, { env: scenarioEnv = ENV, openablePlanName = false } = {}) {
+async function scenario(t, { env: scenarioEnv = ENV, openablePlanName = false, embedded = null } = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -72,10 +72,13 @@ async function scenario(t, { env: scenarioEnv = ENV, openablePlanName = false } 
   await insert(handle.pool, 'consent_grants', { id: a.profileGrant, household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
   await insert(handle.pool, 'consent_grants', { id: a.coverageGrant, household_id: a.household, subject_adult_id: a.adult, purpose: 'coverage_reconstruction' });
   await insert(handle.pool, 'consent_scopes', { id: 'scope-fam-anthropic', consent_grant_id: a.coverageGrant, resource_type: 'household', action: 'derive', data_category: 'insurance_question', recipient: 'anthropic' });
+  if (embedded) await insert(handle.pool, 'consent_scopes', { id: 'scope-fam-voyage', consent_grant_id: a.coverageGrant, resource_type: 'household', action: 'derive', data_category: 'insurance_question', recipient: 'voyage' });
   const bodies = [];
   const gateway = createChatModelGateway({
-    env: { ...scenarioEnv }, router: createModelRouter({ env: ENV }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
+    env: { ...scenarioEnv }, router: createModelRouter({ env: scenarioEnv }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
     loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent(bodies),
+    // With `embedded` (an array), the embedding provider is a local client that records every text it is sent.
+    ...(embedded ? { embedClientFor: () => ({ model: 'voyage-3.5', async embed({ texts }) { embedded.push(...texts); return { vectors: texts.map(() => Array.from({ length: 1024 }, (_, i) => (i % 7) * 0.001)), totalTokens: texts.length * 10, model: 'voyage-3.5' }; } }) } : {}),
   });
   const services = createBackendServices(db, { env: { ...scenarioEnv }, modelGateway: gateway, clock: () => new Date(`${TODAY}T10:00:00.000Z`) });
   const addMember = person => services.householdApp.createMember({ householdId: a.household, actorAdultId: a.adult, displayName: person.name, memberKind: 'dependent', relationship: person.relation, aliases: person.aliases });
@@ -132,7 +135,15 @@ async function scenario(t, { env: scenarioEnv = ENV, openablePlanName = false } 
     await run.run((event, data) => out.push([event, data]));
     return { message, bodies: bodies.slice(before), reply: out.find(([event]) => event === 'answer')?.[1], error: out.find(([event]) => event === 'error')?.[1] };
   };
-  return { ask, bodies, services, handle, a, members, holding, principal };
+  const newThread = async () => (await services.chatV1.createThread({ principal, body: { household_id: a.household, holding_id: holding.id } })).thread;
+  const askIn = async (thread, message) => {
+    const before = bodies.length;
+    const out = [];
+    const run = await services.chatV1.startTurn({ principal, threadId: thread.id, body: { message } });
+    await run.run((event, data) => out.push([event, data]));
+    return { message, bodies: bodies.slice(before), reply: out.find(([event]) => event === 'answer')?.[1], error: out.find(([event]) => event === 'error')?.[1] };
+  };
+  return { ask, askIn, newThread, bodies, services, handle, a, members, holding, principal };
 }
 
 const FAMILY_FILE = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/family-eval-v1.json', import.meta.url), 'utf8'));
@@ -231,10 +242,12 @@ test('family pipeline: stub model, synthetic household L1, T0.1 family items, de
 // RM2.4 T3: the answers of step 5 (declared_to_insurer = false) and the listed-condition dispute are health statements about family members. No model
 // request may carry them: not a chat turn, and not the memory-document prose pass (POLICY_DOC_PROSE_ENABLED). The dispute is also kept out of every
 // reader that takes facts by key (scope key "listed"), so it cannot reach the facts view or the embedded passages.
-test('no model request carries a step-5 declaration, the dispute key or the dispute wording (chat turns and the prose pass)', opts, async t => {
+test('no model request carries a step-5 declaration, the dispute key or the dispute wording (chat turns, a second turn, memory-first, the embed pass and the prose pass)', opts, async t => {
   const STEP5_LABEL = 'Zorblax syndrome';
+  const embeddedTexts = [];
+  const voyageEnv = { ...ENV, MODEL_PROVIDERS: 'anthropic,voyage', VOYAGE_API_KEY: 'test-voyage-key-not-real', VOYAGE_INPUT_USD_PER_MILLION: '0.06' };
   // The document view opens the plan name, so this scenario seals a real one.
-  const s = await scenario(t, { env: { ...ENV, POLICY_DOC_PROSE_ENABLED: 'true' }, openablePlanName: true });
+  const s = await scenario(t, { env: { ...voyageEnv, POLICY_DOC_PROSE_ENABLED: 'true', CHAT_MEMORY_FIRST_ENABLED: 'true' }, openablePlanName: true, embedded: embeddedTexts });
   const { services, a, holding } = s;
   const kabir = s.members.find(person => person.name === 'Kabir Verma').member;
   const sunita = s.members.find(person => person.name === 'Sunita Verma').member;
@@ -243,18 +256,30 @@ test('no model request carries a step-5 declaration, the dispute key or the disp
     householdId: a.household, adultId: a.adult, holdingId: holding.id, memberId: sunita.id, memberScope: 'dependent', factKey: 'listed_condition_disputed', scopeKey: 'listed',
     tier: 'user_declaration', status: 'user_confirmed', value: { value: { text: 'diabetes' }, alternatives: [] }, consentGrantId: a.profileGrant, captureMethod: 'box_confirm', provenance: { sourceDocumentId: a.document },
   });
+  // A clause so the embed pass has a passage next to the facts.
+  const clauseText = 'Hearing aids are not covered under this policy.';
+  await insert(s.handle.pool, 'policy_clauses', { id: 'clause-fam-1', household_id: a.household, case_id: a.case, document_id: a.document, page: 2, text: services.columnCrypto.seal('policy_clauses', 'text', 'clause-fam-1', clauseText), digest: 'f'.repeat(64) });
   const turns = [];
-  for (const question of ["is mummy's diabetes covered", 'Does Kabu have any pre-existing condition?', 'what is the PED waiting period for my wife', 'Which member has diabetes in the policy?', ...POLICY_QUESTIONS.slice(0, 6)]) turns.push(await s.ask(question));
+  // One thread for the first two questions: the second turn is built with the disputed answer in the thread history.
+  const shared = await s.newThread();
+  turns.push(await s.askIn(shared, "is mummy's diabetes covered"));
+  turns.push(await s.askIn(shared, 'and what is the room rent limit on this policy?'));
+  for (const question of ['Does Kabu have any pre-existing condition?', 'what is the PED waiting period for my wife', 'Which member has diabetes in the policy?', 'Who is covered in my family and what conditions do they have?', ...POLICY_QUESTIONS.slice(0, 6)]) turns.push(await s.ask(question));
   // The dispute is shown to the person (so there is something that could leak), and the model path was reached.
   assert.ok(turns[0].reply.answer.includes('you said it does not apply'), turns[0].reply.answer);
   assert.ok(turns.some(turn => turn.bodies.length > 0), 'the stub model was never reached in a chat turn');
+  assert.ok(turns.every(turn => turn.reply), turns.filter(turn => !turn.reply).map(turn => `${turn.message}: ${JSON.stringify(turn.error)}`).join('\n'));
+  // The embed pass: facts and clauses are embedded through the recording client.
+  const embedResult = await services.holdings.memorise({ householdId: a.household, holdingId: holding.id });
+  assert.ok(embedResult.embedded > 0 && embeddedTexts.length > 0, `the embed pass was not reached: ${JSON.stringify(embedResult)}`);
+  // The prose pass.
   const modelBefore = s.bodies.length;
   const proseDocument = await services.memoryDocument.renderWithProse({ holdingId: holding.id, adultId: a.adult });
   assert.ok(proseDocument.text.includes('you said it does not apply'), 'the document shows the dispute to its owner');
   assert.ok(proseDocument.text.includes(STEP5_LABEL));
   assert.ok(s.bodies.length > modelBefore, `the prose pass was not reached (${proseDocument.source}/${proseDocument.reason})`);
   const forbidden = [STEP5_LABEL, STEP5_LABEL.toLowerCase(), 'listed_condition_disputed', 'does not apply', 'listed in the schedule', dispute.fact.id];
-  for (const body of s.bodies) for (const text of forbidden) assert.equal(body.includes(text), false, `"${text}" reached a model request`);
+  for (const body of [...s.bodies, ...embeddedTexts]) for (const text of forbidden) assert.equal(body.includes(text), false, `"${text}" reached a model or embedding request`);
 });
 
 test('the dispute row is skipped by every reader that takes memory facts by key (scope key listed, not empty)', opts, async t => {

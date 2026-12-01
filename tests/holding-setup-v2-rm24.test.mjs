@@ -9,13 +9,19 @@ import { eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend
 import { CONDITIONS } from '../src/contracts/holding-setup.js';
 import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, disputedIdsOf, encodeDisputes } from '../src/features/holding-setup/index.js';
 import { disputesByMember, isDisputedLabel } from '../src/backend/services/listed-disputes-join.js';
+import { ProviderCallRepository } from '../src/backend/repositories/index.js';
+import { createModelRouter } from '../src/integrations/index.js';
+import { MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
+import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 
 // Holding setup v2, step 4 listed-chip disagreement (RM2.4 T3, docs/build/evals/RM2.6.md "T3 design"). A person who unticks a condition the schedule lists
 // ("Mum does not have diabetes") records ONE member-scoped user_declaration memory fact; the schedule reading is never touched and no declaration is
 // written for it. Synthetic family L1 only (Ravi self/owner, Asha spouse, Kabir son, Sunita mother with a listed condition). Needs PostgreSQL.
 
 const opts = postgresTestOptions();
-const ENV = { HOLDINGS_ENABLED: 'true', KNOWVIA_BOOTSTRAP_TOKEN: 'coversaath-test-bootstrap-token-0024' };
+// The harness's fake-provider env (no real key) turns the stub gateway on, so a stray model call from setup would be counted.
+const ENV = { HOLDINGS_ENABLED: 'true', KNOWVIA_BOOTSTRAP_TOKEN: 'coversaath-test-bootstrap-token-0024', ...MODEL_ENV };
+const ENV_STEP5 = { ...ENV, SETUP_OTHER_CONDITIONS_ENABLED: 'true' };
 const NOW = new Date('2026-12-01T00:00:00Z');
 
 const reading = (rowKey, printedName, relationPrinted, extra = {}) => ({
@@ -38,7 +44,13 @@ async function world(t, { schedule = scheduleListing('diabetes'), env = ENV } = 
   const { handle, db } = fresh;
   const pool = handle.pool;
   const events = [];
-  const services = createBackendServices(db, { env, clock: () => NOW, onWarn: event => events.push(event) });
+  const modelCalls = { generate: 0 };
+  const gateway = createChatModelGateway({
+    env: { ...env }, router: createModelRouter({ env }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1 }),
+    loadModel: async ({ provider }) => ({ stub: true, provider }),
+    createAgent: () => ({ async generate() { modelCalls.generate += 1; return { output: { status: 'unknown', answer: 'No model answer.', factsUsed: [] }, totalUsage: { inputTokens: 1, outputTokens: 1 } }; } }),
+  });
+  const services = createBackendServices(db, { env, modelGateway: gateway, clock: () => NOW, onWarn: event => events.push(event) });
   const a = await seedWorld(pool, 'a');
   const b = await seedWorld(pool, 'b');
   await insert(pool, 'consent_grants', { id: 'pi-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
@@ -91,7 +103,7 @@ async function world(t, { schedule = scheduleListing('diabetes'), env = ENV } = 
   const count = async (table, where = '1=1', params = []) => Number((await pool.query(`SELECT count(*) AS c FROM ${table} WHERE ${where}`, params)).rows[0].c);
   const disputes = () => rows(`SELECT * FROM household_memory_facts WHERE fact_key = '${DISPUTE_FACT_KEY}' ORDER BY created_at, id`);
   const current = async () => (await services.memoryFacts.listCurrent({ householdId: a.household, adultId: a.adult, holdingId: holding.id, factKeys: [DISPUTE_FACT_KEY] })).facts;
-  return { ...fresh, pool, services, a, b, holding, events, call, get, post, rows, count, disputes, current, tokenA, tokenB, tokenA2 };
+  return { ...fresh, pool, services, a, b, holding, events, modelCalls, call, get, post, rows, count, disputes, current, tokenA, tokenB, tokenA2 };
 }
 
 const rowOf = (view, name) => view.items.find(item => item.displayName === name);
@@ -251,15 +263,20 @@ test('no consent: a revoked profile_intake grant refuses the untick and writes n
 });
 
 test('erasure: revoking the grant, removing the member, withdrawing the document and erasing the household each remove the dispute; the reading goes only with its document or holding', opts, async t => {
-  // Revoke profile_intake: the dispute goes, the schedule reading stays (it was read under the document grant).
-  const revoked = await world(t);
+  // Revoke profile_intake: the dispute and the declarations of steps 4 and 5 go. Whether the schedule reading stays is counted AFTER the revoke.
+  const revoked = await world(t, { env: ENV_STEP5 });
   let view = await toDeclared(revoked);
-  await revoked.post(tap('declared_conditions', unticked(view), view));
+  const step5 = (await revoked.post(tap('declared_conditions', declaredAnswers(view, { 'Sunita Verma': { keptListed: [] }, 'Asha Verma': { added: ['hypertension'] } }), view))).data;
+  assert.equal(step5.step, 'other_conditions');
+  const saved = await revoked.post(tap('other_conditions', { choice: 'save', members: step5.items.map(item => ({ rowId: item.rowId, conditions: item.displayName === 'Kabir Verma' ? ['asthma'] : [] })) }, step5));
+  assert.equal(saved.status, 200, saved.text);
   assert.equal((await revoked.disputes()).length, 1);
-  const listingRows = await revoked.count('holding_members', "row_key = 'r4' AND listed_conditions_enc IS NOT NULL");
+  assert.deepEqual((await revoked.rows('SELECT declared_to_insurer FROM member_declarations ORDER BY declared_to_insurer')).map(row => row.declared_to_insurer), [false, true]);
   await revoked.services.consents.revoke({ grantId: 'pi-a', revokedByAdultId: revoked.a.adult, reason: 'synthetic' });
-  assert.equal((await revoked.disputes()).length, 0);
-  assert.ok(listingRows >= 1);
+  assert.equal((await revoked.disputes()).length, 0, 'the dispute is erased with the grant');
+  assert.equal(await revoked.count('member_declarations'), 0, 'the step 4 and step 5 declarations are erased with the grant');
+  const listingAfterRevoke = await revoked.count('holding_members', "row_key = 'r4' AND listed_conditions_enc IS NOT NULL");
+  assert.equal(listingAfterRevoke, 1, 'the schedule reading (read under the document grant) survives a profile_intake revoke');
 
   const removed = await world(t);
   view = await toDeclared(removed);
@@ -305,4 +322,110 @@ test('the join helper keeps only user-tier rows under the fixed scope, per holdi
   assert.equal(isDisputedLabel('Diabetes Mellitus', new Set(['asthma'])), false);
   assert.equal(isDisputedLabel('Diabetes Mellitus', new Set()), false);
   assert.deepEqual([...disputedIdsOf({ text: 'asthma,thyroid' })].sort(), ['asthma', 'thyroid'], 'the wrapper-free shape of the pipeline reader');
+});
+
+// ---- Checks 5 and 6 of RM2.6.md at the HTTP boundary: the declared step, the optional step 5 and the flag ----
+
+test('declared step over HTTP: the view, every 400 rule, the true/null/kept writes, 409 at ready and on a stale ifMatch, and no model call (check 5)', opts, async t => {
+  const w = await world(t);
+  const view = await toDeclared(w);
+  assert.equal(view.version, 'holding-setup/v2');
+  assert.deepEqual(view.items.map(item => item.displayName), ['Ravi Verma', 'Asha Verma', 'Kabir Verma', 'Sunita Verma'], 'one item per confirmed person');
+  const sunita = rowOf(view, 'Sunita Verma');
+  assert.deepEqual(sunita.listed, [{ conditionId: 'diabetes', label: 'Diabetes', page: 1 }]);
+  assert.deepEqual(sunita.buttons.map(button => button.value), [...CONDITIONS, 'none']);
+  assert.deepEqual(sunita.edgeOptions, [{ value: 'other', label: 'Other condition', typedInput: 'other_condition_label' }, { value: 'not_sure', label: 'Not sure' }]);
+  const base = () => declaredAnswers(view);
+  const withRow = (name, change) => ({ members: base().members.map(entry => (entry.rowId === rowOf(view, name).rowId ? { ...entry, ...change } : entry)) });
+  const invalid = {
+    'keptListed not a subset': withRow('Sunita Verma', { keptListed: ['asthma'] }),
+    'empty added': withRow('Ravi Verma', { added: [] }),
+    'none mixed': withRow('Ravi Verma', { added: ['none', 'asthma'] }),
+    'added is a listed id': withRow('Sunita Verma', { added: ['diabetes'] }),
+    'other without a label': withRow('Ravi Verma', { added: ['other'] }),
+    'label without other': withRow('Ravi Verma', { otherLabel: 'Migraine' }),
+    'one-character label': withRow('Ravi Verma', { added: ['other'], otherLabel: 'M' }),
+    '61-character label': withRow('Ravi Verma', { added: ['other'], otherLabel: 'a'.repeat(61) }),
+    'notSure with none': withRow('Ravi Verma', { notSure: true }),
+    'missing person': { members: base().members.slice(1) },
+    'duplicate person': { members: [...base().members, base().members[0]] },
+    'extra person': { members: [...base().members, { rowId: 'row-nope', keptListed: [], added: ['none'] }] },
+  };
+  for (const [name, answers] of Object.entries(invalid)) {
+    const result = await w.post({ step: 'declared_conditions', answers, inputKind: 'typed', ifMatch: view.revision });
+    assert.deepEqual([result.status, result.data.error?.code], [400, 'SETUP_ANSWER_INVALID'], name);
+  }
+  const badIfMatch = await w.post({ ...tap('declared_conditions', base(), view), ifMatch: '3' });
+  assert.deepEqual([badIfMatch.status, badIfMatch.data.error.code], [400, 'SETUP_ANSWER_INVALID']);
+  assert.equal(await w.count('member_declarations') + await w.count('holding_members', 'conditions_answered_at IS NOT NULL') + (await w.disputes()).length, 0, 'every refused answer wrote nothing');
+  const stale = await w.post({ ...tap('declared_conditions', base(), view), ifMatch: view.revision - 1 });
+  assert.deepEqual([stale.status, stale.data.error.code], [409, 'SETUP_REVISION_CONFLICT']);
+  // The accepted answer: Asha adds a condition told to the insurer, Kabir adds one and is not sure, Sunita keeps her listed chip.
+  const answers = { members: view.items.map(item => ({
+    rowId: item.rowId, keptListed: item.listed.map(listed => listed.conditionId),
+    added: item.displayName === 'Asha Verma' ? ['hypertension'] : item.displayName === 'Kabir Verma' ? ['asthma'] : ['none'], ...(item.displayName === 'Kabir Verma' ? { notSure: true } : {}),
+  })) };
+  const done = await w.post(tap('declared_conditions', answers, view));
+  assert.equal(done.status, 200, done.text);
+  assert.equal(done.data.step, 'ready', 'flag off: step 5 is absent');
+  const declared = await w.rows('SELECT member_id, declared_to_insurer FROM member_declarations');
+  assert.equal(declared.length, 2, 'the kept listed chip is a reading, not a declaration');
+  const byMember = new Map(declared.map(row => [row.member_id, row.declared_to_insurer]));
+  assert.deepEqual([byMember.get((await w.rows("SELECT member_id FROM holding_members WHERE row_key = 'r2'"))[0].member_id), byMember.get((await w.rows("SELECT member_id FROM holding_members WHERE row_key = 'r3'"))[0].member_id)], [true, null]);
+  assert.equal(await w.count('holding_members', 'conditions_answered_at IS NOT NULL'), 4);
+  assert.equal((await w.disputes()).length, 0, 'a kept chip is no dispute');
+  const listed = await w.rows("SELECT listed_conditions_enc FROM holding_members WHERE row_key = 'r4'");
+  assert.ok(listed[0].listed_conditions_enc, 'the reading is still there');
+  // A POST at ready is a step error, whatever it carries.
+  const atReady = await w.post(tap('declared_conditions', answers, done.data));
+  assert.deepEqual([atReady.status, atReady.data.error.code], [409, 'SETUP_STEP_INVALID']);
+  const readyStep = await w.post({ step: 'ready', answers: {}, inputKind: 'tap', ifMatch: done.data.revision });
+  assert.deepEqual([readyStep.status, readyStep.data.error.code], [409, 'SETUP_STEP_INVALID']);
+  assert.equal(w.modelCalls.generate, 0, 'setup never calls a model');
+  assert.equal(await w.count('provider_calls'), 0, 'setup never calls a provider');
+});
+
+test('other_conditions: hidden unless the flag is exactly "true"; with it the step follows declared_conditions with save and skip, writes false, and never reaches a model (check 6)', opts, async t => {
+  for (const flag of [undefined, 'false', '1', 'TRUE', 'yes']) {
+    const off = await world(t, { env: flag === undefined ? ENV : { ...ENV, SETUP_OTHER_CONDITIONS_ENABLED: flag } });
+    const view = await toDeclared(off);
+    const done = await off.post(tap('declared_conditions', declaredAnswers(view), view));
+    assert.equal(done.data.step, 'ready', `flag ${String(flag)}`);
+    assert.equal(JSON.stringify(done.data).includes('other_conditions'), false);
+    assert.equal(JSON.stringify((await off.get()).data).includes('other_conditions'), false);
+    const post = await off.post(tap('other_conditions', { choice: 'skip' }, done.data));
+    assert.deepEqual([post.status, post.data.error.code], [409, 'SETUP_STEP_INVALID'], `flag ${String(flag)}`);
+    assert.equal(await off.count('holding_members', 'insurer_check_answered_at IS NOT NULL'), 0);
+  }
+  for (const choice of ['skip', 'save']) {
+    const w = await world(t, { env: ENV_STEP5 });
+    const view = await toDeclared(w);
+    const step5 = (await w.post(tap('declared_conditions', declaredAnswers(view), view))).data;
+    assert.equal(step5.step, 'other_conditions');
+    assert.deepEqual(step5.buttons.map(button => [button.kind, button.value]), [['confirm', 'save'], ['confirm', 'skip']]);
+    assert.equal(step5.items.length, 4);
+    const members = step5.items.map(item => ({ rowId: item.rowId, conditions: item.displayName === 'Asha Verma' ? ['hypertension'] : [] }));
+    if (choice === 'save') {
+      // coversExactly: a missing person is a 400 and nothing is written.
+      const missing = await w.post(tap('other_conditions', { choice: 'save', members: members.slice(1) }, step5));
+      assert.deepEqual([missing.status, missing.data.error.code], [400, 'SETUP_ANSWER_INVALID']);
+      assert.equal(await w.count('holding_members', 'insurer_check_answered_at IS NOT NULL'), 0);
+    }
+    const done = await w.post(tap('other_conditions', choice === 'skip' ? { choice } : { choice, members }, step5));
+    assert.equal(done.status, 200, done.text);
+    assert.equal(done.data.step, 'ready');
+    assert.equal(await w.count('holding_members', 'insurer_check_answered_at IS NOT NULL'), 4, `${choice} completes the step for everyone`);
+    assert.deepEqual((await w.rows('SELECT declared_to_insurer FROM member_declarations')).map(row => row.declared_to_insurer), choice === 'save' ? [false] : []);
+    // An all-empty save is legal too, and the step cannot be answered twice.
+    const again = await w.post(tap('other_conditions', { choice: 'skip' }, done.data));
+    assert.deepEqual([again.status, again.data.error.code], [409, 'SETUP_STEP_INVALID']);
+    assert.equal(w.modelCalls.generate, 0, 'step 4 and step 5 never call a model');
+    assert.equal(await w.count('provider_calls'), 0, 'and never a provider');
+  }
+  const empty = await world(t, { env: ENV_STEP5 });
+  const emptyView = await toDeclared(empty);
+  const emptyStep5 = (await empty.post(tap('declared_conditions', declaredAnswers(emptyView), emptyView))).data;
+  const saved = await empty.post(tap('other_conditions', { choice: 'save', members: emptyStep5.items.map(item => ({ rowId: item.rowId, conditions: [] })) }, emptyStep5));
+  assert.equal(saved.status, 200, saved.text);
+  assert.equal(await empty.count('member_declarations'), 0);
 });
