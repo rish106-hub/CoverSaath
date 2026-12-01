@@ -30,7 +30,7 @@ import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
 import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
 import { selectDigestLines } from './digest-retrieval.js';
-import { PROVIDER_ERROR_CLASSES } from '../../features/ai-analysis/provider-error-class.js';
+import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
 
 // Chat v1 (complete.md 3.3, ADR 0031): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
 //
@@ -117,7 +117,7 @@ export function selectInsurerModelLines({ floorLines, ranked, modelCap, charBudg
 const WORDING_WAIT_RESERVE_MS = 12000;
 // T3.8e (M2 run): the turn deadline is 25 s but one model call may run 30 s, so a slow call used to time the whole turn out while a code answer was
 // ready. The router gets its own short budget, and an answer call must stop this long before the turn deadline so the code answer can still be served.
-export const ROUTER_BUDGET_MS = 6000;
+export const ROUTER_BUDGET_MS = 8000;
 export const MODEL_ANSWER_RESERVE_MS = 4000;
 /**
  * True when a model answer rests only on stored facts of other topics than the one asked, although a stored fact of the asked topic exists and the
@@ -612,7 +612,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // The call's own budget fired and the turn did not: serve the code answer, whatever the gateway threw (it may rethrow a raw abort without a code).
       if (budgetSignal?.aborted && !signal?.aborted) return { failed: 'provider_failure', errorClass: 'timeout', calls: Math.max(attempts, 1) };
       // A refused budget or consent stopped before any dispatch; a provider_failure ran at least one attempt (retries and failover included).
-      if (error?.code) return { failed: error.code, errorClass: failureClass(error), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
+      if (error?.code) return { failed: error.code, errorClass: failureClass(error), ...(PROVIDER_ERROR_CODES.includes(error.errorCode) ? { errorCode: error.errorCode } : {}), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
       throw error;
     }
     const calls = result.metadata.calls === 0 ? 0 : Math.max(result.metadata.calls ?? 0, attempts);
@@ -668,7 +668,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const model = await modelAnswer({ householdId, adultId, message, history, context, relevant, plan, passages, startedAt, signal, deadlineAt, membersLoaded });
     const calls = modelCalls(model);
     const spent = model?.meta ?? null;
-    if (!model || model.failed) return { served: null, reason: DIGEST_FAIL_REASONS.get(model?.failed) ?? 'unknown', calls, sentIds, spent, errorClass: model?.errorClass };
+    if (!model || model.failed) return { served: null, reason: DIGEST_FAIL_REASONS.get(model?.failed) ?? 'unknown', calls, sentIds, spent, errorClass: model?.errorClass, errorCode: model?.errorCode };
     const cited = passages.filter(item => model.usedChunks.includes(item.id));
     const citesInsurer = cited.some(item => item.scope === 'digest_insurer');
     const citesOwn = cited.some(item => item.scope === 'digest_own') || model.usedFacts.length > 0;
@@ -1003,7 +1003,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 else if (digest) {
                   const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded });
                   digestCalls = tried.calls; digestSent = tried.sentIds;
-                  if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass; }
+                  if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass;
+                    if (digestErrorClass) { try { onEvent?.({ event: 'chat_model_failed', code: tried.errorCode ?? digestErrorClass, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ } }
+                  }
                   // The fallback model call needs the same reserve the wording wait keeps; without it the deterministic fallback answer stands.
                   if (!digestAnswer && Date.now() > state.deadlineAt - WORDING_WAIT_RESERVE_MS) { fallbackSkipped = true; fallbackReason = 'deadline'; }
                 }
@@ -1173,7 +1175,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
                 if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
-              } else if (model?.failed) assistantMeta = { modelStatus: model.failed, ...(model.errorClass ? { modelErrorClass: model.errorClass } : {}) };
+              } else if (model?.failed) {
+                assistantMeta = { modelStatus: model.failed, ...(model.errorClass ? { modelErrorClass: model.errorClass } : {}) };
+                try { onEvent?.({ event: 'chat_model_failed', code: model.errorCode ?? model.errorClass ?? model.failed, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+              }
               // A paid call still ran: its usage and cost are kept on the stored turn.
               else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
               // G5: the model was asked (with the insurer's lines beside the person's own passages) and gave no answer the code accepts; the insurer's lines answer in code

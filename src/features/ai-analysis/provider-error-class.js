@@ -25,3 +25,31 @@ export function providerErrorClass(error) {
   if (codes.some(c => SCHEMA_CODES.has(c)) || names.some(n => SCHEMA_NAMES.has(n))) return 'schema';
   return 'unknown';
 }
+
+// T3.9: the specific schema-class failure behind a rejected model answer, as a closed code the owner can read in the log. Same rule as the class:
+// only allow-listed `code`/`name`/`finishReason` values are read, never a message or provider body.
+export const PROVIDER_ERROR_CODES = Object.freeze([
+  ...SCHEMA_CODES, 'no_object', 'no_object_length', 'no_object_filter', 'json_parse', 'type_validation', 'invalid_response',
+]);
+
+const NAME_CODES = new Map([
+  ['NoObjectGeneratedError', 'no_object'], ['AI_NoObjectGeneratedError', 'no_object'],
+  ['JSONParseError', 'json_parse'], ['AI_JSONParseError', 'json_parse'],
+  ['TypeValidationError', 'type_validation'], ['AI_TypeValidationError', 'type_validation'],
+  ['InvalidResponseDataError', 'invalid_response'], ['AI_InvalidResponseDataError', 'invalid_response'],
+]);
+
+export function providerErrorCode(error) {
+  const codes = [error?.code, error?.cause?.code].filter(code => typeof code === 'string');
+  const schemaCode = codes.find(code => SCHEMA_CODES.has(code));
+  if (schemaCode) return schemaCode;
+  const names = [error?.name, error?.cause?.name].filter(name => typeof name === 'string');
+  const name = names.find(n => NAME_CODES.has(n));
+  if (!name) return null;
+  const code = NAME_CODES.get(name);
+  if (code !== 'no_object') return code;
+  const finishReasons = [error?.finishReason, error?.cause?.finishReason];
+  if (finishReasons.includes('length')) return 'no_object_length';
+  if (finishReasons.includes('content-filter')) return 'no_object_filter';
+  return code;
+}

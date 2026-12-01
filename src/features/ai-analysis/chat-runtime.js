@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { providerErrorClass } from './provider-error-class.js';
+import { providerErrorClass, providerErrorCode } from './provider-error-class.js';
 import { createAiSdkRunner, createProviderModelLoader } from './ai-sdk-runner.js';
 import { createModelGateway } from './model-gateway.js';
 import { createLedgerScope, createBudgetScope } from './live-coverage-runtime.js';
@@ -190,7 +190,10 @@ export function createChatModelGateway({ env = process.env, router, providerCall
         }
       }
       // Every consented provider failed: a typed failure (never the provider's own message), so the caller falls back to its deterministic path.
-      if (lastError) throw Object.assign(new Error('Every routed model provider failed.'), { code: 'provider_failure', errorClass: providerErrorClass(lastError), failedUsage });
+      if (lastError) {
+        const errorCode = providerErrorCode(lastError);
+        throw Object.assign(new Error('Every routed model provider failed.'), { code: 'provider_failure', errorClass: providerErrorClass(lastError), ...(errorCode ? { errorCode } : {}), failedUsage });
+      }
       return lastUnavailable ?? unknownResult(task, 'consent_required');
     },
     /** call({ task, input, householdId, signal }) -> { output, metadata }. `input` must be a sealed model input for `task`. */
