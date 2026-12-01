@@ -15,7 +15,35 @@ import { requireGrant } from '../repositories/holdings-common.js';
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { proposeMatches } from '../../features/policy-members/index.js';
 import { checkSetupAnswer, describeStep, nextStep, setupRevision } from '../../features/holding-setup/index.js';
-import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
+import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, RELATION_LABELS, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
+
+// Job states of the setup view (RM2.2). Reading = the policy PDF read and the insured members stored; wording = the insurer terms.
+// Why the reading state needs the stored member-refresh marker and not only the holding status: collate sets the status to parsed before
+// the member refresh runs, so "parsed" alone cannot tell "nobody is on the policy" from "the members are not written yet".
+// A holding collated before migration 079 has no marker; it counts as read when it already holds member rows, so it does not wait for ever.
+const READ_STATUSES = new Set(['parsed', 'conflicts', 'ready']);
+const BEFORE_PRODUCT_STATUSES = new Set(['uploaded', 'insurer_pending']);
+const WORDING_FAILED_OUTCOMES = new Set(['unavailable', 'rate_limited', 'unauthorized', 'no_match', 'version_unresolved', 'synthetic_only', 'invalid_response', 'no_usable_facts']);
+// Why the fallback list is shown once the read is done, by stored marker. Closed codes for the app, never an error text.
+const FALLBACK_REASONS = Object.freeze({ refreshed: 'none_found', failed: 'read_failed', skipped: 'not_read' });
+// FOR LEGAL REVIEW: the line a person reads while the policy is being read.
+const READING_WAIT_WORDING = Object.freeze({
+  queued: 'We are about to read your policy. Your family list will show up here once it is read.',
+  running: 'We are reading your policy. Your family list will show up here once it is read.',
+});
+
+function readingState({ status, markerOutcome, hasMemberRows }) {
+  if (BEFORE_PRODUCT_STATUSES.has(status)) return 'queued';
+  if (!READ_STATUSES.has(status)) return 'running';
+  return markerOutcome || hasMemberRows ? 'done' : 'running';
+}
+
+function wordingState({ status, referenceOutcome }) {
+  if (referenceOutcome === 'attached') return 'done';
+  if (referenceOutcome === 'disabled') return 'off';
+  if (referenceOutcome && WORDING_FAILED_OUTCOMES.has(referenceOutcome)) return 'failed';
+  return BEFORE_PRODUCT_STATUSES.has(status) ? 'queued' : 'running';
+}
 
 const CHECK_ANSWER_TO_FLAG = Object.freeze({ yes: true, no: false, unsure: null });
 const MONTHS = Object.freeze(['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']);
@@ -202,12 +230,32 @@ export function createHoldingSetupService({
     }
   }
 
+  // Read fresh from the row (the route's holding may be older than this request's writes). Ids and closed codes only.
+  async function readJobs({ holding, state }) {
+    const row = await database.one('SELECT status, reference_outcome, members_refresh_outcome FROM policy_holdings WHERE id = ? AND household_id = ?', [holding.id, holding.householdId]);
+    const status = row?.status ?? holding.status;
+    const markerOutcome = row?.members_refresh_outcome ?? null;
+    const reading = readingState({ status, markerOutcome, hasMemberRows: state.members.length > 0 });
+    const wording = wordingState({ status, referenceOutcome: row?.reference_outcome ?? null });
+    if (!SETUP_JOB_STATES.includes(reading) || !SETUP_JOB_STATES.includes(wording)) throw new Error('Setup job state is outside the closed set.');
+    return { jobs: { reading, wording }, markerOutcome };
+  }
+
   async function buildView({ holding, principal, revision, products = null }) {
     const state = await loadState({ holding, principal });
-    const view = { ...describeStep(state), revision };
+    const { jobs, markerOutcome } = await readJobs({ holding, state });
+    const described = describeStep(state);
+    // The member list is never shown before the policy is read: no names, no buttons, only the state and one line to wait on.
+    if (described.step === 'confirm_people' && jobs.reading !== 'done') {
+      const { version, step, legalReview } = described;
+      return { version, step, revision, legalReview, jobs, reading: jobs.reading, prompt: READING_WAIT_WORDING[jobs.reading] ?? READING_WAIT_WORDING.running, items: [], members: [] };
+    }
+    const view = { ...described, revision, jobs };
     if (view.step === 'confirm_policy') view.items = await shownCandidate({ holding, principal, products });
-    if (view.step === 'confirm_people' && state.members.length === 0) {
+    // Once the read is done, the household list is only a fallback for a schedule that listed nobody, a failed read or a skipped one.
+    if (view.step === 'confirm_people' && state.members.length === 0 && markerOutcome) {
       view.householdMembers = state.householdMembers.map(member => ({ memberId: member.id, displayName: member.displayName }));
+      view.householdMembersReason = FALLBACK_REASONS[markerOutcome];
     }
     view.members = state.members.filter(member => member.state === 'confirmed').map(member => ({
       rowId: member.rowId, memberId: member.memberId, displayName: member.displayName, relationToOwner: member.relationToOwner,
@@ -370,6 +418,11 @@ export function createHoldingSetupService({
         const state = await loadState({ holding: fresh, principal });
         // The first step was checked before its confirmation ran; the confirmation itself moves the machine past it.
         const checked = body.step === 'confirm_policy' ? { ok: true, step: 'confirm_policy' } : checkSetupAnswer(state, { ...body, ifMatch: setupRevision(state) });
+        // The people step is not open while the policy is being read, whatever the client sends. Nothing is written.
+        if (checked.ok && checked.step === 'confirm_people' && (await readJobs({ holding: fresh, state })).jobs.reading !== 'done') {
+          emit({ event: 'holding_setup.rejected', holdingId: holding.id, step: 'confirm_people', code: SETUP_RESULT_CODES.stepInvalid });
+          throw STEP_FAILURES[SETUP_RESULT_CODES.stepInvalid]();
+        }
         if (!checked.ok) {
           emit({ event: 'holding_setup.rejected', holdingId: holding.id, step: typeof body.step === 'string' ? body.step.slice(0, 40) : null, code: checked.code });
           throw STEP_FAILURES[checked.code]();

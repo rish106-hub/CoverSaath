@@ -65,6 +65,8 @@ async function world(t, { schedule = SCHEDULE, env = ENV } = {}) {
     await new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto })
       .replaceRead({ householdId: a.household, holdingId: holding.id, documentId: a.document, consentGrantId: a.consent, members: schedule });
   }
+  // The people step opens only after the policy is read (RM2.2): this holding is collated and its member refresh finished.
+  await pool.query("UPDATE policy_holdings SET status = 'parsed', members_refresh_outcome = 'refreshed', members_refreshed_at = now() WHERE id = $1", [holding.id]);
   // The first step's existing path (confirm-product), stubbed: it links a confirmed policy profile to the holding. No registry, no provider.
   let confirmCalls = 0;
   const holdingProducts = {

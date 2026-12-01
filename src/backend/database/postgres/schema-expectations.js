@@ -175,7 +175,7 @@ export const requiredColumns = Object.freeze({
   fss_handoffs: ['household_id', 'holding_id', 'request_id', 'fss_handoff_id', 'fss_version_id', 'state', 'attempts', 'pull_attempts', 'last_outcome', 'decided_at'],
   policy_digests: ['household_id', 'holding_id', 'status', 'digest_md_enc', 'line_index_enc', 'source_fingerprint', 'fss_version_id', 'pack_signature', 'own_document_ids', 'own_consent_grant_ids', 'model_consent_grant_id', 'prompt_version', 'model_id', 'sections_built', 'line_ids', 'build_stats_json', 'built_at', 'updated_at'],
   holding_fss_links: ['household_id', 'fss_product_id', 'fss_version_id', 'matched_by', 'confidence', 'matched_at'],
-  policy_holdings: ['household_id', 'policy_id', 'document_id', 'policy_profile_id', 'kind', 'status', 'setup_revision'],
+  policy_holdings: ['household_id', 'policy_id', 'document_id', 'policy_profile_id', 'kind', 'status', 'setup_revision', 'members_refreshed_at', 'members_refresh_outcome'],
   household_memory_facts: ['household_id', 'holding_id', 'fact_key', 'source_tier', 'status', 'value_enc', 'consent_grant_id', 'reference_ref_enc', 'superseded_at'],
   memory_conflicts: ['household_id', 'holding_id', 'fact_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by', 'resolved_at'],
   member_declarations: ['household_id', 'member_id', 'kind', 'label_enc', 'declared_on', 'declared_to_insurer'],
