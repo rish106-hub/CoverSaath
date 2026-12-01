@@ -1,0 +1,238 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
+import { insert, seedWorld } from './support/postgres-fixtures.mjs';
+import { createApiServer } from '../src/server/create-server.js';
+import { createBackendServices } from '../src/backend/services/index.js';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
+
+// Frontend contract fixtures (RM0.7, docs/build/fe-backend-contract-2026-12.md section 12). The frontend team builds its mocks from these
+// files, so they must come from the real producers: this test builds the synthetic family L1 (Ravi, Asha, Kabir and Sunita Verma), calls
+// the real services and routes over HTTP, scrubs ids to stable placeholders and compares the bodies with the committed JSON. Any drift in a
+// wire shape fails here until the fixture is rewritten on purpose with UPDATE_FE_FIXTURES=1 and reviewed. The only fakes are the
+// confirm-product candidate list (no registry in tests) and the model, which is off (chat answers come from stored facts). Synthetic data
+// only; the one UIN-shaped value is an invented id on the setup confirm_policy item. Needs PostgreSQL (TEST_DATABASE_URL).
+
+const opts = postgresTestOptions();
+const UPDATE = process.env.UPDATE_FE_FIXTURES === '1';
+const FIXTURE_ROOT = new URL('./fixtures/fe-contract/', import.meta.url);
+const ENV = { HOLDINGS_ENABLED: 'true', MEMORY_ENABLED: 'true', KNOWVIA_BOOTSTRAP_TOKEN: 'coversaath-test-bootstrap-token-0022' };
+const NOW = new Date('2026-12-01T00:00:00Z');
+const INVENTED_UIN = 'SYNTHHLIP00001V012526';
+const UIN_SHAPE = /^[A-Z0-9]{8,24}$/;
+
+const reading = (rowKey, printedName, relationPrinted, extra = {}) => ({
+  rowKey, printedName, relationPrinted, listedConditions: null, insuredSince: null, page: 1, blockIndex: Number(rowKey.slice(1)), ...extra,
+});
+const SCHEDULE = [
+  reading('r1', 'Ravi Verma', 'self'),
+  reading('r2', 'Asha Verma', 'spouse'),
+  reading('r3', 'Kabir Verma', 'son'),
+  reading('r4', 'Sunita Verma', 'mother', { listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] } }),
+];
+
+// Fixtures are compared as parsed JSON with ids replaced by placeholders, so a run never differs by a random id or a timestamp.
+function scrubber() {
+  const known = new Map();
+  const scrub = value => {
+    if (typeof value === 'string') {
+      if (known.has(value)) return known.get(value);
+      return value.split(/(?<=[^A-Za-z0-9_-])|(?=[^A-Za-z0-9_-])/).map(part => known.get(part) ?? part).join('');
+    }
+    if (Array.isArray(value)) return value.map(scrub);
+    if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, scrub(item)]));
+    return value;
+  };
+  return { register: (id, label) => { if (typeof id === 'string' && id.length > 0) known.set(id, label); }, scrub };
+}
+
+function checkFixture(contract, name, body) {
+  const url = new URL(`${contract}/${name}.json`, FIXTURE_ROOT);
+  const text = `${JSON.stringify(body, null, 2)}\n`;
+  if (UPDATE) {
+    mkdirSync(dirname(fileURLToPath(url)), { recursive: true });
+    writeFileSync(url, text);
+    return;
+  }
+  assert.ok(existsSync(url), `missing fixture ${contract}/${name}.json; run with UPDATE_FE_FIXTURES=1 and review the diff`);
+  assert.deepEqual(JSON.parse(text), JSON.parse(readFileSync(url, 'utf8')), `${contract}/${name}.json drifted from the real producer`);
+}
+
+async function world(t) {
+  const fresh = await freshDatabase(t);
+  const { handle, db } = fresh;
+  const pool = handle.pool;
+  const services = createBackendServices(db, { env: ENV, clock: () => NOW });
+  const a = await seedWorld(pool, 'a');
+  const b = await seedWorld(pool, 'b');
+  await insert(pool, 'consent_grants', { id: 'pi-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await services.app.updateMember({ adultId: a.adult }, a.household, a.member, { displayName: 'Ravi Verma' });
+  const tokenA = (await services.auth.issueSession({ adultUserId: a.adult })).token;
+  const tokenB = (await services.auth.issueSession({ adultUserId: b.adult })).token;
+  const holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
+  const members = new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto });
+  const readSchedule = () => members.replaceRead({ householdId: a.household, holdingId: holding.id, documentId: a.document, consentGrantId: a.consent, members: SCHEDULE });
+  await readSchedule();
+
+  // The registry is not available in tests, so the candidate list is the one stubbed producer.
+  let candidates = [{ candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan', uin: INVENTED_UIN, insurerSlug: 'synthetic-insurer', rank: 1 }];
+  const holdingProducts = {
+    enabled: () => true,
+    async candidates() { return { holdingId: holding.id, profileVersion: 0, candidates }; },
+    async confirmProduct() { return { replay: false }; },
+  };
+  const server = createApiServer({ database: db, env: ENV, backendServices: { ...services, holdingProducts } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const call = async (path, { method = 'GET', body, token = tokenA } = {}) => {
+    const response = await fetch(base + path, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+    const text = await response.text();
+    let data = null;
+    try { data = JSON.parse(text); } catch { data = text; }
+    return { status: response.status, data, text, type: response.headers.get('content-type') };
+  };
+  const setupPath = `/api/v1/holdings/${holding.id}/setup`;
+  const getSetup = (token = tokenA) => call(setupPath, { token });
+  const postSetup = body => call(`${setupPath}/answers`, { method: 'POST', body });
+  const leave = ({ status = 'parsed', marker = 'refreshed', reference = null }) => pool.query(
+    'UPDATE policy_holdings SET status = $2, members_refresh_outcome = $3, members_refreshed_at = CASE WHEN $3::text IS NULL THEN NULL ELSE now() END, reference_outcome = $4 WHERE id = $1',
+    [holding.id, status, marker, reference]);
+  const ids = scrubber();
+  ids.register(holding.id, '<holdingId>');
+  ids.register(a.household, '<householdId>');
+  ids.register(a.adult, '<adultId>');
+  ids.register(a.member, '<memberId:owner>');
+  const registerRows = async () => {
+    for (const row of (await pool.query('SELECT id, row_key FROM holding_members WHERE holding_id = $1', [holding.id])).rows) ids.register(row.id, `<rowId:${row.row_key}>`);
+    for (const row of (await pool.query('SELECT id FROM household_members WHERE household_id = $1 ORDER BY id', [a.household])).rows) if (!ids.scrub(row.id).startsWith('<')) ids.register(row.id, `<memberId:${row.id.slice(-6)}>`);
+  };
+  return {
+    ...fresh, pool, services, a, b, holding, call, getSetup, postSetup, leave, ids, registerRows, tokenA, tokenB, readSchedule,
+    setCandidates: next => { candidates = next; },
+  };
+}
+
+test('fe-contract: setup views (policy, wait, people, fallbacks) and error bodies match the committed fixtures', opts, async t => {
+  const w = await world(t);
+  const save = (name, response, status = 200) => {
+    assert.equal(response.status, status, `${name}: ${response.text}`);
+    // The UIN is on the confirm_policy item only (contract section 4.5 rule 2).
+    if (name !== 'confirm-policy-with-uin') assert.equal(response.text.includes(INVENTED_UIN), false, `${name} must not carry a UIN`);
+    checkFixture('holding-setup/v1', name, { status: response.status, body: w.ids.scrub(response.data) });
+  };
+  await w.leave({ status: 'parsed', marker: 'refreshed', reference: 'attached' });
+  await w.registerRows();
+
+  // Step 1: the confirm_policy view with and without a UIN, and with no candidate (a failed candidate read is items: [], not an error).
+  const withUin = await w.getSetup();
+  assert.equal(withUin.data.step, 'confirm_policy');
+  assert.match(withUin.data.items[0].uin, UIN_SHAPE);
+  save('confirm-policy-with-uin', withUin);
+  w.setCandidates([{ candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan', uin: null, insurerSlug: 'synthetic-insurer', rank: 1 }]);
+  const nullUin = await w.getSetup();
+  assert.equal(nullUin.data.items[0].uin, null);
+  save('confirm-policy-null-uin', nullUin);
+  w.setCandidates([]);
+  const noCandidate = await w.getSetup();
+  assert.deepEqual(noCandidate.data.items, []);
+  save('confirm-policy-no-candidate', noCandidate);
+
+  // Step 2: the policy is confirmed (linked profile), then the people step waits while the policy is read.
+  await insertProfile(w);
+  for (const [name, status] of [['wait-queued', 'uploaded'], ['wait-running', 'product_reported']]) {
+    await w.leave({ status, marker: null });
+    save(name, await w.getSetup());
+  }
+  await w.leave({ status: 'parsed', marker: 'refreshed', reference: 'attached' });
+  const people = await w.getSetup();
+  assert.equal(people.data.step, 'confirm_people');
+  assert.equal(people.data.items.length, 4);
+  save('confirm-people', people);
+
+  // Errors: coded envelope { error: { code, message } } for each setup failure.
+  const view = people.data;
+  const stale = await w.postSetup({ step: 'confirm_people', answers: { members: [] }, inputKind: 'tap', ifMatch: view.revision + 5 });
+  save('error-setup-revision-conflict', stale, 409);
+  const wrongStep = await w.postSetup({ step: 'confirm_policy', answers: { choice: 'confirm', candidateId: 'cand-1' }, inputKind: 'tap', ifMatch: view.revision });
+  save('error-setup-step-invalid', wrongStep, 409);
+  const badBody = await w.postSetup({ step: 'confirm_people', answers: { members: [] }, inputKind: 'tap', ifMatch: 'x' });
+  save('error-setup-answer-invalid', badBody, 400);
+  save('error-holding-not-found', await w.getSetup(w.tokenB), 404);
+  await w.pool.query("UPDATE consent_grants SET revoked_at = '2026-11-30T00:00:00.000Z' WHERE id = 'pi-a'");
+  const everyone = view.items.map(item => ({ rowId: item.rowId, action: 'confirm', relationToOwner: { 'Ravi Verma': 'self', 'Asha Verma': 'spouse', 'Kabir Verma': 'son', 'Sunita Verma': 'mother' }[item.displayName] }));
+  save('error-consent-required', await w.postSetup({ step: 'confirm_people', answers: { members: everyone }, inputKind: 'tap', ifMatch: view.revision }), 403);
+  await w.pool.query("UPDATE consent_grants SET revoked_at = NULL WHERE id = 'pi-a'");
+
+  // Fallback people views: the household list with the reason the read gave nothing.
+  await w.pool.query('DELETE FROM holding_members WHERE holding_id = $1', [w.holding.id]);
+  await w.leave({ status: 'parsed', marker: 'refreshed' });
+  save('confirm-people-fallback-none-found', await w.getSetup());
+  await w.leave({ status: 'parsed', marker: 'failed' });
+  save('confirm-people-fallback-read-failed', await w.getSetup());
+  await w.leave({ status: 'parsed', marker: 'skipped', reference: 'disabled' });
+  save('confirm-people-fallback-not-read', await w.getSetup());
+});
+
+async function insertProfile(w) {
+  const { a, pool, services, holding } = w;
+  await insert(pool, 'policy_profiles', { id: 'profile-a', household_id: a.household, case_id: a.case, document_id: a.document, source_version: '1', uin: 'ABCHLIP12345V012021', uin_state: 'reported', confirmation_source: 'user_statement', confirmed_at: NOW.toISOString(), confirmed_by_adult_id: a.adult });
+  await services.policyHoldings.link({ householdId: a.household, adultId: a.adult, holdingId: holding.id, policyProfileId: 'profile-a' });
+}
+
+// The chat stream is the real route and the real turn service, with the model off: the answer comes from stored facts. Frames are parsed
+// from the wire text (event: name, data: json), heartbeats dropped (their timing has its own tests).
+function parseSse(text) {
+  return text.split('\n\n').filter(frame => frame.trim() && !frame.startsWith(':')).map(frame => {
+    const event = /^event: (.+)$/m.exec(frame)?.[1];
+    const data = /^data: (.*)$/m.exec(frame)?.[1];
+    assert.ok(event, `frame without an event name: ${frame}`);
+    return { event, data: data === undefined ? null : JSON.parse(data) };
+  }).filter(frame => frame.event !== 'heartbeat');
+}
+
+test('fe-contract: chat SSE event sequence and error bodies match the committed fixtures', opts, async t => {
+  const w = await world(t);
+  const { a, holding, services, pool } = w;
+  await pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+  await insertProfile(w);
+  const wording = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
+    scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+  await services.memoryFacts.insertFact({
+    householdId: a.household, holdingId: holding.id, factKey: 'waiting_initial', tier: 'ida_wording', status: 'reviewed_reference', value: { value: { days: 30 }, alternatives: [] },
+    consentGrantId: wording, provenance: { sourceDocumentId: a.document }, referenceRef: { refId: 'ref-1', cacheKey: 'cache-1', version: '1', quote: 'as published' },
+  });
+  const created = await w.call('/api/v1/chat/threads', { method: 'POST', body: { household_id: a.household, holding_id: holding.id } });
+  assert.equal(created.status, 201, created.text);
+  w.ids.register(created.data.thread.id, '<threadId>');
+  checkFixture('chat-thread/v1', 'created', { status: created.status, body: w.ids.scrub(created.data) });
+
+  const turn = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', body: { message: 'What is the initial waiting period on my policy?' } });
+  assert.equal(turn.status, 200, turn.text);
+  assert.match(turn.type, /^text\/event-stream/);
+  const frames = parseSse(turn.text);
+  assert.deepEqual(frames.map(frame => frame.event).filter((event, i, all) => all.indexOf(event) === i), ['meta', 'delta', 'answer', 'done']);
+  assert.equal(turn.text.includes(INVENTED_UIN), false);
+  // Ids that the scrubber cannot know (fact, turn, rule rows) are registered from the frames before they are compared.
+  for (const frame of frames) for (const key of ['turn_id', 'message_id']) w.ids.register(frame.data?.[key], `<${key}>`);
+  for (const fact of frames.find(frame => frame.event === 'answer').data.facts_used ?? []) w.ids.register(fact.fact_id, `<factId:${fact.fact_key}>`);
+  // A card source id is derived from the fact ids, so it changes with every run.
+  (frames.find(frame => frame.event === 'answer').data.card?.sources ?? []).forEach((source, index) => w.ids.register(source.id, `<sourceId:${index}>`));
+  checkFixture('chat-sse/v1', 'turn-waiting-period', w.ids.scrub(frames));
+
+  const foreign = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', token: w.tokenB, body: { message: 'hello' } });
+  checkFixture('error-coded/v1', 'chat-thread-not-found', { status: foreign.status, body: w.ids.scrub(foreign.data) });
+  assert.deepEqual([foreign.status, foreign.data.error.code], [404, 'CHAT_THREAD_NOT_FOUND']);
+});
+
+test('fe-contract: cover-profile fixtures (TODO until GET /households/{id}/cover-profile exists, task T4)', opts, async t => {
+  const routes = readFileSync(new URL('../src/server/routes/v1-backend-routes.js', import.meta.url), 'utf8');
+  if (!routes.includes('cover-profile')) {
+    t.skip('TODO(T4): cover-profile route is absent; add fixtures cover-profile/v1/*.json when it ships');
+    return;
+  }
+  assert.fail('cover-profile route exists: add its fixtures to this file');
+});

@@ -1,0 +1,69 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v1",
+    "step": "confirm_people",
+    "revision": 0,
+    "legalReview": "pending",
+    "prompt": "We could not read any names from your policy. Who is covered?",
+    "why": "We read these names from your policy schedule. Tell us who each person is to you.",
+    "items": [],
+    "edgeOptions": [
+      {
+        "value": "add_person",
+        "label": "Add a person",
+        "typedInput": "member_name_fix",
+        "relationButtons": [
+          {
+            "value": "self",
+            "label": "Me"
+          },
+          {
+            "value": "spouse",
+            "label": "Spouse"
+          },
+          {
+            "value": "son",
+            "label": "Son"
+          },
+          {
+            "value": "daughter",
+            "label": "Daughter"
+          },
+          {
+            "value": "mother",
+            "label": "Mother"
+          },
+          {
+            "value": "father",
+            "label": "Father"
+          },
+          {
+            "value": "sibling",
+            "label": "Brother or sister"
+          },
+          {
+            "value": "in_law",
+            "label": "In-law"
+          },
+          {
+            "value": "other",
+            "label": "Someone else"
+          }
+        ]
+      }
+    ],
+    "jobs": {
+      "reading": "done",
+      "wording": "off"
+    },
+    "householdMembers": [
+      {
+        "memberId": "<memberId:owner>",
+        "displayName": "Ravi Verma"
+      }
+    ],
+    "householdMembersReason": "not_read",
+    "members": []
+  }
+}

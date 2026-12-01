@@ -1,0 +1,315 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v1",
+    "step": "confirm_people",
+    "revision": 0,
+    "legalReview": "pending",
+    "prompt": "Who is covered on this policy?",
+    "why": "We read these names from your policy schedule. Tell us who each person is to you.",
+    "items": [
+      {
+        "rowId": "<rowId:r1>",
+        "displayName": "Ravi Verma",
+        "question": "How is Ravi Verma related to you?",
+        "actions": [
+          {
+            "kind": "confirm",
+            "value": "confirm",
+            "label": "Yes, this person is covered"
+          },
+          {
+            "kind": "confirm",
+            "value": "not_on_policy",
+            "label": "Not on this policy"
+          }
+        ],
+        "relationKind": "choose_one",
+        "relationButtons": [
+          {
+            "value": "self",
+            "label": "Me"
+          },
+          {
+            "value": "spouse",
+            "label": "Spouse"
+          },
+          {
+            "value": "son",
+            "label": "Son"
+          },
+          {
+            "value": "daughter",
+            "label": "Daughter"
+          },
+          {
+            "value": "mother",
+            "label": "Mother"
+          },
+          {
+            "value": "father",
+            "label": "Father"
+          },
+          {
+            "value": "sibling",
+            "label": "Brother or sister"
+          },
+          {
+            "value": "in_law",
+            "label": "In-law"
+          },
+          {
+            "value": "other",
+            "label": "Someone else"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "fix_name",
+            "label": "Fix the name",
+            "typedInput": "member_name_fix"
+          }
+        ]
+      },
+      {
+        "rowId": "<rowId:r2>",
+        "displayName": "Asha Verma",
+        "question": "How is Asha Verma related to you?",
+        "actions": [
+          {
+            "kind": "confirm",
+            "value": "confirm",
+            "label": "Yes, this person is covered"
+          },
+          {
+            "kind": "confirm",
+            "value": "not_on_policy",
+            "label": "Not on this policy"
+          }
+        ],
+        "relationKind": "choose_one",
+        "relationButtons": [
+          {
+            "value": "self",
+            "label": "Me"
+          },
+          {
+            "value": "spouse",
+            "label": "Spouse"
+          },
+          {
+            "value": "son",
+            "label": "Son"
+          },
+          {
+            "value": "daughter",
+            "label": "Daughter"
+          },
+          {
+            "value": "mother",
+            "label": "Mother"
+          },
+          {
+            "value": "father",
+            "label": "Father"
+          },
+          {
+            "value": "sibling",
+            "label": "Brother or sister"
+          },
+          {
+            "value": "in_law",
+            "label": "In-law"
+          },
+          {
+            "value": "other",
+            "label": "Someone else"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "fix_name",
+            "label": "Fix the name",
+            "typedInput": "member_name_fix"
+          }
+        ]
+      },
+      {
+        "rowId": "<rowId:r3>",
+        "displayName": "Kabir Verma",
+        "question": "How is Kabir Verma related to you?",
+        "actions": [
+          {
+            "kind": "confirm",
+            "value": "confirm",
+            "label": "Yes, this person is covered"
+          },
+          {
+            "kind": "confirm",
+            "value": "not_on_policy",
+            "label": "Not on this policy"
+          }
+        ],
+        "relationKind": "choose_one",
+        "relationButtons": [
+          {
+            "value": "self",
+            "label": "Me"
+          },
+          {
+            "value": "spouse",
+            "label": "Spouse"
+          },
+          {
+            "value": "son",
+            "label": "Son"
+          },
+          {
+            "value": "daughter",
+            "label": "Daughter"
+          },
+          {
+            "value": "mother",
+            "label": "Mother"
+          },
+          {
+            "value": "father",
+            "label": "Father"
+          },
+          {
+            "value": "sibling",
+            "label": "Brother or sister"
+          },
+          {
+            "value": "in_law",
+            "label": "In-law"
+          },
+          {
+            "value": "other",
+            "label": "Someone else"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "fix_name",
+            "label": "Fix the name",
+            "typedInput": "member_name_fix"
+          }
+        ]
+      },
+      {
+        "rowId": "<rowId:r4>",
+        "displayName": "Sunita Verma",
+        "question": "How is Sunita Verma related to you?",
+        "actions": [
+          {
+            "kind": "confirm",
+            "value": "confirm",
+            "label": "Yes, this person is covered"
+          },
+          {
+            "kind": "confirm",
+            "value": "not_on_policy",
+            "label": "Not on this policy"
+          }
+        ],
+        "relationKind": "choose_one",
+        "relationButtons": [
+          {
+            "value": "self",
+            "label": "Me"
+          },
+          {
+            "value": "spouse",
+            "label": "Spouse"
+          },
+          {
+            "value": "son",
+            "label": "Son"
+          },
+          {
+            "value": "daughter",
+            "label": "Daughter"
+          },
+          {
+            "value": "mother",
+            "label": "Mother"
+          },
+          {
+            "value": "father",
+            "label": "Father"
+          },
+          {
+            "value": "sibling",
+            "label": "Brother or sister"
+          },
+          {
+            "value": "in_law",
+            "label": "In-law"
+          },
+          {
+            "value": "other",
+            "label": "Someone else"
+          }
+        ],
+        "edgeOptions": [
+          {
+            "value": "fix_name",
+            "label": "Fix the name",
+            "typedInput": "member_name_fix"
+          }
+        ]
+      }
+    ],
+    "edgeOptions": [
+      {
+        "value": "add_person",
+        "label": "Add a person",
+        "typedInput": "member_name_fix",
+        "relationButtons": [
+          {
+            "value": "self",
+            "label": "Me"
+          },
+          {
+            "value": "spouse",
+            "label": "Spouse"
+          },
+          {
+            "value": "son",
+            "label": "Son"
+          },
+          {
+            "value": "daughter",
+            "label": "Daughter"
+          },
+          {
+            "value": "mother",
+            "label": "Mother"
+          },
+          {
+            "value": "father",
+            "label": "Father"
+          },
+          {
+            "value": "sibling",
+            "label": "Brother or sister"
+          },
+          {
+            "value": "in_law",
+            "label": "In-law"
+          },
+          {
+            "value": "other",
+            "label": "Someone else"
+          }
+        ]
+      }
+    ],
+    "jobs": {
+      "reading": "done",
+      "wording": "done"
+    },
+    "members": []
+  }
+}

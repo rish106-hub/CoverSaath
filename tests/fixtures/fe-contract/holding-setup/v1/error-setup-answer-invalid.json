@@ -1,0 +1,9 @@
+{
+  "status": 400,
+  "body": {
+    "error": {
+      "code": "SETUP_ANSWER_INVALID",
+      "message": "That answer is not one of the offered choices."
+    }
+  }
+}
