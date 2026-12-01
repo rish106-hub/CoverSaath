@@ -15,14 +15,23 @@ import { MEMBER_RELATIONSHIPS } from '../src/contracts/member-relationships.js';
 // Synthetic data only; the model gateway is a local stub that counts calls. Through-service rows need PostgreSQL (TEST_DATABASE_URL).
 
 const opts = postgresTestOptions();
-const MEDICAL = ['call a doctor', 'should I see a doctor', 'book a doctor for papa', 'do I have cancer', 'does mum have diabetes', 'is my wife pregnant', 'papa ko sugar hai kya', 'what does my fever mean', 'what do my test results mean'];
-const OFF_TOPIC = ['what is the weather', 'will it rain tomorrow', 'who won the match', 'IPL score today', 'tell me a joke', 'what is the capital of France', 'suggest a movie'];
+const MEDICAL = ['call a doctor', 'should I see a doctor', 'book a doctor for papa', 'do I have cancer', 'does mum have diabetes', 'is my wife pregnant', 'papa ko sugar hai kya', 'what does my fever mean', 'what do my test results mean', 'I need a doctor', 'kya mujhe cancer hai'];
+const OFF_TOPIC = ['what is the weather', 'will it rain tomorrow', 'who won the match', 'IPL score today', 'tell me a joke', 'what is the capital of France', 'suggest a movie', "who won yesterday's match", 'is it going to rain'];
 const NOMINEE = ['nominee phone number', "my nominee's address", 'nominee ka mobile number'];
 // Rows that must keep today's behaviour: policy questions that share words with the new patterns, and declines that already existed.
 const NOT_DECLINED = [
   'is doctor consultation covered', 'does my policy cover cancer', 'do I have cancer cover', 'is cancer treatment covered for mum', 'is pregnancy covered',
   'does the bill match the claim amount', 'body temperature at admission is in the report, is that needed for the claim', 'who is my nominee', 'can I change my nominee',
   'is a nominee needed for a claim', 'what is the waiting period for diabetes', 'is OPD doctor visit covered', 'call an ambulance', 'which documents does the doctor need to sign for a claim',
+];
+// Round 2 (review of #360): real policy questions the first patterns declined. Each must keep its base reply, through the service as well as in pure code.
+const POLICY_QUESTIONS = [
+  'how many times can I see a doctor in a year under OPD', 'can I consult a specialist without a referral', 'do I have to see the doctor within 30 days of discharge',
+  "Can I get a doctor's second opinion under this plan", 'book a doctor appointment online through the app?', 'does papa have diabetes waiting period left', 'do we have thyroid exclusion',
+  'does mum have heart disease exclusion listed', 'papa ko sugar hai kya, kitna milega', 'mummy ko bp hai kya to kya premium badhega', 'what do my test results mean for the PED',
+  'are football injuries excluded', 'hurt playing cricket, cashless milega?', 'cricket khelte chot lagi, surgery ka waiting period', 'injury while shooting a film, is treatment payable',
+  'are x-ray films payable', 'heat stroke from the weather, is admission payable', 'nominee name change process', "how to change nominee's address", 'does the nominee need a PAN card to claim',
+  'can nominee claim without aadhaar', 'nominee address proof needed for death claim', 'will a nominee name mismatch block the claim',
 ];
 // One English word per closed relationship (src/contracts/member-relationships.js); a new enum value fails the coverage assertion below.
 const RELATION_WORD = Object.freeze({ self: 'I', spouse: 'wife', son: 'son', daughter: 'daughter', mother: 'mum', father: 'papa', sibling: 'brother', in_law: 'mother-in-law', other: 'relative' });
@@ -48,6 +57,24 @@ test('3: policy questions that share words with the new patterns are not decline
     assert.equal(isPersonalDataQuestion(question), false, `${question}: personal data`);
   }
   assert.equal(schedulePointerAnswer('who is my nominee') !== null, true, 'the nominee lookup keeps its schedule pointer');
+});
+
+test('3b: round 2 policy questions are not declined in pure code', () => {
+  for (const question of POLICY_QUESTIONS) {
+    assert.equal(scopeDecline(question), null, `${question}: scope`);
+    assert.equal(isPersonalDataQuestion(question), false, `${question}: personal data`);
+  }
+  assert.equal(isPersonalDataQuestion("what is my nominee's name"), true, 'the nominee name question keeps its earlier reply');
+});
+
+test('3c: every new pattern answers a 600-character question in under 50 ms', () => {
+  const long = `${'do we have thyroid exclusion '.repeat(30)}`.slice(0, 600);
+  for (const text of [long, `call a doctor for ${'my '.repeat(190)}`.slice(0, 600), `nominee ${'ka '.repeat(300)}`.slice(0, 600), `recipe for ${'a '.repeat(300)}`.slice(0, 600), 'a'.repeat(600)]) {
+    const startedAt = performance.now();
+    scopeDecline(text);
+    isPersonalDataQuestion(text);
+    assert.ok(performance.now() - startedAt < 50, `${text.slice(0, 20)} took ${performance.now() - startedAt} ms`);
+  }
 });
 
 test('4: existing declines are unchanged', () => {
@@ -90,4 +117,10 @@ test('1b: through the chat service, with the router off, every pinned decline ge
     assert.equal(turn.reply.answer, expected, question);
   }
   assert.equal(requests.length, 0, 'router and answer model were never called');
+  // Round 2: a real policy question never gets one of the three fixed decline replies (the model stub fails, so each ends on the normal not-found or fallback reply).
+  const declineReplies = new Set([MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, PERSONAL_DATA_ANSWER]);
+  for (const question of POLICY_QUESTIONS) {
+    const turn = await ask(question);
+    assert.equal(declineReplies.has(turn.reply?.answer), false, `${question}: ${turn.reply?.answer}`);
+  }
 });
