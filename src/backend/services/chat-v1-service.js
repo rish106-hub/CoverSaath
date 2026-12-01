@@ -21,6 +21,7 @@ import { planProcedure, procedureInputFacts } from '../../features/insurance-rul
 import { guardTurnAnswer } from './chat-answer-card.js';
 import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../../contracts/answer-card.js';
@@ -937,7 +938,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let memoryAnswer = memberAnswer;
             // S4 (ADR 0046): CHAT_CONTACT_MEMBERS_ENABLED opens the memory path for the contact and covered intents only, while CHAT_MEMORY_FIRST_ENABLED stays off.
             // Every decline below still runs first; only exactly "true" counts.
-            const memoryAsked = (memoryOn() || (env.CHAT_CONTACT_MEMBERS_ENABLED === 'true' && Boolean(householdMemory) && ['contact', 'covered'].includes(memoryIntent(message)))) && mayReadFacts && !isRegistryIdQuestion(declineMessage) && !isClaimDecisionQuestion(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null ? memoryIntent(message) : null;
+            // The flag path needs the strict whole-question matcher to agree with the loose intent: a deny-list veto can never be complete.
+            const strictIntent = strictMemoryIntent(message);
+            const contactMembersAsked = env.CHAT_CONTACT_MEMBERS_ENABLED === 'true' && Boolean(householdMemory) && strictIntent !== null && strictIntent === memoryIntent(message);
+            const memoryAsked = (memoryOn() || contactMembersAsked) && mayReadFacts && !isRegistryIdQuestion(declineMessage) && !isClaimDecisionQuestion(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null ? memoryIntent(message) : null;
             if (memoryAsked !== null && memoryAnswer === null) {
               stage('memory');
               let composed = null;

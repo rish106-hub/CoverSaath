@@ -5,6 +5,7 @@ import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { ProviderCallRepository } from '../src/backend/repositories/index.js';
 import { signatureFor } from '../src/backend/services/reference-data-port.js';
+import { strictMemoryIntent } from '../src/features/household-memory/select.js';
 import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
@@ -147,7 +148,12 @@ test('memoryIntent S4: helpline and member-list phrasings (EN + Hinglish) resolv
   for (const question of covered) assert.equal(memoryIntent(question), 'covered', question);
   const keepOld = ['What is my phone number?', 'Should I call a doctor?', "What is the nominee's phone number?", 'Ambulance ka number kya hai?', 'Doctor ko call karun?',
     'Renewal waiting period kya hai?', 'Is my mother covered for cataract?', 'Nominee name change process kya hai?', 'Are football injuries excluded?', 'Number do', 'Which family members are covered for cataract?'];
+  // Round 1 rows: the loose intent may still match a trigger word, so the strict whole-question gate (the one the flag uses) must be null.
+  const strictKeepOld = ['Who is covered for cataract?', 'Who is covered under maternity?', 'who all are covered for maternity', 'Which members have PED?', 'Kis kis ko cover hai diabetes mein?',
+    'kaun kaun cover hai knee surgery mein', 'hospital helpline kya hai', 'Network hospital ka helpline number kya hai?', 'TPA helpline number kya hai?',
+    'grievance against hospital kaise karun', 'Should I go to hospital? helpline kya hai', 'Claim file karne ka process kya hai aur insurer ka helpline number kya hai?'];
   for (const question of keepOld) assert.equal(memoryIntent(question), null, question);
+  for (const question of [...keepOld, ...strictKeepOld]) assert.equal(strictMemoryIntent(question), null, question);
 });
 
 test('S4 flag on, memory-first off: helpline and who-is-covered (EN + Hinglish) are served from memory, 0 model calls, contact value only via show_contact', opts, async t => {
@@ -188,7 +194,9 @@ test('S4 flag off: unset, "false" and "TRUE" serve helpline and member questions
 test('S4 flag on: adversarial phrasings keep their decline or old answer, no memory event', opts, async t => {
   const s = await scenario(t);
   const questions = ['What is my phone number?', 'Should I call a doctor?', "What is the nominee's phone number?", 'Ambulance ka number kya hai?', 'Doctor ko call karun?',
-    'Renewal waiting period kya hai?', 'Is my mother covered for cataract?', 'Nominee name change process kya hai?', 'Are football injuries excluded?'];
+    'Renewal waiting period kya hai?', 'Is my mother covered for cataract?', 'Nominee name change process kya hai?', 'Are football injuries excluded?',
+    'Who is covered for cataract?', 'who all are covered for maternity', 'Kis kis ko cover hai diabetes mein?', 'hospital helpline kya hai', 'TPA helpline number kya hai?',
+    'Should I go to hospital? helpline kya hai', 'Claim file karne ka process kya hai aur insurer ka helpline number kya hai?'];
   const base = [];
   for (const question of questions) base.push(await s.turn(question));
   s.env.CHAT_CONTACT_MEMBERS_ENABLED = 'true';
@@ -200,6 +208,8 @@ test('S4 flag on: a non-owner (member viewer) gets no contact action and no memo
   const s = await scenario(t, { CHAT_CONTACT_MEMBERS_ENABLED: 'true' });
   for (const question of ['What is the claims helpline number?', 'Policy mein kaun kaun cover hai?']) {
     const member = await s.turn(question, 'adult-a-member');
+    assert.equal(member.error, null, question);
+    assert.ok(member.answer?.answer, `a real answer exists: ${question}`);
     const text = JSON.stringify(member.out);
     assert.equal(text.includes('show_contact'), false, question);
     assert.equal(text.includes(PHONE), false, question);

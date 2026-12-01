@@ -77,6 +77,37 @@ export function memoryIntent(question) {
   return null;
 }
 
+// Strict whole-question matcher for the S4 flag (ADR 0046). The loose INTENT_PATTERNS accept a trigger word anywhere, so a deny-list veto can
+// never be complete ("who is covered for cataract", "hospital helpline"). Here every sentence of the question must be accounted for by a
+// full-match pattern, or by a claim-how-to preamble that is only allowed next to a target sentence. Anything else returns null and keeps its old answer.
+const STRICT_PREAMBLES = Object.freeze([
+  /^claim kaise (file )?(karun|karu|karoon|karein|kare)$/,
+  /^how do i (make|file) a claim$/,
+]);
+const STRICT_CONTACT = Object.freeze([
+  /^(what is|what's|whats)( the| my)?( insurer'?s?| insurance| claims?)? (helpline|help line|toll free|toll-free|customer care)( number| no)?( for (claims?|my policy))?$/,
+  /^(insurer ka |claim ka |claims? )?(helpline|customer care|toll free)( number| no)? kya (hai|h)$/,
+  /^claim ke liye insurer ko (kahan|kaha|kisko|kise) (call|phone) (karna|karun|karu|karoon) (hai|h)$/,
+  /^(insurer|claim) ka (helpline )?number (do|dijiye|batao|kya hai)$/,
+]);
+const STRICT_COVERED = Object.freeze([
+  /^who (all )?(is|are) (covered|insured)( (under|in|on) (my|this|the) policy)?$/,
+  /^which family members (is|are) (covered|insured)( (under|in|on) (my|this|the) policy)?$/,
+  /^((is |meri )?policy mein )?(kaun kaun|kis kis ko) (cover|covered|insured)( hai| hain| h)?( policy mein)?$/,
+]);
+
+/** 'contact' | 'covered' | null. Non-null only when at least one sentence is a target and every other sentence is a target of the same kind or a preamble. */
+export function strictMemoryIntent(message) {
+  const sentences = String(message ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+    .split(/[?.!]+/).map(sentence => sentence.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const targets = sentences.filter(sentence => !STRICT_PREAMBLES.some(pattern => pattern.test(sentence)));
+  if (targets.length === 0) return null;
+  for (const [kind, patterns] of [['contact', STRICT_CONTACT], ['covered', STRICT_COVERED]]) {
+    if (targets.every(sentence => patterns.some(pattern => pattern.test(sentence)))) return kind;
+  }
+  return null;
+}
+
 /**
  * composed: the output of compose(). Returns [{ id, text, policy, factClass, section, source }] in section order, never a declaration line.
  * Only lines whose anchor id is in composed.lines are kept, so a plain (uncited) line can never be served.
