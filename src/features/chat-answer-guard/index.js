@@ -1,6 +1,7 @@
 // Deterministic output guard for answer-card/v1 (arch A section 4.1, arch B G1-G6). Pure: no model, DB or network.
 // Fails closed: any failed check releases the fixed "documents don't say" card and no model text.
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, validateAnswerCardShape } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, validateAnswerCardShape } from '../../contracts/answer-card.js';
+import { OWN_UNCONFIRMED_CHIP } from '../insurance-rules/fact-source-label.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from './banned-phrases.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from './number-normaliser.js';
 import { containsContactValue, isValidContact } from './insurer-contact.js';
@@ -105,7 +106,7 @@ export function containsIdentifier(text) {
 }
 
 function cardTexts(card) {
-  const texts = [card.headline, card.explanation, card.answer, card.speech?.text];
+  const texts = [card.headline, card.explanation, card.answer, card.speech?.text, card.claimNote];
   for (const c of card.conditions ?? []) texts.push(c.text);
   for (const s of card.sources ?? []) texts.push(s.quote);
   for (const a of card.actions ?? []) texts.push(a.label);
@@ -182,22 +183,53 @@ function runChecks(card, evidence, ruleResults, mode, contacts) {
 const VERIFIED_STATUSES = new Set(['user_confirmed', 'reviewed_reference']);
 const COVERAGE_VERDICTS = new Set(['covered', 'not_covered', 'partly_covered']);
 
+// ADR 0045 D5: an input read from the household's own schedule ("as printed") may back a covered / not_covered verdict even though the reading is not yet confirmed.
+// Every condition is required, and each one alone is not enough: only src/features/insurance-rules/fact-verdict.js builds a `fact_verdict:` rule result with basis
+// 'as_printed' (its tier gate mirrors this check), the card verdict is never partly_covered, the input names its page, and the card cites the same fact from the
+// same page with a quote and the "not yet confirmed" chip. An `ida_wording` input never passes here, whatever its basis or label.
+function isAsPrintedInput(card, input) {
+  return typeof card.ruleResultId === 'string' && card.ruleResultId.startsWith('fact_verdict:')
+    && (card.verdict === 'covered' || card.verdict === 'not_covered')
+    && input?.basis === 'as_printed' && input.tier === 'own_pdf' && input.status === 'extracted_unverified'
+    && typeof input.factId === 'string' && input.factId.length > 0 && Number.isInteger(input.page) && input.page >= 1
+    && (card.sources ?? []).some((source) => (source.factIds ?? []).includes(input.factId) && source.tier === 'own_pdf' && source.status === 'extracted_unverified'
+      && source.page === input.page && typeof source.quote === 'string' && source.quote.length > 0 && source.label === OWN_UNCONFIRMED_CHIP);
+}
+
+const IS_THIS_RIGHT = 'Is this right?';
+const withConfirmAction = (card, factId) => [
+  { kind: 'answer_question', label: IS_THIS_RIGHT, factId },
+  ...(card.actions ?? []).filter((a) => a.kind !== 'answer_question' || a.factId !== factId),
+].slice(0, ANSWER_CARD_LIMITS.actions);
+
+// A downgrade changes the verdict, so the lead the card builder put at the start of the answer changes with it (one source of truth: the final verdict).
+function rewriteLead(answer, from, to) {
+  const oldLead = ANSWER_CARD_VERDICT_LEADS[from];
+  const newLead = ANSWER_CARD_VERDICT_LEADS[to];
+  if (typeof answer !== 'string' || !oldLead || !newLead || oldLead === newLead || !answer.startsWith(`${oldLead} `)) return answer;
+  return `${newLead}${answer.slice(oldLead.length)}`;
+}
+
 // C9 verdict_inputs_verified (B5). Not a drop: a coverage verdict built on an unverified fact is downgraded to `depends` and the
 // card asks the user to confirm that fact. Fails closed: a rule result with a missing or empty `inputs` array is downgraded too (no factId, so no action).
+// ADR 0045: an as-printed input (isAsPrintedInput) also passes, and the card then offers the same "Is this right?" action so the owner can confirm the reading.
 function downgradeIfUnverified(card, ruleResults) {
   if (!COVERAGE_VERDICTS.has(card.verdict)) return { card, downgradedFactIds: [] };
   const inputs = ruleResults?.[card.ruleResultId]?.inputs;
   const list = Array.isArray(inputs) ? inputs : [];
-  const unverified = list.filter((i) => !VERIFIED_STATUSES.has(i?.status));
-  if (list.length > 0 && unverified.length === 0) return { card, downgradedFactIds: [] };
+  const asPrinted = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && isAsPrintedInput(card, i));
+  const unverified = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && !asPrinted.includes(i));
+  if (list.length > 0 && unverified.length === 0) {
+    if (asPrinted.length === 0) return { card, downgradedFactIds: [] };
+    const next = { ...card };
+    for (const factId of [...new Set(asPrinted.map((i) => i.factId))].reverse()) next.actions = withConfirmAction(next, factId);
+    return { card: next, downgradedFactIds: [] };
+  }
   const downgradedFactIds = [...new Set(unverified.map((i) => i?.factId).filter((id) => typeof id === 'string' && id.length > 0))];
   const next = { ...card, verdict: 'depends' };
-  if (downgradedFactIds.length > 0) {
-    next.actions = [
-      { kind: 'answer_question', label: 'Is this right?', factId: downgradedFactIds[0] },
-      ...(card.actions ?? []).filter((a) => a.kind !== 'answer_question' || a.factId !== downgradedFactIds[0]),
-    ].slice(0, ANSWER_CARD_LIMITS.actions);
-  }
+  const rewritten = rewriteLead(card.answer, card.verdict, 'depends');
+  if (rewritten !== card.answer) next.answer = rewritten;
+  if (downgradedFactIds.length > 0) next.actions = withConfirmAction(card, downgradedFactIds[0]);
   if (card.speech != null) next.speech = { ...card.speech, text: speechFromHeadline(next) };
   return { card: next, downgradedFactIds };
 }

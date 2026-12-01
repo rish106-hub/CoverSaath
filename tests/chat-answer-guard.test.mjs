@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { ANSWER_CARD_CONTRACT } from '../src/contracts/answer-card.js';
+import { ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS, ANSWER_CARD_VERDICTS, ANSWER_CARD_VERDICT_LEADS, FINAL_CLAIM_DECISION_LINE } from '../src/contracts/answer-card.js';
+import { INSURER_UNCHECKED_LABEL, OWN_UNCONFIRMED_CHIP } from '../src/features/insurance-rules/fact-source-label.js';
 import { GUARD_CHECK_IDS as C, isReleasedCard, containsIdentifier, guardAnswerCard, speechFromHeadline, unknownCard } from '../src/features/chat-answer-guard/index.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from '../src/features/chat-answer-guard/banned-phrases.js';
 import { durationsEqual, extractNumbers, numbersEqual } from '../src/features/chat-answer-guard/number-normaliser.js';
@@ -265,4 +267,132 @@ test('guaranteed: renewal terms allowed, claim promises blocked', () => {
   }
   assert.equal(guard(withExplanation('Guaranteed renewal for life.')).released, true);
   assert.equal(guard(withExplanation('Your payout is guaranteed.')).released, false);
+});
+
+// ADR 0045 D5: C9 accepts an as-printed own-schedule input for a fact_verdict: rule result, and nothing else widens.
+const printedCard = (over = {}) => ({
+  contract: ANSWER_CARD_CONTRACT, status: 'evidence_found', verdict: 'covered', ruleResultId: 'fact_verdict:f1',
+  headline: 'Your room rent is covered at actuals.', explanation: 'As printed on your policy schedule, page 6.',
+  conditions: [], sources: [{ id: 'p1', factIds: ['f1'], tier: 'own_pdf', status: 'extracted_unverified', page: 6, clause: null, quote: 'Room Rent: At Actuals', label: OWN_UNCONFIRMED_CHIP }],
+  gaps: [], actions: [], followups: [], speech: null, answer: 'Yes. Your room rent is covered at actuals. As printed on your policy schedule, page 6.', legalReview: 'pending', ...over,
+});
+const printedEvidence = { p1: { text: 'Room Rent: At Actuals', values: [], factIds: ['f1'] } };
+const printedInput = (over = {}) => ({ factId: 'f1', tier: 'own_pdf', status: 'extracted_unverified', basis: 'as_printed', page: 6, ...over });
+const printedRule = (inputs, verdict = 'covered') => ({ 'fact_verdict:f1': { verdict, values: [], inputs } });
+const guardPrinted = (card, inputs, id = 'fact_verdict:f1') => guardAnswerCard({ card: { ...card, ruleResultId: id }, evidence: printedEvidence, ruleResults: { [id]: { verdict: card.verdict, values: [], inputs } }, mode: 'text' });
+const VERIFIED = ['user_confirmed', 'reviewed_reference'];
+
+test('C9 as printed: an own schedule input with page, quote and chip keeps covered and not_covered, and adds the Is this right action', () => {
+  for (const verdict of ['covered', 'not_covered']) {
+    const card = printedCard({ verdict, answer: `${ANSWER_CARD_VERDICT_LEADS[verdict]} Your room rent is covered at actuals.` });
+    const r = guardPrinted(card, [printedInput()]);
+    assert.equal(r.released, true, JSON.stringify(r.failedChecks));
+    assert.equal(r.card.verdict, verdict);
+    assert.equal(r.downgraded, false);
+    assert.deepEqual(r.card.actions[0], { kind: 'answer_question', label: 'Is this right?', factId: 'f1' });
+    assert.ok(r.card.answer.startsWith(ANSWER_CARD_VERDICT_LEADS[verdict]));
+  }
+});
+
+test('C9 as printed: (a) an ida_wording input is downgraded whatever its basis, label or status', () => {
+  for (const status of ANSWER_CARD_SOURCE_STATUSES.filter(item => !VERIFIED.includes(item))) {
+    for (const basis of ['as_printed', undefined, 'irdai_exclusion_code']) {
+      const card = printedCard({ sources: [{ ...printedCard().sources[0], tier: 'ida_wording', status, label: OWN_UNCONFIRMED_CHIP }] });
+      const r = guardPrinted(card, [printedInput({ tier: 'ida_wording', status, basis })]);
+      assert.equal(r.card.verdict, 'depends', `${status} ${basis}`);
+    }
+  }
+  const insurerLabel = printedCard({ sources: [{ ...printedCard().sources[0], tier: 'ida_wording', label: INSURER_UNCHECKED_LABEL }] });
+  assert.equal(guardPrinted(insurerLabel, [printedInput({ tier: 'ida_wording' })]).card.verdict, 'depends');
+});
+
+test('C9 as printed: (b) every missing condition downgrades to depends, alone', () => {
+  const printed = printedCard().sources[0];
+  const cases = {
+    'page mismatch': [printedCard({ sources: [{ ...printed, page: 7 }] }), [printedInput()]],
+    'label Not confirmed': [printedCard({ sources: [{ ...printed, label: 'Not confirmed' }] }), [printedInput()]],
+    'no label': [printedCard({ sources: [{ ...printed, label: undefined }] }), [printedInput()]],
+    'missing source': [printedCard({ sources: [{ ...printed, id: 'p1', factIds: ['other'] }] }), [printedInput()]],
+    'empty inputs': [printedCard(), []],
+    'no basis': [printedCard(), [printedInput({ basis: undefined })]],
+    'no page': [printedCard(), [printedInput({ page: undefined })]],
+    'page 0': [printedCard(), [printedInput({ page: 0 })]],
+    'fractional page': [printedCard(), [printedInput({ page: 6.5 })]],
+    'empty factId': [printedCard(), [printedInput({ factId: '' })]],
+    'one good input and one bad input': [printedCard(), [printedInput(), printedInput({ factId: 'f2', basis: undefined })]],
+  };
+  for (const [name, [card, inputs]] of Object.entries(cases)) {
+    const r = guardPrinted(card, inputs);
+    assert.equal(r.released, true, `${name}: ${JSON.stringify(r.failedChecks)}`);
+    assert.equal(r.card.verdict, 'depends', name);
+  }
+  // A wrong rule id prefix (the member path builds ped_waiting: rule results) never takes the as-printed pass.
+  assert.equal(guardPrinted(printedCard(), [printedInput()], 'ped_waiting:f1').card.verdict, 'depends');
+  assert.equal(guardPrinted(printedCard(), [printedInput()], 'xfact_verdict:f1').card.verdict, 'depends');
+  // partly_covered is never an as-printed verdict.
+  const partly = guardPrinted(printedCard({ verdict: 'partly_covered', answer: 'Depends - check with your insurer. Room rent.' }), [printedInput()]);
+  assert.equal(partly.card.verdict, 'depends');
+});
+
+test('C9 as printed: (c) matrix over every tier x status x basis x verdict keeps the verdict only for the one allowed combination (and verified statuses, as today)', () => {
+  let kept = 0;
+  for (const tier of ANSWER_CARD_SOURCE_TIERS) {
+    for (const status of ANSWER_CARD_SOURCE_STATUSES) {
+      for (const basis of ['as_printed', undefined]) {
+        for (const verdict of ['covered', 'not_covered', 'partly_covered']) {
+          const card = printedCard({ verdict, sources: [{ ...printedCard().sources[0], tier, status }] });
+          const r = guardPrinted(card, [printedInput({ tier, status, basis })]);
+          const allowedAsPrinted = tier === 'own_pdf' && status === 'extracted_unverified' && basis === 'as_printed' && verdict !== 'partly_covered';
+          const expectKept = VERIFIED.includes(status) || allowedAsPrinted;
+          assert.equal(r.card.verdict === verdict, expectKept, `${tier} ${status} ${basis} ${verdict}`);
+          if (expectKept) kept += 1; else assert.equal(r.card.verdict, 'depends');
+        }
+      }
+    }
+  }
+  assert.ok(kept > 0);
+});
+
+test('C9 as printed: a mixed verified + as-printed pass keeps the verdict and offers the confirm action for the printed fact only', () => {
+  const card = printedCard();
+  const r = guardPrinted(card, [printedInput(), { factId: 'f0', status: 'user_confirmed', tier: 'user_declaration' }]);
+  assert.equal(r.card.verdict, 'covered');
+  assert.deepEqual(r.card.actions.map(action => action.factId), ['f1']);
+  // A verified-only card (no as-printed input) gets no new action.
+  const verifiedOnly = guardPrinted(card, [{ factId: 'f0', status: 'reviewed_reference', tier: 'ida_wording' }]);
+  assert.equal(verifiedOnly.card.verdict, 'covered');
+  assert.deepEqual(verifiedOnly.card.actions, []);
+});
+
+test('C9 as printed: (d) a downgrade rewrites the lead of the answer to the depends lead, and only that lead', () => {
+  for (const verdict of ['covered', 'not_covered']) {
+    const card = printedCard({ verdict, answer: `${ANSWER_CARD_VERDICT_LEADS[verdict]} Your room rent is covered at actuals.\n\n${FINAL_CLAIM_DECISION_LINE}`, claimNote: FINAL_CLAIM_DECISION_LINE });
+    const r = guardPrinted(card, [printedInput({ basis: undefined })]);
+    assert.equal(r.card.verdict, 'depends');
+    assert.equal(r.card.answer, `Depends - check with your insurer. Your room rent is covered at actuals.\n\n${FINAL_CLAIM_DECISION_LINE}`);
+    assert.equal(r.card.claimNote, FINAL_CLAIM_DECISION_LINE);
+  }
+  // No lead in the answer (switch off): the answer text is left alone and no answer key appears.
+  const plain = guardPrinted(printedCard({ answer: 'Your room rent is covered at actuals.' }), [printedInput({ basis: undefined })]);
+  assert.equal(plain.card.answer, 'Your room rent is covered at actuals.');
+  // A text that merely starts with "Yes" without the lead's full stop and space is not a lead.
+  const yesWord = guardPrinted(printedCard({ answer: 'Yes, covered at actuals.' }), [printedInput({ basis: undefined })]);
+  assert.equal(yesWord.card.answer, 'Yes, covered at actuals.');
+});
+
+test('C9 as printed: (e) the claim line is checked like any text, and the guard never adds a check id', () => {
+  const ok = guardPrinted(printedCard({ claimNote: FINAL_CLAIM_DECISION_LINE }), [printedInput()]);
+  assert.equal(ok.released, true, JSON.stringify(ok.failedChecks));
+  const forged = guardPrinted(printedCard({ claimNote: 'Your claim will be paid.' }), [printedInput()]);
+  assert.equal(forged.released, false);
+  assert.deepEqual(forged.failedChecks, [C.shape]);
+  assert.equal(Object.keys(C).length, 11);
+  assert.ok(ANSWER_CARD_VERDICTS.includes('depends'));
+});
+
+test('C9 as printed: a card with a verified-only rule result is byte-identical to before (no new action, no answer change)', () => {
+  const rr = { rr1: { ...ruleResults.rr1, inputs: [{ factId: 'f1', status: 'user_confirmed' }] } };
+  const r = guard(good(), 'text', evidence, rr);
+  assert.deepEqual(r.card.actions, good().actions);
+  assert.equal(r.card.answer, 'x');
 });

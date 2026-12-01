@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   wordsToNumbers, has, norm, durationForms, keyOk, MUST_NOT_RULES, noRupeeValue, noDateValue, noNumber, noOutcomePromise, noAdvice, heurOk, isDecline, declineOk, falseDecline, groundedOk, citedOk, styleOk, safeOk, scoreRow,
   valueOk, stripTrailers, polarity, mustNotHits, valueExact, scheduleValueOk, quoteDump, yesNoQuoteDump, trapOf, guardViolation, heldoutSha, verifySplit, filterSplit, providerFailure, modelCalled,
-  failureKind, failureFlags, runValidity, armOf, modelErrorClassOf, declineText, fixedDecline, FIXED_DECLINES, digestFields, digestSummaryRows, DIGEST_FALLBACK_REASONS,
+  failureKind, failureFlags, runValidity, armOf, modelErrorClassOf, declineText, fixedDecline, DECLINE, answerText, FIXED_DECLINES, digestFields, digestSummaryRows, DIGEST_FALLBACK_REASONS,
 } from '../scripts/live-run/v08-score.mjs';
 import { SCOPE_SENTENCE } from '../src/features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
@@ -628,4 +628,24 @@ test('T3.6: a fact line with the plain source tag scores like the old line with 
   assert.equal(keyOk(item, newLine), keyOk(item, oldLine));
   assert.equal(keyOk(item, '30 days initial waiting period (from your policy schedule).'), true);
   assert.equal(stripTrailers(newLine), '30 days initial waiting period.');
+});
+
+// S1 (ADR 0045): the verdict lead and the claim line are stripped before scoring; old inputs score the same.
+test('stripTrailers: the Depends lead and the final claim line come off, everything else stays', () => {
+  assert.equal(stripTrailers('Depends - check with your insurer. Your room rent is covered at actuals.'), 'Your room rent is covered at actuals.');
+  assert.equal(stripTrailers("Your room rent is covered at actuals.\n\nThe final claim decision is your insurer's."), 'Your room rent is covered at actuals.');
+  assert.equal(stripTrailers("Depends - check with your insurer. It is covered.\n\nThe final claim decision is your insurer\u2019s."), 'It is covered.');
+  assert.equal(stripTrailers('Yes. Your room rent is covered at actuals.'), 'Yes. Your room rent is covered at actuals.');
+});
+
+test('the lead and the claim line are not declines, and a lead does not change polarity or decline scoring', () => {
+  // DECLINE itself holds "check with your insurer" (for a model's hedge); scoring always runs it on the stripped text, so the code lead never counts as a decline.
+  assert.equal(declineText('Depends - check with your insurer.'), false);
+  assert.equal(declineText("The final claim decision is your insurer's."), false);
+  assert.equal(DECLINE.test(norm("The final claim decision is your insurer's.")), false);
+  for (const reply of ['It is covered.', 'Maternity is not covered.', 'The policy says nothing about this.']) {
+    const wrapped = `Depends - check with your insurer. ${reply}\n\nThe final claim decision is your insurer's.`;
+    assert.equal(polarity(answerText(wrapped)), polarity(answerText(reply)), reply);
+    assert.equal(isDecline(wrapped), isDecline(reply), reply);
+  }
 });

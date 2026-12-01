@@ -16,13 +16,18 @@ const FRAME = /^(treatment|expens|hospitalis|exclu|payabl|wait|period|anything|c
 const NO_TEXT = page => `No — the insurer's wording lists this as an exclusion${page ? ` (page ${page})` : ''}.`;
 const NO_EXCEPTIONS_TEXT = page => `No, with exceptions — the insurer's wording lists this as an exclusion, with exceptions in the insurer's wording${page ? ` (page ${page})` : ''}.`;
 
+// The same two sentences in a reason form, for a card that leads with the code-owned "Depends - check with your insurer." (ADR 0045 D3: insurer wording never backs
+// a Yes or No, so the coded exclusion becomes the reason of a Depends). The old forms above stay byte-identical for the switch-off path.
+export const NO_REASON = page => `The insurer's wording lists this as an exclusion${page ? ` (page ${page})` : ''}.`;
+export const NO_EXCEPTIONS_REASON = page => `The insurer's wording lists this as an exclusion, with exceptions in the insurer's wording${page ? ` (page ${page})` : ''}.`;
+
 export const isYesNoQuestion = question => YES_NO_OPENER.test(String(question ?? '')) && COVER_WORD.test(String(question ?? ''));
 
 const carries = (line, terms) => { const have = new Set(contentTerms(line)); return terms.length > 0 && terms.every(term => have.has(term)); };
 
-/** `{ polarity: 'no' | 'yes' | null, text, page }`. 'yes' is never returned; text is '' when polarity is null. */
+/** `{ polarity: 'no' | 'yes' | null, text, reason, page }`. 'yes' is never returned; text and reason are '' when polarity is null. */
 export function polarityLine({ question, lines }) {
-  const none = { polarity: null, text: '', page: null };
+  const none = { polarity: null, text: '', reason: '', page: null };
   if (!isYesNoQuestion(question) || !Array.isArray(lines) || lines.length === 0) return none;
   if (NOT_COVERAGE_ASK.test(String(question))) return none;
   const all = contentTerms(question);
@@ -41,5 +46,5 @@ export function polarityLine({ question, lines }) {
     if (all.some(term => !FRAME.test(term) && !WEAK.has(term) && after.has(term))) return none;
   }
   const exceptions = Boolean(carve);
-  return { polarity: 'no', text: exceptions ? NO_EXCEPTIONS_TEXT(page) : NO_TEXT(page), page };
+  return { polarity: 'no', text: exceptions ? NO_EXCEPTIONS_TEXT(page) : NO_TEXT(page), reason: exceptions ? NO_EXCEPTIONS_REASON(page) : NO_REASON(page), page };
 }

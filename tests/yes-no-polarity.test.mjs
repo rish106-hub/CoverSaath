@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { polarityLine } from '../src/features/insurance-rules/yes-no-polarity.js';
+import { NO_EXCEPTIONS_REASON, NO_REASON, polarityLine } from '../src/features/insurance-rules/yes-no-polarity.js';
 import { insurerPassageAnswer } from '../src/backend/services/chat-v1-service.js';
 
 const STERILITY = { line: 'Code – Excl17: Expenses related to sterility and infertility including assisted reproduction are not payable.', page: 12, excluded: true };
@@ -85,4 +85,32 @@ row('Are expenses for eye surgery covered?', EX15EYE, null);
 row('Is cataract covered?', EX12, null);
 test('exceptions text points to the insurer wording', () => {
   assert.match(polarityLine({ question: 'Is maternity covered?', lines: [EX18] }).text, /with exceptions in the insurer's wording \(page 7\)\./);
+});
+
+// ADR 0045 D3: the same coded exclusion in a reason form for a card that leads with the code-owned "Depends - check with your insurer.".
+test('reason form: the old text is byte-identical and the new reason field names the exclusion without a Yes or No', () => {
+  const plain = polarityLine({ question: 'Is sterility treatment covered?', lines: [STERILITY] });
+  assert.equal(plain.text, 'No — the insurer\'s wording lists this as an exclusion (page 12).');
+  assert.equal(plain.reason, "The insurer's wording lists this as an exclusion (page 12).");
+  const carve = polarityLine({ question: 'Does my plan cover sterility?', lines: [STERILITY_UNLESS] });
+  assert.equal(carve.text, "No, with exceptions — the insurer's wording lists this as an exclusion, with exceptions in the insurer's wording (page 12).");
+  assert.equal(carve.reason, "The insurer's wording lists this as an exclusion, with exceptions in the insurer's wording (page 12).");
+  for (const result of [plain, carve]) assert.doesNotMatch(result.reason, /^(?:No|Yes)\b|check with your insurer/);
+});
+
+test('reason form: no page prints no page, and a question with no polarity has an empty reason', () => {
+  assert.equal(NO_REASON(null), "The insurer's wording lists this as an exclusion.");
+  assert.equal(NO_EXCEPTIONS_REASON(0), "The insurer's wording lists this as an exclusion, with exceptions in the insurer's wording.");
+  const none = polarityLine({ question: 'What is the sterility exclusion?', lines: [STERILITY] });
+  assert.deepEqual(none, { polarity: null, text: '', reason: '', page: null });
+  assert.deepEqual(polarityLine({ question: 'Is sterility covered?', lines: [] }), { polarity: null, text: '', reason: '', page: null });
+});
+
+test('insurerPassageAnswer with a verdict lead uses the reason form; without it the text is byte-identical', () => {
+  const lead = insurerPassageAnswer([STERILITY], { question: 'Is sterility covered?', verdictLead: true });
+  assert.match(lead, /^The insurer's wording lists this as an exclusion \(page 12\)\.\n\nFrom the insurer's wording/);
+  assert.doesNotMatch(lead, /^No\b|\bYes\b/);
+  const plain = insurerPassageAnswer([STERILITY], { question: 'Is sterility covered?' });
+  assert.match(plain, /^No — /);
+  assert.equal(insurerPassageAnswer([STERILITY], { question: 'Is sterility covered?', verdictLead: false }), plain);
 });

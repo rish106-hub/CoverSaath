@@ -494,9 +494,13 @@ type AnswerCard = {
   actions: Array<{ kind: 'answer_question'|'find_hospital'|'upload_document'|'ask_followup'|'grievance_path'; label: string; contactId?; contact? }>;  // CHANGE: never call_insurer
   followups: string[];                                           // ≤3. EXISTS as []; producer NEW (RM4.4)
   choices?: Array<{ conflictId; factId; label; page: number|null }>;   // 2-4, only with an open conflict
+  claimNote?: string;                                            // S1 (ADR 0045): only the fixed line "The final claim decision is your insurer's.", on a claim-shaped verdict answer; absent otherwise
   speech: { lang; text } | null; answer: string; legalReview: 'pending';
 };
 ```
+
+Verdict leads (S1, ADR 0045; only when `CHAT_VERDICT_ENABLED` is exactly `true`, otherwise `answer` has no lead). `card.answer` starts with the lead of `card.verdict`, set by code and never by the model: `covered` is "Yes.", `not_covered` is "No.", `depends` and `partly_covered` are "Depends - check with your insurer.", `unknown` has no lead. `headline` is the reason sentence without the lead. The exported map is `ANSWER_CARD_VERDICT_LEADS` in `src/contracts/answer-card.js`. A Yes or No read from the owner's own schedule names its page and keeps the "not yet confirmed by you" chip and the "Is this right?" action. Wording is FOR LEGAL REVIEW.
+
 
 The card limits are in main `answer-card.js:10-12`. `call_insurer` producers to change (RM4.5):
 - main `chat-answer-card.js:155`
