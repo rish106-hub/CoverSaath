@@ -34,6 +34,18 @@ export const SETUP_RESULT_CODES = Object.freeze({
 
 export const SETUP_LEGAL_REVIEW = 'pending';
 
+// The consent the setup steps need, served to the app so it holds no scope of its own: the app posts this body unchanged to
+// POST /api/v1/consents. Owner decision Q1 (2026-12-01): one scope for the profile_intake purpose, the same form person records use.
+// Naming who is covered and what they have is the owner's statement about family members, children included.
+// FOR LEGAL REVIEW: the notice version, the scope values and the evidence method are drafts, never final wording.
+export const SETUP_CONSENT_PURPOSE = 'profile_intake';
+export const SETUP_CONSENT_REQUEST = Object.freeze({
+  purpose: SETUP_CONSENT_PURPOSE,
+  noticeVersion: 'profile-intake-notice/v1-draft',
+  evidenceMethod: 'typed',
+  scopes: Object.freeze([Object.freeze({ resourceType: 'profile_field', action: 'collect', dataCategory: 'health_or_policy_content', recipient: null })]),
+});
+
 export const RELATION_LABELS = Object.freeze({
   self: 'Me', spouse: 'Spouse', son: 'Son', daughter: 'Daughter', mother: 'Mother', father: 'Father',
   sibling: 'Brother or sister', in_law: 'In-law', other: 'Someone else',
@@ -66,6 +78,7 @@ export const SETUP_WORDING = Object.freeze({
     prompt: 'Is this the right policy?',
     why: 'We read this from your policy document. Please check it before we go on.',
     confirmLabel: 'Yes, this is my policy',
+    somethingElseLabel: 'Something else',
   }),
   confirm_people: Object.freeze({
     prompt: 'Who is covered on this policy?',
@@ -76,6 +89,7 @@ export const SETUP_WORDING = Object.freeze({
     addPersonLabel: 'Add a person',
     fixNameLabel: 'Fix the name',
     relationQuestion: name => `How is ${name} related to you?`,
+    selfQuestion: name => `Is ${name} you?`,
   }),
   declare_conditions: Object.freeze({
     prompt: name => `Does ${name} have any health conditions?`,

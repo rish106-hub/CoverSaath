@@ -85,18 +85,27 @@ function peopleView(state) {
   return {
     prompt: noPeople ? wording.promptNoPeople : wording.prompt,
     why: wording.why,
-    items: rows.map(member => ({
-      rowId: member.rowId,
-      displayName: member.displayName,
-      question: wording.relationQuestion(member.displayName),
-      actions: [
-        { kind: 'confirm', value: 'confirm', label: wording.confirmLabel },
-        { kind: 'confirm', value: 'not_on_policy', label: wording.notOnPolicyLabel },
-      ],
-      relationKind: 'choose_one',
-      relationButtons: relationButtons(),
-      edgeOptions: [{ value: 'fix_name', label: wording.fixNameLabel, typedInput: 'member_name_fix' }],
-    })),
+    items: rows.map(member => {
+      // A printed relation is relative to the proposer, so it only preselects a button; the person still answers (roadmap risk E).
+      const suggestedRelation = MEMBER_RELATIONSHIPS.includes(member.relationPrinted) ? member.relationPrinted : null;
+      return {
+        rowId: member.rowId,
+        displayName: member.displayName,
+        question: wording.relationQuestion(member.displayName),
+        actions: [
+          { kind: 'confirm', value: 'confirm', label: wording.confirmLabel },
+          { kind: 'confirm', value: 'not_on_policy', label: wording.notOnPolicyLabel },
+        ],
+        relationKind: 'choose_one',
+        relationButtons: relationButtons(),
+        edgeOptions: [{ value: 'fix_name', label: wording.fixNameLabel, typedInput: 'member_name_fix' }],
+        page: Number.isInteger(member.page) ? member.page : null,
+        suggestedRelation,
+        // Age band arrives with RM2.3; null until then.
+        ageBand: null,
+        selfQuestion: suggestedRelation === 'self' ? wording.selfQuestion(member.displayName) : null,
+      };
+    }),
     edgeOptions: [{ value: 'add_person', label: wording.addPersonLabel, typedInput: 'member_name_fix', relationButtons: relationButtons() }],
   };
 }
@@ -155,7 +164,7 @@ export function describeStep(state) {
   const base = { version: HOLDING_SETUP_VERSION, step, revision: setupRevision(state), legalReview: SETUP_LEGAL_REVIEW };
   if (step === 'confirm_policy') {
     const wording = SETUP_WORDING.confirm_policy;
-    return { ...base, prompt: wording.prompt, why: wording.why, items: [], buttons: [{ kind: 'confirm', value: 'confirm', label: wording.confirmLabel }] };
+    return { ...base, prompt: wording.prompt, why: wording.why, items: [], buttons: [{ kind: 'confirm', value: 'confirm', label: wording.confirmLabel }], edgeOptions: [{ value: 'something_else', label: wording.somethingElseLabel }] };
   }
   if (step === 'confirm_people') return { ...base, ...peopleView(state) };
   if (step === 'declare_conditions') {

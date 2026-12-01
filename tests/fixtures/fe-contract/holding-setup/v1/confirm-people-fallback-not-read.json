@@ -57,6 +57,12 @@
       "reading": "done",
       "wording": "off"
     },
+    "holdingId": "<holdingId>",
+    "consent": {
+      "needed": false,
+      "purpose": "profile_intake",
+      "grantRequest": null
+    },
     "householdMembers": [
       {
         "memberId": "<memberId:owner>",

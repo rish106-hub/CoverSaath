@@ -279,3 +279,19 @@ test('people step: a second "Me" is refused, against a confirmed self row and in
   assert.equal(both.reason, 'second_self');
   assert.equal(submit(twoRows, { members: [{ rowId: 'r1', action: 'confirm', relationToOwner: 'self' }, { rowId: 'r2', action: 'not_on_policy' }] }).ok, true);
 });
+
+test('RM2.6: confirm_policy offers "Something else"; people items carry page, suggested relation, age band and self question', () => {
+  const policy = describeStep({ profileConfirmed: false, members: [], declarations: [] });
+  assert.deepEqual(policy.edgeOptions, [{ value: 'something_else', label: SETUP_WORDING.confirm_policy.somethingElseLabel }]);
+  const people = describeStep({
+    profileConfirmed: true,
+    members: [
+      member('r1', 'Ravi Verma', 'self', { state: 'read', memberId: null, relationPrinted: 'self', page: 1 }),
+      member('r2', 'Asha Verma', 'spouse', { state: 'read', memberId: null, relationPrinted: 'spouse', page: 2 }),
+    ],
+    declarations: [],
+  });
+  assert.deepEqual(people.items.map(item => [item.page, item.suggestedRelation, item.ageBand]), [[1, 'self', null], [2, 'spouse', null]]);
+  assert.equal(people.items[0].selfQuestion, SETUP_WORDING.confirm_people.selfQuestion('Ravi Verma'));
+  assert.equal(people.items[1].selfQuestion, null);
+});
