@@ -31,3 +31,9 @@ After an upload and scan the app wants to show the owner what the document is: h
 - `insurer_code` is the first three letters of the UIN, an unverified reading until the owner confirms it.
 - No TRUNCATE guard (mutable-table neighbours have none; runtime roles cannot TRUNCATE).
 - Rollback: expand-only. Turn the flag off and revert the code; a synthetic-only database may drop `policy_profiles` and the two columns. An applied migration is never edited; fix forward with the next number.
+
+## Addendum 2026-12-01 (RM2.1): UIN on the setup confirm card
+The setup view's confirm card (`holding-setup-service.js`, item of `confirm_policy`) now shows the registry product's UIN and an `insurerSlug`
+derived from the insurer's canonical name, so the person can check the product before confirming. This follows D5: a UIN is a public product
+identifier, not a personal value. Scope stays narrow: only the setup confirm card carries it; the product-candidates route body, every chat
+prompt and every chat response keep the no-UIN rule of ADR 0032 D6. No sealed profile value enters the DTO (test `holding-confirm-card-rm21`, check 1h).

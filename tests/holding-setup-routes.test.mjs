@@ -69,7 +69,7 @@ async function world(t, { schedule = SCHEDULE, env = ENV } = {}) {
   let confirmCalls = 0;
   const holdingProducts = {
     enabled: () => true,
-    async candidates() { return { holdingId: holding.id, profileVersion: 0, candidates: [{ candidateId: 'cand-2', insurerName: 'Other Insurer', productName: 'Other Plan', rank: 2 }, { candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan', rank: 1 }] }; },
+    async candidates() { return { holdingId: holding.id, profileVersion: 0, candidates: [{ candidateId: 'cand-2', insurerName: 'Other Insurer', productName: 'Other Plan', uin: 'OTHERUIN2', insurerSlug: 'other-insurer', rank: 2 }, { candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan', uin: 'SYNTHUIN1', insurerSlug: 'synthetic-insurer', rank: 1 }] }; },
     async confirmProduct({ body }) {
       confirmCalls += 1;
       assert.equal(body.candidateId, 'cand-1');
@@ -359,8 +359,9 @@ test('answer hash is keyed: not the plain sha256 of the answer, 64 hex chars; re
 test('policy step shows the best candidate and the POST must echo its candidateId (T2.R1 check 6)', opts, async t => {
   const w = await world(t);
   const view = (await w.get()).data;
-  assert.deepEqual(view.items, [{ candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan' }]);
-  assert.equal(JSON.stringify(view).toLowerCase().includes('uin'), false, 'no registry identifier is shown');
+  assert.deepEqual(view.items, [{ candidateId: 'cand-1', insurerName: 'Synthetic Insurer', productName: 'Synthetic Plan', uin: 'SYNTHUIN1', insurerSlug: 'synthetic-insurer' }]);
+  // RM2.1: the item itself carries the display UIN; nowhere else in the view may a registry identifier appear.
+  assert.equal(JSON.stringify({ ...view, items: [] }).toLowerCase().includes('uin'), false, 'no registry identifier is shown outside the item');
   const refused = async answers => {
     const result = await w.post(tap('confirm_policy', answers, view));
     assert.deepEqual([result.status, result.data.error.code], [409, 'SETUP_REVISION_CONFLICT']);

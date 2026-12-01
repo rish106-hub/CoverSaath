@@ -35,3 +35,5 @@
 - Let the model see the facts and pick freely: it could state a fact it was not given, and the label would be a guess.
 - More keyword rules for Hinglish: never ends, and each language needs its own list.
 - Always call the router: it adds cost and latency to questions the free path already answers well.
+
+**Addendum (2026-12-01, owner decision, RM2.1).** Decision 8's "the UIN never leaves the server" stays true for chat: no chat prompt, answer, trace or source label carries a UIN. One exception, decided by the owner: the setup confirm card (`GET` setup view, `confirm_policy` step item) shows the registry UIN so the person can match it against their PDF, as recorded in the ADR 0024 addendum of the same date. The UIN is a public product id (ADR 0024 D5), not personal data. No other route or view gains it. FOR LEGAL REVIEW.
