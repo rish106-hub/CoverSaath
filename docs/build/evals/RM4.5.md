@@ -41,3 +41,11 @@ No npm test, no verify.sh, no server, no paid call, no background process left; 
 - New names are allowed and pinned: `CHAT_STAGE_IDS` (frozen array in `src/contracts/chat.js`, ids from contract section 10.2), `ASK_FOLLOWUP_LABEL` (in `src/contracts/answer-card.js`, text "Ask a related question", FOR LEGAL REVIEW), stage writer in `chat-v1-service.js` beside the existing `meta` writer.
 - Intent and decline names: the builder reads the real exported names from `src/features/insurance-rules/chat-intent.js` and the guard, and loops over every value read from code (never a hand list). If a name in this file differs, use the code name; that is not a STOP.
 - App side is already merged (FE #135): it ignores unknown events, accepts `stage {id}` and `elapsedMs`, strips `call_insurer`, keeps `ask_followup` and `grievance_path`.
+
+## Coordinator resolutions round 2 (2026-12-01, after builder base gate)
+- Check 3, option 1: the check-3 stub router returns `sources: ['out_of_scope']` for "call a doctor", "do I have cancer", "what is the weather", "who won the match" (and their relation variants). That mirrors production, where the router model routes them. The same stub runs on base and branch; the pinned base reply is SCOPE_SENTENCE. Byte-compare base vs branch, card action kind excepted.
+- The deterministic gap (scopeDecline returns null for those 4 without the router) is a separate follow-up issue, not this task.
+- Stage flag: read `CHAT_STAGE_EVENTS_ENABLED` inline from `env` in `chat-v1-service.js` like the other chat flags. No `src/server/config.js` change.
+- `elapsed_ms` comes from the injected `clock`. The fixture stays stable.
+- Memory-line card sources: resolve `holdingId` from the `fact:` or `holding:` line id; omit it when none resolves (optional on card source per spec).
+- Digest on: the stage emitter is monotonic and skips any stage whose index is lower than the last one sent (for example `wording` after `model`).
