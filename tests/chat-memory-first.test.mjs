@@ -5,6 +5,7 @@ import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { ProviderCallRepository } from '../src/backend/repositories/index.js';
 import { signatureFor } from '../src/backend/services/reference-data-port.js';
+import { strictMemoryIntent } from '../src/features/household-memory/select.js';
 import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
@@ -137,6 +138,85 @@ test('memoryAnswerFrom: a contact line never carries the value; the action refer
   assert.deepEqual(answer.actions, [{ kind: 'show_contact', label: SHOW_CONTACT_LABELS.phone.claims, contactId: 'k-phone' }]);
   assert.deepEqual(answer.trace.chunkIds, ['contact:k-phone']);
   assert.equal(JSON.stringify(answer.lines).includes('1800'), false);
+});
+
+test('memoryIntent S4: helpline and member-list phrasings (EN + Hinglish) resolve; adversarial phrasings stay null', () => {
+  const contact = ['What is the claims helpline number?', 'Claim kaise karun? Helpline number kya hai?', 'Claim ke liye insurer ko kahan call karna hai? Helpline kya hai?',
+    'Kisko call karun claim ke liye?', 'Insurer ka number do', 'Claim ka number batao', 'Helpline number dijiye'];
+  for (const question of contact) assert.equal(memoryIntent(question), 'contact', question);
+  const covered = ['Who is covered under my policy?', 'Policy mein kaun kaun cover hai?', 'Kis kis ko cover mila hai?', 'Who all are insured?', 'Which family members are insured on this policy?'];
+  for (const question of covered) assert.equal(memoryIntent(question), 'covered', question);
+  const keepOld = ['What is my phone number?', 'Should I call a doctor?', "What is the nominee's phone number?", 'Ambulance ka number kya hai?', 'Doctor ko call karun?',
+    'Renewal waiting period kya hai?', 'Is my mother covered for cataract?', 'Nominee name change process kya hai?', 'Are football injuries excluded?', 'Number do', 'Which family members are covered for cataract?'];
+  // Round 1 rows: the loose intent may still match a trigger word, so the strict whole-question gate (the one the flag uses) must be null.
+  const strictKeepOld = ['Who is covered for cataract?', 'Who is covered under maternity?', 'who all are covered for maternity', 'Which members have PED?', 'Kis kis ko cover hai diabetes mein?',
+    'kaun kaun cover hai knee surgery mein', 'hospital helpline kya hai', 'Network hospital ka helpline number kya hai?', 'TPA helpline number kya hai?',
+    'grievance against hospital kaise karun', 'Should I go to hospital? helpline kya hai', 'Claim file karne ka process kya hai aur insurer ka helpline number kya hai?'];
+  for (const question of keepOld) assert.equal(memoryIntent(question), null, question);
+  for (const question of [...keepOld, ...strictKeepOld]) assert.equal(strictMemoryIntent(question), null, question);
+});
+
+test('S4 flag on, memory-first off: helpline and who-is-covered (EN + Hinglish) are served from memory, 0 model calls, contact value only via show_contact', opts, async t => {
+  const s = await scenario(t, { CHAT_CONTACT_MEMBERS_ENABLED: 'true' });
+  assert.equal(s.env.CHAT_MEMORY_FIRST_ENABLED, undefined);
+  for (const question of ['What is the claims helpline number?', 'Claim kaise karun? Helpline number kya hai?']) {
+    const turn = await s.turn(question);
+    assert.equal(turn.error, null);
+    assert.equal(turn.answer.answer_source, 'deterministic');
+    assert.equal(turn.answer.answer.includes(PHONE), false);
+    assert.equal(turn.answer.card.actions.find(item => item.kind === 'show_contact').contact.value, PHONE);
+    assert.ok(turn.trace.chunkIds.includes('contact:k-phone'));
+  }
+  for (const question of ['Who is covered under my policy?', 'Policy mein kaun kaun cover hai?']) {
+    const turn = await s.turn(question);
+    assert.equal(turn.answer.status, 'evidence_found');
+    assert.ok(turn.trace.chunkIds.some(id => id.startsWith('member:')), JSON.stringify(turn.trace));
+  }
+  assert.equal(s.sent.length, 0, 'no model call on a memory turn');
+  assert.deepEqual(s.events.filter(event => event?.event === 'chat_memory_served').map(event => event.intent), ['contact', 'contact', 'covered', 'covered']);
+  // The narrow flag never opens renewal or premium lookups.
+  const renewal = await s.turn('When is my policy renewal?');
+  assert.equal(renewal.trace.chunkIds.some(id => id.startsWith('due:')), false);
+});
+
+test('S4 flag off: unset, "false" and "TRUE" serve helpline and member questions exactly as base (no memory event)', opts, async t => {
+  const s = await scenario(t);
+  const questions = ['What is the claims helpline number?', 'Policy mein kaun kaun cover hai?'];
+  const unset = [];
+  for (const question of questions) unset.push(await s.turn(question));
+  for (const value of ['false', 'TRUE']) {
+    s.env.CHAT_CONTACT_MEMBERS_ENABLED = value;
+    for (const [index, question] of questions.entries()) assert.deepEqual(visible(await s.turn(question)), visible(unset[index]), `${value}: ${question}`);
+  }
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('S4 flag on: adversarial phrasings keep their decline or old answer, no memory event', opts, async t => {
+  const s = await scenario(t);
+  const questions = ['What is my phone number?', 'Should I call a doctor?', "What is the nominee's phone number?", 'Ambulance ka number kya hai?', 'Doctor ko call karun?',
+    'Renewal waiting period kya hai?', 'Is my mother covered for cataract?', 'Nominee name change process kya hai?', 'Are football injuries excluded?',
+    'Who is covered for cataract?', 'who all are covered for maternity', 'Kis kis ko cover hai diabetes mein?', 'hospital helpline kya hai', 'TPA helpline number kya hai?',
+    'Should I go to hospital? helpline kya hai', 'Claim file karne ka process kya hai aur insurer ka helpline number kya hai?'];
+  const base = [];
+  for (const question of questions) base.push(await s.turn(question));
+  s.env.CHAT_CONTACT_MEMBERS_ENABLED = 'true';
+  for (const [index, question] of questions.entries()) assert.deepEqual(visible(await s.turn(question)), visible(base[index]), question);
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
+});
+
+test('S4 flag on: a non-owner (member viewer) gets no contact action and no memory line for helpline or member questions', opts, async t => {
+  const s = await scenario(t, { CHAT_CONTACT_MEMBERS_ENABLED: 'true' });
+  for (const question of ['What is the claims helpline number?', 'Policy mein kaun kaun cover hai?']) {
+    const member = await s.turn(question, 'adult-a-member');
+    assert.equal(member.error, null, question);
+    assert.ok(member.answer?.answer, `a real answer exists: ${question}`);
+    const text = JSON.stringify(member.out);
+    assert.equal(text.includes('show_contact'), false, question);
+    assert.equal(text.includes(PHONE), false, question);
+    assert.equal(text.includes('Policy A'), false, question);
+    assert.equal(member.trace?.chunkIds?.some(id => /^(contact|pay|due|member|hosp):/.test(id)) ?? false, false);
+  }
+  assert.equal(s.events.some(event => event?.event === 'chat_memory_served'), false);
 });
 
 test('flag on: contact, renewal and covered questions make 0 model calls, cite ids, contact value only through the resolved action', opts, async t => {

@@ -5,7 +5,10 @@
 
 const INTENT_PATTERNS = Object.freeze([
   // Narrow phrases, each with a veto: "call a doctor", "my phone number" or "renewal waiting period" are not lookups of the insurer's contact or renewal date.
-  ['contact', /\b(helpline|toll[- ]?free|customer care|grievance|(whom|who) (do i|should i|to|can i) (call|contact)|(call|contact|phone|reach) (the |my )?insurer|insurer'?s? (phone|number|contact|helpline)|claims? (number|helpline|contact))\b/i, /\b(doctor|ambulance|emergency|nominee|my (own )?(phone|mobile|number|e-?mail|address))\b/i],
+  ['contact', /\b(helpline|toll[- ]?free|customer care|grievance|(whom|who) (do i|should i|to|can i) (call|contact)|(call|contact|phone|reach) (the |my )?insurer|insurer'?s? (phone|number|contact|helpline)|claims? (number|helpline|contact))\b|\bhelpline (number )?kya\b|\bkisko (call|phone) kar|\b(claim|insurer) ka number\b|\b(helpline|insurer|claim)\b.*\bnumber (do|dijiye|batao)\b|\bnumber (do|dijiye|batao)\b.*\b(helpline|insurer|claim)\b/i, /\b(doctor|ambulance|emergency|nominee|my (own )?(phone|mobile|number|e-?mail|address))\b/i],
+  // Hinglish and plural phrasings of the member list ("kaun kaun cover hai"). Kept as its own entry with a veto: "which family members are covered for
+  // cataract" is a coverage question, not the member list, so a topic or condition word sends it on to the normal pipeline.
+  ['covered', /\b(kaun kaun (cover|covered|insured)|kis kis ko cover|who all (is|are) (insured|covered)|which family members (is|are) (insured|covered))\b/i, /\b(for|if|when|during|after|surgery|treatment|disease|claim|waiting|cataract|kaise)\b/i],
   ['renewal', /\b(renew(al|s|ed|ing)?|due date|expir(y|e|es|ed|ation))\b/i, /\b(waiting|grace|ped|pre-?existing|moratorium|free[- ]look|bonus|loading)\b/i],
   ['premium', /\bpremium\b/i, /\b(waiting|grace|ped|pre-?existing|moratorium|free[- ]look|tax|80d|deduct\w*|increase\w*|why|reduce|calculat\w*)\b/i],
   ['covered', /\b(who (all )?(is|are) covered|covered members|which members)\b/i],
@@ -70,6 +73,37 @@ export function memoryIntent(question) {
       if (intent === 'compare' && (compareLabels(text).length !== 1 || COMPARE_EXTRA_VETO.test(text))) return null;
       return intent;
     }
+  }
+  return null;
+}
+
+// Strict whole-question matcher for the S4 flag (ADR 0046). The loose INTENT_PATTERNS accept a trigger word anywhere, so a deny-list veto can
+// never be complete ("who is covered for cataract", "hospital helpline"). Here every sentence of the question must be accounted for by a
+// full-match pattern, or by a claim-how-to preamble that is only allowed next to a target sentence. Anything else returns null and keeps its old answer.
+const STRICT_PREAMBLES = Object.freeze([
+  /^claim kaise (file )?(karun|karu|karoon|karein|kare)$/,
+  /^how do i (make|file) a claim$/,
+]);
+const STRICT_CONTACT = Object.freeze([
+  /^(what is|what's|whats)( the| my)?( insurer'?s?| insurance| claims?)? (helpline|help line|toll free|toll-free|customer care)( number| no)?( for (claims?|my policy))?$/,
+  /^(insurer ka |claim ka |claims? )?(helpline|customer care|toll free)( number| no)? kya (hai|h)$/,
+  /^claim ke liye insurer ko (kahan|kaha|kisko|kise) (call|phone) (karna|karun|karu|karoon) (hai|h)$/,
+  /^(insurer|claim) ka (helpline )?number (do|dijiye|batao|kya hai)$/,
+]);
+const STRICT_COVERED = Object.freeze([
+  /^who (all )?(is|are) (covered|insured)( (under|in|on) (my|this|the) policy)?$/,
+  /^which family members (is|are) (covered|insured)( (under|in|on) (my|this|the) policy)?$/,
+  /^((is |meri )?policy mein )?(kaun kaun|kis kis ko) (cover|covered|insured)( hai| hain| h)?( policy mein)?$/,
+]);
+
+/** 'contact' | 'covered' | null. Non-null only when at least one sentence is a target and every other sentence is a target of the same kind or a preamble. */
+export function strictMemoryIntent(message) {
+  const sentences = String(message ?? '').toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"')
+    .split(/[?.!]+/).map(sentence => sentence.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const targets = sentences.filter(sentence => !STRICT_PREAMBLES.some(pattern => pattern.test(sentence)));
+  if (targets.length === 0) return null;
+  for (const [kind, patterns] of [['contact', STRICT_CONTACT], ['covered', STRICT_COVERED]]) {
+    if (targets.every(sentence => patterns.some(pattern => pattern.test(sentence)))) return kind;
   }
   return null;
 }
