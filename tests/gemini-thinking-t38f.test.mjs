@@ -32,16 +32,21 @@ test('1c: no gateway task on Gemini 2.5 ever sends thinkingLevel or both keys', 
   }
 });
 
-test('1d: other Gemini models and a missing model keep thinkingLevel low for digest and chat, {} elsewhere; google acts as gemini', () => {
+test('1d: other Gemini models and a missing model send thinkingLevel low for digest, chat and the router (T3.8g), {} elsewhere; google acts as gemini', () => {
   for (const provider of ['gemini', 'google']) {
-    for (const model of ['gemini-3-flash', null]) {
+    for (const model of ['gemini-3-flash', 'gemini-3.8-flash', null]) {
       for (const task of GATEWAY_TASKS) {
-        const expected = task === 'policy_digest_build' || task === 'chat_answer' ? level : {};
+        const expected = ['policy_digest_build', 'chat_answer', 'intent_classify'].includes(task) ? level : {};
         assert.deepEqual(providerOptionsFor(provider, task, model === null ? {} : { model }), expected, `${provider} ${model} ${task}`);
       }
     }
   }
   assert.deepEqual(providerOptionsFor('google', 'intent_classify', { model: FLASH_25 }), budget(0));
+});
+
+test('T3.8g: Gemini 3.8 Flash router sends thinkingLevel low, never minimal and never thinkingBudget', () => {
+  assert.deepEqual(providerOptionsFor('gemini', 'intent_classify', { model: 'gemini-3.8-flash' }), level);
+  assert.deepEqual(providerOptionsFor('gemini', 'chat_answer', { model: 'gemini-3.8-flash', chatThinking: 'default' }), {});
 });
 
 test('1e: non-Gemini providers get {} for every task, even with a 2.5 model name', () => {
