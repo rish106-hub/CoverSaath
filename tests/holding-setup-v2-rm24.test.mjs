@@ -291,6 +291,15 @@ test('erasure: revoking the grant, removing the member, withdrawing the document
   assert.equal((await withdrawn.disputes()).length, 0, 'document withdrawal');
   assert.equal(await withdrawn.count('holding_members', "row_key = 'r4'"), 0, 'the reading goes with its own document');
 
+  // Holding erase: deleting the holding (memory-erasure.js deletes the holding after its facts; the FK cascades the rest) leaves no dispute.
+  const heldDelete = await world(t);
+  view = await toDeclared(heldDelete);
+  await heldDelete.post(tap('declared_conditions', unticked(view), view));
+  assert.equal((await heldDelete.disputes()).length, 1);
+  await heldDelete.pool.query('DELETE FROM policy_holdings WHERE id = $1', [heldDelete.holding.id]);
+  assert.equal((await heldDelete.disputes()).length, 0, 'holding erasure');
+  assert.equal(await heldDelete.count('holding_members', "row_key = 'r4'"), 0, 'the reading goes with its holding');
+
   const household = await world(t);
   view = await toDeclared(household);
   await household.post(tap('declared_conditions', unticked(view), view));

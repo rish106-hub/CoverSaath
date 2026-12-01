@@ -363,6 +363,33 @@ test('listed dispute: revoking the profile_intake grant erases the dispute and t
   assert.equal(await count('chat_threads'), 0, 'a chat turn that cited the dispute outlived it');
 });
 
+// Review of #359: a dispute belongs to the holding whose schedule it was made on. One entry merges the same condition across holdings.
+test('listed dispute: a dispute on holding B never marks the same condition of holding A; a row with no holding takes no dispute', async () => {
+  const { buildMemberAnswer } = await import('../src/backend/services/member-answer.js');
+  const row = (id, holdingId) => ({ id, holdingId, state: 'confirmed', memberId: 'm1', page: 2, insuredSince: null, listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] } });
+  const fact = (factKey, holdingId, value, id) => ({ id, holdingId, factKey, value, sourceIds: [id], status: 'extracted_unverified' });
+  const facts = [fact('waiting_ped', 'hA', { days: 1095 }, 'fA1'), fact('start_date', 'hA', { iso: '2025-04-01' }, 'fA2'), fact('waiting_ped', 'hB', { days: 1095 }, 'fB1'), fact('start_date', 'hB', { iso: '2025-04-01' }, 'fB2')];
+  const disputeB = { id: 'mfact-b', holdingId: 'hB', memberId: 'm1', factKey: DISPUTE_FACT_KEY, scopeKey: DISPUTE_SCOPE_KEY, tier: 'user_declaration', supersededAt: null, value: encodeDisputes(['diabetes']) };
+  const plan = { kind: 'targets', targets: [{ memberId: 'm1', relation: 'mother' }], conditionKeys: [], conditionAsked: true };
+  const run = (rows, disputeFacts) => buildMemberAnswer({ plan, members: [{ id: 'm1', relation: 'mother', name: 'Sunita Verma' }], rows, declarations: [], facts, today: '2026-11-30', disputeFacts });
+  const plain = run([row('rA', 'hA'), row('rB', 'hB')], []);
+  const onlyB = run([row('rA', 'hA'), row('rB', 'hB')], [disputeB]);
+  assert.deepEqual(onlyB.lines, plain.lines, 'A is first and undisputed: its line and verdict are unchanged');
+  assert.doesNotMatch(onlyB.lines.map(line => line.text).join(' '), /does not apply/);
+  assert.equal(onlyB.trace.factIds.includes('mfact-b'), false);
+  assert.equal(onlyB.ruleResults[0].state, 'waiting');
+  // The same dispute on the row of its own holding is shown.
+  const ownHolding = run([row('rB', 'hB'), row('rA', 'hA')], [disputeB]);
+  assert.match(ownHolding.lines[0].text, /you said it does not apply/);
+  assert.equal(ownHolding.ruleResults[0].state, 'conflicting');
+  // Fail closed: a row that names no holding takes no dispute, even when a dispute exists.
+  for (const missing of [undefined, null]) {
+    const noHolding = run([{ ...row('rX', undefined), holdingId: missing }], [disputeB]);
+    assert.doesNotMatch(noHolding.lines.map(line => line.text).join(' '), /does not apply/);
+    assert.equal(noHolding.trace.factIds.includes('mfact-b'), false);
+  }
+});
+
 test('safety net: a placeholder in a released text becomes the relation word', async () => {
   const { scrubMemberPlaceholders } = await import('../src/backend/services/member-answer.js');
   assert.equal(scrubMemberPlaceholders('Is [member:mother] covered? And [member:in_law]?'), 'Is mother covered? And in-law?');

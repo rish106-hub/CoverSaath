@@ -151,11 +151,13 @@ function conditionsOf(member, { rows, declarations, disputeFacts = [] }) {
     return byKey.get(key);
   };
   for (const row of rows.filter(item => isConfirmedRow(item) && item.memberId === member.id)) {
-    const dispute = disputesByMember(disputeFacts, { holdingId: row.holdingId ?? null }).get(member.id);
+    // Fail closed: a row with no holding cannot say which holding a dispute belongs to, so it takes none.
+    const dispute = typeof row.holdingId === 'string' ? disputesByMember(disputeFacts, { holdingId: row.holdingId }).get(member.id) : undefined;
     for (const label of row.listedConditions?.raw ?? []) {
       const condition = entry(label);
       condition.listedRow ??= row;
-      if (dispute && isDisputedLabel(label, dispute.ids)) condition.disputedFactId ??= dispute.factId;
+      // One entry merges the same condition across holdings, and its line cites the first row: only that row's own holding's dispute applies.
+      if (condition.listedRow === row && dispute && isDisputedLabel(label, dispute.ids)) condition.disputedFactId ??= dispute.factId;
     }
   }
   for (const declaration of declarations.filter(item => item.memberId === member.id && CONDITION_KINDS.has(item.kind) && typeof item.label === 'string' && item.label.trim() !== '')) {

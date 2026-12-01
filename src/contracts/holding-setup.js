@@ -90,9 +90,9 @@ export const SETUP_WORDING = Object.freeze({
     selfQuestion: name => `Is ${name} you?`,
   }),
   declared_conditions: Object.freeze({
-    prompt: name => `Does ${name} have any health conditions?`,
-    promptNothingListed: name => `Did you tell the insurer about any health conditions of ${name}?`,
-    why: 'Pick all that apply. This helps us check waiting periods. We do not diagnose anything.',
+    prompt: name => `Which health conditions did you tell the insurer about for ${name}?`,
+    promptNothingListed: name => `Which health conditions did you tell the insurer about for ${name}?`,
+    why: 'Pick the conditions you told the insurer about when you bought the policy. Untick a listed condition that does not apply. We do not diagnose anything.',
     otherLabel: 'Other condition',
     notSureLabel: 'Not sure',
   }),

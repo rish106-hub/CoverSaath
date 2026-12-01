@@ -5,15 +5,15 @@
     "step": "declared_conditions",
     "revision": 1,
     "legalReview": "pending",
-    "prompt": "Did you tell the insurer about any health conditions of Ravi Verma?",
-    "why": "Pick all that apply. This helps us check waiting periods. We do not diagnose anything.",
+    "prompt": "Which health conditions did you tell the insurer about for Ravi Verma?",
+    "why": "Pick the conditions you told the insurer about when you bought the policy. Untick a listed condition that does not apply. We do not diagnose anything.",
     "items": [
       {
         "rowId": "<rowId:r1>",
         "memberId": "<memberId:owner>",
         "displayName": "Ravi Verma",
         "relationToOwner": "self",
-        "question": "Did you tell the insurer about any health conditions of Ravi Verma?",
+        "question": "Which health conditions did you tell the insurer about for Ravi Verma?",
         "kind": "choose_many",
         "listed": [],
         "buttons": [
@@ -75,7 +75,7 @@
         "memberId": "<memberId:r2>",
         "displayName": "Asha Verma",
         "relationToOwner": "spouse",
-        "question": "Did you tell the insurer about any health conditions of Asha Verma?",
+        "question": "Which health conditions did you tell the insurer about for Asha Verma?",
         "kind": "choose_many",
         "listed": [],
         "buttons": [
@@ -137,7 +137,7 @@
         "memberId": "<memberId:r3>",
         "displayName": "Kabir Verma",
         "relationToOwner": "son",
-        "question": "Did you tell the insurer about any health conditions of Kabir Verma?",
+        "question": "Which health conditions did you tell the insurer about for Kabir Verma?",
         "kind": "choose_many",
         "listed": [],
         "buttons": [
@@ -199,7 +199,7 @@
         "memberId": "<memberId:r4>",
         "displayName": "Sunita Verma",
         "relationToOwner": "mother",
-        "question": "Does Sunita Verma have any health conditions?",
+        "question": "Which health conditions did you tell the insurer about for Sunita Verma?",
         "kind": "choose_many",
         "listed": [
           {
