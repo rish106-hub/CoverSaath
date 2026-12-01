@@ -52,7 +52,7 @@ D4. **"As printed on your schedule".** An `own_pdf` `extracted_unverified` fact 
 
 1. It comes from the household's own document through the existing owner-only path (`gatherContext` with `mayReadFacts`, `chat-v1-service.js:430-447`).
 2. It has a page (integer, 1 or more) and a verbatim quote (`holdingRepository.ownFactSources`), and the quote holds the value. For numbers this is the existing `quoteHoldsValue` check (moved from `chat-v1-service.js:390-405` to a shared module, unchanged). For a text fact, the quote must contain the matched phrase (for example "actuals"). For a yes/no fact, the quote must contain the topic word.
-3. It has no open conflict, and no other holding in scope holds a different value for the same key. `checkWithInsurer` is true for every unreviewed product_term (collate.js:193), so as-printed own readings are exempt; insurer-tier facts still need it false.
+3. It is not flagged `checkWithInsurer`, has no open conflict, and no other holding in scope holds a different value for the same key.
 4. The fact type is in the closed derivation table of the design doc. Every other type gives at most `Depends`.
 5. The card cites it as a source with tier `own_pdf`, status `extracted_unverified`, that page, and the existing chip "Read from your policy schedule, not yet confirmed by you" (`src/features/insurance-rules/fact-source-label.js:38`).
 6. The answer ends with the code-written source sentence "As printed on your policy schedule, page N." The card keeps the one-tap "Is this right?" action for that fact, so the owner can confirm the reading and turn it into `user_confirmed`.
