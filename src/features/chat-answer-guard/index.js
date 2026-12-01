@@ -1,6 +1,6 @@
 // Deterministic output guard for answer-card/v1 (arch A section 4.1, arch B G1-G6). Pure: no model, DB or network.
 // Fails closed: any failed check releases the fixed "documents don't say" card and no model text.
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, validateAnswerCardShape } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, validateAnswerCardShape } from '../../contracts/answer-card.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from './banned-phrases.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from './number-normaliser.js';
 import { containsContactValue, isValidContact } from './insurer-contact.js';
@@ -56,9 +56,9 @@ export function speechFromHeadline(card) {
   return `${phrase}.`;
 }
 
-// All copy here is pending legal review. `contact` is a trusted contact (pickInsurerContact); without one the card points to
-// the number printed on the user's own policy documents instead of naming one.
-export function unknownCard({ contact = null } = {}) {
+// All copy here is pending legal review. A contact passed by an older caller is ignored: the card never tells a person to call the insurer,
+// and it never carries a contact value; it offers one follow-up action instead.
+export function unknownCard() {
   const headline = "Your documents don't say.";
   const explanation = '';
   return {
@@ -71,9 +71,7 @@ export function unknownCard({ contact = null } = {}) {
     conditions: [],
     sources: [],
     gaps: [],
-    actions: [isValidContact(contact)
-      ? { kind: 'call_insurer', label: 'Call your insurer', contactId: contact.id, contact: { kind: contact.kind, value: contact.value } }
-      : { kind: 'call_insurer', label: 'Call the number on your policy card' }],
+    actions: [{ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }],
     followups: [],
     speech: { lang: 'en', text: headline },
     answer: `${headline} ${explanation}`.trim(),

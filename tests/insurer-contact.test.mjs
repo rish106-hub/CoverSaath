@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWER_CARD_CONTRACT, validateAnswerCardShape } from '../src/contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ASK_FOLLOWUP_LABEL, validateAnswerCardShape } from '../src/contracts/answer-card.js';
 import { GUARD_CHECK_IDS as C, containsContactValue, guardAnswerCard, isReleasedCard, pickInsurerContact, unknownCard } from '../src/features/chat-answer-guard/index.js';
 
 // Synthetic contacts only (shape of raw-docs links/insurer-contacts.csv as served by FSS).
@@ -58,7 +58,7 @@ test('containsContactValue: catches e-mails, toll-free and mobile numbers, not p
 });
 
 const card = (over = {}) => ({
-  ...unknownCard(), status: 'out_of_scope', actions: [{ kind: 'call_insurer', label: 'Call your insurer', contactId: 'c-svc-phone' }], ...over,
+  ...unknownCard(), status: 'out_of_scope', actions: [{ kind: 'grievance_path', label: 'Call your insurer', contactId: 'c-svc-phone' }], ...over,
 });
 const guard = (c, extra = {}) => guardAnswerCard({ card: c, contacts: byId, ...extra });
 
@@ -71,13 +71,13 @@ test('guard: a referenced trusted contact is resolved onto the released card', (
 });
 
 test('guard C10: unknown contactId drops the card', () => {
-  const r = guard(card({ actions: [{ kind: 'call_insurer', label: 'Call your insurer', contactId: 'c-made-up' }] }));
+  const r = guard(card({ actions: [{ kind: 'grievance_path', label: 'Call your insurer', contactId: 'c-made-up' }] }));
   assert.equal(r.released, false);
   assert.deepEqual(r.failedChecks, [C.contact]);
 });
 
 test('guard C10: a draft that carries its own contact value drops, even if the id is trusted', () => {
-  const r = guard(card({ actions: [{ kind: 'call_insurer', label: 'Call', contactId: 'c-svc-phone', contact: { kind: 'phone', value: '1800-000-0999' } }] }));
+  const r = guard(card({ actions: [{ kind: 'grievance_path', label: 'Call', contactId: 'c-svc-phone', contact: { kind: 'phone', value: '1800-000-0999' } }] }));
   assert.equal(r.released, false);
   assert.ok(r.failedChecks.includes(C.contact));
 });
@@ -86,7 +86,7 @@ test('guard C10: contact values written into text drop the card', () => {
   for (const over of [
     { explanation: 'Please call 1800-000-0001.' },
     { headline: 'Write to care@insurer.example' },
-    { actions: [{ kind: 'call_insurer', label: 'Call 1800 000 0002' }] },
+    { actions: [{ kind: 'grievance_path', label: 'Call 1800 000 0002' }] },
     { followups: ['Can I e-mail gro@insurer.example?'] },
   ]) {
     const r = guard(card(over));
@@ -95,19 +95,18 @@ test('guard C10: contact values written into text drop the card', () => {
   }
 });
 
-test('shape: contactId only on call_insurer or grievance_path', () => {
+test('shape: contactId only on grievance_path', () => {
   const r = guard(card({ actions: [{ kind: 'find_hospital', label: 'Find a hospital', contactId: 'c-svc-phone' }] }));
   assert.deepEqual(r.failedChecks, [C.shape]);
 });
 
-test('dropped card offers the fallback contact when it is trusted', () => {
+test('dropped card never offers a contact, trusted fallback or not: one ask_followup action', () => {
   const bad = card({ explanation: 'Please call 1800-000-0001.' });
-  const withFallback = guard(bad, { fallbackContactId: 'c-claims-phone' });
-  assert.deepEqual(withFallback.card.actions[0], { kind: 'call_insurer', label: 'Call your insurer', contactId: 'c-claims-phone', contact: { kind: 'phone', value: '1800 000 0002' } });
-  assert.equal(validateAnswerCardShape(withFallback.card).valid, true);
-  for (const fallbackContactId of [null, 'c-made-up', 'c-blank-phone-missing']) {
+  for (const fallbackContactId of ['c-claims-phone', null, 'c-made-up', 'c-blank-phone-missing']) {
     const r = guard(bad, { fallbackContactId });
-    assert.deepEqual(r.card.actions[0], { kind: 'call_insurer', label: 'Call the number on your policy card' });
+    assert.equal(r.released, false);
+    assert.deepEqual(r.card.actions, [{ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }]);
+    assert.equal(validateAnswerCardShape(r.card).valid, true);
   }
 });
 

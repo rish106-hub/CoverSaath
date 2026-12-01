@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildTurnCardDraft, guardTurnAnswer, quoteFrom, splitAnswerText } from '../src/backend/services/chat-answer-card.js';
 import { guardAnswerCard, isReleasedCard } from '../src/features/chat-answer-guard/index.js';
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
-import { ANSWER_CARD_LIMITS, validateAnswerCardShape } from '../src/contracts/answer-card.js';
+import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, validateAnswerCardShape } from '../src/contracts/answer-card.js';
 
 // Chat turn -> answer-card/v1, released only through the guard. Synthetic wording only.
 const clause = { documentId: 'doc-1', page: 4, ref: 'clause:abc', tier: 'own_pdf', text: 'Listed surgeries are covered after a waiting period of 24 months from the policy start date.' };
@@ -41,12 +41,12 @@ test('fail closed: an ungrounded number, a promise, advice or a phone number dro
   }
 });
 
-test('no evidence: an unknown card pointing to the policy card, no sources', () => {
+test('no evidence: an unknown card offering one follow-up question, no sources', () => {
   const r = guardTurnAnswer({ status: 'unknown', text: "I couldn't find this in your documents.", wording: [], facts: [] });
   assert.equal(r.released, true, JSON.stringify(r.failedChecks));
   assert.equal(r.card.status, 'unknown');
   assert.deepEqual(r.card.sources, []);
-  assert.equal(r.card.actions[0].kind, 'call_insurer');
+  assert.deepEqual(r.card.actions, [{ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }]);
 });
 
 test('limits: long text and long evidence fit the card, quotes stay exact substrings', () => {
@@ -86,12 +86,12 @@ test('chips: an own-document wording source is "As printed", an unconfirmed own 
   assert.equal(confirmed.card.sources[0].label, undefined, 'a reviewed fact needs no chip');
 });
 
-test('the fixed unknown card has an empty explanation and still carries the call_insurer action', () => {
+test('the fixed unknown card has an empty explanation and still carries the ask_followup action', () => {
   const dropped = guardTurnAnswer({ status: 'evidence_found', text: 'Listed surgeries have a waiting period of 36 months.', wording: [clause] });
   assert.equal(dropped.released, false);
   assert.equal(dropped.card.explanation, '');
   assert.equal(dropped.card.answer, "Your documents don't say.");
-  assert.ok(dropped.card.actions.some(action => action.kind === 'call_insurer'));
+  assert.ok(dropped.card.actions.some(action => action.kind === 'ask_followup'));
   assert.equal(validateAnswerCardShape(dropped.card).valid, true);
 });
 

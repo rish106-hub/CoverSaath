@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { CHAT_INPUT_KINDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
+import { CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
@@ -23,7 +23,7 @@ import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
-import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
@@ -260,9 +260,13 @@ export function memoryAnswerFrom(composed, intent, question = '') {
     if (!contact) continue;
     const grievance = contact.purpose === 'grievance';
     lines.push({ ...line, text: `${line.policy} insurer ${contact.kind === 'email' ? 'e-mail' : 'helpline'} (${CONTACT_PURPOSE_WORDS[contact.purpose] ?? 'general queries'})` });
-    if (actions.length < ANSWER_CARD_LIMITS.actions && !actions.some(action => action.contactId === contact.id)) {
-      actions.push({ kind: grievance ? 'grievance_path' : 'call_insurer', label: contact.kind === 'email' ? 'Write to your insurer' : 'Call your insurer', contactId: contact.id });
+    // Only a grievance contact is offered as an action that carries a contact reference. Every other contact line is answered in text, and the card
+    // offers one fixed follow-up (never "call the insurer"; the contact value stays in the answer line the guard has already checked).
+    if (grievance && actions.length < ANSWER_CARD_LIMITS.actions && !actions.some(action => action.contactId === contact.id)) {
+      actions.push({ kind: 'grievance_path', label: contact.kind === 'email' ? 'Write to your insurer' : 'Call your insurer', contactId: contact.id });
       contacts[contact.id] = contact;
+    } else if (!grievance && actions.length < ANSWER_CARD_LIMITS.actions && !actions.some(action => action.kind === 'ask_followup')) {
+      actions.push({ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL });
     }
   }
   if (lines.length === 0) return null;
@@ -479,10 +483,28 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
   // Audit F5 + owner scope: a wording answer names the policy document and page it rests on. Pages come from policy_clauses; a stored passage
   // knows its clause only by hash (memory-service.js), so the hash is matched here. Ids shown are document ids, never text.
-  async function wordingSources({ householdId, passageList, clauseList }) {
+  async function wordingSources({ householdId, passageList, clauseList, documents = [], holdingIds = [] }) {
     const out = [];
     const seen = new Set();
-    const push = (documentId, page, ref, blockIndex = null) => { const key = `${documentId}|${page}|${ref}`; if (documentId && !seen.has(key)) { seen.add(key); out.push({ kind: 'wording', document_id: documentId, page, ref, ...(Number.isInteger(blockIndex) ? { block_index: blockIndex } : {}) }); } };
+    const holdingOf = new Map();
+    // RM4.5: the holding a document belongs to is read from the stored holding-document links (a case sibling shares its holding). With one holding in scope
+    // the answer is unambiguous; with several and no link the holding stays null rather than guessed.
+    const holdingOfDocument = async documentId => {
+      if (holdingOf.has(documentId)) return holdingOf.get(documentId);
+      let found = documents.find(item => item.documentId === documentId)?.holdingId ?? null;
+      if (found === null) {
+        const own = await database.one(`SELECT case_id FROM document_uploads WHERE id = ? AND household_id = ?`, [documentId, householdId]);
+        if (own?.case_id) for (const item of documents) {
+          const linked = await database.one(`SELECT case_id FROM document_uploads WHERE id = ? AND household_id = ?`, [item.documentId, householdId]);
+          if (linked?.case_id === own.case_id) { found = item.holdingId; break; }
+        }
+      }
+      if (found === null && holdingIds.length === 1) found = holdingIds[0];
+      holdingOf.set(documentId, found);
+      return found;
+    };
+    const pending = [];
+    const push = (documentId, page, ref, blockIndex = null) => { const key = `${documentId}|${page}|${ref}`; if (documentId && !seen.has(key)) { seen.add(key); const source = { kind: 'wording', document_id: documentId, page, ref, ...(Number.isInteger(blockIndex) ? { block_index: blockIndex } : {}) }; out.push(source); pending.push(source); } };
     for (const clause of clauseList) push(clause.documentId, clause.page, `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, clause.blockIndex);
     const byDocument = new Map();
     for (const passage of passageList.filter(item => item.scope === 'own_pdf' && item.sourceDocumentId)) {
@@ -492,6 +514,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
       push(passage.sourceDocumentId, byDocument.get(passage.sourceDocumentId).get(passage.sourceRef) ?? null, passage.sourceRef);
     }
+    for (const source of pending) source.holding_id = await holdingOfDocument(source.document_id);
     return out;
   }
 
@@ -688,21 +711,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const sources = [];
     for (const fact of usedFacts) {
       const place = context.places.get(fact.sourceIds[0]);
-      if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(model, householdId, fact)?.quote || place.quote, ...(sourceOfFact.has(fact) ? { source_id: sourceOfFact.get(fact) } : {}) });
+      if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(model, householdId, fact)?.quote || place.quote, holding_id: fact.holdingId, ...(sourceOfFact.has(fact) ? { source_id: sourceOfFact.get(fact) } : {}) });
     }
     const shownAsFact = new Set(sourceOfFact.values());
     for (const item of cited) {
       const line = item.digestLine;
       if (shownAsFact.has(item.id)) continue;
-      if (line.source === 'own_pdf') sources.push({ kind: 'wording', source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `clause:${sha(line.sourceRef)}` });
-      else sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `insurer:${sha(line.sourceRef)}` });
+      if (line.source === 'own_pdf') sources.push({ kind: 'wording', source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `clause:${sha(line.sourceRef)}`, holding_id: line.holdingId });
+      else sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, source_id: item.id, ...(line.documentId ? { document_id: line.documentId } : {}), page: line.page, quote: line.quote, ref: `insurer:${sha(line.sourceRef)}`, holding_id: line.holdingId ?? null });
     }
     const wording = [];
     for (const item of cited) {
       const line = item.digestLine;
       const own = line.source === 'own_pdf';
       wording.push({
-        documentId: own ? (line.documentId ?? 'own') : `insurer:${line.versionId}`, page: line.page, ref: line.id, text: line.quote, tier: own ? 'own_pdf' : 'ida_wording',
+        documentId: own ? (line.documentId ?? 'own') : `insurer:${line.versionId}`, page: line.page, ref: line.id, text: line.quote, tier: own ? 'own_pdf' : 'ida_wording', holdingId: line.holdingId,
         view: own ? await ownView(householdId, line.documentId, line.page) : await insurerView(householdId, context.holdingIds, line.quote, line.page),
       });
     }
@@ -713,7 +736,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     for (const fact of evidenceFacts) {
       const place = context.places.get(fact.sourceIds[0]);
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-      factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
+      factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page) });
     }
     const guarded = guardTurnAnswer({ status: 'evidence_found', text, headline: citesInsurer ? null : model.headline, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
     if (!guarded.released) {
@@ -797,7 +820,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           const deadlineMs = boundedMs(env.CHAT_TURN_DEADLINE_MS, CHAT_TURN_DEADLINE.deadlineMs);
           const heartbeatMs = boundedMs(env.CHAT_HEARTBEAT_MS, CHAT_TURN_DEADLINE.heartbeatMs);
           const controller = new AbortController();
-          const state = { closed: false, committing: false, deadlineAt: Date.now() + deadlineMs };
+          // elapsed_ms on the answer event is measured on the injected clock (like created_at), so a test clock fixes it and the fixtures stay stable.
+          const state = { closed: false, committing: false, deadlineAt: Date.now() + deadlineMs, turnStartedMs: clock().getTime() };
           const safeEmit = (event, data) => { if (!state.closed) emit(event, data); };
           safeEmit('heartbeat', {});
           const beat = setInterval(() => safeEmit('heartbeat', {}), heartbeatMs);
@@ -821,6 +845,17 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         },
         async execute(emit, signal, state) {
           const startedAt = Date.now();
+          // RM4.5: progress frames, only when CHAT_STAGE_EVENTS_ENABLED is exactly "true". Each stage is sent once and never out of CHAT_STAGE_IDS order:
+          // a stage whose index is not above the last one sent is skipped (with the digest on, the model call runs before the wording step, so `wording` is skipped).
+          // The frame holds the stage id only, never any text of the question or the answer.
+          const stagesOn = env.CHAT_STAGE_EVENTS_ENABLED === 'true';
+          let lastStageIndex = -1;
+          const stage = id => {
+            const index = CHAT_STAGE_IDS.indexOf(id);
+            if (!stagesOn || index <= lastStageIndex) return;
+            lastStageIndex = index;
+            emit('stage', { id });
+          };
           try {
             let { intent, factKeys, primaryKeys } = classifyChatMessage(message, { hasProcedure: procedure !== null });
             const history = await chatRepository.recentTurns({ householdId, threadId });
@@ -841,6 +876,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             for (const turn of history) modelHistory.push(await memberPathTurn(turn) ? { ...turn, text: MEMBER_TURN_STUB } : { ...turn, text: resolveMembers(turn.text, members).tokenised });
             // R3 F1: every decline below reads this copy, where a tokenised name is its relation word again.
             const declineMessage = withRelationWords(message);
+            stage('declines');
             // Memory-first (ADR 0041): an owner's personal cover question is answered by code from the cited memory lines, with no model call.
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
             // A build failure (including the non-owner 404) or no matching line falls through to today's chain.
@@ -854,6 +890,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let earlyContext = null;
             let memberAnswer = null;
             if (memberPlan !== null) {
+              stage('member');
               try {
                 earlyContext = await gatherContext({ householdId, thread, mayReadFacts });
                 const rows = [];
@@ -870,6 +907,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let memoryAnswer = memberAnswer;
             const memoryAsked = memoryOn() && mayReadFacts && !isRegistryIdQuestion(declineMessage) && !isClaimDecisionQuestion(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null ? memoryIntent(message) : null;
             if (memoryAsked !== null && memoryAnswer === null) {
+              stage('memory');
               let composed = null;
               try { composed = await householdMemory.build({ householdId, adultId: principal.adultId }); } catch { composed = null; }
               memoryAnswer = memoryAnswerFrom(composed, memoryAsked, message);
@@ -883,6 +921,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // router path unchanged. WHY the canonical may stand in for `asked`: a bank hit accounts for every word of the message (matchQuestion), so the canonical
             // drops nothing the person asked and the residual-term check below sees the same question.
             if (env.CHAT_QUESTION_BANK_ENABLED === 'true' && routable) {
+              stage('bank');
               const hit = matchQuestion(message);
               if (hit) {
                 route = { canonical: hit.canonical, sources: hit.sources };
@@ -891,6 +930,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
             }
             if (route === null && env.CHAT_ROUTER_ENABLED === 'true' && routable) {
+              stage('router');
               route = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal, membersLoaded });
               // R3c NF4: the router model sees the tokenised question and may echo a "[member:<relation>]" token; it goes back to the same relation word the
               // decline checks use, so a declined question stays declined after a rewrite and no token reaches retrieval.
@@ -1003,6 +1043,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (!digest) fallbackReason = 'no_digest';
                 else if (lines.length === 0) fallbackReason = 'no_lines';
                 else if (digest) {
+                  stage('model');
                   const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded });
                   digestCalls = tried.calls; digestSent = tried.sentIds;
                   if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass;
@@ -1066,6 +1107,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // The insurer's wording could not be asked for at all (hand-off absent, switched off, or failing): a state line, never a false not-found.
             let wordingUnavailable = false;
             // WHY not for procedure turns: the planner answer rests on stored facts, so a missing pack must not hold the turn; wording found is an extra.
+            if (insurerSearched && intent !== 'procedure_planning') stage('wording');
             if (insurerSearched && intent !== 'procedure_planning' && !(await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds }))) {
               // WHY checked here and not from expedite's 'off': expedite also answers 'off' for an unconfirmed plan or a revoked consent, which keep today's answer.
               const handoffGap = !fssHandoff ? 'handoff_absent' : typeof fssHandoff.enabled === 'function' && !fssHandoff.enabled() ? 'handoff_disabled' : null;
@@ -1148,7 +1190,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               model = digestAnswer.model;
             } else {
               model = !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
-                ? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded }) : null;
+                ? await (stage('model'), modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded })) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
                 model = { failed: 'off_topic_citation', calls: model.calls, meta: model.meta };
@@ -1206,36 +1248,39 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
               const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? insurerLines.slice(0, 2) : [];
-              sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses });
+              sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses, documents: context.documents, holdingIds: context.holdingIds });
               // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
               // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
-              for (const item of shownInsurer) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}` });
+              for (const item of shownInsurer) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}`, holding_id: item.holdingId ?? null });
               status = usedFacts.length > 0 || usedChunks.length > 0 || sources.length > 0 || (plan?.checks.length ?? 0) > 0 || memoryAnswer !== null ? 'evidence_found' : 'unknown';
               factIds = [...new Set(usedFacts.map(fact => fact.sourceIds[0]))];
               // Own-document readings the answer rests on, with their verbatim quote, document and page (status stays extracted_unverified).
               for (const fact of usedFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
-                if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place.quote });
-                else if (place?.quote && fact.sourceTier === 'ida_wording') sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, page: place.page, quote: place.quote.slice(0, 160) });
+                if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place.quote, holding_id: fact.holdingId });
+                else if (place?.quote && fact.sourceTier === 'ida_wording') sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, page: place.page, quote: place.quote.slice(0, 160), holding_id: fact.holdingId ?? null });
               }
 
               // answer-card/v1 (#138): the card is built from the evidence above and released only through the guard, BEFORE anything is
               // stored or streamed. A dropped card replaces the text, status and sources everywhere (fail closed); check ids are logged.
               const pageOf = new Map(sources.filter(item => item.kind === 'wording').map(item => [`${item.document_id}|${item.ref}`, item.page]));
+              const holdingOfWording = new Map(sources.filter(item => item.kind === 'wording').map(item => [`${item.document_id}|${item.ref}`, item.holding_id]));
               const wordingEvidence = answerSource === 'model'
-                ? citedPassages.filter(item => item.sourceDocumentId).map(item => ({ documentId: item.sourceDocumentId, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, ref: item.sourceRef, text: item.text, tier: item.scope }))
-                : shownOwnClauses.map(clause => ({ documentId: clause.documentId, page: clause.page, ref: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, text: clause.window, tier: 'own_pdf' }));
+                ? citedPassages.filter(item => item.sourceDocumentId).map(item => ({ documentId: item.sourceDocumentId, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, ref: item.sourceRef, text: item.text, tier: item.scope, holdingId: holdingOfWording.get(`${item.sourceDocumentId}|${item.sourceRef}`) }))
+                : shownOwnClauses.map(clause => { const ref = `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`; return { documentId: clause.documentId, page: clause.page, ref, text: clause.window, tier: 'own_pdf', holdingId: holdingOfWording.get(`${clause.documentId}|${ref}`) }; });
               // The memory lines are the evidence of a memory answer: each line's text is what the card's source quotes (tier from the line's origin).
               // S6: a member line is computed from the member table or the owner's own declarations (a PED end date, "not listed"); it is never a printed
               // page, so it is tier user_declaration (no "As printed" chip) and its number check rests on the rule result, not on itself.
               if (memoryAnswer) {
+                // Only a line that names its holding in its own id resolves; any other memory line carries no holdingId on the card (never guessed).
+                const holdingOfMemoryLine = id => id.startsWith('holding:') ? id.slice('holding:'.length).split('.')[0] : id.startsWith('fact:') ? context.facts.find(fact => `fact:${fact.id}` === id || fact.sourceIds.some(sourceId => `fact:${sourceId}` === id))?.holdingId : undefined;
                 for (const line of memoryAnswer.lines) {
                   const tier = memoryAnswer.intent === 'member' ? 'user_declaration' : MEMORY_SOURCE_TIERS[line.source] ?? 'ida_wording';
-                  wordingEvidence.push({ documentId: 'household-memory', page: line.page ?? null, ref: line.id, text: line.text, tier });
+                  wordingEvidence.push({ documentId: 'household-memory', page: line.page ?? null, ref: line.id, text: line.text, tier, holdingId: holdingOfMemoryLine(line.id) });
                 }
               }
               // Tier ida_wording (the card contract's insurer tier): an unknown tier would fall back to own_pdf and mislabel insurer text as the household's.
-              for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: `${item.chunkId}|${createHash('sha256').update(item.line).digest('hex').slice(0, 16)}`, text: item.line, tier: 'ida_wording', view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
+              for (const item of shownInsurer) wordingEvidence.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: `${item.chunkId}|${createHash('sha256').update(item.line).digest('hex').slice(0, 16)}`, text: item.line, tier: 'ida_wording', holdingId: item.holdingId, view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
               for (const item of wordingEvidence) if (item.tier === 'own_pdf' && item.documentId !== 'household-memory') item.view = await ownView(householdId, item.documentId, item.page);
               // Computed checks (procedure planning) are code, not wording: their detail counts as evidence of the facts they read.
               const checkDetail = new Map();
@@ -1245,7 +1290,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               for (const fact of evidenceFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
                 const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, view: await ownView(householdId, place?.documentId, place?.page) });
+                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page) });
               }
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
@@ -1296,6 +1341,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               computed: plan ? { version: plan.version, checks: plan.checks.map(check => ({ id: check.id, status: check.status, detail: check.detail, fact_ids: check.factIds })), summary: plan.summary, missing_inputs: plan.missingInputs } : null,
               open_conflicts: context.conflicts.filter(item => byKey.has(item.factKey)).map(item => ({ conflict_id: item.id, fact_key: item.factKey, holding_id: item.holdingId })),
               audio_retained: audioDocumentId !== null, created_at: clock().toISOString(),
+              elapsed_ms: Math.max(0, Math.trunc(clock().getTime() - state.turnStartedMs)),
             });
             emit('done', {});
             // Counts for product analytics (ADR 0033). The route reads this; it is never sent to the client.

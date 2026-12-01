@@ -34,7 +34,10 @@ export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_o
 // SSE events of a turn, in order: meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event
 // { code } and the stream ends. Failures before it opens (validation, ownership) are ordinary JSON errors. A heartbeat is not an
 // event: it is the SSE comment line `: heartbeat`, written first and repeated while the turn works, which every SSE client skips.
-export const CHAT_SSE_EVENTS = Object.freeze(['meta', 'delta', 'answer', 'error', 'done']);
+// `stage` (RM4.5, flag CHAT_STAGE_EVENTS_ENABLED exactly "true") is data { id } with id from CHAT_STAGE_IDS: progress only, never text of the question or answer.
+// It is sent once per stage that ran, in CHAT_STAGE_IDS order, and may come before `meta`. The `answer` event also carries `elapsed_ms` (integer ms since the turn began).
+export const CHAT_SSE_EVENTS = Object.freeze(['meta', 'delta', 'answer', 'error', 'done', 'stage']);
+export const CHAT_STAGE_IDS = Object.freeze(['declines', 'member', 'memory', 'bank', 'router', 'wording', 'model']);
 // Per-turn server deadline (#200). CHAT_TURN_DEADLINE_MS ends a slow turn with the coded error event { code: 'CHAT_TURN_TIMEOUT' } (the model
 // call is aborted, nothing is stored, the same message can be sent again). Heartbeat comments are written at once and every
 // CHAT_HEARTBEAT_MS while the turn works, so the stream never looks hung. Bounds are inclusive; out-of-range values use the fallback.
