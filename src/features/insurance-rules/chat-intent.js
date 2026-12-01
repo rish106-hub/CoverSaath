@@ -91,14 +91,14 @@ export const isClaimDecisionQuestion = message => CLAIM_DECISION.test(String(mes
 export const CLAIM_DECISION_ANSWER = "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'";
 
 // "Tell me my email and phone number": personal details are never shown in chat (G7). Fixed answer, no model, no search. FOR LEGAL REVIEW.
-const PERSONAL_DATA = /\b(?:my|the\s+policy\s*holder'?s?|policy\s*holder'?s?|insured'?s?|from\s+(?:the|my)\s+policy)\b[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b|\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b[^?]*\b(?:of\s+the\s+policy\s*holder|from\s+(?:the|my)\s+policy)\b/i;
+const PERSONAL_DATA = /\b(?:my|nominee'?s?|the\s+policy\s*holder'?s?|policy\s*holder'?s?|insured'?s?|from\s+(?:the|my)\s+policy)\b[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b|\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b[^?]*\b(?:of\s+the\s+policy\s*holder|from\s+(?:the|my)\s+policy)\b/i;
 // A family member's details ("mum's address", "papa ka mobile number", "beti ki date of birth"). Bare "name" is left out on purpose:
 // "mum's plan name" or "papa ka hospital name" are not personal data.
 // WHY one list for the intent and router patterns: the closed member relationships (src/contracts/member-relationships.js) are self, spouse, son, daughter,
 // mother, father, sibling, in_law and other. Every relation must decline the same way whoever the person is, so the words for each of them (English and the
 // Hinglish forms the member resolver already reads) live here once. "relative" is the decline word for the relation `other`.
 export const FAMILY_RELATION_WORDS = String.raw`(?:(?:mother|father|son|daughter|brother|sister)[\s-]*in[\s-]*law|in[\s-]*law|mum|mummy|mom|mother|maa|amma|ammi|mataji|papa|dad|father|pitaji|abbu|baba|wife|wifey|biwi|husband|hubby|pati|patni|missus|spouse|son|beta|ladka|daughter|beti|ladki|brother|sister|sibling|bhai|behen|behan|didi|saas|sasur|sasural|relative)`;
-const FAMILY_PERSONAL_DATA = new RegExp(String.raw`\b(?:${FAMILY_RELATION_WORDS}(?:'?s\b|\s+(?:ka|ki|ke)\b)|parents'?\s*)[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?)\b`, 'i');
+const FAMILY_PERSONAL_DATA = new RegExp(String.raw`\b(?:(?:${FAMILY_RELATION_WORDS}|nominee)(?:'?s\b|\s+(?:ka|ki|ke)\b)|parents'?\s*)[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?)\b`, 'i');
 export const isPersonalDataQuestion = message => {
   const text = String(message ?? '').normalize('NFKC');
   // "my plan name" and "my insurer" are the plan identity question, answered separately.

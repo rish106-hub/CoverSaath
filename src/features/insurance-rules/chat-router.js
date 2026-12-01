@@ -65,6 +65,15 @@ const MEDICAL_ADVICE = new RegExp(
   String.raw`\bshould\s+${ADVICE_SUBJECT}\s+(?:delay|postpone|go\s+ahead\s+with|get|have|undergo|skip|take|stop|start|continue)\b[^?]{0,40}\b${TREATMENT_NOUN}\b`
   + String.raw`|\b${KO_SUBJECT}\s+ko\b[^?]{0,40}\b${TREATMENT_NOUN}\b[^?]{0,20}\b(?:leni|lena|lene|karwani|karwana|karwane|karani|karna|karne)\s+chahiye\b`
   + String.raw`|\b(?:diet|exercise|meal|workout)\s+plan\b|\bwhich\s+(?:medicine|tablet|doctor|hospital\s+is\s+best)\b`, 'i');
+// I360: asking for a doctor, a diagnosis or the meaning of symptoms is medical advice too, so it declines without the router model.
+// WHY the same POLICY_PROCESS exemption as above: "is doctor consultation covered" and "do I have cancer cover" are policy questions.
+const CONDITION_NOUN = String.raw`(?:cancer|diabet\w*|sugar|tumou?rs?|heart\s+disease|(?:a\s+)?heart\s+attack|covid|dengue|thyroid|bp|blood\s+pressure|infection|(?:a\s+)?disease|kidney\s+stones?)`;
+const MEDICAL_DIAGNOSIS = new RegExp(
+  String.raw`\b(?:call|see|consult|book|get)\s+(?:a|the|my)\s+(?:doctor|physician|specialist)\b`
+  + String.raw`|\b(?:do|does|did|could|can)\s+${ADVICE_SUBJECT}\s+(?:have|has|got)\s+(?:an?\s+)?${CONDITION_NOUN}\b`
+  + String.raw`|\b(?:is|am)\s+${ADVICE_SUBJECT}\s+(?:sick|ill|diabetic|pregnant)\b`
+  + String.raw`|\b${KO_SUBJECT}\s+ko\s+${CONDITION_NOUN}\s+hai\s+kya\b`
+  + String.raw`|\bwhat\s+(?:does|do)\s+(?:(?:my|our)\s+|${FAMILY_WORD}(?:'s)?\s+)(?:\w+\s+)?(?:symptoms?|pain|fever|report|test\s+results?)\s+mean\b`, 'i');
 // A policy-process question that happens to use the same words (pre-authorisation, telling the insurer, cover, claim) is in scope.
 const POLICY_PROCESS = /\b(?:pre-?auth\w*|intimat\w*|inform|notify|tell|claims?|cashless|cover(?:ed|age)?|insurer|policy|documents?|forms?)\b/i;
 /** Fixed sentence for "which insurer or plan is best": the chat never recommends a product. DRAFT, FOR LEGAL REVIEW. */
@@ -88,14 +97,19 @@ const HOSPITAL_SHOPPING = /\b(?:best|top|good|recommend(?:ed)?)\b[^?]{0,40}\b(?:
 // Any policy word keeps a hospital or doctor question in scope ("top hospitals charge more room rent", "recommended doctor list for OPD").
 const HOSPITAL_POLICY_CUE = /\b(?:network|cashless|empanel\w*|covered|cover|policy|plan|claims?|room\s+rent|rooms?|charges?|co-?pay\w*|reimburs\w*|opd|bills?|top-up|sum\s+insured|list|shared|pay\w*)\b/i;
 
+// I360: a closed list of plainly off-topic subjects (weather, sport, entertainment, geography). Bare "match", "score", "temperature" or "game" are not listed:
+// "does the bill match the claim" and "body temperature at admission" are policy questions.
+const OFF_TOPIC_SUBJECT = /\b(?:weather|forecast|will\s+it\s+rain|cricket|ipl|football|match\s+score|who\s+won\s+(?:the\s+)?(?:\w+\s+)?(?:match|game|election)|movies?|films?|songs?|recipes?|jokes?|horoscope|capital\s+of)\b/i;
+
 /** @returns {'medical_advice'|'product_advice'|'other_insurer'|'off_topic'|null} */
 export function scopeDecline(message) {
   const text = String(message ?? '').normalize('NFKC');
   if (text.length > 600) return null;
-  if (MEDICAL_ADVICE.test(text) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
+  if ((MEDICAL_ADVICE.test(text) || MEDICAL_DIAGNOSIS.test(text)) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
   if (PRODUCT_ADVICE.test(text) && SHOPPING_CUE.test(text) && !OWN_POLICY_CUE.test(text)) return 'product_advice';
   if (OTHER_INSURER.test(text) && COMPARE_CUE.test(text)) return 'other_insurer';
   if (OFF_TOPIC_FINANCE.test(text) && !FINANCE_POLICY_CUE.test(text)) return 'off_topic';
   if (HOSPITAL_SHOPPING.test(text) && !HOSPITAL_POLICY_CUE.test(text)) return 'off_topic';
+  if (OFF_TOPIC_SUBJECT.test(text) && !FINANCE_POLICY_CUE.test(text)) return 'off_topic';
   return null;
 }
