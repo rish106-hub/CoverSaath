@@ -5,7 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { postgresTestOptions } from './support/pg.mjs';
 import { startApp, scenario, fixture } from './support/read-back-harness.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
-import { REGISTRY_CACHE_KEY } from '../src/backend/services/holding-product-service.js';
+import { REGISTRY_CACHE_KEY, cardUinFor } from '../src/backend/services/holding-product-service.js';
 import { signatureFor } from '../src/backend/services/reference-data-port.js';
 import { insurerSlugFor } from '../src/contracts/insurer-slugs.js';
 
@@ -18,9 +18,9 @@ const UIN = 'SYNTHUIN0001'; // profileUin(UIN_RAW): upper case, separators remov
 const BROCHURE = ['ACME HEALTH INSURANCE COMPANY LIMITED', 'Shield Plus Policy Schedule', 'Room rent limit applies as per the policy wording.'];
 const KEYS = ['candidateId', 'insurerName', 'productName', 'uin', 'insurerSlug'];
 
-const registryFor = canonicalName => ({
+const registryFor = (canonicalName, uinRaw = UIN_RAW) => ({
   insurers: [{ id: 'ins-acme', canonicalName, aliases: ['Acme Health'] }],
-  products: [{ productId: 'prod-shield', insurerId: 'ins-acme', productName: 'Acme Health Shield Plus', uinRaw: UIN_RAW }],
+  products: [{ productId: 'prod-shield', insurerId: 'ins-acme', productName: 'Acme Health Shield Plus', uinRaw }],
 });
 
 function referenceStub(registry) {
@@ -37,8 +37,8 @@ function referenceStub(registry) {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
 }
 
-async function world(t, { canonicalName = 'Acme Health Insurance Company Limited', importRegistry = true } = {}) {
-  const stub = await referenceStub(registryFor(canonicalName));
+async function world(t, { canonicalName = 'Acme Health Insurance Company Limited', importRegistry = true, uinRaw = UIN_RAW } = {}) {
+  const stub = await referenceStub(registryFor(canonicalName, uinRaw));
   t.after(() => new Promise(resolve => stub.server.close(resolve)));
   fixture.pages = [BROCHURE.map(text => ({ text, tag: 'paragraph' })), [{ text: 'Schedule of benefits', tag: 'paragraph' }]];
   const env = { HOLDINGS_ENABLED: 'true', REFERENCE_DATA_ENABLED: 'true', REFERENCE_DATA_BASE_URL: `http://127.0.0.1:${stub.port}`, REFERENCE_DATA_API_KEY: 'test-key-not-real' };
@@ -52,8 +52,8 @@ async function world(t, { canonicalName = 'Acme Health Insurance Company Limited
   await app.database.run('INSERT INTO policy_holdings (id, household_id, document_id, kind, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)', [holdingId, s.householdId, s.documentId, 'retail_health', 'uploaded', at, at]);
   const services = createBackendServices(app.database, { env });
   // The reference client rejects an insurer without a name, so a nameless insurer is seeded straight into the snapshot the app reads.
-  if (importRegistry && canonicalName === '') {
-    const body = registryFor('');
+  if (importRegistry && (canonicalName === '' || uinRaw !== UIN_RAW)) {
+    const body = registryFor(canonicalName, uinRaw);
     await services.referenceCache.put({ key: REGISTRY_CACHE_KEY, body, signature: signatureFor(body), ttlMs: 60_000 });
   } else if (importRegistry) await services.holdingProducts.importRegistry();
   const setup = (token = s.token) => app.call(`/api/v1/holdings/${holdingId}/setup`, { token });
@@ -149,4 +149,35 @@ test('f: confirm stays server-side; a client uin or insurerSlug is refused and t
 test('g: no registry snapshot or no candidate gives an empty items list', opts, async t => {
   const noRegistry = await world(t, { importRegistry: false });
   assert.deepEqual((await noRegistry.setup()).data.items, []);
+});
+
+test('T1: the card uin is null, never an empty string, when the registry holds none or an invalid one', () => {
+  // Raw registry value -> card value. Separators and case are normalised exactly as confirmProduct stores them; anything that
+  // still fails ^[A-Z0-9]{8,24}$ afterwards is dropped whole, never trimmed or cut to fit.
+  const table = [
+    [undefined, null], [null, null], ['', null], ['   ', null], [42, null],
+    ['AB12CD34EF', 'AB12CD34EF'], ['SYNTH-UIN-0001', 'SYNTHUIN0001'],
+    ['AB12CD3', null], ['ABCDEFG', null], ['A'.repeat(24), 'A'.repeat(24)], ['A'.repeat(25), null],
+    ['AB12CD34EF!', null], ['AB12#CD34EF', null], ['AB12CD34\u00e9', null],
+  ];
+  for (const [raw, expected] of table) {
+    const uin = cardUinFor(raw);
+    assert.equal(uin, expected, JSON.stringify(raw));
+    if (uin !== null) assert.match(uin, /^[A-Z0-9]{8,24}$/);
+  }
+});
+
+test('T1: a registry product with no UIN gives uin null in the setup item, never an empty string', opts, async t => {
+  const w = await world(t, { uinRaw: '' });
+  const response = await w.setup();
+  assert.equal(response.status, 200);
+  const item = response.data.items[0];
+  assert.equal(item.uin, null);
+  assert.deepEqual(Object.keys(item), KEYS);
+  assert.equal(JSON.stringify(response.data).includes('"uin":""'), false);
+});
+
+test('T1: a registry product with an invalid UIN gives uin null in the setup item', opts, async t => {
+  const w = await world(t, { uinRaw: 'AB12' });
+  assert.equal((await w.setup()).data.items[0].uin, null);
 });

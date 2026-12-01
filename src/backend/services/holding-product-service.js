@@ -48,6 +48,15 @@ export const exportCacheKey = uin => cacheKeyFor('products.exportByUin', { uin }
 // UINs on policy documents are letters and digits only; registry rows may carry separators.
 const profileUin = value => (typeof value === 'string' ? value.toUpperCase().replace(/[\s/._-]/g, '') : '');
 
+// The confirm card shows the same normalised UIN that confirmProduct stores, or null. Why null and not '': the app schema reads
+// ^[A-Z0-9]{8,24}$ or null, and an empty string would fail it. A value that fails the pattern after normalisation is dropped whole,
+// never trimmed or cut to fit, so the card can never show a UIN the registry did not hold.
+const CARD_UIN = /^[A-Z0-9]{8,24}$/;
+export const cardUinFor = value => {
+  const uin = profileUin(value);
+  return CARD_UIN.test(uin) ? uin : null;
+};
+
 // No cut after an abbreviation or numbering label ("Rs. 5,00,000", "No. 3", "Sec. 4"), after a list label at line or clause start ("e.", "4.", "iv."),
 // or after a colon that ends a short heading ("Section 3: Exclusions", at most 4 words since line start).
 const LIST_LABEL = String.raw`(?:^|[.;:]\s|\()(?:[a-zA-Z]|[ivxlIVXL]{1,4}|\d{1,2})`;
@@ -185,7 +194,7 @@ export function createHoldingProductService({
       const candidates = withCardFields
         ? found.map(candidate => {
           const product = products.get(candidate.candidateId);
-          return Object.freeze({ ...candidate, uin: profileUin(product?.uinRaw), insurerSlug: insurerSlugFor(insurers.get(product?.insurerId)?.canonicalName) });
+          return Object.freeze({ ...candidate, uin: cardUinFor(product?.uinRaw), insurerSlug: insurerSlugFor(insurers.get(product?.insurerId)?.canonicalName) });
         })
         : found;
       if (candidates.length > 0) await markInsurerPending({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id });
