@@ -1,0 +1,17 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v1",
+    "step": "confirm_people",
+    "revision": 0,
+    "legalReview": "pending",
+    "jobs": {
+      "reading": "running",
+      "wording": "running"
+    },
+    "reading": "running",
+    "prompt": "We are reading your policy. Your family list will show up here once it is read.",
+    "items": [],
+    "members": []
+  }
+}

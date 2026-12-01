@@ -1,0 +1,24 @@
+{
+  "status": 200,
+  "body": {
+    "version": "holding-setup/v1",
+    "step": "confirm_policy",
+    "revision": 0,
+    "legalReview": "pending",
+    "prompt": "Is this the right policy?",
+    "why": "We read this from your policy document. Please check it before we go on.",
+    "items": [],
+    "buttons": [
+      {
+        "kind": "confirm",
+        "value": "confirm",
+        "label": "Yes, this is my policy"
+      }
+    ],
+    "jobs": {
+      "reading": "done",
+      "wording": "done"
+    },
+    "members": []
+  }
+}

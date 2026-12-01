@@ -1,0 +1,9 @@
+{
+  "status": 404,
+  "body": {
+    "error": {
+      "code": "CHAT_THREAD_NOT_FOUND",
+      "message": "The chat thread was not found."
+    }
+  }
+}

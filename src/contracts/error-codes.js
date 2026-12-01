@@ -86,6 +86,17 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   // Chat v0 (P7a): deterministic cited lookup, no model.
   CHAT_REQUEST_INVALID: entry(400, 'request', false),
   CHAT_NOT_CONFIGURED: entry(503, 'configuration', false),
+  // Client-facing codes registered by T10 (frontend contract). TIMEOUT and FAILED are only sent as the SSE `error` event
+  // of an open chat stream, so they have no HTTP status.
+  CHAT_THREAD_NOT_FOUND: entry(404, 'not_found', false),
+  CHAT_TURN_TIMEOUT: entry(null, 'capacity', true),
+  CHAT_TURN_FAILED: entry(null, 'provider', true),
+  MEMORY_DISABLED: entry(503, 'configuration', false),
+  CONSENT_EXPIRED: entry(409, 'conflict', false),
+  PAYMENT_REQUIRED: entry(402, 'authorization', false),
+  HOLDING_PRODUCT_SEARCH_INVALID: entry(400, 'request', false),
+  DATABASE_UNAVAILABLE: entry(503, 'capacity', true),
+  CONSENT_SCOPES_REQUIRED: entry(400, 'request', false),
   // Policy profile (policy facts slice 1, ADR 0024): identity of a policy read from a document and confirmed by its owner.
   // Already thrown by policy-structuring-service.js (409) and named in the route file; it was missing from this registry (found by p1a-error-codes).
   STRUCTURING_RESTART_REQUIRED: entry(409, 'conflict', false),

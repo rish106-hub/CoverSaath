@@ -1,0 +1,9 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "CONSENT_REQUIRED",
+      "message": "Active consent is required before this information can be stored."
+    }
+  }
+}

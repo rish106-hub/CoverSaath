@@ -62,7 +62,7 @@ export class ConsentRepository {
   }
 
   async grant({ id: grantId = id('consent'), householdId, subjectAdultId, grantedToActor = 'knowvia-local', purpose, noticeVersion = 'v1', evidenceMethod = 'typed', expiresAt = null, scopes = [] }) {
-    if (!scopes.length) throw new Error('At least one consent scope is required.');
+    if (!scopes.length) throw Object.assign(new Error('At least one consent scope is required.'), { code: 'CONSENT_SCOPES_REQUIRED', statusCode: 400 });
     const db = this.database;
     const at = this.clock().toISOString();
     await db.transaction(async () => {
