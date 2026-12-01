@@ -17,13 +17,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  verify:
-    name: verify
+  # The suite is split into 4 shards on separate runners (node --test-shard), each with its own throwaway PostgreSQL.
+  # One runner took 20-30 minutes on 2026-12-01; four take about a quarter of that.
+  tests:
+    name: tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
-    # 30, not 15: the full suite took 7-14 minutes on recent green runs and three runs on 2026-11-28 were cut at 15.
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     # Throwaway PostgreSQL for tests only (ADR 0004 D1, D9). Trust auth is
     # reachable only from this job's runner; it holds synthetic data only.
     services:
@@ -59,8 +64,33 @@ jobs:
       - name: Install dependencies from lockfile
         run: npm ci
 
-      - name: Run project checks (architecture, tests, entry point)
-        run: npm run check
+      # Same file list as `npm test`; each shard runs a quarter of the files.
+      - name: Run tests (shard ${{ matrix.shard }} of 4)
+        run: node --test --test-shard=${{ matrix.shard }}/4 tests/*.test.mjs tests/evals/*.test.mjs
+
+  static:
+    name: static
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      - name: Architecture boundaries and entry point
+        run: npm run check:architecture && npm run build
 
       - name: Run safety evaluations
         run: npm run eval:safety
@@ -68,6 +98,24 @@ jobs:
       # Offline chat-quality eval: synthetic pack, stub model, no network. A chat regression fails the merge gate.
       - name: Chat quality eval
         run: node scripts/eval-chat-quality.mjs
+
+  # The required check. It passes only when every test shard and the static job passed, so `npm run check` is still
+  # fully covered (architecture + all tests + entry point) and the check name stays "CI / verify".
+  verify:
+    name: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [tests, static]
+    if: always()
+    permissions: {}
+    steps:
+      - name: Require every shard and the static job to pass
+        env:
+          TESTS: ${{ needs.tests.result }}
+          STATIC: ${{ needs.static.result }}
+        run: |
+          echo "tests=$TESTS static=$STATIC"
+          [ "$TESTS" = success ] && [ "$STATIC" = success ]
 
   hygiene:
     name: hygiene
