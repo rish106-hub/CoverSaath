@@ -47,7 +47,7 @@ const KEY_ALIAS = Object.freeze({ base_sum_insured: 'sum_insured', room_rent: 'r
 
 // A waiting-period fact answers a "from day one" question with a plain No, because any waiting period above zero days means cover does not start on day one.
 const WAITING_KEYS = new Set(['waiting_initial', 'waiting_ped', 'waiting_maternity', 'waiting_specific']);
-const DAY_ONE_QUESTION = /\bday\s*(one|1)\b|\bfrom\s+the\s+(start|beginning|first\s+day)\b|\bimmediately\b|\bright\s+away\b|\bno\s+waiting\b/i;
+export const DAY_ONE_QUESTION = /\bday\s*(one|1)\b|\bfrom\s+the\s+(start|beginning|first\s+day)\b|\bimmediately\b|\bright\s+away\b|\bno\s+waiting\b/i;
 
 /** The registry keys that have a phrase, aliases included. */
 export const PHRASED_FACT_KEYS = Object.freeze([...Object.keys(STATEMENT_STEM), ...Object.keys(KEY_ALIAS)]);
