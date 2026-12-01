@@ -6,6 +6,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { stripLeadingYesNo } from '../src/backend/services/chat-v1-service.js';
 import { createOfflineChat, stubAgent } from '../scripts/lib/chat-quality-harness.mjs';
 import { VERDICT_CLOCK, VERDICT_FACTS, withVerdictFacts } from './fixtures/chat-quality/verdict-facts-v1.mjs';
 
@@ -243,4 +244,19 @@ test('fix h: a member question, or facts of two holdings, is depends unless the 
   assert.equal(two.answer.card.verdict, 'depends', two.answer.answer);
   const plainTwo = await askOne('Is room rent covered?', { env: FLAG_ON, ownFacts: roomOnly, clock: VERDICT_CLOCK, holdingIds: ['hold-a', 'hold-b'] });
   assert.equal(plainTwo.answer.card.verdict, 'depends', plainTwo.answer.answer);
+});
+
+test('round 2 (14c): a hyphen before a letter and a number after the full stop are not strip points', async () => {
+  for (const text of ['No-claim bonus is added each year.', 'Nahi-claim wording stays.']) {
+    assert.equal((await askModel(text)).answer.answer, `${DEPENDS_LEAD}${text}`, text);
+  }
+  assert.equal((await askModel('No - it is not listed.')).answer.answer, `${DEPENDS_LEAD}It is not listed.`);
+});
+
+test('round 2 (14c): stripLeadingYesNo leaves "No. 3 of the schedule" and "No-claim bonus" alone', () => {
+  assert.equal(stripLeadingYesNo('No. 3 of the schedule lists it.'), 'No. 3 of the schedule lists it.');
+  assert.equal(stripLeadingYesNo('No-claim bonus is added each year.'), 'No-claim bonus is added each year.');
+  assert.equal(stripLeadingYesNo('No, it is not listed.'), 'It is not listed.');
+  assert.equal(stripLeadingYesNo('Yes. It is listed.'), 'It is listed.');
+  assert.equal(stripLeadingYesNo('Nahi - it is not listed.'), 'It is not listed.');
 });

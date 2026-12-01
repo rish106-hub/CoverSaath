@@ -163,7 +163,11 @@ test('tier gate: a quote without the value, a missing page, or a missing quote g
   assert.equal(flagged.ruleResult.verdict, 'covered');
   const insurerFlagged = run({ ...base, facts: [mk('room_rent_text', textOf('At Actuals'), { check: true, tier: 'ida_wording' })], quotes: { room_rent_text: 'Room Rent: At Actuals' } });
   assert.equal(insurerFlagged.ruleResult.verdict, 'depends');
-  assert.ok(cases['no place'].text.endsWith('As printed on your policy schedule.'));
+  // A reading that failed the as-printed gate is never described as "as printed" (round 2, 14b).
+  for (const [name, result] of Object.entries(cases)) {
+    assert.ok(!/As printed on your policy schedule/.test(result.text), `${name}: ${result.text}`);
+    assert.ok(result.text.endsWith('Read from your policy schedule, not yet confirmed by you.'), `${name}: ${result.text}`);
+  }
 });
 
 test('tier gate: a numeric value must be in the quote (a number inside a longer digit run does not count)', () => {
@@ -343,4 +347,17 @@ test('fix h: facts of two holdings, or a member question, give depends unless ev
   assert.equal(factVerdict(args([fact('h1', 'a')], new Set())).ruleResult.verdict, 'depends');
   assert.equal(factVerdict(args([fact('h1', 'a')], null)).ruleResult.verdict, 'depends');
   assert.equal(factVerdict(args([fact('h1', 'a'), fact('h2', 'b')], new Set(['h1', 'h2']))).ruleResult.verdict, 'depends');
+});
+
+test('round 2 (14a): the bool token must sit right after the label', () => {
+  const maternity = quote => run({ question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(false))], quotes: { maternity_covered: quote } });
+  assert.equal(maternity('Maternity: Rs 50,000 limit, no waiting for newborn').ruleResult.verdict, 'depends');
+  assert.equal(maternity('Maternity: Not covered').ruleResult.verdict, 'not_covered');
+  const dayCare = quote => run({ question: 'Is day care covered?', groups: [group('day_care_covered')], facts: [mk('day_care_covered', flag(false))], quotes: { day_care_covered: quote } });
+  assert.equal(dayCare('Day Care Procedures: 140 listed, no co-pay').ruleResult.verdict, 'depends');
+  assert.equal(dayCare('Day Care Procedures: No').ruleResult.verdict, 'not_covered');
+  const covered = quote => run({ question: 'Is day care covered?', groups: [group('day_care_covered')], facts: [mk('day_care_covered', flag(true))], quotes: { day_care_covered: quote } }).ruleResult.verdict;
+  assert.equal(covered('Day Care Procedures: 140 listed, covered'), 'depends');
+  assert.equal(covered('Day Care Procedures: Covered'), 'covered');
+  assert.equal(covered('Day Care Procedures: Not covered'), 'depends');
 });

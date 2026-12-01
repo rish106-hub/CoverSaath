@@ -78,16 +78,14 @@ export function askedEventAmountMinor(question) {
   return found.size === 1 ? [...found][0] : null;
 }
 
-// A bool reading holds only when the printed quote says the same thing: a positive token and no negative one for true, the reverse for false.
-// WHY negatives are removed before looking for a positive: "Not Covered" holds the word "covered".
-const NEGATIVE = /\bnot\s+(?:covered|available|included)\b|\bno\b|\bnil\b|\bexcluded\b/i;
-const POSITIVE = /\b(?:covered|yes|available|included)\b/i;
-const boolQuoteHolds = (flag, stem) => quote => {
-  const text = String(quote ?? '');
-  if (!stem.test(text)) return false;
-  const negative = NEGATIVE.test(text);
-  const positive = POSITIVE.test(text.replace(new RegExp(NEGATIVE.source, 'gi'), ' '));
-  return flag ? positive && !negative : negative && !positive;
+// A bool reading holds only when the token sits right after the label in the quote: "<stem>...: <token>". WHY: a token anywhere in the quote can belong to
+// another figure ("Maternity: Rs 50,000 limit, no waiting for newborn" holds "no" but does not say maternity is not covered). "Not covered" starts with "not", so
+// the positive pattern never matches it.
+const POSITIVE_TOKEN = '(?:covered|yes|available|included)';
+const NEGATIVE_TOKEN = '(?:not\\s+covered|not\\s+available|no|nil|excluded)';
+const boolQuoteHolds = (flag, stem) => {
+  const labelled = new RegExp(`(?:${stem.source})[^:]*:\\s*${flag ? POSITIVE_TOKEN : NEGATIVE_TOKEN}\\b`, 'i');
+  return quote => labelled.test(String(quote ?? ''));
 };
 
 const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type ?? null;
@@ -314,7 +312,9 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   });
   const lead = inputs[0].fact;
   const pages = [...new Set(inputs.map(item => place(item.fact)?.page).filter(page => Number.isInteger(page) && page >= 1))].sort((a, b) => a - b).slice(0, 2);
-  const source = sourceSentence(lead, pages, place(lead)?.page);
+  // An own reading that failed the as-printed gate is never called "as printed": the person is told it is not yet confirmed.
+  const unconfirmed = inputs.some(item => item.fact.sourceTier === 'own_pdf' && item.fact.status === 'extracted_unverified' && !asPrinted(item));
+  const source = sourceSentence(lead, pages, place(lead)?.page, unconfirmed);
   return {
     ruleResult: { ruleResultId: `fact_verdict:${factId(lead)}`, verdict, values, inputs: ruleInputs },
     text: `${result.reason}. ${source}.`,
@@ -323,11 +323,12 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
 }
 
 // The source sentence, chosen by the status and tier of the first input (FOR LEGAL REVIEW).
-function sourceSentence(fact, ownPages, leadPage) {
+function sourceSentence(fact, ownPages, leadPage, unconfirmed = false) {
   const withPage = (text, page) => (Number.isInteger(page) && page >= 1 ? `${text}, page ${page}` : text);
   if (fact.status === 'user_confirmed') return 'As confirmed by you';
   if (fact.status === 'reviewed_reference') return withPage("From the insurer's published terms", leadPage);
   if (fact.sourceTier === 'ida_wording') return withPage("From the insurer's wording", leadPage);
+  if (unconfirmed) return 'Read from your policy schedule, not yet confirmed by you';
   if (ownPages.length === 0) return 'As printed on your policy schedule';
   return `As printed on your policy schedule, ${ownPages.length === 1 ? `page ${ownPages[0]}` : `pages ${ownPages[0]} and ${ownPages[1]}`}`;
 }

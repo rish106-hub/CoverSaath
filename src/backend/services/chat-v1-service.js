@@ -393,7 +393,8 @@ function restoreMemberWords(text, replaced) {
 // ADR 0045 D1: a model answer never leads with a verdict. A leading yes or no word is removed and the next letter capitalised; the card builder then adds the
 // code-owned lead (always Depends for a model answer). WHY punctuation is required: "No co-payment applies" starts with the word "No" but is not a verdict, so only
 // "No," / "No." / "Nahi:" style openers are removed. A text that is only a yes/no word is not used at all (VERDICT_WORD_ONLY): the row's deterministic text stands.
-const LEADING_YES_NO = /^(?:yes|no|haan|nahi|nahin)\s*[,.:;\u2014\u2013-]+\s*/i;
+// WHY: a hyphen only counts when no word follows it ("No-claim bonus" stays), and a number after the punctuation ("No. 3 of the schedule") is part of the sentence.
+const LEADING_YES_NO = /^(?:yes|no|haan|nahi|nahin)\s*(?:[,.:;\u2014\u2013]|-(?!\w))+(?!\s*\d)\s*/i;
 const VERDICT_WORD_ONLY = /^(?:yes|no|haan|nahi|nahin)\s*[,.:;\u2014\u2013-]*$/i;
 export function stripLeadingYesNo(text) {
   const original = String(text ?? '');
