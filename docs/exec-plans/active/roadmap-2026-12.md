@@ -406,3 +406,12 @@ The app already has the payments BFF and the pay sequence on `origin/main` (`src
 | Date | Step | Result |
 |---|---|---|
 | 2026-12-01 | Roadmap written | proposed; no code, no paid call; facts from `origin/main` 358b10a (backend), 0965ffe (app) |
+
+## Owner decisions (2026-12-01)
+Owner answered "rec all": every recommended answer in section 8 is accepted.
+1. The $3 cap is the eval budget only; held amounts count until RM1.2 releases them. Production chat gets its own daily cap (`CHAT_DAILY_BUDGET_USD`, default 0.5) plus a daily spend alert.
+2. Setup v2 split accepted: step 4 "conditions told to the insurer" (prefilled), optional step 5 "not told" (waits for legal review; RM6 can ship without it).
+3. Insurer name tiles at launch; logos only from owner-approved files, each FOR LEGAL REVIEW.
+4. No digest rebuild spend now; decide after RM1.
+5. Code answers are paced (0.8-1.2 s), listing only stages that really ran, behind an app setting that can be turned off.
+Follow-up asked by the owner: research workflow, architecture and user journeys of aligned apps (fintech, tax, insurance, UPI, credit card) and fold the findings into RM2-RM4 (`docs/research/aligned-apps-ux-2026-12.md`).
