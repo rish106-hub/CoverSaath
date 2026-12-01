@@ -97,11 +97,12 @@ function usableHeadline(candidate, answer, evidence) {
  *   conditions:  [{ kind, text, sourceIds | ref, ruleResultId? }] (ref names a wording item);  the guard checks citations and numbers (C1, C3).
  *   verdictLead: true adds the code-owned lead of the card's final verdict ("Yes." / "No." / "Depends - check with your insurer.") before the text (ADR 0045).
  *                No lead on an `unknown` card. The headline and explanation are split from the text WITHOUT the lead.
+ *   caseQuestion: S2 case question; with claimNote and an unknown verdict the line is still appended to the answer text (not to card.claimNote).
  *   claimNote:   true adds the fixed claim line to the card (`claimNote`) and at the end of the answer, on a card that has a verdict (ADR 0045 D6).
  *   headline:    optional model headline. Used as the card headline only when every number in it is in the answer or in the evidence
  *                (N10, same number rules as guard C3, through number-normaliser.js); otherwise it is dropped and the first sentence stands.
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null, verdictLead = false, claimNote = false }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null, verdictLead = false, claimNote = false, caseQuestion = false }) {
   const evidence = {};
   const sources = [];
   const sourceIdByRef = new Map();
@@ -149,6 +150,8 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
   // The lead and the claim line come from the final card verdict only, so the lead and the verdict cannot disagree. Without either option the answer is the text, untouched.
   if (verdictLead && finalVerdict !== 'unknown') answer = `${ANSWER_CARD_VERDICT_LEADS[finalVerdict]} ${answer}`;
   if (claimNote && finalVerdict !== 'unknown') answer = `${answer}\n\n${FINAL_CLAIM_DECISION_LINE}`;
+  // S2: a case question with no decided verdict still ends with the claim line in the answer text (card.claimNote stays unset), so it never reads as a claim promise.
+  else if (claimNote && caseQuestion) answer = `${answer}\n\n${FINAL_CLAIM_DECISION_LINE}`;
   const card = {
     contract: ANSWER_CARD_CONTRACT,
     status: found ? 'evidence_found' : 'unknown',

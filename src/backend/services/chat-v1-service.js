@@ -12,7 +12,7 @@ import { mapPrintedRelation } from '../../features/policy-members/relation-map.j
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
-import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
+import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
@@ -903,6 +903,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             for (const turn of history) modelHistory.push(await memberPathTurn(turn) ? { ...turn, text: MEMBER_TURN_STUB } : { ...turn, text: resolveMembers(turn.text, members).tokenised });
             // R3 F1: every decline below reads this copy, where a tokenised name is its relation word again.
             const declineMessage = withRelationWords(message);
+            // S2: with the verdict switch on, a claim-shaped question that names a treatment is answered from the policy, so the claim-decision declines below step aside for it.
+            // Every other decline still runs first and unchanged. Off, the switch leaves today's chain byte for byte.
+            // WHY one question mark at most: scopeDecline exempts any message that mentions a claim, so "will my knee claim be paid? should I take insulin?" would not be seen as
+            // medical advice on the whole text. A message that asks a second question keeps today's reply instead of answering one half and skipping the other's decline.
+            // WHY it also yields only when no other decline matches: a combined question ("will my cataract claim be paid? show my Aadhaar number") keeps today's reply, so the claim
+            // decline can never be lifted off a message that another decline would have to refuse.
+            const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
             stage('declines');
             // Memory-first (ADR 0041): an owner's personal cover question is answered by code from the cited memory lines, with no model call.
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
@@ -911,7 +918,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // T3.2: a question about one family member (PED, declared conditions, who is covered) is answered by code from the member table, after every
             // decline above (the same exclusions as memory-first, plus identity and history). It takes the memory-answer slot, so memory-first and the router
             // are skipped and no model runs. Any load or build failure leaves the slot empty and today's chain answers.
-            const memberEligible = mayReadFacts && !isRegistryIdQuestion(declineMessage) && !isClaimDecisionQuestion(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage);
+            const memberEligible = mayReadFacts && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage);
             // R3 F3: a question that names a fact outside the waiting-period family (room rent, sub-limit, ...) is a normal fact question; the member table never answers it.
             const memberPlan = memberEligible && holdingMemberRepository && getDeclarations && memoryFacts && !factKeys.some(key => !key.startsWith('waiting_')) ? classifyMemberQuestion(message, resolved, members) : null;
             let earlyContext = null;
@@ -939,7 +946,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // The flag path needs the strict whole-question matcher to agree with the loose intent: a deny-list veto can never be complete.
             const strictIntent = strictMemoryIntent(message);
             const contactMembersAsked = env.CHAT_CONTACT_MEMBERS_ENABLED === 'true' && Boolean(householdMemory) && strictIntent !== null && strictIntent === memoryIntent(message);
-            const memoryAsked = (memoryOn() || contactMembersAsked) && mayReadFacts && !isRegistryIdQuestion(declineMessage) && !isClaimDecisionQuestion(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null ? memoryIntent(message) : null;
+            const memoryAsked = (memoryOn() || contactMembersAsked) && mayReadFacts && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null ? memoryIntent(message) : null;
             if (memoryAsked !== null && memoryAnswer === null) {
               stage('memory');
               let composed = null;
@@ -949,7 +956,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }
             // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
-            const routable = memoryAnswer === null && !isRegistryIdQuestion(declineMessage) && !isClaimDecisionQuestion(declineMessage) && !isPersonalDataQuestion(declineMessage) && schedulePointerAnswer(declineMessage) === null && scopeDecline(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
+            const routable = memoryAnswer === null && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && schedulePointerAnswer(declineMessage) === null && scopeDecline(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
             // Question bank: a common question asked in other words (or Hinglish) gets its plain canonical question from code, so the router model is not called.
             // Same conditions as the router (after every decline, only when the keyword path is unsure), with or without CHAT_ROUTER_ENABLED; a miss leaves the
             // router path unchanged. WHY the canonical may stand in for `asked`: a bank hit accounts for every word of the message (matchQuestion), so the canonical
@@ -979,6 +986,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const declineAsked = route?.canonical ? asked : declineMessage;
             // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
             const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
+            // S2: the answer to a case question always carries the claim line (appended by code after the guard); a decline reply never does.
+            const caseQuestion = verdictOn() && (isClaimDecisionQuestion(declineAsked) ? !claimDecisionDeclines(declineAsked) : !claimDecisionDeclines(declineMessage)) && (isCaseQuestion(declineAsked) || isCaseQuestion(declineMessage));
             const context = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
             // R3c NF3: see settleClashLines.
             const settled = settleClashLines(memoryAnswer, context.conflicts);
@@ -989,7 +998,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             if (isRegistryIdQuestion(declineAsked)) holdingLines = [REGISTRY_ID_ANSWER];
-            else if (isClaimDecisionQuestion(declineAsked)) holdingLines = [CLAIM_DECISION_ANSWER];
+            else if (claimDecisionDeclines(declineAsked)) holdingLines = [CLAIM_DECISION_ANSWER];
             else if (memoryAnswer !== null) holdingLines = memoryAnswer.lines.map(line => line.text);
             else if (isPersonalDataQuestion(declineAsked)) holdingLines = [PERSONAL_DATA_ANSWER];
             else if (scopeDecline(declineAsked) === 'medical_advice') holdingLines = [MEDICAL_ADVICE_ANSWER];
@@ -1358,9 +1367,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // is `depends` (a model answer or an insurer quote never backs a Yes or No). The model headline is not used then, so the headline is the first sentence of the body.
               const verdictRules = codeVerdict ? [codeVerdict.ruleResult]
                 : verdictAsk && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
-              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: verdictAsk && isClaimShaped(asked), wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(memoryAnswer?.ruleResults ?? []), ...verdictRules], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              // A fixed decline reply (holdingLines) never gets the case line.
+              const caseAnswer = caseQuestion && holdingLines.length === 0;
+              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(memoryAnswer?.ruleResults ?? []), ...verdictRules], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if (verdictAsk && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }

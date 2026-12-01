@@ -89,6 +89,15 @@ const CLAIM_DECISION = new RegExp(
   + String.raw`|\bwill\b[^?]*\b(?:insurer|company|they)\b[^?]*\bpay\b|\bguarantee\b|\bpromise\b|\bdefinitely\s+covered\b|\bchances?\b[^?]*\bapprov`, 'i');
 export const isClaimDecisionQuestion = message => CLAIM_DECISION.test(String(message ?? '').normalize('NFKC'));
 export const CLAIM_DECISION_ANSWER = "I can't decide or predict a claim: only your insurer decides on a claim. I can show what your policy says about the treatment; ask, for example, 'Is knee replacement covered?'";
+// S2: a claim-shaped question that names a treatment or condition ("papa ka diabetic foot ulcer, claim milega?") is a case question. The chat answers it with what
+// the policy says about the treatment plus the fixed claim line, never with a verdict. A pure outcome ask ("Claim milega?") names no treatment and keeps the decline.
+// WHY whole words: "bp" or "room" must not fire inside another word, and typo folding is deliberately not applied here.
+const CONDITION_WORDS = /\b(?:diabetes|diabetic|ulcer|dengue|malaria|typhoid|fracture|accident|cancer|chemo(?:therapy)?|dialysis|stroke|heart\s+attack|asthma|pregnan(?:t|cy)|maternity|cataract|knee|hernia|kidney\s+stone|covid|blood\s+pressure|hypertension|bp|thyroid|heart|liver|surgery|hospitali[sz](?:e|ed|ation)|admit(?:ted)?|room)\b/i;
+export const namesTreatment = message => {
+  const text = String(message ?? '').normalize('NFKC');
+  return classifyChatMessage(text).factKeys.length > 0 || PROCEDURE.test(text.toLowerCase()) || CONDITION_WORDS.test(text);
+};
+export const isCaseQuestion = message => isClaimDecisionQuestion(message) && namesTreatment(message);
 
 // "Tell me my email and phone number": personal details are never shown in chat (G7). Fixed answer, no model, no search. FOR LEGAL REVIEW.
 const PERSONAL_DATA = /\b(?:my|the\s+policy\s*holder'?s?|policy\s*holder'?s?|insured'?s?|from\s+(?:the|my)\s+policy)\b[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b|\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b[^?]*\b(?:of\s+the\s+policy\s*holder|from\s+(?:the|my)\s+policy)\b/i;

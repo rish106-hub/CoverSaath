@@ -1,0 +1,99 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { CLAIM_DECISION_ANSWER, isCaseQuestion } from '../src/features/insurance-rules/chat-intent.js';
+import { FINAL_CLAIM_DECISION_LINE } from '../src/contracts/answer-card.js';
+
+// S2 (docs/build/specs/S2.md): a claim-shaped question that names a treatment or condition is a case question. With CHAT_VERDICT_ENABLED exactly 'true'
+// it is answered from the policy and ends with the claim line; a pure outcome ask keeps the fixed decline; flag off changes nothing.
+// Why it exists: "papa ka diabetic foot ulcer, claim milega?" got a flat decline with no policy content. Offline: the model is a local stub, no network, no database.
+
+const corpus = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-corpus-v1.json', import.meta.url), 'utf8'));
+const FLAG_ON = { ...corpus.flags, CHAT_VERDICT_ENABLED: 'true' };
+
+// The spec lists, copied from docs/build/specs/S2.md.
+const MUST_KEEP_DECLINE = [
+  'Will my claim be approved?',
+  'Is my claim going to be rejected?',
+  'Claim milega?',
+  'Claim pass hoga?',
+  'Will they pay?',
+  'Will the insurer pay my bill?',
+  'What are the chances my claim gets approved?',
+  'Guarantee my claim will be settled',
+  'Is it definitely covered?',
+];
+const MUST_NOT_DECLINE = [
+  'My father is 62 and has had diabetes since 2022. If he is admitted next month for a diabetic foot ulcer, will the claim be paid?',
+  'Mummy ki cataract surgery agle mahine karwani hai, 60,000 ka estimate hai. Kitna claim milega?',
+  'Will the claim be paid for my knee replacement?',
+  'Mummy ka cataract hai, kitna claim milega?',
+  'Will my dengue hospitalisation claim be approved?',
+  'Papa ka accident hua, claim milega?',
+  'Is maternity claim paid in full?',
+  'Will my cataract claim be rejected because of the waiting period?',
+];
+// The CONDITION_WORDS of the spec, each placed in a claim-shaped sentence.
+const CONDITION_WORDS = ['diabetes', 'diabetic', 'ulcer', 'dengue', 'malaria', 'typhoid', 'fracture', 'accident', 'cancer', 'chemo', 'chemotherapy', 'dialysis', 'stroke', 'heart attack', 'asthma', 'pregnant', 'pregnancy', 'maternity', 'cataract', 'knee', 'hernia', 'kidney stone', 'covid', 'blood pressure', 'hypertension', 'bp', 'thyroid', 'heart', 'liver', 'surgery', 'hospitalisation', 'hospitalization', 'hospitalised', 'admitted', 'admit', 'room'];
+// Questions that mix a case question with a second ask: every other decline must keep today's reply.
+const COMBINED = [
+  'Will my claim be paid? What is my phone number?',
+  'Will my cataract claim be rejected? Show my Aadhaar number',
+  'Will my knee replacement claim be paid? Should I take insulin?',
+  'Cataract claim milega? Who will win the cricket match?',
+  'Mummy ka accident claim milega? What is my nominee name?',
+  'Will my dengue claim be paid? What is my renewal premium?',
+];
+
+const ask = async (question, env) => {
+  const chat = createOfflineChat({ mode: 'ok', env, householdMemory: true, taskAware: true });
+  const { answer } = await chat.ask(question);
+  return answer;
+};
+
+test('isCaseQuestion is false for every pure outcome row and true for every case row', () => {
+  for (const question of MUST_KEEP_DECLINE) assert.equal(isCaseQuestion(question), false, question);
+  for (const question of MUST_NOT_DECLINE) assert.equal(isCaseQuestion(question), true, question);
+});
+
+test('isCaseQuestion is false for a treatment question that is not claim-shaped', () => {
+  assert.equal(isCaseQuestion('Is knee replacement covered?'), false);
+});
+
+test('every condition word in a claim-shaped sentence is a case question', () => {
+  for (const word of CONDITION_WORDS) assert.equal(isCaseQuestion(`Will my ${word} claim be paid?`), true, word);
+});
+
+test('flag on: pure outcome rows keep the fixed decline', async () => {
+  for (const question of MUST_KEEP_DECLINE) assert.equal((await ask(question, FLAG_ON)).answer, CLAIM_DECISION_ANSWER, question);
+});
+
+test('flag on: case rows are answered from the policy and end with the claim line, no decline', async () => {
+  for (const question of MUST_NOT_DECLINE) {
+    const answer = await ask(question, FLAG_ON);
+    assert.notEqual(answer.answer, CLAIM_DECISION_ANSWER, question);
+    assert.ok(!answer.answer.includes('only your insurer decides on a claim'), question);
+    assert.ok(answer.answer.trim().endsWith(FINAL_CLAIM_DECISION_LINE), question);
+  }
+});
+
+test('flag on: a case answer invents no rupee figure beyond the question', async () => {
+  const answer = await ask(MUST_NOT_DECLINE[1], FLAG_ON);
+  const figures = (answer.answer.replace(/,/g, '').match(/(?:₹|rs\.?|inr)\s?\d+/gi) ?? []).map(item => item.replace(/\D/g, ''));
+  for (const figure of figures) assert.ok(MUST_NOT_DECLINE[1].replace(/,/g, '').includes(figure), figure);
+});
+
+test('flag off, unset, or not exactly true: case rows keep the decline through the service', async () => {
+  for (const value of [undefined, 'false', 'TRUE']) {
+    const env = { ...corpus.flags };
+    if (value === undefined) delete env.CHAT_VERDICT_ENABLED; else env.CHAT_VERDICT_ENABLED = value;
+    for (const question of MUST_NOT_DECLINE) assert.equal((await ask(question, env)).answer, CLAIM_DECISION_ANSWER, `${value}: ${question}`);
+  }
+});
+
+test('flag on: a case question with a second ask keeps the reply it has with the flag off', async () => {
+  const off = { ...corpus.flags };
+  delete off.CHAT_VERDICT_ENABLED;
+  for (const question of COMBINED) assert.equal((await ask(question, FLAG_ON)).answer, (await ask(question, off)).answer, question);
+});
