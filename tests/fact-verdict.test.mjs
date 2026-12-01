@@ -71,15 +71,15 @@ const rows = [
   ['maternity: wait not ended', { question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(true)), mk('waiting_maternity', days(730)), START()] }, 'depends', 'Your policy schedule lists maternity as covered after a 730-day waiting period; counted from the policy start on your schedule, it ends on 1 Jan 2028. '],
   ['maternity: wait ended', { question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(true)), mk('waiting_maternity', days(30)), START()] }, 'covered', 'Your policy schedule lists maternity as covered. '],
   ['maternity: wait, no start date', { question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(true)), mk('waiting_maternity', days(730))] }, 'depends', 'Your policy schedule lists maternity as covered after a 730-day waiting period. '],
-  ['maternity: not covered', { question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(false))] }, 'not_covered', 'Your policy schedule lists maternity as not covered. '],
+  ['maternity: not covered', { question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(false))], quotes: { maternity_covered: 'Maternity Cover: Not covered' } }, 'not_covered', 'Your policy schedule lists maternity as not covered. '],
   ['maternity: wait only', { question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('waiting_maternity', days(730))] }, 'depends', 'Your policy has a 730-day waiting period for maternity. '],
   ['maternity: beyond facts', { question: 'Is the delivery of twins covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(true))], beyondFacts: true }, 'depends', 'Your policy schedule lists maternity as covered; whether this exact treatment is included is set out in your policy wording. '],
   ['day care: covered', { question: 'Is day care covered?', groups: [group('day_care_covered')], facts: [mk('day_care_covered', flag(true))] }, 'covered', 'Your policy schedule lists day-care procedures as covered. '],
   ['day care: beyond facts', { question: 'Is day-care chemotherapy covered?', groups: [group('day_care_covered')], facts: [mk('day_care_covered', flag(true))], beyondFacts: true }, 'depends', 'Your policy schedule lists day-care procedures as covered; whether this exact treatment is included is set out in your policy wording. '],
-  ['day care: not covered', { question: 'Is day care covered?', groups: [group('day_care_covered')], facts: [mk('day_care_covered', flag(false))], beyondFacts: true }, 'not_covered', 'Your policy schedule lists day-care procedures as not covered. '],
+  ['day care: not covered', { question: 'Is day care covered?', groups: [group('day_care_covered')], facts: [mk('day_care_covered', flag(false))], beyondFacts: true, quotes: { day_care_covered: 'Day Care Procedures: Not Covered' } }, 'not_covered', 'Your policy schedule lists day-care procedures as not covered. '],
   ['mental health', { question: 'Is mental health covered?', groups: [group('mental_health_covered')], facts: [mk('mental_health_covered', flag(true))] }, 'covered', 'Your policy schedule lists mental health treatment as covered. '],
   ['restoration', { question: 'Is restoration included?', groups: [group('restoration_available')], facts: [mk('restoration_available', flag(true))] }, 'covered', 'Your policy schedule lists restoring the sum insured after it is used up as covered. '],
-  ['cashless non-network', { question: 'Is cashless at a non-network hospital covered?', groups: [group('cashless_non_network')], facts: [mk('cashless_non_network', flag(false))] }, 'not_covered', 'Your policy schedule lists cashless treatment at non-network hospitals as not covered. '],
+  ['cashless non-network', { question: 'Is cashless at a non-network hospital covered?', groups: [group('cashless_non_network')], facts: [mk('cashless_non_network', flag(false))], quotes: { cashless_non_network: 'Cashless at non-network hospitals: No' } }, 'not_covered', 'Your policy schedule lists cashless treatment at non-network hospitals as not covered. '],
   ['co-pay on a "fully paid" ask', { question: ROOM_ASK, groups: [group('room_rent_text')], facts: [mk('room_rent_text', textOf('At Actuals')), mk('copay_percent', { bp: 2000 })], quotes: { room_rent_text: 'Room Rent: At Actuals' } }, 'depends', 'Your room rent is covered at actuals, so there is no per-day cap on the room, but you pay 20% of each claim yourself as co-payment. '],
   ['co-pay zone share', { question: ROOM_ASK, groups: [group('room_rent_text')], facts: [mk('room_rent_text', textOf('At Actuals')), mk('copay_zone_percent', { bp: 1250 })], quotes: { room_rent_text: 'Room Rent: At Actuals' } }, 'depends', 'Your room rent is covered at actuals, so there is no per-day cap on the room, but you pay 12.5% of each claim yourself as co-payment. '],
   ['deductible on a "fully paid" ask', { question: ROOM_ASK, groups: [group('room_rent_text')], facts: [mk('room_rent_text', textOf('At Actuals')), mk('deductible', money(25000))], quotes: { room_rent_text: 'Room Rent: At Actuals' } }, 'depends', 'Your room rent is covered at actuals, so there is no per-day cap on the room, but the first INR 25,000 of a claim is yours to pay as a deductible. '],
@@ -186,7 +186,8 @@ test('the same key with a different value on two holdings gives no decision', ()
   const facts = [mk('room_rent_text', textOf('At Actuals'), { id: 'a' }), { ...mk('room_rent_text', textOf('Category A'), { id: 'b' }), holdingId: 'h2' }];
   assert.equal(run({ question: ROOM_ASK, groups: [group('room_rent_text')], facts }), null);
   const agree = [mk('room_rent_text', textOf('At Actuals'), { id: 'a' }), { ...mk('room_rent_text', textOf('At Actuals'), { id: 'b' }), holdingId: 'h2' }];
-  assert.equal(run({ question: ROOM_ASK, groups: [group('room_rent_text')], facts: agree }).ruleResult.verdict, 'covered');
+  // The same value on two holdings is still two holdings: never a Yes or No.
+  assert.equal(run({ question: ROOM_ASK, groups: [group('room_rent_text')], facts: agree }).ruleResult.verdict, 'depends');
 });
 
 test('an open conflict on any topic key gives no decision', () => {
@@ -238,7 +239,7 @@ test('several distinct pages are named, at most two', () => {
   const places = new Map([['m1', { documentId: 'd', page: 6, quote: 'Maternity Cover: Yes' }], ['m2', { documentId: 'd', page: 7, quote: 'Waiting period: 30 days' }], ['id-policy_period', { documentId: 'd', page: 1, quote: 'Period of Insurance: 01/01/2026 to 31/12/2026' }]]);
   const result = factVerdict({ question: 'Is maternity covered?', topicGroups: [group('waiting_maternity', 'maternity_covered')], facts, conflictKeys: new Set(), places, today: TODAY, beyondFacts: false });
   assert.equal(result.ruleResult.verdict, 'covered');
-  assert.ok(result.text.endsWith('As printed on your policy schedule, pages 6 and 7.'), result.text);
+  assert.ok(result.text.endsWith('As printed on your policy schedule, pages 1 and 6.'), result.text);
 });
 
 test('amount parse: per-day amounts, "2 days" is not an amount, two different amounts give none', () => {
@@ -271,4 +272,75 @@ test('quote-holds-value is the shared check the service imports (numbers whole, 
 test('DAY_ONE_QUESTION is exported from the fact phrases', () => {
   for (const question of ['covered from day one?', 'from day 1', 'from the start', 'immediately', 'right away', 'no waiting']) assert.match(question, DAY_ONE_QUESTION);
   assert.doesNotMatch('Is maternity covered?', DAY_ONE_QUESTION);
+});
+
+// S1 fix round 1 (Opus review): rows 12 a-i of docs/build/evals/S1.md at the module level.
+const ROOM_Q = { question: ROOM_ASK, groups: [group('room_rent_text')] };
+const ACTUALS = () => mk('room_rent_text', textOf('At Actuals'));
+const ACTUALS_QUOTE = { room_rent_text: 'Room Rent: At Actuals' };
+
+test('fix c: a 100% or "without deduction" ask with a co-payment is depends with the co-pay clause', () => {
+  for (const question of ['Is room rent 100% covered?', 'Is room rent covered 100%?', 'Is room rent paid without any deduction?', 'Is room rent paid in full?', 'Is room rent paid with no deduction?']) {
+    const result = run({ question, groups: [group('room_rent_text')], facts: [ACTUALS(), mk('copay_percent', { bp: 2000 })], quotes: ACTUALS_QUOTE });
+    assert.equal(result.ruleResult.verdict, 'depends', question);
+    assert.match(result.text, /, but you pay 20% of each claim yourself as co-payment/, question);
+  }
+  assert.equal(run({ question: 'Is room rent covered?', groups: [group('room_rent_text')], facts: [ACTUALS(), mk('copay_percent', { bp: 2000 })], quotes: ACTUALS_QUOTE }).ruleResult.verdict, 'covered');
+});
+
+test('fix d: a bool needs a positive token and no negative one for true, the reverse for false', () => {
+  const ask = { question: 'Is day care covered?', groups: [group('day_care_covered')] };
+  const verdictFor = (value, quote) => run({ ...ask, facts: [mk('day_care_covered', flag(value))], quotes: { day_care_covered: quote } }).ruleResult.verdict;
+  assert.equal(verdictFor(false, 'Day Care Procedures: Covered'), 'depends');
+  assert.equal(verdictFor(true, 'Day Care Procedures: Not Covered'), 'depends');
+  assert.equal(verdictFor(true, 'Day Care Procedures: Nil'), 'depends');
+  assert.equal(verdictFor(true, 'Day Care Procedures: No'), 'depends');
+  assert.equal(verdictFor(true, 'Day Care Procedures'), 'depends');
+  for (const quote of ['Day Care Procedures: Covered', 'Day care: Yes', 'Day care: Available', 'Day care: Included']) assert.equal(verdictFor(true, quote), 'covered', quote);
+  for (const quote of ['Day Care Procedures: Not Covered', 'Day care: No', 'Day care: Nil', 'Day care: Excluded', 'Day care: Not available']) assert.equal(verdictFor(false, quote), 'not_covered', quote);
+  const maternity = (value, quote) => run({ question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(value))], quotes: { maternity_covered: quote } }).ruleResult.verdict;
+  assert.equal(maternity(false, 'Maternity Cover: Yes'), 'depends');
+  assert.equal(maternity(false, 'Maternity Cover: No'), 'not_covered');
+});
+
+test('fix e: a day-one question that names an accident, injury, fracture or emergency gives no code verdict', () => {
+  const groups = [group('waiting_specific'), group('waiting_initial')];
+  const facts = [mk('waiting_initial', days(30))];
+  assert.equal(run({ question: 'Is knee replacement covered from day one?', groups, facts }).ruleResult.verdict, 'not_covered');
+  for (const question of ['Is a fracture from a road accident covered from day one?', 'Is an injury covered from day one?', 'Is an emergency admission covered from day one?', 'Are accidents covered from day one?']) {
+    assert.equal(run({ question, groups, facts }), null, question);
+  }
+});
+
+test('fix f: the room value must follow the room rent label in the quote', () => {
+  assert.equal(run({ ...ROOM_Q, facts: [ACTUALS()], quotes: { room_rent_text: 'Room Rent: Single AC room; ICU at Actuals' } }).ruleResult.verdict, 'depends');
+  assert.equal(run({ ...ROOM_Q, facts: [ACTUALS()], quotes: { room_rent_text: 'Room rent - at actuals.' } }).ruleResult.verdict, 'covered');
+  assert.equal(run({ ...ROOM_Q, facts: [ACTUALS()], quotes: { room_rent_text: 'ICU: At Actuals' } }).ruleResult.verdict, 'depends');
+  assert.equal(run({ question: 'Is ICU covered?', groups: [group('icu_limit_text')], facts: [mk('icu_limit_text', textOf('Actuals'))], quotes: { icu_limit_text: 'ICU Charges: Actuals' } }).ruleResult.verdict, 'covered');
+});
+
+test('fix g: an open conflict on any input key gives no code verdict', () => {
+  const withCopay = { question: ROOM_ASK, groups: [group('room_rent_text')], facts: [ACTUALS(), mk('copay_percent', { bp: 2000 })], quotes: ACTUALS_QUOTE };
+  assert.equal(run({ ...withCopay, conflictKeys: ['copay_percent'] }), null);
+  const withDeductible = { ...withCopay, facts: [ACTUALS(), mk('deductible', money(25000))] };
+  assert.equal(run({ ...withDeductible, conflictKeys: ['deductible'] }), null);
+  const maternity = { question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(true)), mk('waiting_maternity', days(30)), START()] };
+  assert.equal(run({ ...maternity, conflictKeys: ['policy_period'] }), null, 'policy_period');
+  const withStartDate = { ...maternity, facts: [mk('maternity_covered', flag(true)), mk('waiting_maternity', days(30)), mk('start_date', { iso: '2026-01-01' })] };
+  assert.ok(run(withStartDate));
+  assert.equal(run({ ...withStartDate, conflictKeys: ['start_date'] }), null, 'start_date');
+  assert.ok(run({ ...maternity, conflictKeys: ['sum_insured'] }));
+});
+
+test('fix h: facts of two holdings, or a member question, give depends unless every fact is from the member holding', () => {
+  const fact = (holdingId, id) => ({ ...mk('room_rent_text', textOf('At Actuals'), { id }), holdingId });
+  const base = { question: ROOM_ASK, groups: [group('room_rent_text')], quotes: ACTUALS_QUOTE };
+  const args = (facts, memberHoldingIds) => ({ ...base, facts, topicGroups: base.groups, conflictKeys: new Set(), places: placed(facts, ACTUALS_QUOTE), today: TODAY, beyondFacts: false, ...(memberHoldingIds === undefined ? {} : { memberHoldingIds }) });
+  assert.equal(factVerdict(args([fact('h1', 'a'), fact('h2', 'b')])).ruleResult.verdict, 'depends');
+  assert.equal(factVerdict(args([fact('h1', 'a')])).ruleResult.verdict, 'covered');
+  assert.equal(factVerdict(args([fact('h1', 'a')], new Set(['h1']))).ruleResult.verdict, 'covered');
+  assert.equal(factVerdict(args([fact('h1', 'a')], new Set(['h2']))).ruleResult.verdict, 'depends');
+  assert.equal(factVerdict(args([fact('h1', 'a')], new Set())).ruleResult.verdict, 'depends');
+  assert.equal(factVerdict(args([fact('h1', 'a')], null)).ruleResult.verdict, 'depends');
+  assert.equal(factVerdict(args([fact('h1', 'a'), fact('h2', 'b')], new Set(['h1', 'h2']))).ruleResult.verdict, 'depends');
 });

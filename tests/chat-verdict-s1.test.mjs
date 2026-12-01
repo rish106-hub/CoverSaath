@@ -177,3 +177,70 @@ test('pin 9: a non-owner member gets no code verdict and no Yes or No lead on an
     assert.ok(row.card.verdict !== 'covered' && row.card.verdict !== 'not_covered', row.question);
   }
 });
+
+// S1 fix round 1 (Opus review), rows 12 a-i of docs/build/evals/S1.md at the service level.
+const modelSays = answer => settings => {
+  const inner = stubAgent('cite_own', [])(settings);
+  return { async generate(input) { const out = await inner.generate(input); return { ...out, output: { ...out.output, answer } }; } };
+};
+const askModel = (answer, question = 'Is a private room covered?') => askOne(question, { env: FLAG_ON, mode: 'cite_own', agent: modelSays(answer) });
+
+test('fix a: a model text starting with "No co-payment" keeps its words; only "No," or "Nahi," style openers are removed', async () => {
+  for (const text of ['No co-payment applies to a private room.', 'No waiting period applies to a private room.', 'Nobody pays extra for a private room.']) {
+    const result = await askModel(text);
+    assert.equal(result.answer.answer, `${DEPENDS_LEAD}${text}`);
+  }
+  assert.equal((await askModel('Nahi, it is not listed.')).answer.answer, `${DEPENDS_LEAD}It is not listed.`);
+  assert.equal((await askModel('No. It is not listed.')).answer.answer, `${DEPENDS_LEAD}It is not listed.`);
+  assert.equal((await askModel('Yes, it is covered.')).answer.answer, `${DEPENDS_LEAD}It is covered.`);
+});
+
+test('fix b: a model text that is only a yes/no word falls back to the deterministic text, never "Depends ... ."', async () => {
+  for (const text of ['Yes.', 'No.', 'Haan.', 'Yes', 'Nahi,']) {
+    const result = await askModel(text);
+    assert.notEqual(result.answer.answer_source, 'model', text);
+    assert.doesNotMatch(result.answer.answer, /^Depends - check with your insurer\.\s*\.?\s*$/, text);
+    assert.ok(result.answer.answer.replace(DEPENDS_LEAD, '').trim().length > 3, `${text}: ${result.answer.answer}`);
+    assert.ok(!/^(Yes|No)\./.test(result.answer.answer), text);
+  }
+});
+
+test('fix c: with a 20% co-payment a "100%", "without deduction" or "in full" room question is never a bare Yes', async () => {
+  const ownFacts = withVerdictFacts({ add: [{ factKey: 'copay_percent', value: { bp: 2000 }, page: 6, quote: 'Co-payment: 20%' }] });
+  for (const question of ['Is room rent 100% covered?', 'Is room rent covered 100%?', 'Is room rent paid without any deduction?', 'Is room rent paid in full?']) {
+    const result = await askOne(question, { env: FLAG_ON, ownFacts, clock: VERDICT_CLOCK });
+    assert.equal(result.answer.card.verdict, 'depends', question);
+    assert.ok(result.answer.answer.includes(', but you pay 20% of each claim yourself as co-payment'), `${question}: ${result.answer.answer}`);
+  }
+});
+
+test('fix d and f at the service: a Not Covered quote on a true reading, or a room value outside the room label, is depends', async () => {
+  const dayCare = q => askOne('Is day care covered?', { env: FLAG_ON, ownFacts: withVerdictFacts({ replace: { day_care_covered: { quote: q } } }), clock: VERDICT_CLOCK });
+  assert.equal((await dayCare('Day Care Procedures: Covered')).answer.card.verdict, 'covered');
+  assert.equal((await dayCare('Day Care Procedures: Not Covered')).answer.card.verdict, 'depends');
+  const room = await askOne(corpus.rows[ROOM_ROW].question, { env: FLAG_ON, ownFacts: withVerdictFacts({ replace: { room_rent_text: { quote: 'Room Rent: Single AC room; ICU at Actuals' } } }), clock: VERDICT_CLOCK });
+  assert.equal(room.answer.card.verdict, 'depends');
+});
+
+test('fix e: a day-one question naming an accident, injury, fracture or emergency is never a No', async () => {
+  for (const question of ['Is a fracture from a road accident covered from day one?', 'Is an injury covered from day one?', 'Is an emergency admission covered from day one?']) {
+    const result = await askOne(question, { env: FLAG_ON, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK });
+    assert.ok(!/^No\./.test(result.answer.answer), `${question}: ${result.answer.answer}`);
+    assert.notEqual(result.answer.card.verdict, 'not_covered', question);
+  }
+});
+
+test('fix h: a member question, or facts of two holdings, is depends unless the facts are from that member holding (family, two holdings)', async () => {
+  const roomOnly = withVerdictFacts({ drop: VERDICT_FACTS.map(fact => fact.factKey).filter(key => key !== 'room_rent_text') });
+  const memberQuestion = "Is my son's room rent covered?";
+  const base = { env: FLAG_ON, ownFacts: roomOnly, clock: VERDICT_CLOCK, family: true };
+  // Control: one holding, the member listed on it -> a Yes with the member label.
+  const one = await askOne(memberQuestion, base);
+  assert.equal(one.answer.card.verdict, 'covered', one.answer.answer);
+  assert.match(one.answer.answer, /^Yes\. .*Son \(Kabir Verma\)/s);
+  // Two holdings serving the same reading: never a Yes or No, member question or not.
+  const two = await askOne(memberQuestion, { ...base, holdingIds: ['hold-a', 'hold-b'] });
+  assert.equal(two.answer.card.verdict, 'depends', two.answer.answer);
+  const plainTwo = await askOne('Is room rent covered?', { env: FLAG_ON, ownFacts: roomOnly, clock: VERDICT_CLOCK, holdingIds: ['hold-a', 'hold-b'] });
+  assert.equal(plainTwo.answer.card.verdict, 'depends', plainTwo.answer.answer);
+});

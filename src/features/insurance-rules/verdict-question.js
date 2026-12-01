@@ -26,4 +26,5 @@ const CLAIM_SHAPE = /\b(?:claims?|paid|pays?|payable|reimburs\w*|settle\w*|appro
 export const isClaimShaped = question => CLAIM_SHAPE.test(String(question ?? '').normalize('NFKC'));
 
 // Cross-cutting money conditions (a co-payment or deductible) apply only to a "fully paid" question.
-export const FULL_ASK = /\b(?:full|fully|whole|entire|complete|poora|pura|poori|puri|100\s*%)\b/i;
+// WHY "100%" sits outside the \b group: a word boundary after "%" needs a word character next, so "100% covered" and "covered 100%?" would miss. The digit lookahead keeps "1100%" out.
+export const FULL_ASK = /\b(?:full|fully|whole|entire|complete|poora|pura|poori|puri)\b|100\s*%(?!\d)|\bwithout\s+(?:any\s+)?deduction|\bno\s+deduction|\bin\s+full\b/i;

@@ -21,8 +21,8 @@ const ROOM = Object.freeze({ cap: 'room_rent_limit', text: 'room_rent_text', cat
 const ICU = Object.freeze({ cap: 'icu_limit', text: 'icu_limit_text', category: null, keys: ['icu_limit', 'icu_limit_text'] });
 // Per-day limits share one rule; only the words differ (FOR LEGAL REVIEW).
 const PER_DAY_WORDS = Object.freeze({
-  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit' },
-  icu: { actuals: 'Your ICU charges are covered at actuals, so there is no per-day cap on ICU charges', noCap: 'Your policy schedule prints no per-day cap on ICU charges', limit: 'Your ICU charge limit is', subject: 'Your ICU charges are', printed: 'the ICU charge limit' },
+  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: 'room\\s*rent' },
+  icu: { actuals: 'Your ICU charges are covered at actuals, so there is no per-day cap on ICU charges', noCap: 'Your policy schedule prints no per-day cap on ICU charges', limit: 'Your ICU charge limit is', subject: 'Your ICU charges are', printed: 'the ICU charge limit', label: 'icu(?:\\s+(?:charges?|limit))?' },
 });
 // Whole value of a text fact (lower-cased, punctuation stripped) that means "no per-day cap".
 const ACTUALS_FORMS = new Set(['at actuals', 'actuals', 'actual']);
@@ -78,9 +78,22 @@ export function askedEventAmountMinor(question) {
   return found.size === 1 ? [...found][0] : null;
 }
 
+// A bool reading holds only when the printed quote says the same thing: a positive token and no negative one for true, the reverse for false.
+// WHY negatives are removed before looking for a positive: "Not Covered" holds the word "covered".
+const NEGATIVE = /\bnot\s+(?:covered|available|included)\b|\bno\b|\bnil\b|\bexcluded\b/i;
+const POSITIVE = /\b(?:covered|yes|available|included)\b/i;
+const boolQuoteHolds = (flag, stem) => quote => {
+  const text = String(quote ?? '');
+  if (!stem.test(text)) return false;
+  const negative = NEGATIVE.test(text);
+  const positive = POSITIVE.test(text.replace(new RegExp(NEGATIVE.source, 'gi'), ' '));
+  return flag ? positive && !negative : negative && !positive;
+};
+
 const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type ?? null;
 
-export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false } = {}) {
+// `memberHoldingIds`: undefined when the question is not about one named member; otherwise the Set of holdings that member is listed on (null when unknown).
+export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds } = {}) {
   if (!isVerdictQuestion(question) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
   const groupKeys = [...new Set(topicGroups.flatMap(group => group.keys ?? []))];
   if (groupKeys.some(key => conflictKeys.has(key))) return null;
@@ -137,6 +150,8 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   const dayOne = DAY_ONE_QUESTION.test(String(question ?? ''));
 
   if (dayOne && groupKeys.some(key => key.startsWith('waiting_'))) {
+    // WHY: an accident or emergency is usually covered from day one whatever the initial wait says, so a flat "No." would be wrong; no code verdict, the normal path answers.
+    if (/\baccident|\binjur|\bfracture|\bemergenc/i.test(String(question ?? ''))) return null;
     // A "from day one" question names a waiting period topic (often two: "knee replacement" and "day one"): the most specific held wait answers it.
     const key = WAIT_PRIORITY.find(item => groupKeys.includes(item) && daysOf(held(item)) > 0);
     if (!key) return null;
@@ -185,7 +200,10 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
       return decided(verdict, reason);
     }
     if (textFact && textNorm) {
-      needs(textFact, quote => { const q = normalise(quote); return q.includes(textNorm); });
+      // WHY the value must follow the label: "Room Rent: Single AC room; ICU at Actuals" holds the words "at actuals" but not as the room rent limit.
+      const printed = String(textFact.value.text).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      const anchored = new RegExp(`${words.label}\\s*[:\\-]?\\s*${printed}`, 'i');
+      needs(textFact, quote => anchored.test(String(quote ?? '').normalize('NFKC')));
       if (noCap) return decided('covered', ACTUALS_FORMS.has(textNorm) ? words.actuals : words.noCap);
       return decided('depends', `Your policy schedule prints ${words.printed} as "${clip(textFact.value.text, 80)}"`);
     }
@@ -232,7 +250,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     }
     const flag = coveredFact.value?.value;
     if (typeof flag !== 'boolean') return null;
-    needs(coveredFact, quote => BOOL_TOPICS.maternity_covered.stem.test(String(quote ?? '')));
+    needs(coveredFact, boolQuoteHolds(flag, BOOL_TOPICS.maternity_covered.stem));
     if (flag === false) return decided('not_covered', 'Your policy schedule lists maternity as not covered');
     const beyond = 'Your policy schedule lists maternity as covered; whether this exact treatment is included is set out in your policy wording';
     if (!waitFact) return beyondFacts ? decided('depends', beyond) : decided('covered', 'Your policy schedule lists maternity as covered');
@@ -250,7 +268,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     const flag = fact?.value?.value;
     if (typeof flag !== 'boolean') return null;
     const { topic, stem } = BOOL_TOPICS[key];
-    needs(fact, quote => stem.test(String(quote ?? '')));
+    needs(fact, boolQuoteHolds(flag, stem));
     if (flag === false) return decided('not_covered', `Your policy schedule lists ${topic} as not covered`);
     // A category fact says the category is covered; whether a named treatment falls in it depends on the story.
     if (beyondFacts) return decided('depends', `Your policy schedule lists ${topic} as covered; whether this exact treatment is included is set out in your policy wording`);
@@ -270,6 +288,8 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
 
   if (inputs.length === 0) return null;
   if (inputs.some(({ fact }) => clashing(fact.factKey))) return null;
+  // An open conflict on any input key (co-pay, deductible, start date, policy period too), not only the topic keys: code does not pick a side.
+  if (inputs.some(({ fact }) => conflictKeys.has(fact.factKey))) return null;
 
   // Tier gate (mirrors guard C9): a Yes or No needs every input confirmed, reviewed, or read from the household's own schedule with a page and a quote that holds the value.
   // checkWithInsurer is true for every unreviewed product_term (collate.js:193), so an own printed reading is exempt from it (ADR 0045 D4 item 3); insurer-tier facts never reach as-printed.
@@ -281,13 +301,19 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   const passes = item => VERIFIED_STATUSES.has(item.fact.status) || asPrinted(item);
   let verdict = result.verdict;
   if ((verdict === 'covered' || verdict === 'not_covered') && !inputs.every(passes)) verdict = 'depends';
+  // Scope: facts of two holdings never back a Yes or No, and a question about one named member needs every fact from a holding that member is listed on.
+  // Every held reading of an input key counts, not only the one chosen: the same key on two holdings is two holdings.
+  const inputKeys = new Set(inputs.map(({ fact }) => fact.factKey));
+  const holdings = new Set(usable.filter(fact => inputKeys.has(fact.factKey)).map(fact => fact.holdingId ?? null));
+  const memberScoped = memberHoldingIds === undefined || (memberHoldingIds instanceof Set && [...holdings].every(id => memberHoldingIds.has(id)));
+  if ((verdict === 'covered' || verdict === 'not_covered') && (holdings.size > 1 || !memberScoped)) verdict = 'depends';
 
   const ruleInputs = inputs.map(item => {
     const base = { factId: factId(item.fact), status: item.fact.status, tier: item.fact.sourceTier };
     return verdict !== 'depends' && !VERIFIED_STATUSES.has(item.fact.status) && asPrinted(item) ? { ...base, tier: 'own_pdf', basis: 'as_printed', page: place(item.fact).page } : base;
   });
   const lead = inputs[0].fact;
-  const pages = [...new Set(inputs.map(item => place(item.fact)?.page).filter(page => Number.isInteger(page) && page >= 1))].slice(0, 2);
+  const pages = [...new Set(inputs.map(item => place(item.fact)?.page).filter(page => Number.isInteger(page) && page >= 1))].sort((a, b) => a - b).slice(0, 2);
   const source = sourceSentence(lead, pages, place(lead)?.page);
   return {
     ruleResult: { ruleResultId: `fact_verdict:${factId(lead)}`, verdict, values, inputs: ruleInputs },

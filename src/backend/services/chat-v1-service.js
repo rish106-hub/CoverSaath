@@ -391,10 +391,14 @@ function restoreMemberWords(text, replaced) {
 }
 
 // ADR 0045 D1: a model answer never leads with a verdict. A leading yes or no word is removed and the next letter capitalised; the card builder then adds the
-// code-owned lead (always Depends for a model answer). Text that is only "Yes." has nothing after the word, so it is left as it is.
+// code-owned lead (always Depends for a model answer). WHY punctuation is required: "No co-payment applies" starts with the word "No" but is not a verdict, so only
+// "No," / "No." / "Nahi:" style openers are removed. A text that is only a yes/no word is not used at all (VERDICT_WORD_ONLY): the row's deterministic text stands.
+const LEADING_YES_NO = /^(?:yes|no|haan|nahi|nahin)\s*[,.:;\u2014\u2013-]+\s*/i;
+const VERDICT_WORD_ONLY = /^(?:yes|no|haan|nahi|nahin)\s*[,.:;\u2014\u2013-]*$/i;
 export function stripLeadingYesNo(text) {
-  const stripped = String(text ?? '').replace(/^(?:yes|no|haan|nahi|nahin)\b[\s,.:;\u2014\u2013-]*(?=\S)/i, '');
-  return stripped === String(text ?? '') ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
+  const original = String(text ?? '');
+  const stripped = original.replace(LEADING_YES_NO, '');
+  return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
 export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
@@ -1216,8 +1220,20 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               && topicsFullyCovered(citedKeys) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
             // ADR 0045: a coverage yes/no question answered from the household's own facts gets its verdict from code (fact-verdict.js), never from the model. No model call then.
             // WHY these conditions: a decline, a memory or digest answer, or a planner turn already has its own answer; the verdict applies to none of them.
+            // A question about one named member (memberPrefix) is decided only from facts of a holding that member is listed on; facts of two holdings never back a Yes or No.
+            let memberHoldingIds;
+            if (verdictAsk && memberPrefix) {
+              memberHoldingIds = null;
+              if (holdingMemberRepository) {
+                try {
+                  const listed = new Set();
+                  for (const holdingId of context.holdingIds) if ((await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members.some(row => row.memberId === memberPrefix.id)) listed.add(holdingId);
+                  memberHoldingIds = listed;
+                } catch { memberHoldingIds = null; }
+              }
+            }
             const codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
-              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts }) : null;
+              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds }) : null;
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
@@ -1249,7 +1265,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // the household's own; with an own passage in the call it must cite something.
               const citesInsurer = model && !model.failed && insurerPassages.some(item => model.usedChunks.includes(item.id));
               const citesOwn = model && !model.failed && (model.usedFacts.length > 0 || ownPassages.some(item => model.usedChunks.includes(item.id)));
-              const modelRestsOnNothing = model && !model.failed && insurerPassages.length > 0 && restsOnNothing({ citesInsurer, citesOwn, text: model.text });
+              // A model text that is only a yes/no word has no body to show after the code lead: it counts as resting on nothing, so the deterministic text stands.
+              const modelVerdictWordOnly = verdictAsk && model && !model.failed && VERDICT_WORD_ONLY.test(String(model.text ?? '').trim());
+              const modelRestsOnNothing = modelVerdictWordOnly || model && !model.failed && insurerPassages.length > 0 && restsOnNothing({ citesInsurer, citesOwn, text: model.text });
               if (model && !model.failed && !modelRestsOnNothing) {
                 text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
                 // The model never leads with a verdict: a leading yes or no word is removed, and the code lead (always Depends for a model answer) is added by the card builder.
