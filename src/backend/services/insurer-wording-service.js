@@ -52,7 +52,7 @@ const rankCache = new Map();
 // - lead-in: a window that introduces a list or table (ends ":" or ";", or says "as follows", "as under", "table below", "following"); the rows after it
 //   (item-labelled or short) take its terms as context, and when any row is too short to stand alone today, the lead-in and its rows become one extra
 //   block window (same page, at most LINE_MAX), so "a. Aggregate Deductible b. Base Sum Insured ..." can be ranked as one line;
-// - conditional: a window that names another plan of the same product family ("Optima Lite plan" when the product is "my Optima Secure") or sits in an
+// - conditional: a window that names another plan of the same product family ("Alpha Lite plan" when the product is "my Alpha Secure") or sits in an
 //   add-on list ("offers following Add on Covers:"). It is still sent, but chat labels it as another plan's or an add-on's text (FOR LEGAL REVIEW).
 // Context terms add CTX_WEIGHT of their score; the window's own text, page and chunk are unchanged, so a quote cut from it stays exact.
 const HEADING = /^(?:\d+(?:\.\d+)*\.?\s+[A-Z]|section\s+[a-z]\b)/i;

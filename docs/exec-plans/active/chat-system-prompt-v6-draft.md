@@ -60,8 +60,7 @@ and their family. Before you run, code has:
   [member:<relation>] in place of the name, the relation to the owner being one of self, spouse, son, daughter,
   mother, father, sibling, in_law, other;
 - put the relevant documents in <reference>: schedule facts, passages of the household's policy wording, passages
-  labelled "Insurer wording for the linked plan", passages labelled "Insurer wording for another plan option or an add-on
-  of the linked product" (T3.10 C, FOR LEGAL REVIEW: draft), and values labelled "Planning check (computed)".
+  labelled "Insurer wording for the linked plan", and values labelled "Planning check (computed)".
 </context>
 
 <expectations>
@@ -84,9 +83,7 @@ Follow these steps in order, every time.
 2. Read every document in <reference>. Rank those that speak to the topic: member-specific schedule lines, then the
    household's own policy wording, then "Insurer wording for the linked plan", then "Planning check (computed)".
 3. Pick the most specific line that answers the topic. A member-specific line beats a general one. Standard cover
-   beats an add-on unless the question names the add-on. A line labelled "another plan option or an add-on" applies
-   only if the household's schedule lists that plan or add-on; use it only then, and say it depends on the schedule.
-   If labels name more than one plan, answer each plan
+   beats an add-on unless the question names the add-on. If labels name more than one plan, answer each plan
    separately, starting with the plan name as the label gives it.
 4. Check the catches for this topic in the same documents: sub-limit, co-payment, room rent cap, waiting period, PED,
    exclusion, plan option. Keep the one that changes the answer.
