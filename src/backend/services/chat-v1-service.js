@@ -4,7 +4,7 @@ import { CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KE
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
-import { buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
+import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { resolveMembers } from '../../features/household-reasoning/index.js';
 import { asksAboutCover, buildMemberAnswer, classifyMemberQuestion, labelOfRelation, scrubMemberPlaceholders } from './member-answer.js';
@@ -12,7 +12,7 @@ import { mapPrintedRelation } from '../../features/policy-members/relation-map.j
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
-import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
+import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
@@ -136,6 +136,8 @@ export function citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts, u
 // instruction frame, not a policy question: it stays on the code answer (held facts only) and is never sent to the model. Stems, as contentTerms yields them.
 const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou']);
 // Stems of generic condition nouns: they name what a waiting period applies to, not a condition beyond the held fact.
+// "Is it safe to stop insulin": a body question scopeDecline's shapes miss. Checked per clause for the S2 case lift only, so today's declines stay untouched.
+const SAFE_TO_STOP_ASK = /\b(?:safe|ok|okay|fine|advisable|alright)\s+(?:for\s+\w+\s+)?to\s+(?:stop|skip|take|start|delay|continue|postpone|reduce)\b|\b(?:stop|skip|reduce)\s+(?:my\s+|his\s+|her\s+|the\s+)?(?:insulin|medicines?|medication|tablets?|pills?|dose)\b/i;
 const GENERIC_CONDITION_NOUN = /^(?:illness|disease|sickness|ailment)/;
 const pause = (ms, signal) => new Promise(resolve => {
   if (signal?.aborted || ms <= 0) { resolve(); return; }
@@ -905,11 +907,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const declineMessage = withRelationWords(message);
             // S2: with the verdict switch on, a claim-shaped question that names a treatment is answered from the policy, so the claim-decision declines below step aside for it.
             // Every other decline still runs first and unchanged. Off, the switch leaves today's chain byte for byte.
+            // WHY clause by clause: scopeDecline skips any text that mentions a claim, so "will my diabetes claim be paid, and is it safe to stop insulin" would pass as a whole.
+            // Each clause without a claim word is checked on its own; one declined clause keeps the claim decline and no model runs.
+            const clauseDeclines = text => text.split(/[?.,;]|\band\b|\baur\b/i).some(clause => clause.trim() !== '' && !/\bclaims?\b/i.test(clause) && (scopeDecline(clause) !== null || SAFE_TO_STOP_ASK.test(clause)));
             // WHY one question mark at most: scopeDecline exempts any message that mentions a claim, so "will my knee claim be paid? should I take insulin?" would not be seen as
             // medical advice on the whole text. A message that asks a second question keeps today's reply instead of answering one half and skipping the other's decline.
             // WHY it also yields only when no other decline matches: a combined question ("will my cataract claim be paid? show my Aadhaar number") keeps today's reply, so the claim
             // decline can never be lifted off a message that another decline would have to refuse.
-            const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
+            const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !clauseDeclines(text) && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
             stage('declines');
             // Memory-first (ADR 0041): an owner's personal cover question is answered by code from the cited memory lines, with no model call.
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
@@ -1369,7 +1374,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 : verdictAsk && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
               // A fixed decline reply (holdingLines) never gets the case line.
               const caseAnswer = caseQuestion && holdingLines.length === 0;
-              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: wordingEvidence, facts: factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(memoryAnswer?.ruleResults ?? []), ...verdictRules], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              // S2 relevance floor: a case answer whose cited lines name none of the question's treatment words (an ambulance clause for a dengue question) says nothing
+              // about the case, so it becomes the fixed not-found text plus the claim line. A question that names only a topic passes when a cited fact has that topic key.
+              const caseNamedWords = caseAnswer ? treatmentWordsIn(declineAsked).concat(treatmentWordsIn(declineMessage)) : [];
+              // WHY generic words are set aside when a specific one is named: "hospitalisation" or "surgery" appears in almost every clause, so it would let an ambulance clause pass for dengue.
+              const caseSpecificWords = caseNamedWords.filter(word => !/^(?:surgery|operation|procedure|admit(?:ted)?|admission|hospitali[sz](?:e|ed|ation)|room)$/.test(word));
+              const caseWords = caseSpecificWords.length > 0 ? caseSpecificWords : caseNamedWords;
+              const caseEvidenceText = [...wordingEvidence.map(item => item.text), ...factEvidence.map(item => `${item.quote ?? ''} ${item.valueText ?? ''}`)].join(' ').toLowerCase();
+              const caseIrrelevant = caseAnswer && caseWords.length > 0 && !caseWords.some(word => caseEvidenceText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
+              if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
+              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: caseIrrelevant ? [] : wordingEvidence, facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(memoryAnswer?.ruleResults ?? []), ...verdictRules], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
               if ((verdictAsk || caseAnswer) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {

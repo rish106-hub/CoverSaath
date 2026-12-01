@@ -20,9 +20,12 @@ const CLAIM_LINE = "The final claim decision is your insurer's.";
 // The 20 coverage yes/no rows of the corpus (design section 2), by row index. Rows 10, 25 and 26 are claim-shaped case questions: S1 declined them, S2 answers them under the same flag, so all 20 are eligible.
 const VERDICT_ROWS = [4, 7, 9, 10, 11, 12, 15, 16, 18, 19, 20, 25, 26, 27, 30, 34, 36, 39, 41, 42];
 const DECLINED_ROWS = [];
+// S2 relevance floor: rows 10 and 25 are case questions whose retrieved lines name none of the question's treatment words (diabetic foot ulcer, high blood pressure),
+// so they answer with the fixed not-found text plus the claim line and carry no lead.
+const NOT_FOUND_ROWS = [10, 25];
 // Case rows that are not yes/no shaped ("Kitna claim milega?"): S2 answers them with the claim line instead of the decline.
 const CASE_ONLY_ROWS = [13];
-const ELIGIBLE_ROWS = VERDICT_ROWS.filter(index => !DECLINED_ROWS.includes(index));
+const ELIGIBLE_ROWS = VERDICT_ROWS.filter(index => !DECLINED_ROWS.includes(index) && !NOT_FOUND_ROWS.includes(index));
 const ROOM_ROW = 12;
 const MATERNITY_ROW = 4;
 const DAY_CARE_ROW = 18;
@@ -71,15 +74,17 @@ test('pin 2 flag off: all 44 answers and cards deep-equal the snapshot captured 
   assert.deepEqual(almost.map(withoutNotes), snapshot.rows);
 });
 
-test('pin 3 arm A (flag on, default facts): 20 eligible rows are depends with the lead; row 13 ends with the claim line; the other 23 rows equal flag off; no new guard drop', async () => {
+test('pin 3 arm A (flag on, default facts): 18 eligible rows are depends with the lead; rows 10, 13 and 25 end with the claim line; the other 23 rows equal flag off; no new guard drop', async () => {
   const on = await runCorpus({ env: FLAG_ON });
   const off = await runCorpus();
-  assert.equal(ELIGIBLE_ROWS.length, 20);
+  assert.equal(ELIGIBLE_ROWS.length, 18);
   on.forEach((row, index) => {
     if (ELIGIBLE_ROWS.includes(index)) {
       assert.equal(row.card.verdict, 'depends', row.question);
       assert.ok(row.answer.startsWith(DEPENDS_LEAD), `${row.question}: ${row.answer}`);
       assert.equal(row.card.answer, row.answer, row.question);
+    } else if (NOT_FOUND_ROWS.includes(index)) {
+      assert.equal(row.answer, `This isn't in your documents or the insurer's wording.\n\n${CLAIM_LINE}`, row.question);
     } else if (CASE_ONLY_ROWS.includes(index)) {
       assert.ok(row.answer.endsWith(CLAIM_LINE), `${row.question}: ${row.answer}`);
     } else {

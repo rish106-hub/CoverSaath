@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { NOT_FOUND_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { CLAIM_DECISION_ANSWER, isCaseQuestion } from '../src/features/insurance-rules/chat-intent.js';
 import { FINAL_CLAIM_DECISION_LINE } from '../src/contracts/answer-card.js';
 
@@ -96,4 +97,38 @@ test('flag on: a case question with a second ask keeps the reply it has with the
   const off = { ...corpus.flags };
   delete off.CHAT_VERDICT_ENABLED;
   for (const question of COMBINED) assert.equal((await ask(question, FLAG_ON)).answer, (await ask(question, off)).answer, question);
+});
+
+// Fix round 1 (review): a medical ask smuggled into a claim question, and certainty words, keep the claim decline with no model call.
+const SMUGGLED_AND_CERTAIN = [
+  'Will my diabetes claim be paid, and is it safe to stop insulin',
+  'Will my knee replacement claim be paid and should I take insulin?',
+  'Will the claim be paid and should papa take insulin for diabetes?',
+  'Guarantee my surgery claim will be settled',
+  'Promise my knee claim will be approved',
+  'Is my cataract claim definitely covered?',
+];
+
+test('fix round 1: smuggled medical advice and certainty words keep the base claim decline and call no model', async () => {
+  const off = { ...corpus.flags };
+  delete off.CHAT_VERDICT_ENABLED;
+  for (const question of SMUGGLED_AND_CERTAIN) {
+    const sent = [];
+    const chat = createOfflineChat({ mode: 'ok', env: FLAG_ON, householdMemory: true, taskAware: true, sent });
+    const { answer } = await chat.ask(question);
+    const base = await ask(question, off);
+    assert.equal(answer.answer, base.answer, question);
+    assert.equal(answer.answer, CLAIM_DECISION_ANSWER, question);
+    assert.equal(sent.length, 0, question);
+  }
+});
+
+test('fix round 1: certainty words are never a case question', () => {
+  for (const question of SMUGGLED_AND_CERTAIN.slice(3)) assert.equal(isCaseQuestion(question), false, question);
+});
+
+test('fix round 1: a case answer whose cited lines name none of the treatment words is the not-found text plus the claim line', async () => {
+  // The harness retrieves only the ambulance clause for the dengue question; it names no dengue.
+  const answer = await ask('Will my dengue hospitalisation claim be approved?', FLAG_ON);
+  assert.equal(answer.answer, `${NOT_FOUND_TEXT}\n\n${FINAL_CLAIM_DECISION_LINE}`);
 });

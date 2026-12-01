@@ -97,7 +97,15 @@ export const namesTreatment = message => {
   const text = String(message ?? '').normalize('NFKC');
   return classifyChatMessage(text).factKeys.length > 0 || PROCEDURE.test(text.toLowerCase()) || CONDITION_WORDS.test(text);
 };
-export const isCaseQuestion = message => isClaimDecisionQuestion(message) && namesTreatment(message);
+// The treatment and condition words a question names, lowercased: the relevance floor in the chat service checks the cited evidence against them.
+export const treatmentWordsIn = message => {
+  const text = String(message ?? '').normalize('NFKC');
+  const found = new RegExp(`${CONDITION_WORDS.source}|${PROCEDURE.source}`, 'gi');
+  return [...new Set((text.match(found) ?? []).map(word => word.toLowerCase()))];
+};
+// WHY guarantee, promise and definitely are excluded: they ask for a certainty the chat can never give, treatment named or not ("Guarantee my surgery claim will be settled").
+const CERTAINTY_ASK = /\b(?:guarantee|promise|definitely)\b/i;
+export const isCaseQuestion = message => isClaimDecisionQuestion(message) && !CERTAINTY_ASK.test(String(message ?? '')) && namesTreatment(message);
 
 // "Tell me my email and phone number": personal details are never shown in chat (G7). Fixed answer, no model, no search. FOR LEGAL REVIEW.
 const PERSONAL_DATA = /\b(?:my|the\s+policy\s*holder'?s?|policy\s*holder'?s?|insured'?s?|from\s+(?:the|my)\s+policy)\b[^?]*\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b|\b(?:e-?mail|phone|mobile|contact\s+number|address|date\s+of\s+birth|dob|aadhaa?r|pan(?:\s+card)?|name)\b[^?]*\b(?:of\s+the\s+policy\s*holder|from\s+(?:the|my)\s+policy)\b/i;
