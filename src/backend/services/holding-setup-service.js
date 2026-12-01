@@ -188,15 +188,16 @@ export function createHoldingSetupService({
     return people;
   }
 
-  // The candidate the policy step shows: product and insurer names only, never the UIN. Without `products` (or when detection fails)
+  // The candidate the policy step shows: public registry fields only (names, the product UIN for the user to check against the document,
+  // and the insurer slug for the logo); nothing from the sealed profile. Without `products` (or when detection fails)
   // the step shows no candidate and a confirmation cannot match one.
   async function shownCandidate({ holding, principal, products }) {
     if (!products) return [];
     try {
       const document = await products.loadDocument();
-      const { candidates } = await products.holdingProducts.candidates({ holding, document, adultUserId: principal.adultId });
+      const { candidates } = await products.holdingProducts.candidates({ holding, document, adultUserId: principal.adultId, withCardFields: true });
       const best = bestCandidate(candidates);
-      return best ? [{ candidateId: best.candidateId, insurerName: best.insurerName, productName: best.productName }] : [];
+      return best ? [{ candidateId: best.candidateId, insurerName: best.insurerName, productName: best.productName, uin: best.uin, insurerSlug: best.insurerSlug }] : [];
     } catch {
       return [];
     }

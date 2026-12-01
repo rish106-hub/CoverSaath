@@ -6,19 +6,21 @@ import { flattenBlock } from '../../features/ai-analysis/eval-extractor.js';
 import { createStoredPagesReader } from './readable-document.js';
 import { cacheKeyFor, signatureFor } from './reference-data-port.js';
 import { holdingsEnabled } from './holdings-flag.js';
+import { insurerSlugFor } from '../../contracts/insurer-slugs.js';
 
 // Holding product service (S-A3). Off unless HOLDINGS_ENABLED is exactly "true".
 //
 //   candidates()      local detection: pages 1 to 3 of the stored OCR text against the cached public registry names. Returns at most
 //                     three { candidateId, insurerName, productName, rank }. The text is read through the shared consent gate and
-//                     never leaves this process. No UIN is ever returned.
+//                     never leaves this process. The UIN is returned only with `withCardFields` (setup confirm card, RM2.1).
 //   confirmProduct()  the owner picks a candidate. The server resolves the product and its UIN from the registry and writes the
 //                     insurer and plan to policy_profiles as the owner's own statement (state 'reported', ADR 0009/0024), then links
 //                     the holding and queues a reference import. The response carries the holding id, status and profile version.
 //   importRegistry()  job: pages the registry listing into reference_cache ('registry/snapshot-v1').
 //   importReference() job: fetches the export for one confirmed UIN into reference_cache. The job carries identifiers only; the UIN
 //                     is read from the household's own policy_profiles row. reference_cache never gets a household column.
-// UIN rule: the UIN stays in backend rows and in calls to the reference service. It is in no response body.
+// UIN rule: the UIN stays in backend rows and in calls to the reference service. The only response that shows it is the setup confirm card
+// (public registry value, display only; confirmProduct never reads a UIN from a request).
 
 export { holdingsEnabled };
 export const REFERENCE_IMPORT_JOB_KIND = 'reference.import';
@@ -164,16 +166,28 @@ export function createHoldingProductService({
       await enqueueRegistryRefresh(householdId);
       throw coded('HOLDING_REGISTRY_UNAVAILABLE', 'The product list is not ready yet. Try again shortly.', 503, { retryable: true });
     }
-    return detectInsurerCandidates({ text, registry });
+    return { candidates: detectInsurerCandidates({ text, registry }), registry };
   }
 
   return Object.freeze({
     enabled,
 
-    /** Owner read: up to three candidates for the holding's document. */
-    async candidates({ holding, document, adultUserId = null }) {
+    /**
+     * Owner read: up to three candidates for the holding's document.
+     * `withCardFields` (RM2.1, setup confirm card only) adds the public registry `uin` (same normalisation confirmProduct uses) and
+     * `insurerSlug` to each row. It is off for the product-candidates route, whose body stays free of any UIN.
+     */
+    async candidates({ holding, document, adultUserId = null, withCardFields = false }) {
       requireEnabled();
-      const candidates = await detect({ householdId: holding.householdId, document });
+      const { candidates: found, registry } = await detect({ householdId: holding.householdId, document });
+      const products = new Map((registry.products ?? []).map(product => [product.productId, product]));
+      const insurers = new Map((registry.insurers ?? []).map(insurer => [insurer.id, insurer]));
+      const candidates = withCardFields
+        ? found.map(candidate => {
+          const product = products.get(candidate.candidateId);
+          return Object.freeze({ ...candidate, uin: profileUin(product?.uinRaw), insurerSlug: insurerSlugFor(insurers.get(product?.insurerId)?.canonicalName) });
+        })
+        : found;
       if (candidates.length > 0) await markInsurerPending({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id });
       const profile = await policyProfiles.get({ householdId: holding.householdId, documentId: document.id, sourceVersion: document.sourceVersion });
       return { holdingId: holding.id, profileVersion: profile?.version ?? 0, candidates };
@@ -221,7 +235,7 @@ export function createHoldingProductService({
     /** Job: the same detection for a queued holding. Only the status moves; no candidate is stored. Returns the candidate count. */
     async runDetection({ householdId, documentId, holdingId }) {
       requireEnabled();
-      const candidates = await detect({ householdId, document: { id: documentId, householdId } });
+      const { candidates } = await detect({ householdId, document: { id: documentId, householdId } });
       if (candidates.length > 0) await markInsurerPending({ householdId, adultId: null, holdingId });
       return { candidates: candidates.length };
     },
