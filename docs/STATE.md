@@ -55,6 +55,7 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 | `CHAT_ENABLED`, `CHAT_MODEL_ENABLED` | Chat v0; the model wording step (without it chat answers from code and stored facts) |
 | `CHAT_ROUTER_ENABLED`, `CHAT_QUESTION_BANK_ENABLED`, `CHAT_MEMORY_FIRST_ENABLED` | Model source router; code question bank (after every decline, before the router); memory-first answers |
 | `CHAT_VERDICT_ENABLED` | Code-owned verdict lead on coverage yes/no answers: Yes. / No. / Depends - check with your insurer. (ADR 0045); exactly `true`, default off |
+| `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first (ADR 0046); off |
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding, ADR 0040); chat reads the stored digest first |
 | `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over fact sentences (ADR 0039); never stored |
 | `DOCUMENT_VIEW_ENABLED` | Owner-only PDF view route and quote highlight (ADR 0044) |
