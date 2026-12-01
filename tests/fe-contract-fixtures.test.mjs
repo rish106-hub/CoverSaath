@@ -69,6 +69,7 @@ async function world(t, { env = ENV } = {}) {
   const a = await seedWorld(pool, 'a');
   const b = await seedWorld(pool, 'b');
   await insert(pool, 'consent_grants', { id: 'pi-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await insert(pool, 'consent_scopes', { id: 'scope-pi-a', consent_grant_id: 'pi-a', resource_type: 'profile_field', action: 'collect', data_category: 'health_or_policy_content', recipient: null });
   await services.app.updateMember({ adultId: a.adult }, a.household, a.member, { displayName: 'Ravi Verma' });
   const tokenA = (await services.auth.issueSession({ adultUserId: a.adult })).token;
   const tokenB = (await services.auth.issueSession({ adultUserId: b.adult })).token;

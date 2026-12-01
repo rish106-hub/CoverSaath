@@ -53,6 +53,7 @@ async function world(t, { schedule = SCHEDULE, env = ENV } = {}) {
   const a = await seedWorld(pool, 'a');
   const b = await seedWorld(pool, 'b');
   await insert(pool, 'consent_grants', { id: 'pi-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await insert(pool, 'consent_scopes', { id: 'scope-pi-a', consent_grant_id: 'pi-a', resource_type: 'profile_field', action: 'collect', data_category: 'health_or_policy_content', recipient: null });
   // A second adult of household A with the member role: not the owner, so the setup is not theirs.
   await insert(pool, 'adult_users', { id: 'adult-a2' });
   await insert(pool, 'household_roles', { id: 'role-a2', household_id: a.household, adult_user_id: 'adult-a2', role: 'member' });
