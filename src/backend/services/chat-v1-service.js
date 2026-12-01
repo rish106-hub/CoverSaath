@@ -292,6 +292,36 @@ export function memoryAnswerFrom(composed, intent, question = '') {
   return { intent, lines, actions, contacts, trace: { factIds: [...new Set(trace.factIds)], chunkIds: [...new Set(trace.chunkIds)], holdingIds: [...new Set(trace.holdingIds)] } };
 }
 
+/**
+ * RM4.5: the holding each cited wording document belongs to, as a Map(documentId -> holdingId | null). A document the turn already ties to a holding keeps it;
+ * otherwise a case sibling (same case_id) shares its holding; with exactly one holding in scope that holding is used; with several and no link the holding
+ * stays null rather than guessed. The case of every cited and in-scope document is read in ONE query, and only when some document needs it.
+ */
+export async function holdingsOfWordingDocuments({ database, householdId, citedDocumentIds, documents = [], holdingIds = [] }) {
+  const cited = [...new Set(citedDocumentIds.filter(Boolean))];
+  const linkedHolding = documentId => documents.find(item => item.documentId === documentId)?.holdingId ?? null;
+  const needsCase = cited.filter(documentId => linkedHolding(documentId) === null);
+  let caseOf = new Map();
+  if (needsCase.length > 0) {
+    const ids = [...new Set([...cited, ...documents.map(item => item.documentId)].filter(Boolean))];
+    const rows = await database.many(`SELECT id, case_id FROM document_uploads WHERE household_id = ? AND id = ANY(CAST(? AS text[]))`, [householdId, ids]);
+    caseOf = new Map(rows.map(row => [row.id, row.case_id]));
+  }
+  const result = new Map();
+  for (const documentId of cited) {
+    let found = linkedHolding(documentId);
+    if (found === null) {
+      const ownCase = caseOf.get(documentId);
+      if (ownCase) for (const item of documents) {
+        if (caseOf.get(item.documentId) === ownCase) { found = item.holdingId; break; }
+      }
+    }
+    if (found === null && holdingIds.length === 1) found = holdingIds[0];
+    result.set(documentId, found);
+  }
+  return result;
+}
+
 // Household members for the resolver: the owner's own household only (the thread was opened by this adult), opened server-side from the sealed
 // columns and never logged or returned. A load failure gives no members, which is today's strip-only path (the strip below still removes every
 // known name), never a skipped strip. The relation is the closed `relationship` column; older rows fall back to the printed label.
@@ -498,32 +528,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   async function wordingSources({ householdId, passageList, clauseList, documents = [], holdingIds = [] }) {
     const out = [];
     const seen = new Set();
-    const holdingOf = new Map();
-    // RM4.5: the holding a document belongs to is read from the stored holding-document links (a case sibling shares its holding). With one holding in scope
-    // the answer is unambiguous; with several and no link the holding stays null rather than guessed.
-    // One query per call: the case of the cited document and of every in-scope document is read together, then cached.
-    let caseOfDocument = null;
-    const loadCases = async documentId => {
-      if (caseOfDocument) return caseOfDocument;
-      const ids = [...new Set([documentId, ...documents.map(item => item.documentId)].filter(Boolean))];
-      const rows = await database.many(`SELECT id, case_id FROM document_uploads WHERE household_id = ? AND id = ANY(CAST(? AS text[]))`, [householdId, ids]);
-      caseOfDocument = new Map(rows.map(row => [row.id, row.case_id]));
-      return caseOfDocument;
-    };
-    const holdingOfDocument = async documentId => {
-      if (holdingOf.has(documentId)) return holdingOf.get(documentId);
-      let found = documents.find(item => item.documentId === documentId)?.holdingId ?? null;
-      if (found === null) {
-        const cases = await loadCases(documentId);
-        const ownCase = cases.get(documentId);
-        if (ownCase) for (const item of documents) {
-          if (cases.get(item.documentId) === ownCase) { found = item.holdingId; break; }
-        }
-      }
-      if (found === null && holdingIds.length === 1) found = holdingIds[0];
-      holdingOf.set(documentId, found);
-      return found;
-    };
+    let holdingByDocument = null;
+    const holdingOfDocument = documentId => holdingByDocument.get(documentId);
     const pending = [];
     const push = (documentId, page, ref, blockIndex = null) => { const key = `${documentId}|${page}|${ref}`; if (documentId && !seen.has(key)) { seen.add(key); const source = { kind: 'wording', document_id: documentId, page, ref, ...(Number.isInteger(blockIndex) ? { block_index: blockIndex } : {}) }; out.push(source); pending.push(source); } };
     for (const clause of clauseList) push(clause.documentId, clause.page, `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, clause.blockIndex);
@@ -535,7 +541,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
       push(passage.sourceDocumentId, byDocument.get(passage.sourceDocumentId).get(passage.sourceRef) ?? null, passage.sourceRef);
     }
-    for (const source of pending) source.holding_id = await holdingOfDocument(source.document_id);
+    holdingByDocument = await holdingsOfWordingDocuments({ database, householdId, citedDocumentIds: pending.map(source => source.document_id), documents, holdingIds });
+    for (const source of pending) source.holding_id = holdingOfDocument(source.document_id);
     return out;
   }
 

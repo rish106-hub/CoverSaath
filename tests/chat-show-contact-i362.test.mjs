@@ -21,7 +21,7 @@ import { guardAnswerCard, unknownCard } from '../src/features/chat-answer-guard/
 import { compose } from '../src/features/household-memory/index.js';
 import { containsContactValue } from '../src/features/chat-answer-guard/insurer-contact.js';
 import { execSync } from 'node:child_process';
-import { memoryAnswerFrom } from '../src/backend/services/chat-v1-service.js';
+import { holdingsOfWordingDocuments, memoryAnswerFrom } from '../src/backend/services/chat-v1-service.js';
 
 // I362: a contact answer shows the insurer's claims or service contact through a guarded show_contact action. The guard alone attaches the value from
 // the trusted contact; answer text never carries one; every decline keeps its fixed reply. Also pins the RM4.5 nits (no fallbackContactId, one
@@ -229,7 +229,7 @@ test('2: memoryAnswerFrom: claims and service contacts become show_contact, grie
   assert.ok(answer);
   const byId = Object.fromEntries(answer.actions.filter(action => action.contactId).map(action => [action.contactId, action]));
   assert.deepEqual(byId['c-claims-phone'], { kind: 'show_contact', label: SHOW_CONTACT_LABELS.phone.claims, contactId: 'c-claims-phone' });
-  assert.equal(byId['c-grievance-phone']?.kind ?? 'grievance_path', 'grievance_path');
+  assert.equal(byId['c-grievance-phone']?.kind, 'grievance_path');
   assert.equal(byId['c-other-phone'], undefined);
   assert.equal(byId['c-mobile-claims'], undefined);
   assert.ok(answer.actions.length <= ANSWER_CARD_LIMITS.actions);
@@ -237,11 +237,12 @@ test('2: memoryAnswerFrom: claims and service contacts become show_contact, grie
   for (const line of answer.lines) assert.equal(containsContactValue(line.text), false, line.text);
 });
 
-test('2b: a service e-mail is shown with its e-mail label; a contact without a show_contact keeps the fixed follow-up', () => {
+test('2b: a service e-mail is shown with its e-mail label; a hidden contact serves nothing', () => {
   const emailOnly = memoryAnswerFrom(composedFor([trustedContacts[1]]), 'contact');
   assert.deepEqual(emailOnly.actions, [{ kind: 'show_contact', label: SHOW_CONTACT_LABELS.email.service, contactId: 'c-service-email' }]);
-  const none = memoryAnswerFrom(composedFor([trustedContacts[4]]), 'contact');
-  if (none !== null) assert.deepEqual(none.actions, [{ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }]);
+  // The picker already hides a non-toll-free or untagged contact, so no line and no action is served for it.
+  assert.equal(memoryAnswerFrom(composedFor([trustedContacts[4]]), 'contact'), null);
+  assert.equal(memoryAnswerFrom(composedFor([trustedContacts[3]]), 'contact'), null);
 });
 
 test('3: guard: show_contact carries the trusted value after release; an untrusted id or a draft contact is dropped', () => {
@@ -296,4 +297,41 @@ test('5: nits: no fallbackContactId or call_insurer in src; one document_uploads
     for (const source of turn.reply.sources) seen.push([source.kind, source.holding_id === holding.id ? 'holding' : source.holding_id === second.id ? 'second' : source.holding_id]);
   }
   assert.deepEqual(seen, EXPECTED_HOLDING_IDS);
+});
+
+// Base behaviour (one lookup per document), kept here as the oracle the batched lookup must equal.
+async function baseHoldingOfDocument({ one, householdId, documentId, documents, holdingIds }) {
+  let found = documents.find(item => item.documentId === documentId)?.holdingId ?? null;
+  if (found === null) {
+    const own = await one(documentId, householdId);
+    if (own?.case_id) for (const item of documents) {
+      const linked = await one(item.documentId, householdId);
+      if (linked?.case_id === own.case_id) { found = item.holdingId; break; }
+    }
+  }
+  if (found === null && holdingIds.length === 1) found = holdingIds[0];
+  return found;
+}
+
+test('6: holdingsOfWordingDocuments equals the per-document base result with exactly one case query', async () => {
+  const caseOf = { dA: 'cA', dB: 'cB', dX: 'cA', dY: 'cB', dZ: 'cZ' };
+  const queries = [];
+  const database = { many: async (sql, params) => { queries.push(sql); return params[1].filter(id => caseOf[id]).map(id => ({ id, case_id: caseOf[id] })); } };
+  const one = async documentId => (caseOf[documentId] ? { case_id: caseOf[documentId] } : null);
+  const linkedDocuments = [{ documentId: 'dA', holdingId: 'hA' }, { documentId: 'dB', holdingId: 'hB' }];
+  const scenarios = [
+    ['a: case-sibling document takes its sibling holding', ['dX'], linkedDocuments, ['hA', 'hB'], { dX: 'hA' }],
+    ['b: one holding in scope, no link', ['dZ'], linkedDocuments, ['hOnly'], { dZ: 'hOnly' }],
+    ['c: two holdings in scope, no link: null, never guessed', ['dZ'], linkedDocuments, ['hA', 'hB'], { dZ: null }],
+    ['d: two different unlinked cited documents each take their own sibling holding', ['dX', 'dY'], linkedDocuments, ['hA', 'hB'], { dX: 'hA', dY: 'hB' }],
+    ['e: linked cited document keeps its holding and needs no lookup', ['dA'], linkedDocuments, ['hA', 'hB'], { dA: 'hA' }],
+  ];
+  for (const [name, cited, documents, holdingIds, expected] of scenarios) {
+    queries.length = 0;
+    const result = await holdingsOfWordingDocuments({ database, householdId: 'hh', citedDocumentIds: cited, documents, holdingIds });
+    assert.deepEqual(Object.fromEntries(result), expected, name);
+    for (const documentId of cited) assert.equal(result.get(documentId), await baseHoldingOfDocument({ one, householdId: 'hh', documentId, documents, holdingIds }), `${name}: equals base`);
+    assert.equal(queries.length, name.startsWith('e:') ? 0 : 1, `${name}: case queries`);
+    assert.ok(queries.every(sql => CASE_QUERY.test(sql)));
+  }
 });
