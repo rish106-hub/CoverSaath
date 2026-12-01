@@ -187,6 +187,8 @@ export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this.';
 // ADR 0039 addendum (2026-11-23): the label of an insurer line sent to the model. It tells the model the text is the insurer's general product text,
 // not the household's document. FOR LEGAL REVIEW.
 export const INSURER_MODEL_LABEL = "Insurer wording for the linked plan (general product text, not the household's uploaded document, not checked)";
+// T3.10 (C): the label of an insurer line that names another plan option of the same product or sits in its add-on list. FOR LEGAL REVIEW: draft.
+export const INSURER_CONDITIONAL_MODEL_LABEL = "Insurer wording for another plan option or an add-on of the linked product (applies only if the household's schedule lists that plan or add-on; general product text, not checked)";
 // A model answer that rests on insurer lines is framed by code, never by the model: the answer, then the source line.
 // Model text that rests on the insurer's lines alone and calls them the household's own document is refused (deterministic answer instead).
 // (OWN_DOCUMENT_CLAIM is the one shared pattern, features/chat-answer-guard/own-document-claim.js; the digest line validator uses it too.)
@@ -573,7 +575,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         spanCandidates.set(key, passage.digestLine
           ? { printedText: passage.digestLine.quote, documentId: passage.digestLine.documentId ?? null, page: passage.digestLine.page ?? null }
           : { printedText: passage.text, documentId: passage.sourceDocumentId ?? null, page: null });
-        const label = passage.scope === 'ida_wording' ? INSURER_MODEL_LABEL : passage.scope === 'digest_insurer' ? DIGEST_INSURER_MODEL_LABEL : passage.scope === 'digest_own' ? DIGEST_OWN_MODEL_LABEL : 'Policy passage';
+        const label = passage.scope === 'ida_wording' ? (passage.line?.conditional ? INSURER_CONDITIONAL_MODEL_LABEL : INSURER_MODEL_LABEL) : passage.scope === 'digest_insurer' ? DIGEST_INSURER_MODEL_LABEL : passage.scope === 'digest_own' ? DIGEST_OWN_MODEL_LABEL : 'Policy passage';
         slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: gated });
         continue;
       }

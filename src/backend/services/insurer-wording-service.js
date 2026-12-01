@@ -35,11 +35,11 @@ export function isHeadingResidue(line) {
 // with the same filters. The pieces are exact substrings of the window.
 const PRODUCT_UIN = /\b[A-Za-z]{5,10}\d{5}V\d{6}\b/u;
 const PRODUCT_UIN_SPLIT = /\b[A-Za-z]{5,10}\d{5}V\d{6}\b/gu;
-function packWindows(body, keep, limit) {
+function packWindows(body, keep, limit, minLength = 20, scheduleRefs = false) {
   const out = [];
-  for (const hit of insurerPackWindows({ body, match: line => line.length >= 20, limit: 5000, carry: isHeadingResidue })) {
+  for (const hit of insurerPackWindows({ body, match: line => line.length >= minLength, limit: 5000, carry: isHeadingResidue, scheduleRefs })) {
     const pieces = PRODUCT_UIN.test(hit.line) ? hit.line.split(PRODUCT_UIN_SPLIT).map(piece => piece.trim()) : [hit.line];
-    for (const line of pieces) if (keep(line) && !insurerWindowBlocked(line)) { out.push({ ...hit, line }); if (out.length === limit) return out; }
+    for (const line of pieces) if (keep(line) && !insurerWindowBlocked(line, { scheduleRefs })) { out.push({ ...hit, line }); if (out.length === limit) return out; }
   }
   return out;
 }
@@ -47,15 +47,87 @@ function packWindows(body, keep, limit) {
 // pack under the same packVersion is re-read (small, oldest dropped first).
 const RANK_CACHE_MAX = 16;
 const rankCache = new Map();
+// T3.10 (A, C) ranked-mode structure of a pack, from every unblocked window in reading order (noisy ones included, so headings and short rows are seen):
+// - heading: a numbered clause or section title ("1.1. Notification of a Claim"); its terms are the context of every window after it until the next one;
+// - lead-in: a window that introduces a list or table (ends ":" or ";", or says "as follows", "as under", "table below", "following"); the rows after it
+//   (item-labelled or short) take its terms as context, and when any row is too short to stand alone today, the lead-in and its rows become one extra
+//   block window (same page, at most LINE_MAX), so "a. Aggregate Deductible b. Base Sum Insured ..." can be ranked as one line;
+// - conditional: a window that names another plan of the same product family ("Alpha Lite plan" when the product is "my Alpha Secure") or sits in an
+//   add-on list ("offers following Add on Covers:"). It is still sent, but chat labels it as another plan's or an add-on's text (FOR LEGAL REVIEW).
+// Context terms add CTX_WEIGHT of their score; the window's own text, page and chunk are unchanged, so a quote cut from it stays exact.
+const HEADING = /^(?:\d+(?:\.\d+)*\.?\s+[A-Z]|section\s+[a-z]\b)/i;
+const LEAD_IN = /[:;]\s*$|\bas\s+(?:follows|under)\b|\btable\s+below\b|\bfollowing\b/i;
+const ADD_ON = /\badd[-\s]?ons?\b|\briders?\b/i;
+const PLAN_NAME = /\b((?:[A-Z][\w+]*\s+){0,3}[A-Z][\w+]*)\s+plan\b/g;
+const CTX_WEIGHT = 0.5;
+// A block never holds a phone, address or web value (an ombudsman or contact list): any 4+ digit run or a URL drops it.
+const BLOCK_VALUE = /\d{4,}|\d{3}\s\d{4}|https?:|www\./i;
+const labelKind = line => { const m = /^\s*(?:(\(?[ivx]{1,4}[.)])|(\(?[a-z][.)])|(\d{1,2}\.(?!\d))|(option\s+\d+)|([-*\u2022\u25aa]))\s/i.exec(line); return m ? m.findIndex((g, i) => i > 0 && g) : null; };
+// A3 (ranked only): wording words that say the same as a plain question word. Added to a window's ranking terms, never to its text.
+const WORDING_ALIASES = [[/^sequenc/, 'order'], [/^utili[sz]/, 'used']];
+const wordsOf = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/).filter(Boolean);
+const isHeadingWindow = line => HEADING.test(line) && line.split(/\s+/).length <= 9 && !/[.;]\s*$/.test(line);
+function otherPlanNames(line, productWords) {
+  const names = [];
+  for (const [, name] of String(line).matchAll(PLAN_NAME)) {
+    const words = wordsOf(name);
+    // A line that names the product's own plan applies to it, whatever other plans it also names.
+    if (words.length > 0 && words.every(word => productWords.has(word))) return [];
+    if (words.some(word => productWords.has(word)) && words.some(word => !productWords.has(word))) names.push(contentTerms(words.filter(word => !productWords.has(word)).join(' ')));
+  }
+  return names;
+}
 function rankedPack(key, body) {
   const cached = rankCache.get(key);
   if (cached) return cached;
   const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && !containsContactValue(line) && !containsIdentifier(line);
-  const windows = packWindows(body, match, 5000).map(hit => ({ hit, terms: new Set(contentTerms(hit.line)), ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) }));
+  const productWords = new Set(wordsOf(body?.product?.productName));
+  // Structure pass: every unblocked window, short rows too (min length 1), so a list's "b. Base Sum Insured" row is seen.
+  const all = packWindows(body, () => true, 10000, 1, true);
+  // Page boilerplate (a line printed on three or more pages: header, footer) never takes a heading's or lead-in's context.
+  const seen = new Map();
+  for (const { line } of all) seen.set(line, (seen.get(line) ?? 0) + 1);
+  const windows = [];
+  let heading = null;
+  let list = null;
+  const flushBlock = () => {
+    if (list && list.rows.some(row => !match(row.line)) && list.rows.length > 0) {
+      let text = list.lead.line;
+      for (const row of list.rows) { if (row.page !== list.lead.page || `${text} ${row.line}`.length > LINE_MAX) break; text = `${text} ${row.line}`; }
+      if (text !== list.lead.line && !BLOCK_VALUE.test(text) && !containsContactValue(text) && !containsIdentifier(text)
+        // Rows that pass alone can be blocked once joined (a role phrase row and a name row), so the joined text gets the same block test as a window.
+        && !insurerWindowBlocked(text, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: text }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional });
+    }
+    list = null;
+  };
+  for (const hit of all) {
+    const line = hit.line;
+    if (isHeadingWindow(line)) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; continue; }
+    const short = !match(line);
+    // A row of the open list: labelled (but not a sibling of a labelled lead-in, "b." after "a. ... table below"), short, or the first window after a
+    // table lead-in (its header row). A row that is itself a lead-in starts a new list.
+    const kind = labelKind(line);
+    const sibling = kind !== null && list !== null && kind === list.kind;
+    const isRow = list !== null && hit.page === list.lead.page && !sibling && (kind !== null || short || (list.rows.length === 0 && /\btable\b/i.test(list.lead.line)));
+    if (isRow && !(kind !== null && !short && LEAD_IN.test(line))) list.rows.push(hit);
+    else flushBlock();
+    const inList = list !== null;
+    const planNames = otherPlanNames(line, productWords);
+    const conditional = (inList && list.conditional) || heading?.addOn === true || ADD_ON.test(line) || planNames.length > 0;
+    if (!short) {
+      const ctx = (seen.get(line) ?? 0) >= 3 ? new Set() : new Set([...(heading?.terms ?? []), ...(inList ? list.terms : [])]);
+      windows.push({ hit, terms: new Set(contentTerms(line)), ctx, conditional, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
+    }
+    if (!inList && !short && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional };
+  }
+  flushBlock();
+  for (const window of windows) if (window.block) { window.terms = new Set(contentTerms(window.hit.line)); window.ctx = new Set(); }
+  for (const window of windows) for (const term of [...window.terms]) for (const [pattern, alias] of WORDING_ALIASES) if (pattern.test(term)) window.terms.add(alias);
   const df = new Map();
   let total = 0;
   for (const { terms } of windows) { total += terms.size; for (const term of terms) df.set(term, (df.get(term) ?? 0) + 1); }
-  const entry = { windows, df, N: windows.length, avg: windows.length > 0 && total > 0 ? total / windows.length : 1 };
+  const conditionalLines = new Set(windows.filter(window => window.conditional).map(window => window.hit.line));
+  const entry = { windows, df, N: windows.length, avg: windows.length > 0 && total > 0 ? total / windows.length : 1, conditionalLines };
   if (rankCache.size >= RANK_CACHE_MAX) rankCache.delete(rankCache.keys().next().value);
   rankCache.set(key, entry);
   return entry;
@@ -142,25 +214,32 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
           const pack = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
           // T9: a line joined to a heading-only exclusion line is ranked as the better of its own score and its heading's (it takes the heading's slot).
           const bm25 = terms => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
-          for (const { hit, terms, headTerms } of pack.windows) {
-            const score = headTerms ? Math.max(bm25(terms), bm25(headTerms)) : bm25(terms);
-            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score });
+          const ctxScore = (terms, ctx) => { let sum = 0; for (const term of queryTerms) if (!terms.has(term) && ctx.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
+          const bm25For = (terms, size) => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * size / pack.avg); };
+          for (const { hit, terms, headTerms, ctx, conditional, block, leadSize } of pack.windows) {
+            // C: a conditional window stays a candidate and is sent; it is marked so chat labels it as another plan's or an add-on's text.
+            // Rejected alternative: dropping it dropped the evidence of rows that need the add-on or Select text (g19, dg19, x091, x092, x096).
+            // A block is scored with its lead-in's length, so its short rows (mostly numbers and labels) do not dilute the lead-in's terms.
+            const own = block ? bm25For(terms, leadSize) : headTerms ? Math.max(bm25(terms), bm25(headTerms)) : bm25(terms);
+            const score = own + (ctx ? CTX_WEIGHT * ctxScore(terms, ctx) : 0);
+            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true });
           }
           continue;
         }
         // A candidate is a sentence window (hard-wrapped PDF lines re-joined), never table, heading or template residue (G3).
         const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && clearsRelevanceFloor(question, line) && !containsContactValue(line) && !containsIdentifier(line);
-        for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
+        const conditionalLines = rankedPack(`${link.versionId}|${signatureFor(body)}`, body).conditionalLines;
+        for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit: conditionalLines.has(hit.line) ? { ...hit, conditional: true } : hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
       }
       if (ranked) {
         candidates.sort((a, b) => b.score - a.score || a.order - b.order);
         const seenRanked = new Set();
-        for (const { hit, versionId, holdingId, score } of candidates) {
+        for (const { hit, versionId, holdingId, score, conditional } of candidates) {
           if (found.length >= limit) break;
           const key = lineDedupeKey(hit.line);
           if (seenRanked.has(key)) continue;
           seenRanked.add(key);
-          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score });
+          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}) });
         }
         return found;
       }
@@ -168,7 +247,7 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       candidates.sort((a, b) => b.rank.matched - a.rank.matched || a.rank.firstHit - b.rank.firstHit || a.order - b.order);
       const seen = new Set();
       const unique = candidates.filter(({ hit }) => { const key = lineDedupeKey(hit.line); if (seen.has(key)) return false; seen.add(key); return true; });
-      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line) });
+      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), ...(hit.conditional ? { conditional: true } : {}) });
       for (const candidate of unique) { if (found.length >= limit) break; found.push(view(candidate)); }
       // G9: one benefit line and one exclusion line that carry the question's terms equally say opposite things. Both are kept (the best of each kind),
       // so the answer never silently picks one side; the caller words the conflict.

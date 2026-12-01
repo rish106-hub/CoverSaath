@@ -279,8 +279,25 @@ const INSURER_SCHEDULE = /\b(?:policy schedule|schedule of benefits|insured memb
  * Insurer-tier block test: true drops the text. Only for insurer pack text (chat windows, digest lines whose source is the insurer pack). It must
  * never be used on own-document text, which keeps holdsIdentityLabel and looksLikeSchedule.
  */
-export function insurerWindowBlocked(line) {
-  if (INSURER_SCHEDULE.test(line)) return true;
+// T3.10 (B): rule prose that only points at the Policy Schedule ("unless otherwise specified in the Policy Schedule", "as mentioned in the Policy
+// Schedule") is not a schedule row. The reference is masked before the schedule test when a reference word leads it, no label colon or value follows
+// it, and no digit run, e-mail, honorific or non-Latin text sits within ROLE_NEAR characters.
+const SCHEDULE_REFERENCE = /\b(?:specified|mentioned|stated|shown|given|opted|chosen|selected|per|in|on|under|of|to|with)\s+(?:in\s+|on\s+|under\s+)?(?:the\s+|your\s+|this\s+)?policy\s+schedule\b(?!\s*(?:[:#]|no\.?\s*\d|number))/giu;
+// A sum or date spelled in words right after the reference ("Rupees Five Lakh", "from first April") is a schedule value too: the digit test cannot see it.
+const SCHEDULE_WORDED_VALUE = /\b(?:rupees?|rs|inr|lakhs?|lacs?|crores?|thousand|hundred|january|february|march|april|may|june|july|august|september|october|november|december|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|(?:thir|four|fif|six|seven|eigh|nine)teenth|twentieth|thirtieth|twenty[-\s]?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirty[-\s]?first))\b/iu;
+const scheduleValueNear = text => NEAR_DIGITS.test(text) || NEAR_EMAIL.test(text) || NEAR_NON_LATIN.test(text) || NEAR_HONORIFIC.test(text);
+export function maskScheduleReferences(line) {
+  let valueNear = false;
+  const masked = line.replace(SCHEDULE_REFERENCE, (phrase, offset) => {
+    const after = line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR);
+    if (scheduleValueNear(`${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${after}`) || SCHEDULE_WORDED_VALUE.test(after)) valueNear = true;
+    return ' ';
+  });
+  return valueNear ? line : masked;
+}
+// scheduleRefs: true only for the ranked model-input windows (insurer-wording-service.js ranked mode); every other caller keeps the old test.
+export function insurerWindowBlocked(line, { scheduleRefs = false } = {}) {
+  if (INSURER_SCHEDULE.test(scheduleRefs ? maskScheduleReferences(line) : line)) return true;
   let valueNear = false;
   const masked = line.replace(WORDING_ROLE, (phrase, offset) => {
     const around = `${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`;
@@ -294,7 +311,7 @@ export function insurerWindowBlocked(line) {
  * Like insurerPackLines but over sentence windows instead of raw lines: for chat v1 (ADR 0039 D9), where a cut-off PDF line is no answer. The
  * window is the evidence text a quote is cut from, so a quote of it is exact. The passages route keeps using insurerPackLines.
  */
-export function insurerPackWindows({ body, match, limit, carry = null }) {
+export function insurerPackWindows({ body, match, limit, carry = null, scheduleRefs = false }) {
   const found = [];
   if (!(limit > 0)) return found;
   const shaOf = new Map();
@@ -322,7 +339,7 @@ export function insurerPackWindows({ body, match, limit, carry = null }) {
       const line = pending ? `${pending} ${raw}` : raw;
       const carried = pending;
       pending = null;
-      if (!match(line) || insurerWindowBlocked(line)) continue;
+      if (!match(line) || insurerWindowBlocked(line, { scheduleRefs })) continue;
       found.push({ chunkId: String(chunk.id), documentId: String(chunk.documentId), page: chunk.pageNumber, pageSha256, line, ...(carried ? { carried } : {}) });
       if (found.length === limit) return found;
     }
