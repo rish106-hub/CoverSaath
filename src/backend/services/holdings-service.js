@@ -344,6 +344,32 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
     },
 
     /**
+     * The cover profile inputs of each holding (the route has proved ownership): Map holding id -> { insurerName, productName, facts }.
+     * `facts` has one entry per key in `factKeys`, in that order, resolved with the same resolveSlot rules as facts() and summaries().
+     * Read only: no job is queued (unlike summaries()). A key with no row is unknown; `page` is the winning row's page locator or null.
+     */
+    async coverProfileInputs({ householdId, holdings, factKeys }) {
+      requireEnabled();
+      const names = await repository.confirmedNames({ householdId, holdings });
+      const out = new Map();
+      for (const holding of holdings) {
+        const rows = await repository.currentMemory({ householdId, holdingId: holding.id, factKeys });
+        const kinds = await repository.pageDocumentKinds({ householdId, pageIds: rows.map(row => row.sourcePageId) });
+        const facts = factKeys.map(factKey => {
+          const tiers = {};
+          for (const row of rows) if (row.factKey === factKey && row.scopeKey === '') tiers[row.tier] = row;
+          if (Object.keys(tiers).length === 0) return { factKey, status: 'unknown', value: null, sourceTier: null, page: null };
+          const resolved = resolveSlot({ factKey, own: memoryView(tiers.own_pdf), ida: memoryView(tiers.ida_wording), declaration: memoryView(tiers.user_declaration) });
+          const winner = resolved.sourceTier ? tiers[resolved.sourceTier] : null;
+          return { factKey, status: resolved.status, value: resolved.value, sourceTier: resolved.sourceTier, page: winner ? sourceView(winner, new Map(), kinds).page : null };
+        });
+        const confirmed = names.get(holding.id);
+        out.set(holding.id, { insurerName: confirmed?.insurerName ?? null, productName: confirmed?.productName ?? null, facts });
+      }
+      return out;
+    },
+
+    /**
      * The renewal date of each holding for the household overview: Map holding id -> ISO day or null. Resolved like facts() (same slot rules),
      * and null while the fact is absent, conflicting or unknown. Deterministic code over stored data only; nothing is inferred from other dates.
      */
