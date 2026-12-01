@@ -100,6 +100,16 @@ test('A: a lead-in followed by a contact list is never returned as a block, and 
   assert.ok(!out.some(item => /6158|@|www\./.test(item.line)), JSON.stringify(out.map(x => x.line)));
 });
 
+test('A: rows that pass alone but are blocked once joined are dropped as a block', async () => {
+  const lead = 'The persons who can use this cover are listed as follows:';
+  const rows = ['a. The Policyholder may', 'b. Ramesh Kumar'];
+  for (const row of rows) assert.equal(insurerWindowBlocked(row, { scheduleRefs: true }), false, `alone: ${row}`);
+  assert.equal(insurerWindowBlocked(`${lead} ${rows.join(' ')}`, { scheduleRefs: true }), true, 'joined');
+  const out = await ask([`${lead}\n${rows.join('\n')}`], 'who can use this cover', { limit: 10 });
+  assert.ok(out.some(item => item.line === lead), 'the lead-in alone is still a window');
+  assert.ok(!out.some(item => /Ramesh/.test(item.line)), JSON.stringify(out.map(x => x.line)));
+});
+
 test('A3: sequence and utilization alias to order and used in ranked terms only', async () => {
   // Literal captured on the diff base: contentTerms (floor, residual terms, code-answer gates) must not move.
   assert.deepEqual(contentTerms('utilization sequence'), ['utilisation', 'sequenc']);
@@ -140,6 +150,8 @@ test('B: schedule rows and references with values stay blocked with and without 
     'Room rent limit is as specified in the Policy Schedule dated 20240115 for the insured.',
     'Room rent limit is as specified in the Policy Schedule sent to rao@insurer.example.invalid today.',
     'Room rent limit is as specified in the Policy Schedule issued to Mr Rao for the family.',
+    'Sum Insured as per Policy Schedule Rupees Five Lakh for every insured person in the family.',
+    'Period of Insurance as stated in the Policy Schedule from first April to thirty-first March each year.',
     'Room rent limit is as specified in the Policy Schedule of रमेश for the family.',
   ];
   for (const row of rows) {

@@ -283,11 +283,14 @@ const INSURER_SCHEDULE = /\b(?:policy schedule|schedule of benefits|insured memb
 // Schedule") is not a schedule row. The reference is masked before the schedule test when a reference word leads it, no label colon or value follows
 // it, and no digit run, e-mail, honorific or non-Latin text sits within ROLE_NEAR characters.
 const SCHEDULE_REFERENCE = /\b(?:specified|mentioned|stated|shown|given|opted|chosen|selected|per|in|on|under|of|to|with)\s+(?:in\s+|on\s+|under\s+)?(?:the\s+|your\s+|this\s+)?policy\s+schedule\b(?!\s*(?:[:#]|no\.?\s*\d|number))/giu;
+// A sum or date spelled in words right after the reference ("Rupees Five Lakh", "from first April") is a schedule value too: the digit test cannot see it.
+const SCHEDULE_WORDED_VALUE = /\b(?:rupees?|rs|inr|lakhs?|lacs?|crores?|thousand|hundred|january|february|march|april|may|june|july|august|september|october|november|december|(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|eleventh|twelfth|(?:thir|four|fif|six|seven|eigh|nine)teenth|twentieth|thirtieth|twenty[-\s]?(?:first|second|third|fourth|fifth|sixth|seventh|eighth|ninth)|thirty[-\s]?first))\b/iu;
 const scheduleValueNear = text => NEAR_DIGITS.test(text) || NEAR_EMAIL.test(text) || NEAR_NON_LATIN.test(text) || NEAR_HONORIFIC.test(text);
 export function maskScheduleReferences(line) {
   let valueNear = false;
   const masked = line.replace(SCHEDULE_REFERENCE, (phrase, offset) => {
-    if (scheduleValueNear(`${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`)) valueNear = true;
+    const after = line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR);
+    if (scheduleValueNear(`${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${after}`) || SCHEDULE_WORDED_VALUE.test(after)) valueNear = true;
     return ' ';
   });
   return valueNear ? line : masked;

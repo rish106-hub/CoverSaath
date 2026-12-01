@@ -94,7 +94,9 @@ function rankedPack(key, body) {
     if (list && list.rows.some(row => !match(row.line)) && list.rows.length > 0) {
       let text = list.lead.line;
       for (const row of list.rows) { if (row.page !== list.lead.page || `${text} ${row.line}`.length > LINE_MAX) break; text = `${text} ${row.line}`; }
-      if (text !== list.lead.line && !BLOCK_VALUE.test(text) && !containsContactValue(text) && !containsIdentifier(text)) windows.push({ hit: { ...list.lead, line: text }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional });
+      if (text !== list.lead.line && !BLOCK_VALUE.test(text) && !containsContactValue(text) && !containsIdentifier(text)
+        // Rows that pass alone can be blocked once joined (a role phrase row and a name row), so the joined text gets the same block test as a window.
+        && !insurerWindowBlocked(text, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: text }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional });
     }
     list = null;
   };
