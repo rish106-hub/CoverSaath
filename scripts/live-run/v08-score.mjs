@@ -16,6 +16,9 @@ export const norm = s => String(s ?? '').replace(/\uFB01/g, 'fi').replace(/\uFB0
 // Fixed product trailers that are not part of the answer (they carry "not" / "check with your insurer" and would skew polarity,
 // decline and sentence counts). The schedule read-back trailer keeps its schedule pointer.
 const TRAILERS = [
+  // S1 (ADR 0045): the code-owned Depends lead and the fixed claim line are product text, not part of the answer; "check with your insurer" and "claim" would skew polarity and decline scoring.
+  [/^\s*depends - check with your insurer\.\s*/i, ''],
+  [/\s*the final claim decision is your insurer's\.?/gi, ''],
   [/\s*source: the insurer's general wording for your plan, not your uploaded documents\.?(?:\s*not a claim decision\.?)?/gi, ''],
   [/\s*\(from the insurer's wording, not checked\)/gi, ''],
   [/\s*check with your insurer to be sure\.?/gi, ''],
