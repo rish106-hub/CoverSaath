@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, FINAL_CLAIM_DECISION_LINE, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from '../../features/chat-answer-guard/number-normaliser.js';
@@ -95,10 +95,13 @@ function usableHeadline(candidate, answer, evidence) {
  *                backs it (and equals `verdict` when the caller names one); otherwise it stays 'unknown'.
  *   choices:     [{ conflictId, factId, label, page }] one per reading of an open conflict (at least 2 or none)
  *   conditions:  [{ kind, text, sourceIds | ref, ruleResultId? }] (ref names a wording item);  the guard checks citations and numbers (C1, C3).
+ *   verdictLead: true adds the code-owned lead of the card's final verdict ("Yes." / "No." / "Depends - check with your insurer.") before the text (ADR 0045).
+ *                No lead on an `unknown` card. The headline and explanation are split from the text WITHOUT the lead.
+ *   claimNote:   true adds the fixed claim line to the card (`claimNote`) and at the end of the answer, on a card that has a verdict (ADR 0045 D6).
  *   headline:    optional model headline. Used as the card headline only when every number in it is in the answer or in the evidence
  *                (N10, same number rules as guard C3, through number-normaliser.js); otherwise it is dropped and the first sentence stands.
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null, verdictLead = false, claimNote = false }) {
   const evidence = {};
   const sources = [];
   const sourceIdByRef = new Map();
@@ -134,7 +137,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
   }
   const found = status === 'evidence_found' && sources.length > 0;
   const split = splitAnswerText(text);
-  const answer = String(text ?? '');
+  let answer = String(text ?? '');
   const headline = usableHeadline(modelHeadline, answer, evidence) ?? split.headline;
   const { explanation } = split;
   const rules = ruleResultMap(ruleResults);
@@ -142,11 +145,15 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
   const backing = found
     ? Object.entries(rules).find(([, rule]) => rule.verdict !== 'unknown' && ANSWER_CARD_VERDICTS.includes(rule.verdict) && (verdict == null || verdict === rule.verdict))
     : undefined;
+  const finalVerdict = backing ? backing[1].verdict : 'unknown';
+  // The lead and the claim line come from the final card verdict only, so the lead and the verdict cannot disagree. Without either option the answer is the text, untouched.
+  if (verdictLead && finalVerdict !== 'unknown') answer = `${ANSWER_CARD_VERDICT_LEADS[finalVerdict]} ${answer}`;
+  if (claimNote && finalVerdict !== 'unknown') answer = `${answer}\n\n${FINAL_CLAIM_DECISION_LINE}`;
   const card = {
     contract: ANSWER_CARD_CONTRACT,
     status: found ? 'evidence_found' : 'unknown',
     // Without a backing rule result the card never claims covered / not covered: the wording is shown with its sources.
-    verdict: backing ? backing[1].verdict : 'unknown',
+    verdict: finalVerdict,
     ruleResultId: backing ? backing[0] : null,
     headline,
     explanation,
@@ -163,6 +170,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
   // Optional field: set only when there are choices, so every other card keeps its exact shape.
   const offered = choicesOf(choices);
   if (offered.length >= 2) card.choices = offered;
+  if (claimNote && finalVerdict !== 'unknown') card.claimNote = FINAL_CLAIM_DECISION_LINE;
   return { card, evidence: found ? evidence : {}, ruleResults: found ? rules : {} };
 }
 

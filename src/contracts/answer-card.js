@@ -3,6 +3,17 @@
 export const ANSWER_CARD_CONTRACT = 'answer-card/v1';
 export const ANSWER_CARD_STATUSES = Object.freeze(['evidence_found', 'unknown', 'out_of_scope']);
 export const ANSWER_CARD_VERDICTS = Object.freeze(['covered', 'not_covered', 'partly_covered', 'depends', 'unknown']);
+// FOR LEGAL REVIEW (ADR 0045 D1): the lead shown first in a chat answer, by the card's final verdict. Code adds it from the card verdict only (never the model),
+// and the answer guard rewrites it when it downgrades a verdict. `unknown` has no lead: today's not-found or value answer stands.
+export const ANSWER_CARD_VERDICT_LEADS = Object.freeze({
+  covered: 'Yes.',
+  not_covered: 'No.',
+  partly_covered: 'Depends - check with your insurer.',
+  depends: 'Depends - check with your insurer.',
+});
+// FOR LEGAL REVIEW (ADR 0045 D6): the one fixed line added to a claim-shaped verdict answer. It is the only value `card.claimNote` may hold, so the
+// 280-character explanation cut can never drop it from the card.
+export const FINAL_CLAIM_DECISION_LINE = "The final claim decision is your insurer's.";
 export const ANSWER_CARD_CONDITION_KINDS = Object.freeze(['waiting_period', 'sublimit', 'copay', 'deductible', 'exclusion', 'room_rent', 'document_needed']);
 export const ANSWER_CARD_SOURCE_TIERS = Object.freeze(['own_pdf', 'ida_wording', 'user_declaration']);
 export const ANSWER_CARD_SOURCE_STATUSES = Object.freeze(['extracted_unverified', 'reviewed_reference', 'user_confirmed', 'conflicting', 'unknown']);
@@ -52,6 +63,8 @@ export function validateAnswerCardShape(card) {
   if (!isString(card.explanation)) errors.push('explanation');
   else if (card.explanation.length > L.explanation) errors.push('explanation_too_long');
   if (card.ruleResultId != null && !isString(card.ruleResultId)) errors.push('rule_result_id');
+  // Optional: present only on a claim-shaped verdict answer, and then exactly the fixed line (no model or caller text can ride in this field).
+  if (card.claimNote !== undefined && card.claimNote !== FINAL_CLAIM_DECISION_LINE) errors.push('claim_note');
 
   const conditions = card.conditions ?? [];
   if (!Array.isArray(conditions)) errors.push('conditions');

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_ACTION_KINDS, ANSWER_CARD_STATUSES, validateAnswerCardShape } from '../src/contracts/index.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_ACTION_KINDS, ANSWER_CARD_STATUSES, ANSWER_CARD_VERDICTS, ANSWER_CARD_VERDICT_LEADS, FINAL_CLAIM_DECISION_LINE, validateAnswerCardShape } from '../src/contracts/index.js';
 
 const card = (over = {}) => ({
   contract: ANSWER_CARD_CONTRACT, status: 'evidence_found', verdict: 'covered', ruleResultId: 'rr1',
@@ -45,4 +45,24 @@ for (const [name, input, error] of bad) {
 
 test('limits are inclusive', () => {
   assert.equal(validateAnswerCardShape(card({ headline: 'a'.repeat(90), explanation: 'a'.repeat(280), speech: { lang: 'en', text: Array(25).fill('w').join(' ') } })).valid, true);
+});
+
+// ADR 0045: the code-owned verdict leads and the fixed claim line.
+test('verdict leads: every verdict but unknown has exactly one lead, and unknown has none', () => {
+  assert.ok(Object.isFrozen(ANSWER_CARD_VERDICT_LEADS));
+  for (const verdict of ANSWER_CARD_VERDICTS) {
+    if (verdict === 'unknown') assert.equal(Object.hasOwn(ANSWER_CARD_VERDICT_LEADS, verdict), false);
+    else assert.equal(typeof ANSWER_CARD_VERDICT_LEADS[verdict], 'string', verdict);
+  }
+  assert.deepEqual({ ...ANSWER_CARD_VERDICT_LEADS }, { covered: 'Yes.', not_covered: 'No.', partly_covered: 'Depends - check with your insurer.', depends: 'Depends - check with your insurer.' });
+  assert.deepEqual(Object.keys(ANSWER_CARD_VERDICT_LEADS).filter(key => !ANSWER_CARD_VERDICTS.includes(key)), []);
+});
+
+test('claimNote accepts only the fixed claim line (error claim_note otherwise) and is optional', () => {
+  assert.equal(FINAL_CLAIM_DECISION_LINE, "The final claim decision is your insurer's.");
+  assert.deepEqual(validateAnswerCardShape(card({ claimNote: FINAL_CLAIM_DECISION_LINE })), { valid: true, errors: [] });
+  assert.equal(Object.hasOwn(card(), 'claimNote'), false);
+  for (const claimNote of ['Your claim will be paid.', '', null, 7, `${FINAL_CLAIM_DECISION_LINE} `, FINAL_CLAIM_DECISION_LINE.toUpperCase()]) {
+    assert.deepEqual(validateAnswerCardShape(card({ claimNote })).errors, ['claim_note'], String(claimNote));
+  }
 });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildTurnCardDraft, guardTurnAnswer, quoteFrom, splitAnswerText } from '../src/backend/services/chat-answer-card.js';
 import { guardAnswerCard, isReleasedCard } from '../src/features/chat-answer-guard/index.js';
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
-import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, validateAnswerCardShape } from '../src/contracts/answer-card.js';
+import { ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, FINAL_CLAIM_DECISION_LINE, validateAnswerCardShape } from '../src/contracts/answer-card.js';
 
 // Chat turn -> answer-card/v1, released only through the guard. Synthetic wording only.
 const clause = { documentId: 'doc-1', page: 4, ref: 'clause:abc', tier: 'own_pdf', text: 'Listed surgeries are covered after a waiting period of 24 months from the policy start date.' };
@@ -200,4 +200,60 @@ test('a fact source still quotes its first characters, whatever the focus', () =
   const longQuote = `Room rent: Rs 5,000 per day. ${'Further conditions apply to this benefit under the schedule. '.repeat(6)}Maternity cover is excluded.`;
   const { card } = buildTurnCardDraft({ status: 'evidence_found', text: 'Room rent is Rs 5,000 per day.', facts: [{ ...fact, quote: longQuote }], focus: ['maternity'] });
   assert.equal(card.sources[0].quote, quoteFrom(longQuote));
+});
+
+// ADR 0045: the lead and the claim line come from the final card verdict, built by code.
+const verdictTurn = (verdict, over = {}) => ({
+  status: 'evidence_found', text: 'Your policy has a waiting period of 24 months.', wording: [clause],
+  ruleResults: [{ ruleResultId: 'rule-1', verdict, values: [], inputs: [] }], ...over,
+});
+
+test('lead: the answer starts with the lead of the final card verdict, for every verdict but unknown', () => {
+  for (const verdict of ANSWER_CARD_VERDICTS.filter(item => item !== 'unknown')) {
+    const { card } = buildTurnCardDraft(verdictTurn(verdict, { verdictLead: true }));
+    assert.equal(card.verdict, verdict);
+    assert.equal(card.answer, `${ANSWER_CARD_VERDICT_LEADS[verdict]} Your policy has a waiting period of 24 months.`, verdict);
+    assert.equal(card.headline, 'Your policy has a waiting period of 24 months.', 'the headline never holds the lead');
+    assert.equal(Object.hasOwn(card, 'claimNote'), false);
+  }
+});
+
+test('lead: no lead on an unknown card, whatever the caller asked for', () => {
+  const { card } = buildTurnCardDraft({ status: 'evidence_found', text: 'Your policy has a waiting period of 24 months.', wording: [clause], verdictLead: true, claimNote: true });
+  assert.equal(card.verdict, 'unknown');
+  assert.equal(card.answer, 'Your policy has a waiting period of 24 months.');
+  assert.equal(Object.hasOwn(card, 'claimNote'), false);
+  const notFound = buildTurnCardDraft({ status: 'unknown', text: 'The documents do not say.', verdictLead: true, claimNote: true, ruleResults: [{ ruleResultId: 'rule-1', verdict: 'covered', values: [], inputs: [] }] });
+  assert.equal(notFound.card.verdict, 'unknown');
+  assert.equal(notFound.card.answer, 'The documents do not say.');
+});
+
+test('lead off and claimNote off: the card keeps its exact shape (no claimNote key, no lead)', () => {
+  const plain = buildTurnCardDraft(verdictTurn('depends')).card;
+  const withFalse = buildTurnCardDraft(verdictTurn('depends', { verdictLead: false, claimNote: false })).card;
+  assert.deepEqual(withFalse, plain);
+  assert.equal(plain.answer, 'Your policy has a waiting period of 24 months.');
+  assert.equal(Object.hasOwn(plain, 'claimNote'), false);
+});
+
+test('claimNote: the fixed line is on the card and ends the answer, after the lead', () => {
+  const { card } = buildTurnCardDraft(verdictTurn('depends', { verdictLead: true, claimNote: true }));
+  assert.equal(card.claimNote, FINAL_CLAIM_DECISION_LINE);
+  assert.equal(card.answer, `${ANSWER_CARD_VERDICT_LEADS.depends} Your policy has a waiting period of 24 months.\n\n${FINAL_CLAIM_DECISION_LINE}`);
+  assert.equal(validateAnswerCardShape(card).valid, true);
+  const noLead = buildTurnCardDraft(verdictTurn('depends', { claimNote: true })).card;
+  assert.equal(noLead.answer, `Your policy has a waiting period of 24 months.\n\n${FINAL_CLAIM_DECISION_LINE}`);
+});
+
+test('lead and claim line pass the guard and reach the released card', () => {
+  const r = guardTurnAnswer(verdictTurn('depends', { verdictLead: true, claimNote: true }));
+  assert.equal(r.released, true, JSON.stringify(r.failedChecks));
+  assert.ok(r.card.answer.startsWith('Depends - check with your insurer. '));
+  assert.ok(r.card.answer.endsWith(FINAL_CLAIM_DECISION_LINE));
+  assert.equal(r.card.claimNote, FINAL_CLAIM_DECISION_LINE);
+  // A headline retry (the model headline is refused) keeps both options.
+  const retried = guardTurnAnswer(verdictTurn('depends', { verdictLead: true, claimNote: true, headline: 'Your claim will be paid in full.' }));
+  assert.equal(retried.released, true, JSON.stringify(retried.failedChecks));
+  assert.ok(retried.card.answer.startsWith('Depends - check with your insurer. '));
+  assert.equal(retried.card.claimNote, FINAL_CLAIM_DECISION_LINE);
 });
