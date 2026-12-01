@@ -191,6 +191,9 @@ test('holding setup routes refuse another household\'s holding like a missing on
     ['GET', `/api/v1/holdings/${holdingB.id}/setup`, undefined],
     ['POST', `/api/v1/holdings/${holdingB.id}/setup/answers`, { step: 'confirm_policy', answers: { choice: 'confirm' }, inputKind: 'tap', ifMatch: 0 }],
     ['GET', '/api/v1/holdings/hold-missing/setup', undefined],
+    // RM2.4: the v2 declared_conditions answer (which may record a listed-condition dispute) is refused the same way.
+    ['POST', `/api/v1/holdings/${holdingB.id}/setup/answers`, { step: 'declared_conditions', answers: { members: [{ rowId: 'row-b', keptListed: [], added: ['none'] }] }, inputKind: 'tap', ifMatch: 0 }],
+    ['POST', `/api/v1/holdings/${holdingB.id}/setup/answers`, { step: 'other_conditions', answers: { choice: 'skip' }, inputKind: 'tap', ifMatch: 0 }],
   ];
   for (const [method, path, body] of routes) {
     const result = await call(db, services, method, path, { token, body });
@@ -200,6 +203,7 @@ test('holding setup routes refuse another household\'s holding like a missing on
     for (const value of ['household-b', holdingB.id, 'adult-b']) assert.ok(!text.includes(value), `${method} ${path} leaked ${value}`);
   }
   assert.equal((await db.one('SELECT setup_revision FROM policy_holdings WHERE id = ?', [holdingB.id])).setup_revision, 0, 'nothing was written in B');
+  assert.equal(Number((await db.one("SELECT count(*) AS c FROM household_memory_facts WHERE fact_key = 'listed_condition_disputed'")).c), 0, 'no dispute row was written');
 });
 
 test('fail closed: a rejected tenant or field check denies, and a dropped connection is a 503 without data', pgOptions, async t => {

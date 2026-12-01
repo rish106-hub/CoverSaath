@@ -51,6 +51,16 @@ export class DeclarationRepository {
     return member;
   }
 
+  /**
+   * Throws the same coded error a declaration write about this member would (MEMBER_NOT_FOUND, MEMBER_PROTECTED, GUARDIAN_REQUIRED) and writes
+   * nothing. It exists for the listed-condition dispute (a memory fact, written by the memory-fact repository, which has no guardian rule), so
+   * a statement about a family member is allowed exactly when a declaration about them would be. It changes no rule.
+   */
+  async assertMemberWritable({ householdId, adultId, memberId, kind }) {
+    const role = await requirePerson(this.households, householdId, adultId, { write: true });
+    await this.#member(this.database, { householdId, adultId, role, memberId, kind });
+  }
+
   #check({ kind, label, declaredOn, declaredToInsurer }) {
     if (!DECLARATION_KINDS.includes(kind)) invalid('kind is invalid.');
     str(label, 'label', 500);

@@ -359,7 +359,7 @@ function quoteHoldsValue(type, value, quote) {
   return Number.isFinite(token) ? whole(token) : true;
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -850,7 +850,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // are skipped and no model runs. Any load or build failure leaves the slot empty and today's chain answers.
             const memberEligible = mayReadFacts && !isRegistryIdQuestion(declineMessage) && !isClaimDecisionQuestion(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage);
             // R3 F3: a question that names a fact outside the waiting-period family (room rent, sub-limit, ...) is a normal fact question; the member table never answers it.
-            const memberPlan = memberEligible && holdingMemberRepository && getDeclarations && !factKeys.some(key => !key.startsWith('waiting_')) ? classifyMemberQuestion(message, resolved, members) : null;
+            const memberPlan = memberEligible && holdingMemberRepository && getDeclarations && memoryFacts && !factKeys.some(key => !key.startsWith('waiting_')) ? classifyMemberQuestion(message, resolved, members) : null;
             let earlyContext = null;
             let memberAnswer = null;
             if (memberPlan !== null) {
@@ -859,7 +859,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const rows = [];
                 for (const holdingId of earlyContext.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) rows.push(row);
                 const { declarations: declared } = await getDeclarations().list({ householdId, adultId: principal.adultId });
-                memberAnswer = buildMemberAnswer({ plan: memberPlan, members: members.map(member => ({ id: member.id, relation: member.relation, name: member.names[0] ?? '' })), rows, declarations: declared, facts: earlyContext.facts, today: clock().toISOString().slice(0, 10) });
+                // The person's disagreements with the schedule listing. A failed load throws into the catch below, and a missing memoryFacts keeps this path off, so no member answer is given without them.
+                const { facts: disputeFacts } = await memoryFacts.listCurrent({ householdId, adultId: principal.adultId, factKeys: ['listed_condition_disputed'], tier: 'user_declaration' });
+                memberAnswer = buildMemberAnswer({ plan: memberPlan, members: members.map(member => ({ id: member.id, relation: member.relation, name: member.names[0] ?? '' })), rows, declarations: declared, facts: earlyContext.facts, today: clock().toISOString().slice(0, 10), disputeFacts });
                 if (memberAnswer) { try { onEvent?.({ event: 'chat_member_served', kind: memberAnswer.kind, lines: memberAnswer.lines.length, ruleResults: memberAnswer.ruleResults.length }); } catch { /* logging never breaks a turn */ } }
               } catch { memberAnswer = null; }
             }

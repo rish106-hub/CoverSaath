@@ -199,7 +199,7 @@ test('cover memory service: insurer contacts, hospitals near the saved pincode a
   const services = createBackendServices(s.db, { env: ON });
   const service = createHouseholdMemoryService({
     database: s.db, holdingRepository: services.holdingPipelineRepository, holdings: services.holdings, repository: new MemoryDocumentRepository(s.db, { columnCrypto: services.columnCrypto }),
-    declarations: services.declarations, premiums: services.premiums, households: services.households,
+    declarations: services.declarations, memoryFacts: services.memoryFacts, premiums: services.premiums, households: services.households,
     policyDigests: { readFor: async () => null },
     insurerContacts: { contactsFor: async insurerId => { calls.contacts.push(insurerId); return [{ id: 'k1', kind: 'phone', value: '1800-111-2222', purpose: 'claims', documents: 3 }]; } },
     networkHospitals: { insurerOf: async holding => (holding.id === s.a.holding.id ? 'ins-one' : null) },
@@ -228,7 +228,7 @@ function serviceWith(s, policyDigests) {
   const services = createBackendServices(s.db, { env: ON });
   return createHouseholdMemoryService({
     database: s.db, holdingRepository: services.holdingPipelineRepository, holdings: services.holdings, repository: new MemoryDocumentRepository(s.db, { columnCrypto: services.columnCrypto }),
-    declarations: services.declarations, premiums: services.premiums, households: services.households, policyDigests,
+    declarations: services.declarations, memoryFacts: services.memoryFacts, premiums: services.premiums, households: services.households, policyDigests,
     insurerContacts: { contactsFor: async () => [] }, networkHospitals: { insurerOf: async () => null },
     hospitalRepository: { countByInsurer: async () => 0, byPincode: async () => [] },
     personRecordRepository: { list: async () => ({ records: [], withheld: [] }) },

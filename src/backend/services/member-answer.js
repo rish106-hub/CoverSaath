@@ -10,8 +10,10 @@
 // and never an outcome promise.
 
 import { pedWaitingFor } from '../../features/insurance-rules/ped-waiting.js';
+import { disputesByMember, isDisputedLabel } from './listed-disputes-join.js';
 
 const MAX_HEADLINE = 90;
+const DISPUTED_PREFIX = 'listed on the policy schedule, but you said it does not apply - ';
 
 export const RELATION_LABELS = Object.freeze({
   self: 'You', spouse: 'Spouse', son: 'Son', daughter: 'Daughter', mother: 'Mother', father: 'Father', sibling: 'Sibling', in_law: 'In-law', other: 'Member',
@@ -139,15 +141,24 @@ const CONDITION_KINDS = new Set(['pre_existing_disease', 'prior_condition']);
 
 // The conditions of one member: what the schedule lists for the member and what the owner declared. A condition is "listed" when the schedule row
 // names it; a declaration for the same condition carries the insurer check. Two spellings of one condition meet through conditionKeyOf.
-function conditionsOf(member, { rows, declarations }) {
+// `disputeFacts` are the current listed_condition_disputed rows: a listed label the person says does not apply carries `disputed` (the fact id),
+// so the line shows both the schedule's listing and the person's statement and the PED rule answers `conflicting`.
+function conditionsOf(member, { rows, declarations, disputeFacts = [] }) {
   const byKey = new Map();
   const entry = (label) => {
     const key = conditionKeyOf(label);
-    if (!byKey.has(key)) byKey.set(key, { key, label: String(label).trim(), listedRow: null, declaration: null });
+    if (!byKey.has(key)) byKey.set(key, { key, label: String(label).trim(), listedRow: null, declaration: null, disputedFactId: null });
     return byKey.get(key);
   };
   for (const row of rows.filter(item => isConfirmedRow(item) && item.memberId === member.id)) {
-    for (const label of row.listedConditions?.raw ?? []) entry(label).listedRow ??= row;
+    // Fail closed: a row with no holding cannot say which holding a dispute belongs to, so it takes none.
+    const dispute = typeof row.holdingId === 'string' ? disputesByMember(disputeFacts, { holdingId: row.holdingId }).get(member.id) : undefined;
+    for (const label of row.listedConditions?.raw ?? []) {
+      const condition = entry(label);
+      condition.listedRow ??= row;
+      // One entry merges the same condition across holdings, and its line cites the first row: only that row's own holding's dispute applies.
+      if (condition.listedRow === row && dispute && isDisputedLabel(label, dispute.ids)) condition.disputedFactId ??= dispute.factId;
+    }
   }
   for (const declaration of declarations.filter(item => item.memberId === member.id && CONDITION_KINDS.has(item.kind) && typeof item.label === 'string' && item.label.trim() !== '')) {
     entry(declaration.label).declaration ??= declaration;
@@ -173,7 +184,7 @@ function waitingPedOf(facts, holdingId) {
  *   members: [{ id, relation, name }]   rows: holding_members rows of the holdings in scope   declarations: the owner's declarations
  *   facts: the holdings' resolved facts (with holdingId)   today: ISO day
  */
-export function buildMemberAnswer({ plan, members, rows, declarations, facts, today }) {
+export function buildMemberAnswer({ plan, members, rows, declarations, facts, today, disputeFacts = [] }) {
   if (!plan || !rows.some(isConfirmedRow)) return null;
   const lines = [];
   const actions = [];
@@ -213,15 +224,19 @@ export function buildMemberAnswer({ plan, members, rows, declarations, facts, to
     const result = pedWaitingFor({
       waitingPed, coverStart,
       insuredSince: typeof row?.insuredSince === 'string' ? { date: row.insuredSince, rowId: row.id } : null,
-      declaration: { declaredToInsurer: declaration?.declaredToInsurer ?? null, listed: row !== null, declarationId: declaration?.id ?? `listed-${row?.id ?? 'none'}` },
+      declaration: { declaredToInsurer: declaration?.declaredToInsurer ?? null, listed: row !== null, declarationId: declaration?.id ?? `listed-${row?.id ?? 'none'}`, disputedListed: condition.disputedFactId !== null },
       today,
     });
     ruleResults.push(result);
     const days = result.values.find(item => item.kind === 'duration_days')?.value;
     const date = formatDay(result.coveredFrom);
-    const phrase = result.state === 'waiting' ? `PED wait ${days} days, covered from ${date}`
+    const baseWaiting = result.state === 'waiting' ? `PED wait ${days} days, covered from ${date}`
       : result.state === 'served' ? `PED wait ended, covered since ${date}`
-        : result.state === 'not_declared' ? 'not declared to the insurer' : 'waiting period not found';
+        : result.state === 'conflicting' ? (Number.isInteger(days) ? `if the insurer has it on record, PED wait ${days} days` : 'waiting period depends on what the insurer has on record')
+          : result.state === 'not_declared' ? 'not declared to the insurer' : 'waiting period not found';
+    // FOR LEGAL REVIEW. A disputed condition always opens with the dispute, whatever the PED state, so it is never hidden or silently resolved.
+    const phrase = condition.disputedFactId !== null ? `${DISPUTED_PREFIX}${baseWaiting}` : baseWaiting;
+    if (condition.disputedFactId !== null) trace.factIds.add(condition.disputedFactId);
     for (const input of result.inputs) trace.factIds.add(input.factId);
     cite(member, row, declaration);
     conditionList.push({ kind: 'waiting_period', text: phrase, memberId: member.id, ruleResultId: result.ruleResultId });
@@ -229,7 +244,7 @@ export function buildMemberAnswer({ plan, members, rows, declarations, facts, to
   };
 
   const conditionLinesFor = (member, conditionKeys, conditionAsked) => {
-    const own = conditionsOf(member, { rows, declarations });
+    const own = conditionsOf(member, { rows, declarations, disputeFacts });
     const wanted = conditionKeys.length > 0 ? own.filter(condition => conditionKeys.includes(condition.key)) : own;
     if (wanted.length === 0) {
       cite(member, rows.find(row => isConfirmedRow(row) && row.memberId === member.id) ?? null, null);
@@ -241,7 +256,7 @@ export function buildMemberAnswer({ plan, members, rows, declarations, facts, to
   };
 
   if (plan.kind === 'condition_all') {
-    const found = members.filter(member => conditionsOf(member, { rows, declarations }).some(condition => plan.conditionKeys.includes(condition.key)));
+    const found = members.filter(member => conditionsOf(member, { rows, declarations, disputeFacts }).some(condition => plan.conditionKeys.includes(condition.key)));
     if (found.length === 0) {
       add(`${CONDITION_GROUPS.find(group => group.key === plan.conditionKeys[0]).name} is not listed or declared for anyone on this policy.`, 'own_pdf');
       if (tableHolding) trace.holdingIds.add(tableHolding);

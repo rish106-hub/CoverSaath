@@ -103,3 +103,48 @@ test('guard grounds the "(3 years)" display form from duration_days 1095, but no
 test('same input twice gives deep-equal output', () => {
   assert.deepEqual(run(), run());
 });
+
+// RM2.4 T3: the person says a condition the schedule lists does not apply. The reading stays, the rule says "depends" and picks no side.
+const disputed = (extra = {}) => ({ declaredToInsurer: null, listed: true, declarationId: 'd1', disputedListed: true, ...extra });
+
+test('disputed listed condition while the wait runs: conflicting, depends, no covered-from date, duration only', () => {
+  const r = run({ declaration: disputed() });
+  assert.equal(r.state, 'conflicting');
+  assert.equal(r.verdict, 'depends');
+  assert.equal(r.coveredFrom, null);
+  assert.deepEqual(r.values, [{ kind: 'duration_days', value: 1095 }]);
+  assert.deepEqual(r.inputs, run().inputs, 'the same facts are cited');
+});
+
+test('disputed listed condition with the wait already served is the normal listed result (covered either way)', () => {
+  const served = { today: '2028-03-31' };
+  assert.deepEqual(run({ ...served, declaration: disputed() }), run({ ...served }));
+  assert.equal(run({ ...served, declaration: disputed() }).state, 'served');
+  const insured = { insuredSince: { date: '2023-06-15', rowId: 'm1' } };
+  assert.deepEqual(run({ ...insured, declaration: disputed() }), run({ ...insured }));
+});
+
+test('disputed listed condition with no usable wait or no start date: conflicting with no values or dates', () => {
+  for (const missing of [{ waitingPed: null }, { coverStart: null }]) {
+    const r = run({ ...missing, declaration: disputed() });
+    assert.equal(r.state, 'conflicting');
+    assert.equal(r.verdict, 'depends');
+    assert.equal(r.coveredFrom, null);
+    if (missing.waitingPed === null) assert.deepEqual(r.values, []);
+  }
+  assert.deepEqual(run({ waitingPed: null, declaration: disputed() }).values, []);
+});
+
+test('a dispute on a condition that is not listed changes nothing, for declared true, false and not sure', () => {
+  for (const declaredToInsurer of [true, false, null]) {
+    const base = { declaredToInsurer, listed: false, declarationId: 'd2' };
+    assert.deepEqual(run({ declaration: { ...base, disputedListed: true } }), run({ declaration: base }), String(declaredToInsurer));
+  }
+});
+
+test('disputedListed false or missing is the old behaviour for every listed result', () => {
+  for (const today of ['2026-11-30', '2028-03-31']) {
+    const plain = { declaredToInsurer: null, listed: true, declarationId: 'd1' };
+    assert.deepEqual(run({ today, declaration: { ...plain, disputedListed: false } }), run({ today, declaration: plain }));
+  }
+});

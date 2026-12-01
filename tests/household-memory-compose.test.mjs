@@ -367,6 +367,23 @@ test('people: one line per covered member with relation, name, listed and declar
   assert.match(markdown, /People covered: 3/);
 });
 
+// RM2.4 T3: a schedule-listed condition the person says does not apply is printed with the dispute note, never as a plain condition.
+test('people: a disputed listed condition carries the dispute suffix and never reads as a plain condition; the other labels stay plain', () => {
+  const coveredHolding = {
+    ...holdingA,
+    members: [
+      { memberId: 'm-sunita', relationship: 'Mother', name: 'Sunita Verma', memberKind: 'dependent', ageBand: '66-75', listedConditions: ['Diabetes Mellitus', 'Thyroid'], disputedConditions: ['Diabetes Mellitus'], page: 2, confirmed: true },
+      { memberId: 'm-asha', relationship: 'Spouse', name: 'Asha Verma', memberKind: 'dependent', ageBand: '36-45', listedConditions: ['Asthma'], page: 2, confirmed: true },
+    ],
+    declarations: [],
+  };
+  const people = build({ holdings: [coveredHolding] }).sections.find(section => section.key === 'people').markdown;
+  assert.match(people, /Mother \(Sunita Verma\).*conditions: Diabetes Mellitus \(listed in the schedule; you said it does not apply\); Thyroid, read from page 2/);
+  assert.equal(/conditions: Diabetes Mellitus[;,]/.test(people), false, 'the disputed label is never plain');
+  assert.match(people, /Spouse \(Asha Verma\).*conditions: Asthma, read from page 2/);
+  assert.equal(people.includes('Asthma (listed'), false);
+});
+
 // T3.6c: an open conflict reads as a question the owner can settle, never as a pointer to the insurer. FOR LEGAL REVIEW: wording.
 test('open conflict question ends with "Choose the right one."', () => {
   const memory = build({ holdings: [holdingA] });

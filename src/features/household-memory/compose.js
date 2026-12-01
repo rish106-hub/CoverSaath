@@ -43,6 +43,8 @@ export const DIGEST_STATE_TEXT = Object.freeze({
   no_lines: 'Insurer wording summary: built, but no line passed the checks.',
 });
 export const CLASH_TAIL = 'Choose the right one.';
+// FOR LEGAL REVIEW: printed after a schedule-listed condition the person says does not apply (RM2.4); such a label is never shown as a plain condition.
+export const DISPUTED_LABEL_SUFFIX = '(listed in the schedule; you said it does not apply)';
 const FACT_WHO = Object.freeze({ own_pdf: 'your policy document', insurer_wording: "the insurer's wording", reference: "the insurer's published terms", 'owner statement': 'your own entry' });
 const NOTHING_TEXT = 'Nothing recorded for this section.';
 const HOSPITALS_NEARBY_MAX = 5;
@@ -214,7 +216,10 @@ export function compose({ householdId, holdings = [], members = [], contacts = {
       // the holding's own members (holding_members); conditions also include what the owner declared for this member. Built here, by code.
       const nameWords = typeof member.name === 'string' && member.name.trim() ? ` (${words(member.name)})` : '';
       const declaredLabels = (holding.declarations ?? []).filter(item => item.memberId === member.memberId && item.label && (CONDITION_KINDS.includes(item.kind) || item.kind === undefined) && !containsContactValue(String(item.label))).map(item => words(item.label));
-      const conditionWords = [...new Set([...(member.listedConditions ?? []).map(words), ...declaredLabels].filter(Boolean))];
+      // `disputedConditions` are the listed labels the person disputes (joined by the service); the composer only prints them.
+      const disputedWords = new Set((member.disputedConditions ?? []).map(words));
+      const listedWords = (member.listedConditions ?? []).map(words).map(label => (disputedWords.has(label) ? `${label} ${DISPUTED_LABEL_SUFFIX}` : label));
+      const conditionWords = [...new Set([...listedWords, ...declaredLabels].filter(Boolean))];
       const pageWords = Number.isInteger(member.page) ? `, read from page ${member.page}` : '';
       cited('people', {
         holding, statement: `${humanKey(member.relationship)}${nameWords}${member.memberKind === 'dependent' ? ' (dependent)' : ''}, ${ageOf(member, now)}${member.confirmed === false ? ', unconfirmed' : ''}${conditionWords.length ? `, conditions: ${conditionWords.join('; ')}` : ''}${pageWords}`,

@@ -4,13 +4,14 @@
 // machine stores nothing and a person who comes back mid-setup resumes at the first unanswered step. All wording lives in
 // src/contracts/holding-setup.js.
 import {
-  CHECK_ANSWERS, CONDITIONS, CONDITION_LABELS, HOLDING_SETUP_VERSION, NO_CONDITION_VALUE, PEOPLE_ACTIONS, RELATION_LABELS,
+  CONDITIONS, CONDITION_LABELS, HOLDING_SETUP_VERSION, NO_CONDITION_VALUE, OTHER_CONDITIONS_CHOICES, PEOPLE_ACTIONS, RELATION_LABELS,
   SETUP_INPUT_KINDS, SETUP_LEGAL_REVIEW, SETUP_RESULT_CODES, SETUP_STEPS, SETUP_WORDING, SUGGESTED_QUESTIONS,
-  SUGGESTED_QUESTIONS_COUNT, conditionChips, relationButtons, validateTypedInput, yesNoUnsureButtons,
+  SUGGESTED_QUESTIONS_COUNT, conditionChips, otherConditionChips, relationButtons, validateTypedInput,
 } from '../../contracts/holding-setup.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 
 export { HOLDING_SETUP_VERSION, SETUP_STEPS };
+export { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, disputedIdsOf, encodeDisputes } from './listed-disputes.js';
 
 const ADDED_PEOPLE_MAX = 10;
 
@@ -31,27 +32,19 @@ function membersNeedingConditions(state) {
   return confirmedMembers(state).filter(member => !member.conditionsAnsweredAt);
 }
 
-// Declared conditions the schedule does not list, for a member whose insurer check is still open. Listed conditions are never asked:
-// the policy document already states them, so asking would turn a document reading into the person's statement.
-export function pendingInsurerChecks(state) {
-  const pending = [];
-  for (const member of confirmedMembers(state)) {
-    if (member.insurerCheckAnsweredAt) continue;
-    for (const declaration of declarationsOf(state)) {
-      if (declaration.memberId === member.memberId && declaration.listed === false) {
-        pending.push({ rowId: member.rowId, memberId: member.memberId, displayName: member.displayName, declaration });
-      }
-    }
-  }
-  return pending;
+// Members whose "anything you did not tell the insurer" question is still open (step 5, only when the step is switched on).
+function membersNeedingInsurerCheck(state) {
+  return confirmedMembers(state).filter(member => !member.insurerCheckAnsweredAt);
 }
+
+const listedOf = (state, member) => declarationsOf(state).filter(declaration => declaration.memberId === member.memberId && declaration.listed === true);
 
 /** The first unanswered step. Same state in, same step out; steps cannot be skipped because each one tests its own data in order. */
 export function nextStep(state) {
   if (!state?.profileConfirmed) return 'confirm_policy';
   if (!peopleStepDone(state)) return 'confirm_people';
-  if (membersNeedingConditions(state).length > 0) return 'declare_conditions';
-  if (pendingInsurerChecks(state).length > 0) return 'check_declared';
+  if (membersNeedingConditions(state).length > 0) return 'declared_conditions';
+  if (state.otherConditionsEnabled === true && membersNeedingInsurerCheck(state).length > 0) return 'other_conditions';
   return 'ready';
 }
 
@@ -67,7 +60,9 @@ export function setupRevision(state) {
 }
 
 function declaredConditionText(state, member) {
-  const labels = declarationsOf(state).filter(declaration => declaration.memberId === member.memberId).map(conditionLabelOf);
+  // A listed condition the person disputes is never printed as a plain condition: it would read as "has it".
+  const labels = declarationsOf(state).filter(declaration => declaration.memberId === member.memberId)
+    .map(declaration => `${conditionLabelOf(declaration)}${declaration.listed === true && declaration.disputedListed === true ? SETUP_WORDING.ready.listedDisputedSuffix : ''}`);
   return labels.length > 0 ? labels.join(', ') : SETUP_WORDING.ready.noConditions;
 }
 
@@ -110,39 +105,43 @@ function peopleView(state) {
   };
 }
 
-function conditionsView(state) {
-  const wording = SETUP_WORDING.declare_conditions;
+function declaredView(state) {
+  const wording = SETUP_WORDING.declared_conditions;
   return {
     prompt: null,
     why: wording.why,
-    items: membersNeedingConditions(state).map(member => ({
-      rowId: member.rowId,
-      displayName: member.displayName,
-      question: wording.prompt(member.displayName),
-      kind: 'choose_many',
-      buttons: conditionChips(),
-      listed: declarationsOf(state)
-        .filter(declaration => declaration.memberId === member.memberId && declaration.listed === true)
-        .map(declaration => wording.listedHint(conditionLabelOf(declaration))),
-      edgeOptions: [{ value: 'other', label: wording.otherLabel, typedInput: 'other_condition_label' }],
-    })),
+    items: membersNeedingConditions(state).map(member => {
+      const listed = listedOf(state, member);
+      return {
+        rowId: member.rowId,
+        memberId: member.memberId,
+        displayName: member.displayName,
+        relationToOwner: member.relationToOwner,
+        question: listed.length > 0 ? wording.prompt(member.displayName) : wording.promptNothingListed(member.displayName),
+        kind: 'choose_many',
+        listed: listed.map(declaration => ({ conditionId: declaration.conditionId, label: conditionLabelOf(declaration), page: Number.isInteger(member.page) ? member.page : null })),
+        buttons: conditionChips(),
+        edgeOptions: [{ value: 'other', label: wording.otherLabel, typedInput: 'other_condition_label' }, { value: 'not_sure', label: wording.notSureLabel }],
+      };
+    }),
   };
 }
 
-function checkView(state) {
-  const wording = SETUP_WORDING.check_declared;
+function otherView(state) {
+  const wording = SETUP_WORDING.other_conditions;
   return {
-    prompt: null,
+    prompt: wording.prompt,
     why: wording.why,
-    items: pendingInsurerChecks(state).map(({ rowId, memberId, displayName, declaration }) => ({
-      rowId,
-      memberId,
-      declarationId: declaration.declarationId,
-      conditionId: declaration.conditionId,
-      question: wording.prompt(displayName, conditionLabelOf(declaration)),
-      kind: 'yes_no_unsure',
-      buttons: yesNoUnsureButtons(),
+    items: membersNeedingInsurerCheck(state).map(member => ({
+      rowId: member.rowId,
+      memberId: member.memberId,
+      displayName: member.displayName,
+      relationToOwner: member.relationToOwner,
+      kind: 'choose_many',
+      buttons: otherConditionChips(),
+      edgeOptions: [{ value: 'other', label: wording.otherLabel, typedInput: 'other_condition_label' }],
     })),
+    buttons: [{ kind: 'confirm', value: 'save', label: wording.saveLabel }, { kind: 'confirm', value: 'skip', label: wording.skipLabel }],
   };
 }
 
@@ -167,14 +166,11 @@ export function describeStep(state) {
     return { ...base, prompt: wording.prompt, why: wording.why, items: [], buttons: [{ kind: 'confirm', value: 'confirm', label: wording.confirmLabel }], edgeOptions: [{ value: 'something_else', label: wording.somethingElseLabel }] };
   }
   if (step === 'confirm_people') return { ...base, ...peopleView(state) };
-  if (step === 'declare_conditions') {
-    const view = conditionsView(state);
+  if (step === 'declared_conditions') {
+    const view = declaredView(state);
     return { ...base, ...view, prompt: view.items[0].question };
   }
-  if (step === 'check_declared') {
-    const view = checkView(state);
-    return { ...base, ...view, prompt: view.items[0].question };
-  }
+  if (step === 'other_conditions') return { ...base, ...otherView(state) };
   return { ...base, ...readyView(state) };
 }
 
@@ -233,45 +229,63 @@ function normalisePeople(state, answers) {
   return { ok: true, normalised: { members, added }, typed };
 }
 
-function normaliseConditions(state, answers) {
+const isUniqueList = list => Array.isArray(list) && new Set(list).size === list.length;
+
+// An 'other' chip is the only chip that carries typed text: the label is required with it and refused without it.
+function otherLabelOf(answer, hasOther) {
+  if (hasOther) {
+    const label = validateTypedInput('other_condition_label', answer.otherLabel);
+    return label.ok ? { ok: true, label: label.text } : { ok: false };
+  }
+  return answer.otherLabel === undefined ? { ok: true, label: null } : { ok: false };
+}
+
+function normaliseDeclared(state, answers) {
   if (!hasOnlyKeys(answers, ['members'])) return reject(SETUP_RESULT_CODES.answerInvalid, 'unknown_field');
   const offered = membersNeedingConditions(state);
   if (!coversExactly(offered.map(row => row.rowId), answers.members, answer => answer?.rowId)) return reject(SETUP_RESULT_CODES.answerInvalid, 'rows_mismatch');
   let typed = false;
   const members = [];
   for (const answer of answers.members) {
-    if (!hasOnlyKeys(answer, ['rowId', 'conditions', 'otherLabel']) || !Array.isArray(answer.conditions) || answer.conditions.length === 0) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
-    const unique = [...new Set(answer.conditions)];
-    if (unique.length !== answer.conditions.length || !unique.every(value => value === NO_CONDITION_VALUE || CONDITIONS.includes(value))) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
-    // "None" excludes every other chip: a person cannot have no conditions and one at the same time.
-    if (unique.includes(NO_CONDITION_VALUE) && unique.length > 1) return reject(SETUP_RESULT_CODES.answerInvalid, 'none_not_alone');
-    const entry = { rowId: answer.rowId, conditions: unique };
-    if (unique.includes('other')) {
-      const label = validateTypedInput('other_condition_label', answer.otherLabel);
-      if (!label.ok) return reject(SETUP_RESULT_CODES.answerInvalid, 'other_label_length');
-      entry.otherLabel = label.text;
-      typed = true;
-    } else if (answer.otherLabel !== undefined) {
-      return reject(SETUP_RESULT_CODES.answerInvalid, 'typed_not_allowed');
-    }
+    if (!hasOnlyKeys(answer, ['rowId', 'keptListed', 'added', 'otherLabel', 'notSure'])) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
+    const member = offered.find(row => row.rowId === answer.rowId);
+    const listedIds = new Set(listedOf(state, member).map(declaration => declaration.conditionId));
+    // keptListed is required, never defaulted: leaving it out would read as "every listed condition was unticked" and write a dispute.
+    if (!isUniqueList(answer.keptListed) || !answer.keptListed.every(id => listedIds.has(id))) return reject(SETUP_RESULT_CODES.answerInvalid, 'kept_listed_invalid');
+    if (!isUniqueList(answer.added) || answer.added.length === 0 || !answer.added.every(value => value === NO_CONDITION_VALUE || CONDITIONS.includes(value))) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
+    // "None" excludes every other chip: a person cannot have no further conditions and one at the same time.
+    if (answer.added.includes(NO_CONDITION_VALUE) && answer.added.length > 1) return reject(SETUP_RESULT_CODES.answerInvalid, 'none_not_alone');
+    // A condition the schedule lists is answered by keeping or unticking its listed chip, never by adding it again.
+    if (answer.added.some(id => listedIds.has(id))) return reject(SETUP_RESULT_CODES.answerInvalid, 'added_is_listed');
+    if (answer.notSure !== undefined && typeof answer.notSure !== 'boolean') return reject(SETUP_RESULT_CODES.answerInvalid, 'not_sure_invalid');
+    if (answer.notSure === true && answer.added.includes(NO_CONDITION_VALUE)) return reject(SETUP_RESULT_CODES.answerInvalid, 'not_sure_with_none');
+    const other = otherLabelOf(answer, answer.added.includes('other'));
+    if (!other.ok) return reject(SETUP_RESULT_CODES.answerInvalid, 'other_label_length');
+    const entry = { rowId: answer.rowId, keptListed: [...answer.keptListed], added: [...answer.added], notSure: answer.notSure === true };
+    if (other.label !== null) { entry.otherLabel = other.label; typed = true; }
     members.push(entry);
   }
   return { ok: true, normalised: { members }, typed };
 }
 
-function normaliseChecks(state, answers) {
-  if (!hasOnlyKeys(answers, ['items'])) return reject(SETUP_RESULT_CODES.answerInvalid, 'unknown_field');
-  // Keyed on the declaration, not on member and condition: one person can have two declarations of the same condition (two free-text
-  // "other" ones), and each is its own question. A key shared by two questions could never be answered exactly once.
-  const keyOf = item => item?.declarationId;
-  const offered = pendingInsurerChecks(state).map(item => item.declaration.declarationId);
-  if (offered.some(key => typeof key !== 'string') || !coversExactly(offered, answers.items, keyOf)) return reject(SETUP_RESULT_CODES.answerInvalid, 'rows_mismatch');
-  const items = [];
-  for (const item of answers.items) {
-    if (!hasOnlyKeys(item, ['declarationId', 'answer']) || !CHECK_ANSWERS.includes(item.answer)) return reject(SETUP_RESULT_CODES.answerInvalid, 'answer_invalid');
-    items.push({ declarationId: item.declarationId, answer: item.answer });
+function normaliseOther(state, answers) {
+  if (!isPlainObject(answers) || !OTHER_CONDITIONS_CHOICES.includes(answers.choice)) return reject(SETUP_RESULT_CODES.answerInvalid, 'choice_invalid');
+  if (answers.choice === 'skip') return hasOnlyKeys(answers, ['choice']) ? { ok: true, normalised: { choice: 'skip', members: [] }, typed: false } : reject(SETUP_RESULT_CODES.answerInvalid, 'unknown_field');
+  if (!hasOnlyKeys(answers, ['choice', 'members'])) return reject(SETUP_RESULT_CODES.answerInvalid, 'unknown_field');
+  const offered = membersNeedingInsurerCheck(state);
+  if (!coversExactly(offered.map(row => row.rowId), answers.members, answer => answer?.rowId)) return reject(SETUP_RESULT_CODES.answerInvalid, 'rows_mismatch');
+  let typed = false;
+  const members = [];
+  for (const answer of answers.members) {
+    // An empty list is a valid save: "nothing else" for that person.
+    if (!hasOnlyKeys(answer, ['rowId', 'conditions', 'otherLabel']) || !isUniqueList(answer.conditions) || !answer.conditions.every(value => CONDITIONS.includes(value))) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
+    const other = otherLabelOf(answer, answer.conditions.includes('other'));
+    if (!other.ok) return reject(SETUP_RESULT_CODES.answerInvalid, 'other_label_length');
+    const entry = { rowId: answer.rowId, conditions: [...answer.conditions] };
+    if (other.label !== null) { entry.otherLabel = other.label; typed = true; }
+    members.push(entry);
   }
-  return { ok: true, normalised: { items }, typed: false };
+  return { ok: true, normalised: { choice: 'save', members }, typed };
 }
 
 function normalisePolicy(answers) {
@@ -298,8 +312,8 @@ export function checkSetupAnswer(state, submission) {
   const normalisers = {
     confirm_policy: () => normalisePolicy(answers),
     confirm_people: () => normalisePeople(state, answers),
-    declare_conditions: () => normaliseConditions(state, answers),
-    check_declared: () => normaliseChecks(state, answers),
+    declared_conditions: () => normaliseDeclared(state, answers),
+    other_conditions: () => normaliseOther(state, answers),
   };
   const result = normalisers[step]();
   if (!result.ok) return result;

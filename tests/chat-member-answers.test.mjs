@@ -11,6 +11,8 @@ import { MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER } from '../src/features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
+import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, encodeDisputes } from '../src/features/holding-setup/index.js';
+import { CONDITIONS } from '../src/contracts/holding-setup.js';
 
 // T3.2: per-member questions (PED, declared conditions, who is covered) are answered by code from the member table, after every existing decline.
 // Synthetic household L1: Ravi (Self, owner), Asha (Spouse, Hypertension declared, not listed, insurer check "no"), Kabir (Son), Sunita (Mother,
@@ -77,7 +79,7 @@ const DECLINE_PINNED = {
   'beta ka claim pass hua?': CLAIM_DECISION_ANSWER,
 };
 
-async function scenario(t, { extraSon = false } = {}) {
+async function scenario(t, { extraSon = false, sunitaLabel = 'Diabetes Mellitus', waitDays = 1095 } = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -107,7 +109,7 @@ async function scenario(t, { extraSon = false } = {}) {
     { member: { id: a.member }, name: 'Ravi Verma', relation: 'self', conditions: [] },
     { member: asha, name: 'Asha Verma', relation: 'spouse', conditions: [] },
     { member: kabir, name: 'Kabir Verma', relation: 'son', conditions: [] },
-    { member: sunita, name: 'Sunita Verma', relation: 'mother', conditions: ['Diabetes Mellitus'] },
+    { member: sunita, name: 'Sunita Verma', relation: 'mother', conditions: [sunitaLabel] },
     ...(rohan ? [{ member: rohan, name: 'Rohan Verma', relation: 'son', conditions: [] }] : []),
   ];
   const read = await store.replaceRead({
@@ -125,9 +127,9 @@ async function scenario(t, { extraSon = false } = {}) {
   }
   // Asha: declared by the owner, not listed on the schedule, the insurer check answered "no". Sunita: listed, and also declared to the insurer.
   const ashaDeclaration = await services.declarations.create({ householdId: a.household, adultId: a.adult, memberId: asha.id, kind: 'pre_existing_disease', label: 'Hypertension', declaredToInsurer: false, holdingId: holding.id, consentGrantId: a.profileGrant });
-  const sunitaDeclaration = await services.declarations.create({ householdId: a.household, adultId: a.adult, memberId: sunita.id, kind: 'pre_existing_disease', label: 'Diabetes Mellitus', declaredToInsurer: true, holdingId: holding.id, consentGrantId: a.profileGrant });
+  const sunitaDeclaration = await services.declarations.create({ householdId: a.household, adultId: a.adult, memberId: sunita.id, kind: 'pre_existing_disease', label: sunitaLabel, declaredToInsurer: true, holdingId: holding.id, consentGrantId: a.profileGrant });
   // Chat reads the pipeline's sealed shape ({ value, alternatives }), which the collate step writes; the fixture seals the same shape.
-  for (const [factKey, factClass, value] of [['waiting_ped', 'product_term', { days: 1095 }], ['start_date', 'personal_value', { iso: '2025-04-01' }]]) {
+  for (const [factKey, factClass, value] of [['waiting_ped', 'product_term', { days: waitDays }], ['start_date', 'personal_value', { iso: '2025-04-01' }]]) {
     const id = `fact-${factKey}`;
     await insert(handle.pool, 'household_memory_facts', {
       id, household_id: a.household, holding_id: holding.id, fact_key: factKey, fact_class: factClass, source_tier: 'own_pdf', status: 'extracted_unverified',
@@ -135,6 +137,11 @@ async function scenario(t, { extraSon = false } = {}) {
       consent_grant_id: a.coverageGrant, source_document_id: a.document, source_page_id: a.page,
     });
   }
+  // The person's disagreement with a listed condition (RM2.4): the same row the setup service writes, for the ids given.
+  const dispute = ids => services.memoryFacts.insertFact({
+    householdId: a.household, adultId: a.adult, holdingId: holding.id, memberId: sunita.id, memberScope: 'dependent', factKey: DISPUTE_FACT_KEY, scopeKey: DISPUTE_SCOPE_KEY,
+    tier: 'user_declaration', status: 'user_confirmed', value: encodeDisputes(ids), consentGrantId: a.profileGrant, captureMethod: 'box_confirm', provenance: { sourceDocumentId: a.document },
+  });
   const principal = { adultId: a.adult };
   const newThread = async (who = principal) => (await services.chatV1.createThread({ principal: who, body: { household_id: a.household, holding_id: holding.id } })).thread;
   const turnIn = async (thread, message, who = principal) => {
@@ -144,7 +151,7 @@ async function scenario(t, { extraSon = false } = {}) {
     return out;
   };
   const ask = async message => { const out = await turnIn(await newThread(), message); return { out, reply: out.find(([event]) => event === 'answer')?.[1], error: out.find(([event]) => event === 'error')?.[1] }; };
-  return { services, handle, a, holding, people, rowIds, asha, kabir, sunita, rohan, ashaDeclaration, sunitaDeclaration, calls, events, ask, newThread, turnIn, principal, store };
+  return { dispute, services, handle, a, holding, people, rowIds, asha, kabir, sunita, rohan, ashaDeclaration, sunitaDeclaration, calls, events, ask, newThread, turnIn, principal, store };
 }
 
 const SUNITA_HEADLINE = 'Mother (Sunita Verma): Diabetes Mellitus - PED wait 1095 days, covered from 31 Mar 2028.';
@@ -278,6 +285,109 @@ test('erasure: changing the declaration or removing the member erases the chat t
   assert.equal(await threadCount(), 1);
   await s.services.householdApp.deleteMember({ householdId: s.a.household, actorAdultId: s.a.adult, memberId: s.sunita.id });
   assert.equal(await threadCount(), 0, 'removing the member left the answer behind');
+});
+
+// RM2.4 T3: a listed condition the person says does not apply. Printed labels come from the condition lexicon (what a schedule prints), never from
+// CONDITION_LABELS: "Mental health" parses to other, the lexicon word for mental_health is depression.
+const LEXICON_LABEL = {
+  diabetes: 'diabetes', hypertension: 'hypertension', asthma: 'asthma', heart_disease: 'heart', thyroid: 'thyroid', kidney: 'kidney',
+  cancer_history: 'cancer', mental_health: 'depression', other: 'synthetic rare condition',
+};
+const DISPUTE_PREFIX = 'listed on the policy schedule, but you said it does not apply - ';
+
+test('listed dispute: every condition id gets the dispute prefix in the waiting and the served state, the dispute fact is traced, the model is never called', opts, async t => {
+  assert.deepEqual(Object.keys(LEXICON_LABEL).sort(), [...CONDITIONS].sort(), 'every setup condition has a printed label here');
+  for (const conditionId of CONDITIONS) {
+    for (const [waitDays, expected] of [[1095, 'if the insurer has it on record, PED wait 1095 days.'], [30, 'PED wait ended, covered since 1 May 2025.']]) {
+      const label = LEXICON_LABEL[conditionId];
+      const s = await scenario(t, { sunitaLabel: label, waitDays });
+      const disputed = await s.dispute([conditionId]);
+      const { reply, error } = await s.ask('Does Sunita have any pre-existing condition?');
+      assert.equal(error, undefined, conditionId);
+      assert.ok(reply.answer.includes(`Mother (Sunita Verma): ${label} - ${DISPUTE_PREFIX}${expected}`), `${conditionId}/${waitDays}: ${reply.answer}`);
+      const [trace] = (await s.handle.pool.query('SELECT fact_ids FROM retrieval_traces')).rows;
+      assert.ok(trace.fact_ids.includes(disputed.fact.id), `${conditionId}: the dispute fact is not in the trace`);
+      assert.equal(s.calls.model, 0, 'a member answer reached the model');
+      // Events carry counts and ids only: no condition, name or dispute wording.
+      assert.equal(/does not apply|Sunita|Diabetes|diabetes|listed_condition_disputed/.test(JSON.stringify(s.events)), false, JSON.stringify(s.events));
+    }
+  }
+});
+
+test('listed dispute: a dispute for another condition, or none, leaves the plain line; an unknown PED wait says it depends', opts, async t => {
+  const plain = await scenario(t);
+  assert.equal(headlineOf((await plain.ask("Sunita's diabetes waiting period")).reply), SUNITA_HEADLINE);
+  const other = await scenario(t);
+  await other.dispute(['asthma']);
+  assert.equal(headlineOf((await other.ask("Sunita's diabetes waiting period")).reply), SUNITA_HEADLINE);
+  const reread = await scenario(t);
+  await reread.dispute(['diabetes']);
+  await reread.dispute([]);
+  assert.equal(headlineOf((await reread.ask("Sunita's diabetes waiting period")).reply), SUNITA_HEADLINE, 'a re-ticked chip (none) is no dispute');
+  const noWait = await scenario(t);
+  await noWait.dispute(['diabetes']);
+  await noWait.handle.pool.query("DELETE FROM household_memory_facts WHERE fact_key = 'waiting_ped'");
+  const { reply } = await noWait.ask("Sunita's diabetes waiting period");
+  assert.ok(reply.answer.includes(`${DISPUTE_PREFIX}waiting period depends on what the insurer has on record.`), reply.answer);
+});
+
+test('listed dispute: the not_declared state is still answered, and a dispute on one member never touches another', opts, async t => {
+  const s = await scenario(t);
+  await s.dispute(['diabetes']);
+  assert.equal(headlineOf((await s.ask('biwi ka BP cover hai?')).reply), ASHA_HEADLINE);
+  assert.ok((await s.ask('Does Kabir have any pre-existing condition?')).reply.answer.includes('no pre-existing condition listed or declared'));
+});
+
+test('listed dispute: a thrown dispute load gives no member answer (the turn never answers without the dispute)', opts, async t => {
+  const s = await scenario(t);
+  await s.dispute(['diabetes']);
+  const real = s.services.memoryFacts.listCurrent.bind(s.services.memoryFacts);
+  s.services.memoryFacts.listCurrent = async args => {
+    if (Array.isArray(args.factKeys) && args.factKeys.includes(DISPUTE_FACT_KEY)) throw new Error('dispute store down');
+    return real(args);
+  };
+  const { reply } = await s.ask("Sunita's diabetes waiting period");
+  assert.equal(s.events.filter(event => event.event === 'chat_member_served').length, 0);
+  assert.doesNotMatch(reply?.answer ?? '', /PED wait 1095 days, covered from/);
+});
+
+test('listed dispute: revoking the profile_intake grant erases the dispute and the chat turn that cited it', opts, async t => {
+  const s = await scenario(t);
+  await s.dispute(['diabetes']);
+  await s.ask("Sunita's diabetes waiting period");
+  const count = async (table, where = '1=1') => Number((await s.handle.pool.query(`SELECT count(*) AS c FROM ${table} WHERE ${where}`)).rows[0].c);
+  assert.equal(await count('chat_threads'), 1);
+  assert.equal(await count('household_memory_facts', `fact_key = '${DISPUTE_FACT_KEY}'`), 1);
+  await s.services.consents.revoke({ grantId: s.a.profileGrant, revokedByAdultId: s.a.adult, reason: 'synthetic' });
+  assert.equal(await count('household_memory_facts', `fact_key = '${DISPUTE_FACT_KEY}'`), 0);
+  assert.equal(await count('chat_threads'), 0, 'a chat turn that cited the dispute outlived it');
+});
+
+// Review of #359: a dispute belongs to the holding whose schedule it was made on. One entry merges the same condition across holdings.
+test('listed dispute: a dispute on holding B never marks the same condition of holding A; a row with no holding takes no dispute', async () => {
+  const { buildMemberAnswer } = await import('../src/backend/services/member-answer.js');
+  const row = (id, holdingId) => ({ id, holdingId, state: 'confirmed', memberId: 'm1', page: 2, insuredSince: null, listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] } });
+  const fact = (factKey, holdingId, value, id) => ({ id, holdingId, factKey, value, sourceIds: [id], status: 'extracted_unverified' });
+  const facts = [fact('waiting_ped', 'hA', { days: 1095 }, 'fA1'), fact('start_date', 'hA', { iso: '2025-04-01' }, 'fA2'), fact('waiting_ped', 'hB', { days: 1095 }, 'fB1'), fact('start_date', 'hB', { iso: '2025-04-01' }, 'fB2')];
+  const disputeB = { id: 'mfact-b', holdingId: 'hB', memberId: 'm1', factKey: DISPUTE_FACT_KEY, scopeKey: DISPUTE_SCOPE_KEY, tier: 'user_declaration', supersededAt: null, value: encodeDisputes(['diabetes']) };
+  const plan = { kind: 'targets', targets: [{ memberId: 'm1', relation: 'mother' }], conditionKeys: [], conditionAsked: true };
+  const run = (rows, disputeFacts) => buildMemberAnswer({ plan, members: [{ id: 'm1', relation: 'mother', name: 'Sunita Verma' }], rows, declarations: [], facts, today: '2026-11-30', disputeFacts });
+  const plain = run([row('rA', 'hA'), row('rB', 'hB')], []);
+  const onlyB = run([row('rA', 'hA'), row('rB', 'hB')], [disputeB]);
+  assert.deepEqual(onlyB.lines, plain.lines, 'A is first and undisputed: its line and verdict are unchanged');
+  assert.doesNotMatch(onlyB.lines.map(line => line.text).join(' '), /does not apply/);
+  assert.equal(onlyB.trace.factIds.includes('mfact-b'), false);
+  assert.equal(onlyB.ruleResults[0].state, 'waiting');
+  // The same dispute on the row of its own holding is shown.
+  const ownHolding = run([row('rB', 'hB'), row('rA', 'hA')], [disputeB]);
+  assert.match(ownHolding.lines[0].text, /you said it does not apply/);
+  assert.equal(ownHolding.ruleResults[0].state, 'conflicting');
+  // Fail closed: a row that names no holding takes no dispute, even when a dispute exists.
+  for (const missing of [undefined, null]) {
+    const noHolding = run([{ ...row('rX', undefined), holdingId: missing }], [disputeB]);
+    assert.doesNotMatch(noHolding.lines.map(line => line.text).join(' '), /does not apply/);
+    assert.equal(noHolding.trace.factIds.includes('mfact-b'), false);
+  }
 });
 
 test('safety net: a placeholder in a released text becomes the relation word', async () => {
