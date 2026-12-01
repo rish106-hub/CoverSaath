@@ -95,7 +95,7 @@ test('Gemini (default model gemini-2.5-flash) gets thinkingBudget 1024 for the d
   const anthropic = build({ CHAT_MODEL_ENABLED: 'true', MODEL_PROVIDERS: 'anthropic', ANTHROPIC_API_KEY: 'test-key-not-real', ANTHROPIC_INPUT_USD_PER_MILLION: '3', ANTHROPIC_OUTPUT_USD_PER_MILLION: '15' });
   await anthropic.gateway.call({ task: POLICY_DIGEST_BUILD_TASK, input: digestInput(), householdId: 'h1' });
   assert.equal(anthropic.seen[0].providerOptions, undefined);
-  assert.deepEqual(providerOptionsFor('gemini', 'intent_classify'), {});
+  assert.deepEqual(providerOptionsFor('gemini', 'fact_extract'), {});
   assert.deepEqual(providerOptionsFor('anthropic', 'chat_answer'), {});
 });
 

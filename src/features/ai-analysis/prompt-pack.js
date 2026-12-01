@@ -540,7 +540,9 @@ export function providerOptionsFor(provider, task, { chatThinking = 'low', model
     if (task === 'intent_classify') return { google: { thinkingConfig: { thinkingBudget: 0 } } };
     return low ? { google: { thinkingConfig: { thinkingBudget: 1024 } } } : {};
   }
-  return low ? { google: { thinkingConfig: { thinkingLevel: 'low' } } } : {};
+  // Gemini 3.x (prod runs gemini-3.8-flash, default level medium): the router also gets 'low', the lowest level every 3.x Flash accepts
+  // (3.8 Flash rejects 'minimal'). Without it the router thought at medium, used ~540 output tokens and ran past its 6 s budget (T3.8g).
+  return low || task === 'intent_classify' ? { google: { thinkingConfig: { thinkingLevel: 'low' } } } : {};
 }
 
 /** Provider-shaped request body parts for a rendered prompt. Holds no key and makes no call. */
