@@ -6,7 +6,9 @@ export const ANSWER_CARD_VERDICTS = Object.freeze(['covered', 'not_covered', 'pa
 export const ANSWER_CARD_CONDITION_KINDS = Object.freeze(['waiting_period', 'sublimit', 'copay', 'deductible', 'exclusion', 'room_rent', 'document_needed']);
 export const ANSWER_CARD_SOURCE_TIERS = Object.freeze(['own_pdf', 'ida_wording', 'user_declaration']);
 export const ANSWER_CARD_SOURCE_STATUSES = Object.freeze(['extracted_unverified', 'reviewed_reference', 'user_confirmed', 'conflicting', 'unknown']);
-export const ANSWER_CARD_ACTION_KINDS = Object.freeze(['answer_question', 'find_hospital', 'call_insurer', 'upload_document', 'ask_followup', 'grievance_path']);
+export const ANSWER_CARD_ACTION_KINDS = Object.freeze(['answer_question', 'find_hospital', 'upload_document', 'ask_followup', 'grievance_path']);
+// FOR LEGAL REVIEW: the one fixed label of the follow-up action on an unknown card. Chat never tells a person to call the insurer.
+export const ASK_FOLLOWUP_LABEL = 'Ask a related question';
 export const ANSWER_CARD_LIMITS = Object.freeze({
   headline: 90, explanation: 280, quote: 160, label: 60, conditions: 6, sources: 8, actions: 3, followups: 3, speechWords: 25, choices: 4,
 });
@@ -70,6 +72,8 @@ export function validateAnswerCardShape(card) {
       if (source.label != null && (!isString(source.label) || source.label.length > L.label)) errors.push(`sources[${index}].label`);
       // `view` points the PDF panel at the exact page; null when the source is not the caller's own PDF.
       if (source.view != null && !isValidView(source.view)) errors.push(`sources[${index}].view`);
+      // The holding the source belongs to; optional so a source that cannot be tied to one holding stays valid.
+      if (source.holdingId != null && (!isString(source.holdingId) || source.holdingId.length === 0)) errors.push(`sources[${index}].holdingId`);
     });
   }
   // Optional: only a card that answers a key with an open conflict carries choices (FOR LEGAL REVIEW: the labels are owner-facing).
@@ -87,7 +91,7 @@ export function validateAnswerCardShape(card) {
     actions.forEach((action, index) => {
       if (!isObject(action) || !ANSWER_CARD_ACTION_KINDS.includes(action.kind) || !isString(action.label)) errors.push(`actions[${index}]`);
       // An action may reference a trusted contact by id; only the guard attaches `contact` (C10 rejects a draft carrying one).
-      else if (action.contactId != null && (!isString(action.contactId) || !['call_insurer', 'grievance_path'].includes(action.kind))) errors.push(`actions[${index}].contact`);
+      else if (action.contactId != null && (!isString(action.contactId) || action.kind !== 'grievance_path')) errors.push(`actions[${index}].contact`);
       else if (action.contact != null && (action.contactId == null || !isObject(action.contact) || !isString(action.contact.kind) || !isString(action.contact.value))) errors.push(`actions[${index}].contact`);
     });
   }

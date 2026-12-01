@@ -106,7 +106,7 @@ for (const [name, card, expected] of cases) {
     assert.ok(r.failedChecks.includes(expected), r.failedChecks.join());
     assert.equal(r.card.status, 'unknown');
     assert.equal(r.card.headline, "Your documents don't say.");
-    assert.equal(r.card.actions[0].kind, 'call_insurer');
+    assert.equal(r.card.actions[0].kind, 'ask_followup');
     assert.equal(r.card.legalReview, 'pending');
     assert.equal(JSON.stringify(r.card).includes(JSON.stringify(card.explanation ?? '@@')), false);
   });

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICTS, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from '../../features/chat-answer-guard/number-normaliser.js';
@@ -25,6 +25,8 @@ const labelOf = value => (typeof value === 'string' && value.trim() && value.tri
 // Choices are caller-built from the holding's open conflict record (T3.6c); anything that does not validate is dropped, never repaired.
 const choicesOf = value => (Array.isArray(value) ? value.filter(isValidChoice).slice(0, ANSWER_CARD_LIMITS.choices).map(({ conflictId, factId, label, page }) => ({ conflictId, factId, label, page })) : []);
 const withLabel = (source, label) => (label === undefined ? source : { ...source, label });
+// `holdingId` rides on a card source only when the caller names one (taken from the stored line or fact row, never guessed).
+const withHolding = (source, holdingId) => (typeof holdingId === 'string' && holdingId.length > 0 ? { ...source, holdingId } : source);
 
 /**
  * Rule results in the guard's shape, keyed by ruleResultId, from pedWaitingFor-shaped results
@@ -113,7 +115,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     // squashed text (guard C2 quote_exact) and falls back to the window start when no term matches, so the card is never dropped for it.
     // Other tiers (insurer, memory) keep the start-of-text quote.
     const quote = tier === 'own_pdf' ? quoteAround(item.text, focus).quote : quoteFrom(item.text);
-    sources.push(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote }, labelOf(item.label) ?? defaultLabel));
+    sources.push(withHolding(withLabel({ id, factIds: [], tier, status: 'extracted_unverified', view: viewOf(item.view), page: item.page ?? null, clause: null, quote }, labelOf(item.label) ?? defaultLabel), item.holdingId));
   }
   for (const fact of facts) {
     if (sources.length >= ANSWER_CARD_LIMITS.sources) break;
@@ -128,7 +130,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     const status = statusOf(fact.status);
     // The status shows as a label on the source (never in the answer prose); the unchecked insurer label is ADR 0036 D7.
     const defaultLabel = insurerUnchecked ? INSURER_UNCHECKED_LABEL : fact.notConfirmed ? NOT_CONFIRMED_CHIP : tier === 'own_pdf' && status === 'extracted_unverified' ? OWN_UNCONFIRMED_CHIP : undefined;
-    sources.push(withLabel({ id, factIds: [String(fact.factId)], tier, status, view: viewOf(fact.view), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) }, labelOf(fact.label) ?? defaultLabel));
+    sources.push(withHolding(withLabel({ id, factIds: [String(fact.factId)], tier, status, view: viewOf(fact.view), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) }, labelOf(fact.label) ?? defaultLabel), fact.holdingId));
   }
   const found = status === 'evidence_found' && sources.length > 0;
   const split = splitAnswerText(text);
@@ -152,7 +154,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     sources: found ? sources : [],
     gaps: [],
     // A caller-supplied action (a contact reference, never a value) is kept only on a found card; the guard resolves and checks it (C10).
-    actions: found ? actions : [{ kind: 'call_insurer', label: 'Call the number on your policy card' }],
+    actions: found ? actions : [{ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }],
     followups: [],
     speech: null,
     answer,

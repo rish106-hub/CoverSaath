@@ -15,6 +15,7 @@ import { hex } from './support/postgres-fixtures.mjs';
 import { memoryIntent, selectMemoryLines } from '../src/features/household-memory/index.js';
 import { compose } from '../src/features/household-memory/index.js';
 import { memoryAnswerFrom } from '../src/backend/services/chat-v1-service.js';
+import { ASK_FOLLOWUP_LABEL } from '../src/contracts/answer-card.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // Memory-first chat (ADR 0041): behind CHAT_MEMORY_FIRST_ENABLED an owner's personal cover question ("whom do I call for a claim", "when is
@@ -96,7 +97,7 @@ async function scenario(t, override = {}) {
 }
 
 // What flag off must keep: everything the client sees except the per-turn ids and time.
-const visible = ({ answer }) => ({ ...answer, turn_id: null, created_at: null });
+const visible = ({ answer }) => ({ ...answer, turn_id: null, created_at: null, elapsed_ms: null });
 const metaOf = ({ out }) => out.filter(([event]) => event === 'meta').map(([event, data]) => [event, { ...data, thread_id: null }]);
 
 test('memoryIntent: closed intents in order, a ranking question is not a lookup', () => {
@@ -132,7 +133,7 @@ test('memoryAnswerFrom: a contact line never carries the value; the action refer
   const answer = memoryAnswerFrom(composed, 'contact');
   assert.equal(answer.lines.length, 1);
   assert.equal(answer.lines[0].text, 'Policy A insurer helpline (claims)');
-  assert.deepEqual(answer.actions, [{ kind: 'call_insurer', label: 'Call your insurer', contactId: 'k-phone' }]);
+  assert.deepEqual(answer.actions, [{ kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL }]);
   assert.deepEqual(answer.trace.chunkIds, ['contact:k-phone']);
   assert.equal(JSON.stringify(answer.lines).includes('1800'), false);
 });
@@ -150,9 +151,11 @@ test('flag on: contact, renewal and covered questions make 0 model calls, cite i
   assert.equal(contact.answer.answer.includes(EMAIL), false);
   assert.match(contact.answer.answer, /Policy A insurer helpline \(claims\)/);
   assert.equal(contact.answer.card.status, 'evidence_found');
-  const action = contact.answer.card.actions.find(item => item.contactId === 'k-phone');
-  assert.deepEqual(action.contact, { kind: 'phone', value: PHONE });
-  assert.equal(JSON.stringify({ ...contact.answer.card, actions: [] }).includes(PHONE), false);
+  // RM4.5: a claims contact is never a "call the insurer" action; the card offers the fixed follow-up and holds no contact value at all.
+  // The grievance contact keeps its action; the claims phone is never an action and its value is nowhere on the card.
+  assert.deepEqual(contact.answer.card.actions.map(item => item.kind).sort(), ['ask_followup', 'grievance_path']);
+  assert.deepEqual(contact.answer.card.actions.find(item => item.kind === 'ask_followup'), { kind: 'ask_followup', label: ASK_FOLLOWUP_LABEL });
+  assert.equal(JSON.stringify(contact.answer.card).includes(PHONE), false);
   assert.ok(contact.trace.chunkIds.includes('contact:k-phone'));
   assert.equal(contact.trace.mode, 'facts_only');
 
