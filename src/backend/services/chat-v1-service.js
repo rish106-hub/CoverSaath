@@ -402,7 +402,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
   // CHAT_MEMORY_FIRST_ENABLED exactly "true" and a memory source: off means no build call and today's path, byte for byte.
   const memoryOn = () => env.CHAT_MEMORY_FIRST_ENABLED === 'true' && Boolean(householdMemory);
-  // CHAT_VERDICT_ENABLED exactly "true" (ADR 0045): code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
+  // Verdict switch, exactly "true" (ADR 0045): code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
 
   // The insurer and plan names the person confirmed (policy_profiles, sealed), one line per holding. No model, no passage search; never a UIN.
