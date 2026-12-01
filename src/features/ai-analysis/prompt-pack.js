@@ -527,13 +527,19 @@ export function samplingFor(provider) {
 }
 
 /**
- * Provider options for one call. Gemini counts thinking tokens inside maxOutputTokens, so the digest build and (by default) the chat answer ask for the
- * lowest-cost level (`thinkingConfig.thinkingLevel`, @ai-sdk/google 4.x, key `google`). Every other provider or task gets {}.
- * `chatThinking`: 'low' (default) or 'default' (no thinking option for chat_answer).
+ * Provider options for one call (key `google`). Gemini counts thinking tokens inside maxOutputTokens, so long thinking slows a call and can cut the JSON short.
+ * Gemini 2.5 models (model name starts `gemini-2.5`) accept only `thinkingConfig.thinkingBudget`; sending `thinkingLevel` to them does nothing and sending both is a 400:
+ * intent_classify gets 0 (thinking off, the router has a short deadline); policy_digest_build and chat_answer get 1024.
+ * Any other Gemini model, or no model name, keeps `thinkingConfig.thinkingLevel: 'low'` for the digest and chat answer (@ai-sdk/google 4.x) and {} for the rest.
+ * Every other provider gets {}. `chatThinking`: 'low' (default) or 'default' (no thinking option for chat_answer).
  */
-export function providerOptionsFor(provider, task, { chatThinking = 'low' } = {}) {
+export function providerOptionsFor(provider, task, { chatThinking = 'low', model = null } = {}) {
   if (provider !== 'google' && provider !== 'gemini') return {};
   const low = task === 'policy_digest_build' || (task === 'chat_answer' && chatThinking !== 'default');
+  if (typeof model === 'string' && /^gemini-2\.5/.test(model)) {
+    if (task === 'intent_classify') return { google: { thinkingConfig: { thinkingBudget: 0 } } };
+    return low ? { google: { thinkingConfig: { thinkingBudget: 1024 } } } : {};
+  }
   return low ? { google: { thinkingConfig: { thinkingLevel: 'low' } } } : {};
 }
 

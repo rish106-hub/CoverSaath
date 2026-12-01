@@ -79,8 +79,9 @@ test('the reservation follows the task limits', async () => {
   assert.equal(chat.reservation.amountUsd, (48_000 * 0.5 + 1500 * 3) / 1_000_000);
 });
 
-test('Gemini gets thinkingLevel low for the digest and the chat answer; nothing for other providers, tasks or CHAT_MODEL_THINKING=default', async () => {
-  const expected = { google: { thinkingConfig: { thinkingLevel: 'low' } } };
+test('Gemini (default model gemini-2.5-flash) gets thinkingBudget 1024 for the digest and the chat answer; nothing for other providers, tasks or CHAT_MODEL_THINKING=default', async () => {
+  // The default Gemini model is 2.5 Flash, which takes thinkingBudget (T3.8f); thinkingLevel stays for other Gemini models (gemini-thinking-t38f.test.mjs).
+  const expected = { google: { thinkingConfig: { thinkingBudget: 1024 } } };
   const g = build(ENV());
   await g.gateway.call({ task: POLICY_DIGEST_BUILD_TASK, input: digestInput(), householdId: 'h1' });
   await g.gateway.call({ task: 'chat_answer', input: chatInput(), householdId: 'h1' });
