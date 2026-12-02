@@ -1546,7 +1546,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY the shown text too: the answer body can cut a clause before the treatment word ("It says: 'Excl08. Cosmetic ... excluded unless it is...'"), so a cancer
               // question would read "excluded" while the word sat only in the card quote.
               const caseShownText = String(text ?? '').toLowerCase();
-              const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && shownInsurer.some(shown => admissionLines.some(item => item.chunkId === shown.chunkId && item.line === shown.line))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
+              const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && shownInsurer.some(shown => admissionLines.some(item => item.line === shown.line))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
               if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
               // S7: the PED block is appended after the relevance floor (its words must not fool it) and before the guard, which checks its dates through the rule results.
               // Per-line rule results go to the card as `unknown`; the one turn rule `depends` is put first so the card verdict can only fall to Depends, never rise.
