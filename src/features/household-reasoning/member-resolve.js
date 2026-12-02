@@ -11,7 +11,7 @@ const wordPattern = source => new RegExp(`(?<![${LETTER}])(?:${source})(?![${LET
 
 // Relation words, English and Hinglish. `group` words name several people at once, so they only ever make the question ambiguous.
 // `address` words are also how people call someone ("beta, tell me ..."), so they count only with a possessive or case marker.
-const RELATION_WORDS = Object.freeze([
+export const RELATION_WORDS = Object.freeze([
   { relation: 'in_law', words: ['(?:mother|father|son|daughter|brother|sister)[\\s-]*in[\\s-]*law', 'saas', 'sasur', 'sasural'] },
   { relation: 'spouse', words: ['wife', 'wifey', 'husband', 'hubby', 'biwi', 'patni', 'pati', 'missus'] },
   { relation: 'mother', words: ['mum', 'mom', 'mummy', 'mother', 'maa', 'amma', 'ammi', 'mataji'] },
@@ -20,7 +20,7 @@ const RELATION_WORDS = Object.freeze([
   { relation: 'daughter', words: ['daughter'] },
   { relation: 'sibling', words: ['brother', 'sister', 'behen', 'behan'] },
 ]);
-const ADDRESS_WORDS = Object.freeze([
+export const ADDRESS_WORDS = Object.freeze([
   { relation: 'mother', words: ['ma'] },
   { relation: 'father', words: ['baba'] },
   { relation: 'son', words: ['beta', 'ladka'] },

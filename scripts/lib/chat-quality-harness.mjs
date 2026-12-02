@@ -9,6 +9,7 @@ import { createChatModelGateway, createHouseholdDayBudget } from '../../src/feat
 import { createModelRouter } from '../../src/integrations/index.js';
 import { parseRenderedReference } from '../../src/features/ai-analysis/prompt-pack.js';
 import { contentTerms } from '../../src/features/insurance-rules/clause-answer.js';
+import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, encodeDisputes } from '../../src/features/holding-setup/index.js';
 import { OWN_CLAUSES, OWN_FACTS, VERSION_ID, buildPack } from '../../tests/fixtures/chat-quality/optima-like-pack.mjs';
 
 const HOUSEHOLD = 'hh-quality';
@@ -70,24 +71,38 @@ const FAMILY_FACTS = Object.freeze([
   { factKey: 'policy_period', value: { startIso: '2025-04-01', endIso: '2026-03-31' } },
   { factKey: 'start_date', value: { iso: '2025-04-01' } },
 ]);
+// S7 opt-in (`pedFamily`): Ramesh (father, insured since 2019-04-01, Diabetes Mellitus printed) joins after Sunita, Sunita's row carries the producer's
+// listed-conditions shape (ids and raw), every row has answered its conditions (except Kabir's with `pedSetupOpen`), and the memory-facts port serves
+// the dispute facts in `pedDisputes` ("<memberId>:<conditionId>"). Without it every family run is unchanged.
+const PED_FATHER = Object.freeze({ id: 'm-ramesh', relationship: 'father', display_name: 'Ramesh Verma', aliases: [], adult_user_id: null, conditions: ['Diabetes Mellitus'] });
+const PED_ANSWERED_AT = '2026-11-01T00:00:00.000Z';
 // `rowState` is the holding_members state the family rows carry: 'confirmed' (the owner confirmed the listing) or 'read' (only read from the schedule).
-const familyPorts = (rowState = 'confirmed') => ({
-  households: { async listMembers() { return FAMILY_MEMBERS.map(({ conditions: _conditions, ...row }) => row); } },
-  holdingMemberRepository: {
-    async list({ holdingId }) {
-      return { truncated: false, members: FAMILY_MEMBERS.map((member, index) => ({ id: `hmem-${index}`, holdingId, memberId: member.id, state: rowState, page: 2, insuredSince: null,
-        listedConditions: member.conditions.length ? { ids: [], raw: [...member.conditions] } : null })) };
-    },
-  },
-  getDeclarations: () => ({
-    async list() {
-      return { truncated: false, declarations: [
-        { id: 'decl-asha', memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension', declaredToInsurer: false },
-        { id: 'decl-sunita', memberId: 'm-sunita', kind: 'pre_existing_disease', label: 'Diabetes Mellitus', declaredToInsurer: true },
-      ] };
-    },
-  }),
-});
+const familyPorts = (rowState = 'confirmed', { pedFamily = false, pedDisputes = [], pedSetupOpen = false } = {}) => {
+  const people = pedFamily ? [...FAMILY_MEMBERS, PED_FATHER] : FAMILY_MEMBERS;
+  const rowOf = (member, index, holdingId) => ({
+    id: `hmem-${index}`, holdingId, memberId: member.id, state: rowState, page: 2,
+    insuredSince: pedFamily && member.id === 'm-ramesh' ? '2019-04-01' : null,
+    listedConditions: member.conditions.length ? { ids: pedFamily ? ['diabetes'] : [], raw: [...member.conditions] } : null,
+    ...(pedFamily ? { conditionsAnsweredAt: pedSetupOpen && member.id === 'm-kabir' ? null : PED_ANSWERED_AT } : {}),
+  });
+  const disputeFacts = pedDisputes.map((entry) => {
+    const [memberId, conditionId] = String(entry).split(':');
+    return { id: `fact-dispute-${memberId}`, factKey: DISPUTE_FACT_KEY, scopeKey: DISPUTE_SCOPE_KEY, tier: 'user_declaration', status: 'user_confirmed', memberId, holdingId: HOLDING, value: encodeDisputes([conditionId]) };
+  });
+  return {
+    households: { async listMembers() { return people.map(({ conditions: _conditions, ...row }) => row); } },
+    holdingMemberRepository: { async list({ holdingId }) { return { truncated: false, members: people.map((member, index) => rowOf(member, index, holdingId)) }; } },
+    getDeclarations: () => ({
+      async list() {
+        return { truncated: false, declarations: [
+          { id: 'decl-asha', memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension', declaredToInsurer: false },
+          { id: 'decl-sunita', memberId: 'm-sunita', kind: 'pre_existing_disease', label: 'Diabetes Mellitus', declaredToInsurer: true },
+        ] };
+      },
+    }),
+    ...(pedFamily ? { memoryFacts: { async listCurrent() { return { facts: disputeFacts }; } } } : {}),
+  };
+};
 
 // Stand-in for the household memory composer's output (src/features/household-memory/compose.js shape): one policy with one claims contact (a valid
 // toll-free helpline, synthetic) and a people section, each line cited by an anchor id so selectMemoryLines may serve it. Used only when the caller asks
@@ -111,11 +126,13 @@ export function stubHouseholdMemory() {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
-  const familyOn = family === true ? familyPorts(familyRowState) : null;
+  const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
   if (familyOn) ownFacts = [...FAMILY_FACTS, ...ownFacts.filter(fact => fact.page !== undefined)];
+  // S7 opt-in: drop whole fact keys to prove the "not found" wording ('start_date' also drops the policy period, the other source of the start day).
+  if (pedDropFacts.length > 0) ownFacts = ownFacts.filter(fact => !pedDropFacts.includes(fact.factKey) && !(pedDropFacts.includes('start_date') && fact.factKey === 'policy_period'));
   const row = pack ? { body: pack, signature: signatureFor(pack) } : null;
   const referenceCache = { async get(key) { return row && key === packCacheKey('pages', versionId) ? row : null; } };
   const holdingRepository = {
@@ -167,7 +184,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     ...(householdMemory ? { householdMemory: householdMemory === true ? stubHouseholdMemory() : householdMemory } : {}),
     // The family clock still wins when `family` is true; a plain `clock` (a Date or an ISO string) only fixes "today" for date arithmetic.
     ...(clock !== null && !familyOn ? { clock: () => new Date(clock) } : {}),
-    ...(familyOn ? { holdingMemberRepository: familyOn.holdingMemberRepository, getDeclarations: familyOn.getDeclarations, clock: () => new Date(FAMILY_TODAY) } : {}),
+    ...(familyOn ? { holdingMemberRepository: familyOn.holdingMemberRepository, getDeclarations: familyOn.getDeclarations, ...(familyOn.memoryFacts ? { memoryFacts: familyOn.memoryFacts } : {}), clock: () => new Date(FAMILY_TODAY) } : {}),
   });
   return {
     sent,

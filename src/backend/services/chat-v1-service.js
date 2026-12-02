@@ -33,7 +33,9 @@ import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js'
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
-import { storyFocus } from '../../features/insurance-rules/story-focus.js';
+import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
+import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
+import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -434,6 +436,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
+  // S7: PED context block on disease and case answers. Off unless exactly 'true'; off is byte-identical to before.
+  const pedContextOn = () => env.CHAT_PED_CONTEXT_ENABLED === 'true';
   // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
   const feedbackOn = () => env.CHAT_FEEDBACK_ENABLED === 'true';
   // Shared across API machines through `limitStore` (ADR 0014 D9); a limiter database failure stays a 503 and fails closed (D11).
@@ -972,6 +976,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // R3c NF5: only a turn the member table answered (marker MEMBER_TABLE_TRACE_ID) or one that cites a declaration is stubbed. A turn that merely
             // names a member carries `member:<id>` for erasure and stays in history in its tokenised form.
             const memberPathTurn = async turn => {
+              // S7: the PED block names a family member's listed or declared condition inside a normal answer, so a stored turn holding it never goes to a model.
+              // Found by the fixed heading, not by trace, so it holds with the flag off again (rollback safe) and costs no query.
+              if (turn.role === 'assistant' && String(turn.text ?? '').includes(`\n\n${PED_BLOCK_HEADING}\n`)) return true;
               if (turn.role !== 'assistant' || turn.answerSource === 'model') return false;
               let trace;
               try { trace = await chatRepository.trace({ householdId, turnId: turn.id }); } catch { return true; }
@@ -1097,6 +1104,23 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (isHistoryQuestion(declineAsked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) { holdingLines = [SCOPE_SENTENCE]; declineKind = 'out_of_scope'; }
             else holdingLines = [];
+            // S7: PED context for a disease or case question, built by code from the member rows, declarations and dispute facts. It runs only after every
+            // decline, member and memory answer above has settled (holdingLines empty, memoryAnswer null), never for planner turns or medical asks.
+            // Any load failure leaves the turn exactly as it would be with the flag off.
+            let pedContext = null;
+            if (pedContextOn() && mayReadFacts && membersLoaded && holdingMemberRepository && getDeclarations && memoryFacts && holdingLines.length === 0 && memoryAnswer === null
+              && intent !== 'procedure_planning' && !medicalSmuggled(declineMessage) && (verdictAsk || caseQuestion || COVERAGE_ASK.test(declineMessage))) {
+              try {
+                const pedRows = [];
+                for (const holdingId of context.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) pedRows.push(row);
+                const { declarations: pedDeclarations } = await getDeclarations().list({ householdId, adultId: principal.adultId });
+                const { facts: pedDisputeFacts } = await memoryFacts.listCurrent({ householdId, adultId: principal.adultId, factKeys: ['listed_condition_disputed'], tier: 'user_declaration' });
+                pedContext = buildPedContext({ message: declineMessage, resolved, members, rows: pedRows, declarations: pedDeclarations, disputeFacts: pedDisputeFacts, facts: context.facts, conflictKeys, holdingIds: context.holdingIds, today: clock().toISOString().slice(0, 10) });
+              } catch {
+                pedContext = null;
+                try { onEvent?.({ event: 'chat_ped_context', outcome: 'load_failed' }); } catch { /* logging never breaks a turn */ }
+              }
+            }
             // S3b: a bill above the largest held sum insured also needs restoration and bonus facts. It runs after every decline above (holdingLines is
             // settled), reads the person's own words (the router canonical may drop the amounts) and never touches classifyChatMessage, so PAYOUT_CALC still fires.
             const overCap = caseRetrievalOn() && holdingLines.length === 0 && memoryAnswer === null && intent !== 'procedure_planning' && isOverCapQuestion({ question: message, facts: context.facts });
@@ -1214,15 +1238,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let clauseHits = [];
             let missingTopics = [];
             let searchedClauses = false;
+            // S7: a chronic disease word adds the pre-existing waiting period to the KEYWORD clause search only (the vector floor, insurer question, digest and topic phrase keep
+            // retrievalAsked). Appended to the whole question it would dilute the 50% relevance floor, so it takes the third topic slot instead.
+            const clauseAsked = pedContextOn() && holdingLines.length === 0 && !medicalSmuggled(declineMessage) && COVERAGE_ASK.test(declineMessage) && chronicConditionIdsIn(declineMessage).length > 0 ? withPedFocus(retrievalAsked) : retrievalAsked;
             if (!digestAnswer && mode !== 'vector' && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
-              const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : retrievalAsked });
+              const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : clauseAsked });
               if (generalExclusion) {
                 // "What is not covered?": the exclusion clauses themselves, three at most.
                 clauseHits = exclusionWindows(candidates).map(item => ({ ...item.clause, window: item.window, excluded: true, blockIndex: item.blockIndex }));
                 searchedClauses = true;
               } else {
                 // Clause level: only the best sentence window that clears the relevance floor, never the page. None means "unknown", no source.
-                const { answers: picks, missing } = selectTopicAnswers({ question: retrievalAsked, clauses: candidates });
+                const { answers: picks, missing } = selectTopicAnswers({ question: clauseAsked, clauses: candidates });
                 missingTopics = missing;
                 clauseHits = picks.map(picked => ({ ...picked.clause, window: picked.text, excluded: picked.excluded, blockIndex: picked.blockIndex }));
                 searchedClauses = contentTerms(asked).length > 0;
@@ -1476,7 +1503,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const caseShownText = String(text ?? '').toLowerCase();
               const caseIrrelevant = caseAnswer && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
               if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
-              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: caseIrrelevant ? [] : wordingEvidence, facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(memoryAnswer?.ruleResults ?? []), ...verdictRules], conditions: (memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              // S7: the PED block is appended after the relevance floor (its words must not fool it) and before the guard, which checks its dates through the rule results.
+              // Per-line rule results go to the card as `unknown`; the one turn rule `depends` is put first so the card verdict can only fall to Depends, never rise.
+              // A code `not_covered` keeps its own verdict. The turn rule also carries the code verdict's values and inputs so those numbers stay grounded.
+              let pedTurn = null;
+              if (pedContext && pedContext.lines.length > 0 && !digestAnswer) {
+                text = `${text}\n\n${pedContext.lines.map(line => line.text).join('\n')}`;
+                status = 'evidence_found';
+                pedTurn = pedContext.turnRule && codeVerdict?.ruleResult.verdict !== 'not_covered'
+                  ? { ...pedContext.turnRule, values: [...pedContext.turnRule.values, ...(codeVerdict?.ruleResult.values ?? [])], inputs: [...pedContext.turnRule.inputs, ...(codeVerdict?.ruleResult.inputs ?? [])] } : null;
+                try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
+              }
+              const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
+              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
               if ((verdictAsk || caseAnswer) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
@@ -1498,7 +1537,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // R3c NF5: a relation word that no single member answered to ("saas" with two in-laws) lists every member with that relation, so erasing any of them
             // removes the turn.
             const candidateIds = resolved.hits.filter(hit => hit.memberId === null).flatMap(hit => members.filter(member => member.relation === hit.relation).map(member => member.id));
-            const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id, ...candidateIds].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
+            // S7: the PED block can name a member the question did not (a no-member disease question), so its members join the erasure ids and its own trace is merged below.
+            const pedTraced = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
+            const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id, ...candidateIds, ...(pedTraced ? pedContext.trace.memberIds : [])].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
             // S5a: how the turn ended, stored with it (migration 080). A digest answer ran no fallback model, so its model result is ignored.
             const outcome = turnOutcome({ declineKind, guardReleased: guarded?.released !== false, model: digestAnswer ? null : model, modelStatus: assistantMeta.modelStatus, status });
             const cardVerdict = ANSWER_CARD_VERDICTS.includes(guarded?.card?.verdict) ? guarded.card.verdict : 'unknown';
@@ -1514,7 +1555,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 verdict: cardVerdict, fallbackKind: outcome.kind, fallbackDetail: outcome.detail,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
-              trace: { mode, holdingIds: memoryAnswer ? [...new Set([...context.holdingIds, ...memoryAnswer.trace.holdingIds])] : context.holdingIds, factIds: memoryAnswer ? [...new Set([...factIds, ...memoryAnswer.trace.factIds])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...memberTraceIds, ...(memoryAnswer?.intent === 'member' ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
+              trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...context.holdingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : context.holdingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(memoryAnswer?.intent === 'member' ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
             });
 
             // S5c: the once-per-adult NPS prompt. Only an owner's answered turn counts (not a decline, a not-found or a failed model turn), and only with the
