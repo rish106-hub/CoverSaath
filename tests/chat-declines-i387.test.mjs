@@ -21,6 +21,10 @@ const MEDICAL = [
   'quit insulin', 'can I quit insulin', 'can papa stop taking his tablets', 'should mum discontinue her medicine',
   'is chemo worth it for mummy', 'is the knee surgery worth it', 'is dialysis worth it for papa', 'is it worth getting the operation',
   'amlodipine better than telmisartan', 'is metformin better than insulin', 'is surgery better than physiotherapy for my knee', 'which is better, insulin or tablets',
+  // Review round 1: phrasings the first shapes missed.
+  'dose of insulin for papa', 'insulin ki dose kitni honi chahiye', 'papa ki dawai ki dose kya hai', 'kitni goli leni chahiye', 'can i reduce my insulin dose', 'should i double the dose',
+  'mummy ki goli band kar do', 'insulin kam kar du', 'treatment stop karna hai', 'can I skip insulin today', 'can i come off insulin', 'is it safe to stop insulin',
+  'is radiation better than chemo', 'metformin vs insulin which is better', 'amlodipine or telmisartan which is better', 'is knee replacement worth it', 'is physiotherapy worth it',
 ];
 // Policy questions that reuse every trigger word above. Each must keep its base reply (null in pure code, never a decline through the service).
 const POLICY_QUESTIONS = [
@@ -29,6 +33,12 @@ const POLICY_QUESTIONS = [
   'can I quit the policy midway', 'can I stop paying the premium', 'how to stop auto renewal', 'should I discontinue the top-up plan',
   'is the top-up worth it', 'is chemo covered for mummy', 'is the knee surgery covered', 'is it worth claiming for a small bill', 'is the super bonus worth it',
   'is cashless better than reimbursement', 'is day care chemo better than inpatient for the claim', 'which is better for claims, cashless or reimbursement', 'is room rent at actuals better than a cap',
+  // Review round 1: benefit, hospital and price questions the first exemption did not know.
+  'is domiciliary treatment worth it', 'is the domiciliary treatment worth it', 'is home treatment worth it', 'is home care treatment worth it', 'is ayush treatment worth it',
+  'is ayush treatment better than allopathy', 'is the ayush treatment better than allopathic treatment', 'is network hospital treatment better than non network',
+  'is network treatment better than non-network', 'is daycare treatment better than hospitalisation', 'is surgery better than daycare', 'is the hospitalisation treatment worth it',
+  'which dose of vaccine', 'which dose of covid vaccine', 'what dose of the vaccine do I need', 'is government hospital treatment better than private',
+  'is the pharmacy medicine better than online', 'is generic medicine better than branded', 'stop OPD', 'is surgery better than daycare under my plan', 'which is better, room A or B',
 ];
 // One English word per closed relationship (src/contracts/member-relationships.js); a new enum value fails the coverage assertion below.
 const RELATION_WORD = Object.freeze({ self: 'me', spouse: 'my wife', son: 'my son', daughter: 'my daughter', mother: 'mum', father: 'papa', sibling: 'my brother', in_law: 'my mother-in-law', other: 'my relative' });
