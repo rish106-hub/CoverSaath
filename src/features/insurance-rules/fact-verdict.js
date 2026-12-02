@@ -23,7 +23,7 @@ const ICU = Object.freeze({ cap: 'icu_limit', text: 'icu_limit_text', category: 
 // #393 F2: the room label is refused when an ICU-type word sits earlier in the same cell (cells end at ; | or a line break), or right before it
 // across one line break. Fails safe: such a row answers Depends, never covered.
 const PER_DAY_WORDS = Object.freeze({
-  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: '(?<!(?<![a-z])(?:[a-z]{0,2}i[.\\-/\\u200b]?c[.\\-/\\u200b]?c?[.\\-/\\u200b]?u(?!(?!room)[a-z])|ccu|hdu|itu|(?:intensive[\\s\\-]*(?:care|therapy)|critical[\\s\\-]*care)(?:[\\s\\-]*unit)?)(?:[^;|\\n]*|[\\s()/\\-]*))room\\s*rent(?:\\s+(?:limit|cap|eligibility))?' },
+  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: '(?<!(?<![a-z])(?:(?:(?:[a-z]{0,4}|neuro)i[\\s.\\-/_\\u2010-\\u2015]{0,2}c[\\s.\\-/_\\u2010-\\u2015]{0,2}(?:c[\\s.\\-/_\\u2010-\\u2015]{0,2})?u|c[\\s.\\-/_\\u2010-\\u2015]{0,2}c[\\s.\\-/_\\u2010-\\u2015]{0,2}u|h[\\s.\\-/_\\u2010-\\u2015]{0,2}d[\\s.\\-/_\\u2010-\\u2015]{0,2}u|i[\\s.\\-/_\\u2010-\\u2015]{0,2}t[\\s.\\-/_\\u2010-\\u2015]{0,2}u)(?:\\x27?s)?(?!(?!room)[a-z])|(?:intensive[\\s\\-]*(?:care|therapy)|critical[\\s\\-]*care)(?:[\\s\\-]*unit)?)(?:[^;|\\n]*|[\\s()/\\-:,.&*]*(?:and\\s*)?))room\\s*rent(?:\\s+(?:limit|cap|eligibility))?' },
   icu: { actuals: 'Your ICU charges are covered at actuals, so there is no per-day cap on ICU charges', noCap: 'Your policy schedule prints no per-day cap on ICU charges', limit: 'Your ICU charge limit is', subject: 'Your ICU charges are', printed: 'the ICU charge limit', label: '(?:icu|intensive\\s+care(?:\\s+unit)?)(?:\\s+(?:charges?|rent|limit|room(?:\\s+rent)?))?' },
 });
 // Whole value of a text fact (lower-cased, punctuation stripped) that means "no per-day cap".
@@ -206,7 +206,8 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
       // WHY the value must follow the label: "Room Rent: Single AC room; ICU at Actuals" holds the words "at actuals" but not as the room rent limit.
       const printed = String(textFact.value.text).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
       const anchored = new RegExp(`${words.label}\\s*(?:[:|\\-]\\s*)?${printed}`, 'i');
-      needs(textFact, quote => anchored.test(String(quote ?? '').normalize('NFKC')));
+      // Format characters (zero-width space, joiners, BOM, soft hyphen) are removed so "I\u200bCU" reads as ICU.
+      needs(textFact, quote => anchored.test(String(quote ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '')));
       if (noCap) return decided('covered', ACTUALS_FORMS.has(textNorm) ? words.actuals : words.noCap);
       return decided('depends', `Your policy schedule prints ${words.printed} as "${clip(textFact.value.text, 80)}"`);
     }
