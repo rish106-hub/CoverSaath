@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
+import { CHAT_FEEDBACK_REASONS, CHAT_FEEDBACK_REASONS_MAX, CHAT_FEEDBACK_REQUEST_KEYS, CHAT_FEEDBACK_VALUES, CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
 import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
 import { turnOutcome } from './chat-turn-outcome.js';
+import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
@@ -65,6 +66,7 @@ const KEYWORD_K = 3;
 const MAX_CASE_DOCUMENTS = 20;
 const MAX_HOLDINGS = 20;
 const DELTA_CHARS = 48;
+const FEEDBACK_PER_MINUTE = 30;
 
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 const invalid = message => coded('CHAT_REQUEST_INVALID', message, 400);
@@ -421,7 +423,7 @@ export function stripLeadingYesNo(text) {
   return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, feedbackPerMinute = FEEDBACK_PER_MINUTE }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -431,6 +433,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
+  // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
+  const feedbackOn = () => env.CHAT_FEEDBACK_ENABLED === 'true';
+  // Shared across API machines through `limitStore` (ADR 0014 D9); a limiter database failure stays a 503 and fails closed (D11).
+  const feedbackLimiter = createSharedWindowLimiter({ limit: feedbackPerMinute, store: limitStore, clock: () => clock().getTime() });
 
   // The insurer and plan names the person confirmed (policy_profiles, sealed), one line per holding. No model, no passage search; never a UIN.
   async function holdingNameLines({ householdId, holdingIds }) {
@@ -810,6 +816,31 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
   return Object.freeze({
     enabled: () => memoryEnabled(env),
+    feedbackOn,
+
+    /**
+     * Thumbs up or down on one assistant turn (S5b), owner only, last write wins. The order of the checks is the contract: memory switch, feedback
+     * switch, id shape, rate limit, body, then the repository (ownership). Every refusal of the turn is the same 404, and a bad body is never echoed.
+     */
+    async setFeedback({ principal, turnId, body }) {
+      requireEnabled();
+      if (!feedbackOn()) throw coded('CHAT_FEEDBACK_DISABLED', 'Chat feedback is disabled.', 503);
+      if (typeof turnId !== 'string' || !ID.test(turnId)) throw coded('CHAT_TURN_NOT_FOUND', 'The chat turn was not found.', 404);
+      try { await feedbackLimiter.check(`chat-feedback:${principal.adultId}`); } catch (error) {
+        if (error?.status === 429) throw coded('CHAT_FEEDBACK_RATE_LIMITED', 'Too much feedback. Wait a moment and try again.', 429);
+        throw error;
+      }
+      const input = only(body, CHAT_FEEDBACK_REQUEST_KEYS, 'The request');
+      if (!CHAT_FEEDBACK_VALUES.includes(input.value)) throw invalid('value is invalid.');
+      const reasons = input.reasons ?? [];
+      if (!Array.isArray(reasons) || reasons.length > CHAT_FEEDBACK_REASONS_MAX || reasons.some(reason => !CHAT_FEEDBACK_REASONS.includes(reason))) throw invalid('reasons are invalid.');
+      if (reasons.length > 0 && input.value !== 'down') throw invalid('reasons go with a down value only.');
+      const saved = await chatRepository.setFeedback({ turnId, adultId: principal.adultId, value: input.value, reasons });
+      return {
+        body: { feedback: { turn_id: saved.row.turn_id, value: saved.row.value, reasons: [...saved.row.reasons], updated_at: saved.row.updated_at }, changed: saved.changed },
+        householdId: saved.householdId, value: saved.row.value, verdict: saved.verdict, fallback: saved.fallbackKind, changed: saved.changed,
+      };
+    },
 
     async createThread({ principal, body }) {
       requireEnabled();

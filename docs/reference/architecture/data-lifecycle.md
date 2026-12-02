@@ -79,6 +79,7 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `chat_threads` | delete | - | Deleted on household erasure, with its holding, and whenever a retrieval trace names an erased holding, fact or chunk. |
 | `chat_turns` | delete | - | Deleted with its thread. Content and voice transcript are sealed; audio only under VOICE_AUDIO_RETAIN (ADR 0029). |
 | `retrieval_traces` | delete | - | Deleted with its thread. Ids and a retrieval mode only. |
+| `chat_turn_feedback` | delete | - | Deleted with its turn (ON DELETE CASCADE), so with its thread on household erasure, document erasure, consent revocation and member removal. A value and closed reasons only; never free text. |
 | `provider_calls` | delete | - | Deleted by household erasure (ADR 0030). Counts, a payload digest, usage and cost only; never a prompt or a response. |
 | `payment_events` | delete | - | Deleted by household erasure, before orders (ADR 0042, migration 075). One row per accepted provider fact: Razorpay ids, amount, currency, enums and a body hash; never the raw body and no e-mail, phone, VPA or card field. Rows with no household (a signed event for an unknown order) hold ids and amounts only and are purged by age. Consent revocation does not erase them. FOR LEGAL REVIEW: retention of transaction records after erasure. |
 | `analytics_outbox` | delete | - | Deleted by household erasure (ADR 0033). Allowlisted event names, closed-vocabulary properties and a salted hash only; unsent rows are also dropped when analytics consent ends. |

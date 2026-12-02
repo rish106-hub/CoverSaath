@@ -174,6 +174,13 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'insurance_question', purposes: ['coverage_reconstruction'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
+  // Thumbs feedback (migration 081): a closed value and closed reasons about one answer; deleted with its turn.
+  table('chat_turn_feedback.value', {
+    category: 'preference', purposes: ['analytics'], recipients: ['none'], retention: 'until_revocation', erasure: ERASE.memory,
+  }),
+  table('chat_turn_feedback.reasons', {
+    category: 'preference', purposes: ['analytics'], recipients: ['none'], retention: 'until_revocation', erasure: ERASE.memory,
+  }),
   table('member_declarations.label_enc', {
     category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,

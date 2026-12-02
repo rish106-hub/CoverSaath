@@ -1,0 +1,9 @@
+{
+  "status": 400,
+  "body": {
+    "error": {
+      "code": "CHAT_REQUEST_INVALID",
+      "message": "The request has an unknown field."
+    }
+  }
+}

@@ -165,6 +165,8 @@ export const NOTICES_V1 = Object.freeze([
     summary: 'With your permission we count which steps people use, to improve the service. We send short event records to our analytics provider. They never hold names, policy numbers, amounts or anything you type.',
     items: [
       { categories: ['derived_identifier'], data: 'A scrambled fingerprint of your household, so events from one household can be counted together without showing who it is', use: 'To count how many households use each step.' },
+      // FOR LEGAL REVIEW: S5b thumbs feedback on a chat answer (stored in our database and sent as an event). Wording is a draft.
+      { categories: ['derived_content'], data: 'Your thumbs up or down on an answer, and up to three fixed reasons you may pick (never anything you type)', use: 'To see whether answers help, and which kinds of answer to fix first.' },
       { categories: ['derived_content'], data: 'The name of a step (for example "cover uploaded") and a few fixed words or small counts about it, such as the kind of document or how many facts were read', use: 'To see which steps work and which fail.' },
     ],
     recipients: ['PostHog, our analytics provider. Where it processes the records is not yet decided.'],

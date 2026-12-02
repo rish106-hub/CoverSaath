@@ -23,7 +23,7 @@ export const expectedTables = Object.freeze([
   'household_changes', 'household_sync_state',
   'person_records',
   'policy_holdings', 'household_memory_facts', 'memory_conflicts', 'member_declarations', 'holding_members', 'premium_payments', 'premium_dues', 'provider_calls', 'analytics_outbox', 'policy_slot_payments', 'payment_events',
-  'memory_chunks', 'holding_documents', 'fss_handoffs', 'holding_fss_links', 'policy_digests', 'chat_threads', 'chat_turns', 'retrieval_traces', 'network_hospitals',
+  'memory_chunks', 'holding_documents', 'fss_handoffs', 'holding_fss_links', 'policy_digests', 'chat_threads', 'chat_turns', 'retrieval_traces', 'network_hospitals', 'chat_turn_feedback',
 ]);
 
 export const expectedViews = Object.freeze(['active_consent_grants', 'unresolved_evidence']);
@@ -83,7 +83,7 @@ export const criticalTriggers = Object.freeze([
   'premium_payments_scope_insert', 'premium_payments_scope_update', 'premium_dues_scope_insert', 'premium_dues_scope_update',
   'provider_calls_scope_insert', 'provider_calls_append_only',
   'memory_chunks_scope_insert', 'memory_chunks_immutable', 'chat_threads_scope_insert', 'chat_turns_scope_insert', 'chat_turns_append_only',
-  'retrieval_traces_scope_insert', 'retrieval_traces_append_only',
+  'retrieval_traces_scope_insert', 'retrieval_traces_append_only', 'chat_turn_feedback_scope_insert', 'chat_turn_feedback_scope_update',
 ]);
 
 export const criticalIndexes = Object.freeze([
@@ -130,7 +130,7 @@ export const criticalIndexes = Object.freeze([
   'person_records_unique', 'person_records_household_type_idx', 'household_members_mobile_unique',
   'policy_holdings_household_status_idx', 'household_memory_facts_current_slot', 'household_memory_facts_read_idx', 'memory_conflicts_household_idx',
   'memory_conflicts_one_pending', 'member_declarations_household_idx', 'holding_members_household_idx', 'holding_members_document_idx', 'holding_members_consent_idx', 'holding_members_member_idx', 'premium_payments_household_idx', 'policy_slot_payments_household_idx', 'policy_slot_payments_one_open_order', 'payment_events_order_id_idx', 'payment_events_household_idx', 'payment_events_order_row_idx', 'payment_events_payment_id_idx', 'payment_events_received_at_idx', 'premium_dues_household_idx',
-  'policy_digests_holding_uq', 'policy_digests_docs_idx', 'policy_digests_grants_idx', 'policy_digests_model_grant_idx', 'fss_handoffs_household_idx', 'fss_handoffs_one_open_per_holding', 'fss_handoffs_open_poll_idx', 'fss_handoffs_matched_poll_idx', 'fss_handoffs_holding_latest_idx', 'fss_handoffs_queued_stale_idx', 'holding_fss_links_household_idx', 'memory_chunks_household_idx', 'memory_chunks_source_slot', 'memory_chunks_embedding_hnsw', 'chat_threads_household_idx', 'chat_turns_thread_order', 'retrieval_traces_turn_idx',
+  'policy_digests_holding_uq', 'policy_digests_docs_idx', 'policy_digests_grants_idx', 'policy_digests_model_grant_idx', 'fss_handoffs_household_idx', 'fss_handoffs_one_open_per_holding', 'fss_handoffs_open_poll_idx', 'fss_handoffs_matched_poll_idx', 'fss_handoffs_holding_latest_idx', 'fss_handoffs_queued_stale_idx', 'holding_fss_links_household_idx', 'memory_chunks_household_idx', 'memory_chunks_source_slot', 'memory_chunks_embedding_hnsw', 'chat_threads_household_idx', 'chat_turns_thread_order', 'retrieval_traces_turn_idx', 'chat_turn_feedback_household_idx',
 ]);
 
 export const requiredColumns = Object.freeze({
@@ -165,6 +165,7 @@ export const requiredColumns = Object.freeze({
   memory_chunks: ['household_id', 'holding_id', 'scope', 'source_ref', 'chunk_text_enc', 'content_sha256', 'embedding', 'consent_grant_id'],
   chat_threads: ['household_id', 'holding_id', 'created_by_adult_id'],
   chat_turns: ['household_id', 'thread_id', 'turn_index', 'role', 'input_kind', 'content_enc', 'transcript_enc', 'audio_document_id', 'redacted_prompt_hash', 'consent_grant_id', 'verdict', 'fallback_kind', 'fallback_detail'],
+  chat_turn_feedback: ['turn_id', 'household_id', 'adult_id', 'value', 'reasons'],
   retrieval_traces: ['household_id', 'thread_id', 'turn_id', 'mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],
   analytics_outbox: ['household_id', 'event', 'distinct_id_hash', 'properties_json'],
   policy_slot_payments: ['household_id', 'adult_id', 'provider', 'order_id', 'payment_id', 'amount_paise', 'currency', 'status', 'paid_at', 'plan_id', 'status_rank', 'attempted_at', 'superseded_at', 'updated_at'],

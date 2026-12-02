@@ -20,6 +20,7 @@ export const CHAT_ROUTES = Object.freeze({
 // budget is spent. Routes (src/server/routes/chat-v1-routes.js), owner or member of the household only, off unless MEMORY_ENABLED:
 //   POST /api/v1/chat/threads                    body { household_id, holding_id? }            -> 201 { thread }
 //   POST /api/v1/chat/threads/{id}/turns         body below                                    -> 200 text/event-stream
+//   PUT  /api/v1/chat/turns/{id}/feedback        body { value, reasons? } (S5b, CHAT_FEEDBACK_ENABLED)  -> 200 { feedback, changed }
 export const CHAT_V1_MESSAGE_MAX = 1000;
 export const CHAT_THREAD_REQUEST_KEYS = Object.freeze(['household_id', 'holding_id']);
 export const CHAT_TURN_REQUEST_KEYS = Object.freeze(['message', 'input_kind', 'audio_document_id', 'procedure']);
@@ -32,6 +33,11 @@ export const CHAT_MODEL_ERROR_CLASSES = Object.freeze(['http_408', 'http_429', '
 // Outcome of an answered turn, stored on the assistant turn only (migration 080); never on the SSE stream.
 export const CHAT_ANSWER_FALLBACKS = Object.freeze(['none', 'not_found', 'model_unknown', 'invalid_schema', 'model_error', 'model_uncited', 'guard_dropped', 'decline']);
 export const CHAT_DECLINE_KINDS = Object.freeze(['registry_id', 'claim_decision', 'personal_data', 'medical_advice', 'other_insurer', 'product_advice', 'schedule_pointer', 'off_topic', 'out_of_scope']);
+// Thumbs feedback (S5b, migration 081). Closed value and reasons only: no free-text key exists, so an unknown key is refused.
+export const CHAT_FEEDBACK_VALUES = Object.freeze(['up', 'down']);
+export const CHAT_FEEDBACK_REASONS = Object.freeze(['wrong_answer', 'not_clear', 'did_not_answer', 'wrong_source', 'too_long']);
+export const CHAT_FEEDBACK_REASONS_MAX = 3;
+export const CHAT_FEEDBACK_REQUEST_KEYS = Object.freeze(['value', 'reasons']);
 export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_only', 'digest']);
 // `digest` is a meta-event value only (ADR 0040): the stored retrieval_traces.mode column keeps the CHECK of migration 054, so a trace stores the underlying mode.
 // SSE events of a turn, in order: meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event

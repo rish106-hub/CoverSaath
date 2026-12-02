@@ -151,6 +151,7 @@ Chat errors after the stream opened arrive as one SSE `error` event `{ code }` (
 | H1 | `POST /api/v1/chat/threads` | B (household) | EXISTS | main `src/server/routes/chat-v1-routes.js:21`; `chat-v1-service.js:738-745` |
 | H2 | `POST /api/v1/chat/threads/{id}/turns` (SSE) | B (thread) | **CHANGE** | main `chat-v1-routes.js:22-32`; `chat-v1-service.js:751-1312`; `create-server.js:443-457` |
 | H3 | `GET /api/v1/holdings/{id}/hospitals?pincode=` | O | EXISTS | main `src/server/routes/holding-hospitals-routes.js:1-14` |
+| H4 | `PUT /api/v1/chat/turns/{turnId}/feedback` | O (owner of the turn's household) | **NEW** (S5b) | `src/server/routes/chat-v1-routes.js`; `chat-v1-service.js` `setFeedback`; `chat-repository.js` `setFeedback` |
 | X1 | `GET /api/v1/households/{id}/policy-slots` (402 `PAYMENT_REQUIRED` on a second schedule upload, U2) | B | EXISTS | main `src/server/routes/policy-slot-routes.js:1-7`; `v1-backend-routes.js:892-894` |
 
 Counts: **27 EXISTS** (all on main; #340 adds `uin` and `insurerSlug` to the S4 item, #348 adds `jobs` and the wait view), **4 CHANGE** (S4, S5, P4, H2) and **1 NEW route** (P2). Inside the CHANGE routes there are **14 NEW fields or events** (sections 6, 8 and 10).
@@ -516,6 +517,22 @@ App fields with **no producer** (remove from the app zod and from `mock/chat.ts`
 ### 10.4 H3 hospitals (EXISTS)
 
 `{ hospitals: [{ id, name, address, city, pincode, cashless: boolean }] }`. With no confirmed insurer: `{ hospitals: [], reason: 'insurer_unknown' }`. A pincode that is not 6 digits gets 400. (main `holding-hospitals-routes.js:1-5`)
+
+### 10.5 H4 thumbs feedback (NEW, S5b)
+
+`PUT /api/v1/chat/turns/{turnId}/feedback`. Off unless `CHAT_FEEDBACK_ENABLED` is exactly `true`: the app turns nothing on until the flag is on.
+
+- Body: `{ value: 'up'|'down'; reasons?: Array<'wrong_answer'|'not_clear'|'did_not_answer'|'wrong_source'|'too_long'> }`. At most 3 reasons, and only with `'down'`.
+- 200: `{ feedback: { turn_id; value; reasons: string[]; updated_at }, changed: boolean }`.
+- Errors:
+  - 400 `CHAT_REQUEST_INVALID`
+  - 404 `CHAT_TURN_NOT_FOUND`
+  - 429 `CHAT_FEEDBACK_RATE_LIMITED` (30 per minute per adult)
+  - 503 `CHAT_FEEDBACK_DISABLED`
+  - 503 `MEMORY_DISABLED`
+- Idempotent, last write wins: send the current state; a resend is safe and returns `changed: false`. No free-text field exists, and a key other than `value` and `reasons` is refused.
+- Show the control only on turns that have a `turn_id`, and only to the owner. A member, a user turn, a missing turn and another household's turn all get the same 404.
+- The server sends the `answer_feedback` analytics event (`value`, and the turn's stored `verdict` and `fallback` when it has them) through the consent-gated outbox. The app sends nothing to PostHog.
 
 ---
 

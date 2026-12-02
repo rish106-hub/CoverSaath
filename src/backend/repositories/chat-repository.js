@@ -126,6 +126,35 @@ export class ChatRepository {
     }, { locks: [householdLock(householdId)] });
   }
 
+  /**
+   * Thumbs feedback on one assistant turn (S5b, migration 081), owner only. A turn that is missing, is not an assistant turn, or is not the
+   * adult's to rate (not an active owner of its household) answers the same 404, so the error never tells which. One row per turn, last write
+   * wins: the same value and reasons again changes nothing (`changed: false`), so a resend is safe and sends no second analytics event.
+   * `reasons` must already be validated by the caller; they are stored de-duplicated and sorted. Resolves { changed, row, verdict, fallbackKind }
+   * where verdict and fallbackKind are the turn's stored outcome (null for a turn written before migration 080).
+   */
+  async setFeedback({ turnId, adultId, value, reasons = [], at = this.clock().toISOString() }) {
+    str(turnId, 'turnId'); str(adultId, 'adultId');
+    const db = this.database;
+    const missing = () => fail('CHAT_TURN_NOT_FOUND', 'The chat turn was not found.', 404);
+    const turn = await db.one('SELECT household_id, role, verdict, fallback_kind FROM chat_turns WHERE id = ?', [turnId]);
+    if (!turn || turn.role !== 'assistant') throw missing();
+    const roles = await this.households.listActiveRoles(turn.household_id, adultId);
+    if (!roles.some(item => item.role === 'owner')) throw missing();
+    const sorted = [...new Set(reasons)].sort();
+    return db.transaction(async () => {
+      const current = await db.one('SELECT * FROM chat_turn_feedback WHERE turn_id = ? FOR UPDATE', [turnId]);
+      const outcome = { verdict: turn.verdict ?? null, fallbackKind: turn.fallback_kind ?? null };
+      if (current && current.value === value && JSON.stringify([...current.reasons].sort()) === JSON.stringify(sorted)) return Object.freeze({ changed: false, row: current, householdId: turn.household_id, ...outcome });
+      // adult_id is not in the DO UPDATE set: the first owner to rate stays the row's adult, because the scope trigger fixes the row's identity.
+      const row = await db.one(`INSERT INTO chat_turn_feedback (turn_id, household_id, adult_id, value, reasons, created_at, updated_at)
+        VALUES (?, ?, ?, ?, CAST(? AS text[]), ?, ?)
+        ON CONFLICT (turn_id) DO UPDATE SET value = EXCLUDED.value, reasons = EXCLUDED.reasons, updated_at = EXCLUDED.updated_at
+        RETURNING *`, [turnId, turn.household_id, adultId, value, sorted, at, at]);
+      return Object.freeze({ changed: true, row, householdId: turn.household_id, ...outcome });
+    }, { locks: [householdLock(turn.household_id)] });
+  }
+
   /** Counts for a household (a test or operator read). */
   async counts({ householdId }) {
     const one = async table => (await this.database.one(`SELECT count(*)::int AS n FROM ${table} WHERE household_id = ?`, [householdId])).n;

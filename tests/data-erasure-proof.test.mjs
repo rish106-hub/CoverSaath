@@ -65,6 +65,11 @@ test('household erasure: nothing left but content-free tombstones; other househo
   const { db, handle, services } = await freshDatabase(t);
   const a = await seedErasureWorld(handle.pool, services, 'a');
   const b = await seedErasureWorld(handle.pool, services, 'b');
+  // S5b: a thumbs row on each household's assistant turn (the shared erasure world predates migration 081); it must go with the turn.
+  for (const [key, world] of [['a', a], ['b', b]]) {
+    await handle.pool.query(`INSERT INTO chat_turn_feedback (turn_id, household_id, adult_id, value, reasons, created_at, updated_at)
+      VALUES ($1, $2, $3, 'down', '{not_clear}', '2026-10-16T10:00:00.000Z', '2026-10-16T10:00:00.000Z')`, [`turn-a-${key}`, world.household, world.adult]);
+  }
   // Non-vacuous: every scoped, non-global store has rows before.
   const before = await scopedCounts(db, a.household);
   for (const store of DATA_STORES) {

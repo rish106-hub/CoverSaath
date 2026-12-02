@@ -38,8 +38,8 @@ const stubClient = () => {
   return { sent, send: async input => { sent.push(input); } };
 };
 
-test('the ten events are exactly the plan section 4 list plus reading_confirmed', () => {
-  assert.deepEqual([...ANALYTICS_EVENT_NAMES].sort(), ['chat_turn', 'conflict_resolved', 'cover_uploaded', 'declaration_added', 'hospital_search', 'insurer_confirmed', 'parse_completed', 'premium_recorded', 'reading_confirmed', 'voice_turn']);
+test('the events are exactly the plan section 4 list plus reading_confirmed and answer_feedback (S5b)', () => {
+  assert.deepEqual([...ANALYTICS_EVENT_NAMES].sort(), ['answer_feedback', 'chat_turn', 'conflict_resolved', 'cover_uploaded', 'declaration_added', 'hospital_search', 'insurer_confirmed', 'parse_completed', 'premium_recorded', 'reading_confirmed', 'voice_turn']);
 });
 
 test('the allowlist vocabularies mirror the code that produces them (drift)', () => {
@@ -51,6 +51,10 @@ test('the allowlist vocabularies mirror the code that produces them (drift)', ()
 });
 
 test('sanitize: a property outside the allowlist, a free-text value or a wrong shape is rejected', () => {
+  assert.deepEqual(sanitizeAnalyticsEvent('answer_feedback', { value: 'down', verdict: 'depends', fallback: 'model_unknown' }).properties, { value: 'down', verdict: 'depends', fallback: 'model_unknown' });
+  for (const props of [{ value: 'down', reason: 'wrong' }, { value: 'meh' }, { value: 'up', verdict: 'it covers my mother' }, { value: 'up', fallback: 'timeout' }]) {
+    assert.throws(() => sanitizeAnalyticsEvent('answer_feedback', props), { code: 'ANALYTICS_PROPERTY_REJECTED' });
+  }
   assert.deepEqual(sanitizeAnalyticsEvent('cover_uploaded', { kind: 'policy_wording', pages: 12 }).properties, { kind: 'policy_wording', pages: 12 });
   for (const [event, props] of [
     ['cover_uploaded', { kind: 'policy_wording', filename: 'x.pdf' }],

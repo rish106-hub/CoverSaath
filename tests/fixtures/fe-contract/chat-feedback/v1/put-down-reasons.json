@@ -1,0 +1,15 @@
+{
+  "status": 200,
+  "body": {
+    "feedback": {
+      "turn_id": "<turn_id>",
+      "value": "down",
+      "reasons": [
+        "not_clear",
+        "wrong_answer"
+      ],
+      "updated_at": "2026-12-01T00:00:00.000Z"
+    },
+    "changed": true
+  }
+}
