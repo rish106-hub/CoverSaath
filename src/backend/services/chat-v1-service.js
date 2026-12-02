@@ -30,6 +30,7 @@ import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js'
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
+import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
 import { isValidContact } from '../../features/chat-answer-guard/insurer-contact.js';
@@ -425,6 +426,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const memoryOn = () => env.CHAT_MEMORY_FIRST_ENABLED === 'true' && Boolean(householdMemory);
   // Verdict switch, exactly "true" (ADR 0045): code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
+  // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
+  const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
 
   // The insurer and plan names the person confirmed (policy_profiles, sealed), one line per holding. No model, no passage search; never a UIN.
   async function holdingNameLines({ householdId, holdingIds }) {
@@ -1016,7 +1019,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             memoryAnswer = settled.memoryAnswer;
             const memoryChoices = settled.choices;
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
-            const byKey = new Set(factKeys);
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             if (isRegistryIdQuestion(declineAsked)) holdingLines = [REGISTRY_ID_ANSWER];
@@ -1033,7 +1035,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (isHistoryQuestion(declineAsked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
             else holdingLines = [];
+            // S3b: a bill above the largest held sum insured also needs restoration and bonus facts. It runs after every decline above (holdingLines is
+            // settled), reads the person's own words (the router canonical may drop the amounts) and never touches classifyChatMessage, so PAYOUT_CALC still fires.
+            const overCap = caseRetrievalOn() && holdingLines.length === 0 && memoryAnswer === null && intent !== 'procedure_planning' && isOverCapQuestion({ question: message, facts: context.facts });
+            if (overCap) {
+              factKeys = [...factKeys, ...OVER_CAP_FACT_KEYS.filter(key => !factKeys.includes(key))];
+              primaryKeys = [...primaryKeys, ...OVER_CAP_FACT_KEYS.filter(key => !primaryKeys.includes(key))];
+            }
             const awaitingPlan = mayReadFacts && context.facts.length === 0 && context.awaiting === true && intent !== 'procedure_planning';
+            const byKey = new Set(factKeys);
             const relevant = intent === 'procedure_planning' ? procedureInputFacts(context.facts) : [...context.facts.filter(fact => byKey.has(fact.factKey)), ...context.facts.filter(fact => !byKey.has(fact.factKey))];
             const plan = intent === 'procedure_planning'
               ? planProcedure({ facts: Object.fromEntries(procedureInputFacts(context.facts).map(fact => [fact.factKey, { id: fact.sourceIds[0], status: fact.status, value: fact.value }])), procedure: procedure ?? {} }) : null;
@@ -1213,7 +1223,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // ("home loan EMI", "best hospital in Pune") got a loosely matching quote, and a fully answered one ("illnesses covered immediately",
               // initial wait held) got a war-exclusion quote next to its own fact.
               const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
-              const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
+              const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: [insurerQuestion, layTerms, overCap ? OVER_CAP_RANKED_TERMS : ''].filter(Boolean).join(' '), rawQuestion: message, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
               insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
             }
 
@@ -1243,7 +1253,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const modelPassages = [...ownPassages, ...insurerPassages];
             // On the insurer-only path the model gets the insurer lines alone: no own fact, so code's framing (the insurer's wording, not your documents) stays true.
             // A procedure turn keeps relevant and plan for the model: the planner answer rests on the person's own facts.
-            const insurerOnly = intent !== 'procedure_planning' && ownPassages.length === 0 && insurerPassages.length > 0;
+            const insurerOnly = intent !== 'procedure_planning' && ownPassages.length === 0 && insurerPassages.length > 0 && !overCap;
             // Every topic the question names is answered by a stored fact with no open conflict: code answers it, no model call (cost, latency,
             // and the model can only restate the same value). Procedure planning keeps its own path.
             // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
