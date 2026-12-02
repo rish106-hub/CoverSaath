@@ -20,7 +20,7 @@ One file for the next agent. Read this, then `AGENTS.md`, `docs/STATE.md`, `docs
 |---|---|
 | Backend on AWS (`ssh coversaath-syd`) | `80e84bd` (#371 merged), smoke 4/4 pass |
 | Frontend | `4eb241f` on AWS and Vercel |
-| Migrations | 71 applied, latest 079 |
+| Migrations | latest 082 (080-082 applied on prod 2026-12-02) |
 | Chat model | `gemini-3.6-flash` (GEMINI_MODEL, LLM_MODEL, GEMINI_CLASSIFY_MODEL in `/etc/coversaath/secrets.env`; backup `secrets.env.before-model-3.6-20261201`). 2.5-flash = 404; 3.8 slow (timeouts) and rejects `minimal` |
 | Flags on | CHAT_ENABLED, CHAT_MODEL_ENABLED, CHAT_ROUTER_ENABLED, DOCUMENT_READBACK_ENABLED, HOLDINGS_ENABLED, MEMORY_ENABLED, POLICY_FACTS_ENABLED, SARVAM_OCR_ENABLED, PAYMENTS_ENABLED, REFERENCE_DATA_ENABLED; CHAT_DAILY_BUDGET_USD=1.15 |
 | Flags off | POLICY_EVIDENCE, POLICY_STRUCTURING, POLICY_DIGEST, POLICY_DOC_PROSE, CHAT_DIGEST, CHAT_MEMORY_FIRST, CHAT_QUESTION_BANK, CHAT_STAGE_EVENTS, DOCUMENT_VIEW (no FE consumer), SETUP_OTHER_CONDITIONS |

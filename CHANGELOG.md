@@ -1,0 +1,717 @@
+# Changelog
+
+Every merged pull request across the three CoverSaath repositories, newest first, grouped by merge date (UTC).
+Backend = `CoverSaath`, Frontend = [`CoverSaath-Frontend`](https://github.com/rish106-hub/CoverSaath-Frontend), FSS = [`insurance-data-api`](https://github.com/rish106-hub/insurance-data-api).
+A dated summary is in [README section 8](README.md#8-changelog). Regenerate with `gh pr list --state merged` per repository.
+
+## 2026-12-02
+
+**Backend**
+
+- [#388](https://github.com/rish106-hub/CoverSaath/pull/388) feat(chat): S3 schema field log, over-cap bill facts, story-focused retrieval
+- [#389](https://github.com/rish106-hub/CoverSaath/pull/389) fix(fss): parse insurer contact source as the producer's object shape
+- [#390](https://github.com/rish106-hub/CoverSaath/pull/390) feat(chat): answer outcome, thumbs feedback and NPS prompt behind CHAT_FEEDBACK_ENABLED (S5)
+
+## 2026-12-01
+
+**Backend**
+
+- [#333](https://github.com/rish106-hub/CoverSaath/pull/333) fix(chat): serve the code answer when a model call is slow, never a turn timeout (T3.8e)
+- [#334](https://github.com/rish106-hub/CoverSaath/pull/334) fix(chat): send thinkingBudget to Gemini 2.5 models (T3.8f)
+- [#335](https://github.com/rish106-hub/CoverSaath/pull/335) fix(chat): Gemini 3.x router thinkingLevel low (T3.8g)
+- [#336](https://github.com/rish106-hub/CoverSaath/pull/336) fix(chat): log rejected model answer failure code, router budget 8 s (T3.9)
+- [#337](https://github.com/rish106-hub/CoverSaath/pull/337) docs(plan): roadmap 2026-12
+- [#339](https://github.com/rish106-hub/CoverSaath/pull/339) docs: sync state docs with 2026-12-01 production (RM0.1)
+- [#340](https://github.com/rish106-hub/CoverSaath/pull/340) feat(setup): confirm card carries UIN and insurer slug (RM2.1)
+- [#348](https://github.com/rish106-hub/CoverSaath/pull/348) feat(setup): setup job rows and people step waits for policy read (RM2.2)
+- [#349](https://github.com/rish106-hub/CoverSaath/pull/349) docs: screen plan for setup v2 and chat UI (RM3, RM4)
+- [#350](https://github.com/rish106-hub/CoverSaath/pull/350) fix(budget): settle failed model calls at real usage or a dispatch ceiling (T3.11)
+- [#352](https://github.com/rish106-hub/CoverSaath/pull/352) docs(build): frontend-backend plug-and-play contract (RM0.7, RM2-RM4)
+- [#354](https://github.com/rish106-hub/CoverSaath/pull/354) feat(contracts): register client error codes and add producer fixtures (T10, T11)
+- [#355](https://github.com/rish106-hub/CoverSaath/pull/355) fix(chat): rank insurer wording with clause context; unblock schedule references (T3.10)
+- [#357](https://github.com/rish106-hub/CoverSaath/pull/357) feat(setup): setup view carries uin, holdingId, consent request, page and suggested relation (T1, T2)
+- [#359](https://github.com/rish106-hub/CoverSaath/pull/359) feat(setup): holding-setup v2 with declared and other conditions steps (T3)
+- [#361](https://github.com/rish106-hub/CoverSaath/pull/361) feat(chat): no call-insurer action, holding ids on sources, stage events and elapsed_ms (RM4.5 T6+T5)
+- [#363](https://github.com/rish106-hub/CoverSaath/pull/363) fix(setup): exact-scope consent for setup writes, SQL grant lookup, card UIN stored (#358)
+- [#364](https://github.com/rish106-hub/CoverSaath/pull/364) fix(chat): show the insurer's verified helpline through a guarded show_contact action (#362)
+- [#365](https://github.com/rish106-hub/CoverSaath/pull/365) fix(chat): deterministic declines for medical, off-topic and nominee phrasings (#360)
+- [#366](https://github.com/rish106-hub/CoverSaath/pull/366) ci: run the test suite in 4 shards (CI / verify stays the gate)
+- [#370](https://github.com/rish106-hub/CoverSaath/pull/370) chore(repo): keep-reference cleanup, condensed STATE and PLAN (#368)
+- [#371](https://github.com/rish106-hub/CoverSaath/pull/371) feat(holdings): cover profile route and write-only intake grant lookup (RM2.5, #353 T4)
+- [#373](https://github.com/rish106-hub/CoverSaath/pull/373) docs: handoff for the S6 real-PDF run and 5 Dec work
+- [#374](https://github.com/rish106-hub/CoverSaath/pull/374) S0: offline chat path replay for the verdict plan
+- [#375](https://github.com/rish106-hub/CoverSaath/pull/375) feat(chat): helpline and who-is-covered from memory behind CHAT_CONTACT_MEMBERS_ENABLED
+- [#376](https://github.com/rish106-hub/CoverSaath/pull/376) ci: skip tests on docs-only PRs, 8 test shards
+- [#377](https://github.com/rish106-hub/CoverSaath/pull/377) ci: concurrency, timeouts and SHA pins for review workflows
+- [#385](https://github.com/rish106-hub/CoverSaath/pull/385) feat(chat): code-owned Yes / No / Depends verdict lead behind CHAT_VERDICT_ENABLED (S1)
+- [#386](https://github.com/rish106-hub/CoverSaath/pull/386) feat(chat): answer claim-shaped case questions with the policy and the claim line (S2)
+
+**Frontend**
+
+- [#133](https://github.com/rish106-hub/CoverSaath-Frontend/pull/133) docs: backend screen plan for setup v2 and chat UI
+- [#134](https://github.com/rish106-hub/CoverSaath-Frontend/pull/134) fix(deps): bump cross-spawn to clear critical audit advisory
+- [#135](https://github.com/rish106-hub/CoverSaath-Frontend/pull/135) feat(chat): BFF accepts digest, stage, elapsedMs and full answer cards (T7)
+- [#136](https://github.com/rish106-hub/CoverSaath-Frontend/pull/136) feat(setup): setup v2 and cover-profile BFF, adapters and mocks (T8)
+- [#137](https://github.com/rish106-hub/CoverSaath-Frontend/pull/137) docs(design): art-direction audit and task plan (flat colour, one type scale, icon swap)
+- [#138](https://github.com/rish106-hub/CoverSaath-Frontend/pull/138) feat(design): flat app tokens, one type scale, flat icon set and design guard (T1)
+- [#139](https://github.com/rish106-hub/CoverSaath-Frontend/pull/139) feat(design): flat settings, profile and emergency screens on the app scale (T8)
+- [#140](https://github.com/rish106-hub/CoverSaath-Frontend/pull/140) feat(design): flat family, money and calculator screens on the app scale (T7)
+- [#141](https://github.com/rish106-hub/CoverSaath-Frontend/pull/141) feat(design): flat ask and chat screens, AI orb replaced by the Ask mark (T6)
+- [#142](https://github.com/rish106-hub/CoverSaath-Frontend/pull/142) feat(design): flat demo cover screens, last AI orbs replaced (T9)
+- [#143](https://github.com/rish106-hub/CoverSaath-Frontend/pull/143) feat(design): flat help and wallet screens; remove unrouted files (T10a, T12)
+- [#144](https://github.com/rish106-hub/CoverSaath-Frontend/pull/144) feat(app): symmetry and movement pass on canvas v6 screens (R7), merged with the art-direction tokens
+- [#145](https://github.com/rish106-hub/CoverSaath-Frontend/pull/145) fix(chat): show the guarded insurer helpline under a chat answer (CoverSaath #362)
+
+## 2026-11-30
+
+**Backend**
+
+- [#302](https://github.com/rish106-hub/CoverSaath/pull/302) ops(aws): host hardening sources and per-host roles in the runbook
+- [#303](https://github.com/rish106-hub/CoverSaath/pull/303) docs: chat-quality plan, ADR 0044 draft, chat prompt v6 draft
+- [#304](https://github.com/rish106-hub/CoverSaath/pull/304) test(chat): synthetic family fixtures and family eval set (S0)
+- [#305](https://github.com/rish106-hub/CoverSaath/pull/305) feat(documents): owner PDF view route (stage S4)
+- [#306](https://github.com/rish106-hub/CoverSaath/pull/306) feat(members): insured member extraction and holding_members store (stage S1)
+- [#314](https://github.com/rish106-hub/CoverSaath/pull/314) feat(setup): mandatory setup steps, PED waiting rule, confirmed members in memory (stage S2)
+- [#315](https://github.com/rish106-hub/CoverSaath/pull/315) feat(chat): family answers, prompt v6, answer-first (stage S3, in progress)
+- [#316](https://github.com/rish106-hub/CoverSaath/pull/316) feat(chat): member answers from confirmed family rows (T3.2)
+- [#317](https://github.com/rish106-hub/CoverSaath/pull/317) feat(chat): family and Hinglish phrasings get the right fixed decline (T3.6d)
+- [#318](https://github.com/rish106-hub/CoverSaath/pull/318) feat(chat): own-PDF wording quotes the answering span (T3.4)
+- [#319](https://github.com/rish106-hub/CoverSaath/pull/319) feat(chat): sources carry a view of the owner's own PDF page (T3.5)
+- [#320](https://github.com/rish106-hub/CoverSaath/pull/320) feat(chat): no insurer deferral; conflicts end in an owner choice (T3.6c)
+- [#321](https://github.com/rish106-hub/CoverSaath/pull/321) feat(chat): model evidence spans become printed quotes (T3.7b)
+- [#322](https://github.com/rish106-hub/CoverSaath/pull/322) test(chat): $0 stub pipeline for the family chat (T3.8a)
+- [#323](https://github.com/rish106-hub/CoverSaath/pull/323) fix(chat): R3 fix round A, declines, history, member path, aliases, erasure (T3.R3a)
+- [#324](https://github.com/rish106-hub/CoverSaath/pull/324) fix(chat): R3 fix round B, member token, honest sources, cache, headline (T3.R3b)
+- [#325](https://github.com/rish106-hub/CoverSaath/pull/325) feat(chat): stage S3 part 2, page links, no insurer deferral, evidence spans, R3 fixes
+- [#326](https://github.com/rish106-hub/CoverSaath/pull/326) fix(chat): declines cover every member relation, R3 re-review NF1-NF5 (T3.R3c)
+- [#327](https://github.com/rish106-hub/CoverSaath/pull/327) docs(readme): chat quality stage S3 merged to main
+- [#328](https://github.com/rish106-hub/CoverSaath/pull/328) chore(live-run): no-model flag and base URL for the AWS accuracy run
+- [#329](https://github.com/rish106-hub/CoverSaath/pull/329) docs(readme): S3 deployed to AWS, no-model V08 run missed the gate
+- [#330](https://github.com/rish106-hub/CoverSaath/pull/330) fix(chat): insurer evidence refs per line and sources for insurer facts (T3.8c)
+- [#331](https://github.com/rish106-hub/CoverSaath/pull/331) fix(chat): back insurer facts with a quote that holds the value (T3.8d)
+- [#332](https://github.com/rish106-hub/CoverSaath/pull/332) docs(readme): S3 gate met on AWS
+
+## 2026-11-29
+
+**Backend**
+
+- [#301](https://github.com/rish106-hub/CoverSaath/pull/301) fix(payments): one Razorpay order across a transaction retry; count extra captures
+
+## 2026-11-28
+
+**Backend**
+
+- [#285](https://github.com/rish106-hub/CoverSaath/pull/285) fix(chat): procedure questions search the insurer's wording and keep the planner answer (T7)
+- [#286](https://github.com/rish106-hub/CoverSaath/pull/286) docs(build): tick T7, add T8 evals, close T8 with a measured finding
+- [#288](https://github.com/rish106-hub/CoverSaath/pull/288) feat(payments): Razorpay test-mode payments for the Rs 199 policy slot
+- [#289](https://github.com/rish106-hub/CoverSaath/pull/289) ci: raise the verify job timeout from 15 to 30 minutes
+- [#290](https://github.com/rish106-hub/CoverSaath/pull/290) fix(chat): reach the insurer line for lay and procedure questions, cut product UINs (T9)
+- [#292](https://github.com/rish106-hub/CoverSaath/pull/292) feat(chat): code-only question bank before the model router (flagged)
+- [#293](https://github.com/rish106-hub/CoverSaath/pull/293) ops(aws): lean EC2 trial host with local database and HTTPS smoke test
+- [#294](https://github.com/rish106-hub/CoverSaath/pull/294) ops(aws): run the Knowvia Frontend app on the same EC2 host
+- [#295](https://github.com/rish106-hub/CoverSaath/pull/295) ops(aws): move production from Fly to AWS (API + FSS hosts)
+- [#296](https://github.com/rish106-hub/CoverSaath/pull/296) docs: production work targets AWS only, Fly retired
+- [#297](https://github.com/rish106-hub/CoverSaath/pull/297) ops(aws): nightly database backups to S3 on both hosts
+- [#298](https://github.com/rish106-hub/CoverSaath/pull/298) docs: production holds real user data from launch; everything else stays synthetic
+- [#299](https://github.com/rish106-hub/CoverSaath/pull/299) docs(aws): FSS documents on AWS S3, Razorpay webhook setup
+- [#300](https://github.com/rish106-hub/CoverSaath/pull/300) docs: production is AWS only; README data points, FSS instance role, laptop env helper
+
+**Frontend**
+
+- [#131](https://github.com/rish106-hub/CoverSaath-Frontend/pull/131) feat(app): flat redesign of the signed-in app to canvas v6 (Phase 1, part 1)
+
+**FSS**
+
+- [#36](https://github.com/rish106-hub/insurance-data-api/pull/36) feat(s3): sign with the EC2 instance role; README for AWS hosting
+
+## 2026-11-27
+
+**Backend**
+
+- [#281](https://github.com/rish106-hub/CoverSaath/pull/281) docs(payments): ADR 0042 Razorpay test-mode payments and P1-P9 task split
+- [#282](https://github.com/rish106-hub/CoverSaath/pull/282) docs(payments): remove refunds from ADR 0042 and the P1-P9 split
+- [#283](https://github.com/rish106-hub/CoverSaath/pull/283) docs(evals): rewrite payments P1-P4 evals for the no-refund design
+- [#284](https://github.com/rish106-hub/CoverSaath/pull/284) feat(chat-eval): offline V08 harness with a stub model and a saved baseline (T6)
+
+## 2026-11-26
+
+**Backend**
+
+- [#268](https://github.com/rish106-hub/CoverSaath/pull/268) chore(deps): Bump actions/dependency-review-action from 5.0.0 to 5.0.1 in the actions-minor-patch group
+- [#269](https://github.com/rish106-hub/CoverSaath/pull/269) chore(deps): Bump the npm-minor-patch group with 8 updates
+- [#270](https://github.com/rish106-hub/CoverSaath/pull/270) chore(deps): Bump posthog-node from 5.74.0 to 6.0.5
+- [#271](https://github.com/rish106-hub/CoverSaath/pull/271) chore(build): add the /build completion gate and the chat accuracy plan
+- [#272](https://github.com/rish106-hub/CoverSaath/pull/272) chore(docs): remove superseded two-squad drafts and hand-off notes
+- [#273](https://github.com/rish106-hub/CoverSaath/pull/273) feat(memory): household cover memory file, route and insurer contacts
+- [#274](https://github.com/rish106-hub/CoverSaath/pull/274) feat(chat): answer owner cover questions from the household cover memory (flagged)
+- [#275](https://github.com/rish106-hub/CoverSaath/pull/275) Add Claude Code GitHub Workflow
+- [#276](https://github.com/rish106-hub/CoverSaath/pull/276) fix(chat): off-topic decline, no stray insurer quotes, chat eval in CI (T3-T5)
+- [#277](https://github.com/rish106-hub/CoverSaath/pull/277) fix(memory): keep the cover memory file in sync across insurer wording, digest and own PDF
+- [#278](https://github.com/rish106-hub/CoverSaath/pull/278) fix(security): harden local scripts and workflows flagged by CodeQL
+- [#279](https://github.com/rish106-hub/CoverSaath/pull/279) docs(readme): bring status, flags, CI gates and changelog up to date
+- [#280](https://github.com/rish106-hub/CoverSaath/pull/280) feat(chat): compare one cover term across the owner's policies from cited memory lines (flagged)
+
+**Frontend**
+
+- [#127](https://github.com/rish106-hub/CoverSaath-Frontend/pull/127) feat(cover): household cover memory page
+- [#128](https://github.com/rish106-hub/CoverSaath-Frontend/pull/128) fix(a11y): main landmark on sign-in and theme toggle accessible name (#84)
+- [#129](https://github.com/rish106-hub/CoverSaath-Frontend/pull/129) fix: clear CodeQL notes and the minimatch dev advisory
+
+## 2026-11-25
+
+**Backend**
+
+- [#243](https://github.com/rish106-hub/CoverSaath/pull/243) V08: policy digest (ADR 0040), chat answer quality fixes, eval harness
+- [#244](https://github.com/rish106-hub/CoverSaath/pull/244) Chat: schedule-question pointers (policy dates, nominee, add-ons, payout)
+- [#246](https://github.com/rish106-hub/CoverSaath/pull/246) Chat: strip identifiers from a question and answer the rest (W4b)
+- [#247](https://github.com/rish106-hub/CoverSaath/pull/247) Digest: looser section selection, honest fallback reasons, build failure codes (#240)
+- [#248](https://github.com/rish106-hub/CoverSaath/pull/248) Privacy gate: mask spaced ID numbers after ID labels (#241)
+- [#249](https://github.com/rish106-hub/CoverSaath/pull/249) Eval: count digest-served turns from source ids (#240 F1)
+- [#251](https://github.com/rish106-hub/CoverSaath/pull/251) Privacy gate: bump version to v12 for the labelled spaced-ID rule (#241)
+- [#252](https://github.com/rish106-hub/CoverSaath/pull/252) Insurer pack: own label filter so cancel and notice sentences reach chat (#242)
+- [#254](https://github.com/rish106-hub/CoverSaath/pull/254) Chat: send partly answered questions past code; not-found after model unknown
+- [#255](https://github.com/rish106-hub/CoverSaath/pull/255) Chat retrieval: character budget, same-page chunk join, lay-term expansion
+- [#256](https://github.com/rish106-hub/CoverSaath/pull/256) test(fss): boot tick and interval tick never overlap
+- [#257](https://github.com/rish106-hub/CoverSaath/pull/257) eval-v08: resolve the adult id from journey state, not a dead response path
+- [#258](https://github.com/rish106-hub/CoverSaath/pull/258) Load test: loopback-only script and first local measurements
+- [#259](https://github.com/rish106-hub/CoverSaath/pull/259) fix(chat): restore PG tests broken by #254, reject off-topic fact citations
+- [#260](https://github.com/rish106-hub/CoverSaath/pull/260) fix(privacy): gate v13 masks spaced, dashed and long labelled IDs
+- [#261](https://github.com/rish106-hub/CoverSaath/pull/261) fix(pdf): read 1-byte ToUnicode keys in simple fonts with a 2-byte codespace
+- [#262](https://github.com/rish106-hub/CoverSaath/pull/262) feat(ops): read-only health check script and monitoring runbook
+- [#264](https://github.com/rish106-hub/CoverSaath/pull/264) feat(chat): grounded-v5 prompt, unquoted numbers and best-match page reference (W6)
+- [#265](https://github.com/rish106-hub/CoverSaath/pull/265) fix(logging): log levels follow what an operator must act on (#201)
+- [#266](https://github.com/rish106-hub/CoverSaath/pull/266) fix(chat-guard): stop false drops on fact lines, refusals and claim procedure (W5)
+- [#267](https://github.com/rish106-hub/CoverSaath/pull/267) chore(ops): scheduled health check alerts and owner runbook for blocked items (#207)
+
+**Frontend**
+
+- [#94](https://github.com/rish106-hub/CoverSaath-Frontend/pull/94) chore(deps-dev): Bump @testing-library/jest-dom from 7.0.1 to 8.0.0
+- [#99](https://github.com/rish106-hub/CoverSaath-Frontend/pull/99) Show insurer terms loading while the pack pull is pending
+- [#100](https://github.com/rish106-hub/CoverSaath-Frontend/pull/100) Policy view: tier badges, quotes, citations and load/empty/error states
+- [#101](https://github.com/rish106-hub/CoverSaath-Frontend/pull/101) Lock colour and type tokens; remove sample and demo labels
+- [#103](https://github.com/rish106-hub/CoverSaath-Frontend/pull/103) Chat: per-turn states, slow notice, hang deadlines, single-flight submit
+- [#111](https://github.com/rish106-hub/CoverSaath-Frontend/pull/111) Core flows: loading, empty and error-with-retry states
+- [#113](https://github.com/rish106-hub/CoverSaath-Frontend/pull/113) perf(mobile): fix /home layout shift, lighter sign-in on phones
+- [#114](https://github.com/rish106-hub/CoverSaath-Frontend/pull/114) fix(nav): real accounts get a nav with no dead ends
+- [#115](https://github.com/rish106-hub/CoverSaath-Frontend/pull/115) feat(real): designed home and policy cards on real holdings
+- [#116](https://github.com/rish106-hub/CoverSaath-Frontend/pull/116) fix(a11y): 3:1 field borders and per-field error wiring
+- [#117](https://github.com/rish106-hub/CoverSaath-Frontend/pull/117) fix(design): clear colour leftovers after token lock (#107)
+- [#118](https://github.com/rish106-hub/CoverSaath-Frontend/pull/118) fix(nav): keep Emergency on /emergency until the account is confirmed (#104)
+- [#119](https://github.com/rish106-hub/CoverSaath-Frontend/pull/119) fix(a11y): chat live region and cover picker labels (#108)
+- [#120](https://github.com/rish106-hub/CoverSaath-Frontend/pull/120) fix(a11y): pause control and larger dot targets on sign-in showcase (#109)
+- [#121](https://github.com/rish106-hub/CoverSaath-Frontend/pull/121) fix(a11y): stop sign-in lanes on low-capacity devices; fix showcase e2e (#109)
+- [#122](https://github.com/rish106-hub/CoverSaath-Frontend/pull/122) fix(ui): remaining loading, empty and error states (#112)
+- [#123](https://github.com/rish106-hub/CoverSaath-Frontend/pull/123) fix(a11y): stop sign-in lanes on low-capacity devices; fix showcase e2e (#109)
+- [#124](https://github.com/rish106-hub/CoverSaath-Frontend/pull/124) perf(web): lazy blob client, LCP without delay, 44px mobile targets (#84)
+- [#125](https://github.com/rish106-hub/CoverSaath-Frontend/pull/125) Smooth loading, truthful policy facts, no dummy data, honest Soon states
+- [#126](https://github.com/rish106-hub/CoverSaath-Frontend/pull/126) Fix e2e: accept the shortened fade under reduced motion
+
+**FSS**
+
+- [#32](https://github.com/rish106-hub/insurance-data-api/pull/32) Fix lint errors and apply prettier (CI lint/format gates)
+- [#34](https://github.com/rish106-hub/insurance-data-api/pull/34) Pack: room rent limit for 'At Actuals' and 'any room' wording
+- [#35](https://github.com/rish106-hub/insurance-data-api/pull/35) CI: register the workflow; skip the ingest test locally when pdfplumber is missing
+
+## 2026-11-23
+
+**Backend**
+
+- [#214](https://github.com/rish106-hub/CoverSaath/pull/214) fix(fss): fold newlines in pack evidence quotes before the control check
+- [#215](https://github.com/rish106-hub/CoverSaath/pull/215) docs(runbook): make Podman pgvector the default local test DB
+- [#219](https://github.com/rish106-hub/CoverSaath/pull/219) fix(chat): map free-look questions to the free_look_period fact
+- [#220](https://github.com/rish106-hub/CoverSaath/pull/220) fix(chat): per-turn deadline with CHAT_TURN_TIMEOUT and heartbeat
+- [#221](https://github.com/rish106-hub/CoverSaath/pull/221) feat(memory): owner confirms a printed personal-value reading (#217)
+- [#222](https://github.com/rish106-hub/CoverSaath/pull/222) feat(memory): confirm product-term readings via reading_confirm (#218)
+- [#225](https://github.com/rish106-hub/CoverSaath/pull/225) fix(ready): fail readiness while a shipped migration is unapplied
+- [#227](https://github.com/rish106-hub/CoverSaath/pull/227) fix(fss): fold line breaks in facts-endpoint evidence quotes
+- [#229](https://github.com/rish106-hub/CoverSaath/pull/229) test: leave rate_limit_buckets out of tableCounts (flaky window boundary)
+- [#230](https://github.com/rish106-hub/CoverSaath/pull/230) feat(analytics): reading_confirmed event for the confirm-a-reading route
+- [#231](https://github.com/rish106-hub/CoverSaath/pull/231) fix(chat): attach insurer terms reliably and send wording to the model
+- [#232](https://github.com/rish106-hub/CoverSaath/pull/232) docs: README architecture (3 repos), 2026-11-23 beta run, changelog
+- [#233](https://github.com/rish106-hub/CoverSaath/pull/233) docs: fix README sequence diagram parse error
+- [#236](https://github.com/rish106-hub/CoverSaath/pull/236) fix(chat): answer quality, 8 gaps from the 2026-11-23 live run
+
+**Frontend**
+
+- [#25](https://github.com/rish106-hub/CoverSaath-Frontend/pull/25) chore(deps-dev): Bump typescript from 6.0.3 to 7.0.2
+- [#88](https://github.com/rish106-hub/CoverSaath-Frontend/pull/88) fix(ci): ignore public Cloudflare beacon token in gitleaks
+- [#90](https://github.com/rish106-hub/CoverSaath-Frontend/pull/90) feat(chat): timeout message and Retry for chat turns
+- [#91](https://github.com/rish106-hub/CoverSaath-Frontend/pull/91) feat: Confirm action for printed readings
+- [#93](https://github.com/rish106-hub/CoverSaath-Frontend/pull/93) fix(ci): pin typescript to ~6.0.3 so lint runs again
+- [#95](https://github.com/rish106-hub/CoverSaath-Frontend/pull/95) chore(deps): Bump the minor-and-patch group with 4 updates
+- [#97](https://github.com/rish106-hub/CoverSaath-Frontend/pull/97) feat(analytics): mirror reading_confirmed in the backend allowlist
+
+## 2026-11-22
+
+**Backend**
+
+- [#177](https://github.com/rish106-hub/CoverSaath/pull/177) chore(deps): Bump the npm-minor-patch group with 8 updates
+- [#189](https://github.com/rish106-hub/CoverSaath/pull/189) feat(fss): backfill handoffs for old holdings; consent re-check in send
+- [#190](https://github.com/rish106-hub/CoverSaath/pull/190) Feat/relationships aliases
+- [#191](https://github.com/rish106-hub/CoverSaath/pull/191) feat(fss): redrive handoffs, fix allow-list match, handoff indexes
+- [#210](https://github.com/rish106-hub/CoverSaath/pull/210) fix(eval): real mode uses chat v1 and scores insurer wording sources
+- [#211](https://github.com/rish106-hub/CoverSaath/pull/211) fix(holdings): re-check consent before OCR retry creates a holding (F6)
+- [#212](https://github.com/rish106-hub/CoverSaath/pull/212) test: fix main CI — other-household grant passed as OCR grant
+- [#213](https://github.com/rish106-hub/CoverSaath/pull/213) fix(fss): link from fresh pack cache, reschedule busy pulls, boot poll tick
+
+**Frontend**
+
+- [#74](https://github.com/rish106-hub/CoverSaath-Frontend/pull/74) fix(chat): size chat timeouts to the backend's slowest turn
+- [#75](https://github.com/rish106-hub/CoverSaath-Frontend/pull/75) fix(chat): literal maxDuration so the build passes
+
+**FSS**
+
+- [#27](https://github.com/rish106-hub/insurance-data-api/pull/27) Handoffs: UIN pins one version, name aliases, no guessed version
+
+## 2026-11-21
+
+**Backend**
+
+- [#188](https://github.com/rish106-hub/CoverSaath/pull/188) feat: member relationship aliases, holding overview, network hospital analytics; README status
+
+**FSS**
+
+- [#25](https://github.com/rish106-hub/insurance-data-api/pull/25) Host FSS on Fly (Dockerfile, fly.toml, webhook IPv4 guard fix, Supabase CA)
+- [#26](https://github.com/rish106-hub/insurance-data-api/pull/26) docs: FSS README (what, how, when, how much, architecture, diagrams)
+
+## 2026-11-20
+
+**Backend**
+
+- [#182](https://github.com/rish106-hub/CoverSaath/pull/182) feat(policy-facts): show unchecked insurer facts (ADR 0036)
+- [#183](https://github.com/rish106-hub/CoverSaath/pull/183) feat(fss): pull UIN pack on matched handoff, hourly poll, link and collate
+- [#184](https://github.com/rish106-hub/CoverSaath/pull/184) feat(passages): insurer wording passages from linked FSS pack (C4)
+- [#185](https://github.com/rish106-hub/CoverSaath/pull/185) feat(policy-md): insurer tier and guarded prose pass (C5, ADR 0039)
+- [#187](https://github.com/rish106-hub/CoverSaath/pull/187) fix(security): resolve code-scanning alerts
+
+**Frontend**
+
+- [#70](https://github.com/rish106-hub/CoverSaath-Frontend/pull/70) feat(beta): insurer wording tier, passages, policy.md, handoff waiting state (C7)
+- [#71](https://github.com/rish106-hub/CoverSaath-Frontend/pull/71) fix(codeql): resolve open code-scanning alerts
+- [#72](https://github.com/rish106-hub/CoverSaath-Frontend/pull/72) fix(ics): escape semicolons (code-scanning #1)
+- [#73](https://github.com/rish106-hub/CoverSaath-Frontend/pull/73) feat(analytics): Cloudflare Web Analytics beacon
+
+**FSS**
+
+- [#18](https://github.com/rish106-hub/insurance-data-api/pull/18) feat(api): UIN reference pack route and render-md CLI
+- [#19](https://github.com/rish106-hub/insurance-data-api/pull/19) feat(ingestion): UIN backfill and coverage report
+- [#20](https://github.com/rish106-hub/insurance-data-api/pull/20) feat(handoffs): FSS handoff v1 with signed notice
+- [#21](https://github.com/rish106-hub/insurance-data-api/pull/21) feat(factcheck): shown-fact gate sampler, reviewer UI, scorer
+- [#22](https://github.com/rish106-hub/insurance-data-api/pull/22) data(registry): 78 PDF-stated UINs, extracted_unverified
+- [#24](https://github.com/rish106-hub/insurance-data-api/pull/24) fix(deps): minimatch ReDoS (Dependabot #1)
+
+## 2026-11-19
+
+**Backend**
+
+- [#180](https://github.com/rish106-hub/CoverSaath/pull/180) fix(chat): waiting periods list and history question
+- [#181](https://github.com/rish106-hub/CoverSaath/pull/181) feat(policy-facts): numbered schedule rows, text limits, waits, product UIN
+
+**Frontend**
+
+- [#61](https://github.com/rish106-hub/CoverSaath-Frontend/pull/61) fix: no sample content on /tools or onboarding reading for real accounts
+- [#62](https://github.com/rish106-hub/CoverSaath-Frontend/pull/62) fix(real): /family, /money and command palette use real data
+- [#63](https://github.com/rish106-hub/CoverSaath-Frontend/pull/63) fix(real): compare, stress test and review for real accounts
+- [#64](https://github.com/rish106-hub/CoverSaath-Frontend/pull/64) fix(chat): Ask panel go-ahead, fail-closed consent check, withdraw control
+- [#65](https://github.com/rish106-hub/CoverSaath-Frontend/pull/65) Make trial vs Google sign-in plain
+- [#66](https://github.com/rish106-hub/CoverSaath-Frontend/pull/66) fix(real): returning accounts keep docs, consent, gates and sign-in path
+- [#67](https://github.com/rish106-hub/CoverSaath-Frontend/pull/67) fix(covers): advance timeout, resume in-progress upload, no sample household
+- [#68](https://github.com/rish106-hub/CoverSaath-Frontend/pull/68) fix(onboarding): hide sample wallet card and wins from real sessions
+- [#69](https://github.com/rish106-hub/CoverSaath-Frontend/pull/69) fix(onboarding): real sessions on any welcome step go to the upload flow
+
+## 2026-11-18
+
+**Backend**
+
+- [#156](https://github.com/rish106-hub/CoverSaath/pull/156) fix(chat,passages): per-topic answers; benefit lines are not schedule
+- [#157](https://github.com/rish106-hub/CoverSaath/pull/157) fix(chat): label-like line wins ties; honest not-found wording
+- [#158](https://github.com/rish106-hub/CoverSaath/pull/158) fix(chat): waiting-period questions match; headings bring their line; honest not-found
+- [#159](https://github.com/rish106-hub/CoverSaath/pull/159) docs(adr): 0037 FSS async handoff and mapped insurer/product/UIN tables
+- [#160](https://github.com/rish106-hub/CoverSaath/pull/160) fix(chat): say the plan is not confirmed instead of searching passages
+- [#161](https://github.com/rish106-hub/CoverSaath/pull/161) fix(chat): one block per topic; general waiting question searches passages too
+- [#162](https://github.com/rish106-hub/CoverSaath/pull/162) docs(adr): 0038 chat source router
+- [#163](https://github.com/rish106-hub/CoverSaath/pull/163) fix(chat): 4 concurrent model calls and a 5 s busy answer
+- [#164](https://github.com/rish106-hub/CoverSaath/pull/164) feat(chat): holding questions from the confirmed plan; source labels
+- [#165](https://github.com/rish106-hub/CoverSaath/pull/165) feat(fss): handoff v1 contract, signed notice and client
+- [#166](https://github.com/rish106-hub/CoverSaath/pull/166) fix(fss): CI: product-name check and test secret literal
+- [#167](https://github.com/rish106-hub/CoverSaath/pull/167) fix(chat): fixed answer for policy number/UIN questions; log failed turns
+- [#168](https://github.com/rish106-hub/CoverSaath/pull/168) fix(chat): what is not covered lists the exclusion clauses
+- [#169](https://github.com/rish106-hub/CoverSaath/pull/169) feat(chat): optional router rewrites typo/Hinglish questions and routes history and scope (ADR 0038)
+- [#170](https://github.com/rish106-hub/CoverSaath/pull/170) feat(fss): fss_handoffs and holding_fss_links tables, repository, erasure (ADR 0037 step 3a)
+- [#171](https://github.com/rish106-hub/CoverSaath/pull/171) feat(fss): holding.fss_handoff job and signed notice receiver (ADR 0037 step 3b)
+- [#172](https://github.com/rish106-hub/CoverSaath/pull/172) Potential fix for code scanning alert no. 110: Server-side request forgery
+- [#173](https://github.com/rish106-hub/CoverSaath/pull/173) chore(ci): allowlist synthetic test secret in fss handoff test history
+- [#174](https://github.com/rish106-hub/CoverSaath/pull/174) Potential fix for code scanning alert no. 76: Uncontrolled data used in path expression
+- [#175](https://github.com/rish106-hub/CoverSaath/pull/175) Potential fix for code scanning alert no. 75: Inefficient regular expression
+- [#176](https://github.com/rish106-hub/CoverSaath/pull/176) Potential fix for code scanning alert no. 72: Uncontrolled data used in path expression
+- [#178](https://github.com/rish106-hub/CoverSaath/pull/178) fix(ci): main verify green again; set DATABASE_SSL_CA_ROOT in fly.toml
+- [#179](https://github.com/rish106-hub/CoverSaath/pull/179) fix(chat): Hinglish questions go to the router even when a topic word matches
+
+**Frontend**
+
+- [#55](https://github.com/rish106-hub/CoverSaath-Frontend/pull/55) fix(shell): welcome redirect, voice hold, legal pages, nav at 1024px
+- [#56](https://github.com/rish106-hub/CoverSaath-Frontend/pull/56) fix(upload): real failures, 90 s reading, backend page numbers
+- [#57](https://github.com/rish106-hub/CoverSaath-Frontend/pull/57) fix(chat): chat consent names gemini, not anthropic
+- [#58](https://github.com/rish106-hub/CoverSaath-Frontend/pull/58) fix(chat): consent wording names Google Gemini
+- [#59](https://github.com/rish106-hub/CoverSaath-Frontend/pull/59) fix(ui): chat voice button off while voice is on hold; tabs do not wrap
+- [#60](https://github.com/rish106-hub/CoverSaath-Frontend/pull/60) fix(chat): chat turns cannot hang; idle and total timeouts on server and client
+
+## 2026-11-17
+
+**Backend**
+
+- [#154](https://github.com/rish106-hub/CoverSaath/pull/154) fix: real-policy end to end (chat model, UIN match, schedule tables, clauses, 067 gaps)
+- [#155](https://github.com/rish106-hub/CoverSaath/pull/155) fix: gate clause passages, guard clause derivation, one-cell text values
+
+**Frontend**
+
+- [#51](https://github.com/rish106-hub/CoverSaath-Frontend/pull/51) chore(deps): Bump the minor-and-patch group across 1 directory with 10 updates
+- [#52](https://github.com/rish106-hub/CoverSaath-Frontend/pull/52) fix(covers): finish choosing the plan without a payment wall
+- [#53](https://github.com/rish106-hub/CoverSaath-Frontend/pull/53) Animations follow real operations
+- [#54](https://github.com/rish106-hub/CoverSaath-Frontend/pull/54) Remove sample numbers for real users; demo login off
+
+**FSS**
+
+- [#17](https://github.com/rish106-hub/insurance-data-api/pull/17) chore: bring the parsing-v2 stack (#9-#16) onto master
+
+## 2026-11-15
+
+**Backend**
+
+- [#148](https://github.com/rish106-hub/CoverSaath/pull/148) docs(adr): 0036 review fixes (quote end to end, erasure scope, filters, labels)
+- [#149](https://github.com/rish106-hub/CoverSaath/pull/149) Potential fix for code scanning alert no. 108: Server-side request forgery
+- [#150](https://github.com/rish106-hub/CoverSaath/pull/150) Potential fix for code scanning alert no. 93: Server-side request forgery
+- [#151](https://github.com/rish106-hub/CoverSaath/pull/151) fix(reference): accept a null FSS product name
+- [#152](https://github.com/rish106-hub/CoverSaath/pull/152) test(reference): stricter null-name detection assertion
+- [#153](https://github.com/rish106-hub/CoverSaath/pull/153) feat(payments): Rs 199 Razorpay slot for a second policy
+
+**Frontend**
+
+- [#50](https://github.com/rish106-hub/CoverSaath-Frontend/pull/50) feat(covers): Rs 199 Razorpay payment for a second policy; real upload from welcome
+
+**FSS**
+
+- [#8](https://github.com/rish106-hub/insurance-data-api/pull/8) feat(ingestion): stage 5 reference export, catalog products, stage 3 OCR
+- [#11](https://github.com/rish106-hub/insurance-data-api/pull/11) Profile facts in the CoverSaath export; hours durations
+- [#12](https://github.com/rish106-hub/insurance-data-api/pull/12) Parsing v2: tables kept apart, cid decode, word gaps; keep every model answer
+- [#13](https://github.com/rish106-hub/insurance-data-api/pull/13) feat(golden): validator quote rule in golden-check; 44 v3 quote fixes
+- [#15](https://github.com/rish106-hub/insurance-data-api/pull/15) feat(golden): golden fixes since #13 plus pilot golden UINs
+- [#16](https://github.com/rish106-hub/insurance-data-api/pull/16) feat(golden): 3 more pilot golden UINs (Star, RSA x2)
+
+## 2026-11-14
+
+**Backend**
+
+- [#134](https://github.com/rish106-hub/CoverSaath/pull/134) fix: green main, unblock live Sarvam OCR, live-run audit and target flow
+- [#135](https://github.com/rish106-hub/CoverSaath/pull/135) feat(chat): honest unknown and clause-level answers (A3)
+- [#136](https://github.com/rish106-hub/CoverSaath/pull/136) Sanitise active PDF content; reject non-insurance PDFs at upload (A1+A2)
+- [#137](https://github.com/rish106-hub/CoverSaath/pull/137) feat(memory): owner memory document rendered on demand (A5)
+- [#138](https://github.com/rish106-hub/CoverSaath/pull/138) feat(chat): answer-card/v1 contract and deterministic answer guard (C0-C10)
+- [#139](https://github.com/rish106-hub/CoverSaath/pull/139) feat(intake): question catalogue v1 and deterministic planner
+- [#140](https://github.com/rish106-hub/CoverSaath/pull/140) feat(voice): Gnani STT/TTS adapter with single-flight queue
+- [#141](https://github.com/rish106-hub/CoverSaath/pull/141) docs(arch): architecture v1, both squads, red-teams merged
+- [#142](https://github.com/rish106-hub/CoverSaath/pull/142) feat(intake): intake questions and answers per holding
+- [#143](https://github.com/rish106-hub/CoverSaath/pull/143) feat(holdings): product name search over the cached registry
+- [#144](https://github.com/rish106-hub/CoverSaath/pull/144) feat(reference): import-mode jobs read owner_approved registry and export imports
+- [#145](https://github.com/rish106-hub/CoverSaath/pull/145) feat(chat): chat turns return a guard-released answer card
+- [#146](https://github.com/rish106-hub/CoverSaath/pull/146) docs(lanes): production v26 and OCR re-export
+- [#147](https://github.com/rish106-hub/CoverSaath/pull/147) docs(adr): 0036 show model-extracted insurer facts as not checked
+
+**FSS**
+
+- [#1](https://github.com/rish106-hub/insurance-data-api/pull/1) B1: unify feature branches into one service
+- [#2](https://github.com/rish106-hub/insurance-data-api/pull/2) B5: ADR 0003 real public insurer data
+- [#3](https://github.com/rish106-hub/insurance-data-api/pull/3) feat(registry): real insurer registry importer (migration 020)
+- [#4](https://github.com/rish106-hub/insurance-data-api/pull/4) Real wordings fetch and ingest (B4)
+- [#5](https://github.com/rish106-hub/insurance-data-api/pull/5) feat(products): real product registry importer (B3)
+- [#6](https://github.com/rish106-hub/insurance-data-api/pull/6) Raw document downloader + real insurer metadata (no parsing)
+- [#7](https://github.com/rish106-hub/insurance-data-api/pull/7) feat(storage): document store, R2 loader, insurer contacts
+- [#9](https://github.com/rish106-hub/insurance-data-api/pull/9) feat(extraction): extraction-v1 offline core
+
+## 2026-11-12
+
+**Backend**
+
+- [#115](https://github.com/rish106-hub/CoverSaath/pull/115) fix: chat integrity (audit F2, F5, F7) and wording sources
+- [#116](https://github.com/rish106-hub/CoverSaath/pull/116) fix(limits): shared per-adult limits, fail closed on store error
+- [#117](https://github.com/rish106-hub/CoverSaath/pull/117) feat(worker): run job worker in Fly container; prod journey test
+- [#118](https://github.com/rish106-hub/CoverSaath/pull/118) fix(ci): main CI red (data-purposes, W4 restart body)
+- [#119](https://github.com/rish106-hub/CoverSaath/pull/119) feat(chat): no-key wording funnel and per-provider failover
+- [#120](https://github.com/rish106-hub/CoverSaath/pull/120) feat: grounded XML prompt pack for every model purpose
+- [#121](https://github.com/rish106-hub/CoverSaath/pull/121) feat(holdings): link wording to a holding; chat cites wording page and own-PDF readings
+- [#122](https://github.com/rish106-hub/CoverSaath/pull/122) fix(ci): green main after shared limits and in-container worker
+- [#123](https://github.com/rish106-hub/CoverSaath/pull/123) feat: provider SDK adapters (openai, deepseek, kimi, anthropic) and SDK upgrades
+- [#124](https://github.com/rish106-hub/CoverSaath/pull/124) docs: refresh README (product, engineering, built and left)
+- [#125](https://github.com/rish106-hub/CoverSaath/pull/125) fix(ci): green main after two-doc, prompt pack and routing merges
+- [#126](https://github.com/rish106-hub/CoverSaath/pull/126) docs: demo journey runbook and sync docs to main
+- [#127](https://github.com/rish106-hub/CoverSaath/pull/127) fix: pipeline reliability (keyword fallback, holding creation retry)
+- [#128](https://github.com/rish106-hub/CoverSaath/pull/128) fix: one policy is one holding, holdings summary
+- [#129](https://github.com/rish106-hub/CoverSaath/pull/129) feat(eval): 100-question policy evaluation harness
+- [#130](https://github.com/rish106-hub/CoverSaath/pull/130) feat(holdings): linked wording facts join the holding; log embedding failure
+- [#131](https://github.com/rish106-hub/CoverSaath/pull/131) feat(reference): FSS family coverage, peek, error codes and test stub
+- [#132](https://github.com/rish106-hub/CoverSaath/pull/132) feat(holdings): insurer terms from FSS attach automatically; wordingState
+
+**Frontend**
+
+- [#40](https://github.com/rish106-hub/CoverSaath-Frontend/pull/40) feat: complete e2e journey (chat go-ahead, two-doc upload, citations)
+- [#41](https://github.com/rish106-hub/CoverSaath-Frontend/pull/41) feat: one add-cover journey (schedule + terms on one holding)
+- [#42](https://github.com/rish106-hub/CoverSaath-Frontend/pull/42) feat: real holdings and facts on home and policies
+- [#43](https://github.com/rish106-hub/CoverSaath-Frontend/pull/43) feat: journey glue (return path, pipeline failures, policy end target)
+- [#44](https://github.com/rish106-hub/CoverSaath-Frontend/pull/44) feat: dashboard shows real insurer, product and headlines
+- [#46](https://github.com/rish106-hub/CoverSaath-Frontend/pull/46) fix(e2e): add-cover selects and journey waitForURL
+- [#47](https://github.com/rish106-hub/CoverSaath-Frontend/pull/47) feat(covers): one upload slot, insurer terms state and per-fact source
+- [#48](https://github.com/rish106-hub/CoverSaath-Frontend/pull/48) fix(copy): PDF active-content rejection says what happened, no print-and-save step
+- [#49](https://github.com/rish106-hub/CoverSaath-Frontend/pull/49) feat(resolve): schedule vs insurer terms conflict shows both readings
+
+## 2026-11-11
+
+**Backend**
+
+- [#91](https://github.com/rish106-hub/CoverSaath/pull/91) chore(docs): delete completed and superseded plans
+- [#92](https://github.com/rish106-hub/CoverSaath/pull/92) feat(auth): web sessions, JWT access tokens, rotating refresh tokens (migration 045, ADR 0027)
+- [#93](https://github.com/rish106-hub/CoverSaath/pull/93) feat(sync): household change log, snapshot and batched push (migration 046, ADR 0028)
+- [#94](https://github.com/rish106-hub/CoverSaath/pull/94) feat(capture): person records and member details (migration 047, ADR 0026)
+- [#96](https://github.com/rish106-hub/CoverSaath/pull/96) feat(memory): holdings and household memory schema (migrations 048-052, ADR 0032)
+- [#97](https://github.com/rish106-hub/CoverSaath/pull/97) feat(holdings): IDA reference fetch and insurer detection (S-A3)
+- [#98](https://github.com/rish106-hub/CoverSaath/pull/98) feat(model-gateway): provider routing, Anthropic adapter, redaction gate, provider_calls (S-A2)
+- [#99](https://github.com/rish106-hub/CoverSaath/pull/99) feat(holdings): collate, conflicts and pipeline orchestration (O-A4)
+- [#101](https://github.com/rish106-hub/CoverSaath/pull/101) feat: synthetic demo seed (npm run seed:demo)
+- [#102](https://github.com/rish106-hub/CoverSaath/pull/102) feat: memory chunks, Voyage embeddings, chat v1 (053-054)
+- [#104](https://github.com/rish106-hub/CoverSaath/pull/104) feat(holdings): declaration and premium routes, holding on OCR completion
+- [#105](https://github.com/rish106-hub/CoverSaath/pull/105) feat(hospitals): network hospitals ingest and lookup (S-C2)
+- [#106](https://github.com/rish106-hub/CoverSaath/pull/106) feat(analytics): consent-gated analytics outbox + PostHog drain (S-C3)
+- [#108](https://github.com/rish106-hub/CoverSaath/pull/108) ci: pinned pgvector Postgres 17 image and gitleaks false-positive allowlist
+- [#109](https://github.com/rish106-hub/CoverSaath/pull/109) ci(gitleaks): allowlist declarations/v1 schema label false positive
+- [#110](https://github.com/rish106-hub/CoverSaath/pull/110) docs: Wave D S-D2 current state, data model, runbooks
+- [#111](https://github.com/rish106-hub/CoverSaath/pull/111) fix: holdings consent on PUT/pay, drain shutdown (S-D4)
+- [#112](https://github.com/rish106-hub/CoverSaath/pull/112) docs: Wave E audit of complete.md run
+- [#113](https://github.com/rish106-hub/CoverSaath/pull/113) fix: hospital lookup filters by the holding's insurer (audit F3)
+- [#114](https://github.com/rish106-hub/CoverSaath/pull/114) fix: consent before chat and embed provider calls (audit F1, P0)
+
+**Frontend**
+
+- [#33](https://github.com/rish106-hub/CoverSaath-Frontend/pull/33) feat(bff): consolidate evidence BFF routes into the app
+- [#34](https://github.com/rish106-hub/CoverSaath-Frontend/pull/34) feat: app screens 2-4 (Add cover, Declarations and money, Review)
+- [#35](https://github.com/rish106-hub/CoverSaath-Frontend/pull/35) feat(app): chat and network hospitals screens (S-C1)
+- [#37](https://github.com/rish106-hub/CoverSaath-Frontend/pull/37) feat(analytics): mirror backend event allowlist with drift test (S-C3)
+- [#38](https://github.com/rish106-hub/CoverSaath-Frontend/pull/38) feat(bff): align holdings routes with backend #104/#105
+- [#39](https://github.com/rish106-hub/CoverSaath-Frontend/pull/39) feat(bff): align holdings routes with backend household-scoped paths (land #38 on main)
+
+## 2026-11-10
+
+**Backend**
+
+- [#86](https://github.com/rish106-hub/CoverSaath/pull/86) fix(structuring): store distinct failure codes and return priorErrorCode on restart-required
+- [#87](https://github.com/rish106-hub/CoverSaath/pull/87) docs(adr): 0023 personal memory layer (Proposed) and build plan
+- [#88](https://github.com/rish106-hub/CoverSaath/pull/88) feat(policy): policy-type tag on cases (migration 041) and deterministic policy identification module (R2)
+- [#89](https://github.com/rish106-hub/CoverSaath/pull/89) feat: policy profile (UIN, insurer, confirmed name) and page count
+- [#90](https://github.com/rish106-hub/CoverSaath/pull/90) feat: policy facts and fact evidence (slice 2, migration 044)
+
+**Frontend**
+
+- [#23](https://github.com/rish106-hub/CoverSaath-Frontend/pull/23) feat: real upload workflow, demo gate, large-PDF path, read-grant fixes
+- [#26](https://github.com/rish106-hub/CoverSaath-Frontend/pull/26) chore(deps-dev): Bump jsdom from 30.1.3 to 31.0.0
+- [#27](https://github.com/rish106-hub/CoverSaath-Frontend/pull/27) fix(documents): move the case to processing before the analysis run (R0.0)
+- [#28](https://github.com/rish106-hub/CoverSaath-Frontend/pull/28) fix(documents): show a failed structuring step instead of polling a restart refusal
+- [#29](https://github.com/rish106-hub/CoverSaath-Frontend/pull/29) feat(documents): honest copy when the structuring step is unavailable (provider down)
+- [#30](https://github.com/rish106-hub/CoverSaath-Frontend/pull/30) feat(reference): BFF proxy, typed client, mock and quiet consumer for reference/products
+- [#31](https://github.com/rish106-hub/CoverSaath-Frontend/pull/31) fix(ci): gitleaks allowlist syntax honoured by pinned 8.21.2
+- [#32](https://github.com/rish106-hub/CoverSaath-Frontend/pull/32) feat(upload): required policy-type selector before upload (R2)
+
+## 2026-11-09
+
+**Backend**
+
+- [#82](https://github.com/rish106-hub/CoverSaath/pull/82) feat(reference): GET /api/v1/reference/products (import-only) + ADR 0021 accepted
+- [#83](https://github.com/rish106-hub/CoverSaath/pull/83) feat(chat): deterministic cited chat v0 backend (P7a)
+- [#84](https://github.com/rish106-hub/CoverSaath/pull/84) feat(reference): IDA export v2 to reference-import-v1 converter
+- [#85](https://github.com/rish106-hub/CoverSaath/pull/85) feat(ops): clamd-ready container, required upload scanner, honest scanner errors, scale ADR
+
+**Frontend**
+
+- [#21](https://github.com/rish106-hub/CoverSaath-Frontend/pull/21) feat: chat backed by CoverSaath + Gnani STT (P7b)
+- [#22](https://github.com/rish106-hub/CoverSaath-Frontend/pull/22) fix(voice,chat): review follow-ups (privacy copy, spend gate, size caps, audio capture)
+
+## 2026-11-08
+
+**Backend**
+
+- [#71](https://github.com/rish106-hub/CoverSaath/pull/71) M2: metrics registry, scrape route and alert rules
+- [#72](https://github.com/rish106-hub/CoverSaath/pull/72) S5: itemised data-purpose notices and drift guard
+- [#73](https://github.com/rish106-hub/CoverSaath/pull/73) feat(d3): reference cache and refresh lease (migration 033)
+- [#74](https://github.com/rish106-hub/CoverSaath/pull/74) B3: ReferenceDataPort over the D3 reference cache
+- [#75](https://github.com/rish106-hub/CoverSaath/pull/75) docs(adr): 0019 AWS KMS envelope keys design (S4)
+- [#76](https://github.com/rish106-hub/CoverSaath/pull/76) docs(db): independent PostgreSQL schema review (001-032)
+- [#77](https://github.com/rish106-hub/CoverSaath/pull/77) feat(queue): Postgres job queue and worker (migration 034)
+- [#78](https://github.com/rish106-hub/CoverSaath/pull/78) fix(db): policy_answers erasure scope, FK indexes, job_queue hardening (035-037)
+- [#79](https://github.com/rish106-hub/CoverSaath/pull/79) fix(auth): sign-in capacity uses live-expiry index, expires_at format check (039)
+- [#80](https://github.com/rish106-hub/CoverSaath/pull/80) feat(reference): import-only reference data and IDA contract test (ADR 0021)
+- [#81](https://github.com/rish106-hub/CoverSaath/pull/81) fix(db): idempotency_keys household/case scope columns for erasure (migration 038)
+
+**Frontend**
+
+- [#18](https://github.com/rish106-hub/CoverSaath-Frontend/pull/18) F5: PostHog analytics proxy (consent-gated, allow-listed, off by default)
+- [#19](https://github.com/rish106-hub/CoverSaath-Frontend/pull/19) Demo login (read-only, synthetic, flag-gated)
+- [#20](https://github.com/rish106-hub/CoverSaath-Frontend/pull/20) Demo login hardening (IP, kill switch, CodeQL hash alert)
+
+## 2026-11-07
+
+**Backend**
+
+- [#57](https://github.com/rish106-hub/CoverSaath/pull/57) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
+- [#58](https://github.com/rish106-hub/CoverSaath/pull/58) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
+- [#59](https://github.com/rish106-hub/CoverSaath/pull/59) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
+- [#60](https://github.com/rish106-hub/CoverSaath/pull/60) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
+- [#61](https://github.com/rish106-hub/CoverSaath/pull/61) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
+- [#62](https://github.com/rish106-hub/CoverSaath/pull/62) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
+- [#63](https://github.com/rish106-hub/CoverSaath/pull/63) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
+- [#64](https://github.com/rish106-hub/CoverSaath/pull/64) patch(ai-safety): branded GatedText, sealed model input, gate v10 (S2)
+- [#65](https://github.com/rish106-hub/CoverSaath/pull/65) docs(security): incident response, processor register, ADR 0018 (S6)
+- [#66](https://github.com/rish106-hub/CoverSaath/pull/66) fix(security): encrypt remaining sensitive columns at rest, migration 030 (D2)
+- [#67](https://github.com/rish106-hub/CoverSaath/pull/67) X1: insurance-data-api audit
+- [#68](https://github.com/rish106-hub/CoverSaath/pull/68) fix(ci): follow-up to Q1 (migration gate and secret scan)
+- [#69](https://github.com/rish106-hub/CoverSaath/pull/69) test(ai): follow-up to B2 (review findings on the live-run prep tests)
+- [#70](https://github.com/rish106-hub/CoverSaath/pull/70) fix(erasure): follow-up to S3 (review findings, cap refusal, erased-row leaks)
+
+**Frontend**
+
+- [#15](https://github.com/rish106-hub/CoverSaath-Frontend/pull/15) test(visual): CSS fixes from 23-route viewport sweep (F1)
+- [#16](https://github.com/rish106-hub/CoverSaath-Frontend/pull/16) patch(data): persistence gaps, feature flags and conservative mock cleanup (F2, F3)
+- [#17](https://github.com/rish106-hub/CoverSaath-Frontend/pull/17) patch(security): cookie hardening and Google sign-in merge (F4)
+
+## 2026-11-06
+
+**Backend**
+
+- [#56](https://github.com/rish106-hub/CoverSaath/pull/56) chore(deps): bump the npm-minor-patch group with 2 updates
+
+## 2026-11-05
+
+**Frontend**
+
+- [#2](https://github.com/rish106-hub/CoverSaath-Frontend/pull/2) chore(deps): Bump actions/upload-artifact from 4 to 7
+- [#4](https://github.com/rish106-hub/CoverSaath-Frontend/pull/4) chore(deps): Bump actions/checkout from 4 to 7
+- [#6](https://github.com/rish106-hub/CoverSaath-Frontend/pull/6) chore(deps-dev): Bump typescript from 6.0.3 to 7.0.2
+- [#12](https://github.com/rish106-hub/CoverSaath-Frontend/pull/12) feat(access): prefill email and name from waitlist link
+- [#13](https://github.com/rish106-hub/CoverSaath-Frontend/pull/13) feat(access): auto sign-in for waitlist links
+- [#14](https://github.com/rish106-hub/CoverSaath-Frontend/pull/14) Install and Configure Vercel Web Analytics
+
+## 2026-11-03
+
+**Frontend**
+
+- [#7](https://github.com/rish106-hub/CoverSaath-Frontend/pull/7) chore(deps): Bump github/codeql-action from 3 to 4
+- [#8](https://github.com/rish106-hub/CoverSaath-Frontend/pull/8) chore(deps-dev): Bump eslint from 9.39.5 to 10.14.0
+- [#10](https://github.com/rish106-hub/CoverSaath-Frontend/pull/10) chore: add security headers and Speed Insights
+- [#11](https://github.com/rish106-hub/CoverSaath-Frontend/pull/11) feat: Google sign-in via backend identity sessions
+
+## 2026-11-02
+
+**Frontend**
+
+- [#1](https://github.com/rish106-hub/CoverSaath-Frontend/pull/1) Vercel setup, security headers, CI hardening, overload protection
+- [#9](https://github.com/rish106-hub/CoverSaath-Frontend/pull/9) fix: route guard, honest sign-in, mobile landing layout
+
+## 2026-11-01
+
+**Backend**
+
+- [#53](https://github.com/rish106-hub/CoverSaath/pull/53) UI backend stack + E1 encryption (runs C, V1a, U11, V3a, V3b, E1)
+- [#54](https://github.com/rish106-hub/CoverSaath/pull/54) Backend ops: encrypted app events, shared rate limiter and spend ledger, hot-path indexes
+- [#55](https://github.com/rish106-hub/CoverSaath/pull/55) copy: confident wording in client-facing API strings
+
+## 2026-10-29
+
+**Backend**
+
+- [#48](https://github.com/rish106-hub/CoverSaath/pull/48) Bump the npm-minor-patch group across 1 directory with 2 updates
+- [#50](https://github.com/rish106-hub/CoverSaath/pull/50) chore(repo): README, AI.md, secret-scan config, stop hiding docs
+- [#51](https://github.com/rish106-hub/CoverSaath/pull/51) Feat/supabase postgres
+
+## 2026-10-28
+
+**Backend**
+
+- [#49](https://github.com/rish106-hub/CoverSaath/pull/49) feat(api): idempotent consent grants and one in-flight question per key
+
+## 2026-10-22
+
+**Backend**
+
+- [#47](https://github.com/rish106-hub/CoverSaath/pull/47) test: verify backend session isolation
+
+## 2026-10-21
+
+**Backend**
+
+- [#38](https://github.com/rish106-hub/CoverSaath/pull/38) feat: Harden curated source verification and reviewer authorization
+- [#39](https://github.com/rish106-hub/CoverSaath/pull/39) fix: resolve CodeQL security alerts
+- [#40](https://github.com/rish106-hub/CoverSaath/pull/40) Potential fix for code scanning alert no. 40: Uncontrolled data used in path expression
+- [#41](https://github.com/rish106-hub/CoverSaath/pull/41) fix: close remaining CodeQL migration alerts
+- [#42](https://github.com/rish106-hub/CoverSaath/pull/42) fix: suppress guarded migration CodeQL false positives
+- [#43](https://github.com/rish106-hub/CoverSaath/pull/43) Potential fix for code scanning alert no. 40: Uncontrolled data used in path expression
+- [#44](https://github.com/rish106-hub/CoverSaath/pull/44) Block 3 closeout: fix migration CI, signed curated approvals, byte-derived PDF text, read-only product contract
+- [#45](https://github.com/rish106-hub/CoverSaath/pull/45) Block 4: household reasoning and adaptive context-gathering backend
+- [#46](https://github.com/rish106-hub/CoverSaath/pull/46) Bump the npm-minor-patch group with 2 updates
+
+## 2026-10-20
+
+**Backend**
+
+- [#34](https://github.com/rish106-hub/CoverSaath/pull/34) Codex/backend first layout
+- [#35](https://github.com/rish106-hub/CoverSaath/pull/35) Ground claims, independent override sweep, consent-first document limit
+- [#36](https://github.com/rish106-hub/CoverSaath/pull/36) Harden evidence retrieval: gateway budgets, completeness, discoverability, honest recall
+- [#37](https://github.com/rish106-hub/CoverSaath/pull/37) Block 3 gap fixes: per-topic rules, rule groups A/C/G/H/I, curated so…
+
+## 2026-10-19
+
+**Backend**
+
+- [#1](https://github.com/rish106-hub/CoverSaath/pull/1) Claude/happy turing omsfrt
+- [#18](https://github.com/rish106-hub/CoverSaath/pull/18) Potential fix for code scanning alert no. 3: Uncontrolled data used in path expression
+- [#20](https://github.com/rish106-hub/CoverSaath/pull/20) Claude/s1 pdf sandbox
+- [#21](https://github.com/rish106-hub/CoverSaath/pull/21) Potential fix for code scanning alert no. 8: Database query built from user-controlled sources
+- [#22](https://github.com/rish106-hub/CoverSaath/pull/22) Potential fix for code scanning alert no. 10: Improper code sanitization
+- [#23](https://github.com/rish106-hub/CoverSaath/pull/23) Improve Block 1 document selection and test fixture paths
+- [#24](https://github.com/rish106-hub/CoverSaath/pull/24) Potential fix for code scanning alert no. 11: Improper code sanitization
+- [#25](https://github.com/rish106-hub/CoverSaath/pull/25) Fix Sarvam live page shape, add parse-accuracy eval and Gemini field …
+- [#26](https://github.com/rish106-hub/CoverSaath/pull/26) Whole-document policy structuring (ADR 0006)
+- [#27](https://github.com/rish106-hub/CoverSaath/pull/27) fix: close table PII leaks to Gemini and separate conflicts from variations
+- [#28](https://github.com/rish106-hub/CoverSaath/pull/28) Potential fix for code scanning alert no. 23: Server-side request forgery
+- [#29](https://github.com/rish106-hub/CoverSaath/pull/29) Potential fix for code scanning alert no. 32: Incomplete string escaping or encoding
+- [#30](https://github.com/rish106-hub/CoverSaath/pull/30) Potential fix for code scanning alert no. 33: Server-side request forgery
+- [#31](https://github.com/rish106-hub/CoverSaath/pull/31) Potential fix for code scanning alert no. 30: Double escaping or unescaping
+- [#32](https://github.com/rish106-hub/CoverSaath/pull/32) Potential fix for code scanning alert no. 24: Clear-text logging of sensitive information
+- [#33](https://github.com/rish106-hub/CoverSaath/pull/33) Potential fix for code scanning alert no. 22: Uncontrolled data used in path expression
+
+## 2026-10-18
+
+**Backend**
+
+- [#11](https://github.com/rish106-hub/CoverSaath/pull/11) fix(db): S3.1 review hardening for PostgreSQL schema and runner
+- [#12](https://github.com/rish106-hub/CoverSaath/pull/12) feat(intake): Block 1 document upload with quarantine and scanning
+- [#13](https://github.com/rish106-hub/CoverSaath/pull/13) fix(db): evidence fact erasure path (S3.1 P2-2)
+- [#14](https://github.com/rish106-hub/CoverSaath/pull/14) Block 1 verification: real clamd, browser fixes, Azure staging runbook
+- [#15](https://github.com/rish106-hub/CoverSaath/pull/15) fix(server): return /api/v1/ready schema detail to loopback callers only
+- [#16](https://github.com/rish106-hub/CoverSaath/pull/16) fix(db): forward-fix migrations for evidence fact erasure review
+- [#17](https://github.com/rish106-hub/CoverSaath/pull/17) Potential fix for code scanning alert no. 2: Uncontrolled data used in path expression
+- [#19](https://github.com/rish106-hub/CoverSaath/pull/19) Potential fix for code scanning alert no. 5: Uncontrolled data used in path expression
+
+## 2026-10-16
+
+**Backend**
+
+- [#5](https://github.com/rish106-hub/CoverSaath/pull/5) Phase 1: workflow v6 contracts, CI security, API error hardening
+- [#6](https://github.com/rish106-hub/CoverSaath/pull/6) chore(deps): bump the npm-minor-patch group with 4 updates
+- [#7](https://github.com/rish106-hub/CoverSaath/pull/7) Lean AGENTS.md, architecture docs, and legacy demo API removal
+- [#8](https://github.com/rish106-hub/CoverSaath/pull/8) feat(db): PostgreSQL schema foundation and Section 3 plan (S3.1)
+- [#9](https://github.com/rish106-hub/CoverSaath/pull/9) Potential fix for code scanning alert no. 7: Database query built from user-controlled sources
+- [#10](https://github.com/rish106-hub/CoverSaath/pull/10) Potential fix for code scanning alert no. 6: Database query built from user-controlled sources
+
+## 2026-10-14
+
+**Backend**
+
+- [#2](https://github.com/rish106-hub/CoverSaath/pull/2) Claude/p0 integration
+- [#3](https://github.com/rish106-hub/CoverSaath/pull/3) Phase 0 close: review 3 fixes and iteration handoff
+- [#4](https://github.com/rish106-hub/CoverSaath/pull/4) fix(deps): patch source-map-js to 1.2.2 (Dependabot alert #1)
