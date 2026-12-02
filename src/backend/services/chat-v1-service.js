@@ -10,7 +10,7 @@ import { gateText, gateTextForHousehold, sealModelInput } from '../../features/a
 import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { resolveMembers } from '../../features/household-reasoning/index.js';
-import { asksAboutCover, buildMemberAnswer, classifyMemberQuestion, labelOfRelation, scrubMemberPlaceholders } from './member-answer.js';
+import { asksAboutCover, buildMemberAnswer, classifyMemberQuestion, labelOfRelation, scrubMemberPlaceholders, buildPrintedMembersAnswer } from './member-answer.js';
 import { mapPrintedRelation } from '../../features/policy-members/relation-map.js';
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
@@ -36,6 +36,8 @@ import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
+import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
+import { listedConditionWait, listedWaitLead } from '../../features/insurance-rules/listed-wait.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -262,6 +264,8 @@ const CONTACT_PURPOSE_WORDS = Object.freeze({ claims: 'claims', service: 'servic
 const TRAILING_SOURCE_TAG =/\s*\[(own_pdf|insurer_wording|owner statement|reference)[^\]]*\]\s*$/;
 // Trace ids are stored in a 100-char column; a long contact id is hashed so the turn still persists.
 const TRACE_ID_MAX = 100;
+// #393 F4: fixed lead of the over-cap bill fallback (FOR LEGAL REVIEW).
+const OVER_CAP_LEAD = 'The bill you named is above your sum insured. What your policy prints on the sum insured, restoration and bonus:';
 // Evidence tier by memory source; anything unknown is treated as insurer text so it never reads as the household's own.
 // Stands in, in a model's history, for an earlier answer that was read from the family member table (it holds names and declared conditions).
 const MEMBER_TURN_STUB = 'Answered from the family member list on this policy.';
@@ -701,8 +705,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       throw error;
     }
     const calls = result.metadata.calls === 0 ? 0 : Math.max(result.metadata.calls ?? 0, attempts);
-    if (result.metadata.outputRepair === 'answer_sentences') {
-      try { onEvent?.({ event: 'chat_answer_repaired', schemaField: 'answer_sentences' }); } catch { /* logging never breaks a turn */ }
+    // One event per repair: the gateway joins several with '+' ('evidence_bounds+answer_sentences').
+    for (const schemaField of String(result.metadata.outputRepair ?? '').split('+').filter(field => CHAT_SCHEMA_FIELDS.includes(field))) {
+      try { onEvent?.({ event: 'chat_answer_repaired', schemaField }); } catch { /* logging never breaks a turn */ }
     }
     const usage = { provider: result.metadata.provider, model: result.metadata.model, tokensIn: result.metadata.inputTokens, tokensOut: result.metadata.outputTokens, costUsd: result.metadata.costUsd, latencyMs: Date.now() - startedAt };
     // A call that ran and was refused still cost tokens: `meta` rides on the failure so the stored turn can carry the cost (digest path only reads it).
@@ -1044,6 +1049,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               memoryAnswer = memoryAnswerFrom(composed, memoryAsked, message);
               if (memoryAnswer) { try { onEvent?.({ event: 'chat_memory_served', intent: memoryAsked, lines: memoryAnswer.lines.length }); } catch { /* logging never breaks a turn */ } }
             }
+            // #393 F1: who-is-covered with no confirmed row: the printed rows (relation and page only) or a fixed not-read line, never the model.
+            if (memoryAnswer === null && contactMembersAsked && strictIntent === 'covered' && memoryAsked === 'covered' && holdingMemberRepository) {
+              try {
+                earlyContext = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
+                const printedRows = [];
+                for (const holdingId of earlyContext.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) printedRows.push(row);
+                memoryAnswer = buildPrintedMembersAnswer({ rows: printedRows });
+                if (memoryAnswer) { try { onEvent?.({ event: 'chat_member_served', kind: memoryAnswer.kind, lines: memoryAnswer.lines.length, ruleResults: 0 }); } catch { /* logging never breaks a turn */ } }
+              } catch { memoryAnswer = null; }
+            }
             // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
             const routable = memoryAnswer === null && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && schedulePointerAnswer(declineMessage) === null && scopeDecline(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
@@ -1262,6 +1277,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // a weak own hit (a schedule row that only names the topic) must not hide the wording that answers it (G5). The lines are the model's extra
             // passages in the SAME call (one call per turn), labelled as the insurer's text; with no model they answer only when nothing of the person's own does.
             let insurerLines = [];
+            let admissionLines = [];
+            let admissionFallback = false;
             let insurerModelLines = [];
             const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0
               && (contentTerms(asked).length > 0 || generalExclusion) && context.holdingIds.length > 0;
@@ -1314,6 +1331,17 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
               const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: [insurerQuestion, layTerms, overCap ? OVER_CAP_RANKED_TERMS : ''].filter(Boolean).join(' '), rawQuestion: message, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
               insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
+            }
+            // #393 F3: admission focus.
+            if (env.CHAT_ADMISSION_FOCUS_ENABLED === 'true' && insurerSearched && !wordingPending && !wordingUnavailable && intent !== 'procedure_planning' && !medicalSmuggled(declineMessage) && isAdmissionCoverageAsk(declineMessage)) {
+              const illness = admissionIllnessWords(declineMessage).slice(0, 3);
+              let named = false;
+              for (const word of illness) if ((await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: word, rawQuestion: word, limit: 1, mode: 'ranked' })).length > 0) { named = true; break; }
+              if (illness.length > 0 && !named) {
+                admissionLines = (await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: INPATIENT_QUERY, limit: 3 })).filter(item => !item.excluded && INPATIENT_LINE.test(item.line)).slice(0, 1);
+                const { modelCap } = insurerBudgetFromEnv(env);
+                insurerModelLines = [...admissionLines.filter(item => !insurerModelLines.some(other => other.line === item.line)), ...insurerModelLines].slice(0, Math.max(modelCap, 1));
+              }
             }
 
             // Off: the meta event stays here, byte-identical. On: it is sent once the digest step and any fallback call are done, so it can
@@ -1425,6 +1453,23 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
               // The own-and-insurer source line is used because the answer rests on the person's own facts as well as the wording.
+              // #393 F3a: listed specific-wait condition.
+              const listed = env.CHAT_ADMISSION_FOCUS_ENABLED === 'true' && (declinedAfterUnknown || (!showInsurerDeterministic && usedFacts.length === 0 && clauseHits.length === 0)) && answerSource === 'deterministic' && !codeVerdict && holdingLines.length === 0 && model && factKeys.every(key => key.startsWith('waiting_')) ? listedConditionWait({ question: declineMessage, lines: insurerModelLines }) : null;
+              if (listed) {
+                text = `${listedWaitLead(listed.label)}\n\n${insurerPassageAnswer(listed.lines, { focus: listed.focus, question: asked, verdictLead: verdictAsk })}`; usedFacts = []; declinedAfterUnknown = false;
+                showInsurerDeterministic = true; insurerLines = listed.lines; admissionFallback = true;
+              }
+              // #393 F3 fallback: the model did not answer an admission question for an unnamed illness; code quotes the in-patient line.
+              if (admissionLines.length > 0 && answerSource === 'deterministic' && !codeVerdict && holdingLines.length === 0) {
+                text = `${ADMISSION_LEAD}\n\n${insurerPassageAnswer(admissionLines, { focus: [], question: asked, verdictLead: verdictAsk })}`; usedFacts = []; declinedAfterUnknown = false;
+                showInsurerDeterministic = true; insurerLines = admissionLines; admissionFallback = true;
+              }
+              // #393 F4: an over-cap bill turn the model did not answer keeps the held facts and the insurer's restoration/bonus lines, never the not-found text.
+              if (overCap && answerSource === 'deterministic' && !codeVerdict && deterministicBase.usedFacts.length > 0) {
+                text = `${OVER_CAP_LEAD}\n\n${deterministicBase.text}`; usedFacts = deterministicBase.usedFacts; declinedAfterUnknown = false;
+                showInsurerDeterministic = insurerLines.length > 0;
+                if (showInsurerDeterministic) text = `${text}\n\n${insurerDeterministic.text.replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE)}`;
+              }
               if (planKept && answerSource === 'deterministic') {
                 text = deterministicBase.text; usedFacts = deterministicBase.usedFacts; declinedAfterUnknown = false;
                 showInsurerDeterministic = insurerLines.length > 0;
@@ -1501,7 +1546,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY the shown text too: the answer body can cut a clause before the treatment word ("It says: 'Excl08. Cosmetic ... excluded unless it is...'"), so a cancer
               // question would read "excluded" while the word sat only in the card quote.
               const caseShownText = String(text ?? '').toLowerCase();
-              const caseIrrelevant = caseAnswer && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
+              const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && shownInsurer.some(shown => admissionLines.some(item => item.line === shown.line))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
               if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
               // S7: the PED block is appended after the relevance floor (its words must not fool it) and before the guard, which checks its dates through the rule results.
               // Per-line rule results go to the card as `unknown`; the one turn rule `depends` is put first so the card verdict can only fall to Depends, never rise.
