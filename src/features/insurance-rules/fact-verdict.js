@@ -20,8 +20,10 @@ const VERIFIED_STATUSES = new Set(['user_confirmed', 'reviewed_reference']);
 const ROOM = Object.freeze({ cap: 'room_rent_limit', text: 'room_rent_text', category: 'room_category', keys: ['room_rent_limit', 'room_rent_text', 'room_category'] });
 const ICU = Object.freeze({ cap: 'icu_limit', text: 'icu_limit_text', category: null, keys: ['icu_limit', 'icu_limit_text'] });
 // Per-day limits share one rule; only the words differ (FOR LEGAL REVIEW).
+// #393 F2: the room label is refused when an ICU-type word sits earlier in the same cell (cells end at ; | or a line break), or right before it
+// across one line break. Fails safe: such a row answers Depends, never covered.
 const PER_DAY_WORDS = Object.freeze({
-  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: '(?<!(?<![a-z])(?:[nmpsh]?i\\.?\\s?c\\.?\\s?c?\\.?\\s?u|ccu|hdu|intensive[\\s\\-]*care|critical[\\s\\-]*care)[^;|\\n]*)room\\s*rent(?:\\s+(?:limit|cap|eligibility))?' },
+  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: '(?<!(?<![a-z])(?:[a-z]{0,2}i[.\\-/\\u200b]?c[.\\-/\\u200b]?c?[.\\-/\\u200b]?u(?!(?!room)[a-z])|ccu|hdu|itu|(?:intensive[\\s\\-]*(?:care|therapy)|critical[\\s\\-]*care)(?:[\\s\\-]*unit)?)(?:[^;|\\n]*|[\\s()/\\-]*))room\\s*rent(?:\\s+(?:limit|cap|eligibility))?' },
   icu: { actuals: 'Your ICU charges are covered at actuals, so there is no per-day cap on ICU charges', noCap: 'Your policy schedule prints no per-day cap on ICU charges', limit: 'Your ICU charge limit is', subject: 'Your ICU charges are', printed: 'the ICU charge limit', label: '(?:icu|intensive\\s+care(?:\\s+unit)?)(?:\\s+(?:charges?|rent|limit|room(?:\\s+rent)?))?' },
 });
 // Whole value of a text fact (lower-cased, punctuation stripped) that means "no per-day cap".
