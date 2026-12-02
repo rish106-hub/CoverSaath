@@ -17,16 +17,32 @@ const UNIT_RUPEES = Object.freeze({ lakh: 1e5, lakhs: 1e5, lac: 1e5, lacs: 1e5, 
 const AMOUNT = /(?<prefix>(?:\b(?:rs|inr|rupees?)\b\.?|₹)\s*)?(?<number>\d+(?:,\d+)*(?:\.\d+)?)(?:\s*(?<unit>lakhs|lakh|lacs|lac|crores|crore|cr|thousand|hazaar|k|l)\b)?/giu;
 const GROUPED = /^\d{1,3}(?:,\d{2,3})+(?:\.\d+)?$/;
 
-/** Every amount in the text as integer paise. */
-export function askedAmountsMinor(text) {
+// A number right after one of these words is an identifier (claim number, policy number, id), not money.
+const IDENTIFIER_BEFORE = /\b(?:number|no\.?|id|policy)\s*[:#-]?\s*$/i;
+// The person's own cover, not a bill: a cover word within the 3 words before the amount ("my cover is 15 lakh", "sum insured 15 lakh") or the 2 words
+// after it ("15 lakh cover"). The window is asymmetric on purpose: "bill 18 lakh and my cover is 15 lakh" must keep 18 lakh as the bill.
+const COVER_WORD = /\b(?:cover|si|insured)\b/i;
+const wordsOf = text => text.match(/[\p{L}\p{N}]+/gu) ?? [];
+
+function amountsIn(text) {
   const amounts = [];
-  for (const match of String(text ?? '').normalize('NFKC').matchAll(AMOUNT)) {
+  const source = String(text ?? '').normalize('NFKC');
+  for (const match of source.matchAll(AMOUNT)) {
     const { prefix, number, unit } = match.groups;
     if (!prefix && !unit && !GROUPED.test(number)) continue;
+    if (IDENTIFIER_BEFORE.test(source.slice(0, match.index))) continue;
     const rupees = Number(number.replace(/,/g, '')) * (unit ? UNIT_RUPEES[unit.toLowerCase()] : 1);
-    if (Number.isFinite(rupees)) amounts.push(Math.round(rupees * 100));
+    if (!Number.isFinite(rupees)) continue;
+    const before = wordsOf(source.slice(0, match.index)).slice(-3).join(' ');
+    const after = wordsOf(source.slice(match.index + match[0].length)).slice(0, 2).join(' ');
+    amounts.push({ minor: Math.round(rupees * 100), isCover: COVER_WORD.test(before) || COVER_WORD.test(after) });
   }
   return amounts;
+}
+
+/** Every amount in the text as integer paise (identifier numbers excluded). */
+export function askedAmountsMinor(text) {
+  return amountsIn(text).map(amount => amount.minor);
 }
 
 /** True when the person names a bill above the largest held sum insured. `facts` are the household's current facts (`{ factKey, value: { amountMinor } }`). */
@@ -34,6 +50,6 @@ export function isOverCapQuestion({ question, facts }) {
   if (!BILL_WORD.test(String(question ?? ''))) return false;
   const held = (facts ?? []).filter(fact => fact.factKey === 'sum_insured' && Number.isFinite(fact.value?.amountMinor)).map(fact => fact.value.amountMinor);
   if (held.length === 0) return false;
-  const asked = askedAmountsMinor(question);
-  return asked.length > 0 && Math.max(...asked) > Math.max(...held);
+  const bills = amountsIn(question).filter(amount => !amount.isCover).map(amount => amount.minor);
+  return bills.length > 0 && Math.max(...bills) > Math.max(...held);
 }

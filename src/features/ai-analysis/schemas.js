@@ -290,30 +290,29 @@ function countSentences(value) {
   return value.replace(NON_TERMINAL_DOT, match => match.replace(/\./g, '')).split(/(?<=[.!?])\s+(?=[\p{Lu}{"'(\u2018\u201C])/u).filter(part => part.trim() !== '').length;
 }
 
-// Conditional repair for an answer with too many sentences. Only text is removed, never reworded, and only when the dropped sentences carry no number,
-// condition, negation or limit word: dropping "It is not covered in the first 2 years" would leave a stronger yes. Characters are never cut.
-// Same rule styleAnswer applies after validation; this lets a filler third sentence pass instead of wasting the paid call.
-export const REPAIR_BLOCK = /\d|\b(?:not|no|never|none|nil|except|excepting|excluding|excluded|exclusions?|unless|without|neither|nor|but|however|although|only|after|before|until|within|subject|provided|condition(?:s|al)?|waiting|wait|limit(?:s|ed)?|cap(?:ped)?|sub-?\s?limit|co-?\s?pay|copay|deductible|up\s*to|upto|maximum|max|minimum|if|depends?|varies|restricted|percent|lakh|crore|rs|inr|rupees?)\b|%|₹/i;
+// Conditional repair for an answer with too many sentences. Only text is removed, never reworded, and a sentence is dropped only when the whole sentence is
+// pure filler (closed allow-list below). WHY an allow-list and not a block list of condition words: a block list cannot name every way to say "not covered"
+// ("It isn't payable in year one", "Private rooms are disallowed", Hinglish "nahi milega"), and dropping such a sentence leaves a stronger yes. Anything that
+// is not known filler keeps the reject. Characters are never cut.
+export const REPAIR_FILLER = /^(?:i hope (?:this|that) helps|hope (?:this|that) helps|let me know[^.]*|feel free[^.]*|please (?:refer to|check|see) (?:your )?(?:policy|schedule|documents?|policy schedule)[^.]*|this (?:information|answer) is (?:taken|based)[^.]*)\.?$/i;
+const SENTENCE_BREAK = /(?<=[.!?])\s+(?=[\p{Lu}{"'(\u2018\u201C])/u;
 export function repairChatAnswerSentences(output) {
   if (!output || typeof output !== 'object' || typeof output.answer !== 'string') return null;
   if (countSentences(output.answer) <= CHAT_ANSWER_SENTENCES_MAX) return null;
   const original = output.answer;
   const flat = original.replace(NON_TERMINAL_DOT, match => match.replace(/\./g, ''));
-  // Dots removed by the flattening are only deleted characters, so every offset is shifted by the number removed before it.
-  const splitter = /(?<=[.!?])\s+(?=[\p{Lu}{"'(\u2018\u201C])/gu;
-  const cuts = [];
-  for (const match of flat.matchAll(splitter)) cuts.push(match.index);
+  // The cut is found on the flattened text (abbreviation dots removed), then mapped back to the original by skipping the removed dots.
+  const cuts = [...flat.matchAll(new RegExp(SENTENCE_BREAK.source, 'gu'))].map(match => match.index);
   if (cuts.length < CHAT_ANSWER_SENTENCES_MAX) return null;
   const flatEnd = cuts[CHAT_ANSWER_SENTENCES_MAX - 1];
-  // Map the flat offset back to the original: walk both strings, skipping the dots the flattening removed.
   let originalIndex = 0;
   let flatIndex = 0;
   while (flatIndex < flatEnd && originalIndex < original.length) {
     if (original[originalIndex] === flat[flatIndex]) { originalIndex += 1; flatIndex += 1; } else originalIndex += 1;
   }
   const kept = original.slice(0, originalIndex).trimEnd();
-  const dropped = original.slice(originalIndex);
-  if (kept === '' || kept.length > CHAT_ANSWER_MAX || REPAIR_BLOCK.test(dropped)) return null;
+  const dropped = original.slice(originalIndex).trim().split(SENTENCE_BREAK).map(part => part.trim()).filter(Boolean);
+  if (kept === '' || kept.length > CHAT_ANSWER_MAX || dropped.length === 0 || !dropped.every(part => REPAIR_FILLER.test(part))) return null;
   if (countSentences(kept) > CHAT_ANSWER_SENTENCES_MAX) return null;
   return { ...output, answer: kept };
 }

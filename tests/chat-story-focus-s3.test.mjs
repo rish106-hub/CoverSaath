@@ -18,7 +18,16 @@ const ROOM_STORY = 'I was admitted for 2 days in a private room costing Rs 9,000
 
 test('storyFocus: pinned story rows', () => {
   assert.equal(storyFocus(ROOM_STORY), 'private room; room rent');
-  assert.equal(storyFocus('My father is 62 and has had diabetes since 2022. If he is admitted next month for a diabetic foot ulcer, will the claim be paid?'), 'diabetes; diabetic foot ulcer');
+  // A disease with a duration ("since 2022", "since 2021") adds the pre-existing waiting period to the focus.
+  assert.equal(storyFocus('My father is 62 and has had diabetes since 2022. If he is admitted next month for a diabetic foot ulcer, will the claim be paid?'), 'diabetes; diabetic foot ulcer; pre-existing waiting period');
+  assert.equal(storyFocus('My mother is 65 and has had high blood pressure since 2021. If she is admitted next month for a heart check, will the claim be approved?'), 'high blood pressure; heart check; pre-existing waiting period');
+  assert.match(storyFocus('My father has had asthma for 5 years. He needs a hernia surgery next month. Is it covered?'), /; pre-existing waiting period$/);
+  // A disease with no duration adds nothing.
+  assert.doesNotMatch(storyFocus('My father is 62 and has diabetes. He is admitted next month for a diabetic foot ulcer, will the claim be paid?'), /pre-existing/);
+  // First topic sentence plus the last two: the opening treatment survives a long story.
+  const longStory = 'Mummy needs cataract surgery. She is 60. She went to a clinic last week. The doctor gave an estimate. Will the room rent be paid? Is it day care covered?';
+  assert.match(storyFocus(longStory), /^cataract surgery; /);
+  assert.equal(storyFocus(longStory).split('; ').length, 3);
   const knee = storyFocus('I have a knee replacement planned. My policy started in June 2026. Can I claim it now?');
   assert.match(knee, /knee replacement/);
   assert.doesNotMatch(knee, /june/);

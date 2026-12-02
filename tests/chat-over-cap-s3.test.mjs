@@ -30,7 +30,7 @@ test('over-cap fact keys come from the registry and include restoration and ever
   assert.match(OVER_CAP_RANKED_TERMS, /restoration/);
 });
 
-test('isOverCapQuestion: nine pinned rows', () => {
+test('isOverCapQuestion: nine pinned rows plus the identifier and cover rows', () => {
   const rows = [
     ['Bill 18 lakh aa gaya aur sum insured 15 lakh hai, baaki ka paisa kaun dega?', HELD, true],
     ['Bill 12 lakh ka aaya aur sum insured 10 lakh hai, bacha hua paisa kaun bharega?', HELD, true],
@@ -40,6 +40,11 @@ test('isOverCapQuestion: nine pinned rows', () => {
     ['My salary is 20 lakh, is maternity covered?', HELD, false],
     ['Bill number 987654321012, is ICU covered?', HELD, false],
     ['Bill 18 lakh aa gaya, is it covered?', [], false],
+    // Identifier numbers are not amounts; an amount beside the person's cover is the cover, not a bill.
+    ['Claim number 1,234,567 for my surgery', HELD, false],
+    ['My policy number 12,34,56,789 claim status?', HELD, false],
+    ['My cover is 15 lakh, bill 12 lakh', HELD, true],
+    ['My cover is 15 lakh, bill 8 lakh', HELD, false],
     ['Bill is 15 lakh, is it covered?', [...HELD, { factKey: 'sum_insured', value: { amountMinor: 200_000_000 } }], false],
   ];
   for (const [question, facts, expected] of rows) assert.equal(isOverCapQuestion({ question, facts }), expected, question);

@@ -22,7 +22,15 @@ aur ya bhi toh to ne baad pehle liye apni apna apne mujhe mujhko humein hum unka
 kal aaj abhi`.split(/\s+/));
 
 const RELATION_TOKEN = new RegExp(`^${FAMILY_RELATION_WORDS}$`, 'iu');
+// Retrieval splits the focus into at most 3 topics (splitTopics), so a focus never carries more than 3 parts.
 const MAX_PARTS = 3;
+// A long-standing condition ("diabetes since 2022", "BP for 5 years") raises the pre-existing waiting period, which the story never names, so the focus adds it.
+const PED_PART = 'pre-existing waiting period';
+const DISEASE = String.raw`(?:diabetes|diabetic|sugar|hypertension|hypertensive|blood\s+pressure|bp|thyroid|asthma|cholesterol|arthritis|cancer|copd|epilepsy|migraine|piles)`;
+const DURATION = String.raw`(?:since\s+(?:19|20)\d{2}|for\s+\d+\s+years?|from\s+(?:19|20)\d{2})`;
+// Only a coverage or claim ask wants the waiting period: "should he stop insulin before surgery" is medical advice, which a decline owns, and its retrieval must not move.
+const COVERAGE_ASK = /\b(?:claims?|covered|cover|paid|pay|approved|admitted|hospitali[sz]ed|reimburse\w*)\b/i;
+const LONG_STANDING_DISEASE = new RegExp(String.raw`\b${DISEASE}\b(?:\W+[\p{L}\p{N}]+){0,3}?\W+${DURATION}`, 'iu');
 
 // Weak words count in both raw and stemmed form, as residualTerms does: WEAK holds unstemmed words while contentTerms returns stems.
 const WEAK_FORMS = new Set([...WEAK].flatMap(word => [word, ...contentTerms(word)]));
@@ -40,12 +48,17 @@ export function storyFocus(question) {
     const part = kept.join(' ');
     if (part !== '' && !parts.includes(part)) parts.push(part);
   }
-  const focus = parts.slice(-MAX_PARTS).join('; ');
+  // First topic sentence plus the last two: the opening sentence usually names the treatment ("Mummy needs cataract surgery"), the closing ones the question.
+  const topical = parts.length > MAX_PARTS ? [parts[0], ...parts.slice(-(MAX_PARTS - 1))] : parts;
+  const focus = topical.join('; ');
   if (focus === '') return null;
   const focusTerms = contentTerms(focus);
   if (!focusTerms.some(term => !WEAK_FORMS.has(term))) return null;
   const questionTerms = contentTerms(text);
   // Nothing was stripped: the full question already is the topic, so retrieval keeps it unchanged.
   if (focusTerms.length === questionTerms.length && focusTerms.every(term => questionTerms.includes(term))) return null;
-  return focus;
+  // The extra part takes the third slot, so with a long story it replaces the middle topic rather than being cut off by splitTopics.
+  if (!COVERAGE_ASK.test(text) || !LONG_STANDING_DISEASE.test(text)) return focus;
+  const room = topical.length >= MAX_PARTS ? [topical[0], topical.at(-1)] : topical;
+  return [...room, PED_PART].join('; ');
 }

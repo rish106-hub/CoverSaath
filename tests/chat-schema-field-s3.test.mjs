@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAT_SCHEMA_FIELDS } from '../src/features/ai-analysis/gateway-contract.js';
-import { REPAIR_BLOCK, repairChatAnswerSentences, validateTaskOutput } from '../src/features/ai-analysis/schemas.js';
+import { REPAIR_FILLER, repairChatAnswerSentences, validateTaskOutput } from '../src/features/ai-analysis/schemas.js';
 import { CHAT_SCHEMA_FIELD_CODES, createLogger } from '../src/shared/logging/logger.js';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
@@ -110,38 +110,40 @@ test('repair flag on: a filler third sentence is dropped and the answer is serve
   assert.doesNotMatch(on.served.answer, /schedule for the details/);
 });
 
-// A concrete sample for each alternative of REPAIR_BLOCK. The alternatives are read from the regex itself; one without a sample fails the loop.
-const SAMPLES = {
-  'not': 'not', 'no': 'no', 'never': 'never', 'none': 'none', 'nil': 'nil', 'except': 'except', 'excepting': 'excepting', 'excluding': 'excluding', 'excluded': 'excluded',
-  'exclusions?': 'exclusion', 'unless': 'unless', 'without': 'without', 'neither': 'neither', 'nor': 'nor', 'but': 'but', 'however': 'however', 'although': 'although',
-  'only': 'only', 'after': 'after', 'before': 'before', 'until': 'until', 'within': 'within', 'subject': 'subject', 'provided': 'provided',
-  'condition(?:s|al)?': 'conditional', 'waiting': 'waiting', 'wait': 'wait', 'limit(?:s|ed)?': 'limited', 'cap(?:ped)?': 'capped', 'sub-?\\s?limit': 'sub-limit',
-  'co-?\\s?pay': 'co-pay', 'copay': 'copay', 'deductible': 'deductible', 'up\\s*to': 'up to', 'upto': 'upto', 'maximum': 'maximum', 'max': 'max', 'minimum': 'minimum',
-  'if': 'if', 'depends?': 'depends', 'varies': 'varies', 'restricted': 'restricted', 'percent': 'percent', 'lakh': 'lakh', 'crore': 'crore', 'rs': 'Rs', 'inr': 'INR', 'rupees?': 'rupees',
-};
-const alternatives = REPAIR_BLOCK.source.match(/\\b\(\?:(.*)\)\\b/)[1].split('|').reduce((parts, piece) => {
-  // Re-join pieces split inside a nested group such as condition(?:s|al)?.
-  const open = parts.at(-1);
-  if (open && (open.match(/\(/g) ?? []).length > (open.match(/\)/g) ?? []).length) parts[parts.length - 1] = `${open}|${piece}`; else parts.push(piece);
-  return parts;
-}, []);
+// Allow-list repair: a sentence is dropped only when the whole sentence is known filler. Everything else keeps the reject, however it says "not covered".
+const MUST_REJECT = [
+  "It isn't payable in year one.", 'This cannot be claimed in the first two years.', "It won't pay for consumables.", 'Coverage starts from the second year.',
+  'Private rooms are disallowed.', 'Claims will be rejected for undeclared diseases.', 'It is payable once per policy year.', 'Yeh pehle saal mein nahi milega.',
+];
+const FILLER = [
+  'I hope this helps.', 'Hope that helps.', 'Let me know if you need anything else.', 'Feel free to ask more.', 'Please refer to your policy for the details.',
+  'Please check your schedule for the details.', 'Please see your policy schedule for the details.', 'This information is taken from your policy wording.', 'This answer is based on the wording you shared.',
+];
 
-test('every REPAIR_BLOCK alternative, a digit, a percent sign and a rupee sign in the dropped sentence keep the reject, flag on', async () => {
-  const triggers = [];
-  for (const alternative of alternatives) {
-    assert.ok(SAMPLES[alternative], `no sample for REPAIR_BLOCK alternative ${alternative}`);
-    triggers.push(SAMPLES[alternative]);
+test('filler allow-list: every filler sentence is dropped and the repair is served', async () => {
+  for (const filler of FILLER) {
+    assert.match(filler, REPAIR_FILLER, filler);
+    const text = `${FIRST} ${SECOND} ${filler}`;
+    assert.equal(repairChatAnswerSentences({ answer: text })?.answer, `${FIRST} ${SECOND}`, filler);
   }
-  assert.equal(Object.keys(SAMPLES).length, alternatives.length);
-  triggers.push('2', '%', '₹');
-  for (const trigger of triggers) {
-    const text = `${FIRST} ${SECOND} Please see ${trigger} for the details.`;
-    assert.equal(repairChatAnswerSentences({ answer: text }), null, trigger);
+  const both = repairChatAnswerSentences({ answer: `${FIRST} ${SECOND} I hope this helps. Let me know if you need more.` });
+  assert.equal(both?.answer, `${FIRST} ${SECOND}`);
+});
+
+test('filler allow-list: the 8 must-reject rows (and a filler mixed with one) keep the reject, flag on', async () => {
+  assert.equal(MUST_REJECT.length, 8);
+  for (const row of MUST_REJECT) {
+    const text = `${FIRST} ${SECOND} ${row}`;
+    assert.equal(repairChatAnswerSentences({ answer: text }), null, row);
+    // Mixed with a real filler sentence the whole drop is still refused.
+    assert.equal(repairChatAnswerSentences({ answer: `${text} I hope this helps.` }), null, `${row} + filler`);
     const run = await askWith(text, { CHAT_ANSWER_REPAIR_ENABLED: 'true' });
-    assert.equal(run.failed[0]?.code, 'invalid_schema', trigger);
-    assert.equal(run.failed[0]?.schemaField, 'answer_sentences', trigger);
-    assert.equal(run.repaired.length, 0, trigger);
+    assert.equal(run.failed[0]?.code, 'invalid_schema', row);
+    assert.equal(run.failed[0]?.schemaField, 'answer_sentences', row);
+    assert.equal(run.repaired.length, 0, row);
   }
+  // The old block-list triggers (a digit, a percent sign, a rupee sign, "waiting") are not filler either.
+  for (const trigger of ['It is 2 years.', 'It is 5%.', 'It is ₹5.', 'Waiting applies.']) assert.equal(repairChatAnswerSentences({ answer: `${FIRST} ${SECOND} ${trigger}` }), null, trigger);
 });
 
 test('other rejects are never repaired, flag on', async () => {
