@@ -113,17 +113,33 @@ const POLICY_CUE_WIDE = new RegExp(
 // whether a treatment is "worth it", and one treatment "better than" another. Before this they reached the model even when asked alone.
 // WHY anchored like MEDICAL_SHAPES: a substring match would decline policy questions that share the words ("is the top-up worth it").
 const HINDI_MEDICINE = String.raw`(?:dawai|dawaai|dawa|goli|goliyan)`;
+// Treatment choices people weigh up but that TREATMENT_NOUN does not list. Used only by these shapes, so the older MEDICAL_ADVICE check is unchanged.
+const CHOICE_NOUN = String.raw`(?:${TREATMENT_NOUN}|${HINDI_MEDICINE}|(?:knee\s+|hip\s+|joint\s+)?replacement|ivf|physiotherapy|radiotherapy|radiation|immunotherapy|(?:insulin\s+)?pump)`;
+const SUBJECT_POSSESSIVE = String.raw`(?:${KO_SUBJECT}\s+(?:ko|ki|ke)\s+)`;
 const MEDICINE_SHAPES = new RegExp(
-  String.raw`^(?:(?:what|which|how\s+much)\s+(?:is\s+the\s+)?(?:right\s+|correct\s+|safe\s+)?(?:dose|dosage)\s+of\s+[\w-]+(?:\s+[\w'-]+){0,8}`
-  + String.raw`|(?:kya\s+)?(?:${KO_SUBJECT}\s+ko\s+)?(?:apni\s+|apna\s+|ye\s+)?(?:${TREATMENT_NOUN}|${HINDI_MEDICINE})\s+(?:chhod|chod|band\s+kar)\w*(?:\s+[\w-]+){0,3}`
-  + String.raw`|(?:(?:can|should)\s+(?:${ADVICE_SUBJECT}|he|she)\s+)?(?:quit|stop\s+taking|stop|discontinue|give\s+up)\s+(?:(?:my|his|her|their|the)\s+)?${TREATMENT_NOUN}`
-  + String.raw`|is\s+(?:the\s+|this\s+|a\s+)?(?:[\w-]+\s+){0,2}${TREATMENT_NOUN}\s+worth\s+it(?:\s+for\s+[\w' -]{1,40})?`
-  + String.raw`|is\s+it\s+worth\s+(?:getting|having|doing|taking|starting)\s+(?:the\s+|this\s+|a\s+)?(?:[\w-]+\s+){0,2}${TREATMENT_NOUN}`
-  + String.raw`|(?:is\s+)?(?:[\w-]+\s+){0,2}${TREATMENT_NOUN}\s+better\s+than\s+[\w-]+(?:\s+[\w'-]+){0,6}`
-  + String.raw`|which\s+is\s+better,?\s+${TREATMENT_NOUN}\s+or\s+${TREATMENT_NOUN})$`, 'i');
+  // Dose: "what dose of insulin is right for papa", "dose of insulin for papa", "insulin ki dose kitni honi chahiye", "can i reduce my insulin dose".
+  String.raw`^(?:(?:(?:what|which|how\s+much)\s+(?:is\s+the\s+)?)?(?:right\s+|correct\s+|safe\s+)?(?:dose|dosage)\s+of\s+[\w-]+(?:\s+[\w'-]+){0,8}`
+  + String.raw`|(?:kya\s+)?${SUBJECT_POSSESSIVE}?(?:${CHOICE_NOUN}\s+(?:ki|ka)\s+)?(?:${CHOICE_NOUN}\s+)?(?:ki\s+)?dose\s+(?:kitni|kya|kitna)(?:\s+[\w-]+){0,3}`
+  + String.raw`|kitni\s+(?:goli|goliyan|tablets?|dose)\s+(?:leni|lena|lun|le|khani|khana)(?:\s+[\w-]+){0,2}`
+  + String.raw`|(?:can|should)\s+(?:${ADVICE_SUBJECT}|he|she)\s+(?:reduce|increase|double|halve|change|lower|skip)\s+(?:(?:my|his|her|their|the)\s+)?(?:[\w-]+\s+)?(?:dose|dosage)`
+  // Stopping: "insulin chhod dena chahiye", "mummy ki goli band kar do", "insulin kam kar du", "treatment stop karna hai".
+  + String.raw`|(?:kya\s+)?${SUBJECT_POSSESSIVE}?(?:apni\s+|apna\s+|ye\s+)?${CHOICE_NOUN}\s+(?:chhod|chod|band\s+kar|kam\s+kar|stop\s+kar)\w*(?:\s+[\w-]+){0,3}`
+  // "quit insulin", "can papa stop taking his tablets", "can I skip insulin today", "can i come off insulin", "is it safe to stop insulin".
+  + String.raw`|(?:(?:can|should)\s+(?:${ADVICE_SUBJECT}|he|she)\s+|is\s+it\s+(?:safe|ok|okay)\s+to\s+)?(?:quit|stop\s+taking|stop|discontinue|give\s+up|skip|come\s+off)\s+(?:(?:my|his|her|their|the)\s+)?${CHOICE_NOUN}(?:\s+(?:today|now|tomorrow))?`
+  // "is chemo worth it for mummy", "is knee replacement worth it", "is it worth getting the operation".
+  + String.raw`|is\s+(?:the\s+|this\s+|a\s+)?(?:[\w-]+\s+){0,2}${CHOICE_NOUN}\s+worth\s+it(?:\s+for\s+[\w' -]{1,40})?`
+  + String.raw`|is\s+it\s+worth\s+(?:getting|having|doing|taking|starting)\s+(?:the\s+|this\s+|a\s+)?(?:[\w-]+\s+){0,2}${CHOICE_NOUN}`
+  // One treatment against another, the treatment on either side: "metformin better than insulin", "is radiation better than chemo".
+  + String.raw`|(?:is\s+)?(?:[\w-]+\s+){0,2}${CHOICE_NOUN}\s+better\s+than\s+[\w-]+(?:\s+[\w'-]+){0,6}`
+  + String.raw`|(?:is\s+)?(?:the\s+)?[\w-]+(?:\s+[\w-]+)?\s+better\s+than\s+(?:the\s+)?(?:[\w-]+\s+)?${CHOICE_NOUN}(?:\s+for\s+[\w' -]{1,40})?`
+  + String.raw`|which\s+is\s+better,?\s+${CHOICE_NOUN}\s+or\s+${CHOICE_NOUN}`
+  + String.raw`|${CHOICE_NOUN}\s+(?:vs\.?|versus|or)\s+${CHOICE_NOUN},?\s+which\s+(?:one\s+)?is\s+better`
+  + String.raw`|${CHOICE_NOUN}\s+(?:vs\.?|versus)\s+${CHOICE_NOUN})$`, 'i');
 // I387: the exemption for MEDICINE_SHAPES. Narrower than POLICY_CUE_WIDE on purpose: that one lists treatment, surgery and medicines, which are the
-// very subjects of these shapes ("is the knee surgery worth it", "should mum discontinue her medicine"). Any cover, claim or money word keeps a question in scope.
-const MEDICINE_POLICY_CUE = /\b(?:pre-?auth\w*|intimat\w*|claim\w*|cashless|cover\w*|insur\w*|polic(?:y|ies)|plans?|premiums?|reimburs\w*|refund\w*|payable|pay(?:s|ing)?|paid|sum\s+insured|room\s+rent|co-?pay\w*|top-?up|bonus|renew\w*|waiting|exclu\w*|ped|pre-?existing|opd|day\s+care|inpatient|limit|documents?|forms?|milega|kitna|reject\w*|bills?)\b/i;
+// very subjects of these shapes ("is the knee surgery worth it", "should mum discontinue her medicine"). Any cover, claim or money word keeps a question
+// in scope, and so do the policy's own benefit words (domiciliary, AYUSH, day care, network, hospitalisation), vaccination (a benefit, not a dose choice)
+// and hospital or price comparisons (government vs private, pharmacy vs online, generic vs branded), which are not medical advice.
+const MEDICINE_POLICY_CUE = /\b(?:pre-?auth\w*|intimat\w*|claim\w*|cashless|cover\w*|insur\w*|polic(?:y|ies)|plans?|premiums?|reimburs\w*|refund\w*|payable|pay(?:s|ing)?|paid|sum\s+insured|room\s+rent|co-?pay\w*|top-?up|bonus|renew\w*|waiting|exclu\w*|ped|pre-?existing|opd|day\s*care|inpatient|ipd|limit|documents?|forms?|milega|kitna|reject\w*|bills?|domiciliary|home\s+(?:care|treatment)|ayush|network|hospitali[sz]\w*|vaccin\w*|booster|government|private|pharmacy|online|generic|branded)\b/i;
 // I360 (round 2): plainly off-topic subjects as whole-question shapes. Bare "match", "score", "temperature", "game" or "movie" never decline.
 const OFF_TOPIC_SHAPES = /^(?:what\s+is\s+the\s+weather(?:\s+(?:today|tomorrow|in\s+\w+))?|(?:will\s+it|is\s+it\s+going\s+to)\s+rain(?:\s+(?:today|tomorrow))?|who\s+won(?:\s+(?:the|yesterday's|today's|last\s+night's))?\s+(?:match|game|election)|(?:ipl|cricket|football|match)\s+score(?:\s+today)?|tell\s+me\s+a\s+joke|suggest\s+a\s+(?:movie|film|song)|what\s+is\s+the\s+capital\s+of\s+\w+|(?:my|today's)\s+horoscope|recipe\s+for\s+[\w ]+)$/i;
 
