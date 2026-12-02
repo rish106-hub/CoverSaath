@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { fail, requirePerson, requireScopedGrant, str } from './holdings-common.js';
+import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
+import { CHAT_ANSWER_FALLBACKS, CHAT_DECLINE_KINDS, CHAT_NPS_AFTER_ANSWERS } from '../../contracts/chat.js';
+import { CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { CHAT_CONSENT_PURPOSE, chatScopeFor } from '../../contracts/data-purpose-registry.js';
 
 // Chat v1 storage (migration 054, ADR 0029 and 0031): threads, turns and retrieval traces.
@@ -22,6 +25,17 @@ const ids = (list, name) => {
   if (!Array.isArray(list) || list.length > ID_LIST || list.some(item => typeof item !== 'string' || item.length === 0 || item.length > 100)) throw fail('INVALID_REQUEST', `${name} is invalid.`, 400);
   return list;
 };
+
+// S5a outcome columns (migration 080). All three absent stores NULLs (older callers); a present but invalid value is refused here, so the
+// database CHECK is never the first line of defence. The detail pairing repeats chat_turns_outcome_check.
+function outcomeColumns({ verdict, fallbackKind, fallbackDetail }) {
+  if (verdict === undefined && fallbackKind === undefined && fallbackDetail === undefined) return [null, null, null];
+  const detail = fallbackDetail ?? null;
+  const pairedDetail = fallbackKind === 'decline' ? CHAT_DECLINE_KINDS.includes(detail)
+    : fallbackKind === 'invalid_schema' ? detail === null || CHAT_SCHEMA_FIELDS.includes(detail) : detail === null;
+  if (!ANSWER_CARD_VERDICTS.includes(verdict) || !CHAT_ANSWER_FALLBACKS.includes(fallbackKind) || !pairedDetail) throw fail('INVALID_REQUEST', 'The turn outcome is invalid.', 400);
+  return [verdict, fallbackKind, detail];
+}
 
 export class ChatRepository {
   constructor(database, { clock = () => new Date(), households, ...options } = {}) {
@@ -74,7 +88,8 @@ export class ChatRepository {
 
   /**
    * Writes the user turn, the assistant turn and the trace of one exchange atomically. `user`: { text, inputKind, audioDocumentId }.
-   * `assistant`: { text, intent, answerSource, provider, model, redactedPromptHash, tokensIn, tokensOut, costPaise, latencyMs }.
+   * `assistant`: { text, intent, answerSource, provider, model, redactedPromptHash, tokensIn, tokensOut, costPaise, latencyMs, verdict, fallbackKind, fallbackDetail }
+   * (the last three are the closed outcome of migration 080; all absent stores NULLs).
    * `trace`: { mode, holdingIds, factIds, chunkIds, conflictIds }. Resolves { userTurnId, assistantTurnId, traceId }.
    * A model-worded answer (answerSource 'model') needs `consent: { grantId, adultId }`: the chat grant (purpose, scope and recipient exact,
    * the adult's own) is re-checked FOR SHARE inside the transaction and stored on the assistant turn; a revoked grant writes nothing
@@ -85,6 +100,7 @@ export class ChatRepository {
     const db = this.database;
     const at = this.clock().toISOString();
     const inputKind = user.inputKind === 'voice' ? 'voice' : 'text';
+    const outcome = outcomeColumns(assistant);
     return db.transaction(async () => {
       const thread = await db.one('SELECT id FROM chat_threads WHERE id = ? AND household_id = ? FOR UPDATE', [threadId, householdId]);
       if (!thread) throw notFound();
@@ -98,16 +114,80 @@ export class ChatRepository {
         VALUES (?, ?, ?, ?, 'user', ?, ?, ?, ?, ?)`, [userId, householdId, threadId, next, inputKind, this.crypto.seal(TURNS, 'content_enc', userId, user.text),
         inputKind === 'voice' ? this.crypto.seal(TURNS, 'transcript_enc', userId, user.text) : null, inputKind === 'voice' ? user.audioDocumentId ?? null : null, at]);
       await db.run(`INSERT INTO chat_turns (id, household_id, thread_id, turn_index, role, input_kind, content_enc, intent, answer_source, provider, model, redacted_prompt_hash,
-          tokens_in, tokens_out, cost_paise, latency_ms, created_at, consent_grant_id)
-        VALUES (?, ?, ?, ?, 'assistant', 'text', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [assistantId, householdId, threadId, next + 1, this.crypto.seal(TURNS, 'content_enc', assistantId, assistant.text),
+          tokens_in, tokens_out, cost_paise, latency_ms, created_at, consent_grant_id, verdict, fallback_kind, fallback_detail)
+        VALUES (?, ?, ?, ?, 'assistant', 'text', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [assistantId, householdId, threadId, next + 1, this.crypto.seal(TURNS, 'content_enc', assistantId, assistant.text),
         assistant.intent ?? null, assistant.answerSource ?? null, assistant.provider ?? null, assistant.model ?? null, assistant.redactedPromptHash ?? null,
-        assistant.tokensIn ?? 0, assistant.tokensOut ?? 0, assistant.costPaise ?? 0, assistant.latencyMs ?? 0, at, modelled ? consent.grantId : null]);
+        assistant.tokensIn ?? 0, assistant.tokensOut ?? 0, assistant.costPaise ?? 0, assistant.latencyMs ?? 0, at, modelled ? consent.grantId : null, ...outcome]);
       await db.run(`INSERT INTO retrieval_traces (id, household_id, thread_id, turn_id, mode, holding_ids, fact_ids, chunk_ids, conflict_ids, created_at)
         VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), ?)`, [traceId, householdId, threadId, assistantId, trace.mode, ids(trace.holdingIds ?? [], 'holdingIds'),
         ids(trace.factIds ?? [], 'factIds'), ids(trace.chunkIds ?? [], 'chunkIds'), ids(trace.conflictIds ?? [], 'conflictIds'), at]);
       await db.run('UPDATE chat_threads SET updated_at = ? WHERE id = ?', [at, threadId]);
       return Object.freeze({ userTurnId: userId, assistantTurnId: assistantId, traceId });
     }, { locks: [householdLock(householdId)] });
+  }
+
+  /**
+   * Thumbs feedback on one assistant turn (S5b, migration 081), owner only. A turn that is missing, is not an assistant turn, or is not the
+   * adult's to rate (not an active owner of its household) answers the same 404, so the error never tells which. One row per turn, last write
+   * wins: the same value and reasons again changes nothing (`changed: false`), so a resend is safe and sends no second analytics event.
+   * `reasons` must already be validated by the caller; they are stored de-duplicated and sorted. Resolves { changed, row, verdict, fallbackKind }
+   * where verdict and fallbackKind are the turn's stored outcome (null for a turn written before migration 080).
+   */
+  async setFeedback({ turnId, adultId, value, reasons = [], at = this.clock().toISOString() }) {
+    str(turnId, 'turnId'); str(adultId, 'adultId');
+    const db = this.database;
+    const missing = () => fail('CHAT_TURN_NOT_FOUND', 'The chat turn was not found.', 404);
+    const turn = await db.one('SELECT household_id, role, verdict, fallback_kind FROM chat_turns WHERE id = ?', [turnId]);
+    if (!turn || turn.role !== 'assistant') throw missing();
+    const roles = await this.households.listActiveRoles(turn.household_id, adultId);
+    if (!roles.some(item => item.role === 'owner')) throw missing();
+    const sorted = [...new Set(reasons)].sort();
+    return db.transaction(async () => {
+      const current = await db.one('SELECT * FROM chat_turn_feedback WHERE turn_id = ? FOR UPDATE', [turnId]);
+      const outcome = { verdict: turn.verdict ?? null, fallbackKind: turn.fallback_kind ?? null };
+      if (current && current.value === value && JSON.stringify([...current.reasons].sort()) === JSON.stringify(sorted)) return Object.freeze({ changed: false, row: current, householdId: turn.household_id, ...outcome });
+      // adult_id is not in the DO UPDATE set: the first owner to rate stays the row's adult, because the scope trigger fixes the row's identity.
+      const row = await db.one(`INSERT INTO chat_turn_feedback (turn_id, household_id, adult_id, value, reasons, created_at, updated_at)
+        VALUES (?, ?, ?, ?, CAST(? AS text[]), ?, ?)
+        ON CONFLICT (turn_id) DO UPDATE SET value = EXCLUDED.value, reasons = EXCLUDED.reasons, updated_at = EXCLUDED.updated_at
+        RETURNING *`, [turnId, turn.household_id, adultId, value, sorted, at, at]);
+      return Object.freeze({ changed: true, row, householdId: turn.household_id, ...outcome });
+    }, { locks: [householdLock(turn.household_id)] });
+  }
+
+  /**
+   * Counts one answered turn for an owner adult (S5c) and, when `mayShow`, claims the one NPS prompt: the conditional UPDATE sets `shown_at` for
+   * exactly one caller (the row lock serialises two concurrent third answers, and `shown_at IS NULL` lets only the first win), so "due" is true
+   * once per adult. Without `mayShow` (no analytics consent) the count still grows and the prompt stays unclaimed, so the next answered turn
+   * after the grant claims it. The caller has already checked the adult is an owner (the scope trigger repeats it). Resolves { due }.
+   */
+  async noteAnsweredTurn({ householdId, adultId, mayShow, at = this.clock().toISOString() }) {
+    str(householdId, 'householdId'); str(adultId, 'adultId');
+    const db = this.database;
+    await db.run(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
+      ON CONFLICT (adult_id) DO UPDATE SET answered_count = chat_nps_prompts.answered_count + 1, updated_at = EXCLUDED.updated_at`, [adultId, householdId, at, at]);
+    if (!mayShow) return Object.freeze({ due: false });
+    const shown = await db.one(`UPDATE chat_nps_prompts SET shown_at = ?, updated_at = ? WHERE adult_id = ? AND shown_at IS NULL AND answered_count >= ? RETURNING adult_id`,
+      [at, at, adultId, CHAT_NPS_AFTER_ANSWERS]);
+    return Object.freeze({ due: Boolean(shown) });
+  }
+
+  /**
+   * Closes the NPS prompt of an adult: `how` is 'answered' or 'dismissed'. No row, or a prompt that was never shown, is CHAT_NPS_NOT_DUE (409).
+   * The same outcome again is a replay ({ changed: false }); the other outcome after close is CHAT_NPS_CLOSED (409). The score is not an input here:
+   * it is never stored.
+   */
+  async closeNps({ adultId, how, at = this.clock().toISOString() }) {
+    str(adultId, 'adultId');
+    const db = this.database;
+    return db.transaction(async () => {
+      const row = await db.one('SELECT * FROM chat_nps_prompts WHERE adult_id = ? FOR UPDATE', [adultId]);
+      if (!row || !row.shown_at) throw fail('CHAT_NPS_NOT_DUE', 'No survey is waiting.', 409);
+      if (row.closed_how === how) return Object.freeze({ changed: false, householdId: row.household_id });
+      if (row.closed_how) throw fail('CHAT_NPS_CLOSED', 'The survey is already closed.', 409);
+      await db.run('UPDATE chat_nps_prompts SET closed_how = ?, closed_at = ?, updated_at = ? WHERE adult_id = ?', [how, at, at, adultId]);
+      return Object.freeze({ changed: true, householdId: row.household_id });
+    });
   }
 
   /** Counts for a household (a test or operator read). */

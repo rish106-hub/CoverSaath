@@ -151,6 +151,8 @@ Chat errors after the stream opened arrive as one SSE `error` event `{ code }` (
 | H1 | `POST /api/v1/chat/threads` | B (household) | EXISTS | main `src/server/routes/chat-v1-routes.js:21`; `chat-v1-service.js:738-745` |
 | H2 | `POST /api/v1/chat/threads/{id}/turns` (SSE) | B (thread) | **CHANGE** | main `chat-v1-routes.js:22-32`; `chat-v1-service.js:751-1312`; `create-server.js:443-457` |
 | H3 | `GET /api/v1/holdings/{id}/hospitals?pincode=` | O | EXISTS | main `src/server/routes/holding-hospitals-routes.js:1-14` |
+| H4 | `PUT /api/v1/chat/turns/{turnId}/feedback` | O (owner of the turn's household) | **NEW** (S5b) | `src/server/routes/chat-v1-routes.js`; `chat-v1-service.js` `setFeedback`; `chat-repository.js` `setFeedback` |
+| H5 | `POST /api/v1/chat/nps` | B (owner adult) | **NEW** (S5c) | `src/server/routes/chat-v1-routes.js`; `chat-v1-service.js` `answerNps`; `chat-repository.js` `closeNps` |
 | X1 | `GET /api/v1/households/{id}/policy-slots` (402 `PAYMENT_REQUIRED` on a second schedule upload, U2) | B | EXISTS | main `src/server/routes/policy-slot-routes.js:1-7`; `v1-backend-routes.js:892-894` |
 
 Counts: **27 EXISTS** (all on main; #340 adds `uin` and `insurerSlug` to the S4 item, #348 adds `jobs` and the wait view), **4 CHANGE** (S4, S5, P4, H2) and **1 NEW route** (P2). Inside the CHANGE routes there are **14 NEW fields or events** (sections 6, 8 and 10).
@@ -471,6 +473,7 @@ type AnswerEvent = {
   intent: string; answer: string; answer_source: 'model' | 'deterministic';
   model_status?: string; model_error_class?: ModelErrorClass;    // main chat.js:31
   elapsed_ms: number;                                            // NEW (RM4.1): ms from turn start to this event; integer >= 0
+  nps_due?: boolean;                                             // NEW (S5c): present only when CHAT_FEEDBACK_ENABLED is on; true on exactly one answer per adult (the 3rd answered question, analytics consent active)
   facts_used: Array<{ fact_id; fact_key; label; status; source_tier; value_text: string|null; holding_id: string; check_with_insurer: boolean }>;  // main :730-733
   sources: Array<                                                // main :483,686-696,1207-1217
     | { kind:'fact'; fact_id; fact_key; status; document_id; page: number; quote: string; source_id?; holding_id: string /*NEW*/ }
@@ -517,6 +520,40 @@ App fields with **no producer** (remove from the app zod and from `mock/chat.ts`
 
 `{ hospitals: [{ id, name, address, city, pincode, cashless: boolean }] }`. With no confirmed insurer: `{ hospitals: [], reason: 'insurer_unknown' }`. A pincode that is not 6 digits gets 400. (main `holding-hospitals-routes.js:1-5`)
 
+### 10.5 H4 thumbs feedback (NEW, S5b)
+
+`PUT /api/v1/chat/turns/{turnId}/feedback`. Off unless `CHAT_FEEDBACK_ENABLED` is exactly `true`: the app turns nothing on until the flag is on.
+
+- Body: `{ value: 'up'|'down'; reasons?: Array<'wrong_answer'|'not_clear'|'did_not_answer'|'wrong_source'|'too_long'> }`. At most 3 reasons, and only with `'down'`.
+- 200: `{ feedback: { turn_id; value; reasons: string[]; updated_at }, changed: boolean }`.
+- Errors:
+  - 400 `CHAT_REQUEST_INVALID`
+  - 404 `CHAT_TURN_NOT_FOUND`
+  - 429 `CHAT_FEEDBACK_RATE_LIMITED` (30 per minute per adult)
+  - 503 `CHAT_FEEDBACK_DISABLED`
+  - 503 `MEMORY_DISABLED`
+- Idempotent, last write wins: send the current state; a resend is safe and returns `changed: false`. No free-text field exists, and a key other than `value` and `reasons` is refused.
+- Show the control only on turns that have a `turn_id`, and only to the owner. A member, a user turn, a missing turn and another household's turn all get the same 404.
+- The server sends the `answer_feedback` analytics event (`value`, and the turn's stored `verdict` and `fallback` when it has them) through the consent-gated outbox. The app sends nothing to PostHog.
+
+### 10.6 H5 NPS prompt (NEW, S5c)
+
+The backend decides when to ask: the `answer` event carries `nps_due: true` on exactly one answer per adult (the 3rd answered question, with analytics consent active, an owner only). Draw your own 0-10 control then; there is no PostHog-hosted survey and no client-side PostHog call.
+
+`POST /api/v1/chat/nps`. Off with 503 `CHAT_FEEDBACK_DISABLED` unless `CHAT_FEEDBACK_ENABLED` is exactly `true`.
+
+- Body: `{ score: 0..10 } | { dismissed: true }`. Exactly one key; any other key is refused.
+- 200: `{ nps: { closed: 'answered' | 'dismissed' } }`. Sending the same outcome again is 200 and changes nothing.
+- Errors: 409 `CHAT_NPS_NOT_DUE` (no prompt was shown to this adult), 409 `CHAT_NPS_CLOSED` (closed with the other outcome), plus the 400 `CHAT_REQUEST_INVALID`, 429 `CHAT_FEEDBACK_RATE_LIMITED` (10 per minute per adult), 503 `CHAT_FEEDBACK_DISABLED` and 503 `MEMORY_DISABLED` codes of H4.
+- The score goes through the consent-gated outbox as `nps_answered { score }` (or `nps_dismissed {}`) and is never stored in the backend database.
+
+### 10.7 Analytics events (S5)
+
+`answer_shown`, `answer_feedback`, `nps_answered` and `nps_dismissed` are **server-side** outbox events. The app allow-list mirror (`src/lib/analytics-allowlist.ts`, its drift test, `analytics-events.js:5`) adds them in the same release. Rollout order (binding):
+1. The app BFF adds H4, H5 and `npsDue` to its zod, plus the mirror.
+2. S5a-S5c merge (flag off).
+3. The owner sets `CHAT_FEEDBACK_ENABLED=true`.
+
 ---
 
 ## 11. Multi-policy readiness
@@ -542,7 +579,7 @@ Rule: an app mock returns bytes that equal a backend-produced fixture for the sa
 | `src/adapters/mock/setup.ts` (new) | every S4 variant (W queued and running, P1 with uin and with null uin, P2 with each fallback reason, P3, P4, P5), S5 errors (409, 400, 403 consent) | RM3.1 |
 | `src/adapters/mock/covers.ts` | U7, S1-S3, P1, P6; drop the "never a UIN" exception only for the setup item | RM3.1 |
 | `src/adapters/mock/profile.ts` | P2 cover-profile, P4 | RM3.1 |
-| `src/adapters/mock/chat.ts` | meta including `digest`, `stage`, `answer` with `elapsedMs`, card `followups`, no `call_insurer`, no `citations`/`truncated` | RM4.0, RM4.1 |
+| `src/adapters/mock/chat.ts` | meta including `digest`, `stage`, `answer` with `elapsedMs`, card `followups`, no `call_insurer`, no `citations`/`truncated`; `npsDue`, H4 and H5 from the `chat-feedback`, `chat-nps` and `turn-nps-due` fixtures (S5) | RM4.0, RM4.1, S5 |
 | `src/adapters/mock/uploads.ts` | U2-U5 states and codes | none (EXISTS) |
 | `src/adapters/mock/user-data.ts`, `mock/evidence.ts`, `mock/reference.ts`, `mock/scenarios.ts`, `mock/index.ts` | unchanged; re-check against the fixtures once | RM0.7 audit (Haiku) |
 

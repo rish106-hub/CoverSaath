@@ -1,0 +1,87 @@
+[
+  {
+    "event": "meta",
+    "data": {
+      "thread_id": "<threadId>",
+      "intent": "waiting_period",
+      "retrieval_mode": "facts_only",
+      "facts_available": 1,
+      "open_conflicts": 0
+    }
+  },
+  {
+    "event": "delta",
+    "data": {
+      "text": "30 days initial waiting period (from the insurer"
+    }
+  },
+  {
+    "event": "delta",
+    "data": {
+      "text": "'s published terms)."
+    }
+  },
+  {
+    "event": "answer",
+    "data": {
+      "turn_id": "<turn_id>",
+      "status": "evidence_found",
+      "intent": "waiting_period",
+      "answer": "30 days initial waiting period (from the insurer's published terms).",
+      "answer_source": "deterministic",
+      "facts_used": [
+        {
+          "fact_id": "<factId:waiting_initial>",
+          "fact_key": "waiting_initial",
+          "label": "How long is the initial waiting period?",
+          "status": "reviewed_reference",
+          "source_tier": "ida_wording",
+          "value_text": "30 days",
+          "holding_id": "<holdingId>",
+          "check_with_insurer": false
+        }
+      ],
+      "sources": [],
+      "card": {
+        "contract": "answer-card/v1",
+        "status": "evidence_found",
+        "verdict": "unknown",
+        "ruleResultId": null,
+        "headline": "30 days initial waiting period (from the insurer's published terms).",
+        "explanation": "",
+        "conditions": [],
+        "sources": [
+          {
+            "id": "<sourceId:0>",
+            "factIds": [
+              "<factId:waiting_initial>"
+            ],
+            "tier": "ida_wording",
+            "status": "reviewed_reference",
+            "view": null,
+            "page": null,
+            "clause": null,
+            "quote": "30 days",
+            "holdingId": "<holdingId>"
+          }
+        ],
+        "gaps": [],
+        "actions": [],
+        "followups": [],
+        "speech": null,
+        "answer": "30 days initial waiting period (from the insurer's published terms).",
+        "legalReview": "pending"
+      },
+      "computed": null,
+      "open_conflicts": [],
+      "audio_retained": false,
+      "created_at": "2026-12-01T00:00:00.000Z",
+      "elapsed_ms": 0,
+      "nps_due": true
+    }
+  },
+  {
+    "event": "done",
+    "data": {}
+  }
+]

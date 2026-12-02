@@ -1,0 +1,9 @@
+{
+  "status": 409,
+  "body": {
+    "error": {
+      "code": "CHAT_NPS_CLOSED",
+      "message": "The survey is already closed."
+    }
+  }
+}

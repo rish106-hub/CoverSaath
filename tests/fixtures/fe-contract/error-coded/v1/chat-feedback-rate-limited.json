@@ -1,0 +1,9 @@
+{
+  "status": 429,
+  "body": {
+    "error": {
+      "code": "CHAT_FEEDBACK_RATE_LIMITED",
+      "message": "Too much feedback. Wait a moment and try again."
+    }
+  }
+}

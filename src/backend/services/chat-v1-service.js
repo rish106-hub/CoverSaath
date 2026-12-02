@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
+import { CHAT_NPS_REQUEST_KEYS, CHAT_FEEDBACK_REASONS, CHAT_FEEDBACK_REASONS_MAX, CHAT_FEEDBACK_REQUEST_KEYS, CHAT_FEEDBACK_VALUES, CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
+import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
+import { turnOutcome } from './chat-turn-outcome.js';
+import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
@@ -63,6 +66,8 @@ const KEYWORD_K = 3;
 const MAX_CASE_DOCUMENTS = 20;
 const MAX_HOLDINGS = 20;
 const DELTA_CHARS = 48;
+const FEEDBACK_PER_MINUTE = 30;
+const NPS_PER_MINUTE = 10;
 
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 const invalid = message => coded('CHAT_REQUEST_INVALID', message, 400);
@@ -419,7 +424,7 @@ export function stripLeadingYesNo(text) {
   return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -429,6 +434,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
+  // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
+  const feedbackOn = () => env.CHAT_FEEDBACK_ENABLED === 'true';
+  // Shared across API machines through `limitStore` (ADR 0014 D9); a limiter database failure stays a 503 and fails closed (D11).
+  const feedbackLimiter = createSharedWindowLimiter({ limit: feedbackPerMinute, store: limitStore, clock: () => clock().getTime() });
+  const npsLimiter = createSharedWindowLimiter({ limit: npsPerMinute, store: limitStore, clock: () => clock().getTime() });
 
   // The insurer and plan names the person confirmed (policy_profiles, sealed), one line per holding. No model, no passage search; never a UIN.
   async function holdingNameLines({ householdId, holdingIds }) {
@@ -808,6 +818,53 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
   return Object.freeze({
     enabled: () => memoryEnabled(env),
+    feedbackOn,
+
+    /**
+     * Closes the NPS prompt (S5c): { score: 0..10 } or { dismissed: true }. The order of the checks is the contract: memory switch, feedback switch,
+     * rate limit, body, then the repository. The score is returned to the route only so it can go to the consent-gated outbox; it is never stored.
+     */
+    async answerNps({ principal, body }) {
+      requireEnabled();
+      if (!feedbackOn()) throw coded('CHAT_FEEDBACK_DISABLED', 'Chat feedback is disabled.', 503);
+      try { await npsLimiter.check(`chat-nps:${principal.adultId}`); } catch (error) {
+        if (error?.status === 429) throw coded('CHAT_FEEDBACK_RATE_LIMITED', 'Too many requests. Wait a moment and try again.', 429);
+        throw error;
+      }
+      const input = only(body, CHAT_NPS_REQUEST_KEYS, 'The request');
+      const hasScore = Object.hasOwn(input, 'score');
+      const hasDismissed = Object.hasOwn(input, 'dismissed');
+      if (hasScore === hasDismissed) throw invalid('Send either a score or dismissed.');
+      if (hasScore && !(Number.isInteger(input.score) && input.score >= 0 && input.score <= 10)) throw invalid('score must be a whole number from 0 to 10.');
+      if (hasDismissed && input.dismissed !== true) throw invalid('dismissed must be true.');
+      const how = hasScore ? 'answered' : 'dismissed';
+      const closed = await chatRepository.closeNps({ adultId: principal.adultId, how, at: clock().toISOString() });
+      return { body: { nps: { closed: how } }, householdId: closed.householdId, score: hasScore ? input.score : null, changed: closed.changed };
+    },
+
+    /**
+     * Thumbs up or down on one assistant turn (S5b), owner only, last write wins. The order of the checks is the contract: memory switch, feedback
+     * switch, id shape, rate limit, body, then the repository (ownership). Every refusal of the turn is the same 404, and a bad body is never echoed.
+     */
+    async setFeedback({ principal, turnId, body }) {
+      requireEnabled();
+      if (!feedbackOn()) throw coded('CHAT_FEEDBACK_DISABLED', 'Chat feedback is disabled.', 503);
+      if (typeof turnId !== 'string' || !ID.test(turnId)) throw coded('CHAT_TURN_NOT_FOUND', 'The chat turn was not found.', 404);
+      try { await feedbackLimiter.check(`chat-feedback:${principal.adultId}`); } catch (error) {
+        if (error?.status === 429) throw coded('CHAT_FEEDBACK_RATE_LIMITED', 'Too much feedback. Wait a moment and try again.', 429);
+        throw error;
+      }
+      const input = only(body, CHAT_FEEDBACK_REQUEST_KEYS, 'The request');
+      if (!CHAT_FEEDBACK_VALUES.includes(input.value)) throw invalid('value is invalid.');
+      const reasons = input.reasons ?? [];
+      if (!Array.isArray(reasons) || reasons.length > CHAT_FEEDBACK_REASONS_MAX || reasons.some(reason => !CHAT_FEEDBACK_REASONS.includes(reason))) throw invalid('reasons are invalid.');
+      if (reasons.length > 0 && input.value !== 'down') throw invalid('reasons go with a down value only.');
+      const saved = await chatRepository.setFeedback({ turnId, adultId: principal.adultId, value: input.value, reasons });
+      return {
+        body: { feedback: { turn_id: saved.row.turn_id, value: saved.row.value, reasons: [...saved.row.reasons], updated_at: saved.row.updated_at }, changed: saved.changed },
+        householdId: saved.householdId, value: saved.row.value, verdict: saved.verdict, fallback: saved.fallbackKind, changed: saved.changed,
+      };
+    },
 
     async createThread({ principal, body }) {
       requireEnabled();
@@ -1024,19 +1081,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
-            if (isRegistryIdQuestion(declineAsked)) holdingLines = [REGISTRY_ID_ANSWER];
-            else if (claimDecisionDeclines(declineAsked)) holdingLines = [CLAIM_DECISION_ANSWER];
+            // S5a: which decline (if any) produced holdingLines, stored on the assistant turn. Memory, identity and history branches are answers, so they leave it null.
+            let declineKind = null;
+            if (isRegistryIdQuestion(declineAsked)) { holdingLines = [REGISTRY_ID_ANSWER]; declineKind = 'registry_id'; }
+            else if (claimDecisionDeclines(declineAsked)) { holdingLines = [CLAIM_DECISION_ANSWER]; declineKind = 'claim_decision'; }
             else if (memoryAnswer !== null) holdingLines = memoryAnswer.lines.map(line => line.text);
-            else if (isPersonalDataQuestion(declineAsked)) holdingLines = [PERSONAL_DATA_ANSWER];
-            else if (scopeDecline(declineAsked) === 'medical_advice') holdingLines = [MEDICAL_ADVICE_ANSWER];
-            else if (scopeDecline(declineAsked) === 'other_insurer') holdingLines = [SCOPE_SENTENCE];
-            else if (scopeDecline(declineAsked) === 'product_advice') holdingLines = [PRODUCT_ADVICE_ANSWER];
-            else if (schedulePointerAnswer(declineAsked) !== null) holdingLines = [schedulePointerAnswer(declineAsked)];
+            else if (isPersonalDataQuestion(declineAsked)) { holdingLines = [PERSONAL_DATA_ANSWER]; declineKind = 'personal_data'; }
+            else if (scopeDecline(declineAsked) === 'medical_advice') { holdingLines = [MEDICAL_ADVICE_ANSWER]; declineKind = 'medical_advice'; }
+            else if (scopeDecline(declineAsked) === 'other_insurer') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'other_insurer'; }
+            else if (scopeDecline(declineAsked) === 'product_advice') { holdingLines = [PRODUCT_ADVICE_ANSWER]; declineKind = 'product_advice'; }
+            else if (schedulePointerAnswer(declineAsked) !== null) { holdingLines = [schedulePointerAnswer(declineAsked)]; declineKind = 'schedule_pointer'; }
             // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
-            else if (scopeDecline(declineAsked) === 'off_topic') holdingLines = [SCOPE_SENTENCE];
+            else if (scopeDecline(declineAsked) === 'off_topic') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'off_topic'; }
             else if (mayReadFacts && isIdentityQuestion(declineAsked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
             else if (isHistoryQuestion(declineAsked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
-            else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
+            else if (routedOnly('out_of_scope')) { holdingLines = [SCOPE_SENTENCE]; declineKind = 'out_of_scope'; }
             else holdingLines = [];
             // S3b: a bill above the largest held sum insured also needs restoration and bonus facts. It runs after every decline above (holdingLines is
             // settled), reads the person's own words (the router canonical may drop the amounts) and never touches classifyChatMessage, so PAYOUT_CALC still fires.
@@ -1440,6 +1499,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // removes the turn.
             const candidateIds = resolved.hits.filter(hit => hit.memberId === null).flatMap(hit => members.filter(member => member.relation === hit.relation).map(member => member.id));
             const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id, ...candidateIds].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
+            // S5a: how the turn ended, stored with it (migration 080). A digest answer ran no fallback model, so its model result is ignored.
+            const outcome = turnOutcome({ declineKind, guardReleased: guarded?.released !== false, model: digestAnswer ? null : model, modelStatus: assistantMeta.modelStatus, status });
+            const cardVerdict = ANSWER_CARD_VERDICTS.includes(guarded?.card?.verdict) ? guarded.card.verdict : 'unknown';
             state.committing = true;
             const stored = await chatRepository.appendExchange({
               householdId, threadId,
@@ -1449,10 +1511,25 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 tokensIn: (assistantMeta.tokensIn ?? 0) + (spent?.tokensIn ?? 0), tokensOut: (assistantMeta.tokensOut ?? 0) + (spent?.tokensOut ?? 0),
                 costPaise: (assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0) ? Math.ceil(((assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0)) * (Number(env.COST_PAISE_PER_USD) > 0 ? Number(env.COST_PAISE_PER_USD) : 9000)) : 0,
                 latencyMs: Date.now() - startedAt,
+                verdict: cardVerdict, fallbackKind: outcome.kind, fallbackDetail: outcome.detail,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
               trace: { mode, holdingIds: memoryAnswer ? [...new Set([...context.holdingIds, ...memoryAnswer.trace.holdingIds])] : context.holdingIds, factIds: memoryAnswer ? [...new Set([...factIds, ...memoryAnswer.trace.factIds])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...memberTraceIds, ...(memoryAnswer?.intent === 'member' ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
             });
+
+            // S5c: the once-per-adult NPS prompt. Only an owner's answered turn counts (not a decline, a not-found or a failed model turn), and only with the
+            // flag on, so a flag-off or non-owner turn runs no NPS query. The prompt needs analytics consent because its answer can only be sent through the
+            // consent-gated outbox. Any failure here leaves nps_due false: the turn is already stored and never fails on this step.
+            let npsDue = false;
+            if (feedbackOn() && outcome.kind === 'none' && status === 'evidence_found' && mayReadFacts) {
+              try {
+                const mayShow = Boolean(analytics?.enabled()) && await analytics.repository.hasConsent(householdId);
+                npsDue = (await chatRepository.noteAnsweredTurn({ householdId, adultId: principal.adultId, mayShow, at: clock().toISOString() })).due;
+              } catch (error) {
+                npsDue = false;
+                try { onEvent?.({ event: 'chat_nps_check_failed', code: typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{2,60}$/.test(error.code) ? error.code : 'CHAT_NPS_CHECK_FAILED' }); } catch { /* logging never breaks a turn */ }
+              }
+            }
 
             for (let at = 0; at < text.length; at += DELTA_CHARS) emit('delta', { text: text.slice(at, at + DELTA_CHARS) });
             emit('answer', {
@@ -1466,12 +1543,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               open_conflicts: context.conflicts.filter(item => byKey.has(item.factKey)).map(item => ({ conflict_id: item.id, fact_key: item.factKey, holding_id: item.holdingId })),
               audio_retained: audioDocumentId !== null, created_at: clock().toISOString(),
               elapsed_ms: Math.max(0, Math.trunc(clock().getTime() - state.turnStartedMs)),
+              ...(feedbackOn() ? { nps_due: npsDue } : {}),
             });
             emit('done', {});
             // Counts for product analytics (ADR 0033). The route reads this; it is never sent to the client.
             return Object.freeze({
               householdId, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', provider: ANALYTICS_PROVIDERS.includes(assistantMeta.provider) ? assistantMeta.provider : 'none',
               tokens: (assistantMeta.tokensIn ?? 0) + (assistantMeta.tokensOut ?? 0) + (spent?.tokensIn ?? 0) + (spent?.tokensOut ?? 0), ms: Date.now() - startedAt, factsUsed: usedFacts.length,
+              verdict: cardVerdict, fallback: outcome.kind, source: answerSource, feedback: feedbackOn(),
             });
           } catch (error) {
             const failure = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{2,60}$/.test(error.code) ? error.code : 'CHAT_TURN_FAILED';

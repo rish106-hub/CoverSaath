@@ -39,6 +39,13 @@ const PLAIN = {
   },
   chat_turns: {
     'closed vocabulary: turn role, input kind, intent label, answer source, provider and model id; no content (content and transcript are sealed)': ['role', 'input_kind', 'intent', 'answer_source', 'provider', 'model'],
+    'closed vocabulary: card verdict, fallback kind and its closed detail code': ['verdict', 'fallback_kind', 'fallback_detail'],
+  },
+  chat_turn_feedback: {
+    'closed vocabulary: thumbs value and closed reason codes; no free text (migration 081)': ['value', 'reasons'],
+  },
+  chat_nps_prompts: {
+    'closed vocabulary: how the once-per-adult NPS prompt was closed (answered or dismissed); the score itself is never stored (migration 082)': ['closed_how'],
   },
   retrieval_traces: {
     'closed vocabulary and ids only (holding, fact, chunk and conflict ids), no content': ['mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],
@@ -212,6 +219,7 @@ const PLAIN = {
 const PLAIN_NUMBERS = {
   memory_chunks: { 'token count of the redacted passage, no content': ['token_count'] },
   chat_turns: { 'turn order, token counts, cost in paise and latency of one answer, no content': ['turn_index', 'tokens_in', 'tokens_out', 'cost_paise', 'latency_ms'] },
+  chat_nps_prompts: { 'count of answered questions that decides when the once-per-adult NPS prompt is shown; no content (migration 082)': ['answered_count'] },
   provider_calls: { 'token counts and cost in paise, no content': ['input_tokens', 'output_tokens', 'cost_paise'] },
   policy_slot_payments: {
     'the fixed slot price charged, in paise': ['amount_paise'],

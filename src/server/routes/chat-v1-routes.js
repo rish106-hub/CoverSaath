@@ -6,15 +6,38 @@ import { readBody } from '../http/request.js';
 //
 //   POST /api/v1/chat/threads                body { household_id, holding_id? }                              -> 201 { thread }
 //   POST /api/v1/chat/threads/{id}/turns     body { message, input_kind?, audio_document_id?, procedure? }  -> 200 text/event-stream
+//   POST /api/v1/chat/nps                    body { score: 0..10 } or { dismissed: true }                     -> 200 { nps: { closed } }
+//                                            (S5c; owner only; the score goes only to the consent-gated outbox, never to our database)
+//   PUT  /api/v1/chat/turns/{id}/feedback    body { value: 'up'|'down', reasons? }                            -> 200 { feedback, changed }
+//                                            (S5b; owner only; off with 503 CHAT_FEEDBACK_DISABLED unless CHAT_FEEDBACK_ENABLED is exactly "true")
 //
 // The turn is validated and authorised first (errors are ordinary JSON). The stream then carries events meta, delta*, answer, done
 // (or one error event). The server layer writes the stream; this handler returns { status: 200, sse } where sse(write) runs the turn.
 
 const THREADS = '/api/v1/chat/threads';
 const TURNS = /^\/api\/v1\/chat\/threads\/([^/]+)\/turns$/;
+const NPS = '/api/v1/chat/nps';
+const FEEDBACK = /^\/api\/v1\/chat\/turns\/([^/]+)\/feedback$/;
 
 export async function handleChatV1Route({ req, url, principal, services }) {
+  // The feedback PUT is handled before the POST-only guard; the POST paths below are byte-identical to before.
+  const feedbackPath = FEEDBACK.exec(url.pathname);
+  if (feedbackPath && req.method === 'PUT') {
+    const chat = services.chatV1;
+    const result = await chat.setFeedback({ principal, turnId: feedbackPath[1], body: await readBody(req, { limitBytes: 512 }) });
+    // Only a write that changed the row is an analytics event, so a resend never counts twice. Closed values only (ADR 0033); a turn from before S5a has no outcome to send.
+    if (result.changed) {
+      void services.analytics?.track({ householdId: result.householdId, event: 'answer_feedback', properties: { value: result.value, ...(result.verdict ? { verdict: result.verdict } : {}), ...(result.fallback ? { fallback: result.fallback } : {}) } });
+    }
+    return { status: 200, body: result.body };
+  }
   if (req.method !== 'POST') return null;
+  if (url.pathname === NPS) {
+    const result = await services.chatV1.answerNps({ principal, body: await readBody(req, { limitBytes: 256 }) });
+    // A resend of the same outcome changes nothing and sends nothing, so the score is counted once.
+    if (result.changed) void services.analytics?.track({ householdId: result.householdId, event: result.score === null ? 'nps_dismissed' : 'nps_answered', properties: result.score === null ? {} : { score: result.score } });
+    return { status: 200, body: result.body };
+  }
   const turn = TURNS.exec(url.pathname);
   if (url.pathname !== THREADS && !turn) return null;
   const chat = services.chatV1;
@@ -27,6 +50,8 @@ export async function handleChatV1Route({ req, url, principal, services }) {
       // Product analytics (ADR 0033): intent, provider id, counts and a duration. Never the message or the answer.
       if (summary) {
         void services.analytics?.track({ householdId: summary.householdId, event: 'chat_turn', properties: { intent: summary.intent, provider: summary.provider, tokens: summary.tokens, ms: summary.ms, facts_used: summary.factsUsed } });
+        // S5c: the outcome of the stored turn, closed values only. With the flag off nothing is sent (same gate as nps_due).
+        if (summary.feedback) void services.analytics?.track({ householdId: summary.householdId, event: 'answer_shown', properties: { verdict: summary.verdict, fallback: summary.fallback, source: summary.source } });
       }
     },
   };

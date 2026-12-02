@@ -1,4 +1,4 @@
-// Product analytics event allowlist (complete.md section 4, D6, ADR 0033). Ten server-side events; each names the only property keys it may
+// Product analytics event allowlist (complete.md section 4, D6, ADR 0033). Fourteen server-side events; each names the only property keys it may
 // carry and the closed shape of each value (a closed vocabulary or a bounded whole number). No free text, name, policy number, UIN or
 // amount ever fits: a key that is not listed, or a value that does not match its shape, rejects the whole event.
 //
@@ -28,6 +28,20 @@ export const ANALYTICS_EVENTS = Object.freeze({
     provider: oneOf('none', 'anthropic', 'gemini', 'deepseek', 'kimi', 'openai'),
     tokens: count(10_000_000), ms: count(3_600_000), facts_used: count(1000),
   }),
+  // Thumbs on an answer (S5b): the value plus the answer's stored verdict and fallback kind (closed values only), so the helpful rate splits by fallback with no join.
+  answer_feedback: Object.freeze({
+    value: oneOf('up', 'down'),
+    verdict: oneOf('covered', 'not_covered', 'partly_covered', 'depends', 'unknown'),
+    fallback: oneOf('none', 'not_found', 'model_unknown', 'invalid_schema', 'model_error', 'model_uncited', 'guard_dropped', 'decline'),
+  }),
+  // Answer outcome and NPS (S5c). answer_shown follows every stored turn; the NPS score is a whole number clamped to 10 and never stored in our database.
+  answer_shown: Object.freeze({
+    verdict: oneOf('covered', 'not_covered', 'partly_covered', 'depends', 'unknown'),
+    fallback: oneOf('none', 'not_found', 'model_unknown', 'invalid_schema', 'model_error', 'model_uncited', 'guard_dropped', 'decline'),
+    source: oneOf('model', 'deterministic'),
+  }),
+  nps_answered: Object.freeze({ score: count(10) }),
+  nps_dismissed: Object.freeze({}),
   voice_turn: Object.freeze({ seconds: count(3600) }),
   hospital_search: Object.freeze({ results: count(1000) }),
 });

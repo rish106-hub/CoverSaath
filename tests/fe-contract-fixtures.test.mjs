@@ -317,6 +317,114 @@ test('fe-contract: a verdict turn (switch on) leads with the code-owned No and m
   checkFixture('chat-sse/v1', 'turn-verdict-day-one', w.ids.scrub(frames));
 });
 
+// S5b: thumbs feedback on a chat answer (PUT /chat/turns/{id}/feedback, flag CHAT_FEEDBACK_ENABLED). The same real route and turn service as above; the
+// fixtures are written by this test's own writer (UPDATE_FE_FIXTURES=1), never by hand, from the synthetic family L1 only.
+test('fe-contract: chat feedback v1 (put, replay, reasons) and its error bodies match the committed fixtures', opts, async t => {
+  const env = { ...ENV };
+  const w = await world(t, { env });
+  const { a, holding, services, pool } = w;
+  await pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+  await insertProfile(w);
+  const wording = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
+    scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+  await services.memoryFacts.insertFact({
+    householdId: a.household, holdingId: holding.id, factKey: 'waiting_initial', tier: 'ida_wording', status: 'reviewed_reference', value: { value: { days: 30 }, alternatives: [] },
+    consentGrantId: wording, provenance: { sourceDocumentId: a.document }, referenceRef: { refId: 'ref-1', cacheKey: 'cache-1', version: '1', quote: 'as published' },
+  });
+  const created = await w.call('/api/v1/chat/threads', { method: 'POST', body: { household_id: a.household, holding_id: holding.id } });
+  assert.equal(created.status, 201, created.text);
+  const turn = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', body: { message: 'What is the initial waiting period on my policy?' } });
+  assert.equal(turn.status, 200, turn.text);
+  const turnId = parseSse(turn.text).find(frame => frame.event === 'answer').data.turn_id;
+  w.ids.register(turnId, '<turn_id>');
+  const put = body => w.call(`/api/v1/chat/turns/${turnId}/feedback`, { method: 'PUT', body });
+  const record = (contract, name, result) => checkFixture(contract, name, { status: result.status, body: w.ids.scrub(result.data) });
+
+  // Flag off first: the route answers 503 and stores nothing.
+  const disabled = await put({ value: 'up' });
+  assert.deepEqual([disabled.status, disabled.data.error.code], [503, 'CHAT_FEEDBACK_DISABLED']);
+  record('error-coded/v1', 'chat-feedback-disabled', disabled);
+  env.CHAT_FEEDBACK_ENABLED = 'true';
+
+  const up = await put({ value: 'up' });
+  assert.deepEqual([up.status, up.data.changed], [200, true]);
+  record('chat-feedback/v1', 'put-up', up);
+  const replay = await put({ value: 'up' });
+  assert.deepEqual([replay.status, replay.data.changed], [200, false]);
+  record('chat-feedback/v1', 'put-replay-unchanged', replay);
+  const down = await put({ value: 'down', reasons: ['not_clear', 'wrong_answer'] });
+  assert.deepEqual([down.status, down.data.changed, down.data.feedback.reasons], [200, true, ['not_clear', 'wrong_answer']]);
+  record('chat-feedback/v1', 'put-down-reasons', down);
+
+  const invalid = await put({ value: 'down', comment: 'free text is refused' });
+  assert.deepEqual([invalid.status, invalid.data.error.code], [400, 'CHAT_REQUEST_INVALID']);
+  record('error-coded/v1', 'chat-feedback-invalid', invalid);
+  const missing = await w.call('/api/v1/chat/turns/turn-does-not-exist/feedback', { method: 'PUT', body: { value: 'up' } });
+  assert.deepEqual([missing.status, missing.data.error.code], [404, 'CHAT_TURN_NOT_FOUND']);
+  record('error-coded/v1', 'chat-turn-not-found', missing);
+  // The limit is 30 a minute per adult; five calls are already counted (the 503 is refused before the limiter).
+  for (let i = 0; i < 25; i += 1) assert.equal((await put({ value: 'down' })).status, 200);
+  const limited = await put({ value: 'up' });
+  assert.deepEqual([limited.status, limited.data.error.code], [429, 'CHAT_FEEDBACK_RATE_LIMITED']);
+  record('error-coded/v1', 'chat-feedback-rate-limited', limited);
+});
+
+// S5c: the once-per-adult NPS prompt. The backend decides when (nps_due on the 3rd answered question, analytics consent active) and POST /chat/nps closes it.
+// Fixtures are written by this test's own writer (UPDATE_FE_FIXTURES=1), never by hand, from the synthetic family L1 only.
+test('fe-contract: nps_due on the third answered turn and the NPS route (answered, dismissed, errors) match the committed fixtures', opts, async t => {
+  const env = { ...ENV, CHAT_FEEDBACK_ENABLED: 'true', ANALYTICS_ENABLED: 'true', ANALYTICS_DISTINCT_ID_SALT: 'test-analytics-salt-not-a-secret' };
+  const prepare = async () => {
+    const w = await world(t, { env });
+    const { a, holding, services, pool } = w;
+    await pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+    await insertProfile(w);
+    await insert(pool, 'consent_grants', { id: 'an-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'analytics' });
+    await insert(pool, 'consent_scopes', { id: 'an-a-scope', consent_grant_id: 'an-a', resource_type: 'household', action: 'share', data_category: 'usage_events', recipient: 'posthog' });
+    const wording = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
+      scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+    await services.memoryFacts.insertFact({
+      householdId: a.household, holdingId: holding.id, factKey: 'waiting_initial', tier: 'ida_wording', status: 'reviewed_reference', value: { value: { days: 30 }, alternatives: [] },
+      consentGrantId: wording, provenance: { sourceDocumentId: a.document }, referenceRef: { refId: 'ref-1', cacheKey: 'cache-1', version: '1', quote: 'as published' },
+    });
+    const created = await w.call('/api/v1/chat/threads', { method: 'POST', body: { household_id: a.household, holding_id: holding.id } });
+    assert.equal(created.status, 201, created.text);
+    w.ids.register(created.data.thread.id, '<threadId>');
+    const answered = async () => {
+      const turn = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', body: { message: 'What is the initial waiting period on my policy?' } });
+      assert.equal(turn.status, 200, turn.text);
+      return parseSse(turn.text);
+    };
+    return { w, answered, nps: body => w.call('/api/v1/chat/nps', { method: 'POST', body }) };
+  };
+  const record = (w, contract, name, result) => checkFixture(contract, name, { status: result.status, body: w.ids.scrub(result.data) });
+
+  const one = await prepare();
+  const early = await one.nps({ score: 9 });
+  assert.deepEqual([early.status, early.data.error.code], [409, 'CHAT_NPS_NOT_DUE']);
+  record(one.w, 'error-coded/v1', 'chat-nps-not-due', early);
+  const flags = [];
+  let third;
+  for (let i = 0; i < 3; i += 1) { third = await one.answered(); flags.push(third.find(frame => frame.event === 'answer').data.nps_due); }
+  assert.deepEqual(flags, [false, false, true]);
+  for (const frame of third) for (const key of ['turn_id', 'message_id']) one.w.ids.register(frame.data?.[key], `<${key}>`);
+  const answer = third.find(frame => frame.event === 'answer').data;
+  for (const fact of answer.facts_used ?? []) one.w.ids.register(fact.fact_id, `<factId:${fact.fact_key}>`);
+  answer.card.sources.forEach((source, index) => one.w.ids.register(source.id, `<sourceId:${index}>`));
+  checkFixture('chat-sse/v1', 'turn-nps-due', one.w.ids.scrub(third));
+  const scored = await one.nps({ score: 9 });
+  assert.deepEqual([scored.status, scored.data], [200, { nps: { closed: 'answered' } }]);
+  record(one.w, 'chat-nps/v1', 'answered', scored);
+
+  const two = await prepare();
+  for (let i = 0; i < 3; i += 1) await two.answered();
+  const dismissed = await two.nps({ dismissed: true });
+  assert.deepEqual([dismissed.status, dismissed.data], [200, { nps: { closed: 'dismissed' } }]);
+  record(two.w, 'chat-nps/v1', 'dismissed', dismissed);
+  const closed = await two.nps({ score: 9 });
+  assert.deepEqual([closed.status, closed.data.error.code], [409, 'CHAT_NPS_CLOSED']);
+  record(two.w, 'error-coded/v1', 'chat-nps-closed', closed);
+});
+
 // RM2.5 (T4): the cover profile of the synthetic household with two holdings. Holding 1 is at confirm_people with one confirmed person and
 // facts of every kind (own PDF reading, conflicting, owner statement, unknown); holding 2 is ready. The route output is the only producer.
 test('fe-contract: cover-profile v1 matches the committed fixture and refuses a stranger like a missing household', opts, async t => {
