@@ -197,6 +197,7 @@ Chat flags in production on 2026-12-02:
 | `CHAT_CONTACT_MEMBERS_ENABLED` | on | Helpline and who-is-covered from memory (S4) |
 | `CHAT_ROUTER_ENABLED` | on | Model source router |
 | `CHAT_CASE_RETRIEVAL_ENABLED` | on | Story-focused retrieval and over-cap bill facts (S3) |
+| `CHAT_PED_CONTEXT_ENABLED` | off | PED wait per member on disease and case answers (S7) |
 | `CHAT_ANSWER_REPAIR_ENABLED` | off | Trim filler sentences instead of rejecting as `invalid_schema` |
 | `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); stays off until the consent fix lands |
 
