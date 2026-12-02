@@ -143,3 +143,9 @@ test('must keep: pinned replies are identical with the flag on and off', async (
     assert.deepEqual(on.answer.card, off.answer.card, question);
   }
 });
+
+test('review round 2: only a cover word before an amount marks it as the cover; "bima" is a cover word', () => {
+  const facts = [{ factKey: 'sum_insured', value: { amountMinor: 1_300_000 * 100 } }];
+  for (const question of ['Bill 18 lakh, cover 15 lakh', 'Bill 18 lakh, SI 15 lakh', 'Bill 18 lakh cover hoga kya?']) assert.equal(isOverCapQuestion({ question, facts }), true, question);
+  for (const question of ['mera bima 15 lakh ka hai, bill 12 lakh', 'My cover is 15 lakh, bill 12 lakh']) assert.equal(isOverCapQuestion({ question, facts }), false, question);
+});

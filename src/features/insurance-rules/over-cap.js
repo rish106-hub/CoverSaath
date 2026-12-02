@@ -19,9 +19,9 @@ const GROUPED = /^\d{1,3}(?:,\d{2,3})+(?:\.\d+)?$/;
 
 // A number right after one of these words is an identifier (claim number, policy number, id), not money.
 const IDENTIFIER_BEFORE = /\b(?:number|no\.?|id|policy)\s*[:#-]?\s*$/i;
-// The person's own cover, not a bill: a cover word within the 3 words before the amount ("my cover is 15 lakh", "sum insured 15 lakh") or the 2 words
-// after it ("15 lakh cover"). The window is asymmetric on purpose: "bill 18 lakh and my cover is 15 lakh" must keep 18 lakh as the bill.
-const COVER_WORD = /\b(?:cover|si|insured)\b/i;
+// The person's own cover, not a bill: a cover word within the 3 words before the amount ("my cover is 15 lakh", "sum insured 15 lakh", "mera bima 15 lakh").
+// Only words before count: "Bill 18 lakh, cover 15 lakh" and "Bill 18 lakh cover hoga kya?" must keep 18 lakh as the bill.
+const COVER_WORD = /\b(?:cover|si|insured|bima)\b/i;
 const wordsOf = text => text.match(/[\p{L}\p{N}]+/gu) ?? [];
 
 function amountsIn(text) {
@@ -34,8 +34,7 @@ function amountsIn(text) {
     const rupees = Number(number.replace(/,/g, '')) * (unit ? UNIT_RUPEES[unit.toLowerCase()] : 1);
     if (!Number.isFinite(rupees)) continue;
     const before = wordsOf(source.slice(0, match.index)).slice(-3).join(' ');
-    const after = wordsOf(source.slice(match.index + match[0].length)).slice(0, 2).join(' ');
-    amounts.push({ minor: Math.round(rupees * 100), isCover: COVER_WORD.test(before) || COVER_WORD.test(after) });
+    amounts.push({ minor: Math.round(rupees * 100), isCover: COVER_WORD.test(before) });
   }
   return amounts;
 }

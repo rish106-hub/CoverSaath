@@ -27,9 +27,10 @@ const MAX_PARTS = 3;
 // A long-standing condition ("diabetes since 2022", "BP for 5 years") raises the pre-existing waiting period, which the story never names, so the focus adds it.
 const PED_PART = 'pre-existing waiting period';
 const DISEASE = String.raw`(?:diabetes|diabetic|sugar|hypertension|hypertensive|blood\s+pressure|bp|thyroid|asthma|cholesterol|arthritis|cancer|copd|epilepsy|migraine|piles)`;
-const DURATION = String.raw`(?:since\s+(?:19|20)\d{2}|for\s+\d+\s+years?|from\s+(?:19|20)\d{2})`;
+// Hinglish too: "sugar 2019 se hai", "BP 5 saal se".
+const DURATION = String.raw`(?:since\s+(?:19|20)\d{2}|for\s+\d+\s+years?|from\s+(?:19|20)\d{2}|(?:19|20)\d{2}\s+se|\d+\s+saal\s+se)`;
 // Only a coverage or claim ask wants the waiting period: "should he stop insulin before surgery" is medical advice, which a decline owns, and its retrieval must not move.
-const COVERAGE_ASK = /\b(?:claims?|covered|cover|paid|pay|approved|admitted|hospitali[sz]ed|reimburse\w*)\b/i;
+const COVERAGE_ASK = /\b(?:claims?|covered|cover|paid|pay|approved|admitted|admit|hospitali[sz]ed|reimburse\w*|milega|milegi)\b/i;
 const LONG_STANDING_DISEASE = new RegExp(String.raw`\b${DISEASE}\b(?:\W+[\p{L}\p{N}]+){0,3}?\W+${DURATION}`, 'iu');
 
 // Weak words count in both raw and stemmed form, as residualTerms does: WEAK holds unstemmed words while contentTerms returns stems.

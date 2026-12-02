@@ -176,3 +176,10 @@ test('repairChatAnswerSentences returns a prefix of the original and changes onl
   const dotted = repairChatAnswerSentences({ answer: 'Dr. Rao runs the network. It is listed in your policy wording. Please see your policy schedule for the details.' });
   assert.equal(dotted?.answer, 'Dr. Rao runs the network. It is listed in your policy wording.');
 });
+
+test('review round 2: filler-looking sentences that carry a condition are never trimmed', () => {
+  for (const sentence of ['Please check your policy schedule for the 2-year waiting period.', 'Please see your policy schedule, as cataract is excluded in year one.', 'Feel free to ask, but it is not payable before 2 years.', 'Let me know if you need the 24-month waiting period details.']) {
+    assert.equal(REPAIR_FILLER.test(sentence), false, sentence);
+  }
+  for (const sentence of ['Hope this helps.', 'Please refer to your policy schedule for more details.', 'Let me know if you have any other questions.']) assert.equal(REPAIR_FILLER.test(sentence), true, sentence);
+});

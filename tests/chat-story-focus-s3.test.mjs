@@ -162,3 +162,7 @@ test('must keep: declines, the contact path and a prompt-injection row give the 
     if (reply) assert.equal(on.answer.answer, reply, question);
   }
 });
+
+test('review round 2: Hinglish duration adds the pre-existing waiting period part', () => {
+  assert.equal(storyFocus('Papa ko sugar 2019 se hai. Admit hue to claim milega?'), 'sugar; pre-existing waiting period');
+});

@@ -294,7 +294,8 @@ function countSentences(value) {
 // pure filler (closed allow-list below). WHY an allow-list and not a block list of condition words: a block list cannot name every way to say "not covered"
 // ("It isn't payable in year one", "Private rooms are disallowed", Hinglish "nahi milega"), and dropping such a sentence leaves a stronger yes. Anything that
 // is not known filler keeps the reject. Characters are never cut.
-export const REPAIR_FILLER = /^(?:i hope (?:this|that) helps|hope (?:this|that) helps|let me know[^.]*|feel free[^.]*|please (?:refer to|check|see) (?:your )?(?:policy|schedule|documents?|policy schedule)[^.]*|this (?:information|answer) is (?:taken|based)[^.]*)\.?$/i;
+// Exact filler only: no open tail, because "Please check your policy schedule for the 2-year waiting period." starts like filler and carries a condition.
+export const REPAIR_FILLER = /^(?:i hope (?:this|that) helps|hope (?:this|that) helps|let me know if you (?:need|have) (?:anything else|more|any (?:other |more |further )?questions)|feel free to ask (?:more|anything else|any (?:other |more |further )?questions)|please (?:refer to|check|see) (?:your|the) (?:policy|policy schedule|schedule|policy wording|policy documents?)(?: for (?:the |more |further )?details)?|this (?:information|answer) is (?:taken from|based on) (?:your|the) (?:policy|policy schedule|policy wording|policy documents?|wording you shared))[.!]?$/i;
 const SENTENCE_BREAK = /(?<=[.!?])\s+(?=[\p{Lu}{"'(\u2018\u201C])/u;
 export function repairChatAnswerSentences(output) {
   if (!output || typeof output !== 'object' || typeof output.answer !== 'string') return null;
