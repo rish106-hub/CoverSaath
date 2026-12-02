@@ -310,3 +310,25 @@ export function buildMemberAnswer({ plan, members, rows, declarations, facts, to
     };
   }
 }
+
+// #393 F1: "who is covered" before the owner has confirmed anyone. The schedule rows read from the upload (state 'read') are listed by their printed
+// relation and page only (never the printed name: an undecided name stays out of chat), labelled as not yet confirmed, with the setup nudge.
+// No row at all: one fixed line. Null when a confirmed row exists (the member table answers that) or every row is not_on_policy.
+export const PRINTED_MEMBERS_NUDGE = 'Confirm who is covered in your policy setup.'; // FOR LEGAL REVIEW
+export const NO_MEMBERS_READ_LINE = 'The list of people covered has not been read from your policy schedule yet.'; // FOR LEGAL REVIEW
+export function buildPrintedMembersAnswer({ rows = [] } = {}) {
+  if (rows.some(isConfirmedRow)) return null;
+  const printed = rows.filter(row => row.state === 'read');
+  if (rows.length > 0 && printed.length === 0) return null;
+  const lines = [];
+  let serial = 0;
+  const add = (text, page = null) => { serial += 1; lines.push({ id: `member-answer:${serial}`, text, source: 'own_pdf', page }); };
+  const holdingIds = [...new Set(rows.map(row => row.holdingId).filter(Boolean))];
+  if (printed.length === 0) { add(NO_MEMBERS_READ_LINE); add(PRINTED_MEMBERS_NUDGE); }
+  else {
+    add(`Your policy schedule lists ${printed.length} ${printed.length === 1 ? 'person' : 'people'}, not yet confirmed by you.`);
+    for (const row of printed) add(`${row.relationPrinted ? labelOfRelation(row.relationPrinted) : 'Person'}${Number.isInteger(row.page) ? `, page ${row.page}` : ''}`, Number.isInteger(row.page) ? row.page : null);
+    add(PRINTED_MEMBERS_NUDGE);
+  }
+  return { kind: 'printed', intent: 'member', lines, actions: [], contacts: {}, ruleResults: [], conditions: [], trace: { factIds: [], chunkIds: ['member-table'], holdingIds } };
+}

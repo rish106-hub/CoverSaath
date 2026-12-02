@@ -297,6 +297,16 @@ function countSentences(value) {
 // Exact filler only: no open tail, because "Please check your policy schedule for the 2-year waiting period." starts like filler and carries a condition.
 export const REPAIR_FILLER = /^(?:i hope (?:this|that) helps|hope (?:this|that) helps|let me know if you (?:need|have) (?:anything else|more|any (?:other |more |further )?questions)|feel free to ask (?:more|anything else|any (?:other |more |further )?questions)|please (?:refer to|check|see) (?:your|the) (?:policy|policy schedule|schedule|policy wording|policy documents?)(?: for (?:the |more |further )?details)?|this (?:information|answer) is (?:taken from|based on) (?:your|the) (?:policy|policy schedule|policy wording|policy documents?|wording you shared))[.!]?$/i;
 const SENTENCE_BREAK = /(?<=[.!?])\s+(?=[\p{Lu}{"'(\u2018\u201C])/u;
+// #393 F5: a chat answer that cites more than CHAT_EVIDENCE_MAX items, or a span longer than CHAT_EVIDENCE_SPAN_MAX, keeps its first items and a
+// word-boundary prefix of each long span (still an exact substring of its fact). Answer text, headline and factsUsed are untouched. Null when nothing to trim.
+export function trimChatEvidence(output) {
+  if (!output || typeof output !== 'object' || !Array.isArray(output.evidence)) return null;
+  const long = item => typeof item?.span === 'string' && item.span.length > CHAT_EVIDENCE_SPAN_MAX;
+  if (output.evidence.length <= CHAT_EVIDENCE_MAX && !output.evidence.some(long)) return null;
+  const clip = span => { const cut = span.slice(0, CHAT_EVIDENCE_SPAN_MAX); const space = cut.lastIndexOf(' '); return (space > CHAT_EVIDENCE_SPAN_MAX / 2 ? cut.slice(0, space) : cut).trimEnd(); };
+  return { ...output, evidence: output.evidence.slice(0, CHAT_EVIDENCE_MAX).map(item => (long(item) ? { ...item, span: clip(item.span) } : item)) };
+}
+
 export function repairChatAnswerSentences(output) {
   if (!output || typeof output !== 'object' || typeof output.answer !== 'string') return null;
   if (countSentences(output.answer) <= CHAT_ANSWER_SENTENCES_MAX) return null;

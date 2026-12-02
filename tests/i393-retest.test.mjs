@@ -1,0 +1,114 @@
+// Regression rows for the five prod retest failures of issue #393 (who-is-covered before setup, room rent at actuals, admission and listed-wait lines,
+// over-cap bill fallback, chat evidence trim). Synthetic wording and facts only. Modules are imported inside each test so a missing export fails that
+// row alone instead of the whole file.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { getPolicyFactKey } from '../src/contracts/policy-facts.js';
+import { CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX } from '../src/features/ai-analysis/gateway-contract.js';
+
+const PROD_FLAGS = { CHAT_ROUTER_ENABLED: 'true', CHAT_VERDICT_ENABLED: 'true', CHAT_CONTACT_MEMBERS_ENABLED: 'true', CHAT_CASE_RETRIEVAL_ENABLED: 'true', CHAT_PED_CONTEXT_ENABLED: 'true', CHAT_STAGE_EVENTS_ENABLED: 'true' };
+const OVER_CAP_LEAD = 'The bill you named is above your sum insured. What your policy prints on the sum insured, restoration and bonus:';
+const flat = value => String(value ?? '').replace(/\s+/g, ' ');
+
+test('E1 printed members answer: read rows, no rows, confirmed row', async () => {
+  const { buildPrintedMembersAnswer, PRINTED_MEMBERS_NUDGE, NO_MEMBERS_READ_LINE } = await import('../src/backend/services/member-answer.js');
+  const read = buildPrintedMembersAnswer({ rows: [{ state: 'read', relationPrinted: 'mother', page: 2, holdingId: 'h1' }] });
+  assert.equal(read.lines[0].text, 'Your policy schedule lists 1 person, not yet confirmed by you.');
+  assert.equal(read.lines.at(-1).text, PRINTED_MEMBERS_NUDGE);
+  assert.deepEqual(buildPrintedMembersAnswer({ rows: [] }).lines.map(line => line.text), [NO_MEMBERS_READ_LINE, PRINTED_MEMBERS_NUDGE]);
+  assert.equal(buildPrintedMembersAnswer({ rows: [{ state: 'confirmed', memberId: 'm1', relationPrinted: 'self', page: 2, holdingId: 'h1' }, { state: 'read', relationPrinted: 'mother', page: 2, holdingId: 'h1' }] }), null);
+});
+
+test('E2 room rent at actuals with a limit label or a table bar', async () => {
+  const { factVerdict } = await import('../src/features/insurance-rules/fact-verdict.js');
+  for (const quote of ['Room Rent | At Actuals', 'Room Rent Limit: At Actuals']) {
+    const fact = { factKey: 'room_rent_text', entry: getPolicyFactKey('room_rent_text'), status: 'extracted_unverified', value: { text: 'At Actuals' }, sourceIds: ['id-room'], sourceTier: 'own_pdf', checkWithInsurer: false, holdingId: 'h1' };
+    const places = new Map([['id-room', { documentId: 'doc-1', page: 6, quote }]]);
+    const result = factVerdict({ question: 'Will the full room rent be paid?', topicGroups: [{ keys: ['room_rent_text'], allOf: false, alternatives: false }], facts: [fact], conflictKeys: new Set(), places, today: '2026-12-02', beyondFacts: false });
+    assert.equal(result.ruleResult.verdict, 'covered', quote);
+  }
+});
+
+test('E3 trimChatEvidence bounds the item count and span length', async () => {
+  const { trimChatEvidence } = await import('../src/features/ai-analysis/schemas.js');
+  const original = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ');
+  const four = trimChatEvidence({ evidence: Array.from({ length: 4 }, () => ({ fact_id: 'f1', span: 'short span' })) });
+  assert.equal(four.evidence.length, CHAT_EVIDENCE_MAX);
+  const long = trimChatEvidence({ evidence: [{ fact_id: 'f1', span: original }] });
+  assert.ok(long.evidence[0].span.length <= CHAT_EVIDENCE_SPAN_MAX);
+  assert.ok(original.includes(long.evidence[0].span));
+  assert.equal(trimChatEvidence({ evidence: Array.from({ length: 3 }, () => ({ fact_id: 'f1', span: 'short' })) }), null);
+});
+
+async function listWordingChat({ env = {}, mode = 'ok', pagesOf = 'list', agent = null, ownFacts = null, clock = null, extraPages = [] } = {}) {
+  const H = await import('../scripts/lib/chat-quality-harness.mjs');
+  const { buildPack, PACK_PAGES } = await import('./fixtures/chat-quality/optima-like-pack.mjs');
+  const LIST_PAGES = [
+    { pageNumber: 3, text: ['SECTION B. BENEFITS', '1. In-patient Treatment', 'The Company will pay the medical expenses for in-patient care of the Insured Person', 'when hospitalised for more than 24 consecutive hours for an illness or injury that occurs', 'during the policy period, up to the sum insured.'].join('\n') },
+    { pageNumber: 10, text: ['Specific Waiting Period (Code - Excl02)', 'The expenses related to the treatment of the listed conditions, surgeries and treatments shall be excluded until the expiry of 24 months of continuous coverage:', 'a. Cataract', 'b. Hernia of all types', 'c. Benign prostatic hypertrophy', 'd. Joint replacement surgery unless due to accident', 'e. Gall stones'].join('\n') },
+  ];
+  const pages = pagesOf === 'list' ? LIST_PAGES : [...PACK_PAGES.slice(0, 2), ...extraPages, ...PACK_PAGES.slice(2)];
+  const pack = buildPack();
+  pack.documents[0].pages = pages.map(page => ({ pageNumber: page.pageNumber, pageSha256: 'a'.repeat(64) }));
+  pack.chunks = pages.map((page, index) => ({ id: `doc_${pack.version.versionId}:p${page.pageNumber}:c${index}`, documentId: pack.documents[0].documentId, pageNumber: page.pageNumber, text: page.text }));
+  const notes = [];
+  const { VERDICT_FACTS, VERDICT_CLOCK } = await import('./fixtures/chat-quality/verdict-facts-v1.mjs');
+  const chat = H.createOfflineChat({ mode, env: { ...PROD_FLAGS, ...env }, pack, ...(agent ? { agent } : {}), ownFacts: ownFacts ?? VERDICT_FACTS, clock: clock ?? VERDICT_CLOCK, householdMemory: true, taskAware: true, onEvent: event => notes.push(event.event) });
+  const { pathLabel } = await import('../scripts/eval-chat-paths.mjs');
+  return { ask: async question => { notes.length = 0; const { answer, events } = await chat.ask(question); return { answer, path: pathLabel({ answer, events, notes }) }; } };
+}
+
+test('E4 four cited evidence items still give a cited model answer', async () => {
+  const { parseRenderedReference } = await import('../src/features/ai-analysis/prompt-pack.js');
+  const extra = { pageNumber: 7, text: ['Non-medical items such as knee caps, walking aids and braces used during a knee replacement', 'stay are not payable and are listed in Annexure I of this policy.'].join('\n') };
+  const unknown = { output: { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] }, totalUsage: { inputTokens: 50, outputTokens: 10 } };
+  const agent = () => ({
+    async generate({ prompt }) {
+      if (!/Insurer wording|Policy passage|fact_id/.test(prompt) && /canonical_question/.test(prompt)) return unknown;
+      let facts = [];
+      try { facts = parseRenderedReference(prompt).payload.facts ?? []; } catch { return unknown; }
+      const knee = facts.find(fact => /knee replacement is covered|Joint replacement surgery, including/.test(fact.value)) ?? facts[0];
+      const words = String(knee.value).split(/\s+/);
+      const evidence = Array.from({ length: 4 }, (_, i) => ({ fact_id: knee.fact_id, span: words.slice(i * 3, i * 3 + 3).join(' ') }));
+      return { output: { status: 'extracted_unverified', headline: 'Knee replacement has a 24-month wait.', member: null, evidence, answer: 'Knee replacement is covered after a specific waiting period of 24 months.', factsUsed: [knee.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    },
+  });
+  const chat = await listWordingChat({ pagesOf: 'fixture', agent, extraPages: [extra] });
+  const { answer, path } = await chat.ask('What is the waiting period for knee replacement?');
+  assert.equal(path, 'model');
+  assert.equal(flat(answer.answer), "Knee replacement is covered after a specific waiting period of 24 months (policy wording, page 6). Source: the insurer's general wording for your plan, not your uploaded documents.");
+});
+
+test('E5 admission and listed-wait lines behind CHAT_ADMISSION_FOCUS_ENABLED', async () => {
+  const listedBase = `Depends - check with your insurer. It says: "Specific Waiting Period (Code - Excl02) The expenses related…" (policy wording, page 10). Source: the insurer's general wording for your plan, not your uploaded documents.`;
+  const questions = ['Is cataract covered?', 'Hospitalised for dengue, how much will I pay?', 'Papa ko diabetes hai, foot ulcer ka admission covered hai?', 'Mummy ko cataract hai, covered hai?'];
+  const on = await listWordingChat({ env: { CHAT_ADMISSION_FOCUS_ENABLED: 'true' } });
+  const off = await listWordingChat();
+  const results = { on: [], off: [] };
+  for (const question of questions) { results.on.push(await on.ask(question)); results.off.push(await off.ask(question)); }
+  // Flag off: the foot-ulcer question keeps the not-found line (byte-identical to base).
+  assert.equal(results.off[2].path, 'not-found+router');
+  assert.equal(flat(results.off[2].answer.answer), "This isn't in your documents or the insurer's wording.");
+  // Flag on: the admission questions answer from the in-patient line.
+  for (const index of [1, 2]) {
+    assert.equal(results.on[index].path, 'model+router', questions[index]);
+    assert.ok(flat(results.on[index].answer.answer).includes('The Company will pay the medical expenses for in-patient'), questions[index]);
+  }
+  // The listed-wait rows keep the quoted wording line in both modes with the stub model (same text as before the change).
+  for (const index of [0, 3]) {
+    assert.equal(results.on[index].path, results.off[index].path, questions[index]);
+    assert.equal(flat(results.on[index].answer.answer), flat(results.off[index].answer.answer), questions[index]);
+    assert.ok(flat(results.on[index].answer.answer).includes('Specific Waiting Period'), questions[index]);
+  }
+  assert.equal(flat(results.off[0].answer.answer), listedBase);
+});
+
+test('E6 over-cap bill keeps the held sum insured facts instead of the not-found line', async () => {
+  const { NOT_FOUND_TEXT } = await import('../src/features/insurance-rules/chat-answer.js');
+  const chat = await listWordingChat({ mode: 'unknown', pagesOf: 'fixture' });
+  const { answer } = await chat.ask('My bill is 15 lakh and my sum insured is 10 lakh, how much will I pay?');
+  const text = String(answer.answer);
+  assert.ok(text.startsWith(OVER_CAP_LEAD), text);
+  assert.ok(text.includes('10,00,000'), text);
+  assert.ok(!text.includes(NOT_FOUND_TEXT), text);
+});
