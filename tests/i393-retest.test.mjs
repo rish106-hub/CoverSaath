@@ -45,6 +45,10 @@ test('E3 trimChatEvidence bounds the item count and span length, and never hides
   assert.equal(trimChatEvidence({ evidence: [...Array.from({ length: 3 }, () => ({ fact_id: 'f1', span: 'Knee' })), { fact_id: 'f9', span: 'Knee' }], factsUsed: ['f1'] }, facts), null);
   assert.equal(trimChatEvidence({ evidence: [{ fact_id: 'f1', span: `${original} plus an invented tail that is not in the fact` }], factsUsed: ['f1'] }, facts), null);
   assert.equal(trimChatEvidence({ evidence: Array.from({ length: 4 }, () => ({ fact_id: 'f1', span: 'Knee' })), factsUsed: ['f1'] }), null);
+  // A repeated fact id: the first entry wins, as in the validator's facts.find().
+  const twice = [{ fact_id: 'f1', value: 'Knee replacement is covered after 24 months.' }, { fact_id: 'f1', value: 'Cataract is covered after 24 months.' }];
+  assert.equal(trimChatEvidence({ evidence: Array.from({ length: 6 }, () => ({ fact_id: 'f1', span: 'Knee replacement' })), factsUsed: ['f1'] }, twice).evidence.length, CHAT_EVIDENCE_MAX);
+  assert.equal(trimChatEvidence({ evidence: Array.from({ length: 6 }, () => ({ fact_id: 'f1', span: 'Cataract' })), factsUsed: ['f1'] }, twice), null);
 });
 
 test('E10 room rent label never reads an ICU or intensive care row', async () => {
@@ -60,6 +64,11 @@ test('E10 room rent label never reads an ICU or intensive care row', async () =>
     ['CCU Room Rent | At Actuals', 'depends'],
     ['ICCU Room Rent | At Actuals', 'depends'],
     ['ICU/Room Rent: At Actuals', 'depends'],
+    ['ICURoom Rent: At Actuals', 'depends'],
+    ['ICU - Room Rent: At Actuals', 'depends'],
+    ['ICU charges at actuals, Room Rent: At Actuals', 'covered'],
+    ['ICU charges at actuals / Room Rent: At Actuals', 'covered'],
+    ['Accu-check Room Rent: At Actuals', 'covered'],
     ['ICU charges as per actuals. Room Rent: At Actuals', 'covered'],
     ['Room rent | At Actuals', 'covered'],
     ['Room Rent: At Actuals', 'covered'],
@@ -167,7 +176,7 @@ const ADMISSION_PAGES = [
   { pageNumber: 3, text: ['SECTION B. BENEFITS', '1. In-patient Treatment', 'The Company will pay the medical expenses for in-patient care of the Insured Person', 'when hospitalised for more than 24 consecutive hours for an illness or injury that occurs', 'during the policy period, up to the sum insured.'].join('\n') },
   { pageNumber: 10, text: ['Specific Waiting Period (Code - Excl02)', 'The expenses related to the treatment of the listed conditions, surgeries and treatments shall be excluded until the expiry of 24 months of continuous coverage:', 'a. Cataract', 'b. Hernia of all types'].join('\n') },
 ];
-async function admissionChat(style, notes) {
+async function admissionChat(style, notes, { pages = ADMISSION_PAGES, pick = /in-patient care/i, env = {} } = {}) {
   const H = await import('../scripts/lib/chat-quality-harness.mjs');
   const { buildPack } = await import('./fixtures/chat-quality/optima-like-pack.mjs');
   const { parseRenderedReference } = await import('../src/features/ai-analysis/prompt-pack.js');
@@ -176,17 +185,17 @@ async function admissionChat(style, notes) {
   const agent = () => ({ async generate({ prompt }) {
     if (!/Insurer wording|Policy passage|fact_id/.test(prompt) && /canonical_question/.test(prompt)) return unknown;
     let facts = []; try { facts = parseRenderedReference(prompt).payload.facts ?? []; } catch { return unknown; }
-    const ip = facts.find(fact => /in-patient care/i.test(fact.value));
+    const ip = facts.find(fact => pick.test(fact.value));
     if (!ip) return unknown;
     const start = ip.value.indexOf('The Company'); const span = ip.value.slice(start, start + 80);
-    const answer = style === 'quote' ? `It says: "${span}".` : 'Admission for an illness is paid up to the sum insured.';
-    const evidence = style === 'four' ? Array.from({ length: 4 }, () => ({ fact_id: ip.fact_id, span })) : [{ fact_id: ip.fact_id, span }];
+    const answer = style === 'quote' ? `It says: "${span}".` : style === 'four-filler' ? 'Admission for an illness is paid up to the sum insured. It is described in the policy wording. Please see your policy schedule for the details.' : 'Admission for an illness is paid up to the sum insured.';
+    const evidence = style.startsWith('four') ? Array.from({ length: 4 }, () => ({ fact_id: ip.fact_id, span })) : [{ fact_id: ip.fact_id, span }];
     return { output: { status: 'extracted_unverified', headline: 'Admission is covered.', member: null, evidence, answer, factsUsed: [ip.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
   } });
   const pack = buildPack();
-  pack.documents[0].pages = ADMISSION_PAGES.map(page => ({ pageNumber: page.pageNumber, pageSha256: 'a'.repeat(64) }));
-  pack.chunks = ADMISSION_PAGES.map((page, i) => ({ id: `doc_${pack.version.versionId}:p${page.pageNumber}:c${i}`, documentId: pack.documents[0].documentId, pageNumber: page.pageNumber, text: page.text }));
-  return H.createOfflineChat({ mode: 'ok', env: { ...PROD_FLAGS, CHAT_ADMISSION_FOCUS_ENABLED: 'true' }, pack, agent, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK, householdMemory: true, taskAware: true, onEvent: event => notes.push(event) });
+  pack.documents[0].pages = pages.map(page => ({ pageNumber: page.pageNumber, pageSha256: 'a'.repeat(64) }));
+  pack.chunks = pages.map((page, i) => ({ id: `doc_${pack.version.versionId}:p${page.pageNumber}:c${i}`, documentId: pack.documents[0].documentId, pageNumber: page.pageNumber, text: page.text }));
+  return H.createOfflineChat({ mode: 'ok', env: { ...PROD_FLAGS, CHAT_ADMISSION_FOCUS_ENABLED: 'true', ...env }, pack, agent, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK, householdMemory: true, taskAware: true, onEvent: event => notes.push(event) });
 }
 
 test('E12 an evidence trim is logged as a chat_answer_repaired event', async () => {
@@ -206,5 +215,22 @@ test('E13 a model answer from the in-patient line keeps its reply on claim-style
       assert.ok(!text.includes(NOT_FOUND), `${style} | ${question} | ${text}`);
       assert.ok(text.includes('(policy wording, page 3)'), `${style} | ${question} | ${text}`);
     }
+  }
+});
+
+test('E12b both repairs on one answer log two events, trim first', async () => {
+  const notes = [];
+  const chat = await admissionChat('four-filler', notes, { env: { CHAT_ANSWER_REPAIR_ENABLED: 'true' } });
+  const { answer } = await chat.ask('Will my claim for dengue admission be paid?');
+  assert.ok(!String(answer.answer).includes(NOT_FOUND), String(answer.answer));
+  assert.deepEqual(notes.filter(event => event.event === 'chat_answer_repaired').map(event => event.schemaField), ['evidence_bounds', 'answer_sentences']);
+});
+
+test('E13b a model answer citing another clause with the same opening words still meets the case floor', async () => {
+  const ambulance = { pageNumber: 7, text: ['5. Road Ambulance', 'The Company will pay the medical expenses incurred on road ambulance on admission; the claim is paid up to Rs 2,000 per hospitalisation.'].join('\n') };
+  const chat = await admissionChat('quote', [], { pages: [...ADMISSION_PAGES, ambulance], pick: /road ambulance/i });
+  for (const question of ['Will my claim for dengue admission be paid?', 'Will the insurer pay my claim for typhoid admission?']) {
+    const { answer } = await chat.ask(question);
+    assert.ok(flat(answer.answer).startsWith(NOT_FOUND), `${question} | ${flat(answer.answer)}`);
   }
 });
