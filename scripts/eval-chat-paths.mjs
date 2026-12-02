@@ -3,7 +3,7 @@
 // facts, the model, the fixed not-found text, or a guard drop. It exists so the later verdict and case-question stages are proven base vs branch on the same
 // questions: run it on the base tree and on the branch and diff the two outputs.
 // Offline: no network, no database, no provider key (the model is a local stub).
-// Usage: `node scripts/eval-chat-paths.mjs [--verdict [--facts verdict-v1]]`. With no flag the output is the S0 output, unchanged. `--verdict` switches CHAT_VERDICT_ENABLED on, adds a
+// Usage: `node scripts/eval-chat-paths.mjs [--verdict [--facts verdict-v1]] [--case-retrieval]`. With no flag the output is the S0 output, unchanged. `--case-retrieval` switches CHAT_CASE_RETRIEVAL_ENABLED on (S3). `--verdict` switches CHAT_VERDICT_ENABLED on, adds a
 // verdict column and a summary line (verdict-shaped / with lead / yes / no / depends); `--facts verdict-v1` replays over the synthetic schedule readings with pages
 // (tests/fixtures/chat-quality/verdict-facts-v1.mjs) and its clock, which is where Yes and No can appear.
 
@@ -125,7 +125,7 @@ async function main() {
   if (factsName !== null && factsName !== 'verdict-v1') throw new Error(`Unknown --facts set "${factsName}" (known: verdict-v1).`);
   let facts = null; let clock = null;
   if (factsName === 'verdict-v1') ({ VERDICT_FACTS: facts, VERDICT_CLOCK: clock } = await import('../tests/fixtures/chat-quality/verdict-facts-v1.mjs'));
-  const results = await replayCorpus({ env: verdict ? { CHAT_VERDICT_ENABLED: 'true' } : {}, facts, clock });
+  const results = await replayCorpus({ env: { ...(verdict ? { CHAT_VERDICT_ENABLED: 'true' } : {}), ...(args.includes('--case-retrieval') ? { CHAT_CASE_RETRIEVAL_ENABLED: 'true' } : {}) }, facts, clock });
   for (const result of results) console.log(verdict ? `${formatLine(result)} | ${result.verdict}` : formatLine(result));
   const counts = new Map();
   for (const { path } of results) counts.set(path, (counts.get(path) ?? 0) + 1);

@@ -7,25 +7,26 @@ const FACT_STATES = Object.freeze(['known', 'unknown', 'conflict']);
 const STATEMENT_KINDS = Object.freeze(['observation', 'unknown']);
 const AUTHORITY_OWNERS = Object.freeze(['household', 'employer', 'hospital', 'tpa', 'insurer', 'licensed_adviser']);
 
-function fail(code, message) {
-  throw Object.assign(new Error(message), { code });
+// schemaField names which chat-answer check rejected the model output (closed list CHAT_SCHEMA_FIELDS), so a failed turn can be diagnosed from the log.
+function fail(code, message, field = null) {
+  throw Object.assign(new Error(message), field === null ? { code } : { code, schemaField: field });
 }
 
-function exactObject(value, keys, label) {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid_schema', `${label} must be an object.`);
+function exactObject(value, keys, label, field = null) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) fail('invalid_schema', `${label} must be an object.`, field);
   const actual = Object.keys(value).sort();
   const expected = [...keys].sort();
   if (actual.length !== expected.length || actual.some((key, index) => key !== expected[index])) {
-    fail('invalid_schema', `${label} has missing or unexpected fields.`);
+    fail('invalid_schema', `${label} has missing or unexpected fields.`, field);
   }
 }
 
-function text(value, max, label) {
-  if (typeof value !== 'string' || value.trim() === '' || value.length > max) fail('invalid_schema', `${label} must be bounded text.`);
+function text(value, max, label, field = null) {
+  if (typeof value !== 'string' || value.trim() === '' || value.length > max) fail('invalid_schema', `${label} must be bounded text.`, field);
 }
 
-function boundedArray(value, min, max, label) {
-  if (!Array.isArray(value) || value.length < min || value.length > max) fail('invalid_schema', `${label} is outside its item bound.`);
+function boundedArray(value, min, max, label, field = null) {
+  if (!Array.isArray(value) || value.length < min || value.length > max) fail('invalid_schema', `${label} is outside its item bound.`, field);
 }
 
 function validateCitations(citations, sourceIds, label) {
@@ -289,24 +290,53 @@ function countSentences(value) {
   return value.replace(NON_TERMINAL_DOT, match => match.replace(/\./g, '')).split(/(?<=[.!?])\s+(?=[\p{Lu}{"'(\u2018\u201C])/u).filter(part => part.trim() !== '').length;
 }
 
+// Conditional repair for an answer with too many sentences. Only text is removed, never reworded, and a sentence is dropped only when the whole sentence is
+// pure filler (closed allow-list below). WHY an allow-list and not a block list of condition words: a block list cannot name every way to say "not covered"
+// ("It isn't payable in year one", "Private rooms are disallowed", Hinglish "nahi milega"), and dropping such a sentence leaves a stronger yes. Anything that
+// is not known filler keeps the reject. Characters are never cut.
+// Exact filler only: no open tail, because "Please check your policy schedule for the 2-year waiting period." starts like filler and carries a condition.
+export const REPAIR_FILLER = /^(?:i hope (?:this|that) helps|hope (?:this|that) helps|let me know if you (?:need|have) (?:anything else|more|any (?:other |more |further )?questions)|feel free to ask (?:more|anything else|any (?:other |more |further )?questions)|please (?:refer to|check|see) (?:your|the) (?:policy|policy schedule|schedule|policy wording|policy documents?)(?: for (?:the |more |further )?details)?|this (?:information|answer) is (?:taken from|based on) (?:your|the) (?:policy|policy schedule|policy wording|policy documents?|wording you shared))[.!]?$/i;
+const SENTENCE_BREAK = /(?<=[.!?])\s+(?=[\p{Lu}{"'(\u2018\u201C])/u;
+export function repairChatAnswerSentences(output) {
+  if (!output || typeof output !== 'object' || typeof output.answer !== 'string') return null;
+  if (countSentences(output.answer) <= CHAT_ANSWER_SENTENCES_MAX) return null;
+  const original = output.answer;
+  const flat = original.replace(NON_TERMINAL_DOT, match => match.replace(/\./g, ''));
+  // The cut is found on the flattened text (abbreviation dots removed), then mapped back to the original by skipping the removed dots.
+  const cuts = [...flat.matchAll(new RegExp(SENTENCE_BREAK.source, 'gu'))].map(match => match.index);
+  if (cuts.length < CHAT_ANSWER_SENTENCES_MAX) return null;
+  const flatEnd = cuts[CHAT_ANSWER_SENTENCES_MAX - 1];
+  let originalIndex = 0;
+  let flatIndex = 0;
+  while (flatIndex < flatEnd && originalIndex < original.length) {
+    if (original[originalIndex] === flat[flatIndex]) { originalIndex += 1; flatIndex += 1; } else originalIndex += 1;
+  }
+  const kept = original.slice(0, originalIndex).trimEnd();
+  const dropped = original.slice(originalIndex).trim().split(SENTENCE_BREAK).map(part => part.trim()).filter(Boolean);
+  if (kept === '' || kept.length > CHAT_ANSWER_MAX || dropped.length === 0 || !dropped.every(part => REPAIR_FILLER.test(part))) return null;
+  if (countSentences(kept) > CHAT_ANSWER_SENTENCES_MAX) return null;
+  return { ...output, answer: kept };
+}
+
 function validateGatewayOutput(task, output, input) {
-  if (!output || typeof output !== 'object' || Array.isArray(output)) fail('invalid_schema', 'Gateway output must be an object.');
+  const chat = task === CHAT_ANSWER_TASK;
+  if (!output || typeof output !== 'object' || Array.isArray(output)) fail('invalid_schema', 'Gateway output must be an object.', chat ? 'keys' : null);
   const payload = input.payload;
-  if (!MODEL_STATUSES.includes(output.status)) fail('invalid_schema', 'Model output status must be extracted_unverified, conflicting or unknown.');
+  if (!MODEL_STATUSES.includes(output.status)) fail('invalid_schema', 'Model output status must be extracted_unverified, conflicting or unknown.', chat ? 'status_enum' : null);
   if (task === CHAT_ANSWER_TASK) {
-    exactObject(output, ['status', 'headline', 'answer', 'member', 'evidence', 'factsUsed'], 'chat answer');
-    text(output.headline, CHAT_HEADLINE_MAX, 'headline');
-    text(output.answer, CHAT_ANSWER_MAX, 'answer');
-    if (countSentences(output.answer) > CHAT_ANSWER_SENTENCES_MAX) fail('invalid_schema', `answer must be at most ${CHAT_ANSWER_SENTENCES_MAX} sentences.`);
+    exactObject(output, ['status', 'headline', 'answer', 'member', 'evidence', 'factsUsed'], 'chat answer', 'keys');
+    text(output.headline, CHAT_HEADLINE_MAX, 'headline', 'headline_len');
+    text(output.answer, CHAT_ANSWER_MAX, 'answer', 'answer_len');
+    if (countSentences(output.answer) > CHAT_ANSWER_SENTENCES_MAX) fail('invalid_schema', `answer must be at most ${CHAT_ANSWER_SENTENCES_MAX} sentences.`, 'answer_sentences');
     // member is null or a relation from the fixed list; a name is refused. It is never compared with the question: the member travels only as a token in the
     // question, and rejecting a correct answer over this field would waste a paid call (R3 S5).
-    if (output.member !== null && !CHAT_MEMBER_RELATIONS.includes(output.member)) fail('invalid_schema', 'member must be a relation from the fixed list or null.');
-    boundedArray(output.factsUsed, 0, 60, 'factsUsed');
+    if (output.member !== null && !CHAT_MEMBER_RELATIONS.includes(output.member)) fail('invalid_schema', 'member must be a relation from the fixed list or null.', 'member_enum');
+    boundedArray(output.factsUsed, 0, 60, 'factsUsed', 'facts_bounds');
     const known = new Set(payload.facts.map(fact => fact.fact_id));
-    boundedArray(output.evidence, 0, CHAT_EVIDENCE_MAX, 'evidence');
+    boundedArray(output.evidence, 0, CHAT_EVIDENCE_MAX, 'evidence', 'evidence_bounds');
     for (const item of output.evidence) {
-      exactObject(item, ['fact_id', 'span'], 'evidence item');
-      text(item.span, CHAT_EVIDENCE_SPAN_MAX, 'evidence span');
+      exactObject(item, ['fact_id', 'span'], 'evidence item', 'evidence_bounds');
+      text(item.span, CHAT_EVIDENCE_SPAN_MAX, 'evidence span', 'evidence_bounds');
       const supplied = payload.facts.find(fact => fact.fact_id === item.fact_id);
       if (!supplied) fail('missing_citation', 'An evidence item must name a supplied fact id.');
       // Exact characters: code later maps the span to the printed quote, so a reworded span cannot be located.

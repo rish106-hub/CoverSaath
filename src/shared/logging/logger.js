@@ -28,7 +28,7 @@ const EXPECTED_SERVICE_EVENTS = new Set([
   'holding_consent_inactive',
   'policy_digest_queued', 'policy_digest_superseded', 'policy_digest_no_consent', 'policy_digest_lease_lost', 'policy_digest_consent_revoked',
   'policy_digest_stored', 'policy_digest_not_stored',
-  'policy_doc_prose_fallback', 'chat_wording_wait',
+  'policy_doc_prose_fallback', 'chat_wording_wait', 'chat_answer_repaired',
   'fss_pull_skipped', 'fss_pull_dropped', 'fss_notice_dropped', 'fss_handoff_states', 'fss_handoff_state', 'fss_backfilled', 'fss_redriven',
   'fss_send_resumed', 'fss_pull_stored', 'fss_pull_busy', 'fss_chat_expedite',
   'document_scanning_disabled',
@@ -42,6 +42,10 @@ const EXPECTED_SERVICE_OUTCOMES = Object.freeze({
 // check (advice, outcome promise, identifier echo, contact, shape) is a model breaking a safety rule and stays at warn. This is a
 // pinned copy because shared code cannot import features; tests/log-levels-201.test.mjs asserts it equals the guard's own set.
 export const RETRYABLE_GUARD_CHECKS = Object.freeze(['citation_present', 'quote_exact', 'number_grounded']);
+// Closed field codes of a chat answer the schema check rejected (invalid_schema). Pinned copy of CHAT_SCHEMA_FIELDS for the same reason;
+// tests/chat-schema-field-s3.test.mjs asserts the two lists are equal.
+export const CHAT_SCHEMA_FIELD_CODES = Object.freeze(['keys', 'status_enum', 'headline_len', 'answer_len', 'answer_sentences', 'member_enum', 'evidence_bounds', 'facts_bounds']);
+const CHAT_SCHEMA_FIELD_SET = new Set(CHAT_SCHEMA_FIELD_CODES);
 const RETRYABLE_GUARD_CHECK_SET = new Set(RETRYABLE_GUARD_CHECKS);
 const onlyRetryableChecks = checks => Array.isArray(checks) && checks.length > 0 && checks.every(check => RETRYABLE_GUARD_CHECK_SET.has(check));
 export function serviceEventLevel(event, fields = {}) {
@@ -170,6 +174,7 @@ export function createLogger({ env = process.env, destination, level, service = 
     paymentId: safeId,
     // Guard check ids of a dropped chat answer (closed codes), joined with commas; never free text.
     checks: value => (Array.isArray(value) ? (value.filter(code => typeof code === 'string' && /^[a-z_]{1,40}$/.test(code)).slice(0, 10).join(',') || null) : null),
+    schemaField: value => (CHAT_SCHEMA_FIELD_SET.has(value) ? value : null),
     eventType: value => (typeof value === 'string' && /^[a-z_.]{1,64}$/.test(value) ? value : null),
   };
   const levelOf = name => (LEVELS.has(name) && name !== 'silent' ? name : 'info');

@@ -3,7 +3,7 @@ import { providerErrorClass, providerErrorCode } from './provider-error-class.js
 import { createAiSdkRunner, createProviderModelLoader } from './ai-sdk-runner.js';
 import { createModelGateway } from './model-gateway.js';
 import { createLedgerScope, createBudgetScope } from './live-coverage-runtime.js';
-import { GATEWAY_TASK_LIST, POLICY_DIGEST_BUILD_TASK, unknownOutput } from './gateway-contract.js';
+import { CHAT_SCHEMA_FIELDS, GATEWAY_TASK_LIST, POLICY_DIGEST_BUILD_TASK, unknownOutput } from './gateway-contract.js';
 import { createEmbedRunner } from './embed-runner.js';
 import { AI_CONTRACT_VERSION } from './responsibility-matrix.js';
 import { PROMPT_VERSION } from './prompts.js';
@@ -123,6 +123,7 @@ export function createChatModelGateway({ env = process.env, router, providerCall
         mode: 'live', liveRunner,
         onEvent: event => { pending.push(record(event)); },
         limits: { ...limitsFor(task), maxRetries: 0, maxReservationUsd: 0.5 },
+        repairChatAnswer: env.CHAT_ANSWER_REPAIR_ENABLED === 'true',
       }));
     }
     return gateways.get(key);
@@ -192,7 +193,7 @@ export function createChatModelGateway({ env = process.env, router, providerCall
       // Every consented provider failed: a typed failure (never the provider's own message), so the caller falls back to its deterministic path.
       if (lastError) {
         const errorCode = providerErrorCode(lastError);
-        throw Object.assign(new Error('Every routed model provider failed.'), { code: 'provider_failure', errorClass: providerErrorClass(lastError), ...(errorCode ? { errorCode } : {}), failedUsage });
+        throw Object.assign(new Error('Every routed model provider failed.'), { code: 'provider_failure', errorClass: providerErrorClass(lastError), ...(errorCode ? { errorCode } : {}), ...(CHAT_SCHEMA_FIELDS.includes(lastError?.schemaField) ? { schemaField: lastError.schemaField } : {}), failedUsage });
       }
       return lastUnavailable ?? unknownResult(task, 'consent_required');
     },

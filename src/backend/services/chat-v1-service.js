@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
-import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
+import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
@@ -30,6 +30,8 @@ import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js'
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
+import { storyFocus } from '../../features/insurance-rules/story-focus.js';
+import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
 import { isValidContact } from '../../features/chat-answer-guard/insurer-contact.js';
@@ -425,6 +427,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const memoryOn = () => env.CHAT_MEMORY_FIRST_ENABLED === 'true' && Boolean(householdMemory);
   // Verdict switch, exactly "true" (ADR 0045): code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
+  // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
+  const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
 
   // The insurer and plan names the person confirmed (policy_profiles, sealed), one line per holding. No model, no passage search; never a UIN.
   async function holdingNameLines({ householdId, holdingIds }) {
@@ -679,10 +683,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // The call's own budget fired and the turn did not: serve the code answer, whatever the gateway threw (it may rethrow a raw abort without a code).
       if (budgetSignal?.aborted && !signal?.aborted) return { failed: 'provider_failure', errorClass: 'timeout', calls: Math.max(attempts, 1) };
       // A refused budget or consent stopped before any dispatch; a provider_failure ran at least one attempt (retries and failover included).
-      if (error?.code) return { failed: error.code, errorClass: failureClass(error), ...(PROVIDER_ERROR_CODES.includes(error.errorCode) ? { errorCode: error.errorCode } : {}), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
+      if (error?.code) return { failed: error.code, errorClass: failureClass(error), ...(PROVIDER_ERROR_CODES.includes(error.errorCode) ? { errorCode: error.errorCode } : {}), ...(CHAT_SCHEMA_FIELDS.includes(error.schemaField) ? { schemaField: error.schemaField } : {}), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
       throw error;
     }
     const calls = result.metadata.calls === 0 ? 0 : Math.max(result.metadata.calls ?? 0, attempts);
+    if (result.metadata.outputRepair === 'answer_sentences') {
+      try { onEvent?.({ event: 'chat_answer_repaired', schemaField: 'answer_sentences' }); } catch { /* logging never breaks a turn */ }
+    }
     const usage = { provider: result.metadata.provider, model: result.metadata.model, tokensIn: result.metadata.inputTokens, tokensOut: result.metadata.outputTokens, costUsd: result.metadata.costUsd, latencyMs: Date.now() - startedAt };
     // A call that ran and was refused still cost tokens: `meta` rides on the failure so the stored turn can carry the cost (digest path only reads it).
     if (calls === 0 || result.output.status !== 'extracted_unverified') return { failed: result.metadata.unavailableReason ?? 'model_unknown', ...(failureClass({ code: result.metadata.unavailableReason }) ? { errorClass: failureClass({ code: result.metadata.unavailableReason }) } : {}), calls, ...(calls > 0 ? { meta: usage } : {}) };
@@ -1003,6 +1010,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const asked = route?.canonical || message;
             // The decline copy of `asked`: a routed canonical question is plain English already; otherwise it is the person's tokenised words with relation words back.
             const declineAsked = route?.canonical ? asked : declineMessage;
+            // S3c: a story-shaped question retrieves on its topic words only. The model, declines, verdict, residual checks and embedding read the full question.
+            const retrievalAsked = caseRetrievalOn() ? (storyFocus(asked) ?? asked) : asked;
             // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
             const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
             // S2: the answer to a case question always carries the claim line (appended by code after the guard); a decline reply never does.
@@ -1013,7 +1022,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             memoryAnswer = settled.memoryAnswer;
             const memoryChoices = settled.choices;
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
-            const byKey = new Set(factKeys);
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             if (isRegistryIdQuestion(declineAsked)) holdingLines = [REGISTRY_ID_ANSWER];
@@ -1030,7 +1038,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (isHistoryQuestion(declineAsked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
             else holdingLines = [];
+            // S3b: a bill above the largest held sum insured also needs restoration and bonus facts. It runs after every decline above (holdingLines is
+            // settled), reads the person's own words (the router canonical may drop the amounts) and never touches classifyChatMessage, so PAYOUT_CALC still fires.
+            const overCap = caseRetrievalOn() && holdingLines.length === 0 && memoryAnswer === null && intent !== 'procedure_planning' && isOverCapQuestion({ question: message, facts: context.facts });
+            if (overCap) {
+              factKeys = [...factKeys, ...OVER_CAP_FACT_KEYS.filter(key => !factKeys.includes(key))];
+              primaryKeys = [...primaryKeys, ...OVER_CAP_FACT_KEYS.filter(key => !primaryKeys.includes(key))];
+            }
             const awaitingPlan = mayReadFacts && context.facts.length === 0 && context.awaiting === true && intent !== 'procedure_planning';
+            const byKey = new Set(factKeys);
             const relevant = intent === 'procedure_planning' ? procedureInputFacts(context.facts) : [...context.facts.filter(fact => byKey.has(fact.factKey)), ...context.facts.filter(fact => !byKey.has(fact.factKey))];
             const plan = intent === 'procedure_planning'
               ? planProcedure({ facts: Object.fromEntries(procedureInputFacts(context.facts).map(fact => [fact.factKey, { id: fact.sourceIds[0], status: fact.status, value: fact.value }])), procedure: procedure ?? {} }) : null;
@@ -1102,7 +1118,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               if (!codeAnswers) {
                 const digest = await policyDigests.readFor({ householdId, adultId: principal.adultId, holdingIds: context.holdingIds });
-                const lines = digest ? selectDigestLines({ digest, question: asked, intent, factKeys }) : [];
+                const lines = digest ? selectDigestLines({ digest, question: retrievalAsked, intent, factKeys }) : [];
                 // The lookup ran: no usable row is 'no_digest'; 'not_attempted' stays for turns answered before this step.
                 if (!digest) fallbackReason = 'no_digest';
                 else if (lines.length === 0) fallbackReason = 'no_lines';
@@ -1129,7 +1145,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               if (vector) {
                 // Relevance floor: a passage must carry the question's content terms; weak vector neighbours are dropped, not shown.
-                passages = (await chunks.search({ householdId, holdingIds: context.holdingIds.length ? context.holdingIds : null, embedding: vector, limit: VECTOR_K })).filter(item => clearsRelevanceFloor(asked, item.text));
+                passages = (await chunks.search({ householdId, holdingIds: context.holdingIds.length ? context.holdingIds : null, embedding: vector, limit: VECTOR_K })).filter(item => clearsRelevanceFloor(retrievalAsked, item.text));
                 // Zero vector hits fall through to the keyword path (same household scope); only a vector that found passages stays 'vector'.
                 if (passages.length > 0) mode = 'vector';
               }
@@ -1140,14 +1156,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let missingTopics = [];
             let searchedClauses = false;
             if (!digestAnswer && mode !== 'vector' && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
-              const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : asked });
+              const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : retrievalAsked });
               if (generalExclusion) {
                 // "What is not covered?": the exclusion clauses themselves, three at most.
                 clauseHits = exclusionWindows(candidates).map(item => ({ ...item.clause, window: item.window, excluded: true, blockIndex: item.blockIndex }));
                 searchedClauses = true;
               } else {
                 // Clause level: only the best sentence window that clears the relevance floor, never the page. None means "unknown", no source.
-                const { answers: picks, missing } = selectTopicAnswers({ question: asked, clauses: candidates });
+                const { answers: picks, missing } = selectTopicAnswers({ question: retrievalAsked, clauses: candidates });
                 missingTopics = missing;
                 clauseHits = picks.map(picked => ({ ...picked.clause, window: picked.text, excluded: picked.excluded, blockIndex: picked.blockIndex }));
                 searchedClauses = contentTerms(asked).length > 0;
@@ -1202,7 +1218,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // count against the character budget), then ranked lines (no floor, IDF-weighted) with score above CHAT_INSURER_MIN_SCORE, in score order
               // while the total stays within CHAT_INSURER_CHARS. The first ranked line is always taken, so a long best line is never starved out.
               // The ranked query is widened with IRDAI terms for lay wording; the floor query is not.
-              const insurerQuestion = generalExclusion ? 'excluded' : asked;
+              const insurerQuestion = generalExclusion ? 'excluded' : retrievalAsked;
               insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3 });
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
               const layTerms = expandLay(insurerQuestion);
@@ -1210,7 +1226,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // ("home loan EMI", "best hospital in Pune") got a loosely matching quote, and a fully answered one ("illnesses covered immediately",
               // initial wait held) got a war-exclusion quote next to its own fact.
               const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
-              const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: layTerms ? `${insurerQuestion} ${layTerms}` : insurerQuestion, rawQuestion: message, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
+              const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: [insurerQuestion, layTerms, overCap ? OVER_CAP_RANKED_TERMS : ''].filter(Boolean).join(' '), rawQuestion: message, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
               insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
             }
 
@@ -1220,7 +1236,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, question: asked, topicPhrase: topicPhrase(asked) });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk }), usedFacts: [] };
@@ -1240,7 +1256,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const modelPassages = [...ownPassages, ...insurerPassages];
             // On the insurer-only path the model gets the insurer lines alone: no own fact, so code's framing (the insurer's wording, not your documents) stays true.
             // A procedure turn keeps relevant and plan for the model: the planner answer rests on the person's own facts.
-            const insurerOnly = intent !== 'procedure_planning' && ownPassages.length === 0 && insurerPassages.length > 0;
+            const insurerOnly = intent !== 'procedure_planning' && ownPassages.length === 0 && insurerPassages.length > 0 && !overCap;
             // Every topic the question names is answered by a stored fact with no open conflict: code answers it, no model call (cost, latency,
             // and the model can only restate the same value). Procedure planning keeps its own path.
             // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
@@ -1306,7 +1322,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
               } else if (model?.failed) {
                 assistantMeta = { modelStatus: model.failed, ...(model.errorClass ? { modelErrorClass: model.errorClass } : {}) };
-                try { onEvent?.({ event: 'chat_model_failed', code: model.errorCode ?? model.errorClass ?? model.failed, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+                try { onEvent?.({ event: 'chat_model_failed', code: model.errorCode ?? model.errorClass ?? model.failed, ...(model.schemaField ? { schemaField: model.schemaField } : {}), latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
               }
               // A paid call still ran: its usage and cost are kept on the stored turn.
               else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
