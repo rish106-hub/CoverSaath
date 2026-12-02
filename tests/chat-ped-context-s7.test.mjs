@@ -121,7 +121,7 @@ test('persona questions give each parent their own block through the real reposi
   assert.equal(bothLines[0], PED_BLOCK_HEADING);
   assert.deepEqual(bothLines.slice(1).sort(), SUNITA_BLOCK.split('\n').slice(1).concat(RAMESH_BLOCK.split('\n').slice(1)).sort());
   assert.equal(both.reply.card.verdict, 'depends');
-  assert.ok(s.events.every(event => event.event !== 'chat_ped_context' || JSON.stringify(Object.keys(event).sort()) === JSON.stringify(['depends', 'event', 'kind', 'lines']) || event.outcome === 'load_failed'), JSON.stringify(s.events));
+  assert.ok(s.events.every(event => event.event !== 'chat_ped_context' || JSON.stringify(Object.keys(event).sort()) === JSON.stringify(['count', 'event', 'outcome', 'state']) || event.outcome === 'load_failed'), JSON.stringify(s.events));
 });
 
 test('the trace of the no-member turn holds ped-context and both members; erasing Sunita deletes that thread', opts, async t => {

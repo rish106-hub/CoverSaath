@@ -13,6 +13,7 @@ import { PED_BLOCK_HEADING, PED_NOT_DECLARED_LINE, PED_SETUP_NUDGE_LINE, buildPe
 import { OUTCOME_PROMISE_PHRASES, ADVICE_PHRASES, firstMatch } from '../src/features/chat-answer-guard/banned-phrases.js';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { loadCorpus } from '../scripts/eval-chat-paths.mjs';
+import { createLogger } from '../src/shared/logging/logger.js';
 
 // S7 B1 pure rows: lexicon, retrieval focus, two-case rule, the join (every relation, every mother/father word), drift against the member path, and the
 // offline harness rows with the pinned blocks. Synthetic data only.
@@ -265,4 +266,23 @@ test('harness: every pinned S7 line passes the banned-phrase lists', async () =>
 test('pedWaitingFor stays the one date rule: the S7 served line equals a direct rule call', () => {
   const result = pedWaitingFor({ waitingPed: { days: 1095, factId: 'a', status: 'extracted_unverified' }, coverStart: { date: '2025-04-01', factId: 'b', status: 'extracted_unverified' }, insuredSince: { date: '2019-04-01', rowId: 'r' }, declaration: { declaredToInsurer: null, listed: true, declarationId: 'd' }, today: TODAY });
   assert.equal(result.coveredFrom, '2022-03-31');
+});
+
+test('chat_ped_context keeps state, count and outcome through the prod logger allow-list for every PED kind', () => {
+  for (const kind of ['informational', 'mixed', 'unknown', 'known']) {
+    for (const outcome of ['depends', 'unchanged']) {
+      const written = [];
+      const logger = createLogger({ env: {}, destination: { write: chunk => written.push(chunk) } });
+      // Same emit shape as chat-v1-service.js: the event name is the log event, the rest are the free-form fields.
+      const { event, ...fields } = { event: 'chat_ped_context', state: kind, count: 3, outcome };
+      logger.info(event, fields);
+      assert.equal(written.length, 1);
+      const line = JSON.parse(written[0]);
+      assert.equal(line.event, 'chat_ped_context');
+      assert.equal(line.state, kind);
+      assert.equal(line.count, 3);
+      assert.equal(line.outcome, outcome);
+      assert.equal(Object.hasOwn(line, 'droppedFields'), false, written[0]);
+    }
+  }
 });
