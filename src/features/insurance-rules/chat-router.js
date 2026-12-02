@@ -59,7 +59,7 @@ const ADVICE_SUBJECT = String.raw`(?:i|we|(?:my\s+|our\s+)?${FAMILY_WORD})`;
 // "my" and "i" are what the decline copy holds for the account owner's own name ("Arjun ko insulin leni chahiye" reads "my ko ...").
 const KO_SUBJECT = String.raw`(?:${FAMILY_WORD}|my|i)`;
 // Named medicines plus the usual drug-name endings, so "metformin" or "atorvastatin" count without listing every brand.
-const MEDICINE_NOUN = String.raw`(?:medicines?|medication|tablets?|tabs?|pills?|capsules?|syrup|injections?|insulin|drugs?|dose|\w+(?:formin|statin|cillin|mycin|pril|sartan|olol|azole|thyroxine))`;
+const MEDICINE_NOUN = String.raw`(?:medicines?|medication|tablets?|tabs?|pills?|capsules?|syrup|injections?|insulin|drugs?|dose|\w+(?:formin|statin|cillin|mycin|pril|sartan|olol|azole|dipine|thyroxine))`;
 const TREATMENT_NOUN = String.raw`(?:surgery|operation|treatment|procedure|dialysis|chemo(?:therapy)?|${MEDICINE_NOUN})`;
 const MEDICAL_ADVICE = new RegExp(
   String.raw`\bshould\s+${ADVICE_SUBJECT}\s+(?:delay|postpone|go\s+ahead\s+with|get|have|undergo|skip|take|stop|start|continue)\b[^?]{0,40}\b${TREATMENT_NOUN}\b`
@@ -109,6 +109,21 @@ const MEDICAL_SHAPES = new RegExp(
 const POLICY_CUE_WIDE = new RegExp(
   POLICY_PROCESS.source.replace('|tell|', '|') + '|' + FINANCE_POLICY_CUE.source
   + String.raw`|\b(?:plan|opd|waiting|exclu\w*|premium|ped|pre-?existing|referral|discharge|appointment|second\s+opinion|limit|times|injur\w*|accident|payable|treatment|surgery|admission|cashless|milega|kitna|badhega|cover\w*|claim\w*|wellness|benefits?|programmes?|programs?|points?)\b`, 'i');
+// I387: medicine and treatment choices as whole-question shapes: a dose, stopping a medicine ("quit insulin", "insulin chhod do"),
+// whether a treatment is "worth it", and one treatment "better than" another. Before this they reached the model even when asked alone.
+// WHY anchored like MEDICAL_SHAPES: a substring match would decline policy questions that share the words ("is the top-up worth it").
+const HINDI_MEDICINE = String.raw`(?:dawai|dawaai|dawa|goli|goliyan)`;
+const MEDICINE_SHAPES = new RegExp(
+  String.raw`^(?:(?:what|which|how\s+much)\s+(?:is\s+the\s+)?(?:right\s+|correct\s+|safe\s+)?(?:dose|dosage)\s+of\s+[\w-]+(?:\s+[\w'-]+){0,8}`
+  + String.raw`|(?:kya\s+)?(?:${KO_SUBJECT}\s+ko\s+)?(?:apni\s+|apna\s+|ye\s+)?(?:${TREATMENT_NOUN}|${HINDI_MEDICINE})\s+(?:chhod|chod|band\s+kar)\w*(?:\s+[\w-]+){0,3}`
+  + String.raw`|(?:(?:can|should)\s+(?:${ADVICE_SUBJECT}|he|she)\s+)?(?:quit|stop\s+taking|stop|discontinue|give\s+up)\s+(?:(?:my|his|her|their|the)\s+)?${TREATMENT_NOUN}`
+  + String.raw`|is\s+(?:the\s+|this\s+|a\s+)?(?:[\w-]+\s+){0,2}${TREATMENT_NOUN}\s+worth\s+it(?:\s+for\s+[\w' -]{1,40})?`
+  + String.raw`|is\s+it\s+worth\s+(?:getting|having|doing|taking|starting)\s+(?:the\s+|this\s+|a\s+)?(?:[\w-]+\s+){0,2}${TREATMENT_NOUN}`
+  + String.raw`|(?:is\s+)?(?:[\w-]+\s+){0,2}${TREATMENT_NOUN}\s+better\s+than\s+[\w-]+(?:\s+[\w'-]+){0,6}`
+  + String.raw`|which\s+is\s+better,?\s+${TREATMENT_NOUN}\s+or\s+${TREATMENT_NOUN})$`, 'i');
+// I387: the exemption for MEDICINE_SHAPES. Narrower than POLICY_CUE_WIDE on purpose: that one lists treatment, surgery and medicines, which are the
+// very subjects of these shapes ("is the knee surgery worth it", "should mum discontinue her medicine"). Any cover, claim or money word keeps a question in scope.
+const MEDICINE_POLICY_CUE = /\b(?:pre-?auth\w*|intimat\w*|claim\w*|cashless|cover\w*|insur\w*|polic(?:y|ies)|plans?|premiums?|reimburs\w*|refund\w*|payable|pay(?:s|ing)?|paid|sum\s+insured|room\s+rent|co-?pay\w*|top-?up|bonus|renew\w*|waiting|exclu\w*|ped|pre-?existing|opd|day\s+care|inpatient|limit|documents?|forms?|milega|kitna|reject\w*|bills?)\b/i;
 // I360 (round 2): plainly off-topic subjects as whole-question shapes. Bare "match", "score", "temperature", "game" or "movie" never decline.
 const OFF_TOPIC_SHAPES = /^(?:what\s+is\s+the\s+weather(?:\s+(?:today|tomorrow|in\s+\w+))?|(?:will\s+it|is\s+it\s+going\s+to)\s+rain(?:\s+(?:today|tomorrow))?|who\s+won(?:\s+(?:the|yesterday's|today's|last\s+night's))?\s+(?:match|game|election)|(?:ipl|cricket|football|match)\s+score(?:\s+today)?|tell\s+me\s+a\s+joke|suggest\s+a\s+(?:movie|film|song)|what\s+is\s+the\s+capital\s+of\s+\w+|(?:my|today's)\s+horoscope|recipe\s+for\s+[\w ]+)$/i;
 
@@ -119,6 +134,7 @@ export function scopeDecline(message) {
   const shaped = wholeQuestionBody(text);
   if (MEDICAL_ADVICE.test(text) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
   if (MEDICAL_SHAPES.test(shaped) && !POLICY_CUE_WIDE.test(shaped)) return 'medical_advice';
+  if (MEDICINE_SHAPES.test(shaped) && !MEDICINE_POLICY_CUE.test(shaped)) return 'medical_advice';
   if (PRODUCT_ADVICE.test(text) && SHOPPING_CUE.test(text) && !OWN_POLICY_CUE.test(text)) return 'product_advice';
   if (OTHER_INSURER.test(text) && COMPARE_CUE.test(text)) return 'other_insurer';
   if (OFF_TOPIC_FINANCE.test(text) && !FINANCE_POLICY_CUE.test(text)) return 'off_topic';
