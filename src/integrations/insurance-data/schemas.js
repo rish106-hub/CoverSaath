@@ -64,6 +64,15 @@ export function parseInsurerResolve(raw) {
 
 // FSS insurer contacts. A contact FSS marked verification 'rejected' is dropped here; shape and value checks (toll-free, e-mail) stay in
 // isValidContact on the backend side. Unknown fields are ignored.
+function contactSourceOf(raw) {
+  if (raw === undefined || raw === null) return null;
+  const source = object(raw);
+  if (typeof source.document_sha256 !== 'string' || !SHA256.test(source.document_sha256)) throw invalid();
+  const page = source.page === null || source.page === undefined ? null : source.page;
+  if (page !== null && !(Number.isInteger(page) && page >= 1)) throw invalid();
+  return { documentSha256: source.document_sha256, page };
+}
+
 export function parseInsurerContacts(raw) {
   const value = object(raw);
   const data = array(value.data).filter(item => !(isObject(item) && item.verification === 'rejected')).map(item => {
@@ -74,7 +83,8 @@ export function parseInsurerContacts(raw) {
       value: text(contact.value, 200),
       purpose: optionalText(contact.purpose, 40),
       documents: Number.isInteger(contact.documents) && contact.documents >= 0 ? contact.documents : 0,
-      source: optionalText(contact.source, MAX_TEXT),
+      // FSS openapi InsurerContact.source: null or { document_sha256, page } (the example PDF the contact was read from).
+      source: contactSourceOf(contact.source),
     };
   });
   return { insurerId: text(value.insurer_id, 100), data };
