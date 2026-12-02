@@ -61,10 +61,10 @@ function validateExecutionResult(result, request, mode, { repairChatAnswer = fal
   if (mode === 'fixture' && (metadata.inputTokens !== 0 || metadata.outputTokens !== 0 || metadata.costUsd !== 0)) fail('invalid_model_result', 'Fixture execution cannot report provider usage or cost.');
   try {
     // Flag-gated: a chat answer whose extra sentences carry no condition is trimmed to its first two sentences before validation (see schemas.js).
-    const trimmed = request.task === 'chat_answer' ? trimChatEvidence(result.output) : null;
+    const trimmed = request.task === 'chat_answer' ? trimChatEvidence(result.output, request.input?.payload?.facts) : null;
     const output = trimmed ?? result.output;
     const repaired = repairChatAnswer && request.task === 'chat_answer' ? repairChatAnswerSentences(output) : null;
-    if (repaired) return { output: validateTaskOutput(request.task, repaired, request.input), metadata: { ...structuredClone(metadata), outputRepair: 'answer_sentences' } };
+    if (repaired) return { output: validateTaskOutput(request.task, repaired, request.input), metadata: { ...structuredClone(metadata), outputRepair: trimmed ? 'evidence_bounds+answer_sentences' : 'answer_sentences' } };
     return { output: validateTaskOutput(request.task, output, request.input), metadata: { ...structuredClone(metadata), ...(trimmed ? { outputRepair: 'evidence_bounds' } : {}) } };
   } catch (error) {
     // The provider answered and billed; the metadata passed the checks above, so carry its real cost on the reject for the settle in `execute`.

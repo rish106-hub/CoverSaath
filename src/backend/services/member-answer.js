@@ -326,7 +326,8 @@ export function buildPrintedMembersAnswer({ rows = [] } = {}) {
   const holdingIds = [...new Set(rows.map(row => row.holdingId).filter(Boolean))];
   if (printed.length === 0) { add(NO_MEMBERS_READ_LINE); add(PRINTED_MEMBERS_NUDGE); }
   else {
-    add(`Your policy schedule lists ${printed.length} ${printed.length === 1 ? 'person' : 'people'}, not yet confirmed by you.`);
+    add(`Your policy schedule lists ${printed.length} ${printed.length === 1 ? 'person' : 'people'}, not yet confirmed by you.`); // FOR LEGAL REVIEW
+    // FOR LEGAL REVIEW: the relation label and page line.
     for (const row of printed) add(`${row.relationPrinted ? labelOfRelation(row.relationPrinted) : 'Person'}${Number.isInteger(row.page) ? `, page ${row.page}` : ''}`, Number.isInteger(row.page) ? row.page : null);
     add(PRINTED_MEMBERS_NUDGE);
   }

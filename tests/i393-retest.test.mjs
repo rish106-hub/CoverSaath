@@ -29,15 +29,54 @@ test('E2 room rent at actuals with a limit label or a table bar', async () => {
   }
 });
 
-test('E3 trimChatEvidence bounds the item count and span length', async () => {
+test('E3 trimChatEvidence bounds the item count and span length, and never hides a made-up quote', async () => {
   const { trimChatEvidence } = await import('../src/features/ai-analysis/schemas.js');
   const original = Array.from({ length: 40 }, (_, i) => `word${i}`).join(' ');
-  const four = trimChatEvidence({ evidence: Array.from({ length: 4 }, () => ({ fact_id: 'f1', span: 'short span' })) });
+  const facts = [{ fact_id: 'f1', value: `Knee replacement is covered after 24 months. ${original}` }, { fact_id: 'f2', value: 'Cataract is covered after 24 months.' }];
+  const four = trimChatEvidence({ evidence: [...Array.from({ length: 3 }, () => ({ fact_id: 'f1', span: 'Knee replacement' })), { fact_id: 'f2', span: 'Cataract' }], factsUsed: ['f1', 'f2'] }, facts);
   assert.equal(four.evidence.length, CHAT_EVIDENCE_MAX);
-  const long = trimChatEvidence({ evidence: [{ fact_id: 'f1', span: original }] });
+  assert.deepEqual(four.factsUsed, ['f1']);
+  const long = trimChatEvidence({ evidence: [{ fact_id: 'f1', span: original }], factsUsed: ['f1'] }, facts);
   assert.ok(long.evidence[0].span.length <= CHAT_EVIDENCE_SPAN_MAX);
   assert.ok(original.includes(long.evidence[0].span));
-  assert.equal(trimChatEvidence({ evidence: Array.from({ length: 3 }, () => ({ fact_id: 'f1', span: 'short' })) }), null);
+  assert.equal(trimChatEvidence({ evidence: Array.from({ length: 3 }, () => ({ fact_id: 'f1', span: 'Knee' })), factsUsed: ['f1'] }, facts), null);
+  // Any original item that is not an exact substring of a supplied fact: no trim, so the validator rejects the output as on base.
+  assert.equal(trimChatEvidence({ evidence: [...Array.from({ length: 3 }, () => ({ fact_id: 'f1', span: 'Knee' })), { fact_id: 'f2', span: 'covered with no waiting period at all' }], factsUsed: ['f1', 'f2'] }, facts), null);
+  assert.equal(trimChatEvidence({ evidence: [...Array.from({ length: 3 }, () => ({ fact_id: 'f1', span: 'Knee' })), { fact_id: 'f9', span: 'Knee' }], factsUsed: ['f1'] }, facts), null);
+  assert.equal(trimChatEvidence({ evidence: [{ fact_id: 'f1', span: `${original} plus an invented tail that is not in the fact` }], factsUsed: ['f1'] }, facts), null);
+  assert.equal(trimChatEvidence({ evidence: Array.from({ length: 4 }, () => ({ fact_id: 'f1', span: 'Knee' })), factsUsed: ['f1'] }), null);
+});
+
+test('E10 room rent label never reads an ICU or intensive care row', async () => {
+  const { factVerdict } = await import('../src/features/insurance-rules/fact-verdict.js');
+  const rows = [
+    ['ICU: At Actuals; Room Rent | Single room', 'depends'],
+    ['Room Rent Eligibility | At Actuals', 'covered'],
+    ['Intensive Care Unit Room Rent | At Actuals', 'depends'],
+    ['ICU Room Rent: At Actuals', 'depends'],
+    ['Room Rent Cap - At Actuals', 'covered'],
+  ];
+  for (const [quote, verdict] of rows) {
+    const fact = { factKey: 'room_rent_text', entry: getPolicyFactKey('room_rent_text'), status: 'extracted_unverified', value: { text: 'At Actuals' }, sourceIds: ['id-room'], sourceTier: 'own_pdf', checkWithInsurer: false, holdingId: 'h1' };
+    const places = new Map([['id-room', { documentId: 'doc-1', page: 6, quote }]]);
+    const result = factVerdict({ question: 'Will the full room rent be paid?', topicGroups: [{ keys: ['room_rent_text'], allOf: false, alternatives: false }], facts: [fact], conflictKeys: new Set(), places, today: '2026-12-02', beyondFacts: false });
+    assert.equal(result.ruleResult.verdict, verdict, quote);
+  }
+});
+
+test('E11 listedConditionWait gives the same result whatever ran before it', async () => {
+  const { listedConditionWait } = await import('../src/features/insurance-rules/listed-wait.js');
+  const question = 'is cataract covered for mum?';
+  const L1 = [{ line: 'Specific waiting period: a) Cataract after 24 months waiting; b) Hernia after 24 months waiting.' }];
+  const L2 = [{ line: 'a) Cataract waiting of 24 months; ' }];
+  const L3 = [{ line: 'x (a) Hernia 24 months waiting. (b) Cataract 24 months waiting.' }];
+  const show = result => (result ? result.lines.map(item => item.line) : null);
+  assert.equal(show(listedConditionWait({ question, lines: L2 })), null);
+  assert.deepEqual(show(listedConditionWait({ question, lines: L1 })), ['Specific waiting period: a) Cataract after 24 months waiting;']);
+  for (let i = 0; i < 3; i += 1) {
+    assert.equal(show(listedConditionWait({ question, lines: L2 })), null, `L2 call ${i}`);
+    assert.equal(show(listedConditionWait({ question, lines: L3 })), null, `L3 call ${i}`);
+  }
 });
 
 async function listWordingChat({ env = {}, mode = 'ok', pagesOf = 'list', agent = null, ownFacts = null, clock = null, extraPages = [] } = {}) {

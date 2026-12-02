@@ -5,6 +5,8 @@ const CONDITIONS = Object.freeze([
   ['hip', /\bhip\s*replacement\b/i, 'joint replacement'], ['hysterectomy', /\bhysterectomy\b/i, 'hysterectomy'], ['piles', /\bpiles\b|\bhaemorrhoids?\b/i, 'piles'], ['tonsil', /\btonsil\w*/i, 'tonsil'],
 ]);
 const ITEM = /(?:^|\s)\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s+/gi;
+// Non-global copy for the start-of-sentence check: a /g regex keeps lastIndex between .test() calls.
+const ITEM_START = /^\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s/i;
 const DURATION = /\b\d{1,2}\s*(?:months?|years?)\b/i;
 const WAIT_CUE = /\bwaiting\b|\bcontinuous\s+(?:coverage|cover)\b|\bexpiry\s+of\b/i;
 const PERMANENT = /\bpermanent(?:ly)?\b/i;
@@ -17,7 +19,7 @@ export function listedConditionWait({ question, lines = [] }) {
     const text = String(item.line ?? '');
     // Shape B: one sentence that names the condition, a waiting cue and a duration.
     for (const sentence of text.split(/(?<=[.;])\s+/)) {
-      if (wordPattern.test(sentence) && WAIT_CUE.test(sentence) && DURATION.test(sentence) && !PERMANENT.test(sentence) && !ITEM.test(sentence.trim().slice(0, 4))) {
+      if (wordPattern.test(sentence) && WAIT_CUE.test(sentence) && DURATION.test(sentence) && !PERMANENT.test(sentence) && !ITEM_START.test(sentence.trim())) {
         return { lines: [{ ...item, line: sentence.trim(), excluded: false }], label: printedWord, focus: [printedWord, sentence.match(DURATION)[0]] };
       }
     }
