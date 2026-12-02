@@ -10,9 +10,9 @@ import { NetworkHospitalRepository } from '../src/backend/repositories/network-h
 // The countByInsurer test needs PostgreSQL (TEST_DATABASE_URL).
 
 const ENV_ON = { REFERENCE_DATA_ENABLED: 'true' };
-const GOOD = { id: 'c1', kind: 'phone', value: '1800-000-0001', purpose: 'claims', documents: 3, source: 'synthetic_test' };
-const GOOD_EMAIL = { id: 'c2', kind: 'email', value: 'claims@example.test', purpose: 'claims', documents: 1, source: 'synthetic_test' };
-const BAD_PHONE = { id: 'c3', kind: 'phone', value: '98765 43210', purpose: 'claims', documents: 1, source: 'synthetic_test' };
+const GOOD = { id: 'c1', kind: 'phone', value: '1800-000-0001', purpose: 'claims', documents: 3, source: null };
+const GOOD_EMAIL = { id: 'c2', kind: 'email', value: 'claims@example.test', purpose: 'claims', documents: 1, source: null };
+const BAD_PHONE = { id: 'c3', kind: 'phone', value: '98765 43210', purpose: 'claims', documents: 1, source: null };
 
 function fakeCache(initial = {}) {
   const rows = new Map(Object.entries(initial));
@@ -180,4 +180,12 @@ test('a fresh signed row is still served without a client call (the fallback doe
   assert.deepEqual((await createInsurerContacts({ referenceCache, client, env: ENV_ON, logger }).contactsFor('Ins-A')).map(c => c.id), ['c1']);
   assert.equal(client.calls.length, 0);
   assert.equal(logger.lines.length, 0);
+});
+
+test('FSS contact source follows the producer shape: null or { document_sha256, page } (openapi InsurerContact)', () => {
+  const sha = 'a'.repeat(64);
+  const parsed = SERVICE_ENDPOINTS['insurers.contacts'].parse({ insurer_id: 'ins_1', data: [{ ...GOOD, verification: 'extracted_unverified', source: { document_sha256: sha, page: 3 } }, { ...GOOD_EMAIL, verification: 'verified', source: null }] });
+  assert.deepEqual(parsed.data.map(item => item.source), [{ documentSha256: sha, page: 3 }, null]);
+  assert.throws(() => SERVICE_ENDPOINTS['insurers.contacts'].parse({ insurer_id: 'ins_1', data: [{ ...GOOD, source: { document_sha256: 'not-a-sha', page: 1 } }] }));
+  assert.throws(() => SERVICE_ENDPOINTS['insurers.contacts'].parse({ insurer_id: 'ins_1', data: [{ ...GOOD, source: 'free text' }] }));
 });
