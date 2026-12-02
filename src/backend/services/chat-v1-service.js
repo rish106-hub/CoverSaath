@@ -30,6 +30,7 @@ import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js'
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
+import { storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -1009,6 +1010,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const asked = route?.canonical || message;
             // The decline copy of `asked`: a routed canonical question is plain English already; otherwise it is the person's tokenised words with relation words back.
             const declineAsked = route?.canonical ? asked : declineMessage;
+            // S3c: a story-shaped question retrieves on its topic words only. The model, declines, verdict, residual checks and embedding read the full question.
+            const retrievalAsked = caseRetrievalOn() ? (storyFocus(asked) ?? asked) : asked;
             // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
             const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
             // S2: the answer to a case question always carries the claim line (appended by code after the guard); a decline reply never does.
@@ -1115,7 +1118,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               if (!codeAnswers) {
                 const digest = await policyDigests.readFor({ householdId, adultId: principal.adultId, holdingIds: context.holdingIds });
-                const lines = digest ? selectDigestLines({ digest, question: asked, intent, factKeys }) : [];
+                const lines = digest ? selectDigestLines({ digest, question: retrievalAsked, intent, factKeys }) : [];
                 // The lookup ran: no usable row is 'no_digest'; 'not_attempted' stays for turns answered before this step.
                 if (!digest) fallbackReason = 'no_digest';
                 else if (lines.length === 0) fallbackReason = 'no_lines';
@@ -1142,7 +1145,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               if (vector) {
                 // Relevance floor: a passage must carry the question's content terms; weak vector neighbours are dropped, not shown.
-                passages = (await chunks.search({ householdId, holdingIds: context.holdingIds.length ? context.holdingIds : null, embedding: vector, limit: VECTOR_K })).filter(item => clearsRelevanceFloor(asked, item.text));
+                passages = (await chunks.search({ householdId, holdingIds: context.holdingIds.length ? context.holdingIds : null, embedding: vector, limit: VECTOR_K })).filter(item => clearsRelevanceFloor(retrievalAsked, item.text));
                 // Zero vector hits fall through to the keyword path (same household scope); only a vector that found passages stays 'vector'.
                 if (passages.length > 0) mode = 'vector';
               }
@@ -1153,14 +1156,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let missingTopics = [];
             let searchedClauses = false;
             if (!digestAnswer && mode !== 'vector' && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0 && context.documents.length > 0 && intent !== 'procedure_planning') {
-              const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : asked });
+              const candidates = await keywordClauses({ householdId, documents: context.documents, message: generalExclusion ? 'exclusions excluded not covered permanent exclusion' : retrievalAsked });
               if (generalExclusion) {
                 // "What is not covered?": the exclusion clauses themselves, three at most.
                 clauseHits = exclusionWindows(candidates).map(item => ({ ...item.clause, window: item.window, excluded: true, blockIndex: item.blockIndex }));
                 searchedClauses = true;
               } else {
                 // Clause level: only the best sentence window that clears the relevance floor, never the page. None means "unknown", no source.
-                const { answers: picks, missing } = selectTopicAnswers({ question: asked, clauses: candidates });
+                const { answers: picks, missing } = selectTopicAnswers({ question: retrievalAsked, clauses: candidates });
                 missingTopics = missing;
                 clauseHits = picks.map(picked => ({ ...picked.clause, window: picked.text, excluded: picked.excluded, blockIndex: picked.blockIndex }));
                 searchedClauses = contentTerms(asked).length > 0;
@@ -1215,7 +1218,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // count against the character budget), then ranked lines (no floor, IDF-weighted) with score above CHAT_INSURER_MIN_SCORE, in score order
               // while the total stays within CHAT_INSURER_CHARS. The first ranked line is always taken, so a long best line is never starved out.
               // The ranked query is widened with IRDAI terms for lay wording; the floor query is not.
-              const insurerQuestion = generalExclusion ? 'excluded' : asked;
+              const insurerQuestion = generalExclusion ? 'excluded' : retrievalAsked;
               insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3 });
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
               const layTerms = expandLay(insurerQuestion);
@@ -1233,7 +1236,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, question: asked, topicPhrase: topicPhrase(asked) });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk }), usedFacts: [] };
