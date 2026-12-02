@@ -78,6 +78,7 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `policy_digests` | delete | - | Deleted with its holding, on household erasure, on document withdrawal and on revocation of the chat or document_processing grant it used; chat threads that cited its lines go first (ADR 0040). Digest text and line index are sealed; the rest is ids, hashes and counts. |
 | `chat_threads` | delete | - | Deleted on household erasure, with its holding, and whenever a retrieval trace names an erased holding, fact or chunk. |
 | `chat_turns` | delete | - | Deleted with its thread. Content and voice transcript are sealed; audio only under VOICE_AUDIO_RETAIN (ADR 0029). |
+| `chat_nps_prompts` | delete | - | Deleted by household erasure and with the adult. A counter, two timestamps and a closed outcome; the NPS score itself is never stored here (it goes only to the consent-gated analytics outbox). |
 | `retrieval_traces` | delete | - | Deleted with its thread. Ids and a retrieval mode only. |
 | `chat_turn_feedback` | delete | - | Deleted with its turn (ON DELETE CASCADE), so with its thread on household erasure, document erasure, consent revocation and member removal. A value and closed reasons only; never free text. |
 | `provider_calls` | delete | - | Deleted by household erasure (ADR 0030). Counts, a payload digest, usage and cost only; never a prompt or a response. |

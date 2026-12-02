@@ -3,7 +3,7 @@ import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { fail, requirePerson, requireScopedGrant, str } from './holdings-common.js';
 import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
-import { CHAT_ANSWER_FALLBACKS, CHAT_DECLINE_KINDS } from '../../contracts/chat.js';
+import { CHAT_ANSWER_FALLBACKS, CHAT_DECLINE_KINDS, CHAT_NPS_AFTER_ANSWERS } from '../../contracts/chat.js';
 import { CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { CHAT_CONSENT_PURPOSE, chatScopeFor } from '../../contracts/data-purpose-registry.js';
 
@@ -153,6 +153,41 @@ export class ChatRepository {
         RETURNING *`, [turnId, turn.household_id, adultId, value, sorted, at, at]);
       return Object.freeze({ changed: true, row, householdId: turn.household_id, ...outcome });
     }, { locks: [householdLock(turn.household_id)] });
+  }
+
+  /**
+   * Counts one answered turn for an owner adult (S5c) and, when `mayShow`, claims the one NPS prompt: the conditional UPDATE sets `shown_at` for
+   * exactly one caller (the row lock serialises two concurrent third answers, and `shown_at IS NULL` lets only the first win), so "due" is true
+   * once per adult. Without `mayShow` (no analytics consent) the count still grows and the prompt stays unclaimed, so the next answered turn
+   * after the grant claims it. The caller has already checked the adult is an owner (the scope trigger repeats it). Resolves { due }.
+   */
+  async noteAnsweredTurn({ householdId, adultId, mayShow, at = this.clock().toISOString() }) {
+    str(householdId, 'householdId'); str(adultId, 'adultId');
+    const db = this.database;
+    await db.run(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
+      ON CONFLICT (adult_id) DO UPDATE SET answered_count = chat_nps_prompts.answered_count + 1, updated_at = EXCLUDED.updated_at`, [adultId, householdId, at, at]);
+    if (!mayShow) return Object.freeze({ due: false });
+    const shown = await db.one(`UPDATE chat_nps_prompts SET shown_at = ?, updated_at = ? WHERE adult_id = ? AND shown_at IS NULL AND answered_count >= ? RETURNING adult_id`,
+      [at, at, adultId, CHAT_NPS_AFTER_ANSWERS]);
+    return Object.freeze({ due: Boolean(shown) });
+  }
+
+  /**
+   * Closes the NPS prompt of an adult: `how` is 'answered' or 'dismissed'. No row, or a prompt that was never shown, is CHAT_NPS_NOT_DUE (409).
+   * The same outcome again is a replay ({ changed: false }); the other outcome after close is CHAT_NPS_CLOSED (409). The score is not an input here:
+   * it is never stored.
+   */
+  async closeNps({ adultId, how, at = this.clock().toISOString() }) {
+    str(adultId, 'adultId');
+    const db = this.database;
+    return db.transaction(async () => {
+      const row = await db.one('SELECT * FROM chat_nps_prompts WHERE adult_id = ? FOR UPDATE', [adultId]);
+      if (!row || !row.shown_at) throw fail('CHAT_NPS_NOT_DUE', 'No survey is waiting.', 409);
+      if (row.closed_how === how) return Object.freeze({ changed: false, householdId: row.household_id });
+      if (row.closed_how) throw fail('CHAT_NPS_CLOSED', 'The survey is already closed.', 409);
+      await db.run('UPDATE chat_nps_prompts SET closed_how = ?, closed_at = ?, updated_at = ? WHERE adult_id = ?', [how, at, at, adultId]);
+      return Object.freeze({ changed: true, householdId: row.household_id });
+    });
   }
 
   /** Counts for a household (a test or operator read). */

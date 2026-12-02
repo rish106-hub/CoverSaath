@@ -23,7 +23,7 @@ export const expectedTables = Object.freeze([
   'household_changes', 'household_sync_state',
   'person_records',
   'policy_holdings', 'household_memory_facts', 'memory_conflicts', 'member_declarations', 'holding_members', 'premium_payments', 'premium_dues', 'provider_calls', 'analytics_outbox', 'policy_slot_payments', 'payment_events',
-  'memory_chunks', 'holding_documents', 'fss_handoffs', 'holding_fss_links', 'policy_digests', 'chat_threads', 'chat_turns', 'retrieval_traces', 'network_hospitals', 'chat_turn_feedback',
+  'memory_chunks', 'holding_documents', 'fss_handoffs', 'holding_fss_links', 'policy_digests', 'chat_threads', 'chat_turns', 'retrieval_traces', 'network_hospitals', 'chat_turn_feedback', 'chat_nps_prompts',
 ]);
 
 export const expectedViews = Object.freeze(['active_consent_grants', 'unresolved_evidence']);
@@ -83,7 +83,7 @@ export const criticalTriggers = Object.freeze([
   'premium_payments_scope_insert', 'premium_payments_scope_update', 'premium_dues_scope_insert', 'premium_dues_scope_update',
   'provider_calls_scope_insert', 'provider_calls_append_only',
   'memory_chunks_scope_insert', 'memory_chunks_immutable', 'chat_threads_scope_insert', 'chat_turns_scope_insert', 'chat_turns_append_only',
-  'retrieval_traces_scope_insert', 'retrieval_traces_append_only', 'chat_turn_feedback_scope_insert', 'chat_turn_feedback_scope_update',
+  'retrieval_traces_scope_insert', 'retrieval_traces_append_only', 'chat_turn_feedback_scope_insert', 'chat_turn_feedback_scope_update', 'chat_nps_prompts_scope_insert', 'chat_nps_prompts_scope_update',
 ]);
 
 export const criticalIndexes = Object.freeze([
@@ -166,6 +166,7 @@ export const requiredColumns = Object.freeze({
   chat_threads: ['household_id', 'holding_id', 'created_by_adult_id'],
   chat_turns: ['household_id', 'thread_id', 'turn_index', 'role', 'input_kind', 'content_enc', 'transcript_enc', 'audio_document_id', 'redacted_prompt_hash', 'consent_grant_id', 'verdict', 'fallback_kind', 'fallback_detail'],
   chat_turn_feedback: ['turn_id', 'household_id', 'adult_id', 'value', 'reasons'],
+  chat_nps_prompts: ['adult_id', 'household_id', 'answered_count', 'shown_at', 'closed_how'],
   retrieval_traces: ['household_id', 'thread_id', 'turn_id', 'mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],
   analytics_outbox: ['household_id', 'event', 'distinct_id_hash', 'properties_json'],
   policy_slot_payments: ['household_id', 'adult_id', 'provider', 'order_id', 'payment_id', 'amount_paise', 'currency', 'status', 'paid_at', 'plan_id', 'status_rank', 'attempted_at', 'superseded_at', 'updated_at'],

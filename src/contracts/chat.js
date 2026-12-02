@@ -20,6 +20,7 @@ export const CHAT_ROUTES = Object.freeze({
 // budget is spent. Routes (src/server/routes/chat-v1-routes.js), owner or member of the household only, off unless MEMORY_ENABLED:
 //   POST /api/v1/chat/threads                    body { household_id, holding_id? }            -> 201 { thread }
 //   POST /api/v1/chat/threads/{id}/turns         body below                                    -> 200 text/event-stream
+//   POST /api/v1/chat/nps                        body { score } or { dismissed: true } (S5c, CHAT_FEEDBACK_ENABLED) -> 200 { nps: { closed } }
 //   PUT  /api/v1/chat/turns/{id}/feedback        body { value, reasons? } (S5b, CHAT_FEEDBACK_ENABLED)  -> 200 { feedback, changed }
 export const CHAT_V1_MESSAGE_MAX = 1000;
 export const CHAT_THREAD_REQUEST_KEYS = Object.freeze(['household_id', 'holding_id']);
@@ -38,6 +39,12 @@ export const CHAT_FEEDBACK_VALUES = Object.freeze(['up', 'down']);
 export const CHAT_FEEDBACK_REASONS = Object.freeze(['wrong_answer', 'not_clear', 'did_not_answer', 'wrong_source', 'too_long']);
 export const CHAT_FEEDBACK_REASONS_MAX = 3;
 export const CHAT_FEEDBACK_REQUEST_KEYS = Object.freeze(['value', 'reasons']);
+// NPS prompt (S5c, migration 082). The backend decides when to ask: `nps_due: true` rides on the `answer` event (key present only when
+// CHAT_FEEDBACK_ENABLED is on) for exactly one answer per adult, the CHAT_NPS_AFTER_ANSWERS-th answered question with analytics consent active.
+// POST /api/v1/chat/nps takes { score: 0..10 } or { dismissed: true }; the score is never stored in our database, only sent through the outbox.
+export const CHAT_NPS_AFTER_ANSWERS = 3;
+export const CHAT_NPS_REQUEST_KEYS = Object.freeze(['score', 'dismissed']);
+export const CHAT_NPS_OUTCOMES = Object.freeze(['answered', 'dismissed']);
 export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_only', 'digest']);
 // `digest` is a meta-event value only (ADR 0040): the stored retrieval_traces.mode column keeps the CHECK of migration 054, so a trace stores the underlying mode.
 // SSE events of a turn, in order: meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event

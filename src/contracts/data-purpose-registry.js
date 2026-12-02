@@ -181,6 +181,10 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
   table('chat_turn_feedback.reasons', {
     category: 'preference', purposes: ['analytics'], recipients: ['none'], retention: 'until_revocation', erasure: ERASE.memory,
   }),
+  // NPS prompt state (migration 082): whether the adult was asked once and how it closed; erased with the household and with the adult.
+  table('chat_nps_prompts.closed_how', {
+    category: 'preference', purposes: ['analytics'], recipients: ['none'], retention: 'until_household_erased', erasure: ERASE.adultCascade,
+  }),
   table('member_declarations.label_enc', {
     category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,

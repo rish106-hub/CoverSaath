@@ -96,6 +96,9 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   CHAT_FEEDBACK_DISABLED: entry(503, 'configuration', false),
   CHAT_TURN_NOT_FOUND: entry(404, 'not_found', false),
   CHAT_FEEDBACK_RATE_LIMITED: entry(429, 'capacity', true),
+  // NPS prompt (S5c): answered before it was shown, or answered again with the other outcome.
+  CHAT_NPS_NOT_DUE: entry(409, 'conflict', false),
+  CHAT_NPS_CLOSED: entry(409, 'conflict', false),
   CONSENT_EXPIRED: entry(409, 'conflict', false),
   PAYMENT_REQUIRED: entry(402, 'authorization', false),
   HOLDING_PRODUCT_SEARCH_INVALID: entry(400, 'request', false),

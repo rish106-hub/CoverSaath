@@ -335,6 +335,9 @@ export const DATA_REGISTRY = Object.freeze({
   // Registered under analytics (its notice lists the category) so the coverage_reconstruction notice is unchanged. FOR LEGAL REVIEW.
   chat_turn_feedback: entry('analytics', { derived_content: ['value', 'reasons'] },
     ['turn_id', 'household_id', 'adult_id', 'created_at', 'updated_at']),
+  // Once-per-adult NPS prompt state (migration 082, S5c): a counter, two timestamps and a closed outcome. The 0-10 answer is never stored. FOR LEGAL REVIEW.
+  chat_nps_prompts: entry('analytics', { derived_content: ['answered_count', 'shown_at', 'closed_at', 'closed_how'] },
+    ['adult_id', 'household_id', 'created_at', 'updated_at']),
   retrieval_traces: entry('coverage_reconstruction', {},
     ['id', 'household_id', 'thread_id', 'turn_id', 'mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids', 'created_at']),
   // Provider call audit (migration 056, ADR 0030): counts, a sha256 of the redacted payload, usage and cost; never a prompt or a response.

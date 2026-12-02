@@ -1205,6 +1205,18 @@ test('memory chunks and chat stay scoped to their household (migrations 053-054,
   await rejects(pool.query("UPDATE chat_turn_feedback SET adult_id = $1 WHERE turn_id = 'u-2'", [member]), 'chat feedback must come from an active owner of the household');
   assert.equal((await pool.query("UPDATE chat_turn_feedback SET value = 'up', reasons = '{}', updated_at = $1 WHERE turn_id = 'u-2'", [later])).rowCount, 1);
   proves('chat_turn_feedback_scope_insert', 'chat_turn_feedback_scope_update');
+  // S5c (migration 082): the NPS prompt state belongs to an active owner; its identity is fixed and a closed outcome is final.
+  const prompt = (adult, household) => pool.query(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, created_at, updated_at) VALUES ($1, $2, 1, $3, $3)`, [adult, household, at]);
+  await rejects(prompt(member, a.household), 'chat nps prompt must belong to an active owner of the household');
+  await rejects(prompt(a.adult, b.household), 'chat nps prompt must belong to an active owner of the household');
+  await prompt(a.adult, a.household);
+  await rejects(pool.query('UPDATE chat_nps_prompts SET household_id = $1 WHERE adult_id = $2', [b.household, a.adult]), 'chat nps prompt must belong to an active owner of the household');
+  await rejects(pool.query('UPDATE chat_nps_prompts SET created_at = $1 WHERE adult_id = $2', [later, a.adult]), 'chat nps prompt identity is fixed');
+  await assert.rejects(pool.query("UPDATE chat_nps_prompts SET closed_how = 'answered' WHERE adult_id = $1", [a.adult]), /chat_nps_prompts_check|violates check constraint/);
+  assert.equal((await pool.query('UPDATE chat_nps_prompts SET answered_count = 3, shown_at = $1, updated_at = $1 WHERE adult_id = $2', [at, a.adult])).rowCount, 1);
+  assert.equal((await pool.query("UPDATE chat_nps_prompts SET closed_how = 'answered', closed_at = $1 WHERE adult_id = $2", [later, a.adult])).rowCount, 1);
+  await rejects(pool.query("UPDATE chat_nps_prompts SET closed_how = 'dismissed' WHERE adult_id = $1", [a.adult]), 'chat nps prompt outcome is final');
+  proves('chat_nps_prompts_scope_insert', 'chat_nps_prompts_scope_update');
   await rejects(insert(pool, 'retrieval_traces', { id: 'r-foreign', household_id: b.household, thread_id: 't-a', turn_id: 'u-2' }), 'retrieval trace must match a turn of its household and thread');
   await insert(pool, 'retrieval_traces', { id: 'r-1', household_id: a.household, thread_id: 't-a', turn_id: 'u-2', fact_ids: ['mfact-1'] });
   await assert.rejects(insert(pool, 'retrieval_traces', { id: 'r-bad', household_id: a.household, thread_id: 't-a', turn_id: 'u-2', mode: 'guess' }), /violates check constraint/);

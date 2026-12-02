@@ -69,6 +69,9 @@ test('household erasure: nothing left but content-free tombstones; other househo
   for (const [key, world] of [['a', a], ['b', b]]) {
     await handle.pool.query(`INSERT INTO chat_turn_feedback (turn_id, household_id, adult_id, value, reasons, created_at, updated_at)
       VALUES ($1, $2, $3, 'down', '{not_clear}', '2026-10-16T10:00:00.000Z', '2026-10-16T10:00:00.000Z')`, [`turn-a-${key}`, world.household, world.adult]);
+    // S5c: the once-per-adult NPS prompt state (migration 082); household erasure must delete it.
+    await handle.pool.query(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, shown_at, created_at, updated_at)
+      VALUES ($1, $2, 3, '2026-10-16T10:00:00.000Z', '2026-10-16T10:00:00.000Z', '2026-10-16T10:00:00.000Z')`, [world.adult, world.household]);
   }
   // Non-vacuous: every scoped, non-global store has rows before.
   const before = await scopedCounts(db, a.household);

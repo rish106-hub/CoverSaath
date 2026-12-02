@@ -369,6 +369,62 @@ test('fe-contract: chat feedback v1 (put, replay, reasons) and its error bodies 
   record('error-coded/v1', 'chat-feedback-rate-limited', limited);
 });
 
+// S5c: the once-per-adult NPS prompt. The backend decides when (nps_due on the 3rd answered question, analytics consent active) and POST /chat/nps closes it.
+// Fixtures are written by this test's own writer (UPDATE_FE_FIXTURES=1), never by hand, from the synthetic family L1 only.
+test('fe-contract: nps_due on the third answered turn and the NPS route (answered, dismissed, errors) match the committed fixtures', opts, async t => {
+  const env = { ...ENV, CHAT_FEEDBACK_ENABLED: 'true', ANALYTICS_ENABLED: 'true', ANALYTICS_DISTINCT_ID_SALT: 'test-analytics-salt-not-a-secret' };
+  const prepare = async () => {
+    const w = await world(t, { env });
+    const { a, holding, services, pool } = w;
+    await pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+    await insertProfile(w);
+    await insert(pool, 'consent_grants', { id: 'an-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'analytics' });
+    await insert(pool, 'consent_scopes', { id: 'an-a-scope', consent_grant_id: 'an-a', resource_type: 'household', action: 'share', data_category: 'usage_events', recipient: 'posthog' });
+    const wording = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
+      scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
+    await services.memoryFacts.insertFact({
+      householdId: a.household, holdingId: holding.id, factKey: 'waiting_initial', tier: 'ida_wording', status: 'reviewed_reference', value: { value: { days: 30 }, alternatives: [] },
+      consentGrantId: wording, provenance: { sourceDocumentId: a.document }, referenceRef: { refId: 'ref-1', cacheKey: 'cache-1', version: '1', quote: 'as published' },
+    });
+    const created = await w.call('/api/v1/chat/threads', { method: 'POST', body: { household_id: a.household, holding_id: holding.id } });
+    assert.equal(created.status, 201, created.text);
+    w.ids.register(created.data.thread.id, '<threadId>');
+    const answered = async () => {
+      const turn = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', body: { message: 'What is the initial waiting period on my policy?' } });
+      assert.equal(turn.status, 200, turn.text);
+      return parseSse(turn.text);
+    };
+    return { w, answered, nps: body => w.call('/api/v1/chat/nps', { method: 'POST', body }) };
+  };
+  const record = (w, contract, name, result) => checkFixture(contract, name, { status: result.status, body: w.ids.scrub(result.data) });
+
+  const one = await prepare();
+  const early = await one.nps({ score: 9 });
+  assert.deepEqual([early.status, early.data.error.code], [409, 'CHAT_NPS_NOT_DUE']);
+  record(one.w, 'error-coded/v1', 'chat-nps-not-due', early);
+  const flags = [];
+  let third;
+  for (let i = 0; i < 3; i += 1) { third = await one.answered(); flags.push(third.find(frame => frame.event === 'answer').data.nps_due); }
+  assert.deepEqual(flags, [false, false, true]);
+  for (const frame of third) for (const key of ['turn_id', 'message_id']) one.w.ids.register(frame.data?.[key], `<${key}>`);
+  const answer = third.find(frame => frame.event === 'answer').data;
+  for (const fact of answer.facts_used ?? []) one.w.ids.register(fact.fact_id, `<factId:${fact.fact_key}>`);
+  answer.card.sources.forEach((source, index) => one.w.ids.register(source.id, `<sourceId:${index}>`));
+  checkFixture('chat-sse/v1', 'turn-nps-due', one.w.ids.scrub(third));
+  const scored = await one.nps({ score: 9 });
+  assert.deepEqual([scored.status, scored.data], [200, { nps: { closed: 'answered' } }]);
+  record(one.w, 'chat-nps/v1', 'answered', scored);
+
+  const two = await prepare();
+  for (let i = 0; i < 3; i += 1) await two.answered();
+  const dismissed = await two.nps({ dismissed: true });
+  assert.deepEqual([dismissed.status, dismissed.data], [200, { nps: { closed: 'dismissed' } }]);
+  record(two.w, 'chat-nps/v1', 'dismissed', dismissed);
+  const closed = await two.nps({ score: 9 });
+  assert.deepEqual([closed.status, closed.data.error.code], [409, 'CHAT_NPS_CLOSED']);
+  record(two.w, 'error-coded/v1', 'chat-nps-closed', closed);
+});
+
 // RM2.5 (T4): the cover profile of the synthetic household with two holdings. Holding 1 is at confirm_people with one confirmed person and
 // facts of every kind (own PDF reading, conflicting, owner statement, unknown); holding 2 is ready. The route output is the only producer.
 test('fe-contract: cover-profile v1 matches the committed fixture and refuses a stranger like a missing household', opts, async t => {
