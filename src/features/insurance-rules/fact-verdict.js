@@ -21,7 +21,7 @@ const ROOM = Object.freeze({ cap: 'room_rent_limit', text: 'room_rent_text', cat
 const ICU = Object.freeze({ cap: 'icu_limit', text: 'icu_limit_text', category: null, keys: ['icu_limit', 'icu_limit_text'] });
 // Per-day limits share one rule; only the words differ (FOR LEGAL REVIEW).
 const PER_DAY_WORDS = Object.freeze({
-  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: '(?<!(?:icu|intensive\\s+care(?:\\s+unit)?)\\s*)room\\s*rent(?:\\s+(?:limit|cap|eligibility))?' },
+  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: '(?<!\\b(?:i?c?cu|intensive\\s+care)\\b[^;|\\n:.]*)room\\s*rent(?:\\s+(?:limit|cap|eligibility))?' },
   icu: { actuals: 'Your ICU charges are covered at actuals, so there is no per-day cap on ICU charges', noCap: 'Your policy schedule prints no per-day cap on ICU charges', limit: 'Your ICU charge limit is', subject: 'Your ICU charges are', printed: 'the ICU charge limit', label: '(?:icu|intensive\\s+care(?:\\s+unit)?)(?:\\s+(?:charges?|rent|limit|room(?:\\s+rent)?))?' },
 });
 // Whole value of a text fact (lower-cased, punctuation stripped) that means "no per-day cap".

@@ -55,6 +55,14 @@ test('E10 room rent label never reads an ICU or intensive care row', async () =>
     ['Intensive Care Unit Room Rent | At Actuals', 'depends'],
     ['ICU Room Rent: At Actuals', 'depends'],
     ['Room Rent Cap - At Actuals', 'covered'],
+    ['Intensive Care Unit (ICU) Room Rent | At Actuals', 'depends'],
+    ['ICU-Room Rent | At Actuals', 'depends'],
+    ['CCU Room Rent | At Actuals', 'depends'],
+    ['ICCU Room Rent | At Actuals', 'depends'],
+    ['ICU/Room Rent: At Actuals', 'depends'],
+    ['ICU charges as per actuals. Room Rent: At Actuals', 'covered'],
+    ['Room rent | At Actuals', 'covered'],
+    ['Room Rent: At Actuals', 'covered'],
   ];
   for (const [quote, verdict] of rows) {
     const fact = { factKey: 'room_rent_text', entry: getPolicyFactKey('room_rent_text'), status: 'extracted_unverified', value: { text: 'At Actuals' }, sourceIds: ['id-room'], sourceTier: 'own_pdf', checkWithInsurer: false, holdingId: 'h1' };
@@ -150,4 +158,53 @@ test('E6 over-cap bill keeps the held sum insured facts instead of the not-found
   assert.ok(text.startsWith(OVER_CAP_LEAD), text);
   assert.ok(text.includes('10,00,000'), text);
   assert.ok(!text.includes(NOT_FOUND_TEXT), text);
+});
+
+const { NOT_FOUND_TEXT: NOT_FOUND } = await import('../src/features/insurance-rules/chat-answer.js');
+
+// E12/E13: a claim-style admission case question answered by a stub model from the in-patient line (flag on).
+const ADMISSION_PAGES = [
+  { pageNumber: 3, text: ['SECTION B. BENEFITS', '1. In-patient Treatment', 'The Company will pay the medical expenses for in-patient care of the Insured Person', 'when hospitalised for more than 24 consecutive hours for an illness or injury that occurs', 'during the policy period, up to the sum insured.'].join('\n') },
+  { pageNumber: 10, text: ['Specific Waiting Period (Code - Excl02)', 'The expenses related to the treatment of the listed conditions, surgeries and treatments shall be excluded until the expiry of 24 months of continuous coverage:', 'a. Cataract', 'b. Hernia of all types'].join('\n') },
+];
+async function admissionChat(style, notes) {
+  const H = await import('../scripts/lib/chat-quality-harness.mjs');
+  const { buildPack } = await import('./fixtures/chat-quality/optima-like-pack.mjs');
+  const { parseRenderedReference } = await import('../src/features/ai-analysis/prompt-pack.js');
+  const { VERDICT_FACTS, VERDICT_CLOCK } = await import('./fixtures/chat-quality/verdict-facts-v1.mjs');
+  const unknown = { output: { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] }, totalUsage: { inputTokens: 50, outputTokens: 10 } };
+  const agent = () => ({ async generate({ prompt }) {
+    if (!/Insurer wording|Policy passage|fact_id/.test(prompt) && /canonical_question/.test(prompt)) return unknown;
+    let facts = []; try { facts = parseRenderedReference(prompt).payload.facts ?? []; } catch { return unknown; }
+    const ip = facts.find(fact => /in-patient care/i.test(fact.value));
+    if (!ip) return unknown;
+    const start = ip.value.indexOf('The Company'); const span = ip.value.slice(start, start + 80);
+    const answer = style === 'quote' ? `It says: "${span}".` : 'Admission for an illness is paid up to the sum insured.';
+    const evidence = style === 'four' ? Array.from({ length: 4 }, () => ({ fact_id: ip.fact_id, span })) : [{ fact_id: ip.fact_id, span }];
+    return { output: { status: 'extracted_unverified', headline: 'Admission is covered.', member: null, evidence, answer, factsUsed: [ip.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+  } });
+  const pack = buildPack();
+  pack.documents[0].pages = ADMISSION_PAGES.map(page => ({ pageNumber: page.pageNumber, pageSha256: 'a'.repeat(64) }));
+  pack.chunks = ADMISSION_PAGES.map((page, i) => ({ id: `doc_${pack.version.versionId}:p${page.pageNumber}:c${i}`, documentId: pack.documents[0].documentId, pageNumber: page.pageNumber, text: page.text }));
+  return H.createOfflineChat({ mode: 'ok', env: { ...PROD_FLAGS, CHAT_ADMISSION_FOCUS_ENABLED: 'true' }, pack, agent, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK, householdMemory: true, taskAware: true, onEvent: event => notes.push(event) });
+}
+
+test('E12 an evidence trim is logged as a chat_answer_repaired event', async () => {
+  const notes = [];
+  const chat = await admissionChat('four', notes);
+  const { answer } = await chat.ask('Will my claim for dengue admission be paid?');
+  assert.ok(!String(answer.answer).includes(NOT_FOUND), String(answer.answer));
+  assert.ok(notes.some(event => event.event === 'chat_answer_repaired' && event.schemaField === 'evidence_bounds'), JSON.stringify(notes.map(event => event.event)));
+});
+
+test('E13 a model answer from the in-patient line keeps its reply on claim-style admission questions', async () => {
+  for (const style of ['quote', 'paraphrase']) {
+    const chat = await admissionChat(style, []);
+    for (const question of ['Will my claim for dengue admission be paid?', 'Hospitalised for dengue, will my claim be approved?', 'Will the insurer pay my claim for typhoid admission?']) {
+      const { answer } = await chat.ask(question);
+      const text = flat(answer.answer);
+      assert.ok(!text.includes(NOT_FOUND), `${style} | ${question} | ${text}`);
+      assert.ok(text.includes('(policy wording, page 3)'), `${style} | ${question} | ${text}`);
+    }
+  }
 });

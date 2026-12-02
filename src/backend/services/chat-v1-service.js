@@ -705,8 +705,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       throw error;
     }
     const calls = result.metadata.calls === 0 ? 0 : Math.max(result.metadata.calls ?? 0, attempts);
-    if (result.metadata.outputRepair === 'answer_sentences') {
-      try { onEvent?.({ event: 'chat_answer_repaired', schemaField: 'answer_sentences' }); } catch { /* logging never breaks a turn */ }
+    // One event per repair: the gateway joins several with '+' ('evidence_bounds+answer_sentences').
+    for (const schemaField of String(result.metadata.outputRepair ?? '').split('+').filter(field => CHAT_SCHEMA_FIELDS.includes(field))) {
+      try { onEvent?.({ event: 'chat_answer_repaired', schemaField }); } catch { /* logging never breaks a turn */ }
     }
     const usage = { provider: result.metadata.provider, model: result.metadata.model, tokensIn: result.metadata.inputTokens, tokensOut: result.metadata.outputTokens, costUsd: result.metadata.costUsd, latencyMs: Date.now() - startedAt };
     // A call that ran and was refused still cost tokens: `meta` rides on the failure so the stored turn can carry the cost (digest path only reads it).
@@ -1545,7 +1546,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY the shown text too: the answer body can cut a clause before the treatment word ("It says: 'Excl08. Cosmetic ... excluded unless it is...'"), so a cancer
               // question would read "excluded" while the word sat only in the card quote.
               const caseShownText = String(text ?? '').toLowerCase();
-              const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && admissionLines.some(item => caseShownText.includes(String(item.line ?? '').toLowerCase().slice(0, 60)))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
+              const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && admissionLines.some(item => caseQuotedSpans.includes(String(item.line ?? '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 40)))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
               if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
               // S7: the PED block is appended after the relevance floor (its words must not fool it) and before the guard, which checks its dates through the rule results.
               // Per-line rule results go to the card as `unknown`; the one turn rule `depends` is put first so the card verdict can only fall to Depends, never rise.

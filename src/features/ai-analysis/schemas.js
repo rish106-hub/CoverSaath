@@ -305,7 +305,9 @@ export function trimChatEvidence(output, facts = []) {
   if (!output || typeof output !== 'object' || !Array.isArray(output.evidence)) return null;
   const long = item => typeof item?.span === 'string' && item.span.length > CHAT_EVIDENCE_SPAN_MAX;
   if (output.evidence.length <= CHAT_EVIDENCE_MAX && !output.evidence.some(long)) return null;
-  const valueOf = new Map((Array.isArray(facts) ? facts : []).map(fact => [fact?.fact_id, fact?.value]));
+  // First entry wins, as in the validator's facts.find().
+  const valueOf = new Map();
+  for (const fact of Array.isArray(facts) ? facts : []) if (!valueOf.has(fact?.fact_id)) valueOf.set(fact?.fact_id, fact?.value);
   const exact = item => item && typeof item === 'object' && typeof item.span === 'string' && item.span !== '' && typeof valueOf.get(item.fact_id) === 'string' && valueOf.get(item.fact_id).includes(item.span);
   if (!output.evidence.every(exact)) return null;
   const clip = span => { const cut = span.slice(0, CHAT_EVIDENCE_SPAN_MAX); const space = cut.lastIndexOf(' '); return (space > CHAT_EVIDENCE_SPAN_MAX / 2 ? cut.slice(0, space) : cut).trimEnd(); };
