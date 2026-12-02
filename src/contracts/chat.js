@@ -29,6 +29,9 @@ export const CHAT_INPUT_KINDS = Object.freeze(['text', 'voice']);
 export const CHAT_ANSWER_SOURCES = Object.freeze(['model', 'deterministic']);
 // Closed set of `model_error_class` on a failed turn's meta and answer events (a provider failure class, or the budget or consent stop). Never provider text.
 export const CHAT_MODEL_ERROR_CLASSES = Object.freeze(['http_408', 'http_429', 'http_4xx', 'http_5xx', 'timeout', 'network', 'schema', 'aborted', 'unknown', 'budget_refused', 'consent_required']);
+// Outcome of an answered turn, stored on the assistant turn only (migration 080); never on the SSE stream.
+export const CHAT_ANSWER_FALLBACKS = Object.freeze(['none', 'not_found', 'model_unknown', 'invalid_schema', 'model_error', 'model_uncited', 'guard_dropped', 'decline']);
+export const CHAT_DECLINE_KINDS = Object.freeze(['registry_id', 'claim_decision', 'personal_data', 'medical_advice', 'other_insurer', 'product_advice', 'schedule_pointer', 'off_topic', 'out_of_scope']);
 export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_only', 'digest']);
 // `digest` is a meta-event value only (ADR 0040): the stored retrieval_traces.mode column keeps the CHECK of migration 054, so a trace stores the underlying mode.
 // SSE events of a turn, in order: meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event

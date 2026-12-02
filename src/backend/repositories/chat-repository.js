@@ -2,6 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { fail, requirePerson, requireScopedGrant, str } from './holdings-common.js';
+import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
+import { CHAT_ANSWER_FALLBACKS, CHAT_DECLINE_KINDS } from '../../contracts/chat.js';
+import { CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { CHAT_CONSENT_PURPOSE, chatScopeFor } from '../../contracts/data-purpose-registry.js';
 
 // Chat v1 storage (migration 054, ADR 0029 and 0031): threads, turns and retrieval traces.
@@ -22,6 +25,17 @@ const ids = (list, name) => {
   if (!Array.isArray(list) || list.length > ID_LIST || list.some(item => typeof item !== 'string' || item.length === 0 || item.length > 100)) throw fail('INVALID_REQUEST', `${name} is invalid.`, 400);
   return list;
 };
+
+// S5a outcome columns (migration 080). All three absent stores NULLs (older callers); a present but invalid value is refused here, so the
+// database CHECK is never the first line of defence. The detail pairing repeats chat_turns_outcome_check.
+function outcomeColumns({ verdict, fallbackKind, fallbackDetail }) {
+  if (verdict === undefined && fallbackKind === undefined && fallbackDetail === undefined) return [null, null, null];
+  const detail = fallbackDetail ?? null;
+  const pairedDetail = fallbackKind === 'decline' ? CHAT_DECLINE_KINDS.includes(detail)
+    : fallbackKind === 'invalid_schema' ? detail === null || CHAT_SCHEMA_FIELDS.includes(detail) : detail === null;
+  if (!ANSWER_CARD_VERDICTS.includes(verdict) || !CHAT_ANSWER_FALLBACKS.includes(fallbackKind) || !pairedDetail) throw fail('INVALID_REQUEST', 'The turn outcome is invalid.', 400);
+  return [verdict, fallbackKind, detail];
+}
 
 export class ChatRepository {
   constructor(database, { clock = () => new Date(), households, ...options } = {}) {
@@ -74,7 +88,8 @@ export class ChatRepository {
 
   /**
    * Writes the user turn, the assistant turn and the trace of one exchange atomically. `user`: { text, inputKind, audioDocumentId }.
-   * `assistant`: { text, intent, answerSource, provider, model, redactedPromptHash, tokensIn, tokensOut, costPaise, latencyMs }.
+   * `assistant`: { text, intent, answerSource, provider, model, redactedPromptHash, tokensIn, tokensOut, costPaise, latencyMs, verdict, fallbackKind, fallbackDetail }
+   * (the last three are the closed outcome of migration 080; all absent stores NULLs).
    * `trace`: { mode, holdingIds, factIds, chunkIds, conflictIds }. Resolves { userTurnId, assistantTurnId, traceId }.
    * A model-worded answer (answerSource 'model') needs `consent: { grantId, adultId }`: the chat grant (purpose, scope and recipient exact,
    * the adult's own) is re-checked FOR SHARE inside the transaction and stored on the assistant turn; a revoked grant writes nothing
@@ -85,6 +100,7 @@ export class ChatRepository {
     const db = this.database;
     const at = this.clock().toISOString();
     const inputKind = user.inputKind === 'voice' ? 'voice' : 'text';
+    const outcome = outcomeColumns(assistant);
     return db.transaction(async () => {
       const thread = await db.one('SELECT id FROM chat_threads WHERE id = ? AND household_id = ? FOR UPDATE', [threadId, householdId]);
       if (!thread) throw notFound();
@@ -98,10 +114,10 @@ export class ChatRepository {
         VALUES (?, ?, ?, ?, 'user', ?, ?, ?, ?, ?)`, [userId, householdId, threadId, next, inputKind, this.crypto.seal(TURNS, 'content_enc', userId, user.text),
         inputKind === 'voice' ? this.crypto.seal(TURNS, 'transcript_enc', userId, user.text) : null, inputKind === 'voice' ? user.audioDocumentId ?? null : null, at]);
       await db.run(`INSERT INTO chat_turns (id, household_id, thread_id, turn_index, role, input_kind, content_enc, intent, answer_source, provider, model, redacted_prompt_hash,
-          tokens_in, tokens_out, cost_paise, latency_ms, created_at, consent_grant_id)
-        VALUES (?, ?, ?, ?, 'assistant', 'text', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [assistantId, householdId, threadId, next + 1, this.crypto.seal(TURNS, 'content_enc', assistantId, assistant.text),
+          tokens_in, tokens_out, cost_paise, latency_ms, created_at, consent_grant_id, verdict, fallback_kind, fallback_detail)
+        VALUES (?, ?, ?, ?, 'assistant', 'text', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [assistantId, householdId, threadId, next + 1, this.crypto.seal(TURNS, 'content_enc', assistantId, assistant.text),
         assistant.intent ?? null, assistant.answerSource ?? null, assistant.provider ?? null, assistant.model ?? null, assistant.redactedPromptHash ?? null,
-        assistant.tokensIn ?? 0, assistant.tokensOut ?? 0, assistant.costPaise ?? 0, assistant.latencyMs ?? 0, at, modelled ? consent.grantId : null]);
+        assistant.tokensIn ?? 0, assistant.tokensOut ?? 0, assistant.costPaise ?? 0, assistant.latencyMs ?? 0, at, modelled ? consent.grantId : null, ...outcome]);
       await db.run(`INSERT INTO retrieval_traces (id, household_id, thread_id, turn_id, mode, holding_ids, fact_ids, chunk_ids, conflict_ids, created_at)
         VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), ?)`, [traceId, householdId, threadId, assistantId, trace.mode, ids(trace.holdingIds ?? [], 'holdingIds'),
         ids(trace.factIds ?? [], 'factIds'), ids(trace.chunkIds ?? [], 'chunkIds'), ids(trace.conflictIds ?? [], 'conflictIds'), at]);

@@ -1186,6 +1186,11 @@ test('memory chunks and chat stay scoped to their household (migrations 053-054,
   // The one allowed change: the audio reference clears when its document is erased.
   assert.equal((await pool.query("UPDATE chat_turns SET audio_document_id = NULL WHERE id = 'u-1'")).rowCount, 1);
   proves('chat_turns_append_only');
+  // S5a (migration 080): the outcome belongs to an assistant turn, a decline needs its closed detail, and the columns are covered by the append-only rule.
+  await assert.rejects(insert(pool, 'chat_turns', { id: 'u-user-outcome', household_id: a.household, thread_id: 't-a', turn_index: 5, verdict: 'covered' }), /chat_turns_outcome_check/);
+  await assert.rejects(insert(pool, 'chat_turns', { id: 'u-decline-bare', household_id: a.household, thread_id: 't-a', turn_index: 6, role: 'assistant', verdict: 'unknown', fallback_kind: 'decline', fallback_detail: null }), /chat_turns_outcome_check/);
+  await assert.rejects(insert(pool, 'chat_turns', { id: 'u-none-detail', household_id: a.household, thread_id: 't-a', turn_index: 6, role: 'assistant', verdict: 'unknown', fallback_kind: 'none', fallback_detail: 'keys' }), /chat_turns_outcome_check/);
+  await rejects(pool.query("UPDATE chat_turns SET verdict = 'covered' WHERE id = 'u-2'"), 'chat turns and retrieval traces are append-only; erasure deletes them');
   await rejects(insert(pool, 'retrieval_traces', { id: 'r-foreign', household_id: b.household, thread_id: 't-a', turn_id: 'u-2' }), 'retrieval trace must match a turn of its household and thread');
   await insert(pool, 'retrieval_traces', { id: 'r-1', household_id: a.household, thread_id: 't-a', turn_id: 'u-2', fact_ids: ['mfact-1'] });
   await assert.rejects(insert(pool, 'retrieval_traces', { id: 'r-bad', household_id: a.household, thread_id: 't-a', turn_id: 'u-2', mode: 'guess' }), /violates check constraint/);

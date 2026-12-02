@@ -39,6 +39,7 @@ const PLAIN = {
   },
   chat_turns: {
     'closed vocabulary: turn role, input kind, intent label, answer source, provider and model id; no content (content and transcript are sealed)': ['role', 'input_kind', 'intent', 'answer_source', 'provider', 'model'],
+    'closed vocabulary: card verdict, fallback kind and its closed detail code': ['verdict', 'fallback_kind', 'fallback_detail'],
   },
   retrieval_traces: {
     'closed vocabulary and ids only (holding, fact, chunk and conflict ids), no content': ['mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],

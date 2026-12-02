@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
+import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
+import { turnOutcome } from './chat-turn-outcome.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
@@ -1024,19 +1026,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
-            if (isRegistryIdQuestion(declineAsked)) holdingLines = [REGISTRY_ID_ANSWER];
-            else if (claimDecisionDeclines(declineAsked)) holdingLines = [CLAIM_DECISION_ANSWER];
+            // S5a: which decline (if any) produced holdingLines, stored on the assistant turn. Memory, identity and history branches are answers, so they leave it null.
+            let declineKind = null;
+            if (isRegistryIdQuestion(declineAsked)) { holdingLines = [REGISTRY_ID_ANSWER]; declineKind = 'registry_id'; }
+            else if (claimDecisionDeclines(declineAsked)) { holdingLines = [CLAIM_DECISION_ANSWER]; declineKind = 'claim_decision'; }
             else if (memoryAnswer !== null) holdingLines = memoryAnswer.lines.map(line => line.text);
-            else if (isPersonalDataQuestion(declineAsked)) holdingLines = [PERSONAL_DATA_ANSWER];
-            else if (scopeDecline(declineAsked) === 'medical_advice') holdingLines = [MEDICAL_ADVICE_ANSWER];
-            else if (scopeDecline(declineAsked) === 'other_insurer') holdingLines = [SCOPE_SENTENCE];
-            else if (scopeDecline(declineAsked) === 'product_advice') holdingLines = [PRODUCT_ADVICE_ANSWER];
-            else if (schedulePointerAnswer(declineAsked) !== null) holdingLines = [schedulePointerAnswer(declineAsked)];
+            else if (isPersonalDataQuestion(declineAsked)) { holdingLines = [PERSONAL_DATA_ANSWER]; declineKind = 'personal_data'; }
+            else if (scopeDecline(declineAsked) === 'medical_advice') { holdingLines = [MEDICAL_ADVICE_ANSWER]; declineKind = 'medical_advice'; }
+            else if (scopeDecline(declineAsked) === 'other_insurer') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'other_insurer'; }
+            else if (scopeDecline(declineAsked) === 'product_advice') { holdingLines = [PRODUCT_ADVICE_ANSWER]; declineKind = 'product_advice'; }
+            else if (schedulePointerAnswer(declineAsked) !== null) { holdingLines = [schedulePointerAnswer(declineAsked)]; declineKind = 'schedule_pointer'; }
             // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
-            else if (scopeDecline(declineAsked) === 'off_topic') holdingLines = [SCOPE_SENTENCE];
+            else if (scopeDecline(declineAsked) === 'off_topic') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'off_topic'; }
             else if (mayReadFacts && isIdentityQuestion(declineAsked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
             else if (isHistoryQuestion(declineAsked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
-            else if (routedOnly('out_of_scope')) holdingLines = [SCOPE_SENTENCE];
+            else if (routedOnly('out_of_scope')) { holdingLines = [SCOPE_SENTENCE]; declineKind = 'out_of_scope'; }
             else holdingLines = [];
             // S3b: a bill above the largest held sum insured also needs restoration and bonus facts. It runs after every decline above (holdingLines is
             // settled), reads the person's own words (the router canonical may drop the amounts) and never touches classifyChatMessage, so PAYOUT_CALC still fires.
@@ -1440,6 +1444,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // removes the turn.
             const candidateIds = resolved.hits.filter(hit => hit.memberId === null).flatMap(hit => members.filter(member => member.relation === hit.relation).map(member => member.id));
             const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id, ...candidateIds].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
+            // S5a: how the turn ended, stored with it (migration 080). A digest answer ran no fallback model, so its model result is ignored.
+            const outcome = turnOutcome({ declineKind, guardReleased: guarded?.released !== false, model: digestAnswer ? null : model, modelStatus: assistantMeta.modelStatus, status });
+            const cardVerdict = ANSWER_CARD_VERDICTS.includes(guarded?.card?.verdict) ? guarded.card.verdict : 'unknown';
             state.committing = true;
             const stored = await chatRepository.appendExchange({
               householdId, threadId,
@@ -1449,6 +1456,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 tokensIn: (assistantMeta.tokensIn ?? 0) + (spent?.tokensIn ?? 0), tokensOut: (assistantMeta.tokensOut ?? 0) + (spent?.tokensOut ?? 0),
                 costPaise: (assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0) ? Math.ceil(((assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0)) * (Number(env.COST_PAISE_PER_USD) > 0 ? Number(env.COST_PAISE_PER_USD) : 9000)) : 0,
                 latencyMs: Date.now() - startedAt,
+                verdict: cardVerdict, fallbackKind: outcome.kind, fallbackDetail: outcome.detail,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
               trace: { mode, holdingIds: memoryAnswer ? [...new Set([...context.holdingIds, ...memoryAnswer.trace.holdingIds])] : context.holdingIds, factIds: memoryAnswer ? [...new Set([...factIds, ...memoryAnswer.trace.factIds])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...memberTraceIds, ...(memoryAnswer?.intent === 'member' ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
@@ -1472,6 +1480,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             return Object.freeze({
               householdId, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', provider: ANALYTICS_PROVIDERS.includes(assistantMeta.provider) ? assistantMeta.provider : 'none',
               tokens: (assistantMeta.tokensIn ?? 0) + (assistantMeta.tokensOut ?? 0) + (spent?.tokensIn ?? 0) + (spent?.tokensOut ?? 0), ms: Date.now() - startedAt, factsUsed: usedFacts.length,
+              verdict: cardVerdict, fallback: outcome.kind, source: answerSource,
             });
           } catch (error) {
             const failure = typeof error?.code === 'string' && /^[A-Z][A-Z0-9_]{2,60}$/.test(error.code) ? error.code : 'CHAT_TURN_FAILED';
