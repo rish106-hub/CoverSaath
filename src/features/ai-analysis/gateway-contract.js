@@ -41,6 +41,8 @@ export const CHAT_ANSWER_MAX = 280;
 export const CHAT_ANSWER_SENTENCES_MAX = 2;
 export const CHAT_EVIDENCE_MAX = 3;
 export const CHAT_EVIDENCE_SPAN_MAX = 160;
+// Closed list of the chat-answer checks that can reject with invalid_schema. It names the failing check on the log without carrying any answer text.
+export const CHAT_SCHEMA_FIELDS = Object.freeze(['keys', 'status_enum', 'headline_len', 'answer_len', 'answer_sentences', 'member_enum', 'evidence_bounds', 'facts_bounds']);
 
 export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
   [CHAT_ANSWER_TASK]: ['question', 'history', 'facts'],

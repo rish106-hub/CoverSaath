@@ -5,7 +5,7 @@ import { providerErrorClass } from './provider-error-class.js';
 const GATEWAY_OUTCOME_CODES = new Set(['aborted', 'budget_not_configured', 'budget_refused', 'fixture_missing', 'gateway_busy', 'input_limit', 'invalid_gateway_config', 'invalid_model_result', 'live_not_configured', 'reservation_exceeded', 'reservation_limit', 'ungated_model_input']);
 import { unknownOutput } from './gateway-contract.js';
 import { buildPromptContract, PROMPT_VERSION } from './prompts.js';
-import { TASK_OUTPUT_SCHEMAS, validateTaskOutput } from './schemas.js';
+import { TASK_OUTPUT_SCHEMAS, repairChatAnswerSentences, validateTaskOutput } from './schemas.js';
 import { assertModelTask } from './responsibility-matrix.js';
 import { AI_CONTRACT_VERSION } from './responsibility-matrix.js';
 import { isSealedModelInput, sealedInputCounts } from './privacy-evidence-gate.js';
@@ -46,7 +46,7 @@ function limitsWithDefaults(limits) {
   return Object.freeze(value);
 }
 
-function validateExecutionResult(result, request, mode) {
+function validateExecutionResult(result, request, mode, { repairChatAnswer = false } = {}) {
   if (!result || typeof result !== 'object') fail('invalid_model_result', 'Model gateway returned no result.');
   const metadata = result.metadata;
   if (!metadata || typeof metadata.provider !== 'string' || typeof metadata.model !== 'string' || typeof metadata.modelVersion !== 'string') {
@@ -60,6 +60,9 @@ function validateExecutionResult(result, request, mode) {
   if (!Number.isFinite(metadata.costUsd) || metadata.costUsd < 0) fail('invalid_model_result', 'Actual model cost must be recorded.');
   if (mode === 'fixture' && (metadata.inputTokens !== 0 || metadata.outputTokens !== 0 || metadata.costUsd !== 0)) fail('invalid_model_result', 'Fixture execution cannot report provider usage or cost.');
   try {
+    // Flag-gated: a chat answer whose extra sentences carry no condition is trimmed to its first two sentences before validation (see schemas.js).
+    const repaired = repairChatAnswer && request.task === 'chat_answer' ? repairChatAnswerSentences(result.output) : null;
+    if (repaired) return { output: validateTaskOutput(request.task, repaired, request.input), metadata: { ...structuredClone(metadata), outputRepair: 'answer_sentences' } };
     return { output: validateTaskOutput(request.task, result.output, request.input), metadata: structuredClone(metadata) };
   } catch (error) {
     // The provider answered and billed; the metadata passed the checks above, so carry its real cost on the reject for the settle in `execute`.
@@ -90,7 +93,7 @@ function unavailableResult(task, runnerResult, input) {
   };
 }
 
-export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: gatewayBudget, limits, onEvent } = {}) {
+export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: gatewayBudget, limits, onEvent, repairChatAnswer = false } = {}) {
   if (!['fixture', 'live'].includes(mode)) fail('invalid_gateway_config', 'Choose fixture or live mode explicitly.');
   if (mode === 'live' && typeof liveRunner !== 'function') fail('live_not_configured', 'Live mode needs an explicit model runner.');
   const bounded = limitsWithDefaults(limits);
@@ -193,7 +196,7 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
             await budget.settle(reservation, 0);
             return { ...unavailable, reservation: structuredClone(reservation) };
           }
-          result = validateExecutionResult(raw, { task, input }, mode);
+          result = validateExecutionResult(raw, { task, input }, mode, { repairChatAnswer });
         } catch (error) {
           // A call that never reached the provider (no concurrency slot, or the
           // runner refused it before dispatch) releases its reservation; any

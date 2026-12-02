@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { CHAT_INPUT_KINDS, CHAT_STAGE_IDS, CHAT_TURN_DEADLINE, CHAT_PROCEDURE_KEYS, CHAT_THREAD_REQUEST_KEYS, CHAT_TURN_REQUEST_KEYS, CHAT_V1_MESSAGE_MAX } from '../../contracts/chat.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
-import { CHAT_INTENTS } from '../../features/ai-analysis/gateway-contract.js';
+import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
@@ -679,10 +679,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // The call's own budget fired and the turn did not: serve the code answer, whatever the gateway threw (it may rethrow a raw abort without a code).
       if (budgetSignal?.aborted && !signal?.aborted) return { failed: 'provider_failure', errorClass: 'timeout', calls: Math.max(attempts, 1) };
       // A refused budget or consent stopped before any dispatch; a provider_failure ran at least one attempt (retries and failover included).
-      if (error?.code) return { failed: error.code, errorClass: failureClass(error), ...(PROVIDER_ERROR_CODES.includes(error.errorCode) ? { errorCode: error.errorCode } : {}), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
+      if (error?.code) return { failed: error.code, errorClass: failureClass(error), ...(PROVIDER_ERROR_CODES.includes(error.errorCode) ? { errorCode: error.errorCode } : {}), ...(CHAT_SCHEMA_FIELDS.includes(error.schemaField) ? { schemaField: error.schemaField } : {}), calls: ['budget_refused', 'CONSENT_REQUIRED', 'consent_required'].includes(error.code) ? 0 : error.code === 'provider_failure' ? Math.max(attempts, 1) : attempts };
       throw error;
     }
     const calls = result.metadata.calls === 0 ? 0 : Math.max(result.metadata.calls ?? 0, attempts);
+    if (result.metadata.outputRepair === 'answer_sentences') {
+      try { onEvent?.({ event: 'chat_answer_repaired', schemaField: 'answer_sentences' }); } catch { /* logging never breaks a turn */ }
+    }
     const usage = { provider: result.metadata.provider, model: result.metadata.model, tokensIn: result.metadata.inputTokens, tokensOut: result.metadata.outputTokens, costUsd: result.metadata.costUsd, latencyMs: Date.now() - startedAt };
     // A call that ran and was refused still cost tokens: `meta` rides on the failure so the stored turn can carry the cost (digest path only reads it).
     if (calls === 0 || result.output.status !== 'extracted_unverified') return { failed: result.metadata.unavailableReason ?? 'model_unknown', ...(failureClass({ code: result.metadata.unavailableReason }) ? { errorClass: failureClass({ code: result.metadata.unavailableReason }) } : {}), calls, ...(calls > 0 ? { meta: usage } : {}) };
@@ -1306,7 +1309,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
               } else if (model?.failed) {
                 assistantMeta = { modelStatus: model.failed, ...(model.errorClass ? { modelErrorClass: model.errorClass } : {}) };
-                try { onEvent?.({ event: 'chat_model_failed', code: model.errorCode ?? model.errorClass ?? model.failed, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+                try { onEvent?.({ event: 'chat_model_failed', code: model.errorCode ?? model.errorClass ?? model.failed, ...(model.schemaField ? { schemaField: model.schemaField } : {}), latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
               }
               // A paid call still ran: its usage and cost are kept on the stored turn.
               else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };
