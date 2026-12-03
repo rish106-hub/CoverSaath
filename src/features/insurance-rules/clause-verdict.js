@@ -31,7 +31,8 @@ const NOT_COVERAGE_ASK = /exclu|not\s+(covered|payable)|exception|need|wait|limi
 const GENERIC = /^(?:treatment|expens|surg|hospitalis|exclu|payabl|wait|period|accident|injur|anything|cover|polic|claim|benefit|medical|procedure|drug)|^eye$/;
 const FRAME = /^(treatment|expens|hospitalis|exclu|payabl|wait|period|anything|cover|polic|claim|benefit|medical|procedure|drug)/;
 // A named exception: the words after it are the exception. Order matters: the earliest match in the clause wins.
-const NAMED_EXCEPTION = /\bunless\b|\bexcept(?:ing)?\b|\bother\s+than\b|\bsave\s+(?:for|where)\b/i;
+// EXCL9-R3 R1: "but not" and "excluding" are carve-out words too; "including but not limited to" is a list opener, not a carve-out.
+const NAMED_EXCEPTION = /\bunless\b|\bexcept(?:ing)?\b|\bother\s+than\b|\bsave\s+(?:for|where)\b|\bbut\s+not\b(?!\s+limited)|\bexcluding\b/i;
 const NAMED_EXCEPTION_G = new RegExp(NAMED_EXCEPTION.source, 'gi');
 // A condition list or open condition: the exception cannot be named in one line, so no verdict.
 // WHY the threshold words: "refractive error less than 7.5 dioptres" excludes only part of the topic; a flat No would overstate it.
@@ -45,18 +46,22 @@ const AMATEUR_ASK = /\bamateur\b|\bhobby\b|\brecreation(?:al)?\b|\bleisure\b|\bf
 const AMATEUR_TERMS = /^(?:amateur|hobby|recreation|recreational|leisure|fun|non|professional|holiday|vacation)$/;
 // Named benefit clauses: the question must name the benefit (ask) and the clause must print it (line). Closed list; every row needs corpus rows.
 // FOR LEGAL REVIEW: the labels are user-visible.
-// REV404 F1: an AYUSH ask that names a system (homeopathy, unani ...) needs that same system printed; a plain "AYUSH" ask needs "AYUSH" printed or the
-// whole printed list of systems. WHY: "covers Ayurveda only" says nothing about homeopathy.
-const AYUSH_SYSTEMS = Object.freeze([/ayurved/i, /\byoga\b/i, /naturopath/i, /\bunani\b/i, /\bsiddha\b/i, /homo?eopath/i]);
-const AYUSH_FULL_LIST = Object.freeze([/ayurved/i, /\bunani\b/i, /\bsiddha\b/i, /homo?eopath/i]);
+// REV404 F1 / EXCL9-R3 R5: a Yes on an AYUSH line needs (a) every system the person names printed, or (b) a plain AYUSH ask and the whole list of six
+// systems printed. A line that prints only some systems answers a plain ask with null. WHY loose forms: "homyopathy", "yunani", "sidha" are how people
+// type them, and a system the person named but the line does not print must never be read as covered ("covers Ayurveda only" says nothing about homeopathy).
+// A line that prints the word AYUSH and names no system at all (the plain benefit "AYUSH in-patient treatment up to Rs. 25,000") is not a partial list.
+const AYUSH_SYSTEMS = Object.freeze([/ayurved/i, /\byoga\b/i, /naturopath/i, /\by?unani\b/i, /\bsidd?ha\b/i, /hom[eoy]+o?path/i]);
 // WHY `asked` holds the person's own words too: the question bank rewrites "Is unani covered?" to "Is AYUSH treatment covered?".
 const ayushPrinted = (asked, clause) => {
   const named = AYUSH_SYSTEMS.filter(system => system.test(asked));
   if (named.length > 0) return named.every(system => system.test(clause));
-  return /\bayush\b/i.test(clause) || AYUSH_FULL_LIST.every(system => system.test(clause));
+  const printed = AYUSH_SYSTEMS.filter(system => system.test(clause));
+  if (printed.length === 0) return /\bayush\b/i.test(clause);
+  return printed.length === AYUSH_SYSTEMS.length;
 };
+const AYUSH_WORD = /\bayush\b|ayurved|hom[eoy]+o?path|\by?unani\b|\bsidd?ha\b|naturopath|\byoga\b/i;
 const NAMED_BENEFITS = Object.freeze([
-  { ask: /\bayush\b|ayurved|homo?eopath|\bunani\b|\bsiddha\b|naturopath|\byoga\b/i, line: /\bayush\b|ayurved|\bunani\b|\bsiddha\b|homo?eopath|naturopath|\byoga\b/i, printed: ayushPrinted, label: 'AYUSH treatment' },
+  { ask: AYUSH_WORD, line: AYUSH_WORD, printed: ayushPrinted, label: 'AYUSH treatment' },
   { ask: /\borgan\s+donors?\b/i, line: /\borgan\s+donors?\b/i, printed: () => true, label: "an organ donor's treatment" },
   { ask: /\bdomiciliary\b/i, line: /\bdomiciliary\b/i, printed: () => true, label: 'domiciliary hospitalisation' },
 ]);
@@ -125,7 +130,10 @@ function exceptionSpans(clause) {
     const before = clause.slice(0, match.index);
     let tail = clause.slice(match.index + match[0].length).split(/(?<=[.;])\s|[;]$/)[0];
     if ((before.match(/\(/g) ?? []).length > (before.match(/\)/g) ?? []).length) tail = tail.split(')')[0];
-    spans.push({ index: match.index, word: match[0], text: tail.replace(/[.;,:)\s]+$/, '').trim() });
+    const text = tail.replace(/[.;,:)\s]+$/, '').trim();
+    // EXCL9-R3 R1: the core is the exception up to its first list joiner (',' or ' and '). WHY fail-safe: grammar cannot tell "after cataract surgery,
+    // hearing aids and cochlear implants" (later items still excluded) from "an Accident, Burn(s) or Cancer" (one exception list); only the core may buy a Yes.
+    spans.push({ index: match.index, word: match[0], text, core: text.split(/[.;),]|\s+and\s+/i)[0].trim() });
   }
   return spans;
 }
@@ -150,8 +158,33 @@ function codeLayout(clause, match) {
 // Every sentence but the last ask (the same split as verdict-question.js lastAsk).
 const earlierSentences = text => String(text ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(part => part.trim()).filter(Boolean).slice(0, -1).join(' ');
 const topicWords = text => contentTerms(text).filter(term => !FRAME.test(term) && !WEAK.has(term));
+// EXCL9-R3 R3: the story sentences before the ask. A line break also ends a sentence ("I had a road accident\nIs cosmetic surgery covered?").
+const storySentences = text => String(text ?? '').normalize('NFKC').split(/(?<=[.?!])\s+|\n+/).map(part => part.trim()).filter(Boolean).slice(0, -1);
+// A sentence made only of age and relation words ("My father is 60 years old.") is not a story: it says who, not what happened. Closed list.
+const AGE_RELATION_WORDS = new Set(`my our his her their the a an i he she we they me myself self is am are was were has have and also both of in law aged age ages year years yr yrs old
+father mother dad mom mum papa mummy maa son daughter wife husband spouse brother sister parent parents child children kid kids baby newborn grandfather grandmother
+grandparent grandparents grandson granddaughter uncle aunt family mere meri mera hamare humare hamari pita pitaji mata mataji beta beti bhai behen bahan pati patni
+saal ki ka ke hai hain umar uski uska unki unka hoon hun`.split(/\s+/));
+const ageRelationOnly = sentence => (sentence.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).every(word => /^\d+$/.test(word) || AGE_RELATION_WORDS.has(word));
+const hasStory = texts => texts.some(text => storySentences(text).some(sentence => !ageRelationOnly(sentence)));
+// EXCL9-R3 R2: a negation within 3 words of an exception word ("if there was no accident", "non-ectopic") asks about the excluded case, not the carve-out.
+const NEGATION = /^(?:no|not|without|non|bina|nahi|nahin|\w+n't)$/;
+const CARVE_WORDS = /^(?:unless|except|excepting|other|than|save|but|excluding)$/;
+function negatedException(asks, exceptionWords) {
+  for (const ask of asks) {
+    const words = String(ask ?? '').normalize('NFKC').toLowerCase().replace(/[’']/g, "'").match(/[\p{L}\p{N}']+/gu) ?? [];
+    const isException = word => CARVE_WORDS.test(word) || contentTerms(word).some(term => exceptionWords.has(term));
+    for (let i = 0; i < words.length; i++) {
+      if (!NEGATION.test(words[i])) continue;
+      for (let j = Math.max(0, i - 3); j <= Math.min(words.length - 1, i + 3); j++) if (j !== i && isException(words[j])) return true;
+    }
+  }
+  return false;
+}
+// EXCL9-R3 R4: every printed form of one exclusion code ("Excl18", "Excl-18", "Excl. 18", "Exclusion 18", "Standard Exclusion 18", "Exclusion No. 18", "Excl No 18").
+const codeRef = code => new RegExp(`\\bExcl(?:usion)?\\s*[-–—.]?\\s*(?:No\\.?\\s*)?0?${Number(code)}\\b`, 'i');
 
-function readExclusion(clause, { terms, all, amateur, earlier }) {
+function readExclusion(clause, { terms, all, amateur, earlier, story, asks }) {
   const match = EXCLUSION_CODE.exec(clause);
   const code = match?.[1];
   if (!code || !carries(clause, terms)) return null;
@@ -159,7 +192,8 @@ function readExclusion(clause, { terms, all, amateur, earlier }) {
   if (WAITING_CODES.has(code) || WAIVED.test(clause)) return { undecided: true };
   if (PROFESSIONAL.test(clause)) {
     // REV404 B2: the story before the ask says how the person took part ("I am a professional diver", "as a hobby"): the ask alone no longer decides.
-    if (AMATEUR_ASK.test(earlier) || /\bprofession/i.test(earlier)) return { undecided: true };
+    // EXCL9-R3 R3: any story sentence before the ask (other than age and relation words) gives no verdict: the story may say how the person took part.
+    if (story || AMATEUR_ASK.test(earlier) || /\bprofession/i.test(earlier)) return { undecided: true };
     return amateur ? { verdict: 'covered', kind: 'professional', code } : { verdict: 'not_covered', kind: 'professional', code };
   }
   if (amateur) return { undecided: true };
@@ -172,9 +206,13 @@ function readExclusion(clause, { terms, all, amateur, earlier }) {
   const head = new Set(contentTerms(named ? clause.slice(0, named.index) : clause));
   if (!terms.some(term => head.has(term))) return null;
   if (named) {
+    // EXCL9-R3 R3: a clause with a carve-out and any story sentence before the ask: the story may be the person's own case being the exception.
+    if (story) return { undecided: true };
     const spans = exceptionSpans(clause);
     const exception = exceptionAfter(spans[0]);
     if (!exception) return { undecided: true };
+    // EXCL9-R3 R2: a negation next to an exception word ("covered if there was no accident") gives no verdict.
+    if (negatedException(asks, new Set(spans.flatMap(span => contentTerms(span.text))))) return { undecided: true };
     // REV404 B2: an earlier sentence that names any exception word of this clause ("I had a road accident and my face was burnt.") may be the person's own
     // case being the exception. No verdict either way: a story can neither buy a Yes nor be told a flat No.
     // Exception-only words: a word also printed before the carve-out ("pregnancy" folds to the topic "maternity") is the topic, not the exception.
@@ -183,11 +221,28 @@ function readExclusion(clause, { terms, all, amateur, earlier }) {
     if (spans.some(span => topicWords(span.text).some(term => earlierWords.has(term) && !headWords.has(term)))) return { undecided: true };
     // A later carve-out (item ii's "unless due to an accident") that the ask names: the clause answers it differently from the first exception.
     if (spans.slice(1).some(span => topicWords(span.text).some(term => all.includes(term)))) return { undecided: true };
-    // The asked case may be the exception itself: a question topic word printed in the first exception text only (REV404 B1: never later items).
-    const after = new Set(topicWords(spans[0].text));
-    const before = new Set(contentTerms(clause.slice(0, named.index)));
-    const hit = all.some(term => !FRAME.test(term) && !WEAK.has(term) && after.has(term) && !before.has(term));
-    if (hit) return { verdict: 'covered', kind: 'exception_hit', code, exception };
+    // EXCL9-R3 R1: each asked topic word not printed in the clause head is placed: in the exception core (before any list joiner), in the rest of the
+    // same exception item (after a joiner: may be the exception list or a later excluded item, unknowable), or in a later item of the clause (after the
+    // exception's sentence, ';' or bracket ends: still excluded). A Yes needs every such word in the core; a word after a joiner gives no verdict; a mix
+    // gives no verdict. When unsure, null, never Yes.
+    const first = spans[0];
+    const tailStart = clause.indexOf(first.text, named.index + first.word.length);
+    const laterText = tailStart >= 0 ? clause.slice(tailStart + first.text.length) : '';
+    const coreWords = new Set(topicWords(first.core));
+    const sameItemWords = new Set(topicWords(first.text.slice(first.core.length)));
+    const laterWords = new Set(topicWords(laterText));
+    const asked = [...new Set(all.filter(term => !FRAME.test(term) && !WEAK.has(term) && !headWords.has(term)))];
+    let inCore = 0; let other = 0;
+    for (const term of asked) {
+      if (sameItemWords.has(term) || (coreWords.has(term) && laterWords.has(term))) return { undecided: true };
+      if (coreWords.has(term)) inCore += 1; else other += 1;
+    }
+    if (inCore > 0 && other > 0) return { undecided: true };
+    if (inCore > 0) {
+      // The Yes names only the core it matched: quoting the rest of the item would present later excluded items as carve-outs too.
+      const core = exceptionAfter({ text: first.core });
+      return core ? { verdict: 'covered', kind: 'exception_hit', code, exception: core } : { undecided: true };
+    }
     if (Object.hasOwn(BUY_BACK, Number(code))) return { verdict: 'not_covered', kind: 'buy_back', code, exception, cover: BUY_BACK[Number(code)] };
     return { verdict: 'not_covered', kind: 'exception', code, exception };
   }
@@ -225,6 +280,9 @@ export function clauseVerdict({ question, message = null, evidence = [], context
   const ask = lastAsk(question);
   // REV404 B2: the topic comes from the last ask; every sentence before it (in the question and in the person's own message) is the story.
   const earlier = [question, message].filter(Boolean).map(text => earlierSentences(text)).join(' ');
+  // EXCL9-R3 R3: the story check reads the person's own message (and the question, when no rewrite happened).
+  const story = hasStory([question, message].filter(Boolean));
+  const asks = [ask, lastAsk(message ?? '')].filter(Boolean);
   if (!ask || NOT_COVERAGE_ASK.test(ask)) return null;
   const amateur = AMATEUR_ASK.test(ask);
   const all = contentTerms(ask).filter(term => !(amateur && AMATEUR_TERMS.test(term)));
@@ -238,7 +296,7 @@ export function clauseVerdict({ question, message = null, evidence = [], context
     // WHY: a verdict is only as good as the page the person can open; a clause with no page never decides.
     if (!Number.isInteger(item?.page) || item.page < 1) continue;
     for (const clause of clauseSegments(item?.text)) {
-      const read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur, earlier }) : readBenefit(clause, { ask, terms, ownAsk: lastAsk(message ?? '') });
+      const read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur, earlier, story, asks }) : readBenefit(clause, { ask, terms, ownAsk: String(message ?? '') });
       if (!read) continue;
       // A clause on the topic that code cannot read makes the whole answer undecided (fail closed, never pick the readable one).
       if (read.undecided) return null;
@@ -256,7 +314,8 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       if (decided.some(item => item.clause === clause)) continue;
       const coded = EXCLUSION_CODE.test(clause);
       // REV404 B3: a waiver or buy-back line on the same code or the same topic, coded or not ("Notwithstanding Code - Excl17, the Company shall cover ...").
-      const sameCode = hit.code && new RegExp(`\\bExcl\\s?${hit.code}\\b`, 'i').test(clause);
+      // EXCL9-R3 R4: any printed form of the code ("Excl-18", "Standard Exclusion 18", "Exclusion No. 18").
+      const sameCode = hit.code && codeRef(hit.code).test(clause);
       if (WAIVER_LINE.test(clause) && (sameCode || carries(clause, terms))) return null;
       if (hit.verdict === 'not_covered' && !coded && !line.excluded && carries(clause, terms) && COVER_VERB.test(clause)) return null;
       if (hit.verdict === 'covered' && hit.kind === 'benefit' && (coded || line.excluded) && carries(clause, terms)) return null;
