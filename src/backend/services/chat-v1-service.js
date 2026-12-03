@@ -1116,7 +1116,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
             else if (scopeDecline(declineAsked) === 'off_topic') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'off_topic'; }
             else if (mayReadFacts && isIdentityQuestion(declineAsked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
-            else if (isHistoryQuestion(declineAsked) || routedOnly('history')) holdingLines = [historyAnswer(history)];
+            // GEM20 dg30: the history answer is served only when code reads the question as a history question, on the router's canonical when it
+            // rewrote the question, else the person's words (declineAsked). A router "history" label alone is not enough: the model
+            // labelled "Which hospital did I last claim at?" as history, so the turn listed earlier questions instead of saying the documents do not hold it.
+            else if (isHistoryQuestion(declineAsked)) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) { holdingLines = [SCOPE_SENTENCE]; declineKind = 'out_of_scope'; }
             else holdingLines = [];
             // S7: PED context for a disease or case question, built by code from the member rows, declarations and dispute facts. It runs only after every
