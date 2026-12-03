@@ -11,7 +11,7 @@ const INVERT = /\bexclu\w*|\bnot\s+(?:covered|payable|paid|included)\b|\bcover\s
 // WHY "cap" and "limit" stay here: "Does the policy pay for a single room stay, and is there a daily cap?" is a known miss kept on purpose (design risk R2).
 const LIMIT = /\bco-?\s?pay\w*|\bdeductible\b|\bhissa\b|\bkhud\b|\bjeb\b|\bown\s+pocket\b|\bwaiting\b|\bsub-?\s?limit\b|\bcap\b|\blimit\b/i;
 
-const lastAsk = question => {
+export const lastAsk = question => {
   const parts = String(question ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(part => part.trim()).filter(Boolean);
   return parts.at(-1) ?? '';
 };

@@ -30,6 +30,7 @@ import { matchQuestion } from '../../features/question-bank/index.js';
 import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
+import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
@@ -239,7 +240,7 @@ const hasTopicWords = (text, hasProcedure) => {
 };
 
 export const insurerQuoteFocus = question => [...contentTerms(question), ...(String(question ?? '').match(/\d+(?:\.\d+)?%?/g) ?? [])];
-export function insurerPassageAnswer(lines, { focus = [], question = '', verdictLead = false } = {}) {
+export function insurerPassageAnswer(lines, { focus = [], question = '', verdictLead = false, reason = null } = {}) {
   const shown = lines.slice(0, 2);
   const ordered = [...shown.filter(item => !item.excluded), ...shown.filter(item => item.excluded)];
   const quotes = ordered.map(item => displayQuote(quoteAround(item.line, focus))).join('\n');
@@ -247,7 +248,8 @@ export function insurerPassageAnswer(lines, { focus = [], question = '', verdict
   // B6: a code-owned polarity line first, only for a yes/no question and a coded exclusion on a shown line. FOR LEGAL REVIEW (wording in yes-no-polarity.js).
   // With a verdict lead (ADR 0045) the coded exclusion is the reason of a Depends, not a code-owned No: insurer wording never backs a Yes or No.
   const polarityResult = polarityLine({ question, lines: shown });
-  const polarity = verdictLead ? polarityResult.reason : polarityResult.text;
+  // EXCL9: a code-read clause verdict brings its own reason (clause-verdict.js), which replaces the B6 line.
+  const polarity = reason ?? (verdictLead ? polarityResult.reason : polarityResult.text);
   return `${polarity ? `${polarity}\n\n` : ''}From the insurer's wording for your plan:\n${quotes}${conflict}\n\n${INSURER_SOURCE_LINE}`;
 }
 
@@ -424,6 +426,10 @@ function restoreMemberWords(text, replaced) {
 // WHY: a hyphen only counts when no word follows it ("No-claim bonus" stays), and a number after the punctuation ("No. 3 of the schedule") is part of the sentence.
 const LEADING_YES_NO = /^(?:yes|no|haan|nahi|nahin)\s*(?:[,.:;\u2014\u2013]|-(?!\w))+(?!\s*\d)\s*/i;
 const VERDICT_WORD_ONLY = /^(?:yes|no|haan|nahi|nahin)\s*[,.:;\u2014\u2013-]*$/i;
+// EXCL9: a model body that claims the opposite of the code-read clause verdict is not shown under that verdict; code shows the clause itself instead.
+// WHY broad: a false match only swaps the model body for the printed clause, it never changes the verdict.
+const MODEL_SAYS_COVERED = /\b(?:is|are|be|fully|also|gets?)\s+(?:fully\s+)?covered\b|\bcovers\b|\bwill\s+(?:pay|reimburse)\b|\bpayable\b|\bincluded\b/i;
+const MODEL_SAYS_NOT_COVERED = /\bnot\s+(?:be\s+)?(?:covered|payable|paid|included)\b|\bexclu/i;
 export function stripLeadingYesNo(text) {
   const original = String(text ?? '');
   const stripped = original.replace(LEADING_YES_NO, '');
@@ -438,6 +444,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const memoryOn = () => env.CHAT_MEMORY_FIRST_ENABLED === 'true' && Boolean(householdMemory);
   // Verdict switch, exactly "true" (ADR 0045): code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
+  // EXCL9: code-read Yes / No from one printed wording clause (clause-verdict.js). Needs the verdict switch too. Off unless exactly 'true'; off is byte-identical.
+  const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
   // S7: PED context block on disease and case answers. Off unless exactly 'true'; off is byte-identical to before.
@@ -1529,12 +1537,46 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, // A fact backing an as-printed code verdict carries the "not yet confirmed by you" chip (guard C9 needs it); every other source keeps today's label.
                 notConfirmed: fact.checkWithInsurer === true && !asPrintedFactIds.has(fact.sourceIds[0]), holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page) });
               }
+              // EXCL9 (owner order 2026-12-03): a coverage question answered from one printed wording clause gets a code-read Yes or No (clause-verdict.js). The verdict
+              // reads only printed clause text the answer rests on: the passages the model cited, the insurer lines shown, the own clauses shown and the quotes of the facts
+              // used. Model text never sets it; it can only make code show its own body instead of the model's (a contrary model claim is never shown under a code lead).
+              // WHY these exclusions: a planner, decline, memory, case, member, fallback or multi-holding turn has its own answer or two contracts could differ, and an own
+              // fact on the topic that fact-verdict.js left undecided (a maternity fact next to Excl18) must not be overridden by general wording.
+              let clauseHit = null;
+              if (clauseVerdictOn() && verdictAsk && !codeVerdict && memoryAnswer === null && holdingLines.length === 0 && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix
+                && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback && !declinedAfterUnknown && status === 'evidence_found'
+                && !context.facts.some(fact => primaryKeys.includes(fact.factKey) && !usedFacts.includes(fact))) {
+                const clauseEvidence = [
+                  ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
+                    ? { text: item.line.line, page: item.line.page, tier: 'ida_wording' }
+                    : { text: item.text, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, tier: 'own_pdf' })) : []),
+                  ...(answerSource !== 'model' && showInsurerDeterministic ? insurerLines.slice(0, 2).map(item => ({ text: item.line, page: item.page, tier: 'ida_wording' })) : []),
+                  ...shownOwnClauses.map(clause => ({ text: clause.window, page: clause.page, tier: 'own_pdf' })),
+                  ...usedFacts.map(fact => { const place = context.places.get(fact.sourceIds[0]); return { text: place?.quote ?? '', page: place?.page ?? null, tier: fact.sourceTier, factId: fact.sourceIds[0], value: formatFactValue(fact.entry.type, fact.value) }; }),
+                ];
+                const clauseContext = [
+                  ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true })),
+                  ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true })),
+                ];
+                clauseHit = clauseVerdict({ question: asked, evidence: clauseEvidence, context: clauseContext });
+              }
+              if (clauseHit) {
+                const contrary = clauseHit.verdict === 'not_covered' ? MODEL_SAYS_COVERED : MODEL_SAYS_NOT_COVERED;
+                if (answerSource === 'model' && contrary.test(String(model?.text ?? ''))) {
+                  text = `${clauseHit.reason}\n\n${displayQuote(quoteAround(clauseHit.clause, insurerQuoteFocus(asked)))}${clauseHit.tier === 'ida_wording' ? `\n\n${INSURER_SOURCE_LINE}` : ''}`;
+                } else if (answerSource !== 'model' && showInsurerDeterministic) {
+                  text = insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, reason: clauseHit.reason });
+                } else text = `${clauseHit.reason}\n\n${text}`;
+              }
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
               // ADR 0045: the lead and the claim line come from the final card verdict. A code verdict carries its own rule result; any other evidence-backed answer to a verdict question
               // is `depends` (a model answer or an insurer quote never backs a Yes or No). The model headline is not used then, so the headline is the first sentence of the body.
-              const verdictRules = codeVerdict ? [codeVerdict.ruleResult]
+              // EXCL9: the clause rule names the printed clause, its page, tier and anchor; guard C9 lets it back Yes / No only when the card shows that clause.
+              const clauseRule = clauseHit ? { ruleResultId: `clause_verdict:${createHash('sha256').update(clauseHit.clause).digest('hex').slice(0, 16)}`, verdict: clauseHit.verdict, values: [],
+                inputs: [{ ...(clauseHit.factId ? { factId: clauseHit.factId } : {}), tier: clauseHit.tier, status: 'extracted_unverified', basis: 'printed_clause', page: clauseHit.page, anchor: clauseHit.anchor, clause: clauseHit.clause }] } : null;
+              const verdictRules = codeVerdict ? [codeVerdict.ruleResult] : clauseRule ? [clauseRule]
                 : verdictAsk && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
               // A fixed decline reply (holdingLines) never gets the case line.
               const caseAnswer = caseQuestion && holdingLines.length === 0;

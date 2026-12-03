@@ -196,6 +196,21 @@ function isAsPrintedInput(card, input) {
       && source.page === input.page && typeof source.quote === 'string' && source.quote.length > 0 && source.label === OWN_UNCONFIRMED_CHIP);
 }
 
+// EXCL9 (owner order 2026-12-03, overrides ADR 0045 D3 for this scope only): a printed wording clause read by src/features/insurance-rules/clause-verdict.js may back
+// covered / not_covered. Every condition is required: a `clause_verdict:` rule id (only the chat service builds one, from that module's output), basis
+// 'printed_clause' with a tier, page, anchor and clause, and a card source of the same tier and page whose evidence text holds the whole clause and whose quote
+// holds the anchor (the exclusion code or the benefit word). WHY: the card then always shows the very line the verdict was read from, with its page.
+function isPrintedClauseInput(card, input, evidence) {
+  return typeof card.ruleResultId === 'string' && card.ruleResultId.startsWith('clause_verdict:')
+    && (card.verdict === 'covered' || card.verdict === 'not_covered')
+    && input?.basis === 'printed_clause' && (input.tier === 'ida_wording' || input.tier === 'own_pdf') && input.status === 'extracted_unverified'
+    && Number.isInteger(input.page) && input.page >= 1 && typeof input.anchor === 'string' && input.anchor.length >= 4
+    && typeof input.clause === 'string' && squash(input.clause).length >= 12
+    && (card.sources ?? []).some((source) => source.tier === input.tier && source.page === input.page && typeof source.quote === 'string'
+      && squash(source.quote).toLowerCase().includes(input.anchor.toLowerCase())
+      && Object.hasOwn(evidence ?? {}, source.id) && squash(evidence[source.id].text).includes(squash(input.clause)));
+}
+
 const IS_THIS_RIGHT = 'Is this right?';
 const withConfirmAction = (card, factId) => [
   { kind: 'answer_question', label: IS_THIS_RIGHT, factId },
@@ -213,12 +228,14 @@ function rewriteLead(answer, from, to) {
 // C9 verdict_inputs_verified (B5). Not a drop: a coverage verdict built on an unverified fact is downgraded to `depends` and the
 // card asks the user to confirm that fact. Fails closed: a rule result with a missing or empty `inputs` array is downgraded too (no factId, so no action).
 // ADR 0045: an as-printed input (isAsPrintedInput) also passes, and the card then offers the same "Is this right?" action so the owner can confirm the reading.
-function downgradeIfUnverified(card, ruleResults) {
+function downgradeIfUnverified(card, ruleResults, evidence = {}) {
   if (!COVERAGE_VERDICTS.has(card.verdict)) return { card, downgradedFactIds: [] };
   const inputs = ruleResults?.[card.ruleResultId]?.inputs;
   const list = Array.isArray(inputs) ? inputs : [];
   const asPrinted = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && isAsPrintedInput(card, i));
-  const unverified = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && !asPrinted.includes(i));
+  // EXCL9: a printed clause input passes like an as-printed one, but offers no "Is this right?" action (it is the insurer's text, not the person's reading).
+  const printedClause = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && !asPrinted.includes(i) && isPrintedClauseInput(card, i, evidence));
+  const unverified = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && !asPrinted.includes(i) && !printedClause.includes(i));
   if (list.length > 0 && unverified.length === 0) {
     if (asPrinted.length === 0) return { card, downgradedFactIds: [] };
     const next = { ...card };
@@ -264,7 +281,7 @@ export function guardAnswerCard({ card, evidence = {}, ruleResults = {}, mode = 
   const shape = validateAnswerCardShape(card);
   const failedChecks = (shape.valid ? runChecks(card, evidence, ruleResults, mode, contacts) : [GUARD_CHECK_IDS.shape]).sort();
   if (failedChecks.length === 0) {
-    const { card: downgraded, downgradedFactIds } = downgradeIfUnverified(structuredClone(card), ruleResults);
+    const { card: downgraded, downgradedFactIds } = downgradeIfUnverified(structuredClone(card), ruleResults, evidence);
     const next = resolveContacts(downgraded, contacts);
     const verdictChanged = next.verdict !== card.verdict;
     deepFreeze(next);

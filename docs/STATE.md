@@ -59,6 +59,7 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 | `CHAT_CASE_RETRIEVAL_ENABLED` | Case-question retrieval (S3): a bill above the largest held sum insured adds the sum insured, restoration and no-claim-bonus facts and wording and lets held facts reach the model (after every decline); a story-shaped question retrieves on its topic words only (the model, declines and verdict still read the full question); off |
 | `CHAT_PED_CONTEXT_ENABLED` | PED context on disease and case answers (S7): reads each member's printed and declared conditions after every decline; open or unknown PED wait makes the verdict Depends; off |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3); off |
+| `CHAT_CLAUSE_VERDICT_ENABLED` | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions; off |
 | `CHAT_FEEDBACK_ENABLED` | Thumbs feedback on chat answers (PUT /chat/turns/{id}/feedback), `answer_shown` / `answer_feedback` analytics and the once-per-adult NPS prompt (S5); exactly `true`, default off |
 | `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first (ADR 0046); off |
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding, ADR 0040); chat reads the stored digest first |

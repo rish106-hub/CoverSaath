@@ -199,6 +199,7 @@ Chat flags in production on 2026-12-02:
 | `CHAT_CASE_RETRIEVAL_ENABLED` | on | Story-focused retrieval and over-cap bill facts (S3) |
 | `CHAT_PED_CONTEXT_ENABLED` | off | PED wait per member on disease and case answers (S7) |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | off | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3) |
+| `CHAT_CLAUSE_VERDICT_ENABLED` | off | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions (Gemini run 2026-12-03) |
 | `CHAT_ANSWER_REPAIR_ENABLED` | off | Trim filler sentences instead of rejecting as `invalid_schema` |
 | `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); stays off until the consent fix lands |
 
