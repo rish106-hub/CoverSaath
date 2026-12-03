@@ -194,6 +194,16 @@ test('router: a "history" label alone does not serve the earlier-questions list 
   const answer = await ask(s, 'Which hospital did I last claim at?', conversation);
   assert.doesNotMatch(answer.answer, /^From this conversation:/);
   assert.doesNotMatch(answer.answer, /what is the room rent limit\?/);
+  assert.equal(s.calls.router, 1); // the dg30 question must reach the router, or this row tests nothing
+  assert.equal(s.calls.answer, 2); // the dg30 question goes to the answer model, not the history list
+});
+
+test('router: a Hindi-script history question with an empty router canonical gets the normal path (accepted GEM20 trade-off)', opts, async t => {
+  const s = await scenario(t, { env: ROUTER_ON, routes: [route('पूछा', '', ['history'], 'extracted_unverified', 'general')] });
+  const conversation = await s.thread();
+  await ask(s, 'what is the room rent limit?', conversation);
+  const answer = await ask(s, 'मैंने पहले क्या पूछा था?', conversation);
+  assert.doesNotMatch(answer.answer, /^From this conversation:/);
 });
 
 test('router failures fall back to the keyword path unchanged (error, unknown, bad shape, no grant)', opts, async t => {
