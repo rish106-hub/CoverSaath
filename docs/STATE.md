@@ -5,7 +5,7 @@ Condensed 2026-12-01 from `docs/iterations/LATEST.md`, README sections 2-4 and t
 ## 1. How to read the docs
 
 - Agents read three files: `AGENTS.md` (rules and orientation), this file (state, ops, flags, gaps) and `docs/PLAN.md` (roadmap).
-- `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it, for example "ADR 0013 D3" means `docs/reference/adr/0013-column-encryption-and-db-document-bytes.md`. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
+- `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it. ADRs were deleted on 2026-12-03; a code comment such as "ADR 0013 D3" points to `git show 95620e90fa9e4fa67479f89ef87dbc2e39517eb7:docs/reference/adr/<file>`. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
 - Facts here carry a date. A fact that disagrees with code or a test is stale: trust the code and fix this file.
 
 ## 2. Production (as of 2026-12-01)
