@@ -195,7 +195,10 @@ test('router: a "history" label alone does not serve the earlier-questions list 
   assert.doesNotMatch(answer.answer, /^From this conversation:/);
   assert.doesNotMatch(answer.answer, /what is the room rent limit\?/);
   assert.equal(s.calls.router, 1); // the dg30 question must reach the router, or this row tests nothing
-  assert.equal(s.calls.answer, 2); // the dg30 question goes to the answer model, not the history list
+  // This harness has no insurer hand-off, so a wording question with no matching fact or clause ends at the wording state line
+  // (chat-answer.js WORDING_UNAVAILABLE_TEXT) before any answer-model call. That line, not the history list, proves the history branch was skipped.
+  assert.equal(answer.answer, "I can't reach your insurer's wording for this plan right now.");
+  assert.equal(s.calls.answer, 1); // only the first, room rent question reached the answer model
 });
 
 test('router: a Hindi-script history question with an empty router canonical gets the normal path (accepted GEM20 trade-off)', opts, async t => {
