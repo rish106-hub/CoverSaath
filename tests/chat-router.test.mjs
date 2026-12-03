@@ -187,6 +187,15 @@ test('router: "what did I ask earlier" is answered from this thread by code, in 
   assert.equal(s.calls.answer, 1); // only the first, plain question reached the answer model
 });
 
+test('router: a "history" label alone does not serve the earlier-questions list (GEM20 dg30)', opts, async t => {
+  const s = await scenario(t, { env: ROUTER_ON, routes: [route('hospital', 'Which hospital did I last claim at?', ['history'], 'extracted_unverified', 'general')] });
+  const conversation = await s.thread();
+  await ask(s, 'what is the room rent limit?', conversation);
+  const answer = await ask(s, 'Which hospital did I last claim at?', conversation);
+  assert.doesNotMatch(answer.answer, /^From this conversation:/);
+  assert.doesNotMatch(answer.answer, /what is the room rent limit\?/);
+});
+
 test('router failures fall back to the keyword path unchanged (error, unknown, bad shape, no grant)', opts, async t => {
   const cases = [
     ['provider error', { routes: [['rant', 'throw']] }],
