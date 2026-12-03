@@ -168,7 +168,7 @@ export const NOTICES_V1 = Object.freeze([
       // FOR LEGAL REVIEW: S5b thumbs feedback on a chat answer (stored in our database and sent as an event). Wording is a draft.
       { categories: ['derived_content'], data: 'Your thumbs up or down on an answer, and up to three fixed reasons you may pick (never anything you type)', use: 'To see whether answers help, and which kinds of answer to fix first.' },
       // FOR LEGAL REVIEW: S5c once-per-person NPS prompt state. Only that you were asked and how you closed it is kept; the 0-10 answer is sent as an event and not stored by us.
-      { categories: ['derived_content'], data: 'Whether you were asked once how likely you are to recommend CoverSaath, and whether you answered or skipped (the number you choose is sent as an event and is not kept by us)', use: 'To ask each person only once and to measure how people feel about the service.' },
+      { categories: ['derived_content'], data: 'Whether you were asked once how likely you are to recommend the service, and whether you answered or skipped (the number you choose is sent as an event and is not kept by us)', use: 'To ask each person only once and to measure how people feel about the service.' },
       { categories: ['derived_content'], data: 'The name of a step (for example "cover uploaded") and a few fixed words or small counts about it, such as the kind of document or how many facts were read', use: 'To see which steps work and which fail.' },
     ],
     recipients: ['PostHog, our analytics provider. Where it processes the records is not yet decided.'],
