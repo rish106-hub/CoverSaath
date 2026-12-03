@@ -20,12 +20,148 @@ const VERIFIED_STATUSES = new Set(['user_confirmed', 'reviewed_reference']);
 const ROOM = Object.freeze({ cap: 'room_rent_limit', text: 'room_rent_text', category: 'room_category', keys: ['room_rent_limit', 'room_rent_text', 'room_category'] });
 const ICU = Object.freeze({ cap: 'icu_limit', text: 'icu_limit_text', category: null, keys: ['icu_limit', 'icu_limit_text'] });
 // Per-day limits share one rule; only the words differ (FOR LEGAL REVIEW).
-// #393 F2: the room label is refused when an ICU-type word sits earlier in the same cell (cells end at ; | or a line break), or right before it
-// across one line break. Fails safe: such a row answers Depends, never covered.
+// #393 F2: the room label is checked by roomLabelHolds below (ICU9 label-ownership rule): an ICU word that is part of the room rent label refuses it.
 const PER_DAY_WORDS = Object.freeze({
-  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: '(?<!(?<![a-z])(?:(?:(?:[a-z]{0,4}|neuro)i[\\s.\\-/_\\u2010-\\u2015]{0,2}c[\\s.\\-/_\\u2010-\\u2015]{0,2}(?:c[\\s.\\-/_\\u2010-\\u2015]{0,2})?u|c[\\s.\\-/_\\u2010-\\u2015]{0,2}c[\\s.\\-/_\\u2010-\\u2015]{0,2}u|h[\\s.\\-/_\\u2010-\\u2015]{0,2}d[\\s.\\-/_\\u2010-\\u2015]{0,2}u|i[\\s.\\-/_\\u2010-\\u2015]{0,2}t[\\s.\\-/_\\u2010-\\u2015]{0,2}u)(?:\\x27?s)?(?!(?!room)[a-z])|(?:intensive[\\s\\-]*(?:care|therapy)|critical[\\s\\-]*care)(?:[\\s\\-]*unit)?)(?:[^;|\\n]*|[\\s()/\\-:,.&*]*(?:and\\s*)?))room\\s*rent(?:\\s+(?:limit|cap|eligibility))?' },
+  room: { actuals: 'Your room rent is covered at actuals, so there is no per-day cap on the room', noCap: 'Your policy schedule prints no per-day cap on room rent', limit: 'Your room rent limit is', subject: 'Your room rent is', printed: 'the room rent limit', label: 'room\\s*rent(?:\\s+(?:limit|cap|eligibility))?', icuGuard: true },
   icu: { actuals: 'Your ICU charges are covered at actuals, so there is no per-day cap on ICU charges', noCap: 'Your policy schedule prints no per-day cap on ICU charges', limit: 'Your ICU charge limit is', subject: 'Your ICU charges are', printed: 'the ICU charge limit', label: '(?:icu|intensive\\s+care(?:\\s+unit)?)(?:\\s+(?:charges?|rent|limit|room(?:\\s+rent)?))?' },
 });
+// ICU-type words, matched on folded words (see scanQuote): ICU forms with a short ward prefix (NICU, PICU, CICU, CTICU, CVTICU, NeuroICU, ICCU), HDU with
+// a short prefix, bare CCU and ITU (a prefix would refuse "Accu-chek" and the name "Ritu"), each with an optional plural s.
+const ICU_WORD = /^(?:(?:[a-z]{0,4}|neuro)icc?u|[a-z]{0,4}hdu|ccu|itu)s?$/;
+// An ICU-type word glued to a label word ("ICUcharges", "HDUward"). Only listed label words: a word that merely starts with "icu" ("icuab") is not a unit.
+const ICU_GLUED = /^(?:(?:[a-z]{0,4}|neuro)icc?u|[a-z]{0,4}hdu|ccu|itu)s?(?:ward|charge|room|rent|bed|unit|care|limit|cost|expense|stay|day|admission|treatment|package)s?$/;
+// Short letters that name an ICU when "unit" follows ("I.C. Unit", "IC Unit", "H.D. Unit"). The word must be exactly these letters, so "Optic Unit" and
+// "Clinic Unit" stay plain.
+const ICU_SHORT = /^(?:icc?|cc|hd|it)$/;
+const UNIT_WORD = /^units?$/;
+// Long forms, matched on the words of one cell joined with no space (line breaks included, so a label wrapped as "Intensive\nCare Unit" matches), with a
+// following "unit" taken in so "Intensive Care\nUnit" reaches the line that wraps into the label. A bare "<x> care unit" is not one: "Day Care Unit" and
+// "Healthcare Unit" are not ICUs (ICU9, owner 2026-12-03).
+const ICU_LONG_FORM = /(?:intensive(?:care|therapy)|criticalcare|highdependency|coronarycare|cardiaccare)(?:units?)?/g;
+// Letters from other scripts that print like the Latin letters of ICU words and their long forms (Cyrillic, Greek, Armenian, Cherokee, Lisu, small
+// capitals). WHY: "\u0406CU" (Cyrillic I) looks like ICU on the page and NFKD does not fold it. Keys are lower case; folding lower-cases first.
+const LOOKALIKE = new Map(Object.entries({
+  '\u0456': 'i', '\u04cf': 'i', '\u03b9': 'i', '\u0131': 'i', '\u0269': 'i', '\u026a': 'i', '\ua4f2': 'i', '\uab75': 'i',
+  '\u0441': 'c', '\u03f2': 'c', '\u1d04': 'c', '\ua4da': 'c', '\uabaf': 'c',
+  '\u057d': 'u', '\u03c5': 'u', '\u1d1c': 'u', '\ua4f4': 'u',
+  '\u04bb': 'h', '\u043d': 'h', '\u03b7': 'h', '\u0570': 'h', '\u029c': 'h', '\ua4e7': 'h', '\uab8b': 'h',
+  '\u0501': 'd', '\u1d05': 'd', '\ua4d3': 'd', '\uab70': 'd',
+  '\u0442': 't', '\u03c4': 't', '\u1d1b': 't', '\ua4d4': 't', '\uab72': 't',
+  '\u0430': 'a', '\u03b1': 'a', '\u0435': 'e', '\u03b5': 'e', '\u043e': 'o', '\u03bf': 'o', '\u0440': 'p', '\u03c1': 'p', '\u0455': 's', '\u03bd': 'v',
+  '\u043a': 'k', '\u03ba': 'k', '\u043c': 'm', '\u0432': 'b', '\u0445': 'x', '\u0443': 'y', '\u0458': 'j',
+}));
+// Combining marks, format characters and default-ignorable code points (U+034F, U+3164) vanish: they neither split nor join letters.
+const INVISIBLE = /[\p{M}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
+const LETTER = /\p{L}/u;
+// A value printed after an ICU word on its row: a number, a separator with something after it, or a value word. "ICU sub-limit 5%", "ICU: At Actuals" and
+// "ICU | 2%" are complete rows (and so is any ICU row ended by ;, see ownsValue); "ICU", "ICU Ward" and "(ICU)" own no value, so they are the start of the
+// label that follows.
+const ROW_VALUE = /\p{N}|[:|=][^\S\r\n]*[\p{L}\p{N}]|\b(?:actuals?|covered|nil|payable|excluded|included|allowed|unlimited)\b/iu;
+const ROW_VALUES = new RegExp(ROW_VALUE.source, 'giu');
+const lastBefore = (items, at) => { let low = 0, high = items.length; while (low < high) { const mid = (low + high) >> 1; if (items[mid][0] < at) low = mid + 1; else high = mid; } return low - 1; };
+// One pass over the quote (WHY: a per-label pass made long quotes quadratic). Folds every character (NFKD: full-width, ligatures, math letters; lower case;
+// invisible characters removed; LOOKALIKE mapped); every other character splits words, so "I\u00b7C\u00b7U", "I\u2212C\u2212U" and "ICU\u201d" give the
+// letters alone. A word also ends where "room" starts, so "ICURoom Rent" gives "icu". Returns sorted [start, end] places of ICU-type words (one word, two
+// neighbouring words joined as in "SI CU" or "IC U", short letters before "unit", a long form across words), of values, of row ends (; and line breaks)
+// and of word starts.
+const scanQuote = text => {
+  const roomAt = new Set([...text.matchAll(/room/gi)].map(found => found.index));
+  const parts = [];
+  let part = null;
+  let stretch = 0;
+  let cell = 0;
+  let index = 0;
+  const close = () => { if (part) parts.push(part); part = null; };
+  for (const char of text) {
+    const end = index + char.length;
+    if (roomAt.has(index)) close();
+    if (char === ';' || char === '|' || char === '\r' || char === '\n') { close(); stretch += 1; if (char === ';' || char === '|') cell += 1; index = end; continue; }
+    const folded = char < '\u0080' ? char.toLowerCase() : char.normalize('NFKD').toLowerCase().replace(INVISIBLE, '');
+    for (const letter of folded) {
+      const mapped = LOOKALIKE.get(letter) ?? letter;
+      if (!LETTER.test(mapped)) close();
+      else if (part) { part.text += mapped; part.end = end; }
+      else part = { text: mapped, start: index, end, stretch, cell };
+    }
+    index = end;
+  }
+  close();
+  // A run of one-letter words in one stretch (between ; | and line breaks) is joined back ("I . C . U ." gives "icu"). Long forms join across line breaks
+  // inside one cell, so a wrapped "Intensive\nCare Unit" still reads as one.
+  const words = [];
+  let run = false;
+  for (const item of parts) {
+    const last = words[words.length - 1];
+    if (item.text.length === 1 && run && last.stretch === item.stretch) { last.text += item.text; last.end = item.end; } else words.push({ ...item });
+    run = item.text.length === 1;
+  }
+  const hits = [];
+  let joined = '';
+  let owner = [];
+  const longForms = () => { for (const found of joined.matchAll(ICU_LONG_FORM)) hits.push([words[owner[found.index]].start, words[owner[found.index + found[0].length - 1]].end]); };
+  words.forEach((word, at) => {
+    const prior = words[at - 1];
+    if (ICU_WORD.test(word.text) || ICU_GLUED.test(word.text)) hits.push([word.start, word.end]);
+    if (prior?.stretch === word.stretch && (ICU_WORD.test(prior.text + word.text) || (ICU_SHORT.test(prior.text) && UNIT_WORD.test(word.text)))) hits.push([prior.start, word.end]);
+    if (prior && prior.cell !== word.cell) { longForms(); joined = ''; owner = []; }
+    joined += word.text;
+    for (let letter = 0; letter < word.text.length; letter += 1) owner.push(at);
+  });
+  longForms();
+  hits.sort((a, b) => a[0] - b[0]);
+  const values = [...text.matchAll(ROW_VALUES)].map(found => [found.index, found.index + found[0].length]);
+  const rowEnds = [...text.matchAll(/[;\r\n]/g)].map(found => [found.index]);
+  return { hits, values, rowEnds, wordStarts: parts.map(item => [item.start]) };
+};
+// Start of the line holding `at`. WHY the guard: lastIndexOf with a negative position still reads index 0.
+const lineStartOf = (text, at) => (at <= 0 ? 0 : Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf('\r', at - 1)) + 1);
+// True when the ICU word at `hit` owns a value: one is printed after it before its row ends (at ; or a line break) and before the label at `limit`.
+// A ; before the label also ends the ICU row (owner ICU9 decision 2026-12-03): "ICU ;\nRoom Rent" is a row of its own, not part of the label.
+const ownsValue = (scan, text, hit, limit) => {
+  const next = scan.values[lastBefore(scan.values, hit[1]) + 1];
+  const rowEnd = scan.rowEnds[lastBefore(scan.rowEnds, hit[1]) + 1]?.[0] ?? text.length;
+  if (rowEnd < limit && text[rowEnd] === ';') return true;
+  return Boolean(next) && next[1] <= limit && next[0] < rowEnd;
+};
+// #393 F2 (ICU9 rule, label ownership): the room rent label holds the printed value at some place where (a) no ICU-type word sits earlier in the same cell
+// (cells end at ; | or a line break) and (b) no ICU-type word without its own value sits earlier in the same ;-separated stretch of the line or on the
+// line above that wraps into it ("ICU\nRoom Rent", "ICU | Room Rent | At Actuals"). A complete ICU row above, below or before a ;
+// ("ICU sub-limit 5%", "ICU: At Actuals; Room Rent: At Actuals", "ICU ;\nRoom Rent") does not refuse: the room rent label owns its value there. Fails safe: a refused place
+// answers Depends. `sticky` is the label-and-value pattern with the y flag; every "room" is tried as a start.
+const roomLabelHolds = (sticky, text) => {
+  let scan = null;
+  for (const found of text.matchAll(/room/gi)) {
+    sticky.lastIndex = found.index;
+    if (!sticky.test(text)) continue;
+    scan ??= scanQuote(text);
+    const at = found.index;
+    const lineStart = lineStartOf(text, at);
+    const semicolon = at > 0 ? text.lastIndexOf(';', at - 1) : -1;
+    const cellStart = Math.max(semicolon, at > 0 ? text.lastIndexOf('|', at - 1) : -1, lineStart - 1) + 1;
+    const pairStart = Math.max(semicolon + 1, lineStart);
+    // The line that wraps into the label: the nearest line above that holds a word (blank, number-only and dash lines are skipped). Only that line
+    // (owner rule ICU9 C1): an ICU word two lines up is not part of this label, unless a long form runs from there into that line.
+    let top = lineStart;
+    for (let end = lineStart; end > 0;) {
+      const stop = text[end - 1] === '\n' && text[end - 2] === '\r' ? end - 2 : end - 1;
+      const start = lineStartOf(text, stop);
+      const first = scan.wordStarts[lastBefore(scan.wordStarts, start) + 1];
+      if (first && first[0] < stop) { top = start; break; }
+      end = start;
+    }
+    let refused = false;
+    for (let item = lastBefore(scan.hits, at); item >= 0 && !refused; item -= 1) {
+      const hit = scan.hits[item];
+      // (a) same cell: any ICU word refuses; a long form wrapped from the line above into this cell counts too.
+      if (hit[1] > cellStart && hit[0] < at) refused = true;
+      else if (hit[1] <= top) break;
+      // (b) earlier in the line's ;-stretch or on a wrapping line above: an ICU word with no value of its own is part of this label.
+      else if ((hit[0] >= pairStart || hit[0] < lineStart) && !ownsValue(scan, text, hit, at)) refused = true;
+    }
+    if (!refused) return true;
+  }
+  return false;
+};
 // Whole value of a text fact (lower-cased, punctuation stripped) that means "no per-day cap".
 const ACTUALS_FORMS = new Set(['at actuals', 'actuals', 'actual', 'at actual', 'covered at actuals']);
 const NO_CAP_FORMS = new Set([...ACTUALS_FORMS, 'no limit', 'no cap', 'no capping', 'no sub limit', 'any room', 'up to sum insured', 'upto sum insured']);
@@ -205,9 +341,12 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     if (textFact && textNorm) {
       // WHY the value must follow the label: "Room Rent: Single AC room; ICU at Actuals" holds the words "at actuals" but not as the room rent limit.
       const printed = String(textFact.value.text).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
-      const anchored = new RegExp(`${words.label}\\s*(?:[:|\\-]\\s*)?${printed}`, 'i');
+      const anchored = new RegExp(`${words.label}\\s*(?:[:|\\-]\\s*)?${printed}`, words.icuGuard ? 'iy' : 'i');
       // Format characters (zero-width space, joiners, BOM, soft hyphen) are removed so "I\u200bCU" reads as ICU.
-      needs(textFact, quote => anchored.test(String(quote ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '')));
+      needs(textFact, quote => {
+        const text = String(quote ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '');
+        return words.icuGuard ? roomLabelHolds(anchored, text) : anchored.test(text);
+      });
       if (noCap) return decided('covered', ACTUALS_FORMS.has(textNorm) ? words.actuals : words.noCap);
       return decided('depends', `Your policy schedule prints ${words.printed} as "${clip(textFact.value.text, 80)}"`);
     }
