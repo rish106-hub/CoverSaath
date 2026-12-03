@@ -1,5 +1,6 @@
 import { contentTerms, WEAK } from './clause-answer.js';
 import { FULL_ASK, lastAsk } from './verdict-question.js';
+import { squash } from '../chat-answer-guard/index.js';
 
 // EXCL9 (owner order 2026-12-03, overrides ADR 0045 D3 for this scope only): a code-owned Yes or No for a coverage question answered from one printed
 // wording clause. Pure and closed: fixed word lists, no model, no I/O. Model text never reaches the decision; the caller passes only the printed clause
@@ -22,7 +23,8 @@ const EXCLUSION_CODE_G = /\bCode\s*[–—-]\s*Excl\s?\d{2}\b/gi;
 const WAITING_CODES = new Set(['01', '02', '03']);
 // WHY a closed map: the optional cover that buys an exclusion back is product knowledge, not something code may read from free text. Verify the
 // numbering against the IRDAI standard exclusions list before release. FOR LEGAL REVIEW: the cover names below are user-visible.
-const BUY_BACK = Object.freeze({ 18: 'an optional maternity cover' });
+// Owner 2026-12-03: Excl17 (sterility and infertility) is bought back by an optional cover at some insurers, like Excl18.
+const BUY_BACK = Object.freeze({ 17: 'an optional infertility cover', 18: 'an optional maternity cover' });
 // A question about an exclusion, a need, a wait, a limit or a process is not a yes/no coverage question for this rule (same list as yes-no-polarity.js).
 const NOT_COVERAGE_ASK = /exclu|not\s+(covered|payable)|exception|need|wait|limit|how\s+(much|long)|pre-?auth|process|document|sub-?\s?limit|co-?pay|deductible/i;
 // Frame words that name no topic: never enough on their own to tie a question to a clause (same stems as yes-no-polarity.js GENERIC).
@@ -30,42 +32,62 @@ const GENERIC = /^(?:treatment|expens|surg|hospitalis|exclu|payabl|wait|period|a
 const FRAME = /^(treatment|expens|hospitalis|exclu|payabl|wait|period|anything|cover|polic|claim|benefit|medical|procedure|drug)/;
 // A named exception: the words after it are the exception. Order matters: the earliest match in the clause wins.
 const NAMED_EXCEPTION = /\bunless\b|\bexcept(?:ing)?\b|\bother\s+than\b|\bsave\s+(?:for|where)\b/i;
+const NAMED_EXCEPTION_G = new RegExp(NAMED_EXCEPTION.source, 'gi');
 // A condition list or open condition: the exception cannot be named in one line, so no verdict.
 // WHY the threshold words: "refractive error less than 7.5 dioptres" excludes only part of the topic; a flat No would overstate it.
 const OPEN_CONDITION = /\bsubject\s+to\b|\bprovided\b|\bdoes\s+not\s+fulfil|\b(?:following|below|these|said)\s+conditions?\b|\bconditions?\s+(?:below|mentioned|specified|stated|laid|apply)\b|\bonly\s+if\b|\bhowever\b|\bin\s+accordance\b|\bas\s+per\b|\bless\s+than\b|\bmore\s+than\b|\bbelow\b|\babove\b|\bexceed\w*|\bwithin\b|\buntil\b|\bafter\b/i;
 // The clause says the exclusion does not apply, was waived or is bought back: never read as an exclusion.
 const WAIVED = /\bnot\s+(?:be\s+)?(?:excluded|applicable)\b|\b(?:shall|will|does)\s+not\s+apply\b|\bwaived?\b|\bdeleted\b|\bbuy[\s-]?back\b|\bbought\s+back\b|\bnotwithstanding\b|\bshall\s+be\s+(?:covered|payable)\b/i;
+// REV404 B3: a retrieved line on the same code or topic that waives or buys back an exclusion is a conflict, coded or not.
+const WAIVER_LINE = new RegExp(`${WAIVED.source}|\\bshall\\s+cover\\b|\\boptional\\s+cover\\b`, 'i');
 const PROFESSIONAL = /\bas\s+a\s+professional\b|\bprofessional\s+(?:participation|basis|sports?)\b/i;
 const AMATEUR_ASK = /\bamateur\b|\bhobby\b|\brecreation(?:al)?\b|\bleisure\b|\bfor\s+fun\b|\bnon[-\s]?professional\b|\bholiday\b|\bvacation\b/i;
 const AMATEUR_TERMS = /^(?:amateur|hobby|recreation|recreational|leisure|fun|non|professional|holiday|vacation)$/;
 // Named benefit clauses: the question must name the benefit (ask) and the clause must print it (line). Closed list; every row needs corpus rows.
 // FOR LEGAL REVIEW: the labels are user-visible.
+// REV404 F1: an AYUSH ask that names a system (homeopathy, unani ...) needs that same system printed; a plain "AYUSH" ask needs "AYUSH" printed or the
+// whole printed list of systems. WHY: "covers Ayurveda only" says nothing about homeopathy.
+const AYUSH_SYSTEMS = Object.freeze([/ayurved/i, /\byoga\b/i, /naturopath/i, /\bunani\b/i, /\bsiddha\b/i, /homo?eopath/i]);
+const AYUSH_FULL_LIST = Object.freeze([/ayurved/i, /\bunani\b/i, /\bsiddha\b/i, /homo?eopath/i]);
+// WHY `asked` holds the person's own words too: the question bank rewrites "Is unani covered?" to "Is AYUSH treatment covered?".
+const ayushPrinted = (asked, clause) => {
+  const named = AYUSH_SYSTEMS.filter(system => system.test(asked));
+  if (named.length > 0) return named.every(system => system.test(clause));
+  return /\bayush\b/i.test(clause) || AYUSH_FULL_LIST.every(system => system.test(clause));
+};
 const NAMED_BENEFITS = Object.freeze([
-  { ask: /\bayush\b|ayurved|homo?eopath|\bunani\b|\bsiddha\b|naturopath/i, line: /\bayush\b|ayurved|\bunani\b|\bsiddha\b|homo?eopath/i, label: 'AYUSH treatment' },
-  { ask: /\borgan\s+donors?\b/i, line: /\borgan\s+donors?\b/i, label: "an organ donor's treatment" },
-  { ask: /\bdomiciliary\b/i, line: /\bdomiciliary\b/i, label: 'domiciliary hospitalisation' },
+  { ask: /\bayush\b|ayurved|homo?eopath|\bunani\b|\bsiddha\b|naturopath|\byoga\b/i, line: /\bayush\b|ayurved|\bunani\b|\bsiddha\b|homo?eopath|naturopath|\byoga\b/i, printed: ayushPrinted, label: 'AYUSH treatment' },
+  { ask: /\borgan\s+donors?\b/i, line: /\borgan\s+donors?\b/i, printed: () => true, label: "an organ donor's treatment" },
+  { ask: /\bdomiciliary\b/i, line: /\bdomiciliary\b/i, printed: () => true, label: 'domiciliary hospitalisation' },
 ]);
+// REV404 F2: words a benefit line may hold besides the benefit, the cover verb, an in-patient phrase and one printed amount. Anything else (a limit with
+// other words, an optional cover, a plan variant, a wait, an age, a duration, a co-payment in other words) means the line is not a plain "covered".
+const BENEFIT_WORDS_G = /\bayush\b|ayurved\w*|\byoga\b|naturopath\w*|\bunani\b|\bsiddha\b|homo?eopath\w*|\borgan\s+donors?(?:'s)?\b|\bdomiciliary(?:\s+hospitali[sz]ation)?\b|\bsystems?\b/gi;
+const COVER_VERB_G = /\b(?:shall|will|we)\s+(?:indemnify|pay|cover|reimburse)\b|\b(?:is|are)\s+covered\b|\bcovers\b|\bshall\s+be\s+(?:covered|payable|reimbursed)\b/gi;
+const INPATIENT_G = /\b(?:only\s+for\s+)?in-?\s?patients?(?:\s+care|\s+treatment)?\b/gi;
+const AMOUNT_PHRASE = /\b(?:up\s?to|upto|maximum\s+of)\s+((?:Rs\.?|INR|₹)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:lakhs?|lacs?|crores?))?|\d+(?:\.\d+)?\s?%\s+of\s+(?:the\s+)?(?:sum\s+insured|SI))(?:\s+(?:per|in\s+a|in\s+each|during\s+each|during\s+the)\s+(?:policy\s+)?(?:year|period))?/i;
+// 'we' is the insurer's own pronoun ("We will cover ..."): it carries no condition.
+const BENEFIT_ALLOWED = new Set(['company', 'we', 'insur', 'person', 'medical', 'expens', 'incurr', 'treatment', 'care', 'under', 'respect', 'harvest', 'organ', 'shall']);
 const COVER_VERB = /\b(?:shall|will|we)\s+(?:indemnify|pay|cover|reimburse)\b|\b(?:is|are)\s+covered\b|\bcovers\b|\bshall\s+be\s+(?:covered|payable|reimbursed)\b/i;
 // Anything here on a benefit line means the line does not say a plain "covered".
 const BENEFIT_BLOCK = /\bnot\b|\bno\b|\bexclu|\bnor\b|\bexcept\b|\bunless\b|\bwaiting\b|\bsubject\s+to\b|\bprovided\b|\bonly\s+if\b|\bconditions?\b|\bco-?pay|\bdeductible\b/i;
 const INPATIENT_ONLY = /\bonly\s+for\s+in-?\s?patient(?:\s+care|\s+treatment)?\b/i;
-const LIMIT_WORD = /\bsub-?\s?limit|\bup\s?to\b|\blimited\s+to\b|\bmaximum\b|\bcapped\b|\bmax\.?\b/i;
-const PRINTED_LIMIT = /(?:Rs\.?|INR|₹)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:lakhs?|lacs?|crores?))?|\d+(?:\.\d+)?\s?%\s+of\s+(?:the\s+)?(?:sum\s+insured|SI)\b/i;
 const EXCEPTION_MAX = 140;
 
 // FOR LEGAL REVIEW: draft wording, not final. Never "you are not covered" or "your claim will be rejected"; the verdict is about what the wording says.
 const at = (code, page) => `${code ? `Excl${code}` : ''}${code && page ? ', ' : ''}${page ? `page ${page}` : ''}`;
 const paren = (code, page) => (code || page ? ` (${at(code, page)})` : '');
+// REV404: the subject names whose text it is: the insurer's general wording, or the person's own uploaded policy wording (own_pdf).
+const whose = source => (source === 'own_pdf' ? 'Your policy wording' : "The insurer's wording");
 export const CLAUSE_REASONS = Object.freeze({
-  exclusion: ({ code, page }) => `The insurer's wording lists this as a standard exclusion${paren(code, page)}.`, // FOR LEGAL REVIEW
-  exception: ({ code, page, exception }) => `The insurer's wording lists this as a standard exclusion${paren(code, page)}, except "${exception}".`, // FOR LEGAL REVIEW
-  exception_hit: ({ code, page, exception }) => `The insurer's wording excludes this kind of treatment${paren(code, page)}, but not "${exception}", which matches your question.`, // FOR LEGAL REVIEW
-  professional: ({ code, page }) => `The insurer's wording excludes this only when it is done as a professional${paren(code, page)}; amateur participation is not excluded by this clause.`, // FOR LEGAL REVIEW
-  buy_back: ({ code, page, cover, exception }) => `The insurer's wording lists this as a standard exclusion${paren(code, page)}${exception ? `, except "${exception}"` : ''}. It is covered only if your plan includes ${cover}.`, // FOR LEGAL REVIEW
-  benefit: ({ page, label, limit }) => `The insurer's wording covers ${label}${limit}${page ? ` (page ${page})` : ''}.`, // FOR LEGAL REVIEW
+  exclusion: ({ code, page, source }) => `${whose(source)} lists this as a standard exclusion${paren(code, page)}.`, // FOR LEGAL REVIEW
+  exception: ({ code, page, exception, source }) => `${whose(source)} lists this as a standard exclusion${paren(code, page)}, except "${exception}".`, // FOR LEGAL REVIEW
+  exception_hit: ({ code, page, exception, source }) => `${whose(source)} excludes this kind of treatment${paren(code, page)}, but not "${exception}", which matches your question.`, // FOR LEGAL REVIEW
+  professional: ({ code, page, source }) => `${whose(source)} excludes this only when it is done as a professional${paren(code, page)}; amateur participation is not excluded by this clause.`, // FOR LEGAL REVIEW
+  buy_back: ({ code, page, cover, exception, source }) => `${whose(source)} lists this as a standard exclusion${paren(code, page)}${exception ? `, except "${exception}"` : ''}. It is covered only if your plan includes ${cover}.`, // FOR LEGAL REVIEW
+  benefit: ({ page, label, limit, source }) => `${whose(source)} covers ${label}${limit}${page ? ` (page ${page})` : ''}.`, // FOR LEGAL REVIEW
 });
 
-const squash = text => String(text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
 const carries = (text, terms) => { const have = new Set(contentTerms(text)); return terms.length > 0 && terms.every(term => have.has(term)); };
 
 /** Splits one printed line into clauses at each exclusion code, so one cited window with three coded exclusions is read as three clauses. */
@@ -95,9 +117,22 @@ export function clauseSegments(text) {
   return merged;
 }
 
-// The verbatim exception after the carve-out word, up to the end of its sentence, cut at a word boundary. Null when it is too thin to name.
-function exceptionAfter(clause, match) {
-  const tail = clause.slice(match.index + match[0].length).split(/(?<=[.;])\s|[;]$/)[0].replace(/[.;,:\s]+$/, '').trim();
+// REV404 B1: the exception is only the text the carve-out word governs: up to the end of its sentence or ';', and up to the closing bracket when the
+// carve-out sits inside brackets ("miscarriage (unless due to an accident) and ... termination"). Later items of the clause are never part of it.
+function exceptionSpans(clause) {
+  const spans = [];
+  for (const match of clause.matchAll(NAMED_EXCEPTION_G)) {
+    const before = clause.slice(0, match.index);
+    let tail = clause.slice(match.index + match[0].length).split(/(?<=[.;])\s|[;]$/)[0];
+    if ((before.match(/\(/g) ?? []).length > (before.match(/\)/g) ?? []).length) tail = tail.split(')')[0];
+    spans.push({ index: match.index, word: match[0], text: tail.replace(/[.;,:)\s]+$/, '').trim() });
+  }
+  return spans;
+}
+
+// The verbatim exception text, cut at a word boundary for the reason. Null when it is too thin to name.
+function exceptionAfter(span) {
+  const tail = span.text;
   if (/:$/.test(tail) || contentTerms(tail).filter(term => !WEAK.has(term)).length < 2) return null;
   if (tail.length <= EXCEPTION_MAX) return tail;
   const cut = tail.slice(0, EXCEPTION_MAX);
@@ -112,13 +147,21 @@ function codeLayout(clause, match) {
   return after.replace(/[\s).;:]+/g, '') === '' ? 'tail' : 'loose';
 }
 
-function readExclusion(clause, { terms, all, amateur }) {
+// Every sentence but the last ask (the same split as verdict-question.js lastAsk).
+const earlierSentences = text => String(text ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(part => part.trim()).filter(Boolean).slice(0, -1).join(' ');
+const topicWords = text => contentTerms(text).filter(term => !FRAME.test(term) && !WEAK.has(term));
+
+function readExclusion(clause, { terms, all, amateur, earlier }) {
   const match = EXCLUSION_CODE.exec(clause);
   const code = match?.[1];
   if (!code || !carries(clause, terms)) return null;
   if (codeLayout(clause, match) === 'loose') return { undecided: true };
   if (WAITING_CODES.has(code) || WAIVED.test(clause)) return { undecided: true };
-  if (PROFESSIONAL.test(clause)) return amateur ? { verdict: 'covered', kind: 'professional', code } : { verdict: 'not_covered', kind: 'professional', code };
+  if (PROFESSIONAL.test(clause)) {
+    // REV404 B2: the story before the ask says how the person took part ("I am a professional diver", "as a hobby"): the ask alone no longer decides.
+    if (AMATEUR_ASK.test(earlier) || /\bprofession/i.test(earlier)) return { undecided: true };
+    return amateur ? { verdict: 'covered', kind: 'professional', code } : { verdict: 'not_covered', kind: 'professional', code };
+  }
   if (amateur) return { undecided: true };
   const named = NAMED_EXCEPTION.exec(clause);
   const open = OPEN_CONDITION.exec(clause);
@@ -129,10 +172,19 @@ function readExclusion(clause, { terms, all, amateur }) {
   const head = new Set(contentTerms(named ? clause.slice(0, named.index) : clause));
   if (!terms.some(term => head.has(term))) return null;
   if (named) {
-    const exception = exceptionAfter(clause, named);
+    const spans = exceptionSpans(clause);
+    const exception = exceptionAfter(spans[0]);
     if (!exception) return { undecided: true };
-    // The asked case may be the exception itself: a question topic word printed after the carve-out word.
-    const after = new Set(contentTerms(clause.slice(named.index + named[0].length)));
+    // REV404 B2: an earlier sentence that names any exception word of this clause ("I had a road accident and my face was burnt.") may be the person's own
+    // case being the exception. No verdict either way: a story can neither buy a Yes nor be told a flat No.
+    // Exception-only words: a word also printed before the carve-out ("pregnancy" folds to the topic "maternity") is the topic, not the exception.
+    const earlierWords = new Set(topicWords(earlier));
+    const headWords = new Set(contentTerms(clause.slice(0, named.index)));
+    if (spans.some(span => topicWords(span.text).some(term => earlierWords.has(term) && !headWords.has(term)))) return { undecided: true };
+    // A later carve-out (item ii's "unless due to an accident") that the ask names: the clause answers it differently from the first exception.
+    if (spans.slice(1).some(span => topicWords(span.text).some(term => all.includes(term)))) return { undecided: true };
+    // The asked case may be the exception itself: a question topic word printed in the first exception text only (REV404 B1: never later items).
+    const after = new Set(topicWords(spans[0].text));
     const before = new Set(contentTerms(clause.slice(0, named.index)));
     const hit = all.some(term => !FRAME.test(term) && !WEAK.has(term) && after.has(term) && !before.has(term));
     if (hit) return { verdict: 'covered', kind: 'exception_hit', code, exception };
@@ -143,34 +195,36 @@ function readExclusion(clause, { terms, all, amateur }) {
   return { verdict: 'not_covered', kind: 'exclusion', code };
 }
 
-function readBenefit(clause, { ask, terms }) {
+function readBenefit(clause, { ask, terms, ownAsk }) {
   if (EXCLUSION_CODE.test(clause) || !carries(clause, terms)) return null;
   // A "fully covered" ask needs the whole bill: a benefit line never says that (the schedule may hold a sub-limit or co-payment).
   if (FULL_ASK.test(ask)) return { undecided: true };
   const benefit = NAMED_BENEFITS.find(item => item.ask.test(ask) && item.line.test(clause));
   if (!benefit || !COVER_VERB.test(clause)) return null;
+  if (!benefit.printed(`${ask} ${ownAsk}`, clause)) return { undecided: true };
   const rest = clause.replace(INPATIENT_ONLY, ' ');
   if (BENEFIT_BLOCK.test(rest)) return { undecided: true };
-  let limit = '';
-  if (LIMIT_WORD.test(clause)) {
-    const printed = PRINTED_LIMIT.exec(clause);
-    // A sub-limit with no printed amount ("up to the Sub-limit specified in the Policy Schedule") is unclear: no verdict.
-    if (!printed) return { undecided: true };
-    limit = `, up to ${printed[0]}`;
-  }
+  // REV404 F2: allow-list. Remove one printed amount with its limit words, the cover verb, in-patient phrases, the benefit words and a heading; every
+  // content word left must be in BENEFIT_ALLOWED, and no number may be left (a sub-limit with no amount, "limit of Rs", "bear 20%" all fail here).
+  const amount = AMOUNT_PHRASE.exec(clause);
+  const leftover = clause.replace(AMOUNT_PHRASE, ' ').replace(COVER_VERB_G, ' ').replace(INPATIENT_G, ' ').replace(BENEFIT_WORDS_G, ' ');
+  if (/\d/.test(leftover) || contentTerms(leftover).some(term => !BENEFIT_ALLOWED.has(term))) return { undecided: true };
+  const limit = amount ? `, up to ${amount[1]}` : '';
   const inpatient = INPATIENT_ONLY.test(clause) ? ', for in-patient care only' : '';
   const anchor = benefit.line.exec(clause)[0];
   return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: `${inpatient}${limit}`, anchor };
 }
 
 /**
- * question: the person's question (its last sentence is read).
+ * question: the person's question (its last sentence is read). message: the person's own words, when the question is a rewrite (story sentences only).
  * evidence: [{ text, page, tier, factId?, value? }] the printed clauses the answer rests on (cited passages, shown lines, quotes of used facts).
  * context:  [{ text, excluded? }] every other line the answer saw; a benefit line for an excluded topic (or an exclusion for a benefit) means no verdict.
  * Returns null, or { verdict: 'covered' | 'not_covered', kind, reason, code, page, tier, factId, clause, anchor }.
  */
-export function clauseVerdict({ question, evidence = [], context = [] }) {
+export function clauseVerdict({ question, message = null, evidence = [], context = [] }) {
   const ask = lastAsk(question);
+  // REV404 B2: the topic comes from the last ask; every sentence before it (in the question and in the person's own message) is the story.
+  const earlier = [question, message].filter(Boolean).map(text => earlierSentences(text)).join(' ');
   if (!ask || NOT_COVERAGE_ASK.test(ask)) return null;
   const amateur = AMATEUR_ASK.test(ask);
   const all = contentTerms(ask).filter(term => !(amateur && AMATEUR_TERMS.test(term)));
@@ -184,7 +238,7 @@ export function clauseVerdict({ question, evidence = [], context = [] }) {
     // WHY: a verdict is only as good as the page the person can open; a clause with no page never decides.
     if (!Number.isInteger(item?.page) || item.page < 1) continue;
     for (const clause of clauseSegments(item?.text)) {
-      const read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur }) : readBenefit(clause, { ask, terms });
+      const read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur, earlier }) : readBenefit(clause, { ask, terms, ownAsk: lastAsk(message ?? '') });
       if (!read) continue;
       // A clause on the topic that code cannot read makes the whole answer undecided (fail closed, never pick the readable one).
       if (read.undecided) return null;
@@ -201,10 +255,13 @@ export function clauseVerdict({ question, evidence = [], context = [] }) {
     for (const clause of clauseSegments(line?.text)) {
       if (decided.some(item => item.clause === clause)) continue;
       const coded = EXCLUSION_CODE.test(clause);
+      // REV404 B3: a waiver or buy-back line on the same code or the same topic, coded or not ("Notwithstanding Code - Excl17, the Company shall cover ...").
+      const sameCode = hit.code && new RegExp(`\\bExcl\\s?${hit.code}\\b`, 'i').test(clause);
+      if (WAIVER_LINE.test(clause) && (sameCode || carries(clause, terms))) return null;
       if (hit.verdict === 'not_covered' && !coded && !line.excluded && carries(clause, terms) && COVER_VERB.test(clause)) return null;
       if (hit.verdict === 'covered' && hit.kind === 'benefit' && (coded || line.excluded) && carries(clause, terms)) return null;
     }
   }
-  const reason = CLAUSE_REASONS[hit.kind]({ code: hit.code, page: hit.page, exception: hit.exception, cover: hit.cover, label: hit.label, limit: hit.limit });
+  const reason = CLAUSE_REASONS[hit.kind]({ code: hit.code, page: hit.page, exception: hit.exception, cover: hit.cover, label: hit.label, limit: hit.limit, source: hit.tier });
   return Object.freeze({ verdict: hit.verdict, kind: hit.kind, reason, code: hit.code ? `Excl${hit.code}` : null, page: hit.page, tier: hit.tier, factId: hit.factId, clause: hit.clause, anchor: hit.anchor });
 }

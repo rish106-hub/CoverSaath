@@ -426,10 +426,6 @@ function restoreMemberWords(text, replaced) {
 // WHY: a hyphen only counts when no word follows it ("No-claim bonus" stays), and a number after the punctuation ("No. 3 of the schedule") is part of the sentence.
 const LEADING_YES_NO = /^(?:yes|no|haan|nahi|nahin)\s*(?:[,.:;\u2014\u2013]|-(?!\w))+(?!\s*\d)\s*/i;
 const VERDICT_WORD_ONLY = /^(?:yes|no|haan|nahi|nahin)\s*[,.:;\u2014\u2013-]*$/i;
-// EXCL9: a model body that claims the opposite of the code-read clause verdict is not shown under that verdict; code shows the clause itself instead.
-// WHY broad: a false match only swaps the model body for the printed clause, it never changes the verdict.
-const MODEL_SAYS_COVERED = /\b(?:is|are|be|fully|also|gets?)\s+(?:fully\s+)?covered\b|\bcovers\b|\bwill\s+(?:pay|reimburse)\b|\bpayable\b|\bincluded\b/i;
-const MODEL_SAYS_NOT_COVERED = /\bnot\s+(?:be\s+)?(?:covered|payable|paid|included)\b|\bexclu/i;
 export function stripLeadingYesNo(text) {
   const original = String(text ?? '');
   const stripped = original.replace(LEADING_YES_NO, '');
@@ -1545,7 +1541,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               let clauseHit = null;
               if (clauseVerdictOn() && verdictAsk && !codeVerdict && memoryAnswer === null && holdingLines.length === 0 && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix
                 && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback && !declinedAfterUnknown && status === 'evidence_found'
-                && !context.facts.some(fact => primaryKeys.includes(fact.factKey) && !usedFacts.includes(fact))) {
+                && !context.facts.some(fact => primaryKeys.includes(fact.factKey) && !usedFacts.includes(fact))
+                // REV404 F5: the person's own document reads the asked fact two ways; the insurer's general wording must not settle it.
+                && !primaryKeys.some(key => conflictKeys.has(key))) {
                 const clauseEvidence = [
                   ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
                     ? { text: item.line.line, page: item.line.page, tier: 'ida_wording' }
@@ -1558,13 +1556,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true })),
                   ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true })),
                 ];
-                clauseHit = clauseVerdict({ question: asked, evidence: clauseEvidence, context: clauseContext });
+                clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext });
               }
               if (clauseHit) {
-                const contrary = clauseHit.verdict === 'not_covered' ? MODEL_SAYS_COVERED : MODEL_SAYS_NOT_COVERED;
-                if (answerSource === 'model' && contrary.test(String(model?.text ?? ''))) {
+                // REV404 F3: on the model path the body is always code's: the reason, then the printed clause the verdict was read from. Model text never sits
+                // under a code verdict (an obeyed injection in any wording cannot reach the card).
+                if (answerSource === 'model') {
                   text = `${clauseHit.reason}\n\n${displayQuote(quoteAround(clauseHit.clause, insurerQuoteFocus(asked)))}${clauseHit.tier === 'ida_wording' ? `\n\n${INSURER_SOURCE_LINE}` : ''}`;
-                } else if (answerSource !== 'model' && showInsurerDeterministic) {
+                } else if (showInsurerDeterministic) {
                   text = insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, reason: clauseHit.reason });
                 } else text = `${clauseHit.reason}\n\n${text}`;
               }
@@ -1600,7 +1599,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (pedContext && pedContext.lines.length > 0 && !digestAnswer) {
                 text = `${text}\n\n${pedContext.lines.map(line => line.text).join('\n')}`;
                 status = 'evidence_found';
-                pedTurn = pedContext.turnRule && codeVerdict?.ruleResult.verdict !== 'not_covered'
+                // REV404 F4: a printed-clause No stands like a fact No; a clause Yes still falls to Depends under the PED turn rule.
+                pedTurn = pedContext.turnRule && (codeVerdict?.ruleResult ?? clauseRule)?.verdict !== 'not_covered'
                   ? { ...pedContext.turnRule, values: [...pedContext.turnRule.values, ...(codeVerdict?.ruleResult.values ?? [])], inputs: [...pedContext.turnRule.inputs, ...(codeVerdict?.ruleResult.inputs ?? [])] } : null;
                 try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
