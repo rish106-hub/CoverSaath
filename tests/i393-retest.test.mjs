@@ -133,6 +133,61 @@ test('E10 room rent label never reads an ICU or intensive care row', async () =>
   }
 });
 
+test('E14 room rent label: complete ICU rows do not refuse, ICU words that are part of the label do', async () => {
+  const { factVerdict } = await import('../src/features/insurance-rules/fact-verdict.js');
+  const rows = [
+    ['\u0406CU Room Rent | At Actuals', 'depends'],
+    ['\u0406\u0421U Room Rent | At Actuals', 'depends'],
+    ['\u0399CU Room Rent | At Actuals', 'depends'],
+    ['\ua4f2\ua4da\ua4f4 Room Rent | At Actuals', 'depends'],
+    ['\u041dDU Room Rent | At Actuals', 'depends'],
+    ['I.C. Unit Room Rent | At Actuals', 'depends'],
+    ['IC Unit Room Rent | At Actuals', 'depends'],
+    ['ICU | Room Rent | At Actuals', 'depends'],
+    ['ICU | Room Rent: At Actuals', 'depends'],
+    ['Intensive Care Unit | Room Rent | At Actuals', 'depends'],
+    ['ICU ;\nRoom Rent: At Actuals', 'covered'],
+    ['ICU sub-limit\nRoom Rent | At Actuals', 'depends'],
+    ['ICU |\nRoom Rent: At Actuals', 'depends'],
+    ['ICU charges\nRoom Rent: At Actuals', 'depends'],
+    ['HDU / ICU\nRoom Rent | At Actuals', 'depends'],
+    ['ICU: At Actuals; HDU\nRoom Rent | At Actuals', 'depends'],
+    ['ICU: At Actuals\nHDU\nRoom Rent | At Actuals', 'depends'],
+    ['ICU\n12\nRoom Rent | At Actuals', 'depends'],
+    ['ICU\nRoom Rent: At Actuals; Room Rent | At Actuals', 'depends'],
+    ['Intensive Care\nUnit\nRoom Rent | At Actuals', 'depends'],
+    ['ICUcharges, Room Rent: At Actuals', 'depends'],
+    ['High Dependency Unit Room Rent | At Actuals', 'depends'],
+    ['I\u00b7C\u00b7U Room Rent | At Actuals', 'depends'],
+    ['I\u034fCU Room Rent | At Actuals', 'depends'],
+    ['ICU\u201d\nRoom Rent | At Actuals', 'depends'],
+    ['ICU sub-limit 5%\nRoom Rent: At Actuals', 'covered'],
+    ['ICU: At Actuals\nRoom Rent: At Actuals', 'covered'],
+    ['ICU | 2%\nRoom Rent | At Actuals', 'covered'],
+    ['ICU: Rs 5,000 per day\nRoom Rent | At Actuals', 'covered'],
+    ['ICU charges at actuals\nRoom Rent | At Actuals', 'covered'],
+    ['ICU: At Actuals; Ambulance: Rs 2,000\nRoom Rent: At Actuals', 'covered'],
+    ['ICU: At Actuals\r\nRoom Rent | At Actuals', 'covered'],
+    ['Room Rent | At Actuals\nICU', 'covered'],
+    ['ICU | 2% | Room Rent | At Actuals', 'covered'],
+    ['ICU Room Rent: Rs 9,000; Room Rent | At Actuals', 'covered'],
+    ['ICU; Room Rent: At Actuals', 'covered'],
+    ['ICU\nSum Insured: Rs 5 lakh\nRoom Rent | At Actuals', 'covered'],
+    ['ICU\nNotes\nRoom Rent | At Actuals', 'covered'],
+    ['HDU\nICU: At Actuals\nRoom Rent | At Actuals', 'covered'],
+    ['Day Care Unit\nRoom Rent | At Actuals', 'covered'],
+    ['Healthcare Unit Room Rent | At Actuals', 'covered'],
+    ['Clinic Unit Room Rent | At Actuals', 'covered'],
+    ['ab icuab icuab Room Rent | At Actuals', 'covered'],
+  ];
+  for (const [quote, verdict] of rows) {
+    const fact = { factKey: 'room_rent_text', entry: getPolicyFactKey('room_rent_text'), status: 'extracted_unverified', value: { text: 'At Actuals' }, sourceIds: ['id-room'], sourceTier: 'own_pdf', checkWithInsurer: false, holdingId: 'h1' };
+    const places = new Map([['id-room', { documentId: 'doc-1', page: 6, quote }]]);
+    const result = factVerdict({ question: 'Will the full room rent be paid?', topicGroups: [{ keys: ['room_rent_text'], allOf: false, alternatives: false }], facts: [fact], conflictKeys: new Set(), places, today: '2026-12-02', beyondFacts: false });
+    assert.equal(result.ruleResult.verdict, verdict, quote);
+  }
+});
+
 test('E11 listedConditionWait gives the same result whatever ran before it', async () => {
   const { listedConditionWait } = await import('../src/features/insurance-rules/listed-wait.js');
   const question = 'is cataract covered for mum?';

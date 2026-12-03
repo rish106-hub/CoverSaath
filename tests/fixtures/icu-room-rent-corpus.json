@@ -1,0 +1,3932 @@
+[
+ {
+  "id": "P001",
+  "quote": "Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P002",
+  "quote": "Room Rent Limit: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P003",
+  "quote": "ICU: At Actuals; Room Rent | Single room",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P004",
+  "quote": "Room Rent Eligibility | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P005",
+  "quote": "Intensive Care Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P006",
+  "quote": "ICU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P007",
+  "quote": "Room Rent Cap - At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P008",
+  "quote": "Intensive Care Unit (ICU) Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P009",
+  "quote": "ICU-Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P010",
+  "quote": "CCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P011",
+  "quote": "ICCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P012",
+  "quote": "ICU/Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P013",
+  "quote": "ICURoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P014",
+  "quote": "ICU - Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P015",
+  "quote": "ICU charges at actuals, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P016",
+  "quote": "ICU charges at actuals / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P017",
+  "quote": "ICU: At Actuals; Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P018",
+  "quote": "ICU–Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P019",
+  "quote": "Intensive-Care Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P020",
+  "quote": "NICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P021",
+  "quote": "I.C.U. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P022",
+  "quote": "Critical Care Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P023",
+  "quote": "ICU Ward Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P024",
+  "quote": "ICU: Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P025",
+  "quote": "HDU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P026",
+  "quote": "Particular room rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P027",
+  "quote": "ICU charges as per actuals. Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P028",
+  "quote": "ICU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P029",
+  "quote": "ICU\r\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P030",
+  "quote": "Intensive Care Unit\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P031",
+  "quote": "CICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P032",
+  "quote": "CTICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P033",
+  "quote": "ITU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P034",
+  "quote": "Intensive Therapy Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P035",
+  "quote": "I-C-U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P036",
+  "quote": "I​CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P037",
+  "quote": "SI Cumulative Bonus 50%, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P038",
+  "quote": "S.I. cumulative bonus 10% / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P039",
+  "quote": "Basic SI cum bonus, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P040",
+  "quote": "Hi Cure plan, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P041",
+  "quote": "Circular 12, Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P042",
+  "quote": "Occupancy: single, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P043",
+  "quote": "I C U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P044",
+  "quote": "I. C. U. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P045",
+  "quote": "ICUs Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P046",
+  "quote": "ICUs/Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P047",
+  "quote": "I﻿CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P048",
+  "quote": "I‌CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P049",
+  "quote": "I­CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P050",
+  "quote": "ICU:\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P051",
+  "quote": "ICU,\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P052",
+  "quote": "ICU &\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P053",
+  "quote": "ICU and\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P054",
+  "quote": "Intensive Care Unit:\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P055",
+  "quote": "I_C_U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P056",
+  "quote": "I–C–U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P057",
+  "quote": "I.T.U. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P058",
+  "quote": "H.D.U. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P059",
+  "quote": "C.C.U. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P060",
+  "quote": "CVTICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P061",
+  "quote": "NeuroICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P062",
+  "quote": "S I Cum bonus, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P063",
+  "quote": "Institution, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P064",
+  "quote": "Ritual, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P065",
+  "quote": "ICICI Lombard, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P066",
+  "quote": "Accurate, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P067",
+  "quote": "Vehicular, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P068",
+  "quote": "Ventricular, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P069",
+  "quote": "Accu-check Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P070",
+  "quote": "Room rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P071",
+  "quote": "Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (test:E10)",
+  "round": "icu8"
+ },
+ {
+  "id": "P072",
+  "quote": "Room Rent | Single room | ICU | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (c6)",
+  "round": "icu8"
+ },
+ {
+  "id": "P073",
+  "quote": "Music Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P074",
+  "quote": "SI CU, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P075",
+  "quote": "Mi Cu Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P076",
+  "quote": "ITUS Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P077",
+  "quote": "Basic Cu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P078",
+  "quote": "Optic Unit Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P079",
+  "quote": "Clinic: Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P080",
+  "quote": "Public Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P081",
+  "quote": "Domestic Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P082",
+  "quote": "Unit price, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P083",
+  "quote": "Sum insured cumulative bonus, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P084",
+  "quote": "Critical illness cover. Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P085",
+  "quote": "Policy (incl. CU) Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P086",
+  "quote": "Pick-up Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P087",
+  "quote": "with ICU charges extra. Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P088",
+  "quote": "ICU sub-limit 5%\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 relabel: C2 complete separate ICU row above does not refuse (main answers)",
+  "round": "icu8"
+ },
+ {
+  "id": "P089",
+  "quote": "Plan: Basic\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P090",
+  "quote": "Note: ICU\n\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P091",
+  "quote": "i c u room rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P092",
+  "quote": "Ｉ​ＣＵ Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P093",
+  "quote": "I⁣CU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P094",
+  "quote": "I͏CU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: U+034F inside ICU (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P095",
+  "quote": "I‑C‑U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P096",
+  "quote": "I−C−U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: U+2212 separator (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P097",
+  "quote": "I·C·U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: U+00B7 separator (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P098",
+  "quote": "I · C · U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: U+00B7 separator with spaces (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P099",
+  "quote": "I . C . U . Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: wide letter gaps (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P100",
+  "quote": "ICU+ Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P101",
+  "quote": "ICU# Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P102",
+  "quote": "ICU1 Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P103",
+  "quote": "ICU\u000bRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P104",
+  "quote": "ICURoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P105",
+  "quote": "ICU ;\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 relabel (decision 2026-12-03): a ; ends the ICU row, so \"ICU ;\" is its own row (main answers)",
+  "round": "icu8"
+ },
+ {
+  "id": "P106",
+  "quote": "ICU)\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P107",
+  "quote": "ICU:-\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P108",
+  "quote": "ICU, and\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P109",
+  "quote": "ICU; Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P110",
+  "quote": "ICU | Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "owner ICU9 C4: ICU in an earlier pipe cell with no value of its own is part of the label (main answers)",
+  "round": "icu8"
+ },
+ {
+  "id": "P111",
+  "quote": "Ｉ.Ｃ.Ｕ. Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P112",
+  "quote": "I C U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P113",
+  "quote": "I C U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P114",
+  "quote": "I  .  C  .  U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: wide letter gaps (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P115",
+  "quote": "IC U Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P116",
+  "quote": "ICCUs Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P117",
+  "quote": "PICU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P118",
+  "quote": "SICU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P119",
+  "quote": "MICU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P120",
+  "quote": "PaedICU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P121",
+  "quote": "Cardiac ICU Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P122",
+  "quote": "HDUs Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P123",
+  "quote": "Coronary Care Unit Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: spelled-out CCU (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P124",
+  "quote": "High Dependency Unit Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: spelled-out HDU (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P125",
+  "quote": "ICU — Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P126",
+  "quote": "ICU…\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (r7c)",
+  "round": "icu8"
+ },
+ {
+  "id": "P127",
+  "quote": "ICU”\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: trailing quote on previous line (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P128",
+  "quote": "ICU]\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "residual: trailing bracket on previous line (r7c; main answers answer)",
+  "round": "icu8"
+ },
+ {
+  "id": "P129",
+  "quote": "ICU\n\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P130",
+  "quote": "ICU \n Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P131",
+  "quote": "ICU -\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P132",
+  "quote": "ICU.\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P133",
+  "quote": "ICU /\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P134",
+  "quote": "(ICU)\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P135",
+  "quote": "ICU*\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P136",
+  "quote": "ICU \nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P137",
+  "quote": "ICU\t\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P138",
+  "quote": "ICU\rRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P139",
+  "quote": "ICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P140",
+  "quote": "ICURoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P141",
+  "quote": "Intensive Care\nUnit Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P142",
+  "quote": "Intensive\nCare Unit Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P143",
+  "quote": "Intensive Care Unit (ICU)\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P144",
+  "quote": "ICU (Intensive Care Unit)\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P145",
+  "quote": "Critical Care Unit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P146",
+  "quote": "ITU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P147",
+  "quote": "HDU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P148",
+  "quote": "CCU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P149",
+  "quote": "NICU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P150",
+  "quote": "RICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P151",
+  "quote": "CVICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P152",
+  "quote": "Neuro ICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P153",
+  "quote": "Intensive Therapy Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P154",
+  "quote": "I/C/U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P155",
+  "quote": "I.C.U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P156",
+  "quote": "I‍CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P157",
+  "quote": "I⁠CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P158",
+  "quote": "IC​U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P159",
+  "quote": "I​​CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P160",
+  "quote": "ＩＣＵ Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P161",
+  "quote": "ICU's Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P162",
+  "quote": "ICU-bed Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P163",
+  "quote": "ICU1 Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P164",
+  "quote": "Icu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P165",
+  "quote": "I.C.C.U. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P166",
+  "quote": "IICU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P167",
+  "quote": "ICU\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P168",
+  "quote": "ICU\u000bRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P169",
+  "quote": "ICU\fRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g1)",
+  "round": "icu8"
+ },
+ {
+  "id": "P170",
+  "quote": "Particular Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P171",
+  "quote": "Particular, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P172",
+  "quote": "Particular\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P173",
+  "quote": "Particular / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P174",
+  "quote": "Circular Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P175",
+  "quote": "Circular, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P176",
+  "quote": "Circular\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P177",
+  "quote": "Circular / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P178",
+  "quote": "Situation Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P179",
+  "quote": "Situation, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P180",
+  "quote": "Situation\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P181",
+  "quote": "Situation / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P182",
+  "quote": "Ridiculous Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P183",
+  "quote": "Ridiculous, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P184",
+  "quote": "Ridiculous\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P185",
+  "quote": "Ridiculous / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P186",
+  "quote": "Curriculum Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P187",
+  "quote": "Curriculum, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P188",
+  "quote": "Curriculum\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P189",
+  "quote": "Curriculum / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P190",
+  "quote": "Accumulated Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P191",
+  "quote": "Accumulated, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P192",
+  "quote": "Accumulated\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P193",
+  "quote": "Accumulated / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P194",
+  "quote": "Occupancy Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P195",
+  "quote": "Occupancy, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P196",
+  "quote": "Occupancy\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P197",
+  "quote": "Occupancy / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P198",
+  "quote": "ITUS Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P199",
+  "quote": "ITUS, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P200",
+  "quote": "ITUS\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P201",
+  "quote": "ITUS / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P202",
+  "quote": "Situ Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P203",
+  "quote": "Situ, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P204",
+  "quote": "Situ\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P205",
+  "quote": "Situ / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P206",
+  "quote": "In situ Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P207",
+  "quote": "In situ, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P208",
+  "quote": "In situ\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P209",
+  "quote": "In situ / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P210",
+  "quote": "Articular Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P211",
+  "quote": "Articular, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P212",
+  "quote": "Articular\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P213",
+  "quote": "Articular / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P214",
+  "quote": "Vehicular Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P215",
+  "quote": "Vehicular\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P216",
+  "quote": "Vehicular / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P217",
+  "quote": "Ventricular Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P218",
+  "quote": "Ventricular\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P219",
+  "quote": "Ventricular / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P220",
+  "quote": "Meticulous Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P221",
+  "quote": "Meticulous, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P222",
+  "quote": "Meticulous\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P223",
+  "quote": "Meticulous / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P224",
+  "quote": "Ridicule Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P225",
+  "quote": "Ridicule, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P226",
+  "quote": "Ridicule\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P227",
+  "quote": "Ridicule / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P228",
+  "quote": "Accurate Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P229",
+  "quote": "Accurate\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P230",
+  "quote": "Accurate / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P231",
+  "quote": "Occurrence Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P232",
+  "quote": "Occurrence, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P233",
+  "quote": "Occurrence\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P234",
+  "quote": "Occurrence / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P235",
+  "quote": "Occupation Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P236",
+  "quote": "Occupation, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P237",
+  "quote": "Occupation\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P238",
+  "quote": "Occupation / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P239",
+  "quote": "Institution Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P240",
+  "quote": "Institution\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P241",
+  "quote": "Institution / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P242",
+  "quote": "Constitution Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P243",
+  "quote": "Constitution, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P244",
+  "quote": "Constitution\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P245",
+  "quote": "Constitution / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P246",
+  "quote": "Spiritual Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P247",
+  "quote": "Spiritual, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P248",
+  "quote": "Spiritual\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P249",
+  "quote": "Spiritual / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P250",
+  "quote": "Ritual Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P251",
+  "quote": "Ritual\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P252",
+  "quote": "Ritual / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P253",
+  "quote": "Habitual Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P254",
+  "quote": "Habitual, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P255",
+  "quote": "Habitual\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P256",
+  "quote": "Habitual / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P257",
+  "quote": "Titular Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P258",
+  "quote": "Titular, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P259",
+  "quote": "Titular\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P260",
+  "quote": "Titular / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P261",
+  "quote": "Ritu Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P262",
+  "quote": "Ritu, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P263",
+  "quote": "Ritu\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P264",
+  "quote": "Ritu / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P265",
+  "quote": "Mitu Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P266",
+  "quote": "Mitu, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P267",
+  "quote": "Mitu\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P268",
+  "quote": "Mitu / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P269",
+  "quote": "ICICI Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P270",
+  "quote": "ICICI, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P271",
+  "quote": "ICICI\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P272",
+  "quote": "ICICI / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P273",
+  "quote": "ICICI Lombard Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P274",
+  "quote": "ICICI Lombard\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P275",
+  "quote": "ICICI Lombard / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P276",
+  "quote": "Acupuncture Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P277",
+  "quote": "Acupuncture, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P278",
+  "quote": "Acupuncture\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P279",
+  "quote": "Acupuncture / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P280",
+  "quote": "Medicure Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P281",
+  "quote": "Medicure, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P282",
+  "quote": "Medicure\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P283",
+  "quote": "Medicure / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P284",
+  "quote": "Hi Cure Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P285",
+  "quote": "Hi Cure, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P286",
+  "quote": "Hi Cure\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P287",
+  "quote": "Hi Cure / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P288",
+  "quote": "SI cumulative Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P289",
+  "quote": "SI cumulative, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P290",
+  "quote": "SI cumulative\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P291",
+  "quote": "SI cumulative / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P292",
+  "quote": "S I Cum Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P293",
+  "quote": "S I Cum, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P294",
+  "quote": "S I Cum\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P295",
+  "quote": "S I Cum / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P296",
+  "quote": "SI CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P297",
+  "quote": "SI CU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P298",
+  "quote": "SI CU / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P299",
+  "quote": "Si Cu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P300",
+  "quote": "Si Cu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P301",
+  "quote": "Si Cu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P302",
+  "quote": "Si Cu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P303",
+  "quote": "Mi Cu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P304",
+  "quote": "Mi Cu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P305",
+  "quote": "Mi Cu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P306",
+  "quote": "Mi Cu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P307",
+  "quote": "cum Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P308",
+  "quote": "cum, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P309",
+  "quote": "cum\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P310",
+  "quote": "cum / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P311",
+  "quote": "Room-cum-ward Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P312",
+  "quote": "Room-cum-ward, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P313",
+  "quote": "Room-cum-ward\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P314",
+  "quote": "Room-cum-ward / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P315",
+  "quote": "Basic SI cum bonus Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P316",
+  "quote": "Basic SI cum bonus\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P317",
+  "quote": "Basic SI cum bonus / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P318",
+  "quote": "Pic Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P319",
+  "quote": "Pic, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P320",
+  "quote": "Pic\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P321",
+  "quote": "Pic / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P322",
+  "quote": "Itu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P323",
+  "quote": "Itu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P324",
+  "quote": "Itu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P325",
+  "quote": "Itu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P326",
+  "quote": "Ituran Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P327",
+  "quote": "Ituran, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P328",
+  "quote": "Ituran\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P329",
+  "quote": "Ituran / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P330",
+  "quote": "Cuff Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P331",
+  "quote": "Cuff, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P332",
+  "quote": "Cuff\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P333",
+  "quote": "Cuff / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P334",
+  "quote": "Cuttack Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P335",
+  "quote": "Cuttack, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P336",
+  "quote": "Cuttack\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P337",
+  "quote": "Cuttack / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P338",
+  "quote": "Aicu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P339",
+  "quote": "Aicu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P340",
+  "quote": "Aicu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P341",
+  "quote": "Aicu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P342",
+  "quote": "Bicu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P343",
+  "quote": "Bicu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P344",
+  "quote": "Bicu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P345",
+  "quote": "Bicu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P346",
+  "quote": "Ki Cu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P347",
+  "quote": "Ki Cu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P348",
+  "quote": "Ki Cu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P349",
+  "quote": "Ki Cu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P350",
+  "quote": "Vi Cu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P351",
+  "quote": "Vi Cu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P352",
+  "quote": "Vi Cu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P353",
+  "quote": "Vi Cu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P354",
+  "quote": "Licu Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P355",
+  "quote": "Licu, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P356",
+  "quote": "Licu\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P357",
+  "quote": "Licu / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P358",
+  "quote": "Situational Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P359",
+  "quote": "Situational, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P360",
+  "quote": "Situational\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P361",
+  "quote": "Situational / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P362",
+  "quote": "Securities Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P363",
+  "quote": "Securities, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P364",
+  "quote": "Securities\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P365",
+  "quote": "Securities / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P366",
+  "quote": "In-situ Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P367",
+  "quote": "In-situ, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P368",
+  "quote": "In-situ\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P369",
+  "quote": "In-situ / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P370",
+  "quote": "Accu-chek Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P371",
+  "quote": "Accu-chek, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P372",
+  "quote": "Accu-chek\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P373",
+  "quote": "Accu-chek / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P374",
+  "quote": "Cumulative Bonus Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P375",
+  "quote": "Cumulative Bonus, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P376",
+  "quote": "Cumulative Bonus\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P377",
+  "quote": "Cumulative Bonus / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P378",
+  "quote": "CU Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P379",
+  "quote": "CU, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P380",
+  "quote": "CU\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P381",
+  "quote": "CU / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P382",
+  "quote": "IC Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P383",
+  "quote": "IC, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P384",
+  "quote": "IC\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P385",
+  "quote": "IC / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P386",
+  "quote": "I C Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P387",
+  "quote": "I C, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P388",
+  "quote": "I C\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P389",
+  "quote": "I C / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P390",
+  "quote": "I.C. Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P391",
+  "quote": "I.C., Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P392",
+  "quote": "I.C.\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P393",
+  "quote": "I.C. / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P394",
+  "quote": "Ic Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P395",
+  "quote": "Ic, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P396",
+  "quote": "Ic\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P397",
+  "quote": "Ic / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P398",
+  "quote": "HD Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P399",
+  "quote": "HD, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P400",
+  "quote": "HD\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P401",
+  "quote": "HD / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P402",
+  "quote": "CC Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P403",
+  "quote": "CC, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P404",
+  "quote": "CC\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P405",
+  "quote": "CC / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P406",
+  "quote": "H.D. Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P407",
+  "quote": "H.D., Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P408",
+  "quote": "H.D.\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P409",
+  "quote": "H.D. / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P410",
+  "quote": "itu- Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P411",
+  "quote": "itu-, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P412",
+  "quote": "itu-\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P413",
+  "quote": "itu- / Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P414",
+  "quote": "situ- Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P415",
+  "quote": "situ-, Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P416",
+  "quote": "situ-\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P417",
+  "quote": "situ- / Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g2)",
+  "round": "icu8"
+ },
+ {
+  "id": "P418",
+  "quote": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P419",
+  "quote": "i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i.c.i Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P420",
+  "quote": "i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c-c-i-c Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P421",
+  "quote": "icicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicicici Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P422",
+  "quote": "intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensive intensi Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P423",
+  "quote": "intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-care-intensive-ca Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P424",
+  "quote": "critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical critical  Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P425",
+  "quote": "room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room re Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P426",
+  "quote": "Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Rent Room Re Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P427",
+  "quote": "room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent room rent ",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P428",
+  "quote": "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P429",
+  "quote": "( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / - ( / Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P430",
+  "quote": "ab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab icuab  Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 relabel: g3 junk words \"icuab\" are not ICU words (main answers)",
+  "round": "icu8"
+ },
+ {
+  "id": "P431",
+  "quote": "​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​​ Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P432",
+  "quote": "i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i​c​i Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P433",
+  "quote": "ICU room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room rent x room",
+  "expected": "depends",
+  "reason": "main answers depends; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "P434",
+  "quote": "\r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n \r\n  Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "main answers answer; must keep (g3)",
+  "round": "icu8"
+ },
+ {
+  "id": "N435",
+  "quote": "High Dependency Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: spelled-out HDU",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N436",
+  "quote": "Coronary Care Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: spelled-out CCU",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N437",
+  "quote": "I . C . U . Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: wide letter gaps",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N438",
+  "quote": "I·C·U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: U+00B7 middle dot",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N439",
+  "quote": "I−C−U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: U+2212 minus sign",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N440",
+  "quote": "I͏CU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: U+034F combining grapheme joiner",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N441",
+  "quote": "ICU”\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: closing quote ends previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N442",
+  "quote": "ICU]\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "residual: closing bracket ends previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N443",
+  "quote": "Cardiac Care Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: spelled-out cardiac care unit",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N444",
+  "quote": "High-Dependency Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: hyphenated long form",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N445",
+  "quote": "HighDependencyUnit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: glued long form",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N446",
+  "quote": "Intensive Therapy Unit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: long form on previous line",
+  "mainNow": "depends",
+  "round": "icu8"
+ },
+ {
+  "id": "N447",
+  "quote": "Coronary Care Unit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: long form on previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N448",
+  "quote": "I·C·C·U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: ICCU with middle dots",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N449",
+  "quote": "H−D−U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: HDU with minus signs",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N450",
+  "quote": "C·C·U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: CCU with middle dots",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N451",
+  "quote": "IㅤCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: U+3164 Hangul filler (default-ignorable letter)",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N452",
+  "quote": "I⠀C⠀U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: U+2800 braille blank",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N453",
+  "quote": "I͏C͏U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: U+034F between every letter",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N454",
+  "quote": "ÍCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: accented capital I",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N455",
+  "quote": "𝐈𝐂𝐔 Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: mathematical bold ICU",
+  "mainNow": "depends",
+  "round": "icu8"
+ },
+ {
+  "id": "N456",
+  "quote": "ICU’\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: apostrophe ends previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N457",
+  "quote": "ICU)”\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: bracket and quote end previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N458",
+  "quote": "ICU}\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: brace ends previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N459",
+  "quote": "ICU>\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: angle bracket ends previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N460",
+  "quote": "“ICU” Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: quoted ICU in same cell",
+  "mainNow": "depends",
+  "round": "icu8"
+ },
+ {
+  "id": "N461",
+  "quote": "[ICU] Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: bracketed ICU in same cell",
+  "mainNow": "depends",
+  "round": "icu8"
+ },
+ {
+  "id": "N462",
+  "quote": "ICU\n12\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: a number-only line between",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N463",
+  "quote": "ICU\n \n-\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: blank and dash lines between",
+  "mainNow": "depends",
+  "round": "icu8"
+ },
+ {
+  "id": "N464",
+  "quote": "ICU Ward\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: wrapped label \"ICU Ward Room Rent\"",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N465",
+  "quote": "ICU charges\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: wrapped label",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N466",
+  "quote": "ICUcharges, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "family: ICU glued to the next word",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N467",
+  "quote": "HDUward Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: HDU glued to the next word",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N468",
+  "quote": "PHDU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: paediatric HDU",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N469",
+  "quote": "ICU / HDU / CCU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: list of units on previous line",
+  "mainNow": "depends",
+  "round": "icu8"
+ },
+ {
+  "id": "N470",
+  "quote": "I‧C‧U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: U+2027 hyphenation point",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N471",
+  "quote": "I・C・U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: U+30FB katakana middle dot",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N472",
+  "quote": "I∙C∙U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: U+2219 bullet operator",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N473",
+  "quote": "I • C • U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: U+2022 bullet with spaces",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N474",
+  "quote": "ICU |\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: previous line ends in an empty cell",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N475",
+  "quote": "Room Rent & ICU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: ICU later on the previous line",
+  "mainNow": "depends",
+  "round": "icu8"
+ },
+ {
+  "id": "N476",
+  "quote": "ICU: At Actuals\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 relabel: C2 complete separate ICU row above does not refuse (main answers)",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N477",
+  "quote": "Day Care Unit\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 relabel: C3 \"Day Care Unit\" is not an ICU word (main answers)",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N478",
+  "quote": "Healthcare Unit Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 relabel: C3 \"Healthcare Unit\" is not an ICU word (main answers)",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N479",
+  "quote": "Circuit, Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: \"circuit\" holds c-i-r-c-u-i but no ICU form",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N480",
+  "quote": "Ducu, Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: \"ducu\" ends in u-c-u, not i-c-u",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N481",
+  "quote": "Ritu Sharma\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: a name ending in \"itu\"; ITU takes no prefix",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N482",
+  "quote": "Medicure plan, Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: \"medicure\" holds i-c-u inside a longer word",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N483",
+  "quote": "Cumulative Bonus 10%\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: \"cumulative\" starts with c-u only",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N484",
+  "quote": "ICU: Rs 5,000 per day; Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: ICU sits in an earlier cell of the same line (; ends a cell)",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N485",
+  "quote": "Room Rent: At Actuals\nICU: Rs 5,000 per day",
+  "expected": "answer",
+  "reason": "answer: ICU only after the room rent value",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N486",
+  "quote": "Plan: Optima\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: plain previous line",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N487",
+  "quote": "Sum Insured Rs 5 lakh\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: plain previous line with numbers",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N488",
+  "quote": "Room Rent Limit | At Actuals",
+  "expected": "answer",
+  "reason": "answer: limit label",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N489",
+  "quote": "Single Private A/C Room\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: single letters A C join to \"ac\"",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N490",
+  "quote": "Daycare: Covered\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: \"daycare\" without \"unit\"",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N491",
+  "quote": "Vehicular accident cover\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: \"vehicular\" holds i-c-u inside the word",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N492",
+  "quote": "ICU\nRoom Rent: At Actuals; Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "family: second label sits on the same line under ICU",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N493",
+  "quote": "ICU Room Rent: Rs 9,000; Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "answer: second cell has its own clean room rent label",
+  "mainNow": "answer",
+  "round": "icu8"
+ },
+ {
+  "id": "N494",
+  "quote": "ІCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Cyrillic I (U+0406)",
+  "round": "icu9"
+ },
+ {
+  "id": "N495",
+  "quote": "ІСU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Cyrillic I and C (U+0406, U+0421)",
+  "round": "icu9"
+ },
+ {
+  "id": "N496",
+  "quote": "IСU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Cyrillic C (U+0421)",
+  "round": "icu9"
+ },
+ {
+  "id": "N497",
+  "quote": "ΙCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Greek capital iota",
+  "round": "icu9"
+ },
+ {
+  "id": "N498",
+  "quote": "ӀCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Cyrillic palochka",
+  "round": "icu9"
+ },
+ {
+  "id": "N499",
+  "quote": "ꓲꓚꓴ Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Lisu letters I C U",
+  "round": "icu9"
+ },
+ {
+  "id": "N500",
+  "quote": "НDU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Cyrillic H in HDU",
+  "round": "icu9"
+ },
+ {
+  "id": "N501",
+  "quote": "ІCU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: Cyrillic I on the line above",
+  "round": "icu9"
+ },
+ {
+  "id": "N502",
+  "quote": "I.C. Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: \"I.C. Unit\"",
+  "round": "icu9"
+ },
+ {
+  "id": "N503",
+  "quote": "I.C.Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: \"I.C.Unit\" without a space",
+  "round": "icu9"
+ },
+ {
+  "id": "N504",
+  "quote": "IC Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: \"IC Unit\"",
+  "round": "icu9"
+ },
+ {
+  "id": "N505",
+  "quote": "H.D. Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual family: \"H.D. Unit\"",
+  "round": "icu9"
+ },
+ {
+  "id": "N506",
+  "quote": "I.C. Unit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: \"I.C. Unit\" on the line above",
+  "round": "icu9"
+ },
+ {
+  "id": "N507",
+  "quote": "ICU | Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 residual: ICU in an earlier pipe cell with no value",
+  "round": "icu9"
+ },
+ {
+  "id": "N508",
+  "quote": "ICU | Room Rent Limit | At Actuals",
+  "expected": "depends",
+  "reason": "C4 family: ICU cell before the limit label",
+  "round": "icu9"
+ },
+ {
+  "id": "N509",
+  "quote": "ICU || Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 family: empty cell between",
+  "round": "icu9"
+ },
+ {
+  "id": "N510",
+  "quote": "Intensive Care Unit | Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 family: long form in an earlier pipe cell",
+  "round": "icu9"
+ },
+ {
+  "id": "N511",
+  "quote": "Benefit | Limit\nICU | Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C4 family: header line above, ICU cell before the label",
+  "round": "icu9"
+ },
+ {
+  "id": "N512",
+  "quote": "ICU\nNotes\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C1/C4: ICU two lines up is not part of the label (only the nearest word line wraps); main answers",
+  "round": "icu9"
+ },
+ {
+  "id": "N513",
+  "quote": "ICU\nSum Insured: Rs 5 lakh\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C4: ICU two lines up, complete row between",
+  "round": "icu9"
+ },
+ {
+  "id": "N514",
+  "quote": "ICU\nCo-pay: 10%\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C4: ICU two lines up, complete row between",
+  "round": "icu9"
+ },
+ {
+  "id": "N515",
+  "quote": "HDU\nICU: At Actuals\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C4: fragment two lines up, complete ICU row between",
+  "round": "icu9"
+ },
+ {
+  "id": "N516",
+  "quote": "Intensive\nCare Unit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "long form wrapped over two lines into the label (main depends)",
+  "round": "icu9"
+ },
+ {
+  "id": "N517",
+  "quote": "Intensive Care\nUnit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "long form with \"Unit\" wrapped onto the line above the label (main depends)",
+  "round": "icu9"
+ },
+ {
+  "id": "N518",
+  "quote": "ICU sub-limit 5%\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete ICU row above (number)",
+  "round": "icu9"
+ },
+ {
+  "id": "N519",
+  "quote": "ICU sub-limit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1: same words with no value wrap into the label",
+  "round": "icu9"
+ },
+ {
+  "id": "N520",
+  "quote": "ICU | 2%\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete ICU pipe row above",
+  "round": "icu9"
+ },
+ {
+  "id": "N521",
+  "quote": "ICU |\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "C1: ICU pipe cell with no value wraps into the label",
+  "round": "icu9"
+ },
+ {
+  "id": "N522",
+  "quote": "ICU: Rs 5,000 per day\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete ICU row above (amount)",
+  "round": "icu9"
+ },
+ {
+  "id": "N523",
+  "quote": "ICU :\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1: ICU and a colon with no value",
+  "round": "icu9"
+ },
+ {
+  "id": "N524",
+  "quote": "ICU charges: At Actuals\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete ICU charges row above",
+  "round": "icu9"
+ },
+ {
+  "id": "N525",
+  "quote": "ICU charges\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "C1: \"ICU charges\" with no value wraps into the label",
+  "round": "icu9"
+ },
+ {
+  "id": "N526",
+  "quote": "ICU | At Actuals\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete ICU pipe row above (value words)",
+  "round": "icu9"
+ },
+ {
+  "id": "N527",
+  "quote": "ICU;\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 decision 2026-12-03: a ; ends the ICU row (main answers)",
+  "round": "icu9"
+ },
+ {
+  "id": "N528",
+  "quote": "Intensive Care Unit: Up to 2% of SI\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete long-form row above",
+  "round": "icu9"
+ },
+ {
+  "id": "N529",
+  "quote": "Intensive Care Unit\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1: long form with no value wraps into the label",
+  "round": "icu9"
+ },
+ {
+  "id": "N530",
+  "quote": "ICU = 5,000/day\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete ICU row with = separator",
+  "round": "icu9"
+ },
+ {
+  "id": "N531",
+  "quote": "HDU: Covered\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete HDU row above",
+  "round": "icu9"
+ },
+ {
+  "id": "N532",
+  "quote": "HDU / ICU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1: list of ICU words with no value",
+  "round": "icu9"
+ },
+ {
+  "id": "N533",
+  "quote": "ICU charges at actuals\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete ICU row (value words, no separator)",
+  "round": "icu9"
+ },
+ {
+  "id": "N534",
+  "quote": "Room Rent | At Actuals\nICU | 2%",
+  "expected": "answer",
+  "reason": "C2: complete ICU row below",
+  "round": "icu9"
+ },
+ {
+  "id": "N535",
+  "quote": "Room Rent | At Actuals\nICU",
+  "expected": "answer",
+  "reason": "C2: ICU fragment below the label is not part of it",
+  "round": "icu9"
+ },
+ {
+  "id": "N536",
+  "quote": "ICU: At Actuals; Ambulance: Rs 2,000\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "C2: complete row of two pairs above",
+  "round": "icu9"
+ },
+ {
+  "id": "N537",
+  "quote": "ICU: At Actuals; HDU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1: an HDU fragment ends the line above",
+  "round": "icu9"
+ },
+ {
+  "id": "N538",
+  "quote": "ICU 5%; HDU ;\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "owner ICU9 decision 2026-12-03: a ; ends the HDU row (same ; shape as P105; main answers)",
+  "round": "icu9"
+ },
+ {
+  "id": "N539",
+  "quote": "ICU: At Actuals\nHDU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1: nearest line is an HDU fragment",
+  "round": "icu9"
+ },
+ {
+  "id": "N540",
+  "quote": "ICU | 2% | Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "complete ICU pair in an earlier pipe cell of the same line",
+  "round": "icu9"
+ },
+ {
+  "id": "N541",
+  "quote": "ICU: At Actuals | Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "complete ICU pair in an earlier pipe cell of the same line",
+  "round": "icu9"
+ },
+ {
+  "id": "N542",
+  "quote": "ICU\r\nSum Insured: 5,00,000\r\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C4 with CRLF line breaks",
+  "round": "icu9"
+ },
+ {
+  "id": "N543",
+  "quote": "ICU: At Actuals\r\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2 with a CRLF line break",
+  "round": "icu9"
+ },
+ {
+  "id": "N544",
+  "quote": "ICU\r\n\r\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1 with CRLF and a blank line",
+  "round": "icu9"
+ },
+ {
+  "id": "N545",
+  "quote": "ICU sub-limit 5%\n\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C2 with a blank line between",
+  "round": "icu9"
+ },
+ {
+  "id": "N546",
+  "quote": "ICU sub-limit\n5%\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "number-only line is skipped (same shape as N462, kept by C5); the ICU line above owns no value",
+  "round": "icu9"
+ },
+ {
+  "id": "N547",
+  "quote": "Room Rent: Single room\nICU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "C1: nearest line is a bare ICU",
+  "round": "icu9"
+ },
+ {
+  "id": "N548",
+  "quote": "Day Care Unit Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C3: \"Day Care Unit\" in the same cell is not an ICU word",
+  "round": "icu9"
+ },
+ {
+  "id": "N549",
+  "quote": "Healthcare Unit\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "C3: \"Healthcare Unit\" on the line above",
+  "round": "icu9"
+ },
+ {
+  "id": "N550",
+  "quote": "Day Care Unit: Covered\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "C3: day care row above",
+  "round": "icu9"
+ },
+ {
+  "id": "N551",
+  "quote": "Clinic Unit Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "\"clinic unit\": only the exact letters I C name an ICU before \"unit\"",
+  "round": "icu9"
+ },
+ {
+  "id": "N552",
+  "quote": "ICUward Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "glued ICU and a label word",
+  "round": "icu9"
+ },
+ {
+  "id": "N553",
+  "quote": "NICUcharges, Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "glued NICU and a label word",
+  "round": "icu9"
+ }
+]
