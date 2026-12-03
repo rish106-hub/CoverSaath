@@ -251,13 +251,13 @@ Production is AWS only ([ADR 0043](docs/reference/adr/0043-aws-ec2-trial-host.md
 
 ## 7. Status
 
-As of 2026-12-02. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); active plan: chat verdict stages S0-S6.
+As of 2026-12-03. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); active plan: chat verdict stages S0-S6.
 
 | Area | State |
 | --- | --- |
 | Upload to holding | Works on prod: scan, OCR, UIN match, FSS handoff in about 10 s |
 | Schedule fact answers | Strong: 0.1-3 s with page citations and a verdict lead |
-| Case and model answers | Improving: prod retest 2026-12-02 after S3 fixed maternity; who-is-covered, cataract, dengue and the over-cap bill still fail |
+| Case and model answers | Prod Gemini run 2026-12-03 (20 synthetic questions, 0 provider failures, about $0.06): 13/20 right on answer, verdict and source. Open: AYUSH and 3 exclusion answers say "Depends" instead of Yes or No, 2 cite the wrong or no page, 1 unanswerable question is not declined |
 | Helpline | Served from verified insurer contacts (S4) |
 | Feedback and NPS | Built (S5, migrations 080-082), flag off |
 | Account recovery | Not built (S6: Google re-attach + magic link) |
@@ -267,7 +267,8 @@ Next:
 1. S5 consent fix: no feedback or NPS write without analytics consent, erase both on withdrawal; then turn `CHAT_FEEDBACK_ENABLED` on.
 2. PED intake (S7): use the PED list printed in the PDF; when it is missing, ask each member's declared conditions after parsing and before chat (skippable), and feed them to every disease and case answer.
 3. Retest fixes: who-is-covered routing, room-rent "at actuals" verdict, cataract and dengue retrieval, over-cap bill timeout.
-4. S6 account recovery.
+4. Gemini run fixes: Yes or No verdict for exclusions and AYUSH, correct source page, decline for unanswerable questions.
+5. S6 account recovery.
 
 ## 8. Changelog
 
