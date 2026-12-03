@@ -4159,5 +4159,89 @@
   "expected": "depends",
   "reason": "N3 other way: another row stands between the ICU word and the ; (same as N492)",
   "round": "r2"
+ },
+ {
+  "id": "N587",
+  "quote": "A B C D E\nI C U Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "R3 BLOCK: one-letter words above are joined in front of the ICU letters",
+  "round": "r3"
+ },
+ {
+  "id": "N588",
+  "quote": "Option a. b. c. d. e.\nI. C. U. Room Rent: At Actuals",
+  "expected": "depends",
+  "reason": "R3 BLOCK: dotted letters after a dotted list",
+  "round": "r3"
+ },
+ {
+  "id": "N589",
+  "quote": "Plan A B C D E\nI.C.U. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "R3 BLOCK: dotted ICU after a run of initials",
+  "round": "r3"
+ },
+ {
+  "id": "N590",
+  "quote": "X\nY\nZ\nW\nV\nI\nC\nU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "R3 B1: one letter per line, ICU at the end of a long run",
+  "round": "r3"
+ },
+ {
+  "id": "N591",
+  "quote": "S No 1 A B C D E\nI\nC\nU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "R3 B1: ICU letters split over lines after a run of initials",
+  "round": "r3"
+ },
+ {
+  "id": "N592",
+  "quote": "I\rC\rU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "R3 N2: lone CR inside an ICU letter run",
+  "round": "r3"
+ },
+ {
+  "id": "N593",
+  "quote": "A B I C Unit Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "R3: short ICU letters at the end of a run before Unit",
+  "round": "r3"
+ },
+ {
+  "id": "N594",
+  "quote": "A B C D E\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "R3 other way: a run of initials with no ICU letters keeps the answer",
+  "round": "r3"
+ },
+ {
+  "id": "N595",
+  "quote": "Plan A B\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "R3 other way: short run of initials",
+  "round": "r3"
+ },
+ {
+  "id": "N596",
+  "quote": "S No 1 A B\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "R3 other way: serial-number row of initials",
+  "round": "r3"
+ },
+ {
+  "id": "N597",
+  "quote": "A B C D E: covered\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "R3 other way: a complete row of initials above",
+  "round": "r3"
+ },
+ {
+  "id": "N598",
+  "quote": "A B I C U: At Actuals\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "R3 other way: an ICU run that owns its value is a row of its own",
+  "round": "r3"
  }
 ]

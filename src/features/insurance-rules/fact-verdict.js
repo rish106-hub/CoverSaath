@@ -34,6 +34,9 @@ const ICU_GLUED = /^(?:(?:[a-z]{0,4}|neuro)icc?u|[a-z]{0,4}hdu|ccu|itu)s?(?:ward
 // "Clinic Unit" stay plain.
 const ICU_SHORT = /^(?:icc?|cc|hd|it)$/;
 const UNIT_WORD = /^units?$/;
+// ICU letters inside a run of one-letter words ("abcdeicu"), and short ICU letters at the end of such a run ("abic" before "Unit").
+const RUN_ICU = /icc?u|hdu|ccu|itu/g;
+const RUN_SHORT_END = /(?:icc?|cc|hd|it)$/;
 // Long forms, matched on the words of one cell joined with no space (line breaks included, so a label wrapped as "Intensive\nCare Unit" matches), with a
 // following "unit" taken in so "Intensive Care\nUnit" reaches the line that wraps into the label. A bare "<x> care unit" is not one: "Day Care Unit" and
 // "Healthcare Unit" are not ICUs (ICU9, owner 2026-12-03).
@@ -61,8 +64,9 @@ let rowValues = null;
 // SI" are complete rows; "ICU", "ICU Ward", "ICU -", "ICU sub-limit" and "(ICU)" own no value, so they are the start of the label that follows. Built on
 // first use because NO_CAP_FORMS is declared further down this file.
 const rowValuesPattern = () => {
+  if (rowValues) return rowValues;
   const words = [...NO_CAP_FORMS, ...VALUE_WORDS].map(form => form.split(' ').join('[^\\p{L}\\p{N}\\r\\n;|]+'));
-  rowValues ??= new RegExp(`\\p{N}|[:|=][^\\S\\r\\n]*[\\p{L}\\p{N}]|[^\\S\\r\\n][\\-\\u2013\\u2014][^\\S\\r\\n]*[\\p{L}\\p{N}]|(?:\\t|[^\\S\\r\\n]{2})[^\\S\\r\\n]*[\\p{L}\\p{N}]|\\b(?:${words.join('|')})\\b`, 'giu');
+  rowValues = new RegExp(`\\p{N}|[:|=][^\\S\\r\\n]*[\\p{L}\\p{N}]|[^\\S\\r\\n][\\-\\u2013\\u2014][^\\S\\r\\n]*[\\p{L}\\p{N}]|(?:\\t|[^\\S\\r\\n]{2})[^\\S\\r\\n]*[\\p{L}\\p{N}]|\\b(?:${words.join('|')})\\b`, 'giu');
   return rowValues;
 };
 // Index of the last number in the sorted array below `at` (-1 if none), and the first number at or after `at` (Infinity if none).
@@ -116,11 +120,17 @@ const scanQuote = text => {
   close();
   // A run of one-letter words in one cell is joined back ("I . C . U ." gives "icu"), across line breaks too: a cell wrapped as "I\nC\nU" is still ICU
   // (#405 review B1). Neighbour joins and long forms also stay inside one cell (never across ; or |).
+  // Each joined run keeps its letters' places, so an ICU word inside a longer run is found too: "A B C D E\nI C U" gives "abcdeicu", which no
+  // whole-word pattern matches (#410 review BLOCK).
   const words = [];
   let run = false;
   for (const item of parts) {
     const last = words[words.length - 1];
-    if (item.text.length === 1 && run && last.cell === item.cell) { last.text += item.text; last.end = item.end; } else words.push(item);
+    if (item.text.length === 1 && run && last.cell === item.cell) {
+      last.letters ??= [[last.start, last.end]];
+      last.letters.push([item.start, item.end]);
+      last.text += item.text; last.end = item.end;
+    } else words.push(item);
     run = item.text.length === 1;
   }
   const hits = [];
@@ -131,6 +141,14 @@ const scanQuote = text => {
     const prior = words[at - 1];
     if (ICU_WORD.test(word.text) || ICU_GLUED.test(word.text)) hits.push([word.start, word.end]);
     if (prior?.cell === word.cell && (ICU_WORD.test(prior.text + word.text) || (ICU_SHORT.test(prior.text) && UNIT_WORD.test(word.text)))) hits.push([prior.start, word.end]);
+    // Inside a run of one-letter words: any ICU letters anywhere in the run, and short ICU letters that end the run before "unit". Fails safe: a run of
+    // initials that happens to hold these letters refuses (answers Depends).
+    if (word.letters) {
+      for (const found of word.text.matchAll(RUN_ICU)) hits.push([word.letters[found.index][0], word.letters[found.index + found[0].length - 1][1]]);
+      const next = words[at + 1];
+      const short = RUN_SHORT_END.exec(word.text);
+      if (short && next?.cell === word.cell && UNIT_WORD.test(next.text)) hits.push([word.letters[short.index][0], next.end]);
+    }
     if (prior && prior.cell !== word.cell) { longForms(); joined = ''; owner = []; }
     joined += word.text;
     for (let letter = 0; letter < word.text.length; letter += 1) owner.push(at);
