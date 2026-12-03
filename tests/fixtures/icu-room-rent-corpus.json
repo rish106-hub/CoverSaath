@@ -3928,5 +3928,236 @@
   "expected": "depends",
   "reason": "glued NICU and a label word",
   "round": "icu9"
+ },
+ {
+  "id": "N554",
+  "quote": "I\nC\nU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: one-letter run across line breaks in one cell",
+  "round": "r2"
+ },
+ {
+  "id": "N555",
+  "quote": "I\nCU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: neighbour join across a line break",
+  "round": "r2"
+ },
+ {
+  "id": "N556",
+  "quote": "IC\nU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: neighbour join across a line break",
+  "round": "r2"
+ },
+ {
+  "id": "N557",
+  "quote": "I C\nU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: run then a line break",
+  "round": "r2"
+ },
+ {
+  "id": "N558",
+  "quote": "I.\nC.\nU. Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: dotted letters on three lines",
+  "round": "r2"
+ },
+ {
+  "id": "N559",
+  "quote": "I\r\nC\r\nU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: CRLF between letters",
+  "round": "r2"
+ },
+ {
+  "id": "N560",
+  "quote": "H\nD\nU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: HDU on three lines",
+  "round": "r2"
+ },
+ {
+  "id": "N561",
+  "quote": "I\nT\nU Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: ITU on three lines",
+  "round": "r2"
+ },
+ {
+  "id": "N562",
+  "quote": "I\nC\nU\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "B1: the run ends on the line above the label",
+  "round": "r2"
+ },
+ {
+  "id": "N563",
+  "quote": "I\nC\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "B1 other way: \"I C\" alone is not an ICU word",
+  "round": "r2"
+ },
+ {
+  "id": "N564",
+  "quote": "Plan A\nC\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "B1 other way: \"A C\" joins to \"ac\"",
+  "round": "r2"
+ },
+ {
+  "id": "N565",
+  "quote": "I | C\nU Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "B1 other way: a pipe ends the cell, so I does not join C U (main answers)",
+  "round": "r2"
+ },
+ {
+  "id": "N566",
+  "quote": "ICU Charges - Up to SI\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "F1: space-padded dash",
+  "round": "r2"
+ },
+ {
+  "id": "N567",
+  "quote": "ICU Charges - No Limit\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "F1: space-padded dash",
+  "round": "r2"
+ },
+ {
+  "id": "N568",
+  "quote": "ICU Charges - No Limit | Room Rent | At Actuals",
+  "expected": "answer",
+  "reason": "F1: complete pair in an earlier pipe cell",
+  "round": "r2"
+ },
+ {
+  "id": "N569",
+  "quote": "ICU Charges\tUp to Sum Insured\nRoom Rent\tAt Actuals",
+  "expected": "answer",
+  "reason": "F1: tab layout",
+  "round": "r2"
+ },
+ {
+  "id": "N570",
+  "quote": "ICU Charges    No capping\nRoom Rent    At Actuals",
+  "expected": "answer",
+  "reason": "F1: column spaces",
+  "round": "r2"
+ },
+ {
+  "id": "N571",
+  "quote": "ICU Charges – Single Private Room\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "F1: en dash",
+  "round": "r2"
+ },
+ {
+  "id": "N572",
+  "quote": "ICU Charges — Shared Room\nRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "F1: em dash",
+  "round": "r2"
+ },
+ {
+  "id": "N573",
+  "quote": "ICU Charges No Limit\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "F1: NO_CAP_FORMS phrase as a value word",
+  "round": "r2"
+ },
+ {
+  "id": "N574",
+  "quote": "ICU Charges any room\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "F1: NO_CAP_FORMS phrase as a value word",
+  "round": "r2"
+ },
+ {
+  "id": "N575",
+  "quote": "ICU Charges -\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "F1 other way: a dash with nothing after it",
+  "round": "r2"
+ },
+ {
+  "id": "N576",
+  "quote": "ICU Charges –\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "F1 other way: an en dash with nothing after it",
+  "round": "r2"
+ },
+ {
+  "id": "N577",
+  "quote": "ICU sub-limit\nRoom Rent: At Actuals",
+  "expected": "depends",
+  "reason": "F1 other way: an unpadded hyphen inside \"sub-limit\" is not a separator",
+  "round": "r2"
+ },
+ {
+  "id": "N578",
+  "quote": "ICU Charges\t\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "F1 other way: a tab with nothing after it",
+  "round": "r2"
+ },
+ {
+  "id": "N579",
+  "quote": "ICU    \nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "F1 other way: trailing spaces",
+  "round": "r2"
+ },
+ {
+  "id": "N580",
+  "quote": "ICU 5%\rRoom Rent: At Actuals",
+  "expected": "answer",
+  "reason": "N2: lone CR ends a complete ICU row (main refuses; owner C2)",
+  "round": "r2"
+ },
+ {
+  "id": "N581",
+  "quote": "ICU=\nRoom Rent | At Actuals",
+  "expected": "depends",
+  "reason": "N2: \"=\" with nothing after it owns no value",
+  "round": "r2"
+ },
+ {
+  "id": "N582",
+  "quote": "ICU = At Actuals\nRoom Rent | At Actuals",
+  "expected": "answer",
+  "reason": "N2: \"=\" with a value",
+  "round": "r2"
+ },
+ {
+  "id": "N583",
+  "quote": "ICU\n;Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "N3: ; at the start of the label line ends the ICU row",
+  "round": "r2"
+ },
+ {
+  "id": "N584",
+  "quote": "ICU\n; Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "N3: same with a space",
+  "round": "r2"
+ },
+ {
+  "id": "N585",
+  "quote": "ICU\nICU;Room Rent: At Actuals",
+  "expected": "answer",
+  "reason": "N3: only ICU words before the ;",
+  "round": "r2"
+ },
+ {
+  "id": "N586",
+  "quote": "ICU\nPlan: Basic; Room Rent | At Actuals",
+  "expected": "depends",
+  "reason": "N3 other way: another row stands between the ICU word and the ; (same as N492)",
+  "round": "r2"
  }
 ]

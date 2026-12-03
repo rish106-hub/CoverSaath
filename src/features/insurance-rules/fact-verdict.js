@@ -53,46 +53,74 @@ const LOOKALIKE = new Map(Object.entries({
 // Combining marks, format characters and default-ignorable code points (U+034F, U+3164) vanish: they neither split nor join letters.
 const INVISIBLE = /[\p{M}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu;
 const LETTER = /\p{L}/u;
-// A value printed after an ICU word on its row: a number, a separator with something after it, or a value word. "ICU sub-limit 5%", "ICU: At Actuals" and
-// "ICU | 2%" are complete rows (and so is any ICU row ended by ;, see ownsValue); "ICU", "ICU Ward" and "(ICU)" own no value, so they are the start of the
-// label that follows.
-const ROW_VALUE = /\p{N}|[:|=][^\S\r\n]*[\p{L}\p{N}]|\b(?:actuals?|covered|nil|payable|excluded|included|allowed|unlimited)\b/iu;
-const ROW_VALUES = new RegExp(ROW_VALUE.source, 'giu');
-const lastBefore = (items, at) => { let low = 0, high = items.length; while (low < high) { const mid = (low + high) >> 1; if (items[mid][0] < at) low = mid + 1; else high = mid; } return low - 1; };
-// One pass over the quote (WHY: a per-label pass made long quotes quadratic). Folds every character (NFKD: full-width, ligatures, math letters; lower case;
-// invisible characters removed; LOOKALIKE mapped); every other character splits words, so "I\u00b7C\u00b7U", "I\u2212C\u2212U" and "ICU\u201d" give the
-// letters alone. A word also ends where "room" starts, so "ICURoom Rent" gives "icu". Returns sorted [start, end] places of ICU-type words (one word, two
-// neighbouring words joined as in "SI CU" or "IC U", short letters before "unit", a long form across words), of values, of row ends (; and line breaks)
-// and of word starts.
+// Value words after an ICU word: every NO_CAP_FORMS phrase ("no limit", "no capping", "up to sum insured", "any room", "at actuals") plus these.
+const VALUE_WORDS = ['covered', 'nil', 'payable', 'excluded', 'included', 'allowed', 'unlimited'];
+let rowValues = null;
+// A value printed after an ICU word on its row: a number; a : | or = followed by something; a dash with a space before it, a tab, or two or more spaces
+// (column layout) followed by something; or a value word. "ICU sub-limit 5%", "ICU: At Actuals", "ICU | 2%", "ICU Charges - No Limit", "ICU Charges\tUp to
+// SI" are complete rows; "ICU", "ICU Ward", "ICU -", "ICU sub-limit" and "(ICU)" own no value, so they are the start of the label that follows. Built on
+// first use because NO_CAP_FORMS is declared further down this file.
+const rowValuesPattern = () => {
+  const words = [...NO_CAP_FORMS, ...VALUE_WORDS].map(form => form.split(' ').join('[^\\p{L}\\p{N}\\r\\n;|]+'));
+  rowValues ??= new RegExp(`\\p{N}|[:|=][^\\S\\r\\n]*[\\p{L}\\p{N}]|[^\\S\\r\\n][\\-\\u2013\\u2014][^\\S\\r\\n]*[\\p{L}\\p{N}]|(?:\\t|[^\\S\\r\\n]{2})[^\\S\\r\\n]*[\\p{L}\\p{N}]|\\b(?:${words.join('|')})\\b`, 'giu');
+  return rowValues;
+};
+// Index of the last number in the sorted array below `at` (-1 if none), and the first number at or after `at` (Infinity if none).
+const lastBefore = (items, at) => { let low = 0, high = items.length; while (low < high) { const mid = (low + high) >> 1; if (items[mid] < at) low = mid + 1; else high = mid; } return low - 1; };
+const firstFrom = (items, at) => items[lastBefore(items, at) + 1] ?? Infinity;
+// One pass over the quote (WHY: a per-label pass made long quotes quadratic, #405 review N1). Folds every character: ASCII letters are lower-cased in place;
+// any other character is unfolded (NFKD: full-width, ligatures, math letters), lower-cased, stripped of invisible characters and mapped through LOOKALIKE.
+// Every other character splits words, so "I\u00b7C\u00b7U", "I\u2212C\u2212U" and "ICU\u201d" give the letters alone. A word also ends where "room"
+// starts, so "ICURoom Rent" gives "icu". Returns sorted number arrays: ICU-type word starts and ends (one word, two neighbouring words joined as in "SI CU"
+// or "IC U", short letters before "unit", a long form across words), value starts and ends, row ends (; and line breaks), semicolons, cell ends (; and |),
+// line starts, word starts, and the starts of words that are not part of an ICU-type word.
 const scanQuote = text => {
-  const roomAt = new Set([...text.matchAll(/room/gi)].map(found => found.index));
   const parts = [];
+  const rowEnds = [], semicolons = [], cellEnds = [], lineStarts = [0];
+  const rooms = /room/gi;
+  let nextRoom = rooms.exec(text)?.index ?? Infinity;
   let part = null;
-  let stretch = 0;
   let cell = 0;
-  let index = 0;
-  const close = () => { if (part) parts.push(part); part = null; };
-  for (const char of text) {
+  // A part keeps text null while it holds ASCII letters only; the text is cut from the quote when needed.
+  const own = () => { if (part && part.text === null) part.text = text.slice(part.start, part.end).toLowerCase(); };
+  const close = () => { if (part) { own(); parts.push(part); part = null; } };
+  for (let index = 0; index < text.length;) {
+    if (index === nextRoom) { close(); rooms.lastIndex = index + 1; nextRoom = rooms.exec(text)?.index ?? Infinity; }
+    const code = text.charCodeAt(index);
+    if (code < 0x80) {
+      const lower = code | 0x20;
+      if (lower >= 0x61 && lower <= 0x7a) {
+        if (!part) part = { text: null, start: index, end: index + 1, cell };
+        else { if (part.text !== null) part.text += String.fromCharCode(lower); part.end = index + 1; }
+      } else {
+        close();
+        if (code === 0x3b || code === 0x7c) { cell += 1; cellEnds.push(index); }
+        if (code === 0x3b || code === 0x0a || code === 0x0d) rowEnds.push(index);
+        if (code === 0x3b) semicolons.push(index);
+        if (code === 0x0a || (code === 0x0d && text.charCodeAt(index + 1) !== 0x0a)) lineStarts.push(index + 1);
+      }
+      index += 1;
+      continue;
+    }
+    const char = String.fromCodePoint(text.codePointAt(index));
     const end = index + char.length;
-    if (roomAt.has(index)) close();
-    if (char === ';' || char === '|' || char === '\r' || char === '\n') { close(); stretch += 1; if (char === ';' || char === '|') cell += 1; index = end; continue; }
-    const folded = char < '\u0080' ? char.toLowerCase() : char.normalize('NFKD').toLowerCase().replace(INVISIBLE, '');
-    for (const letter of folded) {
+    own();
+    for (const letter of char.normalize('NFKD').toLowerCase().replace(INVISIBLE, '')) {
       const mapped = LOOKALIKE.get(letter) ?? letter;
       if (!LETTER.test(mapped)) close();
       else if (part) { part.text += mapped; part.end = end; }
-      else part = { text: mapped, start: index, end, stretch, cell };
+      else part = { text: mapped, start: index, end, cell };
     }
     index = end;
   }
   close();
-  // A run of one-letter words in one stretch (between ; | and line breaks) is joined back ("I . C . U ." gives "icu"). Long forms join across line breaks
-  // inside one cell, so a wrapped "Intensive\nCare Unit" still reads as one.
+  // A run of one-letter words in one cell is joined back ("I . C . U ." gives "icu"), across line breaks too: a cell wrapped as "I\nC\nU" is still ICU
+  // (#405 review B1). Neighbour joins and long forms also stay inside one cell (never across ; or |).
   const words = [];
   let run = false;
   for (const item of parts) {
     const last = words[words.length - 1];
-    if (item.text.length === 1 && run && last.stretch === item.stretch) { last.text += item.text; last.end = item.end; } else words.push({ ...item });
+    if (item.text.length === 1 && run && last.cell === item.cell) { last.text += item.text; last.end = item.end; } else words.push(item);
     run = item.text.length === 1;
   }
   const hits = [];
@@ -102,61 +130,68 @@ const scanQuote = text => {
   words.forEach((word, at) => {
     const prior = words[at - 1];
     if (ICU_WORD.test(word.text) || ICU_GLUED.test(word.text)) hits.push([word.start, word.end]);
-    if (prior?.stretch === word.stretch && (ICU_WORD.test(prior.text + word.text) || (ICU_SHORT.test(prior.text) && UNIT_WORD.test(word.text)))) hits.push([prior.start, word.end]);
+    if (prior?.cell === word.cell && (ICU_WORD.test(prior.text + word.text) || (ICU_SHORT.test(prior.text) && UNIT_WORD.test(word.text)))) hits.push([prior.start, word.end]);
     if (prior && prior.cell !== word.cell) { longForms(); joined = ''; owner = []; }
     joined += word.text;
     for (let letter = 0; letter < word.text.length; letter += 1) owner.push(at);
   });
   longForms();
   hits.sort((a, b) => a[0] - b[0]);
-  const values = [...text.matchAll(ROW_VALUES)].map(found => [found.index, found.index + found[0].length]);
-  const rowEnds = [...text.matchAll(/[;\r\n]/g)].map(found => [found.index]);
-  return { hits, values, rowEnds, wordStarts: parts.map(item => [item.start]) };
+  const hitStarts = hits.map(hit => hit[0]), hitEnds = hits.map(hit => hit[1]);
+  // Words no ICU-type word covers: they tell whether only ICU words stand between an ICU word and the ; that ends its row.
+  const plainStarts = [];
+  for (const word of words) {
+    let covered = false;
+    for (let back = lastBefore(hitStarts, word.start + 1); back >= 0 && !covered && word.start - hitStarts[back] <= 200; back -= 1) covered = hitEnds[back] >= word.end;
+    if (!covered) plainStarts.push(word.start);
+  }
+  const valueStarts = [], valueEnds = [];
+  for (const found of text.matchAll(rowValuesPattern())) { valueStarts.push(found.index); valueEnds.push(found.index + found[0].length); }
+  return { hitStarts, hitEnds, valueStarts, valueEnds, rowEnds, semicolons, cellEnds, lineStarts, wordStarts: words.map(word => word.start), plainStarts };
 };
-// Start of the line holding `at`. WHY the guard: lastIndexOf with a negative position still reads index 0.
-const lineStartOf = (text, at) => (at <= 0 ? 0 : Math.max(text.lastIndexOf('\n', at - 1), text.lastIndexOf('\r', at - 1)) + 1);
-// True when the ICU word at `hit` owns a value: one is printed after it before its row ends (at ; or a line break) and before the label at `limit`.
-// A ; before the label also ends the ICU row (owner ICU9 decision 2026-12-03): "ICU ;\nRoom Rent" is a row of its own, not part of the label.
-const ownsValue = (scan, text, hit, limit) => {
-  const next = scan.values[lastBefore(scan.values, hit[1]) + 1];
-  const rowEnd = scan.rowEnds[lastBefore(scan.rowEnds, hit[1]) + 1]?.[0] ?? text.length;
-  if (rowEnd < limit && text[rowEnd] === ';') return true;
-  return Boolean(next) && next[1] <= limit && next[0] < rowEnd;
+// The last quote's scan. WHY: the tier gate reads the same quote more than once (asPrinted runs per check), and a long quote should be scanned once.
+let lastScan = { text: null, scan: null };
+const scanOf = text => { if (lastScan.text !== text) lastScan = { text, scan: scanQuote(text) }; return lastScan.scan; };
+// True when the ICU word ending at `end` owns a value, so it is a row of its own and not part of the label at `limit`: a value is printed after it before
+// its row ends (at ; or a line break) and before the label, or a ; before the label ends its row (owner ICU9 decision 2026-12-03, "a ; ends the ICU row").
+// That ; may sit on the label's line ("ICU\n; Room Rent", "ICU\nICU;Room Rent") as long as only ICU words and punctuation stand between; when another
+// row stands between ("ICU\nRoom Rent: At Actuals; Room Rent | At Actuals"), its ; ends that row, not the ICU word.
+const ownsValue = (scan, end, limit) => {
+  const next = lastBefore(scan.valueStarts, end) + 1;
+  if (next < scan.valueStarts.length && scan.valueEnds[next] <= limit && scan.valueStarts[next] < firstFrom(scan.rowEnds, end)) return true;
+  const semicolon = firstFrom(scan.semicolons, end);
+  return semicolon < limit && firstFrom(scan.plainStarts, end) > semicolon;
 };
 // #393 F2 (ICU9 rule, label ownership): the room rent label holds the printed value at some place where (a) no ICU-type word sits earlier in the same cell
-// (cells end at ; | or a line break) and (b) no ICU-type word without its own value sits earlier in the same ;-separated stretch of the line or on the
-// line above that wraps into it ("ICU\nRoom Rent", "ICU | Room Rent | At Actuals"). A complete ICU row above, below or before a ;
-// ("ICU sub-limit 5%", "ICU: At Actuals; Room Rent: At Actuals", "ICU ;\nRoom Rent") does not refuse: the room rent label owns its value there. Fails safe: a refused place
-// answers Depends. `sticky` is the label-and-value pattern with the y flag; every "room" is tried as a start.
+// (cells end at ; | or a line break; a word wrapped from the line above into the cell counts) and (b) no ICU-type word without its own value sits earlier
+// in the same ;-separated stretch of the line or on the line above that wraps into it ("ICU\nRoom Rent", "ICU | Room Rent | At Actuals"). A complete ICU
+// row above, below or before a ; ("ICU sub-limit 5%", "ICU: At Actuals; Room Rent: At Actuals", "ICU ;\nRoom Rent") does not refuse: the room rent label
+// owns its value there. Fails safe: a refused place answers Depends. `sticky` is the label-and-value pattern with the y flag; every "room" is tried.
 const roomLabelHolds = (sticky, text) => {
   let scan = null;
   for (const found of text.matchAll(/room/gi)) {
     sticky.lastIndex = found.index;
     if (!sticky.test(text)) continue;
-    scan ??= scanQuote(text);
+    scan ??= scanOf(text);
     const at = found.index;
-    const lineStart = lineStartOf(text, at);
-    const semicolon = at > 0 ? text.lastIndexOf(';', at - 1) : -1;
-    const cellStart = Math.max(semicolon, at > 0 ? text.lastIndexOf('|', at - 1) : -1, lineStart - 1) + 1;
-    const pairStart = Math.max(semicolon + 1, lineStart);
+    // Line, cell and ;-stretch starts by binary search on places found once (WHY: lastIndexOf per label was quadratic on long quotes, #405 review N1).
+    const lineStart = scan.lineStarts[lastBefore(scan.lineStarts, at + 1)];
+    const cellStart = Math.max(scan.cellEnds[lastBefore(scan.cellEnds, at)] ?? -1, lineStart - 1) + 1;
+    const pairStart = Math.max((scan.semicolons[lastBefore(scan.semicolons, at)] ?? -1) + 1, lineStart);
     // The line that wraps into the label: the nearest line above that holds a word (blank, number-only and dash lines are skipped). Only that line
-    // (owner rule ICU9 C1): an ICU word two lines up is not part of this label, unless a long form runs from there into that line.
-    let top = lineStart;
-    for (let end = lineStart; end > 0;) {
-      const stop = text[end - 1] === '\n' && text[end - 2] === '\r' ? end - 2 : end - 1;
-      const start = lineStartOf(text, stop);
-      const first = scan.wordStarts[lastBefore(scan.wordStarts, start) + 1];
-      if (first && first[0] < stop) { top = start; break; }
-      end = start;
-    }
+    // (owner rule ICU9 C1): an ICU word two lines up is not part of this label, unless a long form or a one-letter run runs from there into that line.
+    const above = scan.wordStarts[lastBefore(scan.wordStarts, lineStart)];
+    const top = above === undefined ? lineStart : scan.lineStarts[lastBefore(scan.lineStarts, above + 1)];
     let refused = false;
-    for (let item = lastBefore(scan.hits, at); item >= 0 && !refused; item -= 1) {
-      const hit = scan.hits[item];
-      // (a) same cell: any ICU word refuses; a long form wrapped from the line above into this cell counts too.
-      if (hit[1] > cellStart && hit[0] < at) refused = true;
-      else if (hit[1] <= top) break;
-      // (b) earlier in the line's ;-stretch or on a wrapping line above: an ICU word with no value of its own is part of this label.
-      else if ((hit[0] >= pairStart || hit[0] < lineStart) && !ownsValue(scan, text, hit, at)) refused = true;
+    for (let item = lastBefore(scan.hitStarts, at); item >= 0 && !refused; item -= 1) {
+      const start = scan.hitStarts[item], end = scan.hitEnds[item];
+      // (a) same cell: any ICU word refuses, including one that starts on the line above and runs into this cell.
+      if (end > cellStart) refused = true;
+      else if (end <= top) break;
+      // (b) earlier in the line's ;-stretch or on the wrapping line above: an ICU word with no value of its own is part of this label.
+      else if (start >= pairStart || start < lineStart) refused = !ownsValue(scan, end, at);
+      // ICU words on this line before its last ; end at that ; (they never cross it), so they are skipped in one step.
+      else item = lastBefore(scan.hitStarts, lineStart) + 1;
     }
     if (!refused) return true;
   }
