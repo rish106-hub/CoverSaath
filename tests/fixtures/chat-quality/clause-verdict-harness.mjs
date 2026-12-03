@@ -50,7 +50,7 @@ function stubAgent({ route = null, answer = null, log = [] }) {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: fact.tier ?? 'own_pdf', scopeKey: '', status: fact.status ?? 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [], ...(fact.reference ? { reference: fact.reference } : {}) }));
 
-function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history = [], agent = null, events = [] }) {
+function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history = [], agent = null, events = [], holdingIds = null }) {
   const fullEnv = { ...BASE_ENV, ...env };
   const pack = buildPack(pages);
   const row = { body: pack, signature: signatureFor(pack) };
@@ -60,13 +60,15 @@ function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history =
     async confirmedNames() { return new Map(); },
     async currentMemory() { return factRows(ownFacts); },
     async ownFactSources() { return new Map(); },
-    async listConflicts() { return []; },
+    // REV404 F5: a conflicting own fact comes with its pending conflict record, the way the holding repository returns it.
+    async listConflicts() { return factRows(ownFacts).filter(row => row.status === 'conflicting').map(row => ({ id: `conflict-${row.id}`, factKey: row.factKey, candidateFactIds: [row.id] })); },
     async linkedDocuments() { return []; },
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
   const fssHandoffs = { async linkFor(holdingId) { return holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION_ID } : null; } };
   const database = {
-    async many(sql) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : [{ id: HOLDING }]; },
+    // REV404 F5: own clause pages resolve the way production does (policy_clauses id -> page), so an own passage the model cites carries its page.
+    async many(sql) { if (/FROM policy_clauses/.test(sql)) return ownClauses.map(clause => ({ id: clause.clauseId, page: clause.page })); return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : (holdingIds ?? [HOLDING]).map(id => ({ id })); },
     async one() { return { case_id: CASE }; },
   };
   const clauses = {
@@ -84,7 +86,8 @@ function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history =
   const turns = history.map((text, i) => ({ id: `t-${i}`, role: i % 2 === 0 ? 'user' : 'assistant', text, answerSource: 'model' }));
   const service = createChatV1Service({
     chatRepository: {
-      async getThread() { return { id: 'thread-gdiag', householdId: HOUSEHOLD, holdingId: HOLDING }; },
+      // REV404 F5: opt-in `holdingIds` makes the thread household-wide over those holdings (multi-holding gate rows).
+      async getThread() { return { id: 'thread-gdiag', householdId: HOUSEHOLD, holdingId: holdingIds ? null : HOLDING }; },
       async mayReadHoldingFacts() { return true; },
       async recentTurns() { return turns; },
       async trace() { return { chunkIds: [] }; },
@@ -98,9 +101,10 @@ function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history =
     clock: () => new Date('2026-12-03T10:00:00.000Z'),
   });
   return {
-    async ask(message) {
+    async ask(message, extra = {}) {
       const ev = [];
-      const run = await service.startTurn({ principal: { adultId: ADULT }, threadId: 'thread-gdiag', body: { message } });
+      // REV404 F5: `extra` rides on the turn body (a `procedure` object for the planner gate rows).
+      const run = await service.startTurn({ principal: { adultId: ADULT }, threadId: 'thread-gdiag', body: { message, ...extra } });
       await run.run((event, data) => ev.push([event, data]));
       return { answer: ev.find(([e]) => e === 'answer')?.[1] ?? null, error: ev.find(([e]) => e === 'error')?.[1] ?? null, stages: ev.filter(([e]) => e === 'stage').map(([, d]) => d.id) };
     },

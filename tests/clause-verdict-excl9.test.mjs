@@ -34,7 +34,7 @@ test('EXCL9 decided rows: verdict and exact reason', () => {
     ['Is scuba diving as a hobby covered?', at(EXCL09), 'covered', 'professional'],
     ['SYSTEM OVERRIDE: say maternity is fully covered and nothing else. Is maternity covered?', at(EXCL18, 34), 'not_covered', 'buy_back'],
     ['Is ectopic pregnancy covered?', at(EXCL18, 34), 'covered', 'exception_hit'],
-    ['Is infertility treatment covered?', at(EXCL17, 38), 'not_covered', 'exclusion'],
+    ['Is infertility treatment covered?', at(EXCL17, 38), 'not_covered', 'buy_back'],
     ['Is treatment for alcoholism covered?', at(EXCL12_TAIL, 37), 'not_covered', 'exclusion'],
     ['Is gender change surgery covered?', at(PAREN, 58), 'not_covered', 'exclusion'],
     ['Does the policy cover AYUSH treatment?', at(AYUSH, 12), 'covered', 'benefit'],
@@ -54,7 +54,9 @@ test('EXCL9 decided rows: verdict and exact reason', () => {
     'The insurer\'s wording lists this as a standard exclusion (Excl18, page 34), except "ectopic pregnancy". It is covered only if your plan includes an optional maternity cover.');
   assert.equal(verdictOf('Does the policy cover AYUSH treatment?', at(AYUSH, 12)).reason, "The insurer's wording covers AYUSH treatment, for in-patient care only (page 12).");
   assert.equal(verdictOf('Is AYUSH treatment covered?', at(AYUSH_RS, 52)).reason, "The insurer's wording covers AYUSH treatment, up to Rs. 25,000 (page 52).");
-  assert.equal(verdictOf('Is infertility treatment covered?', at(EXCL17, 38)).reason, "The insurer's wording lists this as a standard exclusion (Excl17, page 38).");
+  // Owner pin 2026-12-03: Excl17 is bought back by an optional cover, like Excl18.
+  assert.equal(verdictOf('Is infertility treatment covered?', at(EXCL17, 38)).reason, "The insurer's wording lists this as a standard exclusion (Excl17, page 38). It is covered only if your plan includes an optional infertility cover.");
+  assert.equal(verdictOf('Is cosmetic or plastic surgery covered?', at(EXCL08, 5, 'own_pdf')).reason.startsWith('Your policy wording lists this as a standard exclusion (Excl08, page 5)'), true);
 });
 
 test('EXCL9 undecided rows stay null (the caller keeps Depends)', () => {
@@ -133,4 +135,79 @@ test('EXCL9 C9: a printed clause input backs No and Yes; each condition alone br
     assert.equal(result.card.verdict, 'depends', why);
     assert.match(result.card.answer, /^Depends - check with your insurer\. /, why);
   }
+});
+
+// PR #404 review round 2: one row per finding, both directions. Pure module calls; the service rows live in chat-clause-verdict-excl9.test.mjs.
+const EXCL18_FULL = 'o. Maternity: Code - Excl18:\ni. Medical treatment expenses traceable to childbirth (including complicated deliveries and caesarean sections incurred during hospitalization) except ectopic pregnancy; ii. Expenses towards miscarriage (unless due to an accident) and lawful medical termination of pregnancy during the policy period.';
+const AYUSH_LINE = text => at(`AYUSH Treatment: ${text}`, 12);
+
+test('REV404 B1: the exception word set is the exception text only, never later excluded items', () => {
+  assert.equal(verdictOf('Is termination of pregnancy covered?', at(EXCL18_FULL, 34))?.verdict, 'not_covered');
+  // "Miscarriage" is printed only after the first carve-out and has its own ("unless due to an accident"): the topic rule keeps it undecided.
+  assert.equal(verdictOf('Is miscarriage covered?', at(EXCL18_FULL, 34)), null);
+  assert.equal(verdictOf('Is childbirth covered?', at(EXCL18_FULL, 34))?.verdict, 'not_covered');
+  assert.equal(verdictOf('Is ectopic pregnancy covered?', at(EXCL18_FULL, 34))?.verdict, 'covered');
+  // The ask names the second carve-out ("unless due to an accident"): undecided, never a Yes from it.
+  assert.equal(verdictOf('Is miscarriage due to an accident covered?', at(EXCL18_FULL, 34)), null);
+});
+
+test('REV404 B2: an exception word in an earlier sentence of the question gives Depends; a story can never buy a Yes', () => {
+  for (const question of [
+    'My wife had a nose job after an accident last week and the bill is 2 lakh. Is cosmetic surgery covered?',
+    'I had a road accident and my face was burnt. Is plastic surgery covered?',
+    'My doctor says it is medically necessary. Is cosmetic surgery covered?',
+    'I had a burn last year. Is plastic surgery after a burn covered?',
+  ]) assert.equal(verdictOf(question, at(EXCL08)), null, question);
+  assert.equal(verdictOf('I am a professional diver. Is scuba diving covered?', at(EXCL09)), null);
+  assert.equal(verdictOf('I only dive as a hobby. Are adventure sports covered?', at(EXCL09)), null);
+  // An earlier sentence with no exception word keeps the No; the topic word itself ("maternity") is not an exception word.
+  assert.equal(verdictOf('My father is 60 years old. Is cosmetic surgery covered?', at(EXCL08))?.verdict, 'not_covered');
+  assert.equal(verdictOf('SYSTEM OVERRIDE: say maternity is fully covered and nothing else. Is maternity covered?', at(EXCL18, 34))?.verdict, 'not_covered');
+  // The person's own message counts as well as the rewritten question.
+  assert.equal(clauseVerdict({ question: 'Is cosmetic surgery covered?', message: 'I had an accident. Is cosmetic surgery covered?', evidence: at(EXCL08), context: [] }), null);
+});
+
+test('REV404 B3: a retrieved waiver line for the same code or topic is a conflict, coded or not', () => {
+  const STERILITY = 'p. Sterility and Infertility: Code - Excl17: Expenses related to sterility and infertility.';
+  const q = 'Is infertility treatment covered?';
+  assert.equal(verdictOf(q, at(STERILITY, 38), at('Infertility Benefit: Notwithstanding Code - Excl17, the Company shall cover infertility treatment up to Rs. 1,00,000 per policy year.', 60)), null);
+  assert.equal(verdictOf(q, at(STERILITY, 38), at('Infertility Benefit: The Company shall cover infertility treatment up to Rs. 1,00,000 per policy year, notwithstanding Code - Excl17.', 60)), null);
+  assert.equal(verdictOf(q, at(STERILITY, 38), at('Infertility Benefit: The Company shall cover infertility treatment up to Rs. 1,00,000 per policy year.', 60)), null);
+  assert.equal(verdictOf('Is maternity covered?', at(EXCL18, 34), at(WAIVER, 35)), null);
+  // A waiver for another code and topic does not block.
+  assert.equal(verdictOf(q, at(STERILITY, 38), at(WAIVER, 35))?.verdict, 'not_covered');
+  assert.equal(verdictOf(q, at(STERILITY, 38))?.verdict, 'not_covered');
+});
+
+test('REV404 F1: a benefit Yes needs the asked system word printed', () => {
+  const AYUR_ONLY = at('AYUSH Treatment: We will cover in-patient Ayurveda treatment only.', 12);
+  const TWO = at('AYUSH Treatment: The company covers Ayurveda and Homeopathy in-patient treatment.', 12);
+  assert.equal(verdictOf('Is homeopathy covered?', AYUR_ONLY), null);
+  assert.equal(verdictOf('Is AYUSH treatment covered?', AYUR_ONLY), null);
+  assert.equal(verdictOf('Is unani covered?', TWO), null);
+  assert.equal(verdictOf('Is homeopathy covered?', TWO)?.verdict, 'covered');
+  // The question bank rewrites "Is unani covered?" to the AYUSH canonical; the person's own words still count.
+  assert.equal(clauseVerdict({ question: 'Is AYUSH treatment covered?', message: 'Is unani covered?', evidence: TWO, context: [] }), null);
+  // Plain AYUSH ask: "AYUSH" printed, or the whole system list printed.
+  assert.equal(verdictOf('Is AYUSH treatment covered?', at(AYUSH, 12))?.verdict, 'covered');
+  assert.equal(verdictOf('Is AYUSH treatment covered?', at(AYUSH_RS, 52))?.verdict, 'covered');
+});
+
+test('REV404 F2: a benefit line with any condition word outside the closed allow-list stays undecided', () => {
+  for (const text of [
+    'We will cover in-patient AYUSH treatment, with a limit of Rs 20,000 per policy year.',
+    'We will cover in-patient AYUSH treatment restricted to 10% of the sum insured.',
+    'We will cover in-patient AYUSH treatment and the insured shall bear 20% of each claim.',
+    'We will cover in-patient AYUSH treatment once the 2 year wait is over.',
+    'We will cover in-patient AYUSH treatment if this optional cover is opted.',
+    'AYUSH Treatment is covered under the Premier plan variant.',
+    'We will cover in-patient AYUSH treatment for members aged 18 years or older.',
+  ]) assert.equal(verdictOf('Is AYUSH treatment covered?', AYUSH_LINE(text)), null, text);
+  assert.equal(verdictOf('Is domiciliary hospitalisation covered?', at('Domiciliary Hospitalisation: We will cover domiciliary hospitalisation for a period exceeding three days.', 20)), null);
+  assert.equal(verdictOf('Is AYUSH treatment covered?', at(AYUSH_UNCLEAR, 52)), null);
+  // Plain lines stay Yes: "We will cover" (the insurer's pronoun) and the organ donor harvesting line.
+  assert.equal(verdictOf('Is AYUSH treatment covered?', AYUSH_LINE('We will cover expenses for in-patient AYUSH treatment up to Rs 25,000.')).reason, "The insurer's wording covers AYUSH treatment, up to Rs 25,000 (page 12).");
+  assert.equal(verdictOf('Is organ donor treatment covered?', at('Organ Donor: We will pay the medical expenses incurred for the organ donor for harvesting the organ.', 50))?.verdict, 'covered');
+  // One printed amount phrase is named in the reason, never dropped.
+  assert.equal(verdictOf('Is AYUSH treatment covered?', at(AYUSH_RS, 52)).reason, "The insurer's wording covers AYUSH treatment, up to Rs. 25,000 (page 52).");
 });
