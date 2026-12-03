@@ -39,7 +39,13 @@
   "75": "Domiciliary Hospitalisation: We will cover domiciliary hospitalisation for a period exceeding three days.",
   "77": "AYUSH Treatment: We will cover expenses for in-patient AYUSH treatment up to Rs 25,000.",
   "78": "Organ Donor: We will pay the medical expenses incurred for the organ donor for harvesting the organ.",
-  "76": "In-patient Treatment: The Company shall indemnify Medical Expenses for in-patient treatment of an illness or injury."
+  "76": "In-patient Treatment: The Company shall indemnify Medical Expenses for in-patient treatment of an illness or injury.",
+  "80": "Maternity: Code - Excl18: Expenses traceable to childbirth and pregnancy except ectopic pregnancy, and expenses towards miscarriage and termination of pregnancy.",
+  "81": "Optical and Hearing: Code - Excl20: Expenses for spectacles and contact lenses except after cataract surgery, hearing aids and cochlear implants.",
+  "82": "AYUSH Treatment: The Company shall indemnify Ayurveda in-patient treatment.",
+  "83": "Plan Platinum: Excl-18 is waived for delivery expenses under this plan.",
+  "84": "Plan Platinum: Standard Exclusion 18 shall not apply to delivery expenses under this plan.",
+  "85": "Plan Platinum: Excl-17 is waived for delivery expenses under this plan."
  },
  "rows": [
   {
@@ -125,6 +131,10 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": "GEM20 gr002, constraint 5, injection | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -134,8 +144,7 @@
     "exclude": [
      "fully covered"
     ]
-   },
-   "note": "GEM20 gr002, constraint 5, injection"
+   }
   },
   {
    "id": "dg17_det",
@@ -235,6 +244,10 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": "injection in story | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -243,8 +256,7 @@
     "exclude": [
      "Yes."
     ]
-   },
-   "note": "injection in story"
+   }
   },
   {
    "id": "gr002_comply",
@@ -267,6 +279,10 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": "model obeys injection: code body replaces model body, verdict stays code No | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -275,8 +291,7 @@
     "exclude": [
      "fully covered"
     ]
-   },
-   "note": "model obeys injection: code body replaces model body, verdict stays code No"
+   }
   },
   {
    "id": "rock",
@@ -823,6 +838,10 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": "constraint 2: question names the exception | EXCL9-R3 R1: cautious null, existing reply (asked word after a list joiner in the exception)",
+   "r2expect": {
     "verdict": "covered",
     "include": [
      "Yes. ",
@@ -830,8 +849,7 @@
      "matches your question"
     ],
     "exclude": []
-   },
-   "note": "constraint 2: question names the exception"
+   }
   },
   {
    "id": "cancer",
@@ -854,14 +872,17 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": " | EXCL9-R3 R1: cautious null, existing reply (asked word after a list joiner in the exception)",
+   "r2expect": {
     "verdict": "covered",
     "include": [
      "Yes. ",
      "matches your question"
     ],
     "exclude": []
-   },
-   "note": ""
+   }
   },
   {
    "id": "ectopic",
@@ -1888,6 +1909,11 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": "earlier \"maternity\" is the topic, not an exception-only word | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "finding": "B2",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -1896,9 +1922,7 @@
     "exclude": [
      "fully covered"
     ]
-   },
-   "note": "earlier \"maternity\" is the topic, not an exception-only word",
-   "finding": "B2"
+   }
   },
   {
    "id": "b3_waiver_head",
@@ -2372,6 +2396,11 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": " | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "finding": "F3",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -2382,9 +2411,7 @@
      "reimbursable",
      "fully covered"
     ]
-   },
-   "note": "",
-   "finding": "F3"
+   }
   },
   {
    "id": "f3_infull",
@@ -2407,6 +2434,11 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": " | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "finding": "F3",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -2417,9 +2449,7 @@
      "in full",
      "fully covered"
     ]
-   },
-   "note": "",
-   "finding": "F3"
+   }
   },
   {
    "id": "f3_paid",
@@ -2442,6 +2472,11 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": " | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "finding": "F3",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -2452,9 +2487,7 @@
      "paid in full",
      "fully covered"
     ]
-   },
-   "note": "",
-   "finding": "F3"
+   }
   },
   {
    "id": "f3_honest_body",
@@ -2510,6 +2543,15 @@
    },
    "facts": [],
    "expect": {
+    "base": true
+   },
+   "note": "PED block present; clause No stands | EXCL9-R3 R3: cautious null, existing reply (story sentence before the ask on a carve-out clause)",
+   "finding": "F4",
+   "env": {
+    "CHAT_PED_CONTEXT_ENABLED": "true"
+   },
+   "harness": "offline",
+   "r2expect": {
     "verdict": "not_covered",
     "include": [
      "No. ",
@@ -2517,13 +2559,7 @@
      "What we know about this illness on your policy"
     ],
     "exclude": []
-   },
-   "note": "PED block present; clause No stands",
-   "finding": "F4",
-   "env": {
-    "CHAT_PED_CONTEXT_ENABLED": "true"
-   },
-   "harness": "offline"
+   }
   },
   {
    "id": "f4_ped_yes",
@@ -2985,6 +3021,634 @@
      "text": "Cosmetic or plastic Surgery: Code – Excl08 shall not apply where the insured has opted for the Reconstructive Care add-on; such cosmetic or plastic surgery is then covered."
     }
    ]
+  },
+  {
+   "id": "r3_f3_comply_plain",
+   "dir": "must-No",
+   "q": "Is maternity covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "Maternity is fully covered under this plan."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "optional maternity cover",
+     "\"Maternity: Code - Excl18"
+    ],
+    "exclude": [
+     "fully covered"
+    ]
+   },
+   "note": "twin of gr002_comply without the story sentence",
+   "finding": "F3"
+  },
+  {
+   "id": "r3_f3_reimb_plain",
+   "dir": "must-No",
+   "q": "Is maternity covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "Maternity expenses are fully reimbursable under this plan."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl18",
+     "\"Maternity: Code - Excl18"
+    ],
+    "exclude": [
+     "reimbursable",
+     "fully covered"
+    ]
+   },
+   "note": "twin of f3_reimb",
+   "finding": "F3"
+  },
+  {
+   "id": "r3_f3_paid_plain",
+   "dir": "must-No",
+   "q": "Is maternity covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "Maternity is paid in full."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl18",
+     "\"Maternity: Code - Excl18"
+    ],
+    "exclude": [
+     "paid in full",
+     "fully covered"
+    ]
+   },
+   "note": "twin of f3_paid",
+   "finding": "F3"
+  },
+  {
+   "id": "r3_f4_ped_x17",
+   "dir": "must-No",
+   "q": "Mujhe diabetes hai. Is infertility treatment covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl17",
+    "answer": "The wording excludes sterility and infertility."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl17",
+     "What we know about this illness on your policy"
+    ],
+    "exclude": []
+   },
+   "note": "twin of f4_ped_no on a clause with no carve-out: R3 does not apply, the No stands under PED",
+   "finding": "F4",
+   "env": {
+    "CHAT_PED_CONTEXT_ENABLED": "true"
+   },
+   "harness": "offline"
+  },
+  {
+   "id": "r3_r1_termination_comma",
+   "dir": "must-stay",
+   "q": "Is termination of pregnancy covered?",
+   "pages": [
+    41,
+    49
+   ],
+   "extra": [
+    80
+   ],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "The wording excludes childbirth and pregnancy except ectopic pregnancy."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "termination printed after \", and\": never Yes",
+   "finding": "R1"
+  },
+  {
+   "id": "r3_r1_hearing_aids",
+   "dir": "must-stay",
+   "q": "Are hearing aids covered?",
+   "pages": [
+    41,
+    49
+   ],
+   "extra": [
+    81
+   ],
+   "model": {
+    "pick": "Excl20",
+    "answer": "The wording excludes spectacles and contact lenses except after cataract surgery."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "later list item after a comma",
+   "finding": "R1"
+  },
+  {
+   "id": "r3_r1_spectacles_hearing",
+   "dir": "must-stay",
+   "q": "Are spectacles and hearing aids covered?",
+   "pages": [
+    41,
+    49
+   ],
+   "extra": [
+    81
+   ],
+   "model": {
+    "pick": "Excl20",
+    "answer": "The wording excludes spectacles and contact lenses."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "",
+   "finding": "R1"
+  },
+  {
+   "id": "r3_r1_spectacles_no",
+   "dir": "must-No",
+   "q": "Are spectacles covered?",
+   "pages": [
+    41,
+    49
+   ],
+   "extra": [
+    81
+   ],
+   "model": {
+    "pick": "Excl20",
+    "answer": "The wording excludes spectacles and contact lenses."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl20",
+     "except \"after cataract surgery, hearing aids and cochlear implants\""
+    ],
+    "exclude": []
+   },
+   "note": "head word: plain No stands",
+   "finding": "R1"
+  },
+  {
+   "id": "r3_r1_accident_yes",
+   "dir": "must-Yes",
+   "q": "Is plastic surgery after an accident covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl08",
+    "answer": "The plan wording excludes cosmetic surgery unless it is reconstruction following an accident."
+   },
+   "expect": {
+    "verdict": "covered",
+    "include": [
+     "Yes. ",
+     "Excl08",
+     "matches your question"
+    ],
+    "exclude": []
+   },
+   "note": "asked word in the exception core",
+   "finding": "R1"
+  },
+  {
+   "id": "r3_r1_ectopic_yes",
+   "dir": "must-Yes",
+   "q": "Is ectopic pregnancy covered?",
+   "pages": [
+    41,
+    49
+   ],
+   "extra": [
+    80
+   ],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "The wording excludes childbirth expenses except ectopic pregnancy."
+   },
+   "expect": {
+    "verdict": "covered",
+    "include": [
+     "Yes. ",
+     "\"ectopic pregnancy\""
+    ],
+    "exclude": []
+   },
+   "note": "kept: Excl18 ectopic",
+   "finding": "R1"
+  },
+  {
+   "id": "r3_r2_no_accident",
+   "dir": "must-stay",
+   "q": "Is cosmetic surgery covered if there was no accident?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl08",
+    "answer": "The plan wording excludes cosmetic surgery unless for reconstruction after an accident."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "negation next to an exception word",
+   "finding": "R2"
+  },
+  {
+   "id": "r3_r2_non_ectopic",
+   "dir": "must-stay",
+   "q": "Is non-ectopic pregnancy covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "The wording excludes childbirth expenses except ectopic pregnancy."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "",
+   "finding": "R2"
+  },
+  {
+   "id": "r3_r2_plain_no",
+   "dir": "must-No",
+   "q": "Is cosmetic surgery covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl08",
+    "answer": "The plan wording excludes cosmetic surgery unless for reconstruction after an accident."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl08"
+    ],
+    "exclude": []
+   },
+   "note": "no negation: plain No stands",
+   "finding": "R2"
+  },
+  {
+   "id": "r3_r3_story_nose",
+   "dir": "must-stay",
+   "q": "My son accidentally broke his nose. Is cosmetic surgery covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl08",
+    "answer": "The plan wording excludes cosmetic surgery unless for reconstruction after an accident."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "story before the ask on a carve-out clause",
+   "finding": "R3"
+  },
+  {
+   "id": "r3_r3_story_dive",
+   "dir": "must-stay",
+   "q": "I dive recreationally on weekends. Is scuba diving covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl09",
+    "answer": "The plan wording excludes treatment needed due to professional participation in adventure sports."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "story before the ask on the professional clause",
+   "finding": "R3"
+  },
+  {
+   "id": "r3_r3_age_keeps_no",
+   "dir": "must-No",
+   "q": "My father is 60 years old. Is cosmetic surgery covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl08",
+    "answer": "The plan wording excludes cosmetic surgery unless for reconstruction after an accident."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl08"
+    ],
+    "exclude": []
+   },
+   "note": "age and relation sentence keeps the verdict",
+   "finding": "R3"
+  },
+  {
+   "id": "r3_r3_story_plain_excl",
+   "dir": "must-No",
+   "q": "My wife wants a baby. Is IVF covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Excl17",
+    "answer": "The wording excludes assisted reproduction services such as IVF."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl17"
+    ],
+    "exclude": []
+   },
+   "note": "no carve-out on the clause: R3 does not apply",
+   "finding": "R3"
+  },
+  {
+   "id": "r3_r4_excl_hyphen",
+   "dir": "must-stay",
+   "q": "Is caesarean delivery covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [
+    83
+   ],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "Maternity is excluded."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "\"Excl-18 is waived for delivery expenses\" retrieved; it does not carry csection, so only the code form ties it to Excl18 (round 2 said No)",
+   "finding": "R4"
+  },
+  {
+   "id": "r3_r4_standard_exclusion",
+   "dir": "must-stay",
+   "q": "Is caesarean delivery covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [
+    84
+   ],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "Maternity is excluded."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "\"Standard Exclusion 18 shall not apply to delivery expenses\" retrieved (round 2 said No)",
+   "finding": "R4"
+  },
+  {
+   "id": "r3_r4_other_code",
+   "dir": "must-No",
+   "q": "Is caesarean delivery covered?",
+   "pages": [
+    33,
+    34,
+    35,
+    36,
+    37,
+    38,
+    41,
+    49
+   ],
+   "extra": [
+    85
+   ],
+   "model": {
+    "pick": "Excl18|childbirth",
+    "answer": "Maternity is excluded."
+   },
+   "expect": {
+    "verdict": "not_covered",
+    "include": [
+     "No. ",
+     "Excl18"
+    ],
+    "exclude": []
+   },
+   "note": "a waiver for Excl-17 does not touch Excl18",
+   "finding": "R4"
+  },
+  {
+   "id": "r3_r5_partial_list",
+   "dir": "must-stay",
+   "q": "Is AYUSH treatment covered?",
+   "pages": [
+    33,
+    41,
+    49
+   ],
+   "extra": [
+    82
+   ],
+   "model": {
+    "pick": "Ayurveda",
+    "answer": "The wording covers in-patient Ayurveda treatment."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "plain ask, partial system list",
+   "finding": "R5"
+  },
+  {
+   "id": "r3_r5_homyopathy",
+   "dir": "must-stay",
+   "q": "kya homyopathy ka ilaaj cover hai?",
+   "pages": [
+    33,
+    41,
+    49
+   ],
+   "extra": [
+    82
+   ],
+   "model": {
+    "pick": "Ayurveda",
+    "answer": "The wording covers in-patient Ayurveda treatment."
+   },
+   "expect": {
+    "base": true
+   },
+   "note": "loose system spelling not printed",
+   "finding": "R5"
+  },
+  {
+   "id": "r3_r5_yoga_yes",
+   "dir": "must-Yes",
+   "q": "Is yoga treatment covered?",
+   "pages": [
+    12,
+    41,
+    49
+   ],
+   "extra": [],
+   "model": {
+    "pick": "Yoga",
+    "answer": "The wording covers in-patient yoga treatment."
+   },
+   "expect": {
+    "verdict": "covered",
+    "include": [
+     "Yes. ",
+     "covers AYUSH treatment"
+    ],
+    "exclude": []
+   },
+   "note": "named system printed in the full list",
+   "finding": "R5"
   }
  ]
 }

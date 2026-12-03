@@ -3,6 +3,8 @@
 // to today's answers when off or when the clause cannot be classified. Each corpus row runs with the flag off and on.
 // Corpus v2 = the 57 round-1 rows + one regression row per PR #404 review finding (B1-B3, F1-F5), both directions,
 // and the owner's Excl17 optional-infertility pin (2026-12-03).
+// Round 3 (PR #411 review, rules R1-R5): rows the fail-safe rules leave to today's reply carry expect.base (their round-2 expectation is kept in
+// r2expect), plain-question twins keep the F3/F4 coverage, and one row per rule runs both ways (finding R1..R5).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -77,13 +79,15 @@ for (const id of Object.keys(EXACT.replies)) {
 }
 
 test('exact replies end with the insurer source line on the wording path', () => {
-  for (const id of ['dg17', 'dg18', 'gr002', 'infert']) assert.ok(EXACT.replies[id].endsWith(TAIL), id);
+  for (const id of ['dg17', 'dg18', 'r3_f3_comply_plain', 'infert', 'r3_r1_ectopic_yes']) assert.ok(EXACT.replies[id].endsWith(TAIL), id);
 });
 
 // REV404 F4: a printed exclusion No stands with PED context on (the same precedence a fact No has), and the PED block is still shown.
 // The family harness has a member with diabetes, so the PED turn rule fires on the flag-off arm.
+// EXCL9-R3 R3: "Mujhe diabetes hai." is a story sentence, so the Excl08 row (a clause with a carve-out) keeps today's reply; the precedence is proven on
+// Excl17, which has no carve-out (R3 does not apply).
 test('PED context on: printed exclusion No stands and the PED block stays', async () => {
-  const row = byId.f4_ped_no;
+  const row = byId.r3_f4_ped_x17;
   const off = await run(row, {});
   const on = await run(row, ON);
   assert.equal(off.rule, 'ped_context:turn', 'the PED step must be reached on the flag-off arm');
