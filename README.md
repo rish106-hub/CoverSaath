@@ -131,7 +131,7 @@ sequenceDiagram
 
 ### Insurer reference (FSS handoff)
 
-Insurer wording comes from the FSS. The two services talk asynchronously ([ADR 0037](docs/reference/adr/0037-fss-async-handoff.md)).
+Insurer wording comes from the FSS. The two services talk asynchronously (ADR 0037).
 
 ```mermaid
 sequenceDiagram
@@ -147,18 +147,18 @@ sequenceDiagram
 ```
 
 - A handoff ends `matched`, `no_match`, `needs_review`, `unavailable` or `rights_blocked`; only `matched` yields a pack. An hourly poll re-drives lost notices and re-sends non-matched handoffs after 1, 3, 7, then every 14 days (max 8).
-- Insurer facts are shown labelled "not checked" ([ADR 0036](docs/reference/adr/0036-unchecked-insurer-facts.md)).
+- Insurer facts are shown labelled "not checked" (ADR 0036).
 - Code: `src/backend/services/fss-handoff-service.js`, `fss-reference-facts.js`, `reference-data-port.js`.
 
 ### Security model
 
-- Bearer-token auth: web sessions, JWT access tokens and rotating refresh tokens ([ADR 0027](docs/reference/adr/0027-auth-sessions-and-jwt.md)); Google identity sessions from an allow-listed issuer.
+- Bearer-token auth: web sessions, JWT access tokens and rotating refresh tokens (ADR 0027); Google identity sessions from an allow-listed issuer.
 - The API answers 403 to any `Host` other than loopback or a `PUBLIC_HOSTS` entry, and to any browser `Origin`. No CORS: the app calls the API only through the BFF.
 - Household ownership is checked on every protected read and write; every table has row-level security.
 - Every provider call passes the privacy gate (masks identifiers) and needs the household's current, exact consent for that provider, re-checked before the result is committed.
-- Sensitive columns are sealed (`enc1.`/`enc2.` envelopes, [ADR 0013](docs/reference/adr/0013-column-encryption-and-db-document-bytes.md)) and never searched in SQL; document bytes are stored encrypted.
+- Sensitive columns are sealed (`enc1.`/`enc2.` envelopes, ADR 0013) and never searched in SQL; document bytes are stored encrypted.
 - Revoking consent erases derived data; every derived store has an erasure path and a test.
-- Rate limits, model spend budget and evidence-claim guard are shared through PostgreSQL and fail closed ([ADR 0014](docs/reference/adr/0014-app-events-and-shared-runtime-limits.md)).
+- Rate limits, model spend budget and evidence-claim guard are shared through PostgreSQL and fail closed (ADR 0014).
 - Every model call is recorded in `provider_calls` (counts, payload hash, `prompt_version`). Audit events are append-only and hash-chained.
 
 Details: [security](docs/reference/architecture/security.md), [processor register](docs/reference/architecture/processor-register.md), [data lifecycle](docs/reference/architecture/data-lifecycle.md), [DPDP purpose registry](docs/reference/architecture/dpdp-purpose-registry.md).
@@ -168,10 +168,10 @@ Details: [security](docs/reference/architecture/security.md), [processor registe
 **Chat ladder** (`src/backend/services/chat-v1-service.js`). A turn walks these steps in order and stops at the first that answers:
 
 1. **Declines first**: personal data, registry ids, pure claim-outcome asks, medical advice, other insurers, off-topic. Fixed sentence, no insurer wording.
-2. **Member and contact answers**: who is covered and the insurer's verified helpline from the confirmed member rows and contacts (`CHAT_CONTACT_MEMBERS_ENABLED`, [ADR 0046](docs/reference/adr/0046-contact-and-members-without-memory-first.md)).
-3. **Code answers from stored facts**: question bank, schedule facts, PED waiting rule, with a code-owned **verdict lead** (`CHAT_VERDICT_ENABLED`, [ADR 0045](docs/reference/adr/0045-verdict-on-as-printed-schedule-facts.md)).
+2. **Member and contact answers**: who is covered and the insurer's verified helpline from the confirmed member rows and contacts (`CHAT_CONTACT_MEMBERS_ENABLED`, ADR 0046).
+3. **Code answers from stored facts**: question bank, schedule facts, PED waiting rule, with a code-owned **verdict lead** (`CHAT_VERDICT_ENABLED`, ADR 0045).
 4. **Case questions** ("papa ka diabetic foot ulcer, claim milega?"): the coverage part is answered with verdict + reason + page, then "The final claim decision is your insurer's." Story words are stripped for retrieval and an over-cap bill pulls in sum insured, restoration and bonus facts (`CHAT_CASE_RETRIEVAL_ENABLED`).
-5. **Router + model**: the router rewrites typo and Hinglish questions (`CHAT_ROUTER_ENABLED`, [ADR 0038](docs/reference/adr/0038-chat-source-router.md)); retrieval ranks own-PDF and insurer lines; the model writes the answer from the grounded prompt.
+5. **Router + model**: the router rewrites typo and Hinglish questions (`CHAT_ROUTER_ENABLED`, ADR 0038); retrieval ranks own-PDF and insurer lines; the model writes the answer from the grounded prompt.
 6. **Answer guard**: every quote must be verbatim, every number found in the sources, no identifier echoed. A failing answer is dropped for the code answer or an honest "not in your documents".
 
 Each turn stores its outcome (verdict, fallback reason) on the turn row; thumbs feedback and a once-per-adult NPS prompt sit behind `CHAT_FEEDBACK_ENABLED`.
@@ -182,8 +182,8 @@ Each turn stores its outcome (verdict, fallback reason) on the turn row; thumbs 
 - **Routing**: chat uses the chain gemini, anthropic, openai, deepseek, kimi (`src/integrations/model-routing/index.js`); a call moves on only when the earlier provider is unavailable and the household consented to the next. Production chat model: `gemini-3.6-flash` (env override).
 - **DeepSeek and Kimi** are China-hosted and stay off until legal review. **FOR LEGAL REVIEW.**
 - **Embeddings** (Voyage) are not configured in production; retrieval is keyword-based.
-- **Household cover memory** ([ADR 0041](docs/reference/adr/0041-household-cover-memory.md)): one owner-only file per household composed by code on demand from every policy's stored rows.
-- **Policy digest** ([ADR 0040](docs/reference/adr/0040-policy-digest.md), off): one model call per holding merges insurer pack and own PDF into a sealed digest.
+- **Household cover memory** (ADR 0041): one owner-only file per household composed by code on demand from every policy's stored rows.
+- **Policy digest** (ADR 0040, off): one model call per holding merges insurer pack and own PDF into a sealed digest.
 
 ## 4. Feature flags
 
@@ -233,7 +233,7 @@ Legacy `knowvia` names (variables, database values) stay until a compatibility p
 
 ## 6. Deploy
 
-Production is AWS only ([ADR 0043](docs/reference/adr/0043-aws-ec2-trial-host.md)). Every deploy needs explicit owner approval and follows [the AWS runbook](docs/reference/runbooks/aws-ec2.md):
+Production is AWS only (ADR 0043). Every deploy needs explicit owner approval and follows [the AWS runbook](docs/reference/runbooks/aws-ec2.md):
 
 1. `ssh coversaath-syd 'sudo systemctl start db-backup.service'` (backup first).
 2. `git archive --format=tar.gz origin/main | ssh coversaath-syd 'sudo tar -xzf - -C /opt/coversaath/src'`, then build the `coversaath-api` image on the host.
