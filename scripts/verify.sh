@@ -6,6 +6,14 @@
 # REQUIRE_POSTGRES=1 is set whenever a URL is present, so DB tests fail instead of skipping.
 set -euo pipefail
 
+# The PDF sanitiser and insurance-gate children run under the Node permission model with read grants on the real
+# pdf-lib path. A symlinked node_modules (a shared worktree link) makes the child read through the link path, which
+# is not granted, so every PDF upload answers 422 PDF_INSPECTION_FAILED. Refuse it here instead of failing ~300 tests.
+if [ -L node_modules ]; then
+  echo "verify: node_modules is a symlink; PDF upload checks cannot load pdf-lib under the permission model." >&2
+  echo "verify: replace it with a real copy: rm node_modules && cp -cR <main checkout>/node_modules node_modules (or npm ci)." >&2
+  exit 1
+fi
 [ -d node_modules ] || npm ci
 
 if [ -n "${TEST_DATABASE_URL:-}" ]; then

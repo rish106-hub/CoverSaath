@@ -154,6 +154,7 @@ Check `AGENTS.md` in the directory you edit; `src/backend/` and `src/integration
 
 ### Gotchas
 
+- Never symlink `node_modules` into a worktree. The PDF sanitiser and insurance-gate children (`src/features/input/sandboxed-pdf-upload-checks.js`) run under `--permission` with read grants on the real pdf-lib path; through a link the child is denied, every upload answers 422 `PDF_INSPECTION_FAILED`, and about 316 DB tests fail. Clone it instead: `cp -cR <main checkout>/node_modules node_modules` (APFS clone, about 12 s) or `npm ci`.
 - Production is on AWS only (ADR 0043 addendum): API host `ssh coversaath-syd`, FSS host `ssh coversaath-fss`, runbook `docs/reference/runbooks/aws-ec2.md`. Every deploy, migration, secret change and production check goes there. Fly is retired; do not use `flyctl` for production work.
 
 - Names: public name is CoverSaath; `knowvia` identifiers (env vars, DB values) stay until a compatibility plan exists.

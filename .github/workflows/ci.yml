@@ -106,7 +106,7 @@ jobs:
 
       # Same file list as `npm test`; each shard runs an eighth of the files.
       - name: Run tests (shard ${{ matrix.shard }} of 8)
-        run: node --test --test-shard=${{ matrix.shard }}/8 tests/*.test.mjs tests/evals/*.test.mjs
+        run: node --test --test-timeout=180000 --test-shard=${{ matrix.shard }}/8 tests/*.test.mjs tests/evals/*.test.mjs
 
   static:
     name: static
