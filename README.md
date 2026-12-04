@@ -189,7 +189,7 @@ Each turn stores its outcome (verdict, fallback reason) on the turn row; thumbs 
 
 Every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). The full table with what each flag gates is in [docs/STATE.md section 4](docs/STATE.md); settings are in [.env.example](.env.example).
 
-Chat flags in production on 2026-12-02:
+Chat flags in production on 2026-12-04:
 
 | Flag | Prod | Gates |
 | --- | --- | --- |
@@ -199,7 +199,7 @@ Chat flags in production on 2026-12-02:
 | `CHAT_CASE_RETRIEVAL_ENABLED` | on | Story-focused retrieval and over-cap bill facts (S3) |
 | `CHAT_PED_CONTEXT_ENABLED` | off | PED wait per member on disease and case answers (S7) |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | off | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3) |
-| `CHAT_CLAUSE_VERDICT_ENABLED` | off | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions (Gemini run 2026-12-03) |
+| `CHAT_CLAUSE_VERDICT_ENABLED` | on | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions (on since 2026-12-04, #414) |
 | `CHAT_ANSWER_REPAIR_ENABLED` | off | Trim filler sentences instead of rejecting as `invalid_schema` |
 | `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); stays off until the consent fix lands |
 
@@ -252,13 +252,13 @@ Production is AWS only (ADR 0043). Every deploy needs explicit owner approval an
 
 ## 7. Status
 
-As of 2026-12-03. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); active plan: chat verdict stages S0-S6.
+As of 2026-12-04. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); active plan: chat verdict stages S0-S6.
 
 | Area | State |
 | --- | --- |
 | Upload to holding | Works on prod: scan, OCR, UIN match, FSS handoff in about 10 s |
 | Schedule fact answers | Strong: 0.1-3 s with page citations and a verdict lead |
-| Case and model answers | Prod Gemini run 2026-12-03 (20 synthetic questions, 0 provider failures, about $0.06): 13/20 right on answer, verdict and source. Open: AYUSH and 3 exclusion answers say "Depends" instead of Yes or No, 2 cite the wrong or no page, 1 unanswerable question is not declined |
+| Case and model answers | Prod strict retest 2026-12-04 (20 synthetic questions on one HDFC ERGO test policy, after #414): 18/20 pass on answer, verdict and source (2026-12-03 run: 14/20 scored the same way). Open: a maternity question with an injected instruction leads "Depends" instead of No (gr002); the ICU proportionate-deduction answer cites page 8 and leaves out associated medical expenses (n036). Other insurers not yet tested |
 | Helpline | Served from verified insurer contacts (S4) |
 | Feedback and NPS | Built (S5, migrations 080-082), flag off |
 | Account recovery | Not built (S6: Google re-attach + magic link) |
@@ -268,8 +268,9 @@ Next:
 1. S5 consent fix: no feedback or NPS write without analytics consent, erase both on withdrawal; then turn `CHAT_FEEDBACK_ENABLED` on.
 2. PED intake (S7): use the PED list printed in the PDF; when it is missing, ask each member's declared conditions after parsing and before chat (skippable), and feed them to every disease and case answer.
 3. Retest fixes: who-is-covered routing, room-rent "at actuals" verdict, cataract and dengue retrieval, over-cap bill timeout.
-4. Gemini run fixes: Yes or No verdict for exclusions and AYUSH, correct source page, decline for unanswerable questions.
-5. S6 account recovery.
+4. Fix the two open retest answers (gr002, n036); prove chat on two more insurers (Star Health, Bajaj General) with a synthetic schedule and their public wording.
+5. Insurer contact card on Depends answers: insurer e-mail, toll-free number and a prefilled e-mail (flag `CHAT_DEPENDS_CONTACT_ENABLED`, off; button text FOR LEGAL REVIEW).
+6. S6 account recovery.
 
 ## 8. Changelog
 
@@ -277,6 +278,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS |
 | --- | --- | --- | --- |
+| 2026-12-03 / 04 | Exclusion Yes / No from the insurer clause (#401-#413); strict V08 scorer, Depends lead only for real conditions, structured source pages, not-in-documents decline for wrong-topic answers, nominee pointer to the schedule (#414). Prod: #414 deployed, `CHAT_CLAUSE_VERDICT_ENABLED` on | — | — |
 | 2026-12-02 | S3 case retrieval: schema-field log, over-cap bill facts, story-focused retrieval (#388); FSS contact source parsed as the producer's object (#389); S5 answer outcome, thumbs feedback, NPS prompt, migrations 080-082 (#390). Prod: S1-S5 deployed, S3 flag on | — | — |
 | 2026-12-01 | Verdict plan S0 replay (#374), S1 code-owned Yes / No / Depends (#385), S2 case questions with the claim line (#386), S4 helpline and members from memory (#375, #364); setup v2 with declared conditions (#348, #357, #359, #363), cover profile route (#371); medical, off-topic and nominee declines (#365); slow model never times out a turn (#333-#336); failed model calls settle at real usage (#350); CI 8 shards, docs-only skip, pinned review workflows (#366, #376, #377); keep-reference repo cleanup (#370) | Flat redesign on canvas v6 and art-direction tokens (#137-#144); setup v2 and cover-profile BFF (#136); full answer cards in the BFF (#135); guarded helpline under chat answers (#145) | — |
 | 2026-11-30 | Chat quality stage S3: insured members store (#306), mandatory setup and PED waiting rule (#314), family answers and prompt v6 (#315-#326), page links and evidence spans (#319, #321, #330, #331); owner PDF view (#305); AWS host hardening (#302) | — | — |
