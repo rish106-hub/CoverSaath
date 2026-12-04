@@ -1,4 +1,5 @@
-// Local FSS stand-in for ONE real product: HDFC ERGO my Optima Secure V08 (UIN HDFHLIP26058V082526). Unlike fss-stub.mjs (synthetic Zephyr)
+// Local FSS stand-in for ONE real product at a time: HDFC ERGO my Optima Secure V08 (UIN HDFHLIP26058V082526) by default; FSS_UIN and
+// FSS_PRODUCT_ALIASES point it at another product's pack directory for the per-product offline run. Unlike fss-stub.mjs (synthetic Zephyr)
 // the pack it serves was built by the real insurance-data-api code (assemblePack: profileFacts + buildPack) from the public wording PDF and the
 // FSS golden facts. The pack route returns the pack.json bytes UNTOUCHED. Local use only; no personal data.
 //
@@ -6,6 +7,8 @@
 //         FSS_NOTICE_URL=http://127.0.0.1:8787/api/v1/fss/notices FSS_NOTICE_SECRET=<16+ chars, same as the backend's> \
 //         node scripts/live-run/fss-v08-server.mjs [port]
 // Env:  FSS_V08_DIR        files directory (default: the fss-pack scratch dir)
+//       FSS_UIN            the product's UIN the pack belongs to (default HDFHLIP26058V082526)
+//       FSS_PRODUCT_ALIASES  comma-separated extra product names a handoff may use (default "Optima Secure,my:Optima Secure")
 //       FSS_LOCAL_API_KEY  bearer the server requires (unset: any non-empty bearer is accepted)
 //       FSS_NOTICE_URL     where a signed handoff notice is POSTed when a handoff turns final (unset: no notice; the backend's poll is the fallback)
 //       FSS_NOTICE_SECRET  HMAC secret, 16+ chars (the backend's FSS notice secret; see src/backend/services/fss-handoff-service.js)
@@ -33,7 +36,7 @@ if (noticeUrl) {
   if (target.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(target.hostname)) { console.error('FSS_NOTICE_URL must be http on a loopback host'); process.exit(2); }
 }
 
-const UIN = 'HDFHLIP26058V082526';
+const UIN = (process.env.FSS_UIN ?? 'HDFHLIP26058V082526').trim().toUpperCase();
 const packBytes = readFileSync(path.join(dir, 'pack.json')); // served as is
 const pack = JSON.parse(packBytes.toString('utf8'));
 const entries = JSON.parse(readFileSync(path.join(dir, 'pack-entries.json'), 'utf8'));
@@ -42,7 +45,7 @@ const layer = existsSync(layerFile) ? JSON.parse(readFileSync(layerFile, 'utf8')
 const product = entries.product;
 const versionId = pack.version.version_id;
 const insurer = { id: product.insurer_id, canonical_name: pack.product.insurer_name, aliases: ['HDFC ERGO', 'HDFC ERGO General Insurance', 'HDFC Ergo General Insurance Company Limited'] };
-const productAliases = ['Optima Secure', 'my:Optima Secure'];
+const productAliases = (process.env.FSS_PRODUCT_ALIASES ?? 'Optima Secure,my:Optima Secure').split(',').map(x => x.trim()).filter(Boolean);
 
 const norm = s => String(s ?? '').toLowerCase().replace(/\b(general insurance company|general insurance|insurance company|company|limited|ltd)\b/g, ' ').replace(/[^a-z0-9]+/g, '');
 const normUin = s => String(s ?? '').toUpperCase().replace(/[\s/._-]/g, '');

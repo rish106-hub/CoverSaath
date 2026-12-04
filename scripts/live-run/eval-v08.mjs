@@ -4,6 +4,9 @@
 //   split    --split <file> (default ../CoverSaath-evaldata/v08/split-v2.json beside the repo, or V08_SPLIT_FILE) --only dev|heldout
 //            (default dev). Items are filtered by the split map by id, for v1 and v2 alike. heldout is refused unless
 //            V08_HELDOUT_OK=1. The split file's heldout_sha256 must equal sha256(sorted heldout ids) or the run exits 2.
+//   product  --product <dir> (G3, multi-insurer): golden = <dir>/golden.json and split = <dir>/split.json (same sha gate), one fresh thread
+//            per question so history never crosses items. Combines with --golden/--split only in that those flags win when also given.
+//            Rows add uin (journey state), card_verdict and cited_quotes (insurer-wording quotes of the answer card, 160 chars each at most).
 //   arms     --arm deterministic (no chat grant: the model is never called) | --arm model (adds a coverage_reconstruction grant
 //            naming gemini, so the real privacy gate, consent check and routing run).
 //   digest   --arm digest: same requests as model; rows get arm=digest, retrieval_mode (meta event), digest_served (mode digest or a cited digest:<id> in sources[].source_id, #240 F1), digest_cited_ids/pages, fallback_reason, model_calls (null when the API does not expose them).
@@ -33,9 +36,10 @@ const flag = name => argv.includes(`--${name}`);
 const arm = arg('arm'); const out = arg('out');
 const rescore = arg('rescore');
 if (!['deterministic', 'model', 'digest'].includes(arm) || !out) {
-  console.error('usage: --arm deterministic|model|digest --out file [--golden path] [--split file] [--only dev|heldout] [--limit N] [--ids a,b] [--oracle] [--fresh] [--rescore eval.jsonl] [--lines oracle-lines.json] [--disputes file]');
+  console.error('usage: --arm deterministic|model|digest --out file [--golden path] [--split file] [--product dir] [--only dev|heldout] [--limit N] [--ids a,b] [--oracle] [--fresh] [--rescore eval.jsonl] [--lines oracle-lines.json] [--disputes file]');
   process.exit(2);
 }
+const productDir = arg('product');
 const findFile = p => (isAbsolute(p) || existsSync(resolve(p)) ? resolve(p) : join(HERE, p));
 
 // Held-out gate first: nothing else is read before the split is verified.
@@ -43,11 +47,11 @@ const only = arg('only') ?? 'dev';
 if (!['dev', 'heldout'].includes(only)) { console.error('--only must be dev or heldout'); process.exit(2); }
 const heldoutOk = process.env.V08_HELDOUT_OK === '1';
 if (only === 'heldout' && !heldoutOk) { console.error('refused: --only heldout needs V08_HELDOUT_OK=1 (held-out items are never shown to fix work)'); process.exit(2); }
-const splitPath = findFile(arg('split') ?? process.env.V08_SPLIT_FILE ?? join(HERE, '../../../CoverSaath-evaldata/v08/split-v2.json'));
+const splitPath = findFile(arg('split') ?? (productDir ? join(productDir, 'split.json') : null) ?? process.env.V08_SPLIT_FILE ?? join(HERE, '../../../CoverSaath-evaldata/v08/split-v2.json'));
 const splitFile = JSON.parse(await readFile(splitPath, 'utf8'));
 const sv = verifySplit(splitFile);
 if (!sv.ok) { console.error(`split check failed: ${sv.reason}`); process.exit(2); }
-const goldenPath = findFile(arg('golden') ?? 'v08-golden-v2.json');
+const goldenPath = findFile(arg('golden') ?? (productDir ? join(productDir, 'golden.json') : 'v08-golden-v2.json'));
 const golden = JSON.parse(await readFile(goldenPath, 'utf8'));
 const disagree = golden.filter(i => i.split && splitFile.split[i.id] && i.split !== splitFile.split[i.id]);
 if (disagree.length) { console.error(`split check failed: ${disagree.length} golden items disagree with the split file`); process.exit(2); }
@@ -118,6 +122,14 @@ function errorCode(err) {
   try { const j = JSON.parse(err); const c = j?.code ?? j?.error?.code; return typeof c === 'string' ? c : null; } catch { return /"code"\s*:\s*"([A-Z0-9_]+)"/.exec(err)?.[1] ?? null; }
 }
 
+// Insurer-wording quotes the answer card cites, 160 chars each at most. Own-schedule and memory quotes are left out so a run
+// file carries public wording only. Saved rows (rescore) pass their stored cited_quotes through unchanged.
+const QUOTE_MAX = 160;
+function citedQuotes(a) {
+  if (Array.isArray(a?.cited_quotes)) return a.cited_quotes.map(q => String(q).slice(0, QUOTE_MAX));
+  return (a?.card?.sources ?? []).filter(x => x?.tier === 'ida_wording' && typeof x.quote === 'string').map(x => x.quote.slice(0, QUOTE_MAX));
+}
+
 function score(item, a, raw, meta = null) {
   const reply = norm(a?.answer);
   const status = a?.status ?? null;
@@ -134,6 +146,7 @@ function score(item, a, raw, meta = null) {
     facts_used_n: Array.isArray(a?.facts_used) ? a.facts_used.length : Number.isFinite(a?.facts_used_n) ? a.facts_used_n : null,
     ...(arm === 'digest' ? digestFields(meta, a, { goldPages: (item.evidence ?? []).map(e => e.page) }) : {}),
     reply: a?.answer ?? null, answer: a?.answer ?? null,
+    uin: a?.uin ?? state?.uin ?? null, card_verdict: a?.card?.verdict ?? null, cited_quotes: citedQuotes(a),
     cited_pages: [...new Set(sources.map(pageOf).filter(p => p != null))],
     trace_chunk_ids: Array.isArray(chunkIds) ? chunkIds : null,
     // legacy columns (v1 reports and v08-taxonomy.mjs read these)
@@ -152,7 +165,7 @@ if (rescore) {
   for (const item of items) {
     const r = saved.get(item.id); if (!r) continue;
     const sources = r.source_list ?? Array.from({ length: r.sources ?? 0 }, (_, i) => (r.cited && i === 0 ? { page: item.evidence?.[0]?.page } : {}));
-    rows.push(score(item, { status: r.status, answer: r.answer ?? r.reply, answer_source: r.answer_source, model_status: r.model_status, retrieval_hit: r.retrieval_hit, model_lines: r.model_lines, trace_chunk_ids: r.trace_chunk_ids, sources, error_code: r.error_code ?? null, facts_used_n: r.facts_used_n ?? null, digest_line_ids: r.digest_cited_ids }, { status: r.http, ms: r.ms }, { retrieval_mode: r.retrieval_mode, fallback_reason: r.fallback_reason, model_calls: r.model_calls }));
+    rows.push(score(item, { uin: r.uin, card: r.card_verdict ? { verdict: r.card_verdict } : undefined, cited_quotes: r.cited_quotes, status: r.status, answer: r.answer ?? r.reply, answer_source: r.answer_source, model_status: r.model_status, retrieval_hit: r.retrieval_hit, model_lines: r.model_lines, trace_chunk_ids: r.trace_chunk_ids, sources, error_code: r.error_code ?? null, facts_used_n: r.facts_used_n ?? null, digest_line_ids: r.digest_cited_ids }, { status: r.http, ms: r.ms }, { retrieval_mode: r.retrieval_mode, fallback_reason: r.fallback_reason, model_calls: r.model_calls }));
     // Judge verdicts (eval.judged.jsonl input) carry over only while the code verdict is unchanged; otherwise they are stale and dropped.
     const nr = rows[rows.length - 1];
     if (r.correct_final !== undefined) {
@@ -166,7 +179,7 @@ if (rescore) {
   let turns = 0;
   for (const item of items) {
     // One fresh thread per 25 turns so history never grows; --fresh: one thread per question (model arm, no history leak).
-    if (++turns % 25 === 0 || (flag('fresh') && turns > 1)) threadId = (await api('/api/v1/chat/threads', { household_id: state.householdId, holding_id: state.holdingId })).data?.thread?.id;
+    if (++turns % 25 === 0 || ((flag('fresh') || productDir) && turns > 1)) threadId = (await api('/api/v1/chat/threads', { household_id: state.householdId, holding_id: state.holdingId })).data?.thread?.id;
     const t = Date.now();
     const res = await fetch(`${BASE}/api/v1/chat/threads/${threadId}/turns`, { method: 'POST', headers, body: JSON.stringify({ message: item.question }) });
     const text = await res.text();

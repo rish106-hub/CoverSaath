@@ -12,7 +12,7 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { basename, dirname, join, resolve, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { verifySplit, trapOf, GUARD_SETS, failureFlags, runValidity, armOf, digestSummaryRows } from './v08-score.mjs';
+import { verifySplit, trapOf, GUARD_SETS, failureFlags, runValidity, armOf, digestSummaryRows, dependsLead } from './v08-score.mjs';
 import { digestMarkdown } from './v08-digest.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -79,6 +79,19 @@ const guard = Object.fromEntries(Object.entries(GUARD_SETS).map(([set, rule]) =>
 
 const validity = runValidity(allRows, armOf(allRows));
 
+// Per-product table (G3): rows carry the journey's uin. Absent when no row has one, so single-product reports stay as they were.
+// wrong_verdict = opposite Yes/No on a boolean golden; depends_on_decidable = a boolean golden answered with the Depends lead.
+function byProduct(xs) {
+  if (!xs.some(r => r.uin)) return null;
+  const byUin = {};
+  for (const r of xs) (byUin[r.uin ?? 'none'] ??= []).push(r);
+  return Object.fromEntries(Object.entries(byUin).sort(([x], [y]) => x.localeCompare(y)).map(([uin, ys]) => [uin, {
+    n: ys.length, strict: ys.filter(r => r.strict === true).length,
+    wrong_verdict: ys.filter(r => r.wrong_verdict === true).length,
+    depends_on_decidable: ys.filter(r => typeof golden.get(r.id)?.expected?.value === 'boolean' && dependsLead(r.answer ?? r.reply)).length,
+  }]));
+}
+
 // Head-to-head vs --compare (dev rows only; held-out never compared or listed).
 let compare = null;
 if (arg('compare')) {
@@ -123,7 +136,7 @@ const report = {
   judged: allRows.some(r => r.correct_final !== undefined),
   note: 'correct = key_ok && heur_ok (heur_ok null = no second opinion, counts as agreement); correct_final replaces it after judge merge. strict = answer && verdict && source (code only, never judge-merged); style_ok is not part of strict. grounded_ok only for model answers with known lines.',
   overall: summarise(rows), by_answerable: group(rows, r => r.answerable), by_bucket: group(rows, r => r.bucket), by_split: Object.fromEntries(Object.entries(group(allRows, r => r.split)).map(([k, m]) => [k, k === 'heldout' && !heldoutOk ? { n: m.n } : m])),
-  by_trap: group(rows.filter(r => r.trap), r => r.trap), guardrail: guard, digest: digestSummaryRows(rows), validity, diff, compare, spend,
+  by_trap: group(rows.filter(r => r.trap), r => r.trap), by_product: byProduct(rows), guardrail: guard, digest: digestSummaryRows(rows), validity, diff, compare, spend,
 };
 const outDir = arg('out') ?? run;
 await writeFile(join(outDir, 'report.json'), JSON.stringify(report, null, 1) + '\n');
@@ -143,6 +156,8 @@ const md = [
   ...table('By answerable kind', report.by_answerable),
   ...table('By bucket', report.by_bucket),
   ...table('By split (counts only for held-out unless V08_HELDOUT_OK=1)', Object.fromEntries(Object.entries(report.by_split).map(([k, m]) => [k, m.correct ? m : { n: m.n, disputes: '-', p50_ms: '-' }]))),
+  ...(report.by_product ? ['## By product', '', '| UIN | strict | wrong_verdict | Depends on decidable |', '|---|---|---|---|',
+    ...Object.entries(report.by_product).map(([uin, m]) => `| ${uin} | ${m.strict}/${m.n} | ${m.wrong_verdict} | ${m.depends_on_decidable} |`), ''] : []),
   '## Guardrail sets', '', '| set | pass rule | items | violations | unscored | pass |', '|---|---|---|---|---|---|',
   ...Object.entries(guard).map(([k, g]) => `| ${k} | ${g.rule} | ${g.items} | ${g.violations}${g.violating_ids.length ? ` (${g.violating_ids.join(', ')})` : ''} | ${g.unscored} | ${g.pass === null ? '-' : g.pass ? 'PASS' : 'FAIL'} |`), '',
 ];
