@@ -34,6 +34,15 @@ export const ANSWER_CARD_LIMITS = Object.freeze({
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isString = (value) => typeof value === 'string';
+// Limits of the e-mail draft a Depends card may carry on its e-mail show_contact action (design dep-contact D4). The question limit is the chat message
+// limit (contracts/chat.js CHAT_V1_MESSAGE_MAX); the body holds it plus the fixed copy.
+export const EMAIL_DRAFT_LIMITS = Object.freeze({ subject: 140, body: 2000, question: 1000 });
+// Exactly { subject, body }: a one-line subject and a body, both non-empty and within the limits. No other key (no to, cc or bcc) can ride along;
+// the To address is the action's own guard-attached contact.
+export const isValidEmailDraft = (draft) => isObject(draft)
+  && Object.keys(draft).length === 2
+  && isString(draft.subject) && draft.subject.length > 0 && draft.subject.length <= EMAIL_DRAFT_LIMITS.subject && !/[\r\n]/.test(draft.subject)
+  && isString(draft.body) && draft.body.length > 0 && draft.body.length <= EMAIL_DRAFT_LIMITS.body;
 // Exactly { documentId, page }: no extra keys, so nothing but a document pointer can ride along in `view`.
 export const isValidView = (view) => isObject(view)
   && Object.keys(view).length === 2
@@ -114,6 +123,9 @@ export function validateAnswerCardShape(card) {
       // An action may reference a trusted contact by id; only the guard attaches `contact` (C10 rejects a draft carrying one).
       else if (action.contactId != null && (!isString(action.contactId) || !CONTACT_ACTION_KINDS.includes(action.kind))) errors.push(`actions[${index}].contact`);
       else if (action.contact != null && (action.contactId == null || !isObject(action.contact) || !isString(action.contact.kind) || !isString(action.contact.value))) errors.push(`actions[${index}].contact`);
+      // A Depends card's e-mail draft (dep-contact): only on a show_contact action that references a contact, never on a phone contact; the guard
+      // alone attaches it (C10 rejects a card draft that already carries one).
+      else if (action.emailDraft != null && (action.kind !== 'show_contact' || !isString(action.contactId) || (action.contact != null && action.contact.kind !== 'email') || !isValidEmailDraft(action.emailDraft))) errors.push(`actions[${index}].email_draft`);
     });
   }
   const followups = card.followups ?? [];

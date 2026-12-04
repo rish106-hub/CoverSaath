@@ -43,3 +43,30 @@ export function createInsurerContacts({ referenceCache, client = null, env = pro
 
   return Object.freeze({ contactsFor });
 }
+
+/**
+ * The insurer contacts of one holding, for the chat "Depends" contact card (design dep-contact), with the plan name the owner confirmed (the
+ * e-mail draft subject). `uin` is always null: the UIN is never read. Household scoped: every read takes the caller's householdId. The insurer is resolved only from the holding's confirmed UIN
+ * (insurerOf: confirmed UIN -> signed registry -> insurerId); without a known insurer nothing is fetched. Returns null when the holding, the insurer or
+ * every contact is missing. Never throws on a missing link; a repository error propagates and the caller treats it as "no card".
+ *   holdingRepository: { getHolding, confirmedNames } (HoldingPipelineRepository)
+ *   insurerOf:         holding -> insurerId | null (network-hospital-service.js insurerOfHolding)
+ *   insurerContacts:   { contactsFor } (createInsurerContacts above)
+ */
+export function createHoldingContactLookup({ holdingRepository, insurerOf, insurerContacts }) {
+  for (const [name, dep] of Object.entries({ holdingRepository, insurerOf, insurerContacts })) if (!dep) throw new TypeError(`createHoldingContactLookup needs ${name}.`);
+
+  async function forHolding({ householdId, holdingId }) {
+    const holding = await holdingRepository.getHolding({ householdId, holdingId });
+    if (!holding) return null;
+    const insurerId = await insurerOf(holding);
+    if (typeof insurerId !== 'string' || insurerId.length === 0) return null;
+    const contacts = await insurerContacts.contactsFor(insurerId);
+    if (!Array.isArray(contacts) || contacts.length === 0) return null;
+    const names = await holdingRepository.confirmedNames({ householdId, holdings: [holding] });
+    // No UIN: chat never shows one (REGISTRY_ID_ANSWER), so it is never read here.
+    return { contacts, planName: names.get(holding.id)?.productName ?? null, uin: null };
+  }
+
+  return Object.freeze({ forHolding });
+}

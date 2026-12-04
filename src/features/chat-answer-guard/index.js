@@ -5,8 +5,10 @@ import { OWN_UNCONFIRMED_CHIP } from '../insurance-rules/fact-source-label.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from './banned-phrases.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from './number-normaliser.js';
 import { containsContactValue, isValidContact } from './insurer-contact.js';
+import { attachDependsContact } from './depends-contact.js';
 export { CONTACT_PURPOSES, containsContactValue, isValidContact, pickInsurerContact } from './insurer-contact.js';
 export { PROSE_CHECK_IDS, PROSE_LINE_MAX, checkProseLine } from './prose-line.js';
+export { DEPENDS_EMAIL_COPY, buildDependsEmailDraft } from './depends-contact.js';
 
 export const GUARD_CHECK_IDS = Object.freeze({
   shape: 'card_shape',
@@ -173,6 +175,7 @@ function runChecks(card, evidence, ruleResults, mode, contacts) {
   // C10 contact_trusted: no contact value in any text; every contactId must be a trusted contact passed by the caller.
   if (texts.some(containsContactValue)) failed.add(GUARD_CHECK_IDS.contact);
   if ((card.actions ?? []).some((a) => a.contact != null)) failed.add(GUARD_CHECK_IDS.contact); // drafts reference, never carry
+  if ((card.actions ?? []).some((a) => a.emailDraft != null)) failed.add(GUARD_CHECK_IDS.contact); // dep-contact: only the guard attaches an e-mail draft
   for (const a of card.actions ?? []) if (a.contactId != null && !isValidContact(contacts?.[a.contactId])) failed.add(GUARD_CHECK_IDS.contact);
 
   // C8 speech_template: present speech must equal the template; voice mode requires it.
@@ -275,14 +278,21 @@ function resolveContacts(card, contacts) {
   };
 }
 
+// The draft check of the Depends e-mail (dep-contact): no contact value and no identifier in its subject or body. The advice and outcome checks
+// (C5, C6) do not run on it: the draft quotes the person's own question, and their words ("will my claim be paid") must not drop the answer.
+const unsafeDraftText = (text) => containsContactValue(text) || containsIdentifier(text);
+
 // contacts: { [contactId]: { id, kind, value, purpose } } from FSS for the insurer of this policy. A dropped card never carries a contact:
 // it offers the one fixed follow-up action (unknownCard).
-export function guardAnswerCard({ card, evidence = {}, ruleResults = {}, mode = 'text', contacts = {} } = {}) {
+// dependsContact (dep-contact, optional): { phoneId, emailId, question, planName }. Only when the FINAL verdict (after C9) is `depends` or
+// `partly_covered` and the answer opens with the Depends lead, the holder phone and e-mail are added as show_contact actions (the e-mail with its code-built draft), then
+// resolved like any other contact. Anything that cannot be added is skipped; it never drops or changes the answer.
+export function guardAnswerCard({ card, evidence = {}, ruleResults = {}, mode = 'text', contacts = {}, dependsContact = null } = {}) {
   const shape = validateAnswerCardShape(card);
   const failedChecks = (shape.valid ? runChecks(card, evidence, ruleResults, mode, contacts) : [GUARD_CHECK_IDS.shape]).sort();
   if (failedChecks.length === 0) {
     const { card: downgraded, downgradedFactIds } = downgradeIfUnverified(structuredClone(card), ruleResults, evidence);
-    const next = resolveContacts(downgraded, contacts);
+    const next = resolveContacts(attachDependsContact(downgraded, contacts, dependsContact, { unsafe: unsafeDraftText }), contacts);
     const verdictChanged = next.verdict !== card.verdict;
     deepFreeze(next);
     RELEASED.add(next);
