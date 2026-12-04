@@ -286,7 +286,8 @@ export async function collectFactPages(readPage, { maxPages = MAX_FACT_PAGES } =
 // response body: backend code keeps them in server-side rows only.
 const CURSOR = /^[A-Za-z0-9_-]{1,200}$/;
 const MAX_PAGES_PER_DOCUMENT = 500;
-const MAX_PAGE_TEXT = 40_000;
+// Real wordings have dense table pages over 40k chars (MCIHLIP21512V032021: 71,230); response and pack byte caps bound the total.
+const MAX_PAGE_TEXT = 200_000;
 const MAX_DOCUMENTS = 20;
 const MAX_TABLES_JSON_CHARS = 100_000;
 

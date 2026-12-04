@@ -121,7 +121,7 @@ test('parsePack: wrong shapes and the contract bounds fail the whole pack closed
   bad({ ...rawPack(), facts: [{ ...rawPack().facts[0], shown: 'yes' }] });
   bad({ ...rawPack(), facts: Array.from({ length: 2001 }, () => rawPack().facts[0]) });
   bad({ ...rawPack(), documents: Array.from({ length: 21 }, () => rawPack().documents[0]) });
-  bad({ ...rawPack(), documents: [{ ...rawPack().documents[0], pages: [{ page_number: 1, text: 'x'.repeat(40_001), page_sha256: SHA_PAGE }] }] });
+  bad({ ...rawPack(), documents: [{ ...rawPack().documents[0], pages: [{ page_number: 1, text: 'x'.repeat(200_001), page_sha256: SHA_PAGE }] }] });
   const big = { page_number: 1, text: 'y'.repeat(39_000), page_sha256: SHA_PAGE };
   bad({ ...rawPack(), documents: [{ ...rawPack().documents[0], pages: Array.from({ length: 130 }, (_, i) => ({ ...big, page_number: i + 1 })) }] });
   bad({ ...rawPack(), facts: [{ ...rawPack().facts[0], evidence: Array.from({ length: 6 }, () => rawPack().facts[0].evidence[0]) }] });
