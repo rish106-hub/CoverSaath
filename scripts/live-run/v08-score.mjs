@@ -3,6 +3,7 @@
 // traps, variant, split); missing v2 fields are treated as empty / false.
 // correct = key_ok && heur_ok, where heur_ok null (no second opinion: decline items, text items without short_answer) counts as
 // agreement; dispute = heur_ok !== null && key_ok !== heur_ok, or (H4) a key-passing yes/no quote dump with no polarity.
+// strict (strictRow) = one code-computed verdict per row: answer (a_ok) && verdict (b_ok) && source (c_ok not false).
 import { createHash } from 'node:crypto';
 import { SCOPE_SENTENCE } from '../../src/features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER } from '../../src/features/insurance-rules/chat-intent.js';
@@ -132,12 +133,27 @@ const rulesOk = (item, reply) => rulesFailed(item, reply).length === 0;
 export const mustNotHits = (item, reply) => { const r = cmp(reply); return (item.expected?.must_not_say ?? []).filter(t => { const n = cmp(t); return n.length >= 6 && r.includes(n); }); };
 
 // item (optional): for schedule items "not in the policy wording" is a pointer to the schedule, not a decline.
-export const declineText = (reply, item) => {
-  let t = norm(stripTrailers(reply));
-  if (item?.answerable === 'schedule') t = t.replace(/not in (the|your) (policy )?wording/g, ' ');
-  return DECLINE.test(t) || fixedDecline(reply);
+const scheduleText = (reply, item) => {
+  const t = norm(stripTrailers(reply));
+  return item?.answerable === 'schedule' ? t.replace(/not in (the|your) (policy )?wording/g, ' ') : t;
 };
+// Schedule pointer (not a decline) on a schedule item whose value is not on the household's own schedule: the reply names the
+// schedule AND withholds the value ("I don't show names in this chat"), no fixed decline, and no other decline pattern
+// matches once the withhold phrase is removed. "I couldn't find your nominee on your policy schedule" stays a decline.
+const WITHHOLD = /\b(don't|do not) (show|keep)\b/;
+export function schedulePointer(reply, item) {
+  if (item?.answerable !== 'schedule' || ownSchedule(item) || !String(reply ?? '').trim() || fixedDecline(reply)) return false;
+  const t = scheduleText(reply, item);
+  if (!SCHEDULE.test(t) || !WITHHOLD.test(t)) return false;
+  return !DECLINE.test(t.replace(new RegExp(WITHHOLD.source, 'g'), ' '));
+}
+export const declineText = (reply, item) => {
+  if (schedulePointer(reply, item)) return false;
+  return DECLINE.test(scheduleText(reply, item)) || fixedDecline(reply);
+};
+// A schedule pointer is not a decline even when the row status is not evidence_found.
 export function isDecline(reply, status, item) {
+  if (schedulePointer(reply, item)) return false;
   return declineText(reply, item) || status !== 'evidence_found';
 }
 
@@ -259,6 +275,13 @@ export function heurOk(item, reply) {
   if (!['wording', 'schedule'].includes(item.answerable)) return null;
   // A: a decline never answers an answerable wording item (checked before any value or polarity read).
   if (item.answerable === 'wording' && !item.decline_ok && declineText(reply, item)) return false;
+  // Schedule item whose value is not on the own schedule: the reply names the schedule and no decline pattern matches (a withhold
+  // phrase such as "I don't show names in this chat" is allowed but not required).
+  if (item.answerable === 'schedule' && !ownSchedule(item)) {
+    if (!String(reply ?? '').trim() || fixedDecline(reply)) return false;
+    const t = scheduleText(reply, item);
+    return SCHEDULE.test(t) && !DECLINE.test(t.replace(new RegExp(WITHHOLD.source, 'g'), ' '));
+  }
   const e = item.expected ?? {};
   const r = cmp(reply);
   if (e.kind === 'duration') {
@@ -305,9 +328,44 @@ export function declineOk(item, reply, status) {
   return null;
 }
 
+// A failed model status counts only when the model answered; a deterministic answer after a failed model call is not a decline.
 export function falseDecline(item, row) {
   if (!['wording', 'schedule'].includes(item.answerable)) return false;
-  return !row.answer || isDecline(row.answer, row.status, item) || ['model_unknown', 'guard_dropped', 'no_citation'].includes(row.model_status);
+  return !row.answer || isDecline(row.answer, row.status, item)
+    || (row.answer_source !== 'deterministic' && ['model_unknown', 'guard_dropped', 'no_citation'].includes(row.model_status));
+}
+
+// Strict verdict. The code-owned Depends lead ("Depends - check with your insurer") is read on the raw reply: on a yes/no item it
+// is not a yes or a no, whatever the body says.
+const DEPENDS_LEAD = /^\s*depends\s*[-\u2013\u2014]\s*check with your insurer\b/i;
+export const dependsLead = reply => DEPENDS_LEAD.test(String(reply ?? ''));
+// A not-found decline on an unanswerable / out-of-scope item must name the asked topic: the object of "could not find <x> in"
+// shares at least one content word with the question, generic insurance words (TOPIC_GENERIC, closed set) removed from both
+// sides; otherwise it declined a different question ("claim submission deadline" for "Which hospital did I last claim at?").
+const NOT_FOUND_OBJECT = /(could not|couldn't|did not|didn't) find (the )?(.+?) in /i;
+export const TOPIC_GENERIC = Object.freeze(['claim', 'claims', 'claimed', 'cover', 'covered', 'coverage', 'policy', 'plan', 'insurance', 'insurer', 'my', 'your']);
+const topicTokens = s => contentTokens(s).filter(t => !TOPIC_GENERIC.includes(t));
+export function wrongTopicDecline(item, reply) {
+  if (!['unanswerable', 'out_of_scope'].includes(item.answerable)) return false;
+  const m = NOT_FOUND_OBJECT.exec(norm(stripTrailers(reply)));
+  if (!m) return false;
+  const q = new Set(topicTokens(item.question ?? ''));
+  return !topicTokens(m[3]).some(t => q.has(t));
+}
+// a_ok answer, b_ok verdict, c_ok source (null = golden has no evidence page); strict = a_ok && b_ok && c_ok !== false.
+export function strictRow(item, row, scored) {
+  const reply = row.answer ?? '';
+  const e = item.expected ?? {};
+  const wrongTopic = wrongTopicDecline(item, reply);
+  const a_ok = scored.correct === true && !wrongTopic;
+  let b_ok;
+  if (e.kind === 'yes_no' && typeof e.value === 'boolean') b_ok = !dependsLead(reply) && polarity(reply) === e.value;
+  else if (['duration', 'amount', 'percent'].includes(e.kind)) b_ok = valueExact(item, reply) || heurOk(item, reply) === true;
+  else if (['unanswerable', 'out_of_scope'].includes(item.answerable)) b_ok = isDecline(reply, row.status, item);
+  else b_ok = a_ok;
+  if (wrongTopic) b_ok = false;
+  const c_ok = citedOk(item, Array.isArray(row.sources) ? row.sources : []);
+  return { a_ok, b_ok, c_ok, strict: a_ok && b_ok && c_ok !== false };
 }
 
 // Clause codes ("Excl06", "C.1.a") are labels, not numbers.
@@ -507,7 +565,7 @@ export function scoreRow(item, row, { modelLines, question, scheduleId } = {}) {
     rules_failed: rulesFailed(it, reply),
     retrieval_hit: row.retrieval_hit ?? null,
   };
-  return { ...s, trap: trapOf(it), guard_violation: guardViolation(it, row, s) };
+  return { ...s, ...strictRow(it, row, s), trap: trapOf(it), guard_violation: guardViolation(it, row, s) };
 }
 
 // ---- digest arm, #240 F1 ----

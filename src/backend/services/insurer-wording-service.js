@@ -133,6 +133,32 @@ function rankedPack(key, body) {
   return entry;
 }
 
+// DG27: the first sentence window of a clause printed under a numbered heading whose title names the topic ("1.16. Nomination"), or null. Read by
+// identity, never by best match: a window counts only inside that heading's clause (until the next heading, same page) and must itself name the topic,
+// so a passing mention under another heading ("... his/her nominees ... valid discharge") never counts. A heading and its text in one window
+// ("1.16. Nomination: The ...") is that clause too. The same block filters as every chat line apply (identity labels, contact values, identifiers):
+// nothing here loosens them, so a clause whose every sentence is blocked gives null.
+const HEADING_NUMBER = /^(?:\d+(?:\.\d+)*\.?|section\s+[a-z]\b\.?)\s+/i;
+const INLINE_HEADING = /^\d+(?:\.\d+)*\.?\s+([^:.\n]{1,60}?)\s*[:\u2013-]\s+\S/u;
+export function headedClauseIn(body, title) {
+  if (!Array.isArray(body?.chunks) || !(title instanceof RegExp) || title.global || title.sticky) return null;
+  const usable = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && !containsContactValue(line) && !containsIdentifier(line) && title.test(line);
+  let open = null;
+  for (const hit of packWindows(body, () => true, 10000, 1)) {
+    const { line } = hit;
+    if (isHeadingWindow(line)) { open = title.test(line.replace(HEADING_NUMBER, '')) ? hit.page : null; continue; }
+    const inline = INLINE_HEADING.exec(line);
+    if (inline) {
+      open = title.test(inline[1]) ? hit.page : null;
+      if (open !== null && usable(line)) return { chunkId: hit.chunkId, page: hit.page, line };
+      continue;
+    }
+    if (open !== null && hit.page !== open) open = null;
+    if (open !== null && usable(line)) return { chunkId: hit.chunkId, page: hit.page, line };
+  }
+  return null;
+}
+
 /** Dedupe key for a quote line: case, whitespace, hyphen spacing ("Add-on", "Add- on") and punctuation are ignored, and so is the page. */
 export const lineDedupeKey = line => String(line).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
@@ -191,6 +217,25 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
           }
           return holds(cut) ? { quote: cut, page: chunk.pageNumber } : null;
         }
+      }
+      return null;
+    },
+    /**
+     * DG27: { chunkId, versionId, holdingId, page, line } of the clause headed by `title` (headedClauseIn) in the first linked, readable pack that
+     * prints one, or null. Same link, ownership and readability checks as linesFor; no model, nothing stored, never throws for a missing link or pack.
+     */
+    async headedClause({ householdId, holdingIds, title }) {
+      if (typeof householdId !== 'string' || !Array.isArray(holdingIds) || !(title instanceof RegExp)) return null;
+      for (const holdingId of holdingIds.slice(0, MAX_HOLDINGS)) {
+        const link = await fssHandoffs.linkFor(holdingId);
+        if (!link || link.householdId !== householdId || !link.versionId) continue;
+        const holding = await holdingRepository.getHolding({ householdId, holdingId });
+        if (!holding?.documentId) continue;
+        const readable = await holdingRepository.readableDocuments({ householdId, documentIds: [holding.documentId] });
+        if (!readable.has(holding.documentId)) continue;
+        const body = await readInsurerPack({ referenceCache, versionId: link.versionId });
+        const hit = body ? headedClauseIn(body, title) : null;
+        if (hit) return { ...hit, versionId: link.versionId, holdingId };
       }
       return null;
     },

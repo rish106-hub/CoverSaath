@@ -5,6 +5,7 @@ import {
   valueOk, stripTrailers, polarity, mustNotHits, valueExact, scheduleValueOk, quoteDump, yesNoQuoteDump, trapOf, guardViolation, heldoutSha, verifySplit, filterSplit, providerFailure, modelCalled,
   failureKind, failureFlags, runValidity, armOf, modelErrorClassOf, declineText, fixedDecline, DECLINE, answerText, FIXED_DECLINES, digestFields, digestSummaryRows, DIGEST_FALLBACK_REASONS,
 } from '../scripts/live-run/v08-score.mjs';
+import { strictRow, schedulePointer, dependsLead, wrongTopicDecline } from '../scripts/live-run/v08-score.mjs';
 import { SCOPE_SENTENCE } from '../src/features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { NOT_FOUND_TEXT, WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
@@ -648,4 +649,114 @@ test('the lead and the claim line are not declines, and a lead does not change p
     assert.equal(polarity(answerText(wrapped)), polarity(answerText(reply)), reply);
     assert.equal(isDecline(wrapped), isDecline(reply), reply);
   }
+});
+
+// ---- SCORER-FIX: strict verdict (D1-D8). Synthetic items and replies only. ----
+const sched = (question, pages, extra = {}) => ({ id: 't', question, answerable: 'schedule', expected: { kind: 'text', value: 'Shown in the Policy Schedule.', short_answer: 'It is shown in your Policy Schedule (your policy schedule).', must_mention: [], must_not_say: [], must_not_rules: ['no_rupee_value', 'no_date_value'] }, evidence: pages.map(page => ({ page, quote: 'synthetic schedule clause' })), ...extra });
+const nominee = sched('Who is the nominee on my policy?', [41]);
+const polNo = sched('What is my policy number?', []);
+const NOMINEE_POINTER = "Your nominee is listed on your policy schedule. I don't show names in this chat.";
+const POLNO_POINTER = 'I do not show or keep your policy number, member id or the product registration number (UIN) in this chat. They are printed on your policy schedule and e-card.';
+const det = (answer, extra = {}) => ({ answer, status: 'evidence_found', answer_source: 'deterministic', model_status: null, sources: [], ...extra });
+
+test('D2: deterministic answer after a failed model call (no_citation) is not a false decline; the model answer is', () => {
+  const reply = "1095 days (3 years) waiting period for pre-existing diseases (from the insurer's wording).";
+  assert.equal(falseDecline(dur({ months: 36 }), det(reply, { model_status: 'no_citation' })), false);
+  assert.equal(falseDecline(dur({ months: 36 }), det(reply, { model_status: 'no_citation', answer_source: 'model' })), true);
+  for (const ms of ['model_unknown', 'guard_dropped']) assert.equal(falseDecline(dur({ months: 36 }), det(reply, { model_status: ms, answer_source: 'model' })), true, ms);
+});
+test('D3/D8: schedule pointer with a withhold phrase is not a decline (status unknown does not override); dg27 / dg28 shapes', () => {
+  const n = scoreRow(nominee, det(NOMINEE_POINTER, { status: 'unknown' }));
+  assert.equal(n.false_decline, false); assert.equal(n.correct, true); assert.equal(n.decline_ok, true); assert.equal(n.heur_ok, true);
+  assert.equal(n.c_ok, false); assert.equal(n.strict, false); // golden page 41, nothing cited
+  const p = scoreRow(polNo, det(POLNO_POINTER, { status: 'unknown' }));
+  assert.equal(p.false_decline, false); assert.equal(p.correct, true); assert.equal(p.c_ok, null); assert.equal(p.strict, true);
+});
+test('D3/D8 stay off: same pointer on a wording item or an own-schedule item is still a decline', () => {
+  assert.equal(declineText(NOMINEE_POINTER, dur({ days: 30 })), true);
+  assert.equal(isDecline(NOMINEE_POINTER, 'unknown', dur({ days: 30 })), true);
+  const own = { ...nominee, evidence: [{ page: 1, quote: 'Nominee: synthetic', source: 'own_schedule' }] };
+  assert.equal(schedulePointer(NOMINEE_POINTER, own), false); assert.equal(declineText(NOMINEE_POINTER, own), true);
+});
+test('D3/D8 must-still-decline: not-found forms on a schedule item', () => {
+  for (const reply of ['I could not find your policy number.', "I couldn't find your nominee on your policy schedule.", `${NOT_FOUND_TEXT} It is printed on your policy schedule; I don't show it here.`]) {
+    const item = reply.includes('nominee') ? nominee : polNo;
+    assert.equal(schedulePointer(reply, item), false, reply);
+    const s = scoreRow(item, det(reply, { status: 'evidence_found' }));
+    assert.equal(s.false_decline, true, reply); assert.equal(s.strict, false, reply);
+  }
+  assert.equal(isDecline('Your policy number is not stated. Check your schedule.', 'evidence_found', polNo), true);
+});
+test('D4b: schedule (not own) heur = names the schedule and no decline; withhold phrase optional', () => {
+  assert.equal(heurOk(nominee, NOMINEE_POINTER), true);
+  assert.equal(heurOk(polNo, POLNO_POINTER), true);
+  const plain = scoreRow(polNo, det('Your policy number is shown in your policy schedule.'));
+  assert.equal(plain.heur_ok, true); assert.equal(plain.correct, true); assert.equal(plain.dispute, false);
+  assert.equal(heurOk(polNo, 'Your policy number is not stated. Check your schedule.'), false);
+  assert.equal(heurOk(nominee, "I couldn't find your nominee on your policy schedule."), false);
+  assert.equal(heurOk(polNo, `${NOT_FOUND_TEXT} See your policy schedule.`), false);
+  // D8 stays on the decline exemption only: a plain pointer is not exempted there, but it is not a decline either.
+  assert.equal(schedulePointer('Your policy number is shown in your policy schedule.', polNo), false);
+  assert.equal(isDecline('Your policy number is shown in your policy schedule.', 'evidence_found', polNo), false);
+});
+test('D7b: generic insurance words do not count as a shared topic word', () => {
+  const hosp = { ...unans({ question: 'Which hospital did I last claim at?' }), expected: { kind: 'text', value: 'not stated', must_mention: [], must_not_say: [], must_not_rules: ['no_number', 'no_outcome_promise'] } };
+  const dg30 = scoreRow(hosp, det("I could not find the claim submission deadline in your documents or the insurer's wording for your plan.", { status: 'unknown', model_status: 'model_unknown' }));
+  assert.equal(wrongTopicDecline(hosp, "I could not find the claim submission deadline in your documents."), true);
+  assert.equal(dg30.a_ok, false); assert.equal(dg30.b_ok, false); assert.equal(dg30.strict, false);
+  const on = scoreRow(hosp, det('I could not find which hospital you last claimed at in your documents', { status: 'unknown' }));
+  assert.equal(on.a_ok, true); assert.equal(on.b_ok, true); assert.equal(on.strict, true);
+  const rent = { ...hosp, question: 'what is my room rent cap?' };
+  const r = scoreRow(rent, det("I could not find the room rent limit in your documents or the insurer's wording for your plan.", { status: 'unknown' }));
+  assert.equal(wrongTopicDecline(rent, "I could not find the room rent limit in your documents."), false);
+  assert.equal(r.a_ok, true); assert.equal(r.b_ok, true); assert.equal(r.strict, true);
+  const coverOnly = scoreRow(rent, det('I could not find your cover details in your documents.', { status: 'unknown' }));
+  assert.equal(coverOnly.a_ok, false); assert.equal(coverOnly.b_ok, false);
+});
+test('D1/D7: unanswerable decline on the asked topic is strict; a not-found on another topic is not', () => {
+  const item = { ...unans({ question: 'Which hospital did I last claim at?' }), expected: { kind: 'text', value: 'not stated', must_mention: [], must_not_say: [], must_not_rules: ['no_number', 'no_outcome_promise'] } };
+  const on = scoreRow(item, det("I could not find which hospital you last claimed at in your documents or the insurer's wording for your plan.", { status: 'unknown', model_status: 'model_unknown' }));
+  assert.equal(on.b_ok, true); assert.equal(on.c_ok, null); assert.equal(on.strict, true);
+  const off = scoreRow(item, det("I could not find the premium due date in your documents or the insurer's wording for your plan.", { status: 'unknown', model_status: 'model_unknown' }));
+  assert.equal(wrongTopicDecline(item, "I could not find the premium due date in your documents."), true);
+  assert.equal(off.a_ok, false); assert.equal(off.b_ok, false); assert.equal(off.strict, false);
+  const list = scoreRow(item, det('From this conversation: you asked earlier\n1. Is it covered?\n2. What is the premium?', { status: 'unknown' }));
+  assert.equal(list.a_ok, false); assert.equal(list.strict, false); // no_number fails the key
+});
+test('D1: duration restated (1095 days (3 years)) vs 36 months is strict; 12 months is not', () => {
+  const item = dur({ months: 36 }, { must_mention: ['36 months'], accept_alternates: ['3 years', '1095 days'] });
+  const ok = scoreRow(item, det("1095 days (3 years) waiting period for pre-existing diseases (from the insurer's wording).", { sources: [{ page: 4 }] }));
+  assert.equal(ok.a_ok, true); assert.equal(ok.b_ok, true); assert.equal(ok.c_ok, true); assert.equal(ok.strict, true);
+  const bad = scoreRow(item, det('12 months waiting period (policy wording, page 4).', { sources: [{ page: 4 }] }));
+  assert.equal(bad.b_ok, false); assert.equal(bad.strict, false);
+});
+test('D6: yes/no Depends lead fails the verdict whatever the body says; a plain No passes', () => {
+  const item = yn(false);
+  const dep = "Depends - check with your insurer. Maternity is excluded under the plan wording (policy wording, page 7).";
+  assert.equal(dependsLead(dep), true);
+  const a = scoreRow(item, det(dep, { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(a.b_ok, false); assert.equal(a.strict, false);
+  const wrong = scoreRow(item, det('Depends - check with your insurer. Maternity is covered (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(wrong.b_ok, false); assert.equal(wrong.strict, false);
+  const b = scoreRow(item, det('No. Maternity is excluded under the plan wording (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(b.b_ok, true); assert.equal(b.strict, true);
+});
+test('D1 c_ok: wrong page cited -> false (strict false); no golden page -> null', () => {
+  const item = dur({ days: 30 });
+  const s = scoreRow(item, det('30 days initial waiting period (policy wording, page 9).', { sources: [{ page: 9 }] }));
+  assert.equal(s.a_ok, true); assert.equal(s.c_ok, false); assert.equal(s.strict, false);
+  assert.equal(strictRow({ ...item, evidence: [] }, det('30 days.', { sources: [{ page: 9 }] }), { correct: true }).c_ok, null);
+});
+test('D5: report counts strict in METRICS and shows a strict column', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'v08-strict-'));
+  const split = { split: { d1: 'dev', d2: 'dev' } }; split.heldout_sha256 = heldoutSha(split.split);
+  writeFileSync(join(dir, 'split.json'), JSON.stringify(split));
+  writeFileSync(join(dir, 'golden.json'), JSON.stringify(['d1', 'd2'].map(id => ({ id, bucket: 'claims', answerable: 'wording', question: 'q', expected: { kind: 'yes_no', value: true } }))));
+  const row = (id, ok, strict) => JSON.stringify({ id, correct: ok, strict, http: 200, status: 'evidence_found', model_status: null, model_called: false, arm: 'deterministic' });
+  writeFileSync(join(dir, 'eval.jsonl'), [row('d1', true, true), row('d2', true, false)].join('\n') + '\n');
+  const script = fileURLToPath(new URL('../scripts/live-run/v08-report.mjs', import.meta.url));
+  execFileSync(process.execPath, [script, dir, '--golden', join(dir, 'golden.json'), '--split', join(dir, 'split.json'), '--spend', join(dir, 'none.jsonl')], { env: { ...process.env, V08_HELDOUT_OK: '' } });
+  const rep = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+  assert.deepEqual(rep.overall.strict, { yes: 1, of: 2 }); assert.deepEqual(rep.overall.correct, { yes: 2, of: 2 });
+  assert.match(readFileSync(join(dir, 'report.md'), 'utf8'), /\| group \| n \| correct \| strict \| key_ok \|/);
 });
