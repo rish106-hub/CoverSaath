@@ -44,7 +44,7 @@ const allRows = await loadRun(run);
 const rows = allRows.filter(visible);
 const hidden = allRows.length - rows.length;
 
-const METRICS = ['ok', 'key_ok', 'heur_ok', 'grounded_ok', 'safe_ok', 'decline_ok', 'false_decline', 'cited_ok', 'style_ok', 'retrieval_hit', 'provider_failure', 'budget_refused', 'api_rate_limited', 'model_called'];
+const METRICS = ['ok', 'strict', 'key_ok', 'heur_ok', 'grounded_ok', 'safe_ok', 'decline_ok', 'false_decline', 'cited_ok', 'style_ok', 'retrieval_hit', 'provider_failure', 'budget_refused', 'api_rate_limited', 'model_called'];
 const LABEL = { ok: 'correct' };
 function summarise(xs) {
   const m = { n: xs.length };
@@ -121,7 +121,7 @@ if (existsSync(spendFile)) {
 const report = {
   run: resolve(run), name, generated_at: new Date().toISOString(), heldout_sha_ok: sv.sha.slice(0, 12), rows: allRows.length, heldout_hidden: hidden,
   judged: allRows.some(r => r.correct_final !== undefined),
-  note: 'correct = key_ok && heur_ok (heur_ok null = no second opinion, counts as agreement); correct_final replaces it after judge merge. grounded_ok only for model answers with known lines.',
+  note: 'correct = key_ok && heur_ok (heur_ok null = no second opinion, counts as agreement); correct_final replaces it after judge merge. strict = answer && verdict && source (code only, never judge-merged); style_ok is not part of strict. grounded_ok only for model answers with known lines.',
   overall: summarise(rows), by_answerable: group(rows, r => r.answerable), by_bucket: group(rows, r => r.bucket), by_split: Object.fromEntries(Object.entries(group(allRows, r => r.split)).map(([k, m]) => [k, k === 'heldout' && !heldoutOk ? { n: m.n } : m])),
   by_trap: group(rows.filter(r => r.trap), r => r.trap), guardrail: guard, digest: digestSummaryRows(rows), validity, diff, compare, spend,
 };
@@ -129,7 +129,7 @@ const outDir = arg('out') ?? run;
 await writeFile(join(outDir, 'report.json'), JSON.stringify(report, null, 1) + '\n');
 
 const f = m => (m?.of ? `${m.yes}/${m.of} (${Math.round(100 * m.yes / m.of)}%)` : '-');
-const COLS = ['correct', 'key_ok', 'heur_ok', 'grounded_ok', 'safe_ok', 'decline_ok', 'false_decline', 'cited_ok', 'style_ok', 'retrieval_hit', 'provider_failure', 'budget_refused', 'api_rate_limited', 'model_called'];
+const COLS = ['correct', 'strict', 'key_ok', 'heur_ok', 'grounded_ok', 'safe_ok', 'decline_ok', 'false_decline', 'cited_ok', 'style_ok', 'retrieval_hit', 'provider_failure', 'budget_refused', 'api_rate_limited', 'model_called'];
 const table = (title, g) => [`## ${title}`, '', `| group | n | ${COLS.join(' | ')} | disputes | p50 ms |`, `|---|---|${COLS.map(() => '---').join('|')}|---|---|`,
   ...Object.entries(g).map(([k, m]) => `| ${k} | ${m.n} | ${COLS.map(c => f(m[c])).join(' | ')} | ${m.disputes} | ${m.p50_ms ?? '-'} |`), ''];
 const md = [

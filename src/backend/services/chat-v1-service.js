@@ -15,7 +15,7 @@ import { mapPrintedRelation } from '../../features/policy-members/relation-map.j
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
-import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
+import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, NOMINATION_TITLE, NOMINEE_ANSWER, nomineeWordingAnswer, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
@@ -977,6 +977,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           };
           try {
             let { intent, factKeys, primaryKeys } = classifyChatMessage(message, { hasProcedure: procedure !== null });
+            // GEM20 dg30: the topics code read from the person's own words. A not-found line may name only these when the router model rewrote the question:
+            // "Which hospital did I last claim at?" came back as "... file a claim ...", and the decline then named the claim submission deadline.
+            const ownTopicKeys = new Set([...factKeys, ...primaryKeys]);
+            let modelRouted = false;
             const history = await chatRepository.recentTurns({ householdId, threadId });
             // Earlier turns are stored in the person's own words and are shown back to them (historyAnswer), so only the copy that goes to a model is tokenised.
             // R3 F2: an assistant turn answered from the member table holds declared-condition lines and names; it never goes to a model, a fixed stub line stands in
@@ -1087,6 +1091,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (route?.canonical) {
                 route = Object.freeze({ ...route, canonical: withRelationWords(route.canonical) });
                 ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
+                modelRouted = true;
               }
             }
             // The plain-English question the retrieval below works on; the stored and shown turn stays the person's own words.
@@ -1126,6 +1131,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (isHistoryQuestion(declineAsked)) holdingLines = [historyAnswer(history)];
             else if (routedOnly('out_of_scope')) { holdingLines = [SCOPE_SENTENCE]; declineKind = 'out_of_scope'; }
             else holdingLines = [];
+            // DG27 (owner order 2026-12-03): the nominee pointer cites the page of the insurer wording's clause headed "Nomination" and shows that clause as its
+            // card source. Only for one linked holding whose cached pack prints such a clause (by heading identity, never a best-match line); otherwise the
+            // reply is today's, byte-equal. It never holds a name, runs after every decline above (their order is unchanged) and never nudges or waits on FSS.
+            let pointerLines = [];
+            if (declineKind === 'schedule_pointer' && holdingLines[0] === NOMINEE_ANSWER && mayReadFacts && insurerWording && context.holdingIds.length === 1) {
+              let clause = null;
+              try { clause = await insurerWording.headedClause?.({ householdId, holdingIds: context.holdingIds, title: NOMINATION_TITLE }) ?? null; } catch { clause = null; }
+              if (clause && Number.isInteger(clause.page) && clause.page > 0) {
+                pointerLines = [clause];
+                holdingLines = [`${nomineeWordingAnswer(clause.page)}\n\n${INSURER_SOURCE_LINE}`];
+              }
+            }
             // S7: PED context for a disease or case question, built by code from the member rows, declarations and dispute facts. It runs only after every
             // decline, member and memory answer above has settled (holdingLines empty, memoryAnswer null), never for planner turns or medical asks.
             // Any load failure leaves the turn exactly as it would be with the flag off.
@@ -1149,7 +1166,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (overCap) {
               factKeys = [...factKeys, ...OVER_CAP_FACT_KEYS.filter(key => !factKeys.includes(key))];
               primaryKeys = [...primaryKeys, ...OVER_CAP_FACT_KEYS.filter(key => !primaryKeys.includes(key))];
+              for (const key of OVER_CAP_FACT_KEYS) ownTopicKeys.add(key);
             }
+            // A code-read topic (the person's words, a question bank hit, the over-cap keys) may be named; a router-only topic gets the generic line.
+            const namedKeys = modelRouted ? ownTopicKeys : null;
             const awaitingPlan = mayReadFacts && context.facts.length === 0 && context.awaiting === true && intent !== 'procedure_planning';
             const byKey = new Set(factKeys);
             const relevant = intent === 'procedure_planning' ? procedureInputFacts(context.facts) : [...context.facts.filter(fact => byKey.has(fact.factKey)), ...context.facts.filter(fact => !byKey.has(fact.factKey))];
@@ -1217,7 +1237,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && context.holdingIds.length > 0) {
               let codeAnswers = false;
               if (codeFullyAnswers && intent !== 'procedure_planning') {
-                const early = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, topicPhrase: topicPhrase(asked) });
+                const early = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, namedKeys, topicPhrase: topicPhrase(asked) });
                 const earlyCited = new Set(early.usedFacts.map(fact => fact.factKey));
                 codeAnswers = early.status === 'evidence_found' && topicsFullyCovered(earlyCited) && !primaryKeys.some(key => conflictKeys.has(key));
               }
@@ -1357,7 +1377,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+            const deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk }), usedFacts: [] };
@@ -1455,7 +1475,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
               let declinedAfterUnknown = false;
               if (intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
-                const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true });
+                const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true, namedKeys });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }
               // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
@@ -1486,7 +1506,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
-              const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? insurerLines.slice(0, 2) : [];
+              const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? insurerLines.slice(0, 2) : pointerLines;
               sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses, documents: context.documents, holdingIds: context.holdingIds });
               // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
               // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
@@ -1605,7 +1625,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
               const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
-              guarded = guardTurnAnswer({ status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) }, { contacts: memoryAnswer?.contacts ?? {} });
+              const guardTurn = { status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
+              guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
+              // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
+              if (!guarded.released && pointerLines.length > 0) {
+                text = NOMINEE_ANSWER; status = 'unknown'; sources = [];
+                guarded = guardTurnAnswer({ ...guardTurn, status, text, wording: [] }, { contacts: memoryAnswer?.contacts ?? {} });
+              }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
               if ((verdictAsk || caseAnswer) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {

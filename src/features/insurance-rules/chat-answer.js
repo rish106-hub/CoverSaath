@@ -46,7 +46,7 @@ export const NOT_FOUND_TEXT = "This isn't in your documents or the insurer's wor
  * Resolves { text, usedFacts, status, shownConflictKeys } with status evidence_found | unknown. `shownConflictKeys` are the keys whose open
  * conflict the text asks the owner to settle; the caller attaches the choices for them to the card (T3.6c).
  */
-export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, question = '', topicPhrase: _ignoredTopicPhrase = '' }) {
+export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, namedKeys = null, question = '', topicPhrase: _ignoredTopicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
@@ -86,6 +86,9 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
       lines.push('- I did not find a waiting period for specific diseases in your policy documents.');
     }
     if (used.length === 0 && lines.length === 0) {
+      // GEM20 dg30: a not-found line names only topics code read from the person's own words (namedKeys, set when the router model rewrote the
+      // question); any other topic falls to the generic line. null = every topic key may be named (no model rewrite).
+      const nameable = namedKeys === null ? topicKeys : topicKeys.filter(key => namedKeys.has(key));
       if (awaitingPlan) {
         // No "you have ..." here: the answer guard reads it as a diagnosis phrase (medical_diagnosis) and drops the whole answer.
         lines.push('I have not read the details of your policy yet because it is not confirmed which plan you hold. Confirm the plan on the Add a cover page, then ask again.');
@@ -104,17 +107,17 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
         if (missingTopics.length > 0) lines.push('- Some of what you asked is not printed in your policy documents.');
       } else if (insurerSearched) {
         // Nothing in the person's documents or the insurer's wording answers: say so plainly. Only code-owned topic names are used, never user words (W4).
-        const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
+        const named = topicList(nameable.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0
           ? `I could not find ${named.join(' or ')} in your documents or the insurer's wording for your plan.`
           : NOT_FOUND_TEXT);
       } else if (searchedClauses) {
-        const named = topicList(topicKeys.slice(0, 2)).filter(name => name !== 'this');
+        const named = topicList(nameable.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0
           ? `I did not find ${named.join(' or ')} in your policy documents.`
           : NOT_IN_DOCUMENTS_TEXT);
-      } else if (topicKeys.length > 0) {
-        lines.push(`I do not have ${topicList(topicKeys.slice(0, 2)).join(' or ')} confirmed for your policy yet.`);
+      } else if (nameable.length > 0) {
+        lines.push(`I do not have ${topicList(nameable.slice(0, 2)).join(' or ')} confirmed for your policy yet.`);
       } else {
         lines.push('I can answer from the terms confirmed on your policy: for example room rent, waiting periods, co-payment, sub-limits and sum insured. What would you like to know?');
       }

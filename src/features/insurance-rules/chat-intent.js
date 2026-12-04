@@ -145,6 +145,10 @@ export const isNomineeQuestion = message => NOMINEE.test(String(message ?? '').n
 export const isOptionalCoversQuestion = message => OPTIONAL_COVERS.test(String(message ?? '').normalize('NFKC')) && !namesTopic(message);
 export const isPayoutCalcQuestion = message => PAYOUT_CALC.test(String(message ?? '').normalize('NFKC')) && !namesTopic(message);
 export const NOMINEE_ANSWER = "Your nominee is listed on your policy schedule. I don't show names in this chat."; // FOR LEGAL REVIEW
+// DG27: the nominee pointer when the linked plan's wording prints a clause headed "Nomination": the same pointer and refusal, in two sentences (the
+// short answer style), with that clause's page in the house page style. Never a name. FOR LEGAL REVIEW: draft wording, not final.
+export const NOMINATION_TITLE = /\bnominat/i;
+export const nomineeWordingAnswer = page => `Your nominee is listed on your policy schedule; the rules for naming or changing one are in your plan's terms (policy wording, page ${page}). I don't show names in this chat.`; // FOR LEGAL REVIEW
 export const OPTIONAL_COVERS_ANSWER = 'The optional covers you chose are listed on your policy schedule.'; // FOR LEGAL REVIEW
 export const PAYOUT_CALC_ANSWER = "The amount depends on your sum insured, room category and limits in your policy schedule; I can't calculate a payout."; // FOR LEGAL REVIEW
 /** The fixed pointer line for a schedule question, or null. */
