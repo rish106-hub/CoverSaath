@@ -14,7 +14,7 @@ const PRODUCTS = [
   { id: 'P1', uin: 'SHAHLIP26048V032526', insurer: 'Star Health and Allied Insurance Company Limited', product: 'Star Health Assure' },
   // Bajaj prints the plan on the schedule: its maternity clause is scoped to the Silver plan.
   { id: 'P2', uin: 'BAJHLIP26073V082526', insurer: 'Bajaj General Insurance Limited', product: 'Health Guard', plan: 'Silver' },
-  { id: 'P3', uin: 'NBHHLIP26050V042526', insurer: 'Niva Bupa Health Insurance Company Limited', product: 'ReAssure 3.0' },
+  { id: 'P3', uin: 'NBHHLIP26050V042526', insurer: 'Niva Bupa Health Insurance Company Limited', product: 'ReAssure' },
   { id: 'P4', uin: 'ICIHLIP27061V012627', insurer: 'ICICI Lombard General Insurance Company Limited', product: 'Vibe' },
   { id: 'P5', uin: 'RSAHLIP25006V012425', insurer: 'Royal Sundaram General Insurance Co. Limited', product: 'Health EcoAdvantage' },
 ];
