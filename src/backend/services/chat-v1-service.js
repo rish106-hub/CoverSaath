@@ -31,6 +31,7 @@ import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
 import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js';
+import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
@@ -1509,6 +1510,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (!codeVerdict && answerSource === 'deterministic' && insurerLines.length > 0 && !showInsurerDeterministic && model && !modelSaidUnknown && (model.failed || modelRestsOnNothing)) {
                 showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = [];
               }
+              // FIX-N036 (#400): an "apply" question where the model cited one side of a rule the insurer's wording prints both ways (apply-sides.js). Code shows
+              // both printed lines instead of the model's one-sided text. Insurer-only answers only: a model answer that also rests on the person's own facts keeps them.
+              const applySides = answerSource === 'model' && citesInsurer && !citesOwn && !codeVerdict && !planKept && holdingLines.length === 0
+                ? oneSidedApply({ question: asked, cited: insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line), shown: insurerPassages.filter(item => !usedChunks.includes(item.id)).map(item => item.line) }) : null;
+              // WHY applySides.focus: each quote is cut around the words that say the rule applies or not and what it applies to, not only the topic words.
+              const applyFocus = applySides ? [...insurerQuoteFocus(asked), ...applySides.focus] : [];
+              // WHY the quote check: a long line cut to the quote limit can lose the very words that say the rule applies or not (a cut before "will not be
+              // applicable"). Code then shows nothing it cannot quote whole, and the model answer stays as today.
+              if (applySides && applySides.lines.every(item => applySide(quoteAround(item.line, applyFocus).quote) === applySide(item.line))) {
+                text = insurerPassageAnswer(applySides.lines, { focus: applyFocus, question: asked, verdictLead: verdictAsk });
+                answerSource = 'deterministic'; usedFacts = []; usedChunks = []; showInsurerDeterministic = true; insurerLines = applySides.lines;
+              }
               // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
               let declinedAfterUnknown = false;
               if (intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
@@ -1610,8 +1623,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   ...usedFacts.map(fact => { const place = context.places.get(fact.sourceIds[0]); return { text: place?.quote ?? '', page: place?.page ?? null, tier: fact.sourceTier, factId: fact.sourceIds[0], value: formatFactValue(fact.entry.type, fact.value) }; }),
                 ];
                 const clauseContext = [
-                  ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true })),
-                  ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true })),
+                  // FIX-GR002: addOn = the insurer service marked the line as an add-on's text (clause-verdict.js reads it for buy-back codes only).
+                  ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true, addOn: item.line?.addOn === true })),
+                  ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true, addOn: item.addOn === true })),
                 ];
                 clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext });
               }

@@ -102,3 +102,43 @@ test('PED context on: a printed benefit Yes still falls to Depends', async () =>
   assert.equal(on.rule, 'ped_context:turn');
   assert.ok(on.reply.includes(PED_BLOCK_HEADING));
 });
+
+// FIX-GR002 / FIX-N036 (issue #400): through the real service with synthetic pages and a stub model that cites the given line.
+const corpusPage = n => ({ pageNumber: n, text: corpus.pages[String(n)] });
+const askService = async ({ pages, env, question, pick, answer, ownFacts = [] }) => {
+  const agent = tree.stubAgent({ answer: () => ({ pick, answer }) });
+  const chat = tree.createChat({ pages, ownFacts, agent, env });
+  const r = await chat.ask(question);
+  const a = r.answer ?? {};
+  return { verdict: a.card?.verdict ?? null, rule: a.card?.ruleResultId ?? null, reply: String(a.answer ?? '') };
+};
+
+const ADD_ON_LIST_PAGE = { pageNumber: 90, text: 'The Policy offers following Add on Covers:\n1. Hospital Cash: Pays a fixed amount for each day of hospitalisation.\n8. Parenthood: Covers Maternity Expenses and New Born baby expenses up to the limit shown in the Policy Schedule.' };
+const BASE_PLAN_COVER_PAGE = { pageNumber: 90, text: 'Gold plan benefits. 8. Parenthood: We will cover Maternity Expenses and New Born baby expenses up to the limit shown in the Policy Schedule.' };
+
+test('FIX-GR002: an Excl18 No stands next to an add-on list cover line; the same line outside an add-on list keeps the old answer', async () => {
+  const base = { question: 'Is maternity covered?', pick: /Excl18|childbirth/, answer: 'Maternity is excluded unless the optional cover is bought.' };
+  const withAddOn = await askService({ ...base, pages: [corpusPage(33), corpusPage(34), ADD_ON_LIST_PAGE], env: ON });
+  assert.equal(withAddOn.verdict, 'not_covered', flat(withAddOn.reply));
+  assert.ok(withAddOn.rule.startsWith('clause_verdict:'), withAddOn.rule);
+  const flagOff = await askService({ ...base, pages: [corpusPage(33), corpusPage(34), ADD_ON_LIST_PAGE], env: {} });
+  assert.ok(!String(flagOff.rule ?? '').startsWith('clause_verdict:'));
+  const basePlan = await askService({ ...base, pages: [corpusPage(33), corpusPage(34), BASE_PLAN_COVER_PAGE], env: ON });
+  assert.ok(!String(basePlan.rule ?? '').startsWith('clause_verdict:'), `${basePlan.rule} ${flat(basePlan.reply)}`);
+});
+
+const APPLY_PAGES = [
+  { pageNumber: 8, text: "Proportionate deduction shall not be applicable to 'ICU charges' under this policy for the insured person." },
+  { pageNumber: 12, text: 'If the insured chooses a higher room, then Proportionate deduction as stated above shall only apply on ICU / ICCU room charges of the insured person.' },
+];
+
+test('FIX-N036: an apply question the model answers from one printed side shows both printed lines', async () => {
+  const got = await askService({ question: 'Does proportionate deduction apply in ICU?', pages: APPLY_PAGES, env: ON, pick: /not be applicable/, answer: 'No, proportionate deduction does not apply to ICU charges.' });
+  assert.match(got.reply, /not be applicable/, flat(got.reply));
+  assert.match(got.reply, /shall only apply/, flat(got.reply));
+});
+
+test('FIX-N036: a question with no apply word keeps the one-sided model answer', async () => {
+  const got = await askService({ question: 'What is proportionate deduction in ICU?', pages: APPLY_PAGES, env: ON, pick: /not be applicable/, answer: 'Proportionate deduction shall not be applicable to ICU charges.' });
+  assert.doesNotMatch(got.reply, /shall only apply/, flat(got.reply));
+});

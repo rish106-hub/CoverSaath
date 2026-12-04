@@ -123,3 +123,49 @@ test('R6: a question with no content terms returns nothing in ranked mode', asyn
   assert.deepEqual(contentTerms('is it?'), []);
   assert.deepEqual(await ask(wording(), 'is it?', { mode: 'ranked', limit: 5 }), []);
 });
+
+// FIX-GR002 (issue #400): the addOn flag marks only a labelled row of a list whose lead says its rows are add-ons; conditional stays wider.
+const ADD_ON_QUESTION = 'Is maternity expense cover available?';
+const ADD_ON_ROW = '8. Parenthood: Covers Maternity Expenses and New Born baby expenses up to the limit in the Policy Schedule.';
+const addOnPage = lines => lines.join('\n');
+const linesOf = async (pages, mode = 'ranked') => ask(wordingOver({ getBody: () => PACK_OF('ver_addon', pages), versionId: 'ver_addon' }), ADD_ON_QUESTION, { mode, limit: 12 });
+const rowFor = (out, text) => out.find(item => item.line.includes(text));
+
+test('FIX-GR002: a labelled row of an "Add on Covers" list is addOn and conditional, in ranked and floor mode', async () => {
+  const pages = [addOnPage(['The Policy offers following Add on Covers:', '7. Hospital Cash: Pays a fixed amount for each day of hospitalisation.', ADD_ON_ROW])];
+  for (const mode of ['ranked', undefined]) {
+    const row = rowFor(await linesOf(pages, mode), 'Parenthood');
+    assert.ok(row, `mode ${mode}`);
+    assert.equal(row.addOn, true, `mode ${mode}`);
+    assert.equal(row.conditional, true, `mode ${mode}`);
+  }
+});
+
+test('FIX-GR002: a list led by "irrespective of any add-on opted" gives no addOn row', async () => {
+  const pages = [addOnPage(['The Policy covers the following, irrespective of any add-on opted:', '7. Hospital Cash: Pays a fixed amount for each day of hospitalisation.', ADD_ON_ROW])];
+  const row = rowFor(await linesOf(pages), 'Parenthood');
+  assert.ok(row);
+  assert.notEqual(row.addOn, true);
+});
+
+test('FIX-GR002: a "Notes:" line and an "a." line after the add-on rows are not addOn', async () => {
+  const pages = [addOnPage(['The Policy offers following Add on Covers:', '1. Hospital Cash: Pays a fixed amount for each day of hospitalisation.', '2. Parenthood: Covers Maternity Expenses up to the limit in the Policy Schedule.', 'Notes:', 'a. We will cover Maternity Expenses incurred during the policy period as stated in the schedule.'])];
+  const out = await linesOf(pages);
+  const row = out.find(item => item.line.includes('a. We will cover'));
+  assert.ok(row, JSON.stringify(out));
+  assert.notEqual(row.addOn, true);
+});
+
+test('FIX-GR002: an add-on heading, an un-headed paragraph, a plan name and a rider word are conditional at most, never addOn', async () => {
+  const cases = [
+    [['7. Add on Covers', 'We will cover Maternity Expenses incurred during the policy period as stated in the schedule.'], 'We will cover'],
+    [['The Policy offers following Add on Covers:', '1. Hospital Cash: Pays a fixed amount for each day of hospitalisation.', 'Separately, we will cover Maternity Expenses incurred during the policy period as stated in the schedule.'], 'Separately'],
+    [['Under the Platinum plan we will cover Maternity Expenses incurred during the policy period as stated in the schedule.'], 'Platinum'],
+    [['We will cover Maternity Expenses, and an optional add-on or rider may raise the limit as stated in the schedule.'], 'optional add-on'],
+  ];
+  for (const [lines, needle] of cases) {
+    const row = rowFor(await linesOf([addOnPage(lines)]), needle);
+    assert.ok(row, needle);
+    assert.notEqual(row.addOn, true, needle);
+  }
+});

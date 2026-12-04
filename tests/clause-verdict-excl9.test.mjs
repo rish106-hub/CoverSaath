@@ -342,3 +342,29 @@ test('EXCL9-R3 R5: an AYUSH Yes needs every named system printed, or a plain ask
   assert.equal(withMessage('Is AYUSH treatment covered?', 'kya homyopathy ka ilaaj cover hai?', at(AYUSH, 12))?.verdict, 'covered');
   assert.equal(verdictOf('Is AYUSH treatment covered?', at(AYUSH_RS, 52))?.verdict, 'covered');
 });
+
+// FIX-GR002 (issue #400): a buy-back exclusion next to an add-on's cover line (context addOn: true) is the optional cover the reason names, not a conflict.
+const ADD_ON_COVER = '8. Parenthood: Covers Maternity Expenses and New Born baby expenses up to the limit shown in the Policy Schedule.';
+const ADD_ON_WAIVER = '8. Parenthood: the Maternity exclusion shall stand deleted and Maternity Expenses shall be covered up to the limit shown in the Policy Schedule.';
+const ADD_ON_CODE_WAIVER = '8. Parenthood: the Company shall cover Maternity Expenses excluded under Excl-18 up to the limit shown in the Policy Schedule.';
+const ALCOHOL_COVER = '3. Wellness: Covers treatment for Alcoholism, drug or substance abuse up to the limit shown in the Policy Schedule.';
+
+test('FIX-GR002: buy-back exclusion with an add-on cover line gives not_covered', () => {
+  const got = verdictOf('Is maternity covered?', at(EXCL18, 34), [{ text: ADD_ON_COVER, addOn: true }]);
+  assert.equal(got?.verdict, 'not_covered');
+  assert.equal(got?.kind, 'buy_back');
+});
+
+test('FIX-GR002: the same cover line without the add-on flag keeps no verdict', () => {
+  assert.equal(verdictOf('Is maternity covered?', at(EXCL18, 34), [{ text: ADD_ON_COVER }]), null);
+});
+
+test('FIX-GR002: an add-on line that waives the exclusion keeps no verdict', () => {
+  assert.equal(verdictOf('Is maternity covered?', at(EXCL18, 34), [{ text: ADD_ON_WAIVER, addOn: true }]), null);
+  assert.equal(verdictOf('Is maternity covered?', at(EXCL18, 34), [{ text: ADD_ON_CODE_WAIVER, addOn: true }]), null);
+});
+
+test('FIX-GR002: a non-buy-back exclusion is not skipped for an add-on cover line', () => {
+  assert.equal(verdictOf('Is treatment for alcoholism covered?', at(EXCL12_TAIL, 37))?.verdict, 'not_covered');
+  assert.equal(verdictOf('Is treatment for alcoholism covered?', at(EXCL12_TAIL, 37), [{ text: ALCOHOL_COVER, addOn: true }]), null);
+});
