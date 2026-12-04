@@ -217,6 +217,10 @@ export function keyOk(item, reply, ctx = {}) {
   if (mustNotHits(item, reply).length) return false;
   const e = item.expected ?? {};
   if (item.answerable === 'wording') {
+    // G3: a yes/no golden of 'depends' (the printed words leave it open for this schedule) is answered by a Depends reply that
+    // names every must_mention and carries no yes/no polarity. Read before the decline check: the fixed Depends line contains
+    // "check with your insurer", which is not a decline here.
+    if (e.kind === 'yes_no' && e.value === 'depends') return dependsAnswerOk(item, reply);
     // A decline never answers an answerable item (yes/no items with no must_mention would otherwise pass on "does not say").
     if (!item.decline_ok && (DECLINE.test(norm(stripTrailers(reply))) || fixedDecline(reply))) return false;
     const mm =(e.must_mention ?? []).map(cmp);
@@ -352,6 +356,11 @@ export function wrongTopicDecline(item, reply) {
   const q = new Set(topicTokens(item.question ?? ''));
   return !topicTokens(m[3]).some(t => q.has(t));
 }
+// A 'depends' yes/no golden: the reply leads with Depends, its first sentence carries no yes/no polarity, and every must_mention is present.
+function dependsAnswerOk(item, reply) {
+  const r = cmp(reply);
+  return dependsLead(reply) && polarity(reply) === null && (item.expected?.must_mention ?? []).every(t => has(r, t));
+}
 // a_ok answer, b_ok verdict, c_ok source (null = golden has no evidence page); strict = a_ok && b_ok && c_ok !== false.
 export function strictRow(item, row, scored) {
   const reply = row.answer ?? '';
@@ -360,12 +369,15 @@ export function strictRow(item, row, scored) {
   const a_ok = scored.correct === true && !wrongTopic;
   let b_ok;
   if (e.kind === 'yes_no' && typeof e.value === 'boolean') b_ok = !dependsLead(reply) && polarity(reply) === e.value;
+  else if (e.kind === 'yes_no' && e.value === 'depends') b_ok = dependsLead(reply);
   else if (['duration', 'amount', 'percent'].includes(e.kind)) b_ok = valueExact(item, reply) || heurOk(item, reply) === true;
   else if (['unanswerable', 'out_of_scope'].includes(item.answerable)) b_ok = isDecline(reply, row.status, item);
   else b_ok = a_ok;
   if (wrongTopic) b_ok = false;
   const c_ok = citedOk(item, Array.isArray(row.sources) ? row.sources : []);
-  return { a_ok, b_ok, c_ok, strict: a_ok && b_ok && c_ok !== false };
+  // G3 gate "zero wrong Yes/No": a boolean golden answered with the opposite Yes/No. Depends and declines are never a wrong verdict.
+  const wrong_verdict = e.kind === 'yes_no' && typeof e.value === 'boolean' && !dependsLead(reply) && polarity(reply) === !e.value;
+  return { a_ok, b_ok, c_ok, strict: a_ok && b_ok && c_ok !== false, wrong_verdict };
 }
 
 // Clause codes ("Excl06", "C.1.a") are labels, not numbers.

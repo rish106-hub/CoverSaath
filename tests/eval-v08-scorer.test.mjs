@@ -741,6 +741,45 @@ test('D6: yes/no Depends lead fails the verdict whatever the body says; a plain 
   const b = scoreRow(item, det('No. Maternity is excluded under the plan wording (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
   assert.equal(b.b_ok, true); assert.equal(b.strict, true);
 });
+test('G3: a depends golden is strict only for a Depends reply with no polarity that names every must_mention', () => {
+  const item = yn('depends');
+  item.expected.must_mention = ['optional cover'];
+  item.expected.unclear_reason = 'maternity is an optional cover and the schedule prints no add-on';
+  const ok = scoreRow(item, det('Depends - check with your insurer. Maternity is only paid under the optional cover (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(ok.b_ok, true); assert.equal(ok.a_ok, true); assert.equal(ok.strict, true); assert.equal(ok.wrong_verdict, false);
+  const no = scoreRow(item, det('No.', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(no.b_ok, false); assert.equal(no.strict, false);
+  const missing = scoreRow(item, det('Depends - check with your insurer. It depends on the plan (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(missing.b_ok, true); assert.equal(missing.a_ok, false); assert.equal(missing.strict, false, 'a Depends reply without the must_mention is not strict');
+  const polar = scoreRow(item, det('No, maternity is excluded under the optional cover (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(polar.strict, false);
+});
+test('G3: wrong_verdict is true only for the opposite Yes/No on a boolean golden', () => {
+  const item = yn(false);
+  item.expected.must_mention = ['excluded'];
+  const wrong = scoreRow(item, det('Yes. Sports are excluded only for professionals (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(wrong.wrong_verdict, true); assert.equal(wrong.strict, false);
+  const right = scoreRow(item, det('No. Sports are excluded (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(right.wrong_verdict, false); assert.equal(right.strict, true);
+  const depends = scoreRow(item, det('Depends - check with your insurer. Sports are excluded (policy wording, page 7).', { answer_source: 'model', sources: [{ page: 7 }] }));
+  assert.equal(depends.wrong_verdict, false, 'Depends on a decidable question is counted separately, not as a wrong verdict');
+  const decline = scoreRow(item, det("I could not find sports in the insurer's wording for your plan.", { status: 'unknown', model_status: 'model_unknown' }));
+  assert.equal(decline.wrong_verdict, false);
+  assert.equal(scoreRow(dur({ days: 30 }), det('30 days (policy wording, page 9).', { sources: [{ page: 9 }] })).wrong_verdict, false);
+});
+test('G3: report adds a per-product table (strict n/N, wrong_verdict, Depends on decidable) only when rows carry a uin', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'v08-product-'));
+  const split = { split: { p1: 'dev', p2: 'dev', p3: 'dev' } }; split.heldout_sha256 = heldoutSha(split.split);
+  writeFileSync(join(dir, 'split.json'), JSON.stringify(split));
+  writeFileSync(join(dir, 'golden.json'), JSON.stringify(['p1', 'p2', 'p3'].map(id => ({ id, bucket: 'exclusions', answerable: 'wording', question: 'q', expected: { kind: 'yes_no', value: false } }))));
+  const row = (id, uin, strict, wrong, answer) => JSON.stringify({ id, uin, correct: strict, strict, wrong_verdict: wrong, answer, http: 200, status: 'evidence_found', model_status: null, model_called: false, arm: 'deterministic' });
+  writeFileSync(join(dir, 'eval.jsonl'), [row('p1', 'AAAHLIP00001V000001', true, false, 'No.'), row('p2', 'AAAHLIP00001V000001', false, true, 'Yes.'), row('p3', 'BBBHLIP00002V000002', false, false, 'Depends - check with your insurer. Excluded.')].join('\n') + '\n');
+  const script = fileURLToPath(new URL('../scripts/live-run/v08-report.mjs', import.meta.url));
+  execFileSync(process.execPath, [script, dir, '--golden', join(dir, 'golden.json'), '--split', join(dir, 'split.json'), '--spend', join(dir, 'none.jsonl')], { env: { ...process.env, V08_HELDOUT_OK: '' } });
+  const rep = JSON.parse(readFileSync(join(dir, 'report.json'), 'utf8'));
+  assert.deepEqual(rep.by_product, { AAAHLIP00001V000001: { n: 2, strict: 1, wrong_verdict: 1, depends_on_decidable: 0 }, BBBHLIP00002V000002: { n: 1, strict: 0, wrong_verdict: 0, depends_on_decidable: 1 } });
+  assert.match(readFileSync(join(dir, 'report.md'), 'utf8'), /\| AAAHLIP00001V000001 \| 1\/2 \| 1 \| 0 \|/);
+});
 test('D1 c_ok: wrong page cited -> false (strict false); no golden page -> null', () => {
   const item = dur({ days: 30 });
   const s = scoreRow(item, det('30 days initial waiting period (policy wording, page 9).', { sources: [{ page: 9 }] }));
