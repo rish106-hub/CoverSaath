@@ -54,10 +54,17 @@ const rankCache = new Map();
 //   block window (same page, at most LINE_MAX), so "a. Aggregate Deductible b. Base Sum Insured ..." can be ranked as one line;
 // - conditional: a window that names another plan of the same product family ("Alpha Lite plan" when the product is "my Alpha Secure") or sits in an
 //   add-on list ("offers following Add on Covers:"). It is still sent, but chat labels it as another plan's or an add-on's text (FOR LEGAL REVIEW).
+// - addOn (FIX-GR002): the narrowest add-on part of conditional (a labelled row of a list whose lead says its rows are add-ons, as in "offers
+//   following Add on Covers:"; never a plan name, an add-on heading's scope, a later row of another label kind, a block that joins one, or a line that only
+//   names a rider itself), so code can tell an add-on's cover line
+//   from another plan's. The clause verdict reads it: an add-on line is the optional cover a buy-back exclusion names, not a conflict.
 // Context terms add CTX_WEIGHT of their score; the window's own text, page and chunk are unchanged, so a quote cut from it stays exact.
 const HEADING = /^(?:\d+(?:\.\d+)*\.?\s+[A-Z]|section\s+[a-z]\b)/i;
 const LEAD_IN = /[:;]\s*$|\bas\s+(?:follows|under)\b|\btable\s+below\b|\bfollowing\b/i;
 const ADD_ON = /\badd[-\s]?ons?\b|\briders?\b/i;
+// FIX-GR002: a list lead that says its rows are add-ons ("offers following Add on Covers:"), not one that only names an add-on ("irrespective of any
+// add-on opted:").
+const ADD_ON_LIST = /\badd[-\s]?on\s+(?:covers?|benefits?)\b|\b(?:optional\s+)?riders?\s+(?:available|offered)\b/i;
 const PLAN_NAME = /\b((?:[A-Z][\w+]*\s+){0,3}[A-Z][\w+]*)\s+plan\b/g;
 const CTX_WEIGHT = 0.5;
 // A block never holds a phone, address or web value (an ombudsman or contact list): any 4+ digit run or a URL drops it.
@@ -93,10 +100,14 @@ function rankedPack(key, body) {
   const flushBlock = () => {
     if (list && list.rows.some(row => !match(row.line)) && list.rows.length > 0) {
       let text = list.lead.line;
-      for (const row of list.rows) { if (row.page !== list.lead.page || `${text} ${row.line}`.length > LINE_MAX) break; text = `${text} ${row.line}`; }
+      const joined = [];
+      for (const row of list.rows) { if (row.page !== list.lead.page || `${text} ${row.line}`.length > LINE_MAX) break; text = `${text} ${row.line}`; joined.push(row); }
+      // FIX-GR002: a joined add-on block is add-on text only when every labelled row it joins has the list's row label kind and every other row is
+      // short ("Notes:"); an "a. We will cover ..." line after the add-on rows keeps the block a plain conditional one.
+      const addOn = list.addOn === true && joined.every(row => { const rowKind = labelKind(row.line); return rowKind === null ? !match(row.line) : rowKind === list.rowKind; });
       if (text !== list.lead.line && !BLOCK_VALUE.test(text) && !containsContactValue(text) && !containsIdentifier(text)
         // Rows that pass alone can be blocked once joined (a role phrase row and a name row), so the joined text gets the same block test as a window.
-        && !insurerWindowBlocked(text, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: text }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional });
+        && !insurerWindowBlocked(text, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: text }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn });
     }
     list = null;
   };
@@ -114,11 +125,17 @@ function rankedPack(key, body) {
     const inList = list !== null;
     const planNames = otherPlanNames(line, productWords);
     const conditional = (inList && list.conditional) || heading?.addOn === true || ADD_ON.test(line) || planNames.length > 0;
+    // addOn = a labelled row of an add-on list, with the same label kind as the list's first labelled row ("1.", "2." ...). WHY not the line's own
+    // add-on word: a base-plan cover line that only names a rider is still the base plan. WHY not an add-on heading: a heading's scope runs to the
+    // next numbered heading, so base-plan text after it would read as add-on text. WHY the same label kind: a "Notes:" row and an "a." line after
+    // the add-on rows are not add-ons. Each of these would turn a Depends into a wrong No.
+    const rowKind = inList && kind !== null ? (list.rowKind ??= kind) : null;
+    const addOn = inList && list.addOn === true && rowKind !== null && rowKind === kind;
     if (!short) {
       const ctx = (seen.get(line) ?? 0) >= 3 ? new Set() : new Set([...(heading?.terms ?? []), ...(inList ? list.terms : [])]);
-      windows.push({ hit, terms: new Set(contentTerms(line)), ctx, conditional, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
+      windows.push({ hit, terms: new Set(contentTerms(line)), ctx, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
     }
-    if (!inList && !short && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional };
+    if (!inList && !short && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line) };
   }
   flushBlock();
   for (const window of windows) if (window.block) { window.terms = new Set(contentTerms(window.hit.line)); window.ctx = new Set(); }
@@ -127,7 +144,8 @@ function rankedPack(key, body) {
   let total = 0;
   for (const { terms } of windows) { total += terms.size; for (const term of terms) df.set(term, (df.get(term) ?? 0) + 1); }
   const conditionalLines = new Set(windows.filter(window => window.conditional).map(window => window.hit.line));
-  const entry = { windows, df, N: windows.length, avg: windows.length > 0 && total > 0 ? total / windows.length : 1, conditionalLines };
+  const addOnLines = new Set(windows.filter(window => window.addOn).map(window => window.hit.line));
+  const entry = { windows, df, N: windows.length, avg: windows.length > 0 && total > 0 ? total / windows.length : 1, conditionalLines, addOnLines };
   if (rankCache.size >= RANK_CACHE_MAX) rankCache.delete(rankCache.keys().next().value);
   rankCache.set(key, entry);
   return entry;
@@ -261,30 +279,30 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
           const bm25 = terms => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
           const ctxScore = (terms, ctx) => { let sum = 0; for (const term of queryTerms) if (!terms.has(term) && ctx.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
           const bm25For = (terms, size) => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * size / pack.avg); };
-          for (const { hit, terms, headTerms, ctx, conditional, block, leadSize } of pack.windows) {
+          for (const { hit, terms, headTerms, ctx, conditional, addOn, block, leadSize } of pack.windows) {
             // C: a conditional window stays a candidate and is sent; it is marked so chat labels it as another plan's or an add-on's text.
             // Rejected alternative: dropping it dropped the evidence of rows that need the add-on or Select text (g19, dg19, x091, x092, x096).
             // A block is scored with its lead-in's length, so its short rows (mostly numbers and labels) do not dilute the lead-in's terms.
             const own = block ? bm25For(terms, leadSize) : headTerms ? Math.max(bm25(terms), bm25(headTerms)) : bm25(terms);
             const score = own + (ctx ? CTX_WEIGHT * ctxScore(terms, ctx) : 0);
-            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true });
+            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true, addOn: addOn === true });
           }
           continue;
         }
         // A candidate is a sentence window (hard-wrapped PDF lines re-joined), never table, heading or template residue (G3).
         const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && clearsRelevanceFloor(question, line) && !containsContactValue(line) && !containsIdentifier(line);
-        const conditionalLines = rankedPack(`${link.versionId}|${signatureFor(body)}`, body).conditionalLines;
-        for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit: conditionalLines.has(hit.line) ? { ...hit, conditional: true } : hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
+        const { conditionalLines, addOnLines } = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
+        for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit: conditionalLines.has(hit.line) ? { ...hit, conditional: true, ...(addOnLines.has(hit.line) ? { addOn: true } : {}) } : hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
       }
       if (ranked) {
         candidates.sort((a, b) => b.score - a.score || a.order - b.order);
         const seenRanked = new Set();
-        for (const { hit, versionId, holdingId, score, conditional } of candidates) {
+        for (const { hit, versionId, holdingId, score, conditional, addOn } of candidates) {
           if (found.length >= limit) break;
           const key = lineDedupeKey(hit.line);
           if (seenRanked.has(key)) continue;
           seenRanked.add(key);
-          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}) });
+          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}), ...(addOn ? { addOn: true } : {}) });
         }
         return found;
       }
@@ -292,7 +310,7 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       candidates.sort((a, b) => b.rank.matched - a.rank.matched || a.rank.firstHit - b.rank.firstHit || a.order - b.order);
       const seen = new Set();
       const unique = candidates.filter(({ hit }) => { const key = lineDedupeKey(hit.line); if (seen.has(key)) return false; seen.add(key); return true; });
-      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), ...(hit.conditional ? { conditional: true } : {}) });
+      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), ...(hit.conditional ? { conditional: true } : {}), ...(hit.addOn ? { addOn: true } : {}) });
       for (const candidate of unique) { if (found.length >= limit) break; found.push(view(candidate)); }
       // G9: one benefit line and one exclusion line that carry the question's terms equally say opposite things. Both are kept (the best of each kind),
       // so the answer never silently picks one side; the caller words the conflict.

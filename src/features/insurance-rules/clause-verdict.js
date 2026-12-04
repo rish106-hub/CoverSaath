@@ -297,7 +297,8 @@ function readBenefit(clause, { ask, terms, ownAsk }) {
 /**
  * question: the person's question (its last sentence is read). message: the person's own words, when the question is a rewrite (story sentences only).
  * evidence: [{ text, page, tier, factId?, value? }] the printed clauses the answer rests on (cited passages, shown lines, quotes of used facts).
- * context:  [{ text, excluded? }] every other line the answer saw; a benefit line for an excluded topic (or an exclusion for a benefit) means no verdict.
+ * context:  [{ text, excluded?, addOn? }] every other line the answer saw; a benefit line for an excluded topic (or an exclusion for a benefit) means no verdict.
+ *           addOn: the insurer service marked the line as a row of an add-on list (never a plan name or a heading's scope).
  * Returns null, or { verdict: 'covered' | 'not_covered', kind, reason, code, page, tier, factId, clause, anchor }.
  */
 export function clauseVerdict({ question, message = null, evidence = [], context = [] }) {
@@ -344,6 +345,12 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       // EXCL9-R3 R4: any printed form of the code ("Excl-18", "Standard Exclusion 18", "Exclusion No. 18").
       const sameCode = hit.code && codeRef(hit.code).test(clause);
       if (WAIVER_LINE.test(clause) && (sameCode || carries(clause, terms))) return null;
+      // FIX-GR002: a buy-back exclusion (Excl17, Excl18) next to an add-on's cover line ("8. Parenthood: Covers Maternity Expenses ..." in the "Add on
+      // Covers" list) is the optional cover the reason already names ("covered only if your plan includes an optional maternity cover"), not a conflict.
+      // WHY only add-on lines: a base-plan or another plan's cover line ("We will cover Maternity Expenses", "Gold and Platinum Plan only") may be the
+      // person's own plan, so it still gives no verdict. WHY after the waiver check: an add-on line that waives the exclusion (any WAIVER_LINE form, or
+      // the same code in any printed form) still gives no verdict; this skips only the cover-verb conflict below.
+      if (hit.kind === 'buy_back' && line?.addOn === true) continue;
       if (hit.verdict === 'not_covered' && !coded && !line.excluded && carries(clause, terms) && COVER_VERB.test(clause)) return null;
       if (hit.verdict === 'covered' && hit.kind === 'benefit' && (coded || line.excluded) && carries(clause, terms)) return null;
     }
