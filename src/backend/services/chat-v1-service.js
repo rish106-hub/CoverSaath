@@ -21,7 +21,7 @@ import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
-import { guardTurnAnswer, quoteFrom } from './chat-answer-card.js';
+import { buildTurnCardDraft, guardTurnAnswer, quoteFrom } from './chat-answer-card.js';
 import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
@@ -42,7 +42,9 @@ import { listedConditionWait, listedWaitLead } from '../../features/insurance-ru
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
-import { isValidContact } from '../../features/chat-answer-guard/insurer-contact.js';
+import { isValidContact, pickInsurerContact } from '../../features/chat-answer-guard/insurer-contact.js';
+import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
+import { DEPENDS_CARD_VERDICTS } from '../../features/chat-answer-guard/depends-contact.js';
 import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
 import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
@@ -135,6 +137,8 @@ const WORDING_WAIT_RESERVE_MS = 12000;
 // T3.8e (M2 run): the turn deadline is 25 s but one model call may run 30 s, so a slow call used to time the whole turn out while a code answer was
 // ready. The router gets its own short budget, and an answer call must stop this long before the turn deadline so the code answer can still be served.
 export const ROUTER_BUDGET_MS = 8000;
+// dep-contact: the insurer contact lookup of a Depends answer (holding, insurer, cached contacts) gets this long; past it the answer goes out without the card.
+export const DEPENDS_CONTACT_BUDGET_MS = 1500;
 export const MODEL_ANSWER_RESERVE_MS = 4000;
 /**
  * True when a model answer rests only on stored facts of other topics than the one asked, although a stored fact of the asked topic exists and the
@@ -432,7 +436,7 @@ export function stripLeadingYesNo(text) {
   return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -442,6 +446,39 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
   // EXCL9: code-read Yes / No from one printed wording clause (clause-verdict.js). Needs the verdict switch too. Off unless exactly 'true'; off is byte-identical.
   const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
+  // dep-contact: the insurer contact card on a Depends answer. Off unless exactly "true"; off, every card is byte-identical to before.
+  const dependsContactOn = () => env.CHAT_DEPENDS_CONTACT_ENABLED === 'true' && Boolean(insurerContactLookup);
+
+  /**
+   * dep-contact: a Depends answer's card (verdict depends or partly_covered, same lead) again, now with the insurer's holder phone and e-mail (show_contact actions, the e-mail with a code-built
+   * draft). Runs only after the first guard pass released a depends or partly_covered card. The insurer is that of the one holding the card's sources cite (else the
+   * only holding in scope); no single holding, no insurer, no holder contact, a lookup error or a lookup past DEPENDS_CONTACT_BUDGET_MS gives null and
+   * the first card stands. The card is rebuilt from the same turn input (buildTurnCardDraft is deterministic; a verdict ask never carries a model
+   * headline, so guardTurnAnswer's headline retry never applied) and released only through guardAnswerCard, which attaches the values and the draft.
+   */
+  async function dependsContactCard({ householdId, turnInput, contacts, card, holdingIds, question }) {
+    const cited = [...new Set((card.sources ?? []).map(source => source.holdingId).filter(id => typeof id === 'string' && id.length > 0))];
+    const holdingId = cited.length === 1 ? cited[0] : cited.length === 0 && holdingIds.length === 1 ? holdingIds[0] : null;
+    if (holdingId === null || !holdingIds.includes(holdingId)) return null;
+    let timer;
+    let found = null;
+    try {
+      found = await Promise.race([
+        insurerContactLookup.forHolding({ householdId, holdingId }),
+        new Promise(resolve => { timer = setTimeout(() => resolve(null), DEPENDS_CONTACT_BUDGET_MS); }),
+      ]);
+    } catch { found = null; } finally { clearTimeout(timer); }
+    const list = Array.isArray(found?.contacts) ? found.contacts : [];
+    const phone = pickInsurerContact(list.filter(contact => contact?.kind === 'phone'), { use: 'holder' });
+    const email = pickInsurerContact(list.filter(contact => contact?.kind === 'email'), { use: 'holder' });
+    if (!phone && !email) return null;
+    const trusted = { ...contacts, ...(phone ? { [phone.id]: phone } : {}), ...(email ? { [email.id]: email } : {}) };
+    const draft = buildTurnCardDraft(turnInput);
+    const result = guardAnswerCard({ ...draft, mode: 'text', contacts: trusted,
+      dependsContact: { phoneId: phone?.id ?? null, emailId: email?.id ?? null, question, planName: found.planName ?? null } });
+    const added = result.released && result.card.verdict === card.verdict && result.card.actions.some(action => action.kind === 'show_contact' && (action.contactId === phone?.id || action.contactId === email?.id));
+    return added ? { card: result.card, released: true, failedChecks: [] } : null;
+  }
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
   // S7: PED context block on disease and case answers. Off unless exactly 'true'; off is byte-identical to before.
@@ -1631,6 +1668,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (!guarded.released && pointerLines.length > 0) {
                 text = NOMINEE_ANSWER; status = 'unknown'; sources = [];
                 guarded = guardTurnAnswer({ ...guardTurn, status, text, wording: [] }, { contacts: memoryAnswer?.contacts ?? {} });
+              }
+              // dep-contact: a released Depends answer to the owner's yes/no question may also show the insurer's phone and e-mail (and an e-mail draft).
+              // The answer text, status and sources never change; with no contact the first card stands.
+              if (dependsContactOn() && mayReadFacts && verdictAsk && guarded.released && DEPENDS_CARD_VERDICTS.includes(guarded.card.verdict)) {
+                const withContact = await dependsContactCard({ householdId, turnInput: guardTurn, contacts: memoryAnswer?.contacts ?? {}, card: guarded.card, holdingIds: context.holdingIds, question: storedMessage });
+                if (withContact) guarded = withContact;
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
               if ((verdictAsk || caseAnswer) && guarded.released) text = guarded.card.answer;

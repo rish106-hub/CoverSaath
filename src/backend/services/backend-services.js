@@ -32,7 +32,7 @@ import { createPolicyFactsService, POLICY_FACTS_JOB_KIND, policyFactsDedupeKey }
 import { NORMALISER_VERSION } from '../../features/policy-facts/normalisers.js';
 import { createNetworkHospitalService } from './network-hospital-service.js';
 import { NetworkHospitalRepository } from '../repositories/network-hospital-repository.js';
-import { createInsurerContacts } from './insurer-contacts.js';
+import { createHoldingContactLookup, createInsurerContacts } from './insurer-contacts.js';
 import { createHouseholdMemoryService } from './household-memory-service.js';
 import { createCoverProfileService } from './cover-profile-service.js';
 import { createHoldingProductService, DETECT_INSURER_JOB_KIND } from './holding-product-service.js';
@@ -206,7 +206,7 @@ export function createBackendServices(database, options = {}) {
   const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });
   const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
-  const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock, limitStore, analytics });
+  const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, insurerContactLookup: { forHolding: args => holdingContactLookup.forHolding(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock, limitStore, analytics });
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
   const householdApp = new HouseholdAppRepository(database, shared);
   const app = createHouseholdAppService({ access, appRepository: householdApp, consents, clock: options.clock });
@@ -254,6 +254,9 @@ export function createBackendServices(database, options = {}) {
   // The household cover memory (ADR 0041): one file across all holdings, rendered on demand, nothing stored (services/household-memory-service.js).
   const hospitalRepository = new NetworkHospitalRepository(database);
   const insurerContacts = createInsurerContacts({ referenceCache: referenceCacheRepository, client: options.referenceClient ?? null, env: options.env ?? process.env });
+  // Chat's Depends contact card (dep-contact) reads one holding's insurer contacts through this; chatV1 above holds it in a closure, used only under
+  // CHAT_DEPENDS_CONTACT_ENABLED exactly "true".
+  const holdingContactLookup = createHoldingContactLookup({ holdingRepository: holdingPipelineRepository, insurerOf: holding => networkHospitals.insurerOf(holding), insurerContacts });
   const householdMemory = createHouseholdMemoryService({
     database, holdingRepository: holdingPipelineRepository, holdings, repository: new MemoryDocumentRepository(database, shared), declarations, memoryFacts, premiums, households,
     policyDigests, insurerContacts, networkHospitals, hospitalRepository, personRecordRepository, userDataRepository, env: options.env ?? process.env, clock: options.clock,
