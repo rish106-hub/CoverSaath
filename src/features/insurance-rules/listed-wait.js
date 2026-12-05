@@ -38,4 +38,19 @@ export function listedConditionWait({ question, lines = [] }) {
   }
   return null;
 }
+// P1: the listed condition a question names, as { label, pattern } (pattern matches the printed word), or null. Same closed list as listedConditionWait.
+export function askedListedCondition(question) {
+  const named = new Set(CONDITIONS.filter(([, pattern]) => pattern.test(String(question ?? ''))).map(([, , printedWord]) => printedWord));
+  if (named.size !== 1) return null;
+  const [printedWord] = named;
+  return { label: printedWord, pattern: new RegExp(`\\b${printedWord.replace(/\s+/g, '\\s*')}`, 'i') };
+}
+// P1: a printed list row that names a condition, not a sub-limit, claim-document or amount line ("Cataract ... 25,000 per eye", "IOL sticker").
+// Item labels ("2.", "xviii.", "b)") are removed first, so a list's own numbering is not read as an amount.
+const ROW_LABELS = /(?:^|[\s(])(?:[a-z]|[ivxlc]{1,6}|\d{1,2})[.)]/gi;
+const NOT_A_LIST_ROW = /[%₹]|\brs\b|\binr\b|\blimit|\bsub-?limit|\bsticker|\binvoice|\bclaims?\b|\bper\s+eye\b|\bpayable\b|\bexcept\b/i;
+export const conditionListRow = line => { const text = String(line ?? '').replace(ROW_LABELS, ' '); return !/\d/.test(text) && !NOT_A_LIST_ROW.test(text); };
+// P1: a line that splits a specific-wait list into tiers: "24/36 months" or a tier sub-heading "ii. 36 Months waiting period".
+const WAIT_TIER = /\b\d{1,2}\s*\/\s*\d{1,2}\s*months?\b|^\s*\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s*\d{1,2}\s*months?\s+waiting\s+period\b/i;
+export const waitTierLine = line => WAIT_TIER.test(String(line ?? ''));
 export const listedWaitLead = label => `Your plan's wording lists ${label} under a waiting period:`; // FOR LEGAL REVIEW
