@@ -194,7 +194,7 @@ Multi-policy chat labels each model slot with the catalogue plan name; an unsafe
 
 Every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). The full table with what each flag gates is in [docs/STATE.md section 4](docs/STATE.md); settings are in [.env.example](.env.example).
 
-Chat flags in production, as last recorded on 2026-12-04 (prod runs `e5643f8`; the flags added or changed on main since then are not yet deployed):
+Chat flags in production, as last recorded on 2026-12-04. Code on prod is `7842712` since 2026-12-05; the deploy did not change any flag value:
 
 | Flag | Prod | Gates |
 | --- | --- | --- |
@@ -206,7 +206,7 @@ Chat flags in production, as last recorded on 2026-12-04 (prod runs `e5643f8`; t
 | `CHAT_ADMISSION_FOCUS_ENABLED` | off | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3) |
 | `CHAT_CLAUSE_VERDICT_ENABLED` | on | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions (on since 2026-12-04, #414) |
 | `CHAT_ANSWER_REPAIR_ENABLED` | off | Trim filler sentences instead of rejecting as `invalid_schema` |
-| `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); the consent fix is merged on main (#437, #444) but not deployed |
+| `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); the consent fix (#437, #444) is deployed since 2026-12-05; the flag stays off until the owner turns it on |
 | `CHAT_DEPENDS_CONTACT_ENABLED` | off | Insurer contact card with a prefilled e-mail on Depends answers (button text FOR LEGAL REVIEW) |
 
 ## 5. Run locally and test
@@ -260,7 +260,7 @@ Production is AWS only (ADR 0043). Every deploy needs explicit owner approval an
 
 As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); release board: issue [#372](https://github.com/rish106-hub/CoverSaath/issues/372).
 
-**Main is ahead of production.** Deployed prod is still `e5643f8`. Main carries the changes listed in section 8 for 2026-12-04 / 05 (#434-#452) and migration 083 (`insurer_replies`). The owner deploys main when ready, with the migration step in section 6 (`start.sh` does not run migrations).
+**Production matches main (deployed 2026-12-05).** Backend `7842712` with migration 083 (`insurer_replies`) applied, frontend `f73aec8`, FSS `b46e3a6`. Fresh backups were taken on both hosts first, rollback image tags `:pre-2026-12-05` are kept, and `smoke.sh` passed after each step. The `fss-ingest` image was not rebuilt (no runbook step).
 
 | Area | State |
 | --- | --- |
@@ -276,13 +276,13 @@ As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap:
 
 | Gate | State | Issue |
 | --- | --- | --- |
-| G1 Backend CI | Blocked: GitHub Actions billing is still blocked for the backend. Interim gate: pinned evals on local PostgreSQL 17 with `REQUIRE_POSTGRES=1`, plus an independent review for money, consent and AI changes. Frontend CI runs | [#417](https://github.com/rish106-hub/CoverSaath/issues/417) |
+| G1 Backend CI | Done: backend CI runs again since 2026-12-05 (billing restored); PRs merge on green `verify`, `static` and 8 test shards. Frontend CI runs | [#417](https://github.com/rish106-hub/CoverSaath/issues/417) |
 | G2 Chat strict fails | Open, not re-measured on 2026-12-05 | [#400](https://github.com/rish106-hub/CoverSaath/issues/400), [#338](https://github.com/rish106-hub/CoverSaath/issues/338) |
 | G3 Works beyond one insurer | **Run valid, gate not passed** (see below) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
 | G4 FSS data provenance, legal | Blocked: owner and legal | [#419](https://github.com/rish106-hub/CoverSaath/issues/419) |
 | G5 PED-aware setup | Open: `CHAT_PED_CONTEXT_ENABLED` off | [#392](https://github.com/rish106-hub/CoverSaath/issues/392) |
 | G6 Real-policy prod run | Open: owner upload | [#313](https://github.com/rish106-hub/CoverSaath/issues/313) |
-| G7 Consent and privacy | Code merged (#437, #444), not deployed; flag off | [#391](https://github.com/rish106-hub/CoverSaath/issues/391) |
+| G7 Consent and privacy | Code deployed 2026-12-05 (#437, #444); flag off | [#391](https://github.com/rish106-hub/CoverSaath/issues/391) |
 | G8 Legal review of user wording | Blocked: owner | [#420](https://github.com/rish106-hub/CoverSaath/issues/420) |
 | G9 Payments end to end | Blocked: owner | [#421](https://github.com/rish106-hub/CoverSaath/issues/421) |
 | G10 Account recovery | Open, not built | [#382](https://github.com/rish106-hub/CoverSaath/issues/382) |
@@ -324,7 +324,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS |
 | --- | --- | --- | --- |
-| 2026-12-05 | Multi-policy chat labels each slot with the catalogue plan name (#447, #452; issues #263, #448); model budget: zero-usage calls booked at the ceiling, thinking tokens counted, pre-dispatch release, idempotent memory settle (#449, #451; issues #351, #450). Not yet deployed | Setup screens RM3: cover profile from the real backend shape (#153), job rows and insurer logos (#154), "Your cover" first on Profile (#155), setup timings (#157); font longhands (#150) | — |
+| 2026-12-05 | Multi-policy chat labels each slot with the catalogue plan name (#447, #452; issues #263, #448); model budget: zero-usage calls booked at the ceiling, thinking tokens counted, pre-dispatch release, idempotent memory settle (#449, #451; issues #351, #450); styled answers keep "Rs." amounts whole (#455; G3 P4). Deployed 2026-12-05 (`7842712`) | Setup screens RM3: cover profile from the real backend shape (#153), job rows and insurer logos (#154), "Your cover" first on Profile (#155), setup timings (#157); font longhands (#150) | — |
 | 2026-12-04 / 05 | Sealed `insurer_replies` store with masking and erasure, migration 083 (#436; issue #425); feedback and NPS need analytics consent, withdrawal erases both, 403 `CONSENT_REQUIRED` (#437, #444; issue #391); stale registry snapshot refreshed on read (#435; issue #433); chunk-cap drops reported (#434; issue #431); v08-offline refusals exit with code 2 (#441); minimatch 11.0.10 (#442). Not yet deployed | — | — |
 | 2026-12-04 | Per-product multi-insurer chat eval harness (#427; issue #418); PDF sandbox preflight (#424); gr002 add-on and n036 answers (#423); Depends contact card behind `CHAT_DEPENDS_CONTACT_ENABLED` (#416); G3 Niva fixture label (#429); FSS ingest image and export page cap 200k (#428, #430). Prod `e5643f8` | — | — |
 | 2026-12-03 / 04 | Exclusion Yes / No from the insurer clause (#401-#413); strict V08 scorer, Depends lead only for real conditions, structured source pages, not-in-documents decline for wrong-topic answers, nominee pointer to the schedule (#414). Prod: #414 deployed, `CHAT_CLAUSE_VERDICT_ENABLED` on | — | — |
