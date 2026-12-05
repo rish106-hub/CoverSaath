@@ -31,8 +31,8 @@ const uncheckedInsurerRow = (extra = {}) => memoryRow({
 const ownRow = (factKey, value, extra = {}) => memoryRow({ id: `fact-own-${factKey}`, factKey, tier: 'own_pdf', status: 'extracted_unverified', value, ...extra });
 const confirmedRow = (factKey, value) => memoryRow({ id: `fact-conf-${factKey}`, factKey, tier: 'user_declaration', status: 'user_confirmed', value, captureMethod: 'user' });
 
-function createReviewedChat({ rows = [], reviewed = [reviewedRow()], links = { [HOLDING]: { householdId: HOUSEHOLD, versionId: VERSION } }, mayReadFacts = true, flag = 'true', conflicts = [], ownSources = new Map() } = {}) {
-  const calls = { listCurrent: [], listConflicts: 0 };
+function createReviewedChat({ rows = [], reviewed = [reviewedRow()], links = { [HOLDING]: { householdId: HOUSEHOLD, versionId: VERSION } }, mayReadFacts = true, flag = 'true', conflicts = [], ownSources = new Map(), throwOn = null } = {}) {
+  const calls = { listCurrent: [], listConflicts: 0, linkFor: 0 };
   const env = { MEMORY_ENABLED: 'true', CHAT_VERDICT_ENABLED: 'true', ...(flag === null ? {} : { REVIEWED_TERMS_ENABLED: flag }) };
   const holdingRepository = {
     async getHolding() { return { id: HOLDING, documentId: DOCUMENT }; },
@@ -43,8 +43,8 @@ function createReviewedChat({ rows = [], reviewed = [reviewedRow()], links = { [
     async linkedDocuments() { return []; },
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
-  const reviewedTerms = { async listCurrent(args) { calls.listCurrent.push(args); return reviewed.filter(row => row.fss_version_id === args.versionId && row.superseded_at == null); } };
-  const fssLinks = { async linkFor(holdingId) { return links[holdingId] ?? null; } };
+  const reviewedTerms = { async listCurrent(args) { calls.listCurrent.push(args); if (throwOn === 'listCurrent') throw new Error('terms read failed'); return reviewed.filter(row => row.fss_version_id === args.versionId && row.superseded_at == null); } };
+  const fssLinks = { async linkFor(holdingId) { calls.linkFor += 1; if (throwOn === 'linkFor') throw new Error('link read failed'); return links[holdingId] ?? null; } };
   const service = createChatV1Service({
     chatRepository: {
       async getThread() { return { id: 'thread-reviewed', householdId: HOUSEHOLD, holdingId: HOLDING }; },
@@ -123,6 +123,8 @@ test('(a) flag off: no repository call and the reply equals a service built with
   const bare = createReviewedChat({ rows, flag: 'omit-ports' });
   const [a, b, c] = [await off.ask(), await nonTrue.ask(), await bare.ask()];
   assert.deepEqual(off.calls.listCurrent, []);
+  assert.equal(off.calls.linkFor, 0);
+  assert.equal(nonTrue.calls.linkFor, 0);
   assert.deepEqual(nonTrue.calls.listCurrent, []);
   assert.deepEqual(a, c);
   assert.deepEqual(b, c);
@@ -228,4 +230,30 @@ test('(k) a non-owner member gets no reviewed facts and no repository call', asy
   const { answer } = await chat.ask();
   assert.deepEqual(chat.calls.listCurrent, []);
   assert.equal(JSON.stringify(answer).includes(INSURER_REVIEWED_LABEL), false);
+});
+
+test('F1 a throwing linkFor or listCurrent leaves the reply equal to flag off; a working read still serves', async () => {
+  const rows = [uncheckedInsurerRow()];
+  const base = await createReviewedChat({ rows, flag: null }).ask();
+  for (const throwOn of ['listCurrent', 'linkFor']) {
+    const chat = createReviewedChat({ rows, throwOn });
+    assert.deepEqual(await chat.ask(), base, throwOn);
+    assert.equal(chat.calls.linkFor, 1);
+  }
+  assert.equal((await createReviewedChat({ rows }).ask()).answer.card.verdict, 'not_covered');
+});
+
+test('F2 a personal_value row (sum_insured) is not served; a product_term row (waiting_ped) still is', () => {
+  const sumInsured = reviewedRow({ fact_key: 'sum_insured', value_json: { amountMinor: 100_000_000 } });
+  assert.deepEqual(overlay([], [sumInsured]).facts, []);
+  const waiting = overlay([], [reviewedRow({ fact_key: 'waiting_ped', value_json: { days: 1095 } })]);
+  assert.deepEqual(waiting.facts.map(item => item.factKey), ['waiting_ped']);
+});
+
+test('F3 a conflicting fact with an equal value and no pending conflict row is not replaced; a non-conflicting neighbour still is', () => {
+  const conflicting = fact('waiting_ped', { days: 1095 }, { status: 'conflicting' });
+  const kept = overlay([conflicting], [reviewedRow({ fact_key: 'waiting_ped', value_json: { days: 1095 } })]);
+  assert.deepEqual(kept.facts, [conflicting]);
+  assert.equal(kept.places.size, 0);
+  assert.deepEqual(overlay([fact('waiting_ped', { days: 1095 })], [reviewedRow({ fact_key: 'waiting_ped', value_json: { days: 1095 } })]).facts.map(item => item.status), ['reviewed_reference']);
 });

@@ -552,15 +552,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const pendingConflicts = await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true });
       if (reviewedTermsOn()) {
         // The version is the one the holding's FSS handoff matched, in this household only (same rule as fss-reference-facts.js linkedVersion); no link, nothing served.
-        const link = await fssLinks.linkFor(holdingId);
-        const versionId = link && link.householdId === householdId && link.versionId ? link.versionId : null;
-        if (versionId) {
-          const reviewed = await reviewedTerms.listCurrent({ versionId });
-          const overlaid = overlayReviewedTerms({ facts, reviewed, holdingId, conflictKeys: new Set(pendingConflicts.map(conflict => conflict.factKey)) });
-          facts.length = 0;
-          facts.push(...overlaid.facts);
-          for (const [id, place] of overlaid.places) places.set(id, place);
-        }
+        // A failing link or terms read skips the overlay for this holding: chat answers from the base facts, never fails because of reviewed terms.
+        try {
+          const link = await fssLinks.linkFor(holdingId);
+          const versionId = link && link.householdId === householdId && link.versionId ? link.versionId : null;
+          if (versionId) {
+            const reviewed = await reviewedTerms.listCurrent({ versionId });
+            const overlaid = overlayReviewedTerms({ facts, reviewed, holdingId, conflictKeys: new Set(pendingConflicts.map(conflict => conflict.factKey)) });
+            facts.length = 0;
+            facts.push(...overlaid.facts);
+            for (const [id, place] of overlaid.places) places.set(id, place);
+          }
+        } catch { /* base facts stay as they are */ }
       }
       // T3.6c: each open conflict also carries the owner's choices (one per reading), built from rows already loaded above (no new query).
       // chosenFactId on the resolve route is the candidate row id; a reading with several alternative values needs alternativeIndex, which the

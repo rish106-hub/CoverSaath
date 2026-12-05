@@ -26,7 +26,8 @@ const parsedValue = value => {
 function reviewedFactOf(row, holdingId) {
   const entry = getPolicyFactKey(row.fact_key);
   const value = parsedValue(row.value_json);
-  if (!entry || !value || typeof value !== 'object' || equalityKey(entry.type, value) === null) return null;
+  // Only insurer product terms are reviewed here; a personal value (sum insured, dates) is the person's own and is never served from a product table.
+  if (entry?.factClass !== 'product_term' || !value || typeof value !== 'object' || equalityKey(entry.type, value) === null) return null;
   const sourceId = `${REVIEWED_SOURCE_PREFIX}${row.id}`;
   const quote = typeof row.quote === 'string' ? row.quote : '';
   if (!quote) return null;
@@ -50,7 +51,8 @@ export function overlayReviewedTerms({ facts, reviewed, holdingId, conflictKeys 
     const built = reviewedFactOf(row, holdingId);
     if (!built) continue;
     const existing = merged.filter(fact => fact.holdingId === holdingId && fact.factKey === row.fact_key);
-    if (existing.some(fact => fact.status === 'user_confirmed' || fact.status === 'reviewed_reference')) continue;
+    // A conflicting reading is an unresolved dispute even when no conflict row is open: code does not pick a side.
+    if (existing.some(fact => fact.status === 'user_confirmed' || fact.status === 'reviewed_reference' || fact.status === 'conflicting')) continue;
     const entryType = built.fact.entry.type;
     const ownKept = existing.some(fact => fact.sourceTier !== 'ida_wording' && equalityKey(entryType, fact.value) !== equalityKey(entryType, built.fact.value));
     const ownEqualOrNull = existing.some(fact => fact.sourceTier !== 'ida_wording' && equalityKey(entryType, fact.value) === null);
