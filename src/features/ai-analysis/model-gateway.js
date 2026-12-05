@@ -12,6 +12,12 @@ import { isSealedModelInput, sealedInputCounts } from './privacy-evidence-gate.j
 
 const DEFAULT_LIMITS = Object.freeze({ maxInputBytes: 48_000, maxOutputTokens: 1_500, timeoutMs: 30_000, maxRetries: 0, maxReservationUsd: 0.05, maxConcurrentCalls: 3 });
 
+// A dispatched call always sends a non-empty prompt, so a real reading has inputTokens > 0. {0,0}, {0,n} or missing counts mean "usage unknown".
+function billedUsage(tokens) {
+  return tokens !== null && typeof tokens === 'object' && Number.isInteger(tokens.inputTokens) && Number.isInteger(tokens.outputTokens)
+    && tokens.inputTokens > 0 && tokens.outputTokens >= 0;
+}
+
 function fail(code, message) {
   throw Object.assign(new Error(message), { code });
 }
@@ -205,28 +211,34 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
           // other failure keeps it reserved, since the provider may have charged.
           const dispatched = acquired && error?.modelDispatched !== false;
           // Settle order, one budget.settle call each:
-          // (i) the failure reports real usage (a cut-off or unparsable answer, or a schema reject after a real answer): settle at that cost. A reported
-          //     cost above the reservation is settled at the reservation (the ledger never books more than it reserved), the real tokens and cost go on
-          //     the audit row, and the call ends as reservation_exceeded (as the success path does): further paid work must stop.
-          // (ii) dispatched, no usage, but the runner set a dispatch ceiling on the request (bytes sent x rates + full output cap): settle at the
-          //     ceiling, capped at the reservation. An estimate is never reservation_exceeded.
+          // (i) the failure reports a real reading (input tokens > 0, see billedUsage): settle at that cost. A reported cost above the reservation is
+          //     settled at the reservation (the ledger never books more than it reserved), the real tokens and cost go on the audit row, and the call
+          //     ends as reservation_exceeded (as the success path does): further paid work must stop.
+          // (ii) dispatched, but usage is zero, partial or missing (a zero reading is "unknown", never "free"), and the runner set a dispatch ceiling on
+          //     the request (bytes sent x rates + output cap + thinking allowance): settle at the larger of the ceiling and any reported cost, capped at
+          //     the reservation. An estimate is never reservation_exceeded.
           // (iii) otherwise a dispatched failure stays reserved (the provider may have charged) and an undispatched one is released.
-          const reported = dispatched && Number.isFinite(error?.usageCostUsd) && error.usageCostUsd >= 0 ? error.usageCostUsd : null;
-          const over = reported !== null && reported > reservation.amountUsd;
-          const actual = reported === null ? null : over ? reservation.amountUsd : reported;
-          const tokens = reported === null ? { inputTokens: 0, outputTokens: 0 } : error.usageTokens;
-          emit({ task, outcome: over ? 'reservation_exceeded' : GATEWAY_OUTCOME_CODES.has(error?.code) ? error.code : `provider_${providerErrorClass(error)}`, latencyMs: Date.now() - startedAt, dispatched, inputTokens: tokens.inputTokens, outputTokens: tokens.outputTokens, costUsd: reported ?? 0, ...gate, ...audit });
+          // The success path books the reported cost, but never below the ceiling estimate when the reading is not a real one.
+          const cost = dispatched && Number.isFinite(error?.usageCostUsd) && error.usageCostUsd >= 0 ? error.usageCostUsd : null;
+          const billed = cost !== null && billedUsage(error?.usageTokens);
+          const over = cost !== null && cost > reservation.amountUsd;
+          const tokens = billed ? error.usageTokens : { inputTokens: 0, outputTokens: 0 };
+          emit({ task, outcome: over ? 'reservation_exceeded' : GATEWAY_OUTCOME_CODES.has(error?.code) ? error.code : `provider_${providerErrorClass(error)}`, latencyMs: Date.now() - startedAt, dispatched, inputTokens: tokens.inputTokens, outputTokens: tokens.outputTokens, costUsd: cost ?? 0, ...gate, ...audit });
           const ceiling = request?.dispatchCeilingUsd;
-          if (actual !== null) await budget.settle(reservation, actual);
-          else if (dispatched && Number.isFinite(ceiling) && ceiling > 0) await budget.settle(reservation, Math.min(ceiling, reservation.amountUsd));
+          if (over) await budget.settle(reservation, reservation.amountUsd);
+          else if (billed) await budget.settle(reservation, cost);
+          else if (dispatched && Number.isFinite(ceiling) && ceiling > 0) await budget.settle(reservation, Math.min(Math.max(ceiling, cost ?? 0), reservation.amountUsd));
           else await budget.settle(reservation, dispatched ? null : 0, { failed: dispatched });
-          if (over) throw Object.assign(new Error('Actual model cost exceeded the reserved amount. Further paid work must stop.'), { code: 'reservation_exceeded', usageCostUsd: reported, usageTokens: error.usageTokens });
+          if (over) throw Object.assign(new Error('Actual model cost exceeded the reserved amount. Further paid work must stop.'), { code: 'reservation_exceeded', usageCostUsd: cost, usageTokens: error.usageTokens });
           throw error;
         } finally {
           if (acquired) release();
         }
         emit({ task, outcome: 'ok', latencyMs: result.metadata.latencyMs, dispatched: true, inputTokens: result.metadata.inputTokens, outputTokens: result.metadata.outputTokens, costUsd: result.metadata.costUsd, ...gate, ...audit, provider: result.metadata.provider, model: result.metadata.model });
-        await budget.settle(reservation, result.metadata.costUsd);
+        const okCeiling = request?.dispatchCeilingUsd;
+        const estimateUsd = Number.isFinite(okCeiling) && okCeiling > 0 ? Math.min(okCeiling, reservation.amountUsd) : reservation.amountUsd;
+        const bookedUsd = billedUsage(result.metadata) ? result.metadata.costUsd : Math.max(result.metadata.costUsd, estimateUsd);
+        await budget.settle(reservation, bookedUsd);
         if (result.metadata.costUsd > reservation.amountUsd) fail('reservation_exceeded', 'Actual model cost exceeded the reserved amount. Further paid work must stop.');
         return { ...result, reservation: structuredClone(reservation) };
       }
@@ -243,18 +255,27 @@ export function createMemoryBudget(maxUsd) {
   let reserved = 0;
   let spent = 0;
   let sequence = 0;
+  // Open reservation ids and the amount each really holds. Same semantics as the PostgreSQL ledger (UPDATE ... WHERE state = 'reserved'): a repeat
+  // or unknown id changes nothing, and the stored amount is released, never the amount the caller passes back.
+  const open = new Map();
   return Object.freeze({
     async reserve(amount, metadata) {
       if (spent + reserved + amount > maxUsd) return null;
       reserved += amount;
       sequence += 1;
-      return { id: `reservation-${sequence}`, amountUsd: amount, metadata: structuredClone(metadata) };
+      const id = `reservation-${sequence}`;
+      open.set(id, amount);
+      return { id, amountUsd: amount, metadata: structuredClone(metadata) };
     },
     async settle(reservation, actualCostUsd, { failed = false } = {}) {
-      if (failed || actualCostUsd === null) return;
+      if (failed || actualCostUsd === null) return false;
       positiveNumber(actualCostUsd, 'actualCostUsd', { allowZero: true });
-      reserved -= reservation.amountUsd;
+      const amount = open.get(reservation?.id);
+      if (amount === undefined) return false;
+      open.delete(reservation.id);
+      reserved -= amount;
       spent += actualCostUsd;
+      return true;
     },
     snapshot() { return { maxUsd, reservedUsd: reserved, spentUsd: spent, availableUsd: maxUsd - reserved - spent }; },
   });

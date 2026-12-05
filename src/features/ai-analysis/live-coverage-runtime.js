@@ -56,18 +56,27 @@ export function createBudgetScope(maxUsd) {
   let reservedUsd = 0;
   let spentUsd = 0;
   let sequence = 0;
+  // Open reservation ids and the amount each really holds, matching the PostgreSQL ledger: a repeat or unknown id settles nothing and the stored
+  // amount is released, never the amount the caller passes back.
+  const open = new Map();
   return {
     canReserve(amount) { return spentUsd + reservedUsd + amount <= maxUsd; },
     reserve(amount, metadata) {
       if (!this.canReserve(amount)) return null;
       reservedUsd += amount;
       sequence += 1;
-      return { id: `budget-${sequence}`, amountUsd: amount, metadata: structuredClone(metadata) };
+      const id = `budget-${sequence}`;
+      open.set(id, amount);
+      return { id, amountUsd: amount, metadata: structuredClone(metadata) };
     },
     settle(reservation, actualCostUsd, { failed = false } = {}) {
-      if (failed || actualCostUsd === null) return;
-      reservedUsd -= reservation.amountUsd;
+      if (failed || actualCostUsd === null) return false;
+      const amount = open.get(reservation?.id);
+      if (amount === undefined) return false;
+      open.delete(reservation.id);
+      reservedUsd -= amount;
       spentUsd += actualCostUsd;
+      return true;
     },
     snapshot() { return { maxUsd, reservedUsd, spentUsd, availableUsd: maxUsd - reservedUsd - spentUsd }; },
   };

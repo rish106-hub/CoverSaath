@@ -39,12 +39,20 @@ export const DISPATCH_CEILING_OVERHEAD_BYTES = 512;
 /**
  * The most a dispatched call could have been billed for the bytes really sent: input units at the input rate plus the full output cap at the
  * output rate, times the attempts the SDK may make. Used to settle a failed call that reported no usage, so a hold never stays reserved forever.
+ * `thinkingAllowanceTokens` is added to the output cap and billed at the output rate: thinking is documented to sit inside maxOutputTokens, but no
+ * billing data has confirmed it, so the ceiling over-books rather than under-books (default 0 keeps the plain formula).
  * Pure; never reads or returns prompt text.
  */
-export function dispatchCeilingUsd({ prompt, outputSchema, maxOutputTokens, maxRetries = 0, inputUsdPerMillion, outputUsdPerMillion }) {
+export function dispatchCeilingUsd({ prompt, outputSchema, maxOutputTokens, maxRetries = 0, thinkingAllowanceTokens = 0, inputUsdPerMillion, outputUsdPerMillion }) {
   const inputUnits = Buffer.byteLength(prompt.system, 'utf8') + Buffer.byteLength(prompt.evidence, 'utf8')
     + Buffer.byteLength(JSON.stringify(outputSchema ?? {}), 'utf8') + DISPATCH_CEILING_OVERHEAD_BYTES;
-  return (((inputUnits * inputUsdPerMillion) + (maxOutputTokens * outputUsdPerMillion)) * (1 + maxRetries)) / 1_000_000;
+  return (((inputUnits * inputUsdPerMillion) + ((maxOutputTokens + thinkingAllowanceTokens) * outputUsdPerMillion)) * (1 + maxRetries)) / 1_000_000;
+}
+
+/** Thinking tokens the ceiling allows on top of maxOutputTokens: the numeric thinkingBudget actually sent (Gemini 2.5), else the full output cap. */
+export function thinkingAllowanceTokens({ providerOptions, maxOutputTokens }) {
+  const budget = providerOptions?.google?.thinkingConfig?.thinkingBudget;
+  return Number.isInteger(budget) && budget >= 0 ? budget : maxOutputTokens;
 }
 
 function rate(value, label) {
@@ -66,27 +74,41 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
     if (!isGatewayRequest(request)) throw Object.assign(new Error('Model input did not come from the privacy gate.'), { code: 'ungated_model_input', modelDispatched: false });
     const { task, prompt, outputSchema, maxOutputTokens, maxRetries, abortSignal } = request;
     const startedAt = Date.now();
-    const providerOptions = providerOptionsFor(provider, task, { chatThinking, model });
-    const languageModel = await loadModel({ provider, model, modelVersion });
-    const agent = createAgent({
-      id: `knowvia-${task}`,
-      model: languageModel,
-      instructions: prompt.system,
-      tools: {},
-      stopWhen: isStepCount(1),
-      maxOutputTokens,
-      maxRetries,
-      // Lowest sampling temperature the provider accepts (prompt-pack.js): grounded extraction, not creative text.
-      ...samplingFor(provider),
-      // Gemini thinking control (prompt-pack.js providerOptionsFor, chosen by model family): thinking tokens count against maxOutputTokens.
-      ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
-      output: Output.object({ schema: jsonSchema(outputSchema) }),
-    });
-    let result;
+    let agent;
+    // Pre-dispatch block: nothing in here reaches the provider. A throw releases the reservation (modelDispatched: false).
     try {
+      const providerOptions = providerOptionsFor(provider, task, { chatThinking, model });
+      const languageModel = await loadModel({ provider, model, modelVersion });
+      agent = createAgent({
+        id: `knowvia-${task}`,
+        model: languageModel,
+        instructions: prompt.system,
+        tools: {},
+        stopWhen: isStepCount(1),
+        maxOutputTokens,
+        maxRetries,
+        // Lowest sampling temperature the provider accepts (prompt-pack.js): grounded extraction, not creative text.
+        ...samplingFor(provider),
+        // Gemini thinking control (prompt-pack.js providerOptionsFor, chosen by model family): thinking tokens count against maxOutputTokens.
+        ...(Object.keys(providerOptions).length > 0 ? { providerOptions } : {}),
+        output: Output.object({ schema: jsonSchema(outputSchema) }),
+      });
       // The ceiling rides on this per-call request, never on the error: one abort reason object can be thrown by several in-flight calls,
       // so a field on it would be last-write-wins and could under-count. It is not usage, so it stays out of usageCostUsd / usageTokens.
-      request.dispatchCeilingUsd = dispatchCeilingUsd({ prompt, outputSchema, maxOutputTokens, maxRetries, inputUsdPerMillion: inputRate, outputUsdPerMillion: outputRate });
+      request.dispatchCeilingUsd = dispatchCeilingUsd({
+        prompt,
+        outputSchema,
+        maxOutputTokens,
+        maxRetries,
+        thinkingAllowanceTokens: thinkingAllowanceTokens({ providerOptions, maxOutputTokens }),
+        inputUsdPerMillion: inputRate,
+        outputUsdPerMillion: outputRate,
+      });
+    } catch (error) {
+      throw Object.assign(error !== null && typeof error === 'object' ? error : new Error('Model setup failed before dispatch.', { cause: error }), { modelDispatched: false });
+    }
+    let result;
+    try {
       result = await agent.generate({ prompt: prompt.evidence, abortSignal });
     } catch (error) {
       // NoObjectGeneratedError carries the provider's usage: expose the real cost (numbers only) so the gateway can settle the call at it.
