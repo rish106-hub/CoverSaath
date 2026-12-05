@@ -13,7 +13,8 @@ CREATE TABLE IF NOT EXISTS public.insurer_replies (
   household_id text NOT NULL REFERENCES public.households(id),
   holding_id text NOT NULL REFERENCES public.policy_holdings(id) ON DELETE CASCADE,
   source_turn_id text REFERENCES public.chat_turns(id) ON DELETE SET NULL,
-  member_ids text[] NOT NULL DEFAULT '{}' CHECK (cardinality(member_ids) <= 10),
+  -- Plain member row ids (no `member:` prefix): member erasure matches the id exactly, so a prefixed id would never be erased.
+  member_ids text[] NOT NULL DEFAULT '{}' CHECK (cardinality(member_ids) <= 10 AND array_to_string(member_ids, ',') !~ ':'),
   topic_keys text[] NOT NULL CHECK (cardinality(topic_keys) <= 8),
   provenance text NOT NULL CHECK (provenance IN ('user_pasted')),
   status text NOT NULL CHECK (status = 'extracted_unverified'),

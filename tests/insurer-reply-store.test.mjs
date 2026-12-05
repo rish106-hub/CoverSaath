@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { InsurerReplyRepository, INSURER_REPLY_HOUSEHOLD_LIMIT, normaliseQuestion } from '../src/backend/repositories/insurer-reply-repository.js';
-import { maskReplyText, pickTopicKeys, MASK_MARKER } from '../src/features/insurer-reply/index.js';
+import { maskReplyText, pickTopicKeys, assertSafeToStore, MASK_MARKER } from '../src/features/insurer-reply/index.js';
 import { containsIdentifier } from '../src/features/chat-answer-guard/index.js';
 
 // Insurer reply store (T425a, migration 083, ADR 0047): sealed storage, masking, owner-only access, matching and immutability.
@@ -68,8 +68,46 @@ test('an ordinary signature block never makes a paste impossible, and the output
 test('the last pass masks leftover six-digit runs; text that is still unsafe is refused with INSURER_REPLY_UNSAFE', () => {
   const second = maskReplyText('code 111111 then code 222222 and later 333333 code');
   assert.equal(containsIdentifier(second.text), false);
-  // Ten digits split by line breaks hold no run of six, so no pass can remove them, and the text is refused.
-  assert.throws(() => maskReplyText('Call 98\n76\n54\n32\n10 today'), code('INSURER_REPLY_UNSAFE'));
+  // No input shape slips past the digit-run pass any more, so the refusal is proved on the guard itself: raw identifier-bearing text is refused.
+  for (const raw of ['Call 9876543210', 'Aadhaar 1234 5678 9012', 'PAN ABCDE1234F is mine', 'mail a@b.example.test', 'code 123456']) {
+    assert.throws(() => assertSafeToStore(raw), code('INSURER_REPLY_UNSAFE'), raw);
+  }
+  assert.doesNotThrow(() => assertSafeToStore('The cap is Rs 5,00,000 after 30 days.'));
+});
+
+// Fix round 1 (review of 0750959). Every row fires on the case it targets; the keep rows must stay untouched.
+const MUST_MASK = [
+  ['dot-separated mobile number', 'Phone 98765.43210', /\d/],
+  ['double-space mobile number', 'Call 98765  43210', /\d/],
+  ['Devanagari digits mobile number', 'phone \u096F\u096E\u096D\u096C\u096B\u096A\u0969\u0968\u0967\u0966', /\p{Nd}/u],
+  ['Devanagari digits Aadhaar-like', 'Aadhaar \u0967\u0968\u0969\u096A \u096B\u096C\u096D\u096E \u096F\u0966\u0967\u0968', /\p{Nd}/u],
+  ['PIN with a space inside the digits', 'Pin: 400 051', /\d/],
+  ['slash-joined reference number', '4016/12345678/00/000', /\d/],
+  ['mobile number split by a line break', 'Phone 98765\n43210', /\d/],
+];
+for (const [name, input, leftover] of MUST_MASK) {
+  test(`fix1 must-mask: ${name}`, () => {
+    let text = null;
+    try { ({ text } = maskReplyText(input)); } catch (error) { assert.equal(error.code, 'INSURER_REPLY_UNSAFE'); return; }
+    assert.doesNotMatch(text, leftover, text);
+    assert.ok(text.includes(MASK_MARKER));
+  });
+}
+test('fix1 must-mask: a slash-joined reference number goes whole', () => {
+  assert.equal(maskReplyText('4016/12345678/00/000').text, MASK_MARKER);
+});
+
+const MUST_KEEP = ['2026-03-12', '12-03-2026', '12.03.2026', '12-Mar-2026', '12 March 2026', 'Sum insured 10000000', 'Rs 5,00,000', 'Rs.50000', 'INR50000', 'Excl18', '12/03/2026', '30 days', 'Rs 500000'];
+for (const value of MUST_KEEP) {
+  test(`fix1 must-keep: ${value}`, () => {
+    const { text, maskedCount } = maskReplyText(`The cover shows ${value} as printed.`);
+    assert.ok(text.includes(value), `${value} was changed: ${text}`);
+    assert.equal(maskedCount, 0);
+  });
+}
+test('fix1: a 10-digit run after a currency word is still masked (the amount allowance stops at 9 digits)', () => {
+  assert.doesNotMatch(maskReplyText('Rs 9876543210 is the number').text, /\d/);
+  assert.doesNotMatch(maskReplyText('Sum insured 12345678901').text, /\d/);
 });
 
 test('empty, non-text and over-long replies are INVALID_REQUEST', () => {
@@ -126,11 +164,24 @@ test('a stored reply is sealed at rest, masked, and opened only by the repositor
   assert.deepEqual(raw.topic_keys, ['room_rent_limit']);
 });
 
-test('an unsafe reply writes nothing and a reply of 4000 characters is accepted', opts, async t => {
+test('an invalid reply writes nothing, a reply of 4000 characters is accepted and a mobile number is stored masked', opts, async t => {
   const s = await world(t);
-  await assert.rejects(s.replies.create({ ...s.base, replyText: 'Call 98\n76\n54\n32\n10 today' }), code('INSURER_REPLY_UNSAFE'));
+  await assert.rejects(s.replies.create({ ...s.base, replyText: 'a'.repeat(4001) }), code('INVALID_REQUEST'));
+  assert.equal(Number((await s.db.one('SELECT count(*) AS n FROM insurer_replies')).n), 0);
   await s.replies.create({ ...s.base, replyText: 'a'.repeat(4000) });
-  assert.equal(Number((await s.db.one('SELECT count(*) AS n FROM insurer_replies')).n), 1);
+  const masked = await s.replies.create({ ...s.base, replyText: 'Phone 98765.43210 and \u096F\u096E\u096D\u096C\u096B\u096A\u0969\u0968\u0967\u0966' });
+  assert.doesNotMatch(masked.replyText, /\p{Nd}/u);
+  assert.equal(Number((await s.db.one('SELECT count(*) AS n FROM insurer_replies')).n), 2);
+});
+
+test('fix1 F3: member ids are stored without the member: prefix, and an id with a colon is refused', opts, async t => {
+  const s = await world(t);
+  const saved = await s.replies.create({ ...s.base, memberIds: [`member:${s.a.member}`] });
+  assert.deepEqual(saved.memberIds, [s.a.member]);
+  await assert.rejects(s.replies.create({ ...s.base, memberIds: ['decl:x1'] }), code('INSURER_REPLY_INVALID'));
+  await assert.rejects(s.replies.create({ ...s.base, memberIds: ['member:member:x'] }), code('INSURER_REPLY_INVALID'));
+  await assert.rejects(s.handle.pool.query("UPDATE insurer_replies SET member_ids = '{a:b}'"), /immutable/);
+  assert.equal((await s.replies.list({ householdId: s.a.household, adultId: s.a.adult })).length, 1);
 });
 
 test('consent: no grant, a revoked grant and another adult\'s grant all refuse the write and leave no row', opts, async t => {
@@ -173,7 +224,7 @@ test('a row is immutable: UPDATE is refused, but deleting the source turn keeps 
 test('a second paste for the same turn replaces the first only when asked; otherwise the unique index refuses it', opts, async t => {
   const s = await world(t);
   const first = await s.replies.create({ ...s.base, sourceTurnId: s.exchange.assistantTurnId, replyText: 'First reply text.' });
-  await assert.rejects(s.replies.create({ ...s.base, sourceTurnId: s.exchange.assistantTurnId, replyText: 'Second reply text.' }), /duplicate key|insurer_replies_one_per_turn/);
+  await assert.rejects(s.replies.create({ ...s.base, sourceTurnId: s.exchange.assistantTurnId, replyText: 'Second reply text.' }), code('INSURER_REPLY_DUPLICATE'));
   const second = await s.replies.create({ ...s.base, sourceTurnId: s.exchange.assistantTurnId, replyText: 'Second reply text.', replaceSourceTurn: true });
   assert.notEqual(second.id, first.id);
   const list = await s.replies.list({ householdId: s.a.household, adultId: s.a.adult });

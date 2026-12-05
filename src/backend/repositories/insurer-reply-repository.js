@@ -55,6 +55,9 @@ export class InsurerReplyRepository {
     if (sourceTurnId !== null) str(sourceTurnId, 'sourceTurnId', 100);
     if (receivedOn !== null && !isDay(receivedOn)) invalid('receivedOn is invalid.');
     if (!Array.isArray(topicKeys) || !Array.isArray(memberIds)) invalid('topicKeys and memberIds are invalid.');
+    // A trace cites members as `member:<id>`; member erasure matches the plain id, so the prefix is stripped here and any other colon is refused.
+    const plainMemberIds = memberIds.map(id => (typeof id === 'string' ? id.replace(/^member:/, '') : id));
+    if (plainMemberIds.some(id => typeof id !== 'string' || !id || id.includes(':'))) fail('INSURER_REPLY_INVALID', 'memberIds are invalid.', 400);
     const masked = maskReplyText(replyText);
     const db = this.database;
     const at = this.clock().toISOString();
@@ -68,9 +71,10 @@ export class InsurerReplyRepository {
       try {
         await db.run(`INSERT INTO ${TABLE} (id, household_id, holding_id, source_turn_id, member_ids, topic_keys, provenance, status, question_enc, reply_text_enc, received_on, masked_count, consent_grant_id, created_by_adult_id, created_at)
           VALUES (?, ?, ?, ?, CAST(? AS text[]), CAST(? AS text[]), 'user_pasted', 'extracted_unverified', ?, ?, ?, ?, ?, ?, ?)`,
-        [rowId, householdId, holdingId, sourceTurnId, memberIds, topicKeys, this.crypto.seal(TABLE, 'question_enc', rowId, question), this.crypto.seal(TABLE, 'reply_text_enc', rowId, masked.text), receivedOn, masked.maskedCount, consentGrantId, adultId, at]);
+        [rowId, householdId, holdingId, sourceTurnId, plainMemberIds, topicKeys, this.crypto.seal(TABLE, 'question_enc', rowId, question), this.crypto.seal(TABLE, 'reply_text_enc', rowId, masked.text), receivedOn, masked.maskedCount, consentGrantId, adultId, at]);
       } catch (error) {
         if (/insurer reply must match/.test(String(error?.message))) notFound();
+        if (/insurer_replies_one_per_turn/.test(String(error?.message)) || (error?.code === '23505' && /one_per_turn/.test(String(error?.constraint ?? error?.cause?.constraint ?? '')))) fail('INSURER_REPLY_DUPLICATE', 'This answer already has a saved insurer reply.', 409);
         throw error;
       }
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'insurer_reply.created', resourceType: 'insurer_reply', resourceId: rowId, payload: { maskedCount: masked.maskedCount } });

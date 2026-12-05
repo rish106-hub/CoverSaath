@@ -159,3 +159,12 @@ test('insurer reply: deleting the holding itself removes it through the foreign 
   await s.db.run('DELETE FROM policy_holdings WHERE id = ?', [s.holding.id]);
   assert.equal(await s.remaining(), 0);
 });
+
+test('insurer reply: a reply created with a member: prefixed id is erased with that member (fix1 F3)', opts, async t => {
+  const s = await replyWorld(t);
+  await insert(s.handle.pool, 'household_members', { id: 'dep-p', household_id: s.a.household, adult_user_id: null, member_kind: 'dependent' });
+  await s.add({ memberIds: ['member:dep-p'] });
+  const counts = await s.db.transaction(() => eraseMemoryForMember(s.db, { householdId: s.a.household, memberId: 'dep-p' }));
+  assert.equal(counts.insurerReplies, 1);
+  assert.equal(await s.remaining(), 0);
+});
