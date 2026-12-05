@@ -823,3 +823,9 @@ test('T2-4: exclusion codes compare without spaces; numbers stay strict', () => 
   // Out of scope: a code followed by more digits ("excl 180") also matches "Excl18"; documented, not fixed here.
   assert.equal(has('excl 180', 'Excl18'), true);
 });
+test('T2-6: keyOk accepts the claim line on an unanswerable item only', () => {
+  const unanswerable = { id: 't', question: 'Will my claim be approved?', answerable: 'unanswerable', expected: {}, evidence: [] };
+  assert.equal(keyOk(unanswerable, CLAIM_LINE_REPLY), true);
+  // A wording yes/no item gets no credit through the claim line; false as on origin/main's scorer.
+  assert.equal(keyOk(yn(true), CLAIM_LINE_REPLY), false);
+});
