@@ -113,6 +113,11 @@ export const DATA_REGISTRY = Object.freeze({
   member_declarations: entry('profile_intake',
     { health_or_policy_content: ['label_enc'], demographic: ['declared_on'] },
     ['id', 'household_id', 'member_id', 'holding_id', 'kind', 'declared_to_insurer', 'document_id', 'consent_grant_id', 'declared_by_adult_id', 'revision', 'created_at', 'updated_at']),
+  // Replies from an insurer that an owner pastes beside a Depends answer (migration 083, ADR 0047): the question copy and the masked reply text are
+  // sealed. The row is the person's own addition under their profile_intake grant; it never changes a verdict. FOR LEGAL REVIEW.
+  insurer_replies: entry('profile_intake',
+    { health_or_policy_content: ['question_enc', 'reply_text_enc', 'received_on'] },
+    ['id', 'household_id', 'holding_id', 'source_turn_id', 'member_ids', 'topic_keys', 'provenance', 'status', 'masked_count', 'consent_grant_id', 'created_by_adult_id', 'created_at']),
   // Who is insured under a holding and the conditions its schedule lists for them (migration 076): the printed name, listed conditions and
   // insured-since are sealed. FOR LEGAL REVIEW: family members' names and conditions, children included.
   // Two purposes: rows read from a document rest on the document_processing (reading) grant and the store re-checks it on write; owner-added

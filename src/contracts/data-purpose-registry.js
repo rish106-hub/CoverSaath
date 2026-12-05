@@ -189,6 +189,16 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
+  // Insurer replies (migration 083, ADR 0047): a pasted reply is masked, then sealed with the question it answers; both go with the profile_intake grant,
+  // the holding, a member in member_ids and the household (memory-erasure.js). FOR LEGAL REVIEW: the notice does not name insurer replies yet.
+  table('insurer_replies.question_enc', {
+    category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    childData: 'possible', erasure: ERASE.memory,
+  }),
+  table('insurer_replies.reply_text_enc', {
+    category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
+    childData: 'possible', erasure: ERASE.memory,
+  }),
   // holding_members (migration 076) serves two purposes: a row read from a document rests on the document_processing (reading) grant, which
   // replaceRead re-checks on write; the owner's confirmation of that row and an owner-added row rest on profile_intake. FOR LEGAL REVIEW.
   table('holding_members.printed_name_enc', {

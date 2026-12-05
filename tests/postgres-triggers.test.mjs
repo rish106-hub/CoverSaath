@@ -1445,6 +1445,45 @@ test('payment events accept only the five allowed event types and reject refund 
   assert.equal((await one(pool, 'SELECT count(*)::int AS n FROM payment_events')).n, 5);
 });
 
+test('insurer replies need an active owner, their own holding, grant and assistant turn, and never change (migration 083)', postgresTestOptions(), async t => {
+  const { pool, a, b } = await worlds(t);
+  await insert(pool, 'policy_holdings', { id: 'h-ir-a', household_id: a.household, document_id: a.document });
+  await insert(pool, 'policy_holdings', { id: 'h-ir-b', household_id: b.household, document_id: b.document });
+  await insert(pool, 'chat_threads', { id: 't-ir-a', household_id: a.household, holding_id: 'h-ir-a', created_by_adult_id: a.adult });
+  await insert(pool, 'chat_turns', { id: 'u-ir-user', household_id: a.household, thread_id: 't-ir-a', turn_index: 0 });
+  await insert(pool, 'chat_turns', { id: 'u-ir-assistant', household_id: a.household, thread_id: 't-ir-a', turn_index: 1, role: 'assistant', intent: 'coverage_question', answer_source: 'deterministic' });
+  const member = await addAdult(pool, a.household, 'ir-member', { role: 'member' });
+  const sealed = 'enc2.k1.AAAA.BBBB.CCCC';
+  const reply = (id, overrides = {}) => {
+    const row = {
+      id, household_id: a.household, holding_id: 'h-ir-a', source_turn_id: null, member_ids: '{}', topic_keys: '{room_rent_limit}', provenance: 'user_pasted', status: 'extracted_unverified',
+      question_enc: sealed, reply_text_enc: sealed, received_on: null, masked_count: 0, consent_grant_id: a.consent, created_by_adult_id: a.adult, created_at: at, ...overrides,
+    };
+    const columns = Object.keys(row);
+    return pool.query(`INSERT INTO insurer_replies (${columns.join(', ')}) VALUES (${columns.map((_, index) => `$${index + 1}`).join(', ')})`, columns.map(column => row[column]));
+  };
+  await rejects(reply('ir-non-owner', { created_by_adult_id: member }), 'insurer reply must be added by an active owner of the household');
+  await rejects(reply('ir-foreign-adult', { created_by_adult_id: b.adult }), 'insurer reply must be added by an active owner of the household');
+  await rejects(reply('ir-foreign-holding', { holding_id: 'h-ir-b' }), 'insurer reply must match a holding of its household');
+  await rejects(reply('ir-user-turn', { source_turn_id: 'u-ir-user' }), 'insurer reply must match an assistant turn of its household');
+  await rejects(reply('ir-foreign-grant', { consent_grant_id: b.consent }), 'insurer reply must use a consent grant of its household');
+  await rejects(reply('ir-bad-key', { topic_keys: '{Not A Key}' }), 'insurer reply topic keys must be registry-shaped names');
+  await assert.rejects(reply('ir-plain', { reply_text_enc: 'plain text' }), /violates check constraint/);
+  await assert.rejects(reply('ir-provenance', { provenance: 'insurer_sent' }), /violates check constraint/);
+  await assert.rejects(reply('ir-status', { status: 'verified' }), /violates check constraint/);
+  await assert.rejects(reply('ir-many-keys', { topic_keys: '{aaa,bbb,ccc,ddd,eee,fff,ggg,hhh,iii}' }), /violates check constraint/);
+  await reply('ir-1', { source_turn_id: 'u-ir-assistant' });
+  await assert.rejects(reply('ir-dup-turn', { source_turn_id: 'u-ir-assistant' }), /insurer_replies_one_per_turn|duplicate key/);
+  proves('insurer_replies_scope_insert');
+  await rejects(pool.query("UPDATE insurer_replies SET masked_count = 3 WHERE id = 'ir-1'"), 'insurer reply is immutable: delete it and add a new one');
+  await rejects(pool.query("UPDATE insurer_replies SET holding_id = 'h-ir-b' WHERE id = 'ir-1'"), 'insurer reply is immutable: delete it and add a new one');
+  await rejects(pool.query("UPDATE insurer_replies SET source_turn_id = NULL, reply_text_enc = 'enc2.k1.AAAA.BBBB.DDDD' WHERE id = 'ir-1'"), 'insurer reply is immutable: delete it and add a new one');
+  // The one allowed change: the foreign key SET NULL when the source turn goes with its thread.
+  await pool.query("DELETE FROM chat_threads WHERE id = 't-ir-a'");
+  assert.equal((await pool.query("SELECT source_turn_id FROM insurer_replies WHERE id = 'ir-1'")).rows[0].source_turn_id, null);
+  proves('insurer_replies_immutable');
+});
+
 test('every critical trigger and every catalog trigger has a PostgreSQL behaviour test', postgresTestOptions(), async t => {
   const { pool } = await useTestDatabase(t);
   const catalog = (await pool.query("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname")).rows.map(row => row.tgname);

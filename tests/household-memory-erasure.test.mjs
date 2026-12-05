@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
-import { eraseMemoryForDocuments } from '../src/backend/repositories/memory-erasure.js';
+import { eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold, eraseMemoryForMember } from '../src/backend/repositories/memory-erasure.js';
+import { InsurerReplyRepository } from '../src/backend/repositories/insurer-reply-repository.js';
 
 // Erasure of chat threads that cite a declaration, payment, due or member (retrieval_traces.chunk_ids `decl:`, `pay:`, `due:`, `member:`).
 // Priya's rule: when a declaration or payment is edited or deleted, or consent is revoked, no old chat answer quoting it may survive.
@@ -92,4 +93,69 @@ test('a memory-served thread citing contact and hospital ids is deleted when the
   await expectErased(t, s => [`contact:k-phone`, `hosp:ins-one`, `member:${s.a.member}`],
     s => s.db.transaction(() => eraseMemoryForDocuments(s.db, { householdId: s.a.household, documentIds: [s.a.document] })),
     s => [s.holding.id]);
+});
+
+// T425a (migration 083, ADR 0047): a pasted insurer reply is erased by every path that erases the memory it hangs on. Each row seeds the reply
+// under the profile_intake grant, runs one path through its real function, and checks the row is gone and counted; another row of the same
+// household that the path must not touch survives.
+async function replyWorld(t) {
+  const s = await world(t);
+  await insert(s.handle.pool, 'consent_scopes', { id: 'scope-pi-erasure', consent_grant_id: s.a.profileGrant, resource_type: 'profile_field', action: 'collect', data_category: 'health_or_policy_content', recipient: null });
+  const replies = new InsurerReplyRepository(s.db, { households: s.services.households, audit: s.services.audit });
+  const add = (extra = {}) => replies.create({ householdId: s.a.household, adultId: s.a.adult, holdingId: s.holding.id, topicKeys: ['room_rent_limit'], question: 'synthetic question', replyText: 'synthetic reply text', consentGrantId: s.a.profileGrant, ...extra });
+  const remaining = async () => Number((await s.db.one('SELECT count(*) AS n FROM insurer_replies WHERE household_id = ?', [s.a.household])).n);
+  return { ...s, replies, add, remaining };
+}
+
+test('insurer reply: revoking its profile_intake grant deletes it and counts it', opts, async t => {
+  const s = await replyWorld(t);
+  await s.add();
+  assert.equal(await s.remaining(), 1);
+  const counts = await s.db.transaction(() => eraseMemoryForConsentGrant(s.db, { householdId: s.a.household, consentGrantId: s.a.profileGrant }));
+  assert.equal(counts.insurerReplies, 1);
+  assert.equal(await s.remaining(), 0);
+});
+
+test('insurer reply: a real revoke of the profile_intake grant deletes it, a revoke of another grant leaves it', opts, async t => {
+  const s = await replyWorld(t);
+  await insert(s.handle.pool, 'consent_grants', { id: 'cr-other', household_id: s.a.household, subject_adult_id: s.a.adult, purpose: 'coverage_reconstruction' });
+  await s.add();
+  await s.services.consents.revoke({ grantId: 'cr-other', revokedByAdultId: s.a.adult, reason: 'test' });
+  assert.equal(await s.remaining(), 1, 'the chat grant revoke leaves the reply and its question');
+  await s.services.consents.revoke({ grantId: s.a.profileGrant, revokedByAdultId: s.a.adult, reason: 'test' });
+  assert.equal(await s.remaining(), 0);
+});
+
+test('insurer reply: household erasure deletes it and counts it', opts, async t => {
+  const s = await replyWorld(t);
+  await s.add();
+  const counts = await s.db.transaction(() => eraseMemoryForHousehold(s.db, { householdId: s.a.household }));
+  assert.equal(counts.insurerReplies, 1);
+  assert.equal(await s.remaining(), 0);
+});
+
+test('insurer reply: erasing the holding document deletes it and counts it', opts, async t => {
+  const s = await replyWorld(t);
+  await s.add();
+  const counts = await s.db.transaction(() => eraseMemoryForDocuments(s.db, { householdId: s.a.household, documentIds: [s.a.document] }));
+  assert.equal(counts.insurerReplies, 1);
+  assert.equal(await s.remaining(), 0);
+});
+
+test('insurer reply: removing a member deletes the replies that cited them and leaves the others', opts, async t => {
+  const s = await replyWorld(t);
+  await insert(s.handle.pool, 'household_members', { id: 'dep-r', household_id: s.a.household, adult_user_id: null, member_kind: 'dependent' });
+  await s.add({ memberIds: ['dep-r'], replyText: 'about the dependant' });
+  await s.add({ memberIds: [s.a.member], replyText: 'about the owner' });
+  await s.add({ replyText: 'about nobody' });
+  const counts = await s.db.transaction(() => eraseMemoryForMember(s.db, { householdId: s.a.household, memberId: 'dep-r' }));
+  assert.equal(counts.insurerReplies, 1);
+  assert.equal(await s.remaining(), 2);
+});
+
+test('insurer reply: deleting the holding itself removes it through the foreign key backstop', opts, async t => {
+  const s = await replyWorld(t);
+  await s.add();
+  await s.db.run('DELETE FROM policy_holdings WHERE id = ?', [s.holding.id]);
+  assert.equal(await s.remaining(), 0);
 });

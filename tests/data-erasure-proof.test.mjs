@@ -72,6 +72,10 @@ test('household erasure: nothing left but content-free tombstones; other househo
     // S5c: the once-per-adult NPS prompt state (migration 082); household erasure must delete it.
     await handle.pool.query(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, shown_at, created_at, updated_at)
       VALUES ($1, $2, 3, '2026-10-16T10:00:00.000Z', '2026-10-16T10:00:00.000Z', '2026-10-16T10:00:00.000Z')`, [world.adult, world.household]);
+    // T425a: one sealed insurer reply (migration 083) on the holding, carrying the canary in both sealed columns; household erasure must delete it.
+    await handle.pool.query(`INSERT INTO insurer_replies (id, household_id, holding_id, member_ids, topic_keys, provenance, status, question_enc, reply_text_enc, masked_count, consent_grant_id, created_by_adult_id, created_at)
+      VALUES ($1, $2, $3, '{}', '{room_rent_limit}', 'user_pasted', 'extracted_unverified', $4, $5, 0, $6, $7, '2026-10-16T10:00:00.000Z')`,
+    [`irep-${key}`, world.household, world.holding, `enc2.k1.${world.canaryPrefix}-q`, `enc2.k1.${world.canaryPrefix}-r`, world.consent, world.adult]);
   }
   // Non-vacuous: every scoped, non-global store has rows before.
   const before = await scopedCounts(db, a.household);

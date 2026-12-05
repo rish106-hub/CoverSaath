@@ -31,6 +31,7 @@ export { HoldingProductRepository } from './holding-product-repository.js';
 export { PolicyHoldingRepository } from './policy-holding-repository.js';
 export { MemoryFactRepository } from './memory-fact-repository.js';
 export { DeclarationRepository } from './declaration-repository.js';
+export { InsurerReplyRepository } from './insurer-reply-repository.js';
 export { PremiumRepository } from './premium-repository.js';
 export { ProviderCallRepository } from './provider-call-repository.js';
 export { MemoryChunkRepository } from './memory-chunk-repository.js';
