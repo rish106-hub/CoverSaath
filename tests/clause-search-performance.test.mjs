@@ -8,7 +8,7 @@ import { queryTerms, scoreClause, stem } from '../src/backend/repositories/claus
 
 const pgOptions = postgresTestOptions();
 
-// Review fix (ADR 0013, D6): searching sealed clauses happens in the application, so it must be bounded in work and must not
+// Review fix: searching sealed clauses happens in the application, so it must be bounded in work and must not
 // hold the event loop. Synthetic text only.
 
 const VOCABULARY = ('hospital room rent ambulance maternity cataract waiting period exclusion sublimit copayment deductible '

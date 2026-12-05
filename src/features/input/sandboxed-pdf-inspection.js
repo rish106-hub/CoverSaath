@@ -5,7 +5,7 @@ import { DocumentIntakeError, MAX_DOCUMENT_BYTES } from './contracts.js';
 import { PDF_INSPECTION_LIMITS } from './pdf-inspection.js';
 
 // Runs inspectPdf in a separate Node process so the API process never parses untrusted PDF
-// structure (ADR 0005 amendment). This is process isolation plus the Node permission model,
+// structure. This is process isolation plus the Node permission model,
 // not an operating-system sandbox: there is no seccomp, namespace, cgroup or rlimit. Every
 // failure (spawn error, crash, signal, non-zero exit, timeout, oversized or malformed output)
 // rejects the upload. Nothing here ever reports a file as clean without a valid child result.

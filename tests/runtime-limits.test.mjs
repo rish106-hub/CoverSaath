@@ -10,7 +10,7 @@ import { createMemoryBudget, createModelGateway } from '../src/features/ai-analy
 import { sealedCoverageInput } from './support/sealed-input.mjs';
 import { createApiServer } from '../src/server/server.js';
 
-// ADR 0014: request limit and model spend cap shared through PostgreSQL. Synthetic values only.
+// Request limit and model spend cap shared through PostgreSQL. Synthetic values only.
 const hmacKey = randomBytes(32);
 const count = async (db, table) => Number((await db.one(`SELECT count(*) AS count FROM ${table}`)).count);
 

@@ -1,7 +1,7 @@
-// Picks the cited lines of the Household Cover Memory that answer one personal question (ADR 0041). It exists so chat can answer
+// Picks the cited lines of the Household Cover Memory that answer one personal question. It exists so chat can answer
 // "whom do I call for a claim", "when is renewal" and "who is covered" from code-owned lines, with no model call: the intent is a
 // closed set of regexes, the lines come from the composed memory, and only lines whose id the composer itself cited are returned.
-// Pure: no I/O, no model, no clock. Declaration lines are never selected (declarations stay out of chat answers, ADR 0040 D7).
+// Pure: no I/O, no model, no clock. Declaration lines are never selected (declarations stay out of chat answers).
 
 const INTENT_PATTERNS = Object.freeze([
   // Narrow phrases, each with a veto: "call a doctor", "my phone number" or "renewal waiting period" are not lookups of the insurer's contact or renewal date.
@@ -77,7 +77,7 @@ export function memoryIntent(question) {
   return null;
 }
 
-// Strict whole-question matcher for the S4 flag (ADR 0046). The loose INTENT_PATTERNS accept a trigger word anywhere, so a deny-list veto can
+// Strict whole-question matcher for the S4 flag. The loose INTENT_PATTERNS accept a trigger word anywhere, so a deny-list veto can
 // never be complete ("who is covered for cataract", "hospital helpline"). Here every sentence of the question must be accounted for by a
 // full-match pattern, or by a claim-how-to preamble that is only allowed next to a target sentence. Anything else returns null and keeps its old answer.
 const STRICT_PREAMBLES = Object.freeze([

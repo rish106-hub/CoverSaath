@@ -1,4 +1,4 @@
-// Paid policy slots (migration 067, ADR 0042). Off unless PAYMENTS_ENABLED is exactly "true" (status still answers, with enabled false).
+// Paid policy slots (migration 067). Off unless PAYMENTS_ENABLED is exactly "true" (status still answers, with enabled false).
 //   GET  /api/v1/households/{id}/policy-slots[?orderId=]  -> 200 { enabled, used, allowed, canAdd, pricePaise, currency, order }
 //        order is null, or { orderId, status, paid } for that order of this household (400 PAYMENT_ORDER_ID_INVALID, 404 PAYMENT_ORDER_NOT_FOUND)
 //   POST /api/v1/households/{id}/policy-slots/orders      optional { planId } -> 201 { orderId, amountPaise, currency, keyId, planId, reused: false }

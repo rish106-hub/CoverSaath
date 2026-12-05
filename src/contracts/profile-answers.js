@@ -1,4 +1,4 @@
-// User-stated profile answers (run E1a, ADR 0013). A small closed list of questions the dashboard asks (who is covered,
+// User-stated profile answers (run E1a). A small closed list of questions the dashboard asks (who is covered,
 // where the user lives, the renewal month, a few yes/no answers). No free text beyond a city or state name, no diagnoses,
 // no identity numbers. These answers are what the user told us: they are NOT evidence from a document and NOT model
 // output, so they carry no evidence state and are never shown as confirmed.

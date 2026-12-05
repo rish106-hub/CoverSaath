@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createInsuranceDataClient, REFERENCE_ENDPOINTS, SERVICE_ENDPOINTS, ReferenceDataError } from '../../integrations/index.js';
 import { cacheKeyFor, signatureFor } from './reference-data-port.js';
 
-// Reference-data import (ADR 0021, option d): loads PUBLIC reference responses from a local JSON file straight into the
+// Reference-data import (option d): loads PUBLIC reference responses from a local JSON file straight into the
 // D3 reference cache (migration 033), so the ReferenceDataPort can serve them with no second service running. The file
 // holds responses in the insurance-data-api shape, keyed by an allow-listed endpoint and its parameters:
 //   { "format": "reference-import-v1", "data_class": "synthetic", "entries": [

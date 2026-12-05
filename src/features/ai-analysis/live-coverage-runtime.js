@@ -85,7 +85,7 @@ export function createBudgetScope(maxUsd) {
 // One project budget shared by every live model path (analysis and policy structuring), so
 // ORCHESTRATION_PROJECT_BUDGET_USD caps their total. Created on first live use. By default the budget lives in this
 // process; pass `ledger` ({ reserveBudget, settleBudget, budgetSnapshot }, see RuntimeLimitsRepository) and the cap is
-// kept in the database instead, so it holds across machines and restarts (ADR 0014). Scope methods are then async.
+// kept in the database instead, so it holds across machines and restarts. Scope methods are then async.
 export function createSharedProjectBudget({ ledger = null, scope: scopeName = 'project' } = {}) {
   let scope = null;
   return Object.freeze({ get: maxUsd => (scope ||= ledger ? createLedgerScope(ledger, scopeName, maxUsd) : createBudgetScope(maxUsd)) });

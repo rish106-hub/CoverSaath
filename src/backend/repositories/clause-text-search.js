@@ -1,4 +1,4 @@
-// Application-side word matching over decrypted clauses (ADR 0013). Clause text and titles are sealed in the database, so
+// Application-side word matching over decrypted clauses. Clause text and titles are sealed in the database, so
 // PostgreSQL can no longer build a tsvector over them. The repository decrypts a bounded set of clauses (the case's
 // consented documents only) and ranks them here. English stemming stands in for the earlier `to_tsvector('english', ...)`:
 // a Porter-style stemmer plus the common English stop words, applied identically to the query and the clause.

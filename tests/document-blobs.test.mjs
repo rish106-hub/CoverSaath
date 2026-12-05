@@ -13,7 +13,7 @@ import { readServerConfig } from '../src/server/config.js';
 
 const pgOptions = postgresTestOptions();
 
-// E1c (ADR 0013): document bytes in the database. The adapter writes the same CSD1 envelope as the filesystem adapter, the
+// E1c: document bytes in the database. The adapter writes the same CSD1 envelope as the filesystem adapter, the
 // database holds only ciphertext, and erasure removes the row. Synthetic bytes only.
 
 const PLAIN = Buffer.from('%PDF-1.7 synthetic document body SYN-PERS-410001');

@@ -1,4 +1,4 @@
-// Closed-reason consistency findings for the Household Cover Memory (ADR 0041 D5). Pure code, no model, no I/O.
+// Closed-reason consistency findings for the Household Cover Memory. Pure code, no model, no I/O.
 // Reasons: (a) an open own_vs_declaration conflict, (b) a condition in the member's health notes that the policy's declarations do not
 // list, (c) a household member on no policy, (d) one person with different stated ages on two policies.
 // Why code-only: the wording is fixed and neutral so no finding reads as a legal or underwriting verdict.

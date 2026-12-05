@@ -1,4 +1,4 @@
-// ADR 0017 review fixes P1-1 and P1-2: no script or module sends document text to a model provider except through the
+// Fixes P1-1 and P1-2: no script or module sends document text to a model provider except through the
 // model gateway. Static checks over the repository text; synthetic data only.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';

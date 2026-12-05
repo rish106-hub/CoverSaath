@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { createRateLimiter, failure } from '../../shared/http/index.js';
 
 /**
- * Fixed-window limiter for per-adult service limits that every API machine shares (ADR 0014 D9). The per-process window runs
+ * Fixed-window limiter for per-adult service limits that every API machine shares. The per-process window runs
  * first, so a key it already refused never reaches the database; otherwise one upsert counts the call in `rate_limit_buckets`
  * (`store.consumeRequest(keyHash, windowMs, nowMs)`, RuntimeLimitsRepository). Keys are opaque ids (adult id, refresh-token
  * hash) and reach the database only as a SHA-256 digest. A database failure fails closed: onFallback is told and `check`

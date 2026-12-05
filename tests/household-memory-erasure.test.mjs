@@ -95,7 +95,7 @@ test('a memory-served thread citing contact and hospital ids is deleted when the
     s => [s.holding.id]);
 });
 
-// T425a (migration 083, ADR 0047): a pasted insurer reply is erased by every path that erases the memory it hangs on. Each row seeds the reply
+// T425a (migration 083): a pasted insurer reply is erased by every path that erases the memory it hangs on. Each row seeds the reply
 // under the profile_intake grant, runs one path through its real function, and checks the row is gone and counted; another row of the same
 // household that the path must not touch survives.
 async function replyWorld(t) {

@@ -1,4 +1,4 @@
-// Reference-data import (ADR 0021). Loads a local JSON file of public reference responses into the reference cache so the
+// Reference-data import. Loads a local JSON file of public reference responses into the reference cache so the
 // ReferenceDataPort can serve them with no second service. Usage:
 //   node --env-file-if-exists=.env.local scripts/reference-import.mjs --file <path> [--ttl-days N] [--dry-run] [--allow-owner-approved] [--yes]
 // --dry-run validates the file and prints counts; it needs no database. Without it, DATABASE_URL is required.

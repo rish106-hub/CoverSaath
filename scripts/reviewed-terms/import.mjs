@@ -1,4 +1,4 @@
-// Owner-run importer for reviewed product terms (ADR 0048, T3). Why it exists: insurer terms the owner reviewed offline may enter the global
+// Owner-run importer for reviewed product terms. Why it exists: insurer terms the owner reviewed offline may enter the global
 // reviewed_product_terms table only after the hash, the owner review and the quote on the cached insurer page all re-verify here, on the API host.
 //
 // Usage (DATABASE_URL names the database; runtime dependencies only, so it runs as plain node in the API image):

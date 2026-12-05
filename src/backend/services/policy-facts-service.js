@@ -6,7 +6,7 @@ import { NORMALISER_VERSION, comparable, sha256Nfc, valuesIn } from '../../featu
 import { createStoredPagesReader } from './readable-document.js';
 import { policyFactsEnabled } from './policy-profile-service.js';
 
-// Policy facts service (ADR 0025, policy facts slice 2). Off unless POLICY_FACTS_ENABLED is exactly "true" (the same switch as the
+// Policy facts service (policy facts slice 2). Off unless POLICY_FACTS_ENABLED is exactly "true" (the same switch as the
 // policy profile).
 //
 // extract():  the job handler's work. Reads the stored OCR pages through the shared consent gate, sections them, extracts candidates

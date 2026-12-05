@@ -1,4 +1,4 @@
-// PostgreSQL test harness (ADR 0004, D9).
+// PostgreSQL test harness.
 //
 // TEST_DATABASE_URL points at a server whose role may create databases. The harness builds one
 // TEMPLATE database per migration-set digest (coversaath_tpl_<12 hex>) under an advisory lock, so

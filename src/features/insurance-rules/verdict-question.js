@@ -1,4 +1,4 @@
-// Is this message a coverage yes/no question? (ADR 0045 D2). Pure and closed: fixed word lists, no model. The chat service adds a code-owned verdict lead
+// Is this message a coverage yes/no question?. Pure and closed: fixed word lists, no model. The chat service adds a code-owned verdict lead
 // ("Yes." / "No." / "Depends - check with your insurer.") only to a question this rule accepts. When the shape is unclear there is no lead: no lead is
 // better than a wrong lead. Value questions ("What is my sum insured?"), limitation questions ("Is there a co-payment?") and "excluded" inversions are not shaped.
 // The question is judged by its LAST sentence, because a story comes first and the ask comes last ("My father is 62 ... will the claim be paid?").

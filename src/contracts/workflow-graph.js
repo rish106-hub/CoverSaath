@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 
 // Generic workflow DAG rules and the graph checksum. Pure apart from hashing.
-// ADR: docs/reference/adr/0001-workflow-v6-contracts.md
 
 export const WORKFLOW_GRAPH_ERROR_CODE = 'WORKFLOW_GRAPH_INVALID';
 export const WORKFLOW_GRAPH_CHECKSUM_ALGORITHM = 'sha256:knowvia-workflow-graph-v1';

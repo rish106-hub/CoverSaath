@@ -3,7 +3,7 @@
 export const ANSWER_CARD_CONTRACT = 'answer-card/v1';
 export const ANSWER_CARD_STATUSES = Object.freeze(['evidence_found', 'unknown', 'out_of_scope']);
 export const ANSWER_CARD_VERDICTS = Object.freeze(['covered', 'not_covered', 'partly_covered', 'depends', 'unknown']);
-// FOR LEGAL REVIEW (ADR 0045 D1): the lead shown first in a chat answer, by the card's final verdict. Code adds it from the card verdict only (never the model),
+// FOR LEGAL REVIEW: the lead shown first in a chat answer, by the card's final verdict. Code adds it from the card verdict only (never the model),
 // and the answer guard rewrites it when it downgrades a verdict. `unknown` has no lead: today's not-found or value answer stands.
 export const ANSWER_CARD_VERDICT_LEADS = Object.freeze({
   covered: 'Yes.',
@@ -11,7 +11,7 @@ export const ANSWER_CARD_VERDICT_LEADS = Object.freeze({
   partly_covered: 'Depends - check with your insurer.',
   depends: 'Depends - check with your insurer.',
 });
-// FOR LEGAL REVIEW (ADR 0045 D6): the one fixed line added to a claim-shaped verdict answer. It is the only value `card.claimNote` may hold, so the
+// FOR LEGAL REVIEW: the one fixed line added to a claim-shaped verdict answer. It is the only value `card.claimNote` may hold, so the
 // 280-character explanation cut can never drop it from the card.
 export const FINAL_CLAIM_DECISION_LINE = "The final claim decision is your insurer's.";
 export const ANSWER_CARD_CONDITION_KINDS = Object.freeze(['waiting_period', 'sublimit', 'copay', 'deductible', 'exclusion', 'room_rent', 'document_needed']);

@@ -1030,7 +1030,7 @@ test('profile answers stay scoped to their case and household; document blobs er
   proves('document_blobs_erase_on_document_erasure');
 });
 
-test('person records stay scoped to their member and household (ADR 0026)', postgresTestOptions(), async t => {
+test('person records stay scoped to their member and household', postgresTestOptions(), async t => {
   const { pool, a, b } = await worlds(t);
   const scope = 'person record must match its member and household';
   await rejects(insert(pool, 'person_records', { id: 'prec-foreign', household_id: b.household, subject_member_id: a.member }), scope);
@@ -1046,7 +1046,7 @@ test('person records stay scoped to their member and household (ADR 0026)', post
   proves('person_records_scope_update');
 });
 
-test('holdings and memory triggers (migrations 048-052, ADR 0032)', postgresTestOptions(), async t => {
+test('holdings and memory triggers (migrations 048-052)', postgresTestOptions(), async t => {
   const { pool, a, b } = await worlds(t);
   const ok = 'enc2.k1.AAAA.BBBB.CCCC';
   await rejects(insert(pool, 'policy_holdings', { id: 'h-foreign', household_id: b.household, document_id: a.document }), 'policy holding must match an active document of its household');
@@ -1150,7 +1150,7 @@ test('holdings and memory triggers (migrations 048-052, ADR 0032)', postgresTest
   proves('policy_holdings_erase_on_document_erasure');
 });
 
-test('memory chunks and chat stay scoped to their household (migrations 053-054, ADR 0031)', postgresTestOptions(), async t => {
+test('memory chunks and chat stay scoped to their household (migrations 053-054)', postgresTestOptions(), async t => {
   const { pool, a, b } = await worlds(t);
   await insert(pool, 'policy_holdings', { id: 'h-a', household_id: a.household, document_id: a.document });
   await insert(pool, 'policy_holdings', { id: 'h-b', household_id: b.household, document_id: b.document });
@@ -1225,7 +1225,7 @@ test('memory chunks and chat stay scoped to their household (migrations 053-054,
   proves('retrieval_traces_append_only');
 });
 
-test('provider calls name an existing household and are append-only (ADR 0030)', postgresTestOptions(), async t => {
+test('provider calls name an existing household and are append-only', postgresTestOptions(), async t => {
   const { pool, a } = await worlds(t);
   const row = { id: 'call-1', purpose: 'chat_answer', provider: 'anthropic', model: 'claude-sonnet-5-5', redaction_report_json: '{}', status: 'ok' };
   await rejects(insert(pool, 'provider_calls', { ...row, id: 'call-bad', household_id: 'no-such-household' }), 'provider call must name an existing household');
@@ -1415,7 +1415,7 @@ test('sync triggers log every change of a synced table without a value, and the 
 test('payment order status rank follows the status, never decreases and cannot be set by the writer', postgresTestOptions(), async t => {
   const { pool, a } = await worlds(t);
   const rank = async () => (await one(pool, "SELECT status_rank FROM policy_slot_payments WHERE id = 'sp-rank'")).status_rank;
-  // Rank is derived by the BEFORE triggers so an older writer that sets only the status keeps working (ADR 0042 A3).
+  // Rank is derived by the BEFORE triggers so an older writer that sets only the status keeps working.
   await pool.query(`INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, created_at)
     VALUES ('sp-rank', $1, $2, 'razorpay', 'order_TESTrank01', 19900, 'INR', 'created', '2030-01-01T00:00:00.000Z')`, [a.household, a.adult]);
   assert.equal(await rank(), 0);

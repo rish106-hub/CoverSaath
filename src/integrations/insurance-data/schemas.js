@@ -140,7 +140,7 @@ function parseEvidence(raw) {
   return { documentId: text(value.document_id, 100), pageNumber: value.page_number, sha256, pageSha256, quote };
 }
 
-// ADR 0036: a verbatim quote of 12..200 characters, kept exactly as sent (never trimmed), only when FSS says quote_included. A quote
+// A verbatim quote of 12..200 characters, kept exactly as sent (never trimmed), only when FSS says quote_included. A quote
 // outside the bounds, with a control character other than a plain space, or without quote_included === true is not kept (null).
 // A run of tabs, newlines or carriage returns (with the plain spaces around it) becomes one space. Only [ \t\n\r] is folded, so bidi, zero-width,
 // U+2028/2029 and other C0/C1 characters still reach the CONTROL check and drop the quote.
@@ -230,7 +230,7 @@ function parseFact(raw, versionSynthetic, coverageByFamily) {
   const shown = value.shown === undefined || value.shown === true;
   const usable = shown && fact.verificationStatus === 'independently_verified' && versionSynthetic === false
     && fact.evidence.length > 0 && USABLE_FAMILY_STATUS.has(family);
-  // ADR 0036: a model-extracted fact of a non-synthetic version is kept as `unchecked` only when at least one PARSED evidence item has
+  // A model-extracted fact of a non-synthetic version is kept as `unchecked` only when at least one PARSED evidence item has
   // a page and a valid quote (the gate is on the parsed items, never on the raw array). FSS may also send a per-fact `shown`: false
   // blanks it. It is never `verified`.
   const unchecked = !usable && fact.verificationStatus === 'extracted_unverified' && versionSynthetic === false && shown
@@ -412,7 +412,7 @@ export function parseProductExport(raw) {
 // parseFact above, so the existing mapper (fss-fact-map.js) and evidence sealing read them unchanged:
 //   shown: false             dropped. FSS says the consumer may not show it.
 //   independently_verified   outcome 'verified' (needs a page and a valid quote).
-//   extracted_unverified     outcome 'unchecked' (ADR 0036; needs a page and a valid quote). Never 'verified'.
+//   extracted_unverified     outcome 'unchecked' (needs a page and a valid quote). Never 'verified'.
 // A quote is kept only when it is in bounds (parseQuote) and is a verbatim slice of the cited page text carried in the pack.
 // A fact whose value carries a scope (a plan, age or item variant) is conditional: it gets that scope as a condition, so it never maps as the headline term.
 const PACK_MAX_FACTS = 2000;
@@ -529,7 +529,7 @@ function parsePackFact(raw, { pages, pageShas, shaOf }) {
     factId, factType: mappedType, valueText: parsedValue.text, value: parsedValue,
     conditions: [...(typeof scope === 'string' && scope.length > 0 ? [scope] : []), ...(typeof applicable === 'string' && applicable.length > 0 ? [applicable] : []), ...conditions], exceptions: [],
     // A pack fact is NEVER a reviewed reading, whatever FSS calls it: the published pack carries no conditions or exceptions list, so an
-    // `independently_verified` flag cannot yet prove the value is the headline term. It stays 'unchecked' (extracted_unverified, ADR 0036 / 0037)
+    // `independently_verified` flag cannot yet prove the value is the headline term. It stays 'unchecked' (extracted_unverified)
     // until FSS carries conditions and exceptions on published facts. The status kept here is the downgraded one, so nothing downstream reads
     // the raw flag.
     verificationStatus: 'extracted_unverified', taxonomyVersion: null, reviewId: null, reviewerId: null, sourceFreshness: null, evidence,

@@ -1,4 +1,4 @@
-// Offline converter: IDA export v2 JSON -> CoverSaath reference-import-v1 JSON (ADR 0021).
+// Offline converter: IDA export v2 JSON -> CoverSaath reference-import-v1 JSON.
 //   node scripts/reference-import-convert.mjs --in <export.json> --out <import.json> [--force]
 // Validates the export, converts, runs the importer's own validator (no database), writes the file with mode 0600 and prints
 // counts only. Never prints a quote, value, name or identifier. Refuses to overwrite without --force. No network, no database.

@@ -1,4 +1,4 @@
-// Gate v10 review fixes (ADR 0017 S2 review P2-3, P2-4, P2-5). Synthetic values only; none is a real identifier.
+// Gate v10 review fixes (P2-3, P2-4, P2-5). Synthetic values only; none is a real identifier.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { gateText } from '../src/features/ai-analysis/privacy-evidence-gate.js';

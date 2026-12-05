@@ -14,7 +14,7 @@ import { PDF_TEXT_EXTRACTOR_VERSION, createSandboxedPdfTextExtractor } from '../
 //   (register)   (propose)    (check)    (publish)       plus rejected, needs_revalidation, superseded
 //
 // A product reaches `verified` only by being PUBLISHED here: an adult holding an active, unexpired checker grant, proven by
-// an Ed25519 signature made with the key registered on that grant (ADR 0010), who is not the person who collected it, compared the digest of their own copy with the archived bytes, accepted
+// an Ed25519 signature made with the key registered on that grant, who is not the person who collected it, compared the digest of their own copy with the archived bytes, accepted
 // the quotes, and had every machine check pass again against the archive. Verification never comes from a record's own
 // fields. Page text is derived from the archived PDF bytes by the sandboxed extractor (never taken from the curator); a
 // curator's own page text is only a candidate that must agree with it, and a document whose text, page mapping, UIN or
@@ -281,7 +281,7 @@ export class CuratedProductRepository {
   }
 
   /**
-   * Verifies a signed checker action (ADR 0010) and returns its payload and grant. The caller id inside the payload is only a
+   * Verifies a signed checker action and returns its payload and grant. The caller id inside the payload is only a
    * claim: it is accepted when the signature verifies against the public key of that adult's live checker grant. Runs inside
    * the write transaction so a revocation or regrant between signing and applying is seen. The nonce row is written last,
    * by the caller, in the same transaction, so a refused action never consumes it and an accepted one cannot be replayed.

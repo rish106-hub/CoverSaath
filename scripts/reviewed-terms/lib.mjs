@@ -1,4 +1,4 @@
-// Pure checks for the reviewed product terms importer (ADR 0048, T3). Why it exists: only a fact whose review hash, owner review and quote on the
+// Pure checks for the reviewed product terms importer. Why it exists: only a fact whose review hash, owner review and quote on the
 // cached insurer page all re-verify may enter reviewed_product_terms, so every check lives here as a pure function that import.mjs only wires to files
 // and the database. No I/O, no database, runtime dependencies only (the importer runs as plain node in the production image).
 import { createHash } from 'node:crypto';

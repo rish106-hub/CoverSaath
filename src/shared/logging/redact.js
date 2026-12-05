@@ -1,4 +1,4 @@
-// Scrubbing for anything that leaves the process as a log line or an error report (ADR 0016).
+// Scrubbing for anything that leaves the process as a log line or an error report.
 // Two independent layers: keys that name sensitive data have their value removed whatever it holds, and every remaining
 // string is pattern-scrubbed for identifiers (PAN, Aadhaar, phone and card-length digit runs, email, credentials).
 // Detection is deliberately over-eager: a false positive costs a redacted log field, a miss leaks an identifier.

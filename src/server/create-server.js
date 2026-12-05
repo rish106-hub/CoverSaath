@@ -87,7 +87,7 @@ export function createApiServer({
     scannerSeen = { at: Date.now(), status };
     return status;
   };
-  // Untrusted PDF structure is parsed only in a permission-restricted child process (ADR 0005).
+  // Untrusted PDF structure is parsed only in a permission-restricted child process.
   // Events carry reason codes and numbers only, never document content.
   const pdfInspector = documentStorage
     ? createSandboxedPdfInspector({
@@ -103,7 +103,7 @@ export function createApiServer({
   const inspectPdfUpload = documentStorage ? createPdfUploadChecks({ inspector: pdfInspector, sanitiser: pdfSanitiser, gate: insuranceGate }) : null;
   const pdfSegmenter = documentStorage ? createSandboxedPdfSegmenter() : null;
   // Activity events and the database-backed limiter both need the data key (payload sealing, keyed client hash). It is read
-  // here so a missing key in production stops startup instead of the first request (ADR 0014).
+  // here so a missing key in production stops startup instead of the first request.
   const needsDataKey = config.events.enabled || config.rateLimitBackend === 'database';
   const dataEncryption = needsDataKey ? readDataEncryptionConfig(env) : null;
   const columnCrypto = dataEncryption ? createColumnCrypto(dataEncryption) : null;
@@ -158,7 +158,7 @@ export function createApiServer({
       code: event.outcome === 'ok' ? null : event.outcome, durationMs: event.latencyMs,
       payload: {
         task: event.task, dispatched: event.dispatched, inputTokens: event.inputTokens, outputTokens: event.outputTokens, costMicroUsd: Math.round((event.costUsd ?? 0) * 1_000_000),
-        // Counts-only gate summary (ADR 0017 D5): never digests, reason codes, placeholder kinds or text.
+        // Counts-only gate summary: never digests, reason codes, placeholder kinds or text.
         gateVersion: event.gateVersion, gatedSlots: event.gatedSlots, placeholders: event.placeholders, reasonCodes: event.reasonCodes, gatedBytes: event.gatedBytes,
       },
     });
@@ -174,7 +174,7 @@ export function createApiServer({
     // request and redacted by the privacy gate; a loader failure stops dispatch.
     knownIdentifierLoader: loadKnownIdentifiers,
   });
-  // Policy structuring (ADR 0006) calls Gemini only through the model gateway with a document-specific
+  // Policy structuring calls Gemini only through the model gateway with a document-specific
   // consent check before every call. Same injectable model driver as live analysis, nothing else.
   const createStructuringModelCall = createStructuringModelCallFactory({
     env,
@@ -197,7 +197,7 @@ export function createApiServer({
     });
     return structuringService;
   };
-  // Question-time Gemini use (ADR 0008) goes through the same gateway, budget and privacy gate as structuring.
+  // Question-time Gemini use goes through the same gateway, budget and privacy gate as structuring.
   let evidenceService = null;
   const getEvidenceService = async () => {
     const { services } = await getBackend();
@@ -223,7 +223,7 @@ export function createApiServer({
     householdPreviewService ||= createHouseholdPreviewService({ services, catalogue });
     return householdPreviewService;
   };
-  // Reference data (ADR 0021): public, context only. Off unless REFERENCE_DATA_ENABLED is exactly "true"; import-only when
+  // Reference data: public, context only. Off unless REFERENCE_DATA_ENABLED is exactly "true"; import-only when
   // REFERENCE_DATA_BASE_URL is empty. The port holds no household data.
   let referenceDataPort = null;
   const getReferenceDataPort = async () => {
@@ -341,7 +341,7 @@ export function createApiServer({
     });
     return ocrService;
   };
-  // Gauges read at scrape time (ADR 0017): pool saturation, queue depth, budget use. Each is skipped if its source is not ready.
+  // Gauges read at scrape time: pool saturation, queue depth, budget use. Each is skipped if its source is not ready.
   metrics.registry.collect(() => {
     const pool = database?.pool;
     if (pool && Number.isFinite(pool.totalCount)) metrics.setPool({ total: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount, max: pool.options?.max });
@@ -421,7 +421,7 @@ export function createApiServer({
           res.writeHead(backendResult.status);
           return res.end(backendResult.text);
         }
-        // A binary result (the owner PDF view, ADR 0044; no other route uses it). Every header is fixed here, none comes from the
+        // A binary result (the owner PDF view; no other route uses it). Every header is fixed here, none comes from the
         // route: the file name is never the uploaded one, nothing is cacheable, and a browser that renders the bytes directly runs
         // no script. There is no ETag, Last-Modified or Accept-Ranges, so a client cannot revalidate or fetch a partial copy.
         // A HEAD request gets the same headers and no body.

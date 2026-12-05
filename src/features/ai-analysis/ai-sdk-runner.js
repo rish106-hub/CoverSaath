@@ -69,7 +69,7 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
   const outputRate = rate(outputUsdPerMillion, 'outputUsdPerMillion');
 
   return async function runWithAiSdk(request) {
-    // A provider call is made only for a request the gateway built after its sealed-input check (ADR 0017). Handing the
+    // A provider call is made only for a request the gateway built after its sealed-input check. Handing the
     // runner a hand-made request, from any module that managed to build one, fails here before the model is loaded.
     if (!isGatewayRequest(request)) throw Object.assign(new Error('Model input did not come from the privacy gate.'), { code: 'ungated_model_input', modelDispatched: false });
     const { task, prompt, outputSchema, maxOutputTokens, maxRetries, abortSignal } = request;

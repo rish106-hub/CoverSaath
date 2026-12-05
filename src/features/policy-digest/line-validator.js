@@ -1,4 +1,4 @@
-// Policy digest line validator (ADR 0040, W2 spec B6). Pure. A model line is kept only when code can verify it: its section, topic,
+// Policy digest line validator (W2 spec B6). Pure. A model line is kept only when code can verify it: its section, topic,
 // sub and ref belong to the call, its quote is verbatim from the cited source text, every number in the statement is in the quote,
 // and it holds no advice, outcome promise, identifier, contact or identity label. Failures are counted per reason; nothing is repaired.
 import { containsContactValue, containsIdentifier, squash } from '../chat-answer-guard/index.js';

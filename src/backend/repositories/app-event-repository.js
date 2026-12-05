@@ -1,6 +1,6 @@
 import { createHmac } from 'node:crypto';
 
-// Append-only application activity events (migration 022, ADR 0014). Plain columns hold queryable metadata only; every
+// Append-only application activity events (migration 022). Plain columns hold queryable metadata only; every
 // other detail is sealed into payload_enc (sealed envelope, AAD app_events.payload_enc.<row id>). Payload keys and values
 // are restricted to short identifiers and numbers, so free text (e-mail, query text, document text, tokens) cannot be
 // stored even by mistake.

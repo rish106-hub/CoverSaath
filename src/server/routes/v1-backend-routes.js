@@ -298,7 +298,7 @@ const JWKS_PATH = '/.well-known/jwks.json';
 export async function handleV1BackendRoute({ req, url, database, services, integrations, intakeConnectors = {}, config, identity, scannerStatus = null, liveRegistryFactory, documentUploads, getOcrService, getStructuringService, getEvidenceService, getCatalogueService, getHouseholdPreviewService, getReferenceDataPort, getChatService, documentView, onError, metrics }) {
   if (!url.pathname.startsWith('/api/v1/') && url.pathname !== JWKS_PATH) return null;
   try {
-    // Public half of the access-token signing keys (ADR 0027). The Host guard already ran; nothing here is household data.
+    // Public half of the access-token signing keys. The Host guard already ran; nothing here is household data.
     if (req.method === 'GET' && url.pathname === JWKS_PATH) {
       return { status: 200, body: await services.authTokens.jwks() };
     }
@@ -333,7 +333,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (!view) return { status: 404, body: { error: { code: 'NOTICE_NOT_FOUND', message: 'Notice not found.' } } };
       return { status: 200, body: view };
     }
-    // Operational metrics (ADR 0017): Prometheus text, bootstrap bearer only. The Host/Origin guard and the rate limiter have
+    // Operational metrics: Prometheus text, bootstrap bearer only. The Host/Origin guard and the rate limiter have
     // already run. Never reachable without the credential, so it is not a public status page.
     if (req.method === 'GET' && url.pathname === '/api/v1/metrics') {
       services.access.requireBootstrap(req.headers.authorization);
@@ -361,14 +361,14 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const session = await services.auth.issueSession({ adultUserId: adult.id });
       return { status: 201, body: { household, owner: adult, ownerMember, session } };
     }
-    // Beta access that is safe to repeat (ADR 0015): the bootstrap credential, then one household per e-mail. A known e-mail gets a
+    // Beta access that is safe to repeat: the bootstrap credential, then one household per e-mail. A known e-mail gets a
     // fresh session for its existing household, a new one gets a household. Only the BFF holds the credential.
     if (req.method === 'POST' && url.pathname === '/api/v1/access') {
       services.access.requireBootstrap(req.headers.authorization);
       const result = await services.userData.access(await readBody(req));
       return { status: result.returning ? 200 : 201, body: result };
     }
-    // FSS signed notice (ADR 0037, docs/reference/contracts/fss-handoff-v1.md). No bearer: the HMAC over the raw body is the credential. Off (404)
+    // FSS signed notice (docs/reference/contracts/fss-handoff-v1.md). No bearer: the HMAC over the raw body is the credential. Off (404)
     // unless FSS_HANDOFF_ENABLED. Every refusal is the same coded 401; a notice for an unknown or erased request is dropped with a 200.
     if (req.method === 'POST' && url.pathname === '/api/v1/fss/notices') {
       if (!services.fssHandoff.enabled()) throw Object.assign(new Error('Not found.'), { code: 'ROUTE_NOT_FOUND', statusCode: 404 });
@@ -376,7 +376,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const result = await services.fssHandoff.receiveNotice({ rawBody, header: req.headers['x-fss-signature'] });
       return { status: 200, body: { result: result.result } };
     }
-    // Razorpay webhook (ADR 0042 D3). No bearer: the HMAC over the raw body is the credential, checked in the service before any parse.
+    // Razorpay webhook. No bearer: the HMAC over the raw body is the credential, checked in the service before any parse.
     // Off (404) unless PAYMENTS_ENABLED is true and a webhook secret is set. The household comes from the order row, never the body.
     if (req.method === 'POST' && url.pathname === '/api/v1/payments/razorpay/webhook') {
       if (!services.paymentWebhook?.enabled()) throw Object.assign(new Error('Not found.'), { code: 'ROUTE_NOT_FOUND', statusCode: 404 });
@@ -395,7 +395,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         throw error;
       }
     }
-    // Sign-in identity -> adult -> session (ADR 0012 D3). Only a caller holding the identity credential (the website
+    // Sign-in identity -> adult -> session. Only a caller holding the identity credential (the website
     // BFF) gets here; the bootstrap token is refused. The key is (issuer, subject) from an allow-listed issuer, never
     // an e-mail address. Nothing from the body is logged.
     if (req.method === 'POST' && url.pathname === '/api/v1/identity-sessions') {
@@ -408,7 +408,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (body.contactEmail !== undefined && body.contactEmail !== null && (typeof body.contactEmail !== 'string' || body.contactEmail.length > 320)) {
         badRequest('contactEmail is invalid.');
       }
-      // ?format=jwt starts a revocable web session and answers with an access and a refresh token (ADR 0027). Anything else
+      // ?format=jwt starts a revocable web session and answers with an access and a refresh token. Anything else
       // keeps the opaque bearer session and the response shape callers already rely on.
       const format = url.searchParams.get('format');
       if (format !== null && format !== 'jwt') badRequest('format must be jwt or omitted.');
@@ -481,7 +481,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         },
       };
     }
-    // Public reference data (ADR 0021). Read-only, context only: it never feeds eligibility, money, consent or release.
+    // Public reference data. Read-only, context only: it never feeds eligibility, money, consent or release.
     // No household id is read or accepted; only the allow-listed products.search params. Disabled, stale or missing data
     // fails closed with REFERENCE_DATA_NOT_CONFIGURED (503).
     if (req.method === 'GET' && url.pathname === '/api/v1/reference/products') {
@@ -541,7 +541,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (resource === 'policies' && !memberId && req.method === 'GET') return { status: 200, body: await services.holdingOverview.policies(principal, householdId) };
       if (resource === 'overview' && !memberId && req.method === 'GET') return { status: 200, body: await services.holdingOverview.overview(principal, householdId) };
     }
-    // User data (ADR 0015): permissions, places, preferences, onboarding, tool scenarios. The adult comes from the session; the
+    // User data: permissions, places, preferences, onboarding, tool scenarios. The adult comes from the session; the
     // service proves household membership and the repository proves it again inside the write transaction.
     const userDataMatch = url.pathname.match(/^\/api\/v1\/households\/([^/]+)\/(permissions|places|preferences|onboarding|scenarios)(?:\/([^/]+))?$/);
     if (userDataMatch) {
@@ -563,7 +563,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (resource === 'scenarios' && name && method === 'GET') return { status: 200, body: await userData.getScenario(principal, householdId, name) };
       if (resource === 'scenarios' && name && method === 'PUT') return { status: 200, body: await userData.setScenario(principal, householdId, name, await readBody(req), ifMatch) };
     }
-    // Sync (ADR 0028): change feed by cursor, paged snapshot, batched idempotent push. Ownership is proved inside services.sync.
+    // Sync: change feed by cursor, paged snapshot, batched idempotent push. Ownership is proved inside services.sync.
     const syncMatch = url.pathname.match(/^\/api\/v1\/households\/([^/]+)\/(changes|snapshot|sync\/push)$/);
     if (syncMatch) {
       const [, householdId, resource] = syncMatch;
@@ -572,7 +572,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (resource === 'snapshot' && req.method === 'GET') return { status: 200, body: await services.sync.snapshot(principal, householdId, query) };
       if (resource === 'sync/push' && req.method === 'POST') return { status: 200, body: await services.sync.push(principal, householdId, await readBody(req, { limitBytes: SYNC_LIMITS.pushBodyBytes })) };
     }
-    // Person records (ADR 0026): the closed capture registry and its sealed records. Same session, ownership, revision and cap rules.
+    // Person records: the closed capture registry and its sealed records. Same session, ownership, revision and cap rules.
     if (req.method === 'GET' && url.pathname === '/api/v1/capture-schema') return { status: 200, body: services.personRecords.schema() };
     const recordMatch = url.pathname.match(/^\/api\/v1\/households\/([^/]+)\/records(?:\/([^/]+)\/([^/]+))?$/);
     if (recordMatch) {
@@ -706,7 +706,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.caseSummary });
       return { status: 200, body: caseSummaryDto(caseRecord) };
     }
-    // Evidence-first questions (ADR 0008): a cited conditional answer, never a coverage verdict. The case is
+    // Evidence-first questions: a cited conditional answer, never a coverage verdict. The case is
     // looked up with the document-route rule: a missing and a foreign-household case answer the same 404.
     const questionsMatch = url.pathname.match(/^\/api\/v1\/cases\/([^/]+)\/questions(?:\/([^/]+))?$/);
     if (questionsMatch) {
@@ -729,7 +729,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         return { status: 200, body: { answerId: stored.answerId, current: stored.current, answer: stored.answer } };
       }
     }
-    // Read-back of values the deterministic extractor found in the owner's own read documents (ADR 0012 D9). Same case
+    // Read-back of values the deterministic extractor found in the owner's own read documents. Same case
     // lookup and source-pack field gate as questions; no model call, nothing stored. Off unless DOCUMENT_READBACK_ENABLED is exactly "true" (checked by the service, after the case and
     // field gates, so a foreign caller never learns the flag state).
     const readFactsMatch = url.pathname.match(/^\/api\/v1\/cases\/([^/]+)\/read-facts$/);
@@ -738,7 +738,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
       return { status: 200, body: await (await getEvidenceService()).readFacts({ caseRecord }) };
     }
-    // Passages from the owner's own read documents (ADR 0012 D9): stored clauses matching a short query, as snippets with
+    // Passages from the owner's own read documents: stored clauses matching a short query, as snippets with
     // their page. Same case lookup, field gate and flag as read-facts (the service then validates q and limit); no model
     // call. The query is never logged here (it travels in the URL, so proxies in front of this process must not log it).
     const passagesMatch = url.pathname.match(/^\/api\/v1\/cases\/([^/]+)\/passages$/);
@@ -747,7 +747,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
       return { status: 200, body: await (await getEvidenceService()).searchPassages({ caseRecord, query: url.searchParams.get('q'), limit: url.searchParams.get('limit') }) };
     }
-    // Stored user-stated profile answers (run E1a, ADR 0013): GET lists, PUT sets or removes (null) answers and is idempotent,
+    // Stored user-stated profile answers (run E1a): GET lists, PUT sets or removes (null) answers and is idempotent,
     // DELETE erases them all. Values are sealed before they are stored, never logged, never audited. Not evidence: no state chip.
     const profileMatch = url.pathname.match(/^\/api\/v1\/cases\/([^/]+)\/profile-answers$/);
     if (profileMatch && ['GET', 'PUT', 'DELETE'].includes(req.method)) {
@@ -762,7 +762,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       }
       return { status: 200, body: profileAnswersBody(await services.profileAnswers.list(scope)) };
     }
-    // Authenticated review of one catalogue fact (ADR 0009 part 2). Reviewer strength comes from a stored grant, never from
+    // Authenticated review of one catalogue fact. Reviewer strength comes from a stored grant, never from
     // the request body. The caller names a fact; the server rebuilds it from live clauses. Idempotent, audited, no model call.
     const reviewMatch = url.pathname.match(/^\/api\/v1\/cases\/([^/]+)\/decision-catalogue\/reviews$/);
     if (req.method === 'POST' && reviewMatch) {
@@ -794,7 +794,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     }
     // Curated insurer wording (trusted-source workflow). Read only: the caller is identified by the session and the role comes
     // from a stored, expiring grant re-read on every request. Collection, check, publication and every role change are operator
-    // tooling (scripts/curated-source.mjs, ADR 0010): check and publish need an Ed25519 signature by the checker's registered
+    // tooling (scripts/curated-source.mjs): check and publish need an Ed25519 signature by the checker's registered
     // key, which no session can supply, so there is deliberately no approval route.
     const curatedMatch = url.pathname.match(/^\/api\/v1\/curated-products\/([^/]+)$/);
     if (req.method === 'GET' && curatedMatch) {
@@ -896,7 +896,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         await services.policySlots.assertCanAddSchedule({ householdId: caseRecord.household_id, contentSha256: createHash('sha256').update(bytes).digest('hex') });
       }
       const uploaded = await documentUploads.upload({ principal, caseRecord, headers: req.headers, bytes });
-      // Product analytics (ADR 0033): the document kind (already validated against the upload list) only. A replay adds nothing.
+      // Product analytics: the document kind (already validated against the upload list) only. A replay adds nothing.
       if (uploaded?.status === 201) void services.analytics?.track({ householdId: caseRecord.household_id, event: 'cover_uploaded', properties: { kind: String(req.headers['x-document-kind'] ?? '').trim() } });
       return uploaded;
     }
@@ -905,7 +905,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
       return { status: 200, body: await documentUploads.listForCase(caseRecord) };
     }
-    // Owner-only PDF bytes (ADR 0044): ^/api/v1/documents/([^/]+)/pdf$, GET and HEAD. Gates in ADR order: session (above), the
+    // Owner-only PDF bytes: ^/api/v1/documents/([^/]+)/pdf$, GET and HEAD. Gates in order: session (above), the
     // document's household (a missing, foreign and non-member document are one 404), the owner role of that household (a non-owner
     // gets the same 404, so there is no existence oracle), the source_pack field (403), then the service: flag (503), lifecycle and
     // current version (404), the exact reading grant (409 with a closed reason). A Range header is ignored on purpose: the answer is
@@ -962,7 +962,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       } });
       return { status: 200, body: { job: ocrJobDto(job) } };
     }
-    // Policy structuring (ADR 0006): start for an owned, OCR'd document and one analysis run of its case;
+    // Policy structuring: start for an owned, OCR'd document and one analysis run of its case;
     // read the human-reviewable result. Missing and foreign-household documents are indistinguishable.
     const structuringMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)\/structuring-runs$/);
     if (req.method === 'POST' && structuringMatch) {
@@ -984,7 +984,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const workflowRunId = url.searchParams.get('workflowRunId');
       return { status: 200, body: { structuring: await (await getStructuringService()).result({ document: record, workflowRunId: requiredString(workflowRunId, 'workflowRunId') }) } };
     }
-    // Policy profile (ADR 0024): the identity of the policy a document describes, and its owner's confirmation. Owner adult only.
+    // Policy profile: the identity of the policy a document describes, and its owner's confirmation. Owner adult only.
     // A missing document, another household's document and a household member who is not the owner all answer the same 404.
     // Off unless POLICY_FACTS_ENABLED is exactly "true". No model call.
     const policyProfileMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)\/policy-profile(\/confirm)?$/);
@@ -1004,7 +1004,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (!confirming) return { status: 200, body: await services.policyProfile.get({ document: record }) };
       return { status: 200, body: await services.policyProfile.confirm({ document: record, adultUserId: principal.adultId, body: await readBody(req), idempotencyKey: idempotencyKey(req) }) };
     }
-    // Policy facts (ADR 0025): the datapoints read from a document, each with its evidence locator. Owner adult only; the same 404
+    // Policy facts: the datapoints read from a document, each with its evidence locator. Owner adult only; the same 404
     // for a missing document, another household's document and a non-owner. Sealed values are never returned before the owner reports them.
     // Off unless POLICY_FACTS_ENABLED is exactly "true". No model call.
     const policyFactsMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)\/policy-facts$/);

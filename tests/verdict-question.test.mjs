@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { FULL_ASK, isClaimShaped, isVerdictQuestion } from '../src/features/insurance-rules/verdict-question.js';
 
-// S1 (ADR 0045 D2): the closed question shape that earns a code-owned verdict lead. Synthetic questions only.
+// S1: the closed question shape that earns a code-owned verdict lead. Synthetic questions only.
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-corpus-v1.json', import.meta.url), 'utf8'));
 
 const SHAPED = [

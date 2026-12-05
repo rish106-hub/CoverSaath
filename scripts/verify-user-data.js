@@ -1,4 +1,4 @@
-// Read-only check of the user-data store (ADR 0015). Usage: `DATABASE_URL=... node scripts/verify-user-data.js`. It refuses unless
+// Read-only check of the user-data store. Usage: `DATABASE_URL=... node scripts/verify-user-data.js`. It refuses unless
 // DATABASE_URL names a loopback database other than `coversaath_dev`, reads in a READ ONLY transaction, and prints counts and
 // pass/fail only, never a stored value. For each table it reports the row count and, for every column named *_ciphertext, how
 // many non-null values do not start with a sealed prefix (enc1. or enc2., the column-crypto envelope). Exit code 1 when any

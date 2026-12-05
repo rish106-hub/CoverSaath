@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { handleHoldingFactsRoute } from '../src/server/routes/holding-facts-routes.js';
 import { sanitizeAnalyticsEvent } from '../src/contracts/analytics-events.js';
 
-// reading_confirmed analytics (ADR 0033): confirming a printed reading reports its fact class only, never the key, id or value, and a
+// reading_confirmed analytics: confirming a printed reading reports its fact class only, never the key, id or value, and a
 // replay or a refused confirm reports nothing. Synthetic stubs; no database.
 
 function world({ result = { factId: 'decl-1', factKey: 'sum_insured', status: 'user_confirmed', replay: false }, refuse = null, owner = true } = {}) {

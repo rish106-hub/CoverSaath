@@ -20,7 +20,7 @@ function requireInteger(name, value, { min }) {
 }
 
 // The session timeouts and the application name always come from the pool options, never from the
-// connection string, so every pooled connection carries them (ADR 0004, D8).
+// connection string, so every pooled connection carries them.
 function sanitizedConnectionString(connectionString) {
   let url;
   try {

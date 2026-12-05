@@ -1,7 +1,7 @@
 import { contentTerms } from '../../features/insurance-rules/clause-answer.js';
 import { DIGEST_SECTIONS, groupForFactKey, scoreGroup, sectionsOfGroup } from '../../features/policy-digest/index.js';
 
-// Chat read path of the policy digest (ADR 0040, W2 spec D3, S7). Reads the sealed line index of a holding's digest and picks the few lines a question
+// Chat read path of the policy digest (W2 spec D3, S7). Reads the sealed line index of a holding's digest and picks the few lines a question
 // needs. Deterministic: no model, no provider, nothing stored, nothing written. The digest is a derived store (erased with the household, the document,
 // the grants and the holding, memory-erasure.js); this file only reads it.
 //

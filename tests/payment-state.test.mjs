@@ -1,4 +1,4 @@
-// Tests for the pure payment status derivation (ADR 0042 D5): all four statuses,
+// Tests for the pure payment status derivation: all four statuses,
 // order-independence over every permutation of the facts, and a rank that never falls.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -35,7 +35,7 @@ function permutations(items) {
     permutations([...items.slice(0, index), ...items.slice(index + 1)]).map((rest) => [item, ...rest]));
 }
 
-test('ranks and transitions match ADR 0042 and hold no extra status', () => {
+test('ranks and transitions match and hold no extra status', () => {
   assert.deepEqual({ ...PAYMENT_STATUS_RANK }, { created: 0, attempted: 0, failed: 0, paid: 1 });
   assert.ok(Object.isFrozen(ALLOWED_TRANSITIONS));
   assert.deepEqual([...ALLOWED_TRANSITIONS.paid], []);

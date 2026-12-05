@@ -144,7 +144,7 @@ export function createCoverageAnalysisPort({
   if (maxActiveRunsPerCase !== null && (!Number.isInteger(maxActiveRunsPerCase) || maxActiveRunsPerCase < 1)) {
     throw new TypeError('The active run limit per case must be a positive integer.');
   }
-  // Sealed columns (ADR 0013) are opened here for the two direct reads below: page text and the household's own identifiers.
+  // Sealed columns are opened here for the two direct reads below: page text and the household's own identifiers.
   const columnCrypto = services.columnCrypto ?? resolveColumnCrypto({});
   const loadCaseRecord = async caseId => (await database.one(`SELECT service_case.id, service_case.household_id,
       service_case.opened_by_adult_id, (${ANALYSIS_SUBJECT_SQL}) AS analysis_subject_adult_id,

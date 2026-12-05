@@ -39,7 +39,7 @@ const FIELD_LABELS = Object.freeze({
 });
 // FOR LEGAL REVIEW.
 const INSURER_LABEL = "From the insurer's wording, not checked";
-// FOR LEGAL REVIEW. Insurer wording is public product text, never "read from your documents" (ADR 0036 D7: label by tier).
+// FOR LEGAL REVIEW. Insurer wording is public product text, never "read from your documents" (label by tier).
 const INSURER_NOTICE = "The insurer's wording is general product text for your linked plan, not read from your documents and not checked. It is not a decision on cover, eligibility, claim approval or payment. (Draft wording, for legal review.)";
 const NOTICE = 'This is wording read from your documents. It is not a decision on cover, eligibility, claim approval or payment. (Draft wording, for legal review.)';
 

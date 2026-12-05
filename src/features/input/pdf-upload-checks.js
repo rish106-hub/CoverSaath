@@ -1,6 +1,6 @@
 import { DocumentIntakeError } from './contracts.js';
 
-// Upload-time PDF pipeline (ADR 0035), used as the intake `inspectFile` hook:
+// Upload-time PDF pipeline, used as the intake `inspectFile` hook:
 //   1. inspect; active content is sanitised (never rejected) and the output must re-inspect clean
 //   2. insurance gate on the bytes that will be stored; a text layer that is clearly not insurance is rejected
 // Returns { pageCount, objectStreamCount, pdfVersion, bytes?, sanitised?, removed? }. `bytes` is set only when the

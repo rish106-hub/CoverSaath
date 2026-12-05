@@ -1,4 +1,4 @@
-// Allow-list of every slot a model input may carry (ADR 0017 D2), keyed by task. Data only: privacy-evidence-gate.js
+// Allow-list of every slot a model input may carry, keyed by task. Data only: privacy-evidence-gate.js
 // walks a draft against this table in sealModelInput and is the single place that can mint the result.
 //
 // Slot types: gated (a GatedText), gated? (GatedText or null), id / alias (string that must match `pattern`),
@@ -36,7 +36,7 @@ const registryKey = Object.freeze({ type: 'enum', values: Object.freeze(MODEL_RE
 const REGISTRY_ENTRIES = new Set(MODEL_REGISTRY.map(entry => JSON.stringify({ key: entry.key, label: entry.label, valueType: entry.valueType })));
 const staticLabel = Object.freeze({ type: 'static', values: Object.freeze([...new Set(MODEL_REGISTRY.map(entry => entry.label))]) });
 
-// Opaque aliases for database record ids (ADR 0017 Phase 3): a model never sees a raw clause or document id.
+// Opaque aliases for database record ids: a model never sees a raw clause or document id.
 export const CLAUSE_ALIAS_PATTERN = /^clause_[0-9a-f]{24}$/;
 export const DOCUMENT_ALIAS_PATTERN = /^doc_[0-9a-f]{24}$/;
 const clauseAlias = id(CLAUSE_ALIAS_PATTERN);
@@ -95,7 +95,7 @@ export const MODEL_INPUT_FIELDS = Object.freeze({
       clauses: array(wireClause, 1, 500),
     }),
   }),
-  // Gateway tasks (ADR 0030). Every free-text slot is a GatedText; fact ids are opaque aliases, never record ids.
+  // Gateway tasks. Every free-text slot is a GatedText; fact ids are opaque aliases, never record ids.
   [CHAT_ANSWER_TASK]: object({
     payload: object({
       question: gated,
@@ -106,7 +106,7 @@ export const MODEL_INPUT_FIELDS = Object.freeze({
   [INTENT_CLASSIFY_TASK]: object({ payload: object({ text: gated, intents: array(enumOf(CHAT_INTENTS), 1, 20) }) }),
   [FACT_EXTRACT_TASK]: object({ payload: object({ text: gated, keys: array(id(/^[a-z][a-z0-9_.]{0,79}$/), 1, 40) }) }),
   [POLICY_DOC_PROSE_TASK]: object({ payload: object({ lines: array(object({ line_id: id(/^l[1-9]\d{0,2}$/), text: gated }), 1, POLICY_DOC_PROSE_MAX_LINES) }) }),
-  // ADR 0040. Only page text and own-fact values are gated slots; keys, topics, headings, labels and refs are code constants (id patterns).
+  // . Only page text and own-fact values are gated slots; keys, topics, headings, labels and refs are code constants (id patterns).
   [POLICY_DIGEST_BUILD_TASK]: object({
     payload: object({
       group: enumOf(POLICY_DIGEST_GROUPS),

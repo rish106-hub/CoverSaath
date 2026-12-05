@@ -1,6 +1,6 @@
 import { PostHog } from 'posthog-node';
 
-// PostHog product analytics (ADR 0033, complete.md D6). Server side only, through the analytics outbox: the worker drains allowlisted
+// PostHog product analytics (complete.md D6). Server side only, through the analytics outbox: the worker drains allowlisted
 // events (src/contracts/analytics-events.js) and this adapter hands them to `posthog-node`. It never sees a household, a name or free text:
 // the caller passes a salted-hash distinct id, an allowlisted event name and allowlisted properties.
 //

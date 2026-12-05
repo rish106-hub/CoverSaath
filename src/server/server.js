@@ -20,7 +20,7 @@ async function main() {
     const port = Number(process.env.PORT || 8787);
     if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new Error('Invalid PORT.');
     logger = createLogger();
-    // Error reporting is off unless SENTRY_DSN is set (ADR 0016).
+    // Error reporting is off unless SENTRY_DSN is set.
     errorReporter = await initSentry({ knownCodes: Object.keys(ANALYSIS_ERROR_CODES) });
     // Fatal errors are logged and reported as class, code and top frames only: Node's default handler would print the
     // message, which can hold a value. The process exits at once when nothing needs flushing, else after at most 2 s.

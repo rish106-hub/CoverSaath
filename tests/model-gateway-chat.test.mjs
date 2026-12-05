@@ -1,4 +1,4 @@
-// ADR 0030: provider-routed gateway tasks, the household redaction gate, routing and the provider_calls audit.
+// Provider-routed gateway tasks, the household redaction gate, routing and the provider_calls audit.
 // Synthetic data only. No live provider call: the AI SDK agent is a local stub.
 import assert from 'node:assert/strict';
 import test from 'node:test';

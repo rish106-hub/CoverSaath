@@ -4,7 +4,7 @@ import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { FACT_TYPES, SCOPE_KEY_PATTERN, isFactType } from '../../features/policy-facts/fact-types.js';
 import { toStorage } from '../../features/policy-facts/normalisers.js';
 
-// Policy facts (migration 044, ADR 0025): the datapoints read from a document and where each is printed.
+// Policy facts (migration 044): the datapoints read from a document and where each is printed.
 //
 //   * Exact values (money, dates, free text, the printed waiting-period unit) and every quote are sealed (AES-256-GCM, AAD
 //     <table>.<column>.<row id>). Only coarse values (amount band, day count, basis points, enum, year-month) are plaintext.

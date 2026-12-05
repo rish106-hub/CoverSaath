@@ -8,14 +8,14 @@ import { CHAT_ANSWER_FALLBACKS, CHAT_DECLINE_KINDS, CHAT_NPS_AFTER_ANSWERS } fro
 import { CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
 import { CHAT_CONSENT_PURPOSE, chatScopeFor } from '../../contracts/data-purpose-registry.js';
 
-// Chat v1 storage (migration 054, ADR 0029 and 0031): threads, turns and retrieval traces.
+// Chat v1 storage (migration 054): threads, turns and retrieval traces.
 //
 //   * Every read and write is scoped to a household the acting adult can see (requirePerson); a thread of another household answers the
 //     same 404 as a missing one (CHAT_THREAD_NOT_FOUND). Content is sealed (AAD chat_turns.content_enc.<row id>, transcript_enc likewise).
 //   * A turn and its trace are written together in one transaction under the household lock, so a thread never shows an answer without
 //     the trace that explains it. Turn indexes are assigned inside that transaction.
 //   * The voice fields (transcript, audio document) belong to a user turn of input kind voice. The audio document id is stored only when
-//     the caller passes it, and the service passes it only under VOICE_AUDIO_RETAIN exactly "true" (ADR 0029).
+//     the caller passes it, and the service passes it only under VOICE_AUDIO_RETAIN exactly "true".
 //   * Rows are deleted, never redacted, on erasure (memory-erasure.js).
 
 const TURNS = 'chat_turns';

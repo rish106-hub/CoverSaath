@@ -7,7 +7,7 @@ import { createBackendServices } from '../src/backend/services/index.js';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 
-// Declarations and premiums over HTTP (migrations 051-052, ADR 0032) and the holding that an OCR completion creates. Synthetic data
+// Declarations and premiums over HTTP (migrations 051-052) and the holding that an OCR completion creates. Synthetic data
 // only. Needs PostgreSQL (TEST_DATABASE_URL).
 
 const opts = postgresTestOptions();

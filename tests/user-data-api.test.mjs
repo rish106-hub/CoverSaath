@@ -6,7 +6,7 @@ import { createColumnCrypto, readDataEncryptionConfig } from '../src/backend/sec
 import { createBackendServices } from '../src/backend/services/index.js';
 import { createApiServer } from '../src/server/server.js';
 
-// App user data (ADR 0015, migrations 025-029): sealed at rest, owned by the session adult, revisioned, minimised, erased.
+// App user data (migrations 025-029): sealed at rest, owned by the session adult, revisioned, minimised, erased.
 // Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL); REQUIRE_POSTGRES=1 makes a missing server an error.
 
 const bootstrapToken = 'coversaath-test-bootstrap-token-0015';
@@ -451,7 +451,7 @@ test('every foreign key of the user-data tables cascades from household, adult a
   assert.ok(fks.length >= 10);
   for (const fk of fks) assert.equal(fk.confdeltype, 'c', `${fk.tbl} -> ${fk.parent}`);
   // A real household or adult delete is not possible today: audit_events and household_roles reference them without cascade by
-  // design, and no delete flow exists (ADR 0015 D5). UserDataRepository.eraseForHousehold is the tested erasure path.
+  // design, and no delete flow exists. UserDataRepository.eraseForHousehold is the tested erasure path.
 });
 
 test('a blind-index key that differs from the one that wrote the hashes finds no adult (rotation needs a rehash first)', opts, async t => {

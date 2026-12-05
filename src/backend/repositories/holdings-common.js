@@ -1,4 +1,4 @@
-// Shared helpers of the holdings and memory repositories (migrations 048-052, ADR 0032). Coded, client-safe errors only: a foreign
+// Shared helpers of the holdings and memory repositories (migrations 048-052). Coded, client-safe errors only: a foreign
 // household, holding, member or document answers the same 404 as a missing one.
 
 export const WRITE_ROLES = Object.freeze(['owner', 'member']);

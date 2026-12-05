@@ -60,7 +60,7 @@ export function createGnaniVoiceProvider({ env = process.env, transport = null, 
   };
   // The account allows ONE active request, so calls run single-flight with at most MAX_QUEUE waiting, each for at most
   // queueWaitMs (GNANI_QUEUE_WAIT_MS, default 3000). Past the cap the call is refused and its reference dropped; audio is
-  // only ever held in memory. In process only: several machines need a shared DB lease (ADR 0022 D5).
+  // only ever held in memory. In process only: several machines need a shared DB lease.
   const queueWaitMs = env?.GNANI_QUEUE_WAIT_MS === undefined ? 3000 : Number(env.GNANI_QUEUE_WAIT_MS);
   const metric = value => { try { onMetric({ name: 'voice_queue_wait_ms', value }); } catch { /* metrics never break a call */ } }; // a number only
   let active = false;

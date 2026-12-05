@@ -7,7 +7,7 @@ import {
   parseChangesQuery, parsePushBody, parsePushItem, parseSnapshotQuery,
 } from '../../contracts/sync.js';
 
-// Pull, snapshot and push over the per-household change log (ADR 0028). Every call proves the session adult belongs to the household
+// Pull, snapshot and push over the per-household change log. Every call proves the session adult belongs to the household
 // first (the same check, in the same transaction for push, that the user-data routes make), reads data only through the existing
 // readers, and writes only through the existing user-data service methods, so validation, ownership, roles, sealing, revisions and
 // audit are exactly those of the PUT routes. Nothing here opens a sealed column.
@@ -20,7 +20,7 @@ const changedKeys = (base, next) => [...new Set([...Object.keys(base), ...Object
 
 export function createSyncService({ database, access, userData, userDataRepository, app, repository, audit, columnCrypto, clock = () => new Date(), limits = {}, limitStore = null }) {
   const bounds = { ...SYNC_LIMITS, ...limits };
-  // Shared by every API machine through `limitStore` (ADR 0014 D9).
+  // Shared by every API machine through `limitStore`.
   const readLimiter = createSharedWindowLimiter({ limit: bounds.readsPerMinute, store: limitStore, clock: () => clock().getTime() });
   const pushLimiter = createSharedWindowLimiter({ limit: bounds.pushesPerMinute, store: limitStore, clock: () => clock().getTime() });
   const throttle = async (limiter, scope, adultId) => {

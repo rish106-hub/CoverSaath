@@ -2,7 +2,7 @@ import { PROMPT_VERSION } from './prompts.js';
 import { AI_CONTRACT_VERSION } from './responsibility-matrix.js';
 import { isGatewayRequest } from './model-gateway.js';
 
-// Gateway runner for the `embed` task (ADR 0031). Like ai-sdk-runner.js it serves only a request the gateway built after its
+// Gateway runner for the `embed` task. Like ai-sdk-runner.js it serves only a request the gateway built after its
 // sealed-input check, so an embedding call is gated, budgeted and audited exactly like a chat call. The provider client is
 // injected (src/integrations/voyage); this file holds no key and no URL.
 //

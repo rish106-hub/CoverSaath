@@ -146,7 +146,7 @@ test('the same routes serve the caller\'s own household (the matrix is not denyi
   assert.equal(matrixBody.members[0].policiesFound, 0);
 });
 
-// Owner PDF route (ADR 0044) on real rows: a foreign household's document, a missing one and a member who is not an owner all get the
+// Owner PDF route on real rows: a foreign household's document, a missing one and a member who is not an owner all get the
 // identical 404, and the view service (which would hold the bytes) is never reached. The owner of the document reaches it.
 test('owner PDF route refuses another household\'s document like a missing one and never reaches the bytes', pgOptions, async t => {
   const { db, handle } = await freshDatabase(t);

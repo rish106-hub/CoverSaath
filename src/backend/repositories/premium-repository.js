@@ -5,7 +5,7 @@ import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { amountBand } from '../../features/policy-facts/normalisers.js';
 import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
 
-// Premium payments and dues (migration 052, ADR 0032). Exact amounts (paise), the agent name and the agent code are sealed (AAD
+// Premium payments and dues (migration 052). Exact amounts (paise), the agent name and the agent code are sealed (AAD
 // <table>.<column>.<row id>); only a coarse amount band, calendar days and closed enums are plain. Every read and write is scoped to
 // a household the acting adult can see and to a holding of that household. Writes need a current profile_intake grant of the adult,
 // run under the household lock and append a counts-only audit event (no amount, no agent).

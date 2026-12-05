@@ -1,4 +1,4 @@
-// Signed operator actions for the trusted insurer-source workflow (ADR 0010). Pure: node:crypto only, no clock, no store.
+// Signed operator actions for the trusted insurer-source workflow. Pure: node:crypto only, no clock, no store.
 //
 // A checker's check or publish is a JSON payload signed with the checker's own Ed25519 private key. The public key is
 // registered with the checker grant, so the repository verifies who approved without trusting an id typed by whoever runs

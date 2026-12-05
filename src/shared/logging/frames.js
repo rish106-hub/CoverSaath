@@ -1,6 +1,6 @@
 import { scrubText } from './redact.js';
 
-// Stack frames are the only part of an error that leaves the process (ADR 0016). A frame is kept only if the whole line is
+// Stack frames are the only part of an error that leaves the process. A frame is kept only if the whole line is
 // a V8 frame ("at fn (file:line:col)", "at file:line:col", "at async Class.method (...)"); a line of an error message that
 // merely starts with "at" or sits on a line of its own is dropped. The file is reduced to a repo-relative path, so a home
 // directory or a checkout path never appears, and a frame whose pieces change under scrubbing is dropped.

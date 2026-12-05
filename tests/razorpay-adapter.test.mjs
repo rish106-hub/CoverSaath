@@ -1,4 +1,4 @@
-// Razorpay adapter tests (ADR 0042 D2, D13): test-key guard, loopback-only base URL, receipt rule, checkout and webhook signatures,
+// Razorpay adapter tests: test-key guard, loopback-only base URL, receipt rule, checkout and webhook signatures,
 // response allowlist and secret hygiene. Every call goes to the in-memory stub; no network, no live key. Key ids are built from parts at
 // runtime so no committed line looks like a real key.
 import test from 'node:test';

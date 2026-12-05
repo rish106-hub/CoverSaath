@@ -1,4 +1,4 @@
-// Positive and negative tests for the four consistency reasons (a-d) of the Household Cover Memory (ADR 0041). Synthetic data only.
+// Positive and negative tests for the four consistency reasons (a-d) of the Household Cover Memory. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { findInconsistencies } from '../src/features/household-memory/index.js';

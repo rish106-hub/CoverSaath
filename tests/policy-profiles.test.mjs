@@ -12,7 +12,7 @@ import { createColumnCrypto, readDataEncryptionConfig } from '../src/backend/sec
 import { createLogger } from '../src/shared/logging/index.js';
 import { postgresMigrationDirectory } from '../src/backend/database/postgres/index.js';
 
-// Policy facts slice 1 (migrations 042 and 043, ADR 0024): page count, policy profile, owner confirmation, erasure.
+// Policy facts slice 1 (migrations 042 and 043): page count, policy profile, owner confirmation, erasure.
 // Synthetic values only. The PostgreSQL tests need TEST_DATABASE_URL (REQUIRE_POSTGRES=1 turns a skip into a failure).
 
 const opts = postgresTestOptions();

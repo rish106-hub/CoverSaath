@@ -631,7 +631,7 @@ test('T3.6: a fact line with the plain source tag scores like the old line with 
   assert.equal(stripTrailers(newLine), '30 days initial waiting period.');
 });
 
-// S1 (ADR 0045): the verdict lead and the claim line are stripped before scoring; old inputs score the same.
+// S1: the verdict lead and the claim line are stripped before scoring; old inputs score the same.
 test('stripTrailers: the Depends lead and the final claim line come off, everything else stays', () => {
   assert.equal(stripTrailers('Depends - check with your insurer. Your room rent is covered at actuals.'), 'Your room rent is covered at actuals.');
   assert.equal(stripTrailers("Your room rent is covered at actuals.\n\nThe final claim decision is your insurer's."), 'Your room rent is covered at actuals.');

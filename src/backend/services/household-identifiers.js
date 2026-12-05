@@ -1,4 +1,4 @@
-// The privacy gate's per-household redaction list (ADR 0030): the names, dates of birth, emails and phone numbers of one household's
+// The privacy gate's per-household redaction list: the names, dates of birth, emails and phone numbers of one household's
 // people, opened here, server-side, from their sealed columns. It is handed to the gate's loader and nowhere else: no prompt builder, log
 // or response ever receives it. Bounded; a household over the bound fails closed (no model call is built without the list).
 

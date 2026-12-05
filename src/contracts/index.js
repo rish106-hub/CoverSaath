@@ -1,4 +1,4 @@
-// Frozen shared contracts (P1-A). See docs/reference/adr/0001-0003.
+// Frozen shared contracts (P1-A).
 export * from './ai-authority.js';
 export * from './analysis-run-api.js';
 export * from './error-codes.js';

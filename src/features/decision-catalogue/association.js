@@ -1,7 +1,7 @@
 // Phase 3 document-to-policy association. A document is only ever a CANDIDATE member of a logical policy, and only
 // when its own clauses print exactly one policy number. The number is used as a grouping key and is never returned:
 // the logical policy id is a digest of it. Nothing here verifies an association: that needs an authorised reviewer's
-// attestation (ADR 0009). The uploader-selected document kind is not used as evidence of which policy a file belongs to.
+// attestation. The uploader-selected document kind is not used as evidence of which policy a file belongs to.
 //
 // The id is KEYED. Policy numbers are short and structured, so a plain hash of one could be reversed by trying every number
 // in an insurer's format. Without a key from the caller, a random per-process key is used: ids are then stable only until a

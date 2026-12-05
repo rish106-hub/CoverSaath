@@ -287,7 +287,7 @@ test('fe-contract: chat SSE event sequence and error bodies match the committed 
   assert.deepEqual([foreign.status, foreign.data.error.code], [404, 'CHAT_THREAD_NOT_FOUND']);
 });
 
-// S1 (ADR 0045): the same real route with CHAT_VERDICT_ENABLED on and a reviewed insurer fact. A day-one question gets a code verdict: the answer leads with "No." and names
+// S1: the same real route with CHAT_VERDICT_ENABLED on and a reviewed insurer fact. A day-one question gets a code verdict: the answer leads with "No." and names
 // the source tier, and the card carries verdict not_covered. The fixture is written by this test's own writer (UPDATE_FE_FIXTURES=1), never by hand.
 test('fe-contract: a verdict turn (switch on) leads with the code-owned No and matches its committed fixture', opts, async t => {
   const w = await world(t, { env: { ...ENV, CHAT_VERDICT_ENABLED: 'true' } });

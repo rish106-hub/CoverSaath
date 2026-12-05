@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Whole-document structuring eval for the local sample (ADR 0006). Opt-in.
+ * Whole-document structuring eval for the local sample. Opt-in.
  *   (no flag)                  section and privacy-gate only: chunk counts, no provider call
  *   --consent=gemini           billable: extract and reconcile with Gemini, score against golden-structuring.json
  *   --consent=gemini --store   as above, then store through a local PostgreSQL backend (DATABASE_URL: a disposable, migrated eval database)
@@ -156,7 +156,7 @@ async function readStored({ database, services }) {
   const records = [];
   for (const record of await services.coverageParameters.listForRun('run-local', { limit: 500 })) {
     if (record.resolutionState === 'unknown') continue;
-    // Observation values are sealed at rest (ADR 0013 addendum D2): read them through the repository, which opens them.
+    // Observation values are sealed at rest: read them through the repository, which opens them.
     const observations = (await services.coverageParameters.listObservations(record.id, { limit: 500 })).filter(row => row.redactedAt === null);
     records.push({
       key: record.parameterKey, state: record.resolutionState, reason: record.resolutionReasonCode,
@@ -193,7 +193,7 @@ async function main() {
     householdId: 'household-local', workflowRunId: 'run-local', documentId: 'document-local', sourceVersion: backend.sourceVersion,
     pipelineVersion: POLICY_STRUCTURING_VERSION, registryVersion: REGISTRY, recordedBy: 'policy-structuring', decisions, proposals, coverage, outcome, consentCheck,
   }) : null;
-  // The live call goes through the model gateway (ADR 0017): sealed input only, budget reservation, consent re-check before every
+  // The live call goes through the model gateway: sealed input only, budget reservation, consent re-check before every
   // call. It needs the LLM_* settings of live analysis (LLM_PROVIDER=google, LLM_MODEL, token rates, run and project budgets).
   const call = createStructuringModelCallFactory({ env: process.env })({ consentCheck });
   const started = Date.now();

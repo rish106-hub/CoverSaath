@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { createSharedWindowLimiter } from './shared-window-limiter.js';
 
-// Orchestrates web sessions: mint and verify access tokens, rotate refresh tokens, sign out, list and revoke sessions (ADR 0027).
+// Orchestrates web sessions: mint and verify access tokens, rotate refresh tokens, sign out, list and revoke sessions.
 // Every rejection of a credential is one generic coded error; why a refresh failed (unknown, expired, reused) is in the audit
 // trail only. Nothing here logs, and no token, hash or key is ever put in an error, an audit payload or a response other than the
 // one that hands the new token to its owner.
@@ -17,7 +17,7 @@ const refreshInvalid = () => fail('AUTH_REFRESH_INVALID', 'Sign in again.', 401)
 export const amrForIssuer = issuer => ISSUER_AMR[issuer] ?? 'beta';
 
 export function createAuthTokenService({ repository, tokens, clock = () => new Date(), limitStore = null }) {
-  // Shared by every API machine through `limitStore` (ADR 0014 D9), so two machines do not double either limit.
+  // Shared by every API machine through `limitStore`, so two machines do not double either limit.
   const refreshLimiter = createSharedWindowLimiter({ limit: REFRESHES_PER_MINUTE, store: limitStore, clock: () => clock().getTime() });
   const callLimiter = createSharedWindowLimiter({ limit: SESSION_CALLS_PER_MINUTE, store: limitStore, clock: () => clock().getTime() });
   const limit = async (limiter, key) => {

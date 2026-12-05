@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { fail, str } from './holdings-common.js';
 
-// Policy digest store (migration 074, ADR 0040 / W2 spec section C): one sealed digest per holding, replaced in place on rebuild.
+// Policy digest store (migration 074, / W2 spec section C): one sealed digest per holding, replaced in place on rebuild.
 // The digest markdown and its line index are sealed (enc2, AAD policy_digests.<column>.<id>) and opened only here; they are never searched
 // in SQL and never logged. Every query is scoped by household and holding. A failed row carries no text. build_stats holds counts only.
 // The row id is derived from household and holding, so a replace keeps the id and therefore the AAD of the sealed columns stays valid.

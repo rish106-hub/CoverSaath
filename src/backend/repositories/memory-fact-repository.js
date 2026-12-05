@@ -4,19 +4,19 @@ import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { CAPTURE_METHODS, DECLARATION_KEY_SCHEMA, MEMBER_SCOPES, POLICY_FACT_REGISTRY_VERSION, SOURCE_TIERS, getPolicyFactKey, isTierStatus } from '../../contracts/policy-facts.js';
 import { LIST_LIMIT, fail, invalid, requireGrant, requirePerson, str } from './holdings-common.js';
 
-// Household memory facts and memory conflicts (migrations 049 and 050, ADR 0023, ADR 0032).
+// Household memory facts and memory conflicts (migrations 049 and 050,).
 //
 //   * One row = one value of one registry key from one tier. The value is sealed (AES-256-GCM, AAD
 //     household_memory_facts.value_enc.<row id>); the row is append-only: a changed value supersedes the current row of its slot and
 //     tier (the old row is stamped superseded_at, the new one names it in supersedes_id); an identical write is a no-op.
 //   * Machine tiers hold machine statuses only (own_pdf: extracted_unverified | conflicting | unknown; ida_wording:
-//     reviewed_reference | extracted_unverified | conflicting | unknown; ADR 0036: an insurer fact read by a model is shown as not checked). Only a household adult writes the user tier (user_confirmed). The database CHECKs
+//     reviewed_reference | extracted_unverified | conflicting | unknown; an insurer fact read by a model is shown as not checked). Only a household adult writes the user tier (user_confirmed). The database CHECKs
 //     repeat every pairing; this code refuses first with a coded error.
 //   * Every read and write is scoped to a household the acting adult can see; a person is required for user-tier writes and for
 //     reads. A system caller (a job: adultId null) may write machine tiers and open or close conflicts by rule; it never reads.
 //   * Writes commit with a counts-only audit event under the household lock. The audit never carries a value or a declaration key.
 //   * The reads here return OPENED values for internal consumers (the resolver, chat). A route must not forward a machine-tier value
-//     without the response policy of ADR 0025 (sealed values are shown only after the owner reports them).
+//     without the response policy (sealed values are shown only after the owner reports them).
 
 const FACTS = 'household_memory_facts';
 const MACHINE_TIERS = new Set(['own_pdf', 'ida_wording']);
@@ -201,7 +201,7 @@ export class MemoryFactRepository {
 
   /**
    * A household adult resolves a conflict. The choice is stored as a NEW user_declaration fact (capture_method conflict_resolution,
-   * resolves_fact_ids = the candidates); the machine rows stay. Any conflict may be resolved by the user (ADR 0032, FOR LEGAL REVIEW).
+   * resolves_fact_ids = the candidates); the machine rows stay. Any conflict may be resolved by the user (FOR LEGAL REVIEW).
    * `value` is the value the person states. Resolves { conflict, fact }.
    */
   async resolveByUser({ householdId, adultId, conflictId, value, consentGrantId, dismiss = false }) {

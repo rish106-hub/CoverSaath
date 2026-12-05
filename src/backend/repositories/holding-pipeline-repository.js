@@ -470,7 +470,7 @@ export class HoldingPipelineRepository {
           const existing = currentBy.get(`${slot.factKey}|${tier}`);
           const same = existing && existing.status === intent.status && existing.sealedPayload === payload
             && (existing.policyFactId ?? null) === (intent.policyFactId ?? null)
-            // The quote and its page are display evidence, not identity (ADR 0036): a refresh that only adds or changes them keeps the row
+            // The quote and its page are display evidence, not identity: a refresh that only adds or changes them keeps the row
             // (rows are immutable; a new id would reopen reviewed conflicts and any the person already resolved).
             && (tier !== 'ida_wording' || canonicalJson(withoutQuote(existing.reference)) === canonicalJson(withoutQuote(reference)));
           if (same) { ids[tier] = existing.id; counts.kept += 1; continue; }
@@ -542,7 +542,7 @@ export class HoldingPipelineRepository {
   }
 
   /**
-   * A household adult's choice on a conflict (ADR 0032: the user may resolve any conflict; FOR LEGAL REVIEW). Writes a NEW
+   * A household adult's choice on a conflict (the user may resolve any conflict; FOR LEGAL REVIEW). Writes a NEW
    * user_declaration row (capture_method conflict_resolution, status user_confirmed) holding the chosen machine value; the machine
    * rows stay. Repeating the same choice returns the same result; a different choice on a closed conflict is refused.
    */
@@ -590,7 +590,7 @@ export class HoldingPipelineRepository {
   }
 
   /**
-   * The owner confirms a printed reading (issues 217 and 218, ADR 0032 amendment, FOR LEGAL REVIEW). The value is NEVER taken from the
+   * The owner confirms a printed reading (issues 217 and 218, FOR LEGAL REVIEW). The value is NEVER taken from the
    * client: it is copied here from the cited current own_pdf row, or ida_wording row that carries a quote (extracted_unverified), of this
    * holding into a NEW user_declaration row (capture_method reading_confirm, resolves_fact_ids = [the cited row], status user_confirmed,
    * resting on the same consent grant and document as the reading, so revocation and document erasure remove it like any declaration).

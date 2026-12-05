@@ -1,4 +1,4 @@
-// How a fact is labelled for the person, by SOURCE TIER and STATUS together (ADR 0036 D7), never by status alone: an
+// How a fact is labelled for the person, by SOURCE TIER and STATUS together, never by status alone: an
 // extracted_unverified row from the insurer tier (a model read the public wording, FSS has not reviewed it) must not be called
 // "read from your policy document". Wording is DRAFT and FOR LEGAL REVIEW.
 
@@ -22,7 +22,7 @@ const BY_STATUS = Object.freeze({
 export const factSourceLabel = ({ sourceTier = null, status }) => BY_TIER_STATUS[`${sourceTier}|${status}`] ?? BY_STATUS[status] ?? null;
 
 // Chat prose names where a value comes from and nothing more; the status words above ("not checked", "not yet confirmed by you") are shown
-// as a label on the card source instead (ADR 0036 D7 addendum, ADR 0039 D9 addendum). FOR LEGAL REVIEW: user-facing wording.
+// as a label on the card source instead. FOR LEGAL REVIEW: user-facing wording.
 const NAME_BY_STATUS = Object.freeze({
   user_confirmed: 'confirmed by you',
   reviewed_reference: "from the insurer's published terms",
@@ -35,7 +35,7 @@ const NAME_BY_TIER = Object.freeze({
 /** The plain source of a fact for chat prose, with no status words: { sourceTier, status } -> phrase, or null when none applies. */
 export const factSourceName = ({ sourceTier = null, status }) => NAME_BY_STATUS[status] ?? NAME_BY_TIER[sourceTier] ?? (status === 'extracted_unverified' ? 'from your policy schedule' : null);
 
-// Card source chips (FOR LEGAL REVIEW). The insurer chip keeps the canonical "not checked" label: ADR 0036 D7 still shows it on every card
+// Card source chips (FOR LEGAL REVIEW). The insurer chip keeps the canonical "not checked" label: still shows it on every card
 // that cites an unchecked insurer source, now on the source instead of in the answer prose.
 export const OWN_UNCONFIRMED_CHIP = 'Read from your policy schedule, not yet confirmed by you';
 export const NOT_CONFIRMED_CHIP = 'Not confirmed';

@@ -1,6 +1,6 @@
 import { HOUSEHOLD_MEMORY_VERSION } from '../../contracts/household-memory.js';
 
-// The Household Cover Memory: one file of the whole household's cover, rendered on demand from rows that already exist (ADR 0041).
+// The Household Cover Memory: one file of the whole household's cover, rendered on demand from rows that already exist.
 // Nothing is stored and no model is called. Off unless HOLDINGS_ENABLED and MEMORY_ENABLED are exactly "true" (503 HOLDINGS_DISABLED / MEMORY_DISABLED).
 //
 //   GET /api/v1/households/{id}/cover-memory                 200 text/markdown; charset=utf-8, cache-control: no-store

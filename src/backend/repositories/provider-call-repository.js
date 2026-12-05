@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-// Provider call audit (migration 056, ADR 0030). One append-only row per model call that reached the gateway.
+// Provider call audit (migration 056). One append-only row per model call that reached the gateway.
 // Counts, a digest of the redacted payload, usage and cost only: never a prompt, a response or any text.
 
 const WORD = /^[a-z][a-z0-9_-]{0,39}$/; // provider (migration 056 CHECK)

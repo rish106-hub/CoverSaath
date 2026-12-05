@@ -52,7 +52,7 @@ import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-documen
 import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
 
-// Chat v1 (complete.md 3.3, ADR 0031): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
+// Chat v1 (complete.md 3.3): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
 //
 // A turn:
 //   1. classify intent deterministically (keyword rules; a model label would only ever be a hint);
@@ -82,7 +82,7 @@ const NPS_PER_MINUTE = 10;
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 const invalid = message => coded('CHAT_REQUEST_INVALID', message, 400);
 const boundedMs = (raw, { min, max, fallback }) => { const n = Number(raw); return Number.isInteger(n) && n >= min && n <= max ? n : fallback; };
-// Chat sync point (ADR 0037 addendum): how long a wording question waits for the insurer pack to land (CHAT_WORDING_WAIT_MS, bounded), how often it
+// Chat sync point: how long a wording question waits for the insurer pack to land (CHAT_WORDING_WAIT_MS, bounded), how often it
 // re-checks, and how much of the turn deadline it always leaves for the model call and the guard.
 const WORDING_WAIT = Object.freeze({ min: 0, max: 60000, fallback: 12000 });
 const WORDING_POLL_MS = 500;
@@ -177,7 +177,7 @@ const pause = (ms, signal) => new Promise(resolve => {
   signal?.addEventListener?.('abort', done, { once: true });
 });
 const sha256 = text => createHash('sha256').update(text, 'utf8').digest('hex');
-// Provider ids the analytics allowlist knows; anything else is reported as 'none' (ADR 0033).
+// Provider ids the analytics allowlist knows; anything else is reported as 'none'.
 const ANALYTICS_PROVIDERS = ANALYTICS_EVENTS.chat_turn.provider.values;
 const alias = (householdId, id) => `fact_${sha256(`${householdId}|${id}`).slice(0, 24)}`;
 // T3.7b: the display quote cut around the model's evidence span for one fact (null when the model gave none for it).
@@ -215,14 +215,14 @@ function validateProcedure(raw) {
   return procedure;
 }
 
-// ADR 0039 D9. The reply when the insurer's wording for the linked plan answers a question the person's own documents did not. The answer text comes
-// first and ONE source line follows it; the text never calls insurer wording "your documents". FOR LEGAL REVIEW: draft wording, not final (ADR 0039 D9).
+// . The reply when the insurer's wording for the linked plan answers a question the person's own documents did not. The answer text comes
+// first and ONE source line follows it; the text never calls insurer wording "your documents". FOR LEGAL REVIEW: draft wording, not final.
 export const INSURER_SOURCE_LINE = "Source: the insurer's general wording for your plan, not your uploaded documents.";
 // FOR LEGAL REVIEW: draft wording, not final. Used when an answer rests on the person's own document AND the insurer's wording.
 export const INSURER_AND_OWN_SOURCE_LINE = "Source: your uploaded documents and the insurer's general wording for your plan.";
 // FOR LEGAL REVIEW: draft wording, not final. Shown when the insurer's wording has a line that covers and a line that excludes the same thing (G9).
 export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this.';
-// ADR 0039 addendum (2026-11-23): the label of an insurer line sent to the model. It tells the model the text is the insurer's general product text,
+// (2026-11-23): the label of an insurer line sent to the model. It tells the model the text is the insurer's general product text,
 // not the household's document. FOR LEGAL REVIEW.
 export const INSURER_MODEL_LABEL = "Insurer wording for the linked plan (general product text, not the household's uploaded document, not checked)";
 // T3.10 (C): the label of an insurer line that names another plan option of the same product or sits in its add-on list. FOR LEGAL REVIEW: draft.
@@ -252,14 +252,14 @@ export function insurerPassageAnswer(lines, { focus = [], question = '', verdict
   const quotes = ordered.map(item => displayQuote(quoteAround(item.line, focus))).join('\n');
   const conflict = shown.some(item => item.excluded) && shown.some(item => !item.excluded) ? `\n${BOTH_SIDES_SENTENCE}` : '';
   // B6: a code-owned polarity line first, only for a yes/no question and a coded exclusion on a shown line. FOR LEGAL REVIEW (wording in yes-no-polarity.js).
-  // With a verdict lead (ADR 0045) the coded exclusion is the reason of a Depends, not a code-owned No: insurer wording never backs a Yes or No.
+  // With a verdict lead the coded exclusion is the reason of a Depends, not a code-owned No: insurer wording never backs a Yes or No.
   const polarityResult = polarityLine({ question, lines: shown });
   // EXCL9: a code-read clause verdict brings its own reason (clause-verdict.js), which replaces the B6 line.
   const polarity = reason ?? (verdictLead ? polarityResult.reason : polarityResult.text);
   return `${polarity ? `${polarity}\n\n` : ''}From the insurer's wording for your plan:\n${quotes}${conflict}\n\n${INSURER_SOURCE_LINE}`;
 }
 
-// ADR 0040: the labels of a policy digest line sent to the model. A digest line is a model-written summary of a quote, never the document itself.
+// The labels of a policy digest line sent to the model. A digest line is a model-written summary of a quote, never the document itself.
 // FOR LEGAL REVIEW: draft wording, not final.
 export const DIGEST_OWN_MODEL_LABEL = "Policy summary line from the household's document (not checked)";
 export const DIGEST_INSURER_MODEL_LABEL = "Policy summary line from the insurer's wording for the linked plan (general product text, not checked)";
@@ -431,7 +431,7 @@ function restoreMemberWords(text, replaced) {
   return text.replace(/\[member:([a-z_]+)\]/g, token => (intact ? queue.get(token)?.shift() : null) ?? token.slice(8, -1).replace('_', ' '));
 }
 
-// ADR 0045 D1: a model answer never leads with a verdict. A leading yes or no word is removed and the next letter capitalised; the card builder then adds the
+// A model answer never leads with a verdict. A leading yes or no word is removed and the next letter capitalised; the card builder then adds the
 // code-owned lead (always Depends for a model answer). WHY punctuation is required: "No co-payment applies" starts with the word "No" but is not a verdict, so only
 // "No," / "No." / "Nahi:" style openers are removed. A text that is only a yes/no word is not used at all (VERDICT_WORD_ONLY): the row's deterministic text stands.
 // WHY: a hyphen only counts when no word follows it ("No-claim bonus" stays), and a number after the punctuation ("No. 3 of the schedule") is part of the sentence.
@@ -449,7 +449,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
   // CHAT_MEMORY_FIRST_ENABLED exactly "true" and a memory source: off means no build call and today's path, byte for byte.
   const memoryOn = () => env.CHAT_MEMORY_FIRST_ENABLED === 'true' && Boolean(householdMemory);
-  // Verdict switch, exactly "true" (ADR 0045): code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
+  // Verdict switch, exactly "true": code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
   // EXCL9: code-read Yes / No from one printed wording clause (clause-verdict.js). Needs the verdict switch too. Off unless exactly 'true'; off is byte-identical.
   const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
@@ -494,7 +494,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const pedContextOn = () => env.CHAT_PED_CONTEXT_ENABLED === 'true';
   // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
   const feedbackOn = () => env.CHAT_FEEDBACK_ENABLED === 'true';
-  // Shared across API machines through `limitStore` (ADR 0014 D9); a limiter database failure stays a 503 and fails closed (D11).
+  // Shared across API machines through `limitStore`; a limiter database failure stays a 503 and fails closed (D11).
   const feedbackLimiter = createSharedWindowLimiter({ limit: feedbackPerMinute, store: limitStore, clock: () => clock().getTime() });
   const npsLimiter = createSharedWindowLimiter({ limit: npsPerMinute, store: limitStore, clock: () => clock().getTime() });
 
@@ -531,7 +531,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // Own-document readings still unverified are served too, with their status kept (never presented as confirmed).
       const insurerPlaces = insurerFactPlaces(rows);
       for (const fact of resolvedConfirmedFacts(rows, { includeUnverified: true })) {
-        // ADR 0036 D6: an unchecked insurer fact is served (and cited) only with its insurer page and quote; with no quote it is not cited at all.
+        // An unchecked insurer fact is served (and cited) only with its insurer page and quote; with no quote it is not cited at all.
         if (fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified') {
           const place = insurerPlaces.get(fact.sourceIds[0]);
           const type = getPolicyFactKey(fact.factKey)?.type;
@@ -617,7 +617,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     return found.slice(0, KEYWORD_K);
   }
 
-  // T3.5 (ADR 0044 D7): the pointer that lets the app open the caller's own PDF at a source's page. Without a resolver every view is null.
+  // T3.5: the pointer that lets the app open the caller's own PDF at a source's page. Without a resolver every view is null.
   // Own sources point at their own document; insurer-tier sources only when the quote is found in the holding's linked wording document.
   // S8: one resolver per turn (sourceView.forTurn) so a PDF cited by several sources is read and decrypted once. AsyncLocalStorage carries it to
   // ownView/insurerView without threading a parameter through every answer path; outside a turn the plain resolver is used.
@@ -658,7 +658,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     return { grantId };
   };
 
-  // ADR 0038: one small model call that rewrites the question in plain English and names the sources that could answer it. The question goes
+  // One small model call that rewrites the question in plain English and names the sources that could answer it. The question goes
   // through the household privacy gate like an answer turn; the output is validated by the gateway and again by readRoute. Any failure
   // (flag off, no grant, busy, refusal, bad shape) returns null and the keyword path runs unchanged.
   async function routeQuestion({ householdId, adultId, message, startedAt, signal, membersLoaded = true }) {
@@ -828,7 +828,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // The reason a failed digest call gives chat, from the closed set the meta event allows.
   const DIGEST_FAIL_REASONS = new Map([['numbers_unverified', 'numbers_unverified'], ['budget_refused', 'budget_refused'], ['provider_failure', 'provider_failure'], ['consent_required', 'consent_required'], ['CONSENT_REQUIRED', 'consent_required']]);
 
-  // ADR 0040 / W2 spec D3 to D6. One model call over the selected digest lines (labelled, gated, numbers re-checked in modelAnswer). Accepted only when the
+  // W2 spec D3 to D6. One model call over the selected digest lines (labelled, gated, numbers re-checked in modelAnswer). Accepted only when the
   // model answered, cited a digest line or fact, did not rest on nothing, and the guard releases the card; the card's evidence is the verbatim quote of
   // each cited line (never the statement), with the tier explicit. Anything else returns { served: null, reason } and chat takes today's path.
   async function answerFromDigest({ householdId, adultId, message, history, context, relevant, plan, lines, startedAt, signal, deadlineAt, membersLoaded = true }) {
@@ -1000,7 +1000,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // Registry ids (policy or member number) and personal details each have their own fixed line; both lead the reply when both were pasted.
       const privacyLine = !strippedQuestion ? null : stripped.removed.includes('policy_number')
         ? (stripped.removed.some(kind => kind !== 'policy_number') ? `${REGISTRY_ID_ANSWER} ${PERSONAL_DATA_ANSWER}` : REGISTRY_ID_ANSWER) : PERSONAL_DATA_ANSWER;
-      // The audio is kept only under VOICE_AUDIO_RETAIN exactly "true", and only if it is an active document of this household (ADR 0029).
+      // The audio is kept only under VOICE_AUDIO_RETAIN exactly "true", and only if it is an active document of this household.
       let audioDocumentId = null;
       if (inputKind === 'voice' && input.audio_document_id && voiceAudioRetained()) {
         const doc = await database.one(`SELECT id FROM document_uploads WHERE id = ? AND household_id = ? AND lifecycle_state = 'active'`, [input.audio_document_id, householdId]);
@@ -1094,7 +1094,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // decline can never be lifted off a message that another decline would have to refuse.
             const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !medicalSmuggled(text) && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
             stage('declines');
-            // Memory-first (ADR 0041): an owner's personal cover question is answered by code from the cited memory lines, with no model call.
+            // Memory-first: an owner's personal cover question is answered by code from the cited memory lines, with no model call.
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
             // A build failure (including the non-owner 404) or no matching line falls through to today's chain.
             const mayReadFacts = await chatRepository.mayReadHoldingFacts({ householdId, adultId: principal.adultId });
@@ -1124,7 +1124,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const memberPrefix = memberEligible && memberPlan === null && asksAboutCover(message) && resolved.hits.length === 1 && !resolved.ambiguous && resolved.hits[0].memberId !== null
               ? members.find(member => member.id === resolved.hits[0].memberId) : null;
             let memoryAnswer = memberAnswer;
-            // S4 (ADR 0046): CHAT_CONTACT_MEMBERS_ENABLED opens the memory path for the contact and covered intents only, while CHAT_MEMORY_FIRST_ENABLED stays off.
+            // S4: CHAT_CONTACT_MEMBERS_ENABLED opens the memory path for the contact and covered intents only, while CHAT_MEMORY_FIRST_ENABLED stays off.
             // Every decline below still runs first; only exactly "true" counts.
             // The flag path needs the strict whole-question matcher to agree with the loose intent: a deny-list veto can never be complete.
             const strictIntent = strictMemoryIntent(message);
@@ -1147,7 +1147,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (memoryAnswer) { try { onEvent?.({ event: 'chat_member_served', kind: memoryAnswer.kind, lines: memoryAnswer.lines.length, ruleResults: 0 }); } catch { /* logging never breaks a turn */ } }
               } catch { memoryAnswer = null; }
             }
-            // ADR 0038: only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
+            // Only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
             const routable = memoryAnswer === null && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && schedulePointerAnswer(declineMessage) === null && scopeDecline(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
             // Question bank: a common question asked in other words (or Hinglish) gets its plain canonical question from code, so the router model is not called.
@@ -1311,7 +1311,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let digestErrorClass;
             let fallbackReason = 'not_attempted';
             let fallbackSkipped = false;
-            // ADR 0040 / W2 spec D3 + F5: the digest step runs BEFORE any insurer search, wording wait, embedding, vector or clause retrieval: a served digest turn pays for
+            // W2 spec D3 + F5: the digest step runs BEFORE any insurer search, wording wait, embedding, vector or clause retrieval: a served digest turn pays for
             // none of them; those run only on the fallback. Where a stored fact answers every topic, retrieval never runs (it needs !answersTopic), so the code-answer test
             // can be made now on the same inputs. Only where code has not answered and nothing fixed applies. Owner only; at most two model calls per turn.
             if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && context.holdingIds.length > 0) {
@@ -1379,7 +1379,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               mode = 'keyword';
             }
 
-            // ADR 0039 D9: the own documents and facts did not answer; the insurer's wording for the linked plan may. Owner only, never the planner or rules
+            // The own documents and facts did not answer; the insurer's wording for the linked plan may. Owner only, never the planner or rules
             // (procedure questions search it too, for answer text and model input; the planner inputs stay facts-only, see relevant and plan above). Looked up even when an own clause or passage was found:
             // a weak own hit (a schedule row that only names the topic) must not hide the wording that answers it (G5). The lines are the model's extra
             // passages in the SAME call (one call per turn), labelled as the insurer's text; with no model they answer only when nothing of the person's own does.
@@ -1389,7 +1389,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let insurerModelLines = [];
             const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0
               && (contentTerms(asked).length > 0 || generalExclusion) && context.holdingIds.length > 0;
-            // Chat sync point (ADR 0037 addendum, 2026-11-24): the insurer's wording is where most terms live, so a wording question on a holding whose
+            // Chat sync point (2026-11-24): the insurer's wording is where most terms live, so a wording question on a holding whose
             // pack has not landed yet nudges the handoff (outbox jobs only, never an FSS call from this request) and waits, bounded by the turn deadline
             // (a reserve is kept for the model call) and the abort signal, until the pack is readable. Still not there: a "still fetching" answer, never
             // "your documents don't say".
@@ -1470,7 +1470,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               id: clause.id, text: clause.window, scope: 'own_pdf', sourceDocumentId: clause.documentId, unredacted: true,
               sourceRef: `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`,
             }));
-            // ADR 0039 addendum: the insurer's lines (public product text, still gated) join the own passages in the same call.
+            // The insurer's lines (public product text, still gated) join the own passages in the same call.
             const insurerPassages = insurerModelLines.map(item => ({
               id: `insurer:${createHash('sha256').update(`${item.chunkId}|${item.line}`).digest('hex').slice(0, 32)}`, text: item.line, scope: 'ida_wording', unredacted: true, line: item,
             }));
@@ -1484,7 +1484,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const citedKeys = new Set(deterministicBase.usedFacts.map(fact => fact.factKey));
             const factsAnswerAll = intent !== 'procedure_planning' && deterministicBase.status === 'evidence_found' && primaryKeys.length > 0 && missingTopics.length === 0
               && topicsFullyCovered(citedKeys) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
-            // ADR 0045: a coverage yes/no question answered from the household's own facts gets its verdict from code (fact-verdict.js), never from the model. No model call then.
+            // A coverage yes/no question answered from the household's own facts gets its verdict from code (fact-verdict.js), never from the model. No model call then.
             // WHY these conditions: a decline, a memory or digest answer, or a planner turn already has its own answer; the verdict applies to none of them.
             // A question about one named member (memberPrefix) is decided only from facts of a holding that member is listed on; facts of two holdings never back a Yes or No.
             let memberHoldingIds;
@@ -1683,7 +1683,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
               if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
               text = scrubMemberPlaceholders(text);
-              // ADR 0045: the lead and the claim line come from the final card verdict. A code verdict carries its own rule result; any other evidence-backed answer to a verdict question
+              // The lead and the claim line come from the final card verdict. A code verdict carries its own rule result; any other evidence-backed answer to a verdict question
               // is `depends` (a model answer or an insurer quote never backs a Yes or No). The model headline is not used then, so the headline is the first sentence of the body.
               // EXCL9: the clause rule names the printed clause, its page, tier and anchor; guard C9 lets it back Yes / No only when the card shows that clause.
               const clauseRule = clauseHit ? { ruleResultId: `clause_verdict:${createHash('sha256').update(clauseHit.clause).digest('hex').slice(0, 16)}`, verdict: clauseHit.verdict, values: [],
@@ -1802,7 +1802,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               ...(feedbackOn() ? { nps_due: npsDue } : {}),
             });
             emit('done', {});
-            // Counts for product analytics (ADR 0033). The route reads this; it is never sent to the client.
+            // Counts for product analytics. The route reads this; it is never sent to the client.
             return Object.freeze({
               householdId, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', provider: ANALYTICS_PROVIDERS.includes(assistantMeta.provider) ? assistantMeta.provider : 'none',
               tokens: (assistantMeta.tokensIn ?? 0) + (assistantMeta.tokensOut ?? 0) + (spent?.tokensIn ?? 0) + (spent?.tokensOut ?? 0), ms: Date.now() - startedAt, factsUsed: usedFacts.length,

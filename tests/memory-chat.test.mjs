@@ -16,7 +16,7 @@ import { createApiServer } from '../src/server/server.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
-// Memory and chat v1 (migrations 053-054, ADR 0031, ADR 0029): the success path (confirmed fact -> answer citing its id, redaction counts
+// Memory and chat v1 (migrations 053-054,): the success path (confirmed fact -> answer citing its id, redaction counts
 // in provider_calls), fallbacks, ownership, erasure of chunks, threads, turns and traces, and the voice fields. Synthetic data only. No live
 // provider call: the model is a local agent stub and the embedding provider a local fixture client. Needs PostgreSQL (TEST_DATABASE_URL).
 

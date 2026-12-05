@@ -3,7 +3,7 @@ import { householdLock } from '../database/postgres/locks.js';
 import { AuditRepository } from './audit-repository.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 
-// Reviewed facts and reviewer grants for the decision catalogue (ADR 0009 part 2, PostgreSQL 013, 014).
+// Reviewed facts and reviewer grants for the decision catalogue (PostgreSQL 013, 014).
 // Reviews are immutable; a later review of the same fact supersedes an earlier one when read. Erasure deletes them
 // (ClauseRepository.eraseDerived and a document trigger). Audit payloads carry ids, decision and counts, never fact values.
 // Every write runs in one transaction holding the household advisory lock first (S3.2 design, section 3), so grant
@@ -29,7 +29,7 @@ export class CatalogueReviewRepository {
     this.database = database;
     this.clock = clock;
     this.audit = audit ?? new AuditRepository(database, { clock });
-    // The reviewed fact value is sealed (ADR 0013 addendum D2) and opened in the DTO.
+    // The reviewed fact value is sealed and opened in the DTO.
     this.crypto = resolveColumnCrypto(options);
   }
 

@@ -6,7 +6,7 @@ import {
 } from '../src/backend/security/column-crypto.js';
 import { queryTerms, scoreClause, stem } from '../src/backend/repositories/clause-text-search.js';
 
-// E1b (ADR 0013): the column-crypto module. Keys are generated here and never written anywhere. Synthetic values only.
+// E1b: the column-crypto module. Keys are generated here and never written anywhere. Synthetic values only.
 
 const b64 = () => randomBytes(32).toString('base64');
 const make = (extra = {}) => createColumnCrypto(readDataEncryptionConfig({ DATA_ENCRYPTION_KEY_BASE64: b64(), ...extra }));

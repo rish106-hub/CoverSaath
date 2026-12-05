@@ -38,7 +38,7 @@ for (const file of sourceFiles) {
   if (/(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](?:node:)?sqlite['"]/.test(text)) {
     violations.push(`${relative(projectRoot, file)}: node:sqlite is not allowed under src/; PostgreSQL is the runtime.`);
   }
-  // ADR 0017 D7: the model boundary. A model call exists only behind the gateway, and only the two runtimes build one.
+  // The model boundary. A model call exists only behind the gateway, and only the two runtimes build one.
   // Any mention of a factory name counts (a call, an aliased or namespace use, an import or a re-export), so renaming at the
   // import site does not dodge the rule. The definitions and, for the gateway factory, the module index are the exceptions.
   const relativeToSource = relative(sourceRoot, file).split(sep).join('/');
@@ -54,11 +54,11 @@ for (const file of sourceFiles) {
       violations.push(`${relative(projectRoot, file)}: only structuring-runtime.js, live-coverage-runtime.js and chat-runtime.js may call ${factory}( or import or re-export it.`);
     }
   }
-  // ADR 0030: only the gateway runner may import a provider SDK (`ai`, `@ai-sdk/*`), so no call can skip the gateway.
+  // Only the gateway runner may import a provider SDK (`ai`, `@ai-sdk/*`), so no call can skip the gateway.
   if (relativeToSource !== 'features/ai-analysis/ai-sdk-runner.js' && /(?:from\s+|import\s*\(\s*|require\s*\(\s*)['"](?:@ai-sdk\/[^'"]*|ai)['"]/.test(text)) {
     violations.push(`${relative(projectRoot, file)}: provider SDK imports (@ai-sdk/*, ai) belong to the gateway runner, src/features/ai-analysis/ai-sdk-runner.js, only.`);
   }
-  // A provider request is built under src/integrations only (ADR 0017 review P1-2). This is a text scan for the two
+  // A provider request is built under src/integrations only. This is a text scan for the two
   // tokens `fetch(` and the Gemini hostname (a comment containing either also fails); it does not enforce an allow-list of
   // network APIs, so it is a tripwire, not proof that no other client exists.
   if (!relativeToSource.startsWith('integrations/') && /\bfetch\s*\(|generativelanguage\.googleapis\.com/.test(text)) {

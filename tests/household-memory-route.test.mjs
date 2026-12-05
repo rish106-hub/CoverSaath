@@ -11,7 +11,7 @@ import { PolicyDigestRepository } from '../src/backend/repositories/policy-diges
 import { HOUSEHOLD_MEMORY_SECTIONS, HOUSEHOLD_MEMORY_VERSION } from '../src/contracts/household-memory.js';
 import { WITHDRAWN_TEXT } from '../src/features/household-memory/compose.js';
 
-// Household Cover Memory route and service (ADR 0041): one file across all holdings of a household, rendered on demand, nothing stored.
+// Household Cover Memory route and service: one file across all holdings of a household, rendered on demand, nothing stored.
 // Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL); REQUIRE_POSTGRES=1 makes a missing database an error instead of a skip.
 
 const opts = postgresTestOptions();

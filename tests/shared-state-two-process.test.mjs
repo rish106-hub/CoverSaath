@@ -11,7 +11,7 @@ import { QUESTION_CONSENT_SCOPE } from '../src/contracts/policy-evidence.js';
 import { readServerConfig } from '../src/server/config.js';
 import { createApiServer } from '../src/server/server.js';
 
-// B1 (ADR 0014 addendum): the request limit, the model spend cap and the evidence claim hold across two processes.
+// B1: the request limit, the model spend cap and the evidence claim hold across two processes.
 // A "process" here is a separate connection pool and a separate service/server instance sharing one database; nothing
 // is shared in memory. Synthetic values only.
 const pgOptions = postgresTestOptions();

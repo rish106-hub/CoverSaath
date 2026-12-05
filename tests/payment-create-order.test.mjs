@@ -1,4 +1,4 @@
-// Slot purchase over HTTP (ADR 0042 D6, D7, D14): create is idempotent, verify goes through the shared apply path, and the order status
+// Slot purchase over HTTP: create is idempotent, verify goes through the shared apply path, and the order status
 // lookup is owner only. Real PostgreSQL, real household sessions, the in-memory Razorpay stub (no network, no live key).
 // It exists so a double tap can never create two charges, verify and the webhook cannot disagree, and another household can never see or
 // change a household's order. Synthetic data only (order_TEST..., pay_TEST..., secrets containing "not-real"). Needs PostgreSQL (TEST_DATABASE_URL).

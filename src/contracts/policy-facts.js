@@ -1,8 +1,8 @@
-// Fact-key registry for the personal memory layer (ADR 0023, ADR 0032). One key names one question about a policy or a household
+// Fact-key registry for the personal memory layer. One key names one question about a policy or a household
 // ("what is the sum insured?", "how long is the PED waiting period?"). It is APPEND-ONLY: never rename, reorder or remove a key;
 // add new keys at the end and bump nothing (the version only changes for a breaking reading rule).
 //
-// This registry does not replace src/features/policy-facts/fact-types.js (the closed list of facts read from ONE document, ADR 0025).
+// This registry does not replace src/features/policy-facts/fact-types.js (the closed list of facts read from ONE document).
 // It maps onto it: every fact type there is named by exactly one key here (`factType`), with the same value type, and a key that has
 // no fact type is a memory-only key (insurer wording, user declarations). tests/policy-facts-registry.test.mjs fails on drift.
 //
@@ -11,7 +11,7 @@
 //   unit       unit of the sealed value: paise (INR minor units) iso_date iso_date_range days basis_points count years none
 //   group      screen / chat grouping
 //   label      the question as asked of a person
-//   factClass  personal_value | product_term | household_declaration (ADR 0023 D3: which tier is primary)
+//   factClass  personal_value | product_term | household_declaration (which tier is primary)
 //   factType   fact-types.js name, or null
 //   registryKey policy parameter registry key (a.. to k..) the key informs, or null
 //
@@ -29,7 +29,7 @@ export const FACT_KEY_PATTERN = /^[a-z][a-z0-9_]{2,63}$/;
 
 // Status vocabulary per tier. Machine rows never reach user_confirmed or reviewed_reference by model output: reviewed_reference is
 // written by deterministic code from the IDA reference, user_confirmed only from a household adult's own statement. The word
-// "confirmed" alone is never a status (AGENTS.md, ADR 0003, ADR 0009).
+// "confirmed" alone is never a status (AGENTS.md,).
 export const TIER_STATUSES = Object.freeze({
   own_pdf: Object.freeze(['extracted_unverified', 'conflicting', 'unknown']),
   ida_wording: Object.freeze(['reviewed_reference', 'extracted_unverified', 'conflicting', 'unknown']),

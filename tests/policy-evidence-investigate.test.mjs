@@ -31,7 +31,7 @@ const stored = {
 };
 const clauses = buildClauses(stored, { documentId: 'doc-1', sourceVersion: 'v1' }).clauses;
 const byPage = page => clauses.find(clause => clause.page === page);
-// The model sees and cites opaque aliases, never stored clause ids (ADR 0017 Phase 3).
+// The model sees and cites opaque aliases, never stored clause ids.
 const ids = (...pages) => pages.map(page => opaqueClauseId(byPage(page).clauseId));
 
 const finding = (page, quote, extra = {}) => ({ clause_ids: ids(page), quote, subject: 'cataract surgery', conditions: [], exceptions: [], ...extra });

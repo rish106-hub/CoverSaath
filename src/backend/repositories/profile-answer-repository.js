@@ -3,7 +3,7 @@ import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { PROFILE_ANSWER_KEYS, PROFILE_ANSWER_SOURCE } from '../../contracts/profile-answers.js';
 
-// Stored user-stated profile answers (migration 018, ADR 0013). The value is sealed with AES-256-GCM before it is written
+// Stored user-stated profile answers (migration 018). The value is sealed with AES-256-GCM before it is written
 // (AAD profile_answers.value_ciphertext.<row id>) and opened only here. Every read and write is scoped to a household and a
 // case; the caller has already proved case ownership. Writes and their counts-only audit event commit together under the
 // household lock. Values never reach the audit chain, a log or an error.

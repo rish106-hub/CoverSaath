@@ -196,7 +196,7 @@ function isVerifiedInput(card, input) {
   return (card.sources ?? []).some((source) => (source.factIds ?? []).includes(input.factId) && source.tier === 'ida_wording' && source.status === 'reviewed_reference');
 }
 
-// ADR 0045 D5: an input read from the household's own schedule ("as printed") may back a covered / not_covered verdict even though the reading is not yet confirmed.
+// An input read from the household's own schedule ("as printed") may back a covered / not_covered verdict even though the reading is not yet confirmed.
 // Every condition is required, and each one alone is not enough: only src/features/insurance-rules/fact-verdict.js builds a `fact_verdict:` rule result with basis
 // 'as_printed' (its tier gate mirrors this check), the card verdict is never partly_covered, the input names its page, and the card cites the same fact from the
 // same page with a quote and the "not yet confirmed" chip. An `ida_wording` input never passes here, whatever its basis or label.
@@ -209,7 +209,7 @@ function isAsPrintedInput(card, input) {
       && source.page === input.page && typeof source.quote === 'string' && source.quote.length > 0 && source.label === OWN_UNCONFIRMED_CHIP);
 }
 
-// EXCL9 (owner order 2026-12-03, overrides ADR 0045 D3 for this scope only): a printed wording clause read by src/features/insurance-rules/clause-verdict.js may back
+// EXCL9 (owner order 2026-12-03, overrides for this scope only): a printed wording clause read by src/features/insurance-rules/clause-verdict.js may back
 // covered / not_covered. Every condition is required: a `clause_verdict:` rule id (only the chat service builds one, from that module's output), basis
 // 'printed_clause' with a tier, page, anchor and clause, and a card source of the same tier and page whose evidence text holds the whole clause and whose quote
 // holds the anchor (the exclusion code or the benefit word). WHY: the card then always shows the very line the verdict was read from, with its page.
@@ -240,7 +240,7 @@ function rewriteLead(answer, from, to) {
 
 // C9 verdict_inputs_verified (B5). Not a drop: a coverage verdict built on an unverified fact is downgraded to `depends` and the
 // card asks the user to confirm that fact. Fails closed: a rule result with a missing or empty `inputs` array is downgraded too (no factId, so no action).
-// ADR 0045: an as-printed input (isAsPrintedInput) also passes, and the card then offers the same "Is this right?" action so the owner can confirm the reading.
+// An as-printed input (isAsPrintedInput) also passes, and the card then offers the same "Is this right?" action so the owner can confirm the reading.
 function downgradeIfUnverified(card, ruleResults, evidence = {}) {
   if (!COVERAGE_VERDICTS.has(card.verdict)) return { card, downgradedFactIds: [] };
   const inputs = ruleResults?.[card.ruleResultId]?.inputs;

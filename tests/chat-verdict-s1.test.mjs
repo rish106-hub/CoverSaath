@@ -1,6 +1,6 @@
 // S1 verdict evals (T0): pins 1-9 of docs/build/evals/S1.md and docs/exec-plans/active/chat-verdict-S1-design.md. They run the REAL chat v1 service over the
 // offline harness (scripts/lib/chat-quality-harness.mjs): a stub model, in-memory ports, no network, no database. Synthetic data only.
-// Why this file exists: the verdict lead ("Yes." / "No." / "Depends - check with your insurer.") is set by code behind CHAT_VERDICT_ENABLED (ADR 0045), and
+// Why this file exists: the verdict lead ("Yes." / "No." / "Depends - check with your insurer.") is set by code behind CHAT_VERDICT_ENABLED, and
 // the switch-off path must stay byte-identical to base (pin 2). The pins fail on base except pin 2, which is the identity snapshot captured on base.
 
 import test from 'node:test';

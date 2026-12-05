@@ -1,6 +1,6 @@
 import { AnalyticsOutboxRepository } from '../repositories/analytics-outbox-repository.js';
 
-// Product analytics (ADR 0033, complete.md D6). `track` is the one call every event point makes: it never throws and never blocks a user
+// Product analytics (complete.md D6). `track` is the one call every event point makes: it never throws and never blocks a user
 // flow, and it stores nothing unless ALL of these hold: ANALYTICS_ENABLED is exactly "true", ANALYTICS_DISTINCT_ID_SALT is set (16+ characters),
 // and the household holds an active analytics consent grant. `drain` (the worker) sends stored rows through the PostHog adapter.
 // FOR LEGAL REVIEW: the analytics purpose, its notice and its consent wording are not final.

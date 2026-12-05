@@ -4,7 +4,7 @@ import { postgresTestOptions } from './support/pg.mjs';
 import { startApp } from './support/read-back-harness.mjs';
 import { signNotice } from '../src/integrations/insurance-data/index.js';
 
-// POST /api/v1/fss/notices (ADR 0037): off by default, HMAC is the only credential, refusals are coded 401s, unknown request ids drop with a 200.
+// POST /api/v1/fss/notices: off by default, HMAC is the only credential, refusals are coded 401s, unknown request ids drop with a 200.
 const opts = postgresTestOptions();
 const SECRET = 'synthetic-notice-secret-0123456789';
 const ON = { HOLDINGS_ENABLED: 'true', REFERENCE_DATA_ENABLED: 'true', FSS_HANDOFF_ENABLED: 'true', FSS_NOTICE_SECRET: SECRET, REFERENCE_DATA_BASE_URL: 'https://fss.example.invalid', REFERENCE_DATA_API_KEY: 'stub-key-not-real' };

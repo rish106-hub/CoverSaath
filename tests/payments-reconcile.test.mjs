@@ -1,4 +1,4 @@
-// Operator script for payments (ADR 0042 D7, D10): reconcile recovers a payment whose webhook and verify were both lost, the orphan purge is
+// Operator script for payments: reconcile recovers a payment whose webhook and verify were both lost, the orphan purge is
 // age and size bounded, and the CLI refuses bad flags before it touches anything. Real PostgreSQL and the in-memory Razorpay stub (no network,
 // no live key). Synthetic data only (order_TEST..., pay_TEST..., secrets containing "not-real"). Needs PostgreSQL (TEST_DATABASE_URL).
 import test from 'node:test';

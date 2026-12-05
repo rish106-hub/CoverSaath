@@ -1,5 +1,5 @@
 // Conflict detection and selection across validated items. Deterministic comparison always runs; one
-// optional model call may flag extra conflicts and, by owner decision (2026-10-19, ADR 0006), select which
+// optional model call may flag extra conflicts and, by owner decision (2026-10-19), select which
 // reading applies. A selection is accepted only for a deterministic contradiction of comparable readings and
 // only when it cites one of that group's own quotes; context differences and per-subject variations are never
 // selected. The selected value stays extracted_unverified, every reading is kept, and the household confirms it.
@@ -151,7 +151,7 @@ function gateTarget(key, knownIdentifiers) {
 }
 
 // Model-written strings (a reading's value, subject, quote and key) are gated again before they go back to the model
-// (ADR 0017 T3): the model that wrote them is untrusted, and a quote or value is not guaranteed to be verbatim gated text.
+//: the model that wrote them is untrusted, and a quote or value is not guaranteed to be verbatim gated text.
 // A reading the gate refuses is dropped and counted as privacy_gate_refused; it is never sent raw. The group goes out under an
 // opaque alias (`wireId`), because the stored group id embeds the model-written key.
 function gateGroupForModel(group, wireId, knownIdentifiers) {

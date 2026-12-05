@@ -11,7 +11,7 @@ import { PROVIDER_ERROR_CLASSES } from '../../features/ai-analysis/provider-erro
 import { holdsIdentityLabel, readInsurerPack } from './policy-evidence-service.js';
 import { signatureFor } from './reference-data-port.js';
 
-// Policy digest build job (ADR 0040, W2 spec B1, B3, B5, B7, B8). One sealed digest per holding, built by ONE model from the household's own parse and the insurer's
+// Policy digest build job (W2 spec B1, B3, B5, B7, B8). One sealed digest per holding, built by ONE model from the household's own parse and the insurer's
 // cached pack. The model proposes lines; code routes pages, gates every text, verifies every quote against the UNGATED source, decides conflicts and writes the
 // markdown. The job carries identifiers only (holdingId, fingerprint prefix). Nothing here logs page text, statements, quotes or tokens: events hold codes and counts.
 // Reader-facing wording lives in features/policy-digest (FOR LEGAL REVIEW). Consent: the household's chat grant (adultId null, a worker has no principal) is resolved
@@ -385,7 +385,7 @@ export function createPolicyDigestService({
       if (Number.isInteger(used.outputTokens) && used.outputTokens > 0) stats.tokens_out += used.outputTokens;
     };
 
-    // A failed dispatch carries one code from GROUP_FAILURE_CODES; the group's first failure is stored in the build stats (ADR 0040 addendum #240).
+    // A failed dispatch carries one code from GROUP_FAILURE_CODES; the group's first failure is stored in the build stats.
     const failed = code => ({ ok: false, lines: [], code });
     // One dispatch. { ok, lines, code? } ; throws only to stop the whole build (lease lost, consent withdrawn).
     async function runCall(spec, canSplit) {

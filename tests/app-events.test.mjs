@@ -8,7 +8,7 @@ import { AppEventRepository, hashClient, normalizeEvent, sanitizePayload } from 
 import { createAppEventRecorder, deriveEventHmacKey } from '../src/backend/services/app-event-recorder.js';
 import { pathAttribution, requestEventName, routeTemplate } from '../src/server/http/event-context.js';
 
-// ADR 0014: append-only activity events with sealed payloads. Synthetic values only; keys are generated here.
+// Append-only activity events with sealed payloads. Synthetic values only; keys are generated here.
 const bootstrapToken = 'coversaath-test-bootstrap-token-0014';
 const dataConfig = readDataEncryptionConfig({ DATA_ENCRYPTION_KEY_BASE64: randomBytes(32).toString('base64'), DATA_ENCRYPTION_KEY_ID: 'kt1' });
 const columnCrypto = createColumnCrypto(dataConfig);
@@ -211,7 +211,7 @@ test('events can be turned off and a missing production key stops startup', post
   assert.equal(await off.server.appEvents.flush(), undefined);
   assert.equal(await count(off.db), 0);
   assert.throws(() => createApiServer({ env: { NODE_ENV: 'production', KNOWVIA_BOOTSTRAP_TOKEN: bootstrapToken } }), { code: 'DATA_ENCRYPTION_KEY_REQUIRED' });
-  // Column encryption (ADR 0013) seals household data whatever the event setting is, so production needs the data key even with
+  // Column encryption seals household data whatever the event setting is, so production needs the data key even with
   // events off; with a key, events off starts cleanly.
   assert.throws(() => createApiServer({ env: { NODE_ENV: 'production', APP_EVENTS_ENABLED: 'false', KNOWVIA_BOOTSTRAP_TOKEN: bootstrapToken } }), { code: 'DATA_ENCRYPTION_KEY_REQUIRED' });
   assert.doesNotThrow(() => createApiServer({ env: { NODE_ENV: 'production', APP_EVENTS_ENABLED: 'false', KNOWVIA_BOOTSTRAP_TOKEN: bootstrapToken, DATA_ENCRYPTION_KEY_BASE64: Buffer.alloc(32, 7).toString('base64') } }));

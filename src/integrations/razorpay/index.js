@@ -1,13 +1,13 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-// Razorpay adapter, TEST MODE ONLY (ADR 0042 D2, Amendment 2026-11-27). It exists so payments can be built and proven with no live key and no
+// Razorpay adapter, TEST MODE ONLY. It exists so payments can be built and proven with no live key and no
 // network: a live key id is refused, and the base URL can only move to a loopback stub, so the key secret can never be sent off-site.
 // Operations (fetch only, no SDK, HTTP Basic auth with key id : key secret):
 //   createOrder          POST {base}/v1/orders                       timeout 10 s, no retry (a retried POST could mint a second order)
 //   fetchOrderPayments   GET  {base}/v1/orders/{id}/payments         timeout 10 s, 2 retries (read-only)
 //   verifyCheckoutSignature  HMAC-SHA256 of "<order_id>|<payment_id>" under the key secret (verifySignature is an alias)
 //   verifyWebhookSignature   HMAC-SHA256 over the raw body Buffer under the webhook secret, then the previous one (rotation)
-// Docs read on 2026-11-27 (both fetched with curl, both agree with ADR D2):
+// Docs read on 2026-11-27 (both fetched with curl, both agree with the adapter):
 //   https://razorpay.com/docs/api/orders/fetch-payments/   GET /v1/orders/{id}/payments, collection { entity, count, items[] }, items hold id, amount, currency, status
 //   https://razorpay.com/docs/webhooks/validate-test/      X-Razorpay-Signature = HMAC SHA256 hex, webhook secret as key, raw request body as message; use the old secret while rotating
 // Every provider response is cut down to an allowlist: payment items carry email, contact, vpa, card and bank fields that must never reach a

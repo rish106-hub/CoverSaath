@@ -1,4 +1,4 @@
-// Erasure of the holdings and memory stores (migrations 048-054, 076 and 083, ADR 0031, 0032 and 0047). Needs only the database (no encryption key), so every
+// Erasure of the holdings and memory stores (migrations 048-054, 076 and 083). Needs only the database (no encryption key), so every
 // erasure path always has one. Rows are DELETED, never redacted (no key residue). Each function joins the caller's transaction,
 // deletes in foreign-key order and resolves counts only. Conflicts go first: they hold ids of facts and must never outlive them.
 
@@ -12,7 +12,7 @@ async function deleteConflictsOfFacts(db, householdId, factIds) {
 
 const empty = () => ({ conflicts: 0, facts: 0, declarations: 0, insurerReplies: 0, holdingMembers: 0, payments: 0, dues: 0, holdings: 0, chunks: 0, threads: 0, digests: 0 });
 
-// Policy digests (migration 074, ADR 0040). A chat turn that cited a digest line stores `digest:<line id>` in retrieval_traces.chunk_ids, so the
+// Policy digests (migration 074). A chat turn that cited a digest line stores `digest:<line id>` in retrieval_traces.chunk_ids, so the
 // line ids of a digest (ids only, never sensitive) are read BEFORE the row goes, and the threads that cited them are deleted whole first.
 const digestChunkIds = rows => rows.flatMap(row => row.line_ids.map(id => `digest:${id}`));
 

@@ -1,4 +1,4 @@
-// Source view resolver (T3.5, ADR 0044 D7): which chat sources may point the app at one of the caller's own PDFs. Uses in-memory
+// Source view resolver (T3.5): which chat sources may point the app at one of the caller's own PDFs. Uses in-memory
 // stand-ins for the OCR, consent, document and holding repositories, so every denial path is exercised without a server or a
 // provider. Synthetic data only.
 import test from 'node:test';

@@ -71,7 +71,7 @@ export function createNetworkHospitalService({ repository, holdingRepository, po
       }
       const insurerId = await insurerOf(holding);
       const result = insurerId === null ? { hospitals: [], reason: 'insurer_unknown' } : { hospitals: await repository.byPincode({ pincode, insurerId }) };
-      // Product analytics (ADR 0033): the result count only. Never the pincode, insurer or a hospital. Fire-and-forget; never blocks the read.
+      // Product analytics: the result count only. Never the pincode, insurer or a hospital. Fire-and-forget; never blocks the read.
       void analytics?.track({ householdId: holding.householdId, event: 'hospital_search', properties: { results: result.hospitals.length } });
       return result;
     },

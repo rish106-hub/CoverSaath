@@ -1,4 +1,4 @@
-// Payments reconcile and orphan purge (ADR 0042 D7, D10). Operator script, no HTTP route: shell access to the machine is the privilege.
+// Payments reconcile and orphan purge. Operator script, no HTTP route: shell access to the machine is the privilege.
 // Usage (one mode per run):
 //   node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --reconcile [--limit <n>]
 //   node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --purge-orphans [--limit <n>]
@@ -12,7 +12,7 @@
 //   --limit <n>      Caps both modes. Default 20, at most 100 (a larger value is lowered to 100).
 // Output: one JSON line { ok, mode, code?, counts }. No provider id and no secret is ever printed.
 // Exit codes: 0 ok, 1 coded refusal or failure, 2 usage error (checked before any database or provider call).
-// There is no refund mode: CoverSaath gives no refunds (ADR 0042 Amendment A1).
+// There is no refund mode: CoverSaath gives no refunds.
 import { parseArgs } from 'node:util';
 import { pathToFileURL } from 'node:url';
 

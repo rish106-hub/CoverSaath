@@ -12,7 +12,7 @@ export const WORKFLOW_VERSION_MISMATCH = 'WORKFLOW_VERSION_MISMATCH';
 /**
  * A run (persisted row or fixture run record) may be executed only when it is pinned
  * to the current workflow version. A run pinned to another version (for example '5') stays
- * readable but is rejected here with WORKFLOW_VERSION_MISMATCH (ADR 0001).
+ * readable but is rejected here with WORKFLOW_VERSION_MISMATCH.
  *
  * A run object that carries no version at all is rejected the same way. Persisted rows always
  * carry one (workflow_runs.workflow_version is NOT NULL) and the fixture runtime always sets one.

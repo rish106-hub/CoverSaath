@@ -9,7 +9,7 @@ import { createInsurerWording } from '../src/backend/services/insurer-wording-se
 import { WORDING_PENDING_TEXT, WORDING_UNAVAILABLE_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 
-// Chat sync point (ADR 0037 addendum): fssHandoff.expedite, insurerWording.readyFor and the bounded wait in a wording-question chat turn.
+// Chat sync point: fssHandoff.expedite, insurerWording.readyFor and the bounded wait in a wording-question chat turn.
 // Synthetic data only; no model provider (no chat grant, CHAT_MODEL_ENABLED off), no network. Needs PostgreSQL (TEST_DATABASE_URL).
 
 const opts = postgresTestOptions();

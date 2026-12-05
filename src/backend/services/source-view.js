@@ -1,4 +1,4 @@
-// Source view resolver (ADR 0044 D7): turns a chat answer source into the `{ documentId, page }` pointer the app uses to open the
+// Source view resolver: turns a chat answer source into the `{ documentId, page }` pointer the app uses to open the
 // caller's own policy PDF at the right page, or null when it cannot be shown. It exists so that the tenant and consent rules for
 // "may this source open a document" live in one reviewed place instead of inside the chat turn.
 //

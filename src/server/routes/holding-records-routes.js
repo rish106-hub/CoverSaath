@@ -1,6 +1,6 @@
 import { readBody } from '../http/request.js';
 
-// Member declarations and premium payments and dues (migrations 051-052, ADR 0032). Off unless HOLDINGS_ENABLED is exactly "true"
+// Member declarations and premium payments and dues (migrations 051-052). Off unless HOLDINGS_ENABLED is exactly "true"
 // (503 HOLDINGS_DISABLED). Ownership is checked inside the repositories: a foreign household, holding, member or row is the same
 // 404 as a missing one. Bodies are allow-listed here (an unknown key is a 400), then validated again by the repository. Sealed values
 // (declaration label, amount, agent name and code) are opened only for the acting adult of the owning household and are never logged
@@ -86,7 +86,7 @@ export async function handleHoldingRecordsRoute({ req, url, principal, services 
     const body = object(await readBody(req), DECLARATION_KEYS);
     const consentGrantId = await writeGrant({ services, householdId, principal, named: body.consentGrantId });
     const created = await repo.create({ householdId, adultId, memberId: requiredId(body.memberId, 'memberId'), kind: body.kind, ...declarationBody(body), holdingId: optionalId(body.holdingId, 'holdingId'), consentGrantId });
-    // Product analytics (ADR 0033): the declaration kind only (a closed vocabulary), never the label.
+    // Product analytics: the declaration kind only (a closed vocabulary), never the label.
     void services.analytics?.track({ householdId, event: 'declaration_added', properties: { kind: body.kind } });
     return { status: 201, body: created };
   }
@@ -102,7 +102,7 @@ export async function handleHoldingRecordsRoute({ req, url, principal, services 
       channel: body.channel ?? 'unknown', paidVia: body.paidVia ?? 'self', payerMemberId: optionalId(body.payerMemberId, 'payerMemberId'),
       agentName: body.agentName ?? null, agentCode: body.agentCode ?? null, receiptDocumentId: optionalId(body.receiptDocumentId, 'receiptDocumentId'), consentGrantId,
     });
-    // Product analytics (ADR 0033): channel and who paid, both closed vocabularies. No amount, no agent name or code.
+    // Product analytics: channel and who paid, both closed vocabularies. No amount, no agent name or code.
     void services.analytics?.track({ householdId, event: 'premium_recorded', properties: { channel: body.channel ?? 'unknown', via: body.paidVia ?? 'self' } });
     return { status: 201, body: recorded };
   }

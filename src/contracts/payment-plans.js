@@ -1,4 +1,4 @@
-// Payment plan catalogue (ADR 0042 D1). The server, never the client, decides what a plan costs: a request names at most a plan id and
+// Payment plan catalogue. The server, never the client, decides what a plan costs: a request names at most a plan id and
 // the amount charged comes from this frozen module. Changing a price is a reviewed code change, not an environment setting.
 // FOR LEGAL REVIEW: the price and any wording that shows it to a person.
 

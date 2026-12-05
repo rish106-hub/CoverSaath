@@ -4,9 +4,9 @@ import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { LOCATION_TTL_MS } from '../../contracts/user-data.js';
 import { setSyncActor } from './sync-actor.js';
 
-// Everything the app collects from a person (spec docs/PLAN.md, ADR 0015): device
+// Everything the app collects from a person (spec docs/PLAN.md): device
 // permissions, places, Settings, onboarding, per-tool scenarios, and the repeat-safe beta access. Typed values (address,
-// coordinates, label, preferences, onboarding choices, calculator inputs, phone) are sealed (ADR 0013) with AAD
+// coordinates, label, preferences, onboarding choices, calculator inputs, phone) are sealed with AAD
 // <table>.<column>.<row id> before they are written and opened only here. Plain columns are ids, foreign keys, closed enums,
 // timestamps and revision counters. Ownership is checked inside each write's transaction, under the household advisory lock,
 // and every write appends a counts-only audit event in that same transaction. Audit payloads never carry a typed value.

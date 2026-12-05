@@ -56,7 +56,7 @@ async function persistSarvamShaped(context, provider = sarvamShapedFixtureProvid
   return job;
 }
 
-// blocks_json is sealed at rest (ADR 0013); the helper returns it opened.
+// blocks_json is sealed at rest; the helper returns it opened.
 const blocksJson = async (database, documentId = 'document-ocr') => (await database.prepare(
   'SELECT id, page_number, blocks_json FROM source_pages WHERE document_upload_id = ? ORDER BY page_number',
 ).all(documentId)).map(row => ({ ...row, blocks_json: sharedColumnCrypto().open('source_pages', 'blocks_json', row.id, row.blocks_json) }));

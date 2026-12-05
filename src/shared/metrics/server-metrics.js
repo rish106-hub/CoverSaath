@@ -1,6 +1,6 @@
 import { createMetricsRegistry, oneOf, word } from './registry.js';
 
-// The metrics this service exposes (ADR 0019, docs/reference/runbooks/alerts.md). Callers pass only route templates, status classes and
+// The metrics this service exposes (docs/reference/runbooks/alerts.md). Callers pass only route templates, status classes and
 // closed-set names; ids, bodies, headers, error messages and free text have no way in.
 
 const METHODS = ['get', 'head', 'post', 'put', 'patch', 'delete', 'options'];
@@ -11,7 +11,7 @@ export const PRIVACY_GATE_REFUSAL_CODES = Object.freeze([
   'PRIVACY_GATE_MALFORMED', 'PRIVACY_ADDRESS_UNCERTAIN', 'RESTRICTED_EVIDENCE', 'PARAMETER_NOT_CLASSIFIED',
   'PARAMETER_MODEL_DISALLOWED', 'PARAMETER_POLICY_REQUIRED', 'EVIDENCE_SOURCE_LIMIT',
 ]);
-// Outcomes of the signed Razorpay webhook (ADR 0042 D3). Any other value is not counted.
+// Outcomes of the signed Razorpay webhook. Any other value is not counted.
 export const PAYMENT_WEBHOOK_RESULTS = Object.freeze(['applied', 'duplicate', 'ignored', 'orphan', 'mismatch', 'extra_capture', 'signature_invalid', 'body_invalid']);
 // Where a second captured payment on an already paid order was seen: checkout verify or the signed webhook. Any other value is not counted.
 export const PAYMENT_EXTRA_CAPTURE_SOURCES = Object.freeze(['checkout', 'webhook']);

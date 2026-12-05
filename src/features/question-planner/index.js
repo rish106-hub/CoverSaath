@@ -99,7 +99,7 @@ export function planNextQuestions({
 
 /**
  * Turns a tap into a user_declaration DTO (no DB write). "Not sure" is status unknown and writes no memory row (the user tier
- * stores only user_confirmed, ADR 0023 D2); the caller logs it so the planner can suppress the slot for 30 days.
+ * stores only user_confirmed); the caller logs it so the planner can suppress the slot for 30 days.
  */
 export function recordAnswer({ questionId, memberId = null, optionIds, catalogueVersion, catalogue = CATALOGUE_V1, conflictResolution = false }) {
   const bad = message => Object.assign(new Error(message), { code: 'QUESTION_ANSWER_INVALID', statusCode: 400 });

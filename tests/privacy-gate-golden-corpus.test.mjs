@@ -1,4 +1,4 @@
-// ADR 0017 D6: the golden corpus. P1 zero leaks, P2 fail closed, P3 preservation, P4 gap ledger, P5 idempotence,
+// The golden corpus. P1 zero leaks, P2 fail closed, P3 preservation, P4 gap ledger, P5 idempotence,
 // P6 brand, P8 time. Synthetic data only; a failure prints the row id and variant, never a value.
 import assert from 'node:assert/strict';
 import test from 'node:test';

@@ -22,7 +22,7 @@ const productsPage = (ids, next = null) => ({
   data: ids.map(id => ({ product_id: id, product_name: `Synthetic ${id}`, insurer_id: 'ins-syn', insurer_name: 'Synthetic Insurer', line_of_business: 'health', uin_raw: UIN, verification_status: 'candidate' })),
   next_cursor: next,
 });
-const fileOf = (entries, extra = {}) => ({ format: 'reference-import-v1', data_class: 'owner_approved', rights_reference: 'FSS ADR 0003 public insurer documents', entries, ...extra });
+const fileOf = (entries, extra = {}) => ({ format: 'reference-import-v1', data_class: 'owner_approved', rights_reference: 'FSS public insurer documents', entries, ...extra });
 const stage5Entries = () => [
   { endpoint: 'registry.insurers', params: {}, response: insurersPage(['ins-syn']) },
   { endpoint: 'registry.products', params: {}, response: productsPage(['prod-1'], 'p2') },

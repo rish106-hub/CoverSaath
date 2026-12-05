@@ -60,7 +60,7 @@ test('limits: long text and long evidence fit the card, quotes stay exact substr
   assert.equal(card.sources.length, ANSWER_CARD_LIMITS.sources);
 });
 
-// Plan T3.6 (ADR 0036 D7 addendum): status is a label on the source, never in the answer prose.
+// Plan T3.6: status is a label on the source, never in the answer prose.
 test('chips: an unchecked insurer source carries the canonical label on the source and nothing is added to the prose', () => {
   const insurerClause = { ...clause, tier: 'ida_wording' };
   const text = 'Listed surgeries have a waiting period of 24 months. It runs from the policy start date.';
@@ -202,7 +202,7 @@ test('a fact source still quotes its first characters, whatever the focus', () =
   assert.equal(card.sources[0].quote, quoteFrom(longQuote));
 });
 
-// ADR 0045: the lead and the claim line come from the final card verdict, built by code.
+// The lead and the claim line come from the final card verdict, built by code.
 const verdictTurn = (verdict, over = {}) => ({
   status: 'evidence_found', text: 'Your policy has a waiting period of 24 months.', wording: [clause],
   ruleResults: [{ ruleResultId: 'rule-1', verdict, values: [], inputs: [] }], ...over,

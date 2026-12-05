@@ -1,4 +1,4 @@
-// FSS fact -> product-term fact (ADR 0034, design note section 3). Pure: no I/O, never throws. Takes facts already parsed and
+// FSS fact -> product-term fact (design note section 3). Pure: no I/O, never throws. Takes facts already parsed and
 // screened by src/integrations/insurance-data/schemas.js (`outcome: 'verified'` means non-synthetic, independently verified, evidenced and
 // its family verified or partial). Eleven FSS names map to eleven product-term fact keys (the pack's seven shown fact types plus P0's room rent and copay):
 //   room_rent_limit (fixed_amount_per_day)         -> room_rent_limit   { amountMinor, currency }   rupees x 100
@@ -70,7 +70,7 @@ export const FSS_MAPPED_FACT_TYPES = Object.freeze(Object.keys(FSS_FACT_MAP));
 /**
  * Maps parsed FSS facts to [{ factKey, value, fact, unchecked }]. `fact` is the source fact (for its evidence). `outcome: 'verified'`
  * is a reviewed insurer reading (`unchecked: false`); `outcome: 'unchecked'` is a model-extracted one that FSS has not reviewed
- * (`unchecked: true`, ADR 0036): it becomes an ida_wording row with status extracted_unverified, never reviewed_reference.
+ * (`unchecked: true`): it becomes an ida_wording row with status extracted_unverified, never reviewed_reference.
  */
 export function mapFssFacts(facts) {
   const out = [];
@@ -95,7 +95,7 @@ const SAFE_ID = /[^A-Za-z0-9_.:-]/g;
  * Reads return only { source, pageNumber, verificationStatus } of it (holdings-service sourceView).
  */
 export function fssEvidence({ fact, versionId, cacheKey }) {
-  // ADR 0036: the verbatim insurer quote (12..200 characters, already checked by the parser) and the page it is on. It is sealed with the
+  // The verbatim insurer quote (12..200 characters, already checked by the parser) and the page it is on. It is sealed with the
   // reference and read back from it only; the first evidence item that has one wins.
   const quoted = (fact.evidence ?? []).find(item => typeof item.quote === 'string' && item.quote.length > 0);
   return Object.freeze({

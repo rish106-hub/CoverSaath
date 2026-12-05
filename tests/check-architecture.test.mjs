@@ -40,7 +40,7 @@ for (const [label, text] of [
   });
 }
 
-// ADR 0017 D7: the model boundary rules.
+// The model boundary rules.
 const GATEWAY_OWNERS = ['features/ai-analysis/structuring-runtime.js', 'features/ai-analysis/live-coverage-runtime.js', 'features/ai-analysis/chat-runtime.js'];
 
 test('the model boundary rules pass for the allowed owners', () => {
@@ -111,7 +111,7 @@ for (const [label, files, message] of [
   });
 }
 
-// ADR 0030: only the gateway runner (ai-sdk-runner.js) may import `ai` or `@ai-sdk/*`; a scratch fixture proves it both ways.
+// Only the gateway runner (ai-sdk-runner.js) may import `ai` or `@ai-sdk/*`; a scratch fixture proves it both ways.
 test('a deliberate direct provider SDK import fails the rule, and passes once removed', () => {
   const runner = { 'features/ai-analysis/ai-sdk-runner.js': "import { ToolLoopAgent } from 'ai';\nimport { createAnthropic } from '@ai-sdk/anthropic';\nexport const x = [ToolLoopAgent, createAnthropic];\n" };
   const bypass = { ...runner, 'features/ai-analysis/chat-shortcut.js': "import { createAnthropic } from '@ai-sdk/anthropic';\nexport const model = createAnthropic({ apiKey: 'x' });\n" };

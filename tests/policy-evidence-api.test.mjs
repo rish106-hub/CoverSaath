@@ -12,7 +12,7 @@ import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.
 
 const pgOptions = postgresTestOptions();
 
-// ADR 0008 answer API through the real application: upload, Sarvam OCR (mocked HTTP), stored blocks, clauses,
+// Answer API through the real application: upload, Sarvam OCR (mocked HTTP), stored blocks, clauses,
 // Gemini through the model gateway (mocked SDK driver), cited conditional answer. Synthetic data only.
 
 const bootstrapToken = 'coversaath-test-bootstrap-token-0001';

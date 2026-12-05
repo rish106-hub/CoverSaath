@@ -5,7 +5,7 @@ import { resolveSlot } from '../../features/insurance-rules/collate.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 
-// Memory (complete.md 3.2 step 6, ADR 0031): embeds a holding's confirmed facts and own-PDF passages into memory_chunks, and embeds a
+// Memory (complete.md 3.2 step 6): embeds a holding's confirmed facts and own-PDF passages into memory_chunks, and embeds a
 // question for retrieval. Off unless MEMORY_ENABLED is exactly "true".
 //
 //   * Every passage goes through the household privacy gate BEFORE it is embedded and before it is stored: the stored text is the

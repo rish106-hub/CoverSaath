@@ -1,4 +1,4 @@
-// FSS version match (ADR 0034, design note section 2). Pure decision logic: it never fetches. The caller passes `lookup(endpoint, params)`,
+// FSS version match (design note section 2). Pure decision logic: it never fetches. The caller passes `lookup(endpoint, params)`,
 // which resolves the parsed body of an allow-listed reference read (a live read in the refresh job, a cache-only read on reads) or throws.
 //
 // Inputs: the owner-confirmed UIN (server side only), the owner-confirmed insurer and product names, and the own-PDF start date

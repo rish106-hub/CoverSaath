@@ -7,7 +7,7 @@ import { sharedColumnCrypto } from '../src/backend/security/column-crypto.js';
 import { createApiServer } from '../src/server/server.js';
 import { readServerConfig } from '../src/server/config.js';
 
-// ADR 0012 D3: POST /api/v1/identity-sessions maps (issuer, subject) to an adult behind a server credential.
+// POST /api/v1/identity-sessions maps (issuer, subject) to an adult behind a server credential.
 const bootstrapToken = 'coversaath-test-bootstrap-token-0003';
 const identityToken = 'coversaath-test-identity-credential-0003';
 const issuer = 'https://accounts.example.test';
@@ -120,7 +120,7 @@ test('first sign-in creates adult, household, owner member and identity; the sam
   assert.ok(Date.parse(row.last_used_at) > Date.parse(created.last_used_at), 'last_used_at must advance on a returning sign-in');
   assert.equal(row.revoked_at, null);
   // Returning does not rewrite the adult (no lookup or update by e-mail or name).
-  // Name and e-mail are sealed at rest (ADR 0013): the raw columns are ciphertext that opens to the same values.
+  // Name and e-mail are sealed at rest: the raw columns are ciphertext that opens to the same values.
   const stored = await app.db.one('SELECT id, display_name, contact_email FROM adult_users');
   assert.match(stored.display_name, /^enc2\./);
   assert.match(stored.contact_email, /^enc2\./);

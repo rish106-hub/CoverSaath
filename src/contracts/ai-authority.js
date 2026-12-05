@@ -8,7 +8,6 @@
 // Principle: a model may propose. Deterministic code (or a human reviewer through
 // deterministic code) authorises, calculates, transitions state and releases.
 //
-// ADR: docs/reference/adr/0003-ai-authority.md
 
 export const AI_AUTHORITY_MATRIX_VERSION = 'knowvia-ai-authority-v1';
 
@@ -47,20 +46,20 @@ export const AI_AUTHORITY_MATRIX = freezeAll({
     personal_cover_extraction: { authority: 'propose', workflowTaskKeys: ['personal'], recordsParameterObservations: true },
     evidence_synthesis: { authority: 'propose', workflowTaskKeys: ['primary'], recordsParameterObservations: false },
     question_drafting: { authority: 'propose', workflowTaskKeys: ['questions'], recordsParameterObservations: false },
-    // Document pipeline tasks (ADR 0006): not workflow tasks. Their readings are stored by
+    // Document pipeline tasks: not workflow tasks. Their readings are stored by
     // PolicyStructuringRepository.commitStructuring, never above extracted_unverified or conflicting.
     policy_structuring_extract: { authority: 'propose', workflowTaskKeys: [], pipeline: 'policy-structuring', recordsParameterObservations: true },
     policy_structuring_reconcile: { authority: 'propose', workflowTaskKeys: [], pipeline: 'policy-structuring', recordsParameterObservations: false },
-    // Evidence-first question tasks (ADR 0008): findings with clause ids and quotes, capped at extracted_unverified.
+    // Evidence-first question tasks: findings with clause ids and quotes, capped at extracted_unverified.
     // They never record parameter observations; answers are cited conditional evidence, not decisions.
     policy_evidence_investigate: { authority: 'propose', workflowTaskKeys: [], pipeline: 'policy-evidence', recordsParameterObservations: false },
     policy_evidence_override_sweep: { authority: 'propose', workflowTaskKeys: [], pipeline: 'policy-evidence', recordsParameterObservations: false },
-    // Provider-routing gateway tasks (ADR 0030): not workflow tasks. Output is capped at extracted_unverified, conflicting or unknown.
+    // Provider-routing gateway tasks: not workflow tasks. Output is capped at extracted_unverified, conflicting or unknown.
     chat_answer: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     intent_classify: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     fact_extract: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     policy_doc_prose: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
-    // ADR 0040: builds the stored policy digest from gated own-document and insurer wording. Lines are verified by code (quote and number grounding) before storing.
+    // Builds the stored policy digest from gated own-document and insurer wording. Lines are verified by code (quote and number grounding) before storing.
     policy_digest_build: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     embed: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
   },

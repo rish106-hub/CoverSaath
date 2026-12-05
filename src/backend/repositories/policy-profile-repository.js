@@ -3,13 +3,13 @@ import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { sealIdempotencyResponse } from '../security/sealed-records.js';
 
-// Policy profiles (migration 043, ADR 0024): the identity of the policy a document describes and what its owner confirmed.
+// Policy profiles (migration 043): the identity of the policy a document describes and what its owner confirmed.
 //
 //   * The policy name and the insurer name are sealed (AES-256-GCM, AAD policy_profiles.<column>.<row id>) and exist only after
 //     the owner confirmed them. Nothing proposed from a document is stored for them.
 //   * The UIN and the insurer code are public product identifiers: plaintext, and storable as 'extracted_unverified' before
 //     confirmation.
-//   * A confirmation is the household owner's own statement: state 'reported', source 'user_statement' (ADR 0009). Never 'proven'.
+//   * A confirmation is the household owner's own statement: state 'reported', source 'user_statement'. Never 'proven'.
 //   * Every read and write is scoped to a household. Every write and its counts-only audit event commit together under the
 //     household advisory lock; the audit payload names fields, never values.
 

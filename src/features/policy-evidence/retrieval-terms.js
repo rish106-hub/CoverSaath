@@ -1,4 +1,4 @@
-// Query shaping for clause retrieval (ADR 0008). Pure and deterministic: no model, no provider call. Every option is
+// Query shaping for clause retrieval. Pure and deterministic: no model, no provider call. Every option is
 // off unless a caller asks for it; `npm run eval:retrieval` measures each one against the same golden data.
 
 // Question words that name nothing in a policy. Dropping them stops common words from competing with subject words.

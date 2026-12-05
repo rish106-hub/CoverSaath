@@ -269,7 +269,7 @@ test('guaranteed: renewal terms allowed, claim promises blocked', () => {
   assert.equal(guard(withExplanation('Your payout is guaranteed.')).released, false);
 });
 
-// ADR 0045 D5: C9 accepts an as-printed own-schedule input for a fact_verdict: rule result, and nothing else widens.
+// C9 accepts an as-printed own-schedule input for a fact_verdict: rule result, and nothing else widens.
 const printedCard = (over = {}) => ({
   contract: ANSWER_CARD_CONTRACT, status: 'evidence_found', verdict: 'covered', ruleResultId: 'fact_verdict:f1',
   headline: 'Your room rent is covered at actuals.', explanation: 'As printed on your policy schedule, page 6.',

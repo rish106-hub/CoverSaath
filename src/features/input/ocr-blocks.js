@@ -1,4 +1,4 @@
-// Stored OCR block contract (knowvia.ocr.v2, ADR 0006 addendum). A page's layout blocks are kept with
+// Stored OCR block contract (knowvia.ocr.v2). A page's layout blocks are kept with
 // the page so the policy sectioner can read tables, layout tags and block indices back after save.
 // Block text is untrusted document evidence. No provider payload, coordinates or model-written image
 // descriptions are stored: blocks whose tag the sectioner drops as `model_description` keep their

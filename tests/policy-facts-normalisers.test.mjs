@@ -10,7 +10,7 @@ import {
 } from '../src/features/policy-facts/fact-types.js';
 import { POLICY_PARAMETER_REGISTRY_VERSION, getPolicyParameterRegistry } from '../src/features/coverage-analysis/policy-parameter-registry.js';
 
-// Policy facts slice 2 (ADR 0025): pure tests of the normalisers, the deterministic extractors, the evidence verifier and the fact-type
+// Policy facts slice 2: pure tests of the normalisers, the deterministic extractors, the evidence verifier and the fact-type
 // list. Synthetic text only. No database.
 
 const first = (kind, text) => valuesIn(kind, text)[0] ?? null;

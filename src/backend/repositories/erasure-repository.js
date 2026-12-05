@@ -200,7 +200,7 @@ export class ErasureRepository {
       // NPS prompt state (migration 082): a counter, two timestamps and a closed outcome per adult; the score itself is never stored.
       await this.#count(ctx, 'chatNpsPrompts', 'DELETE FROM chat_nps_prompts WHERE household_id = ?', [householdId]);
       // Paid policy slots (migration 067): order and payment ids only, deleted with the household (data-lifecycle.js).
-      // Payment facts point at the order row, so they go first (migration 075, ADR 0042 D11). Orphan events (NULL household_id) match nothing here.
+      // Payment facts point at the order row, so they go first (migration 075). Orphan events (NULL household_id) match nothing here.
       await this.#count(ctx, 'paymentEvents', 'DELETE FROM payment_events WHERE household_id = ?', [householdId]);
       await this.#count(ctx, 'policySlotPayments', 'DELETE FROM policy_slot_payments WHERE household_id = ?', [householdId]);
       await this.#count(ctx, 'catalogueReviews', 'DELETE FROM catalogue_reviews WHERE household_id = ?', [householdId]);
@@ -238,7 +238,7 @@ export class ErasureRepository {
       // 8. Rows nothing refers to any more.
       await this.#pruneHousehold(householdId, soleAdultIds);
 
-      // Sync change log and state (ADR 0028): last, because every erasure and prune step above logs its own writes.
+      // Sync change log and state: last, because every erasure and prune step above logs its own writes.
       await this.#count(ctx, 'syncChanges', 'DELETE FROM household_changes WHERE household_id = ?', [householdId]);
       await this.#count(ctx, 'syncState', 'DELETE FROM household_sync_state WHERE household_id = ?', [householdId]);
       await this.#count(ctx, 'syncMutations', `DELETE FROM idempotency_keys WHERE scope LIKE 'sync:%' AND starts_with(idempotency_key, ?)`, [`${householdId}:`]);

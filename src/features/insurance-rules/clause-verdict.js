@@ -2,7 +2,7 @@ import { contentTerms, WEAK } from './clause-answer.js';
 import { FULL_ASK, lastAsk } from './verdict-question.js';
 import { squash } from '../chat-answer-guard/index.js';
 
-// EXCL9 (owner order 2026-12-03, overrides ADR 0045 D3 for this scope only): a code-owned Yes or No for a coverage question answered from one printed
+// EXCL9 (owner order 2026-12-03, overrides for this scope only): a code-owned Yes or No for a coverage question answered from one printed
 // wording clause. Pure and closed: fixed word lists, no model, no I/O. Model text never reaches the decision; the caller passes only the printed clause
 // text the answer rests on (a cited passage, a shown insurer line or the quote of a used fact) and the other lines the answer saw (for conflicts).
 //

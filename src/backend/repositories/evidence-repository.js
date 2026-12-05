@@ -18,7 +18,7 @@ export class EvidenceRepository {
   constructor(database, { clock = () => new Date(), ...options } = {}) {
     this.database = database;
     this.clock = clock;
-    // value_json is sealed at rest (ADR 0013); rows read here come back opened.
+    // value_json is sealed at rest; rows read here come back opened.
     this.crypto = resolveColumnCrypto(options);
   }
 

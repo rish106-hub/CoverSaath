@@ -4,7 +4,7 @@ import { createNetworkHospitalService } from '../src/backend/services/network-ho
 import { signatureFor } from '../src/backend/services/reference-data-port.js';
 import { sanitizeAnalyticsEvent } from '../src/contracts/analytics-events.js';
 
-// hospital_search analytics (ADR 0033): the hospital lookup reports the result count only, after ownership passes. Synthetic stubs; no database.
+// hospital_search analytics: the hospital lookup reports the result count only, after ownership passes. Synthetic stubs; no database.
 
 const ENV = { HOLDINGS_ENABLED: 'true' };
 const registry = { products: [{ insurerId: 'ins-a', uinRaw: 'SYN-A-0001' }] };

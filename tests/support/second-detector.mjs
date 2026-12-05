@@ -1,4 +1,4 @@
-// Independent second detector for the privacy gate (ADR 0017 D6). CI and tests only: it is never imported by src/ and
+// Independent second detector for the privacy gate. CI and tests only: it is never imported by src/ and
 // never runs at request time. It imports nothing from src/ and shares no patterns with the gate. SYNTHETIC DATA ONLY.
 //
 // Technique (different from the gate's labelled-regex rules): normalise to a skeleton, split into alphanumeric tokens

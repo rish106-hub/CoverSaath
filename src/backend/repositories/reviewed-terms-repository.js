@@ -1,4 +1,4 @@
-// Reviewed product terms (migration 084, ADR 0048): GLOBAL, owner-reviewed insurer terms, one current row per (fss_version_id, fact_key). No household
+// Reviewed product terms (migration 084): GLOBAL, owner-reviewed insurer terms, one current row per (fss_version_id, fact_key). No household
 // column; values are public product terms, so nothing is sealed. Rows are append-only: a changed review supersedes the old row (superseded_at) and
 // inserts a new one in the same transaction; the database trigger refuses any other edit. The owner importer (T3) writes, chat (T4) reads.
 import { randomUUID } from 'node:crypto';

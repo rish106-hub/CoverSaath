@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { failure } from '../../shared/http/index.js';
 
 /**
- * Request limiter shared by every API machine (ADR 0014). The per-process limiter always runs first. It fails
+ * Request limiter shared by every API machine. The per-process limiter always runs first. It fails
  * closed: if the database counter fails, onFallback is told and the request is refused (503), never judged by the local
  * count alone. Keys reach the database only as a keyed hash. Pass { shared: false } for traffic
  * that should not cost a database write (health probes).

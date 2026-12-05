@@ -1,4 +1,4 @@
-// Golden and failure-path tests for the pure Household Cover Memory composer (ADR 0041). Synthetic data only; no database, no network.
+// Golden and failure-path tests for the pure Household Cover Memory composer. Synthetic data only; no database, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compose, maskPolicyNumber } from '../src/features/household-memory/index.js';

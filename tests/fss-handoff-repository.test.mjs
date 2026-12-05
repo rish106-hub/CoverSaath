@@ -7,7 +7,7 @@ import { FSS_FINAL_STATES, FSS_OPEN_STATES } from '../src/backend/repositories/f
 import { HANDOFF_STATES } from '../src/integrations/insurance-data/index.js';
 import { eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 
-// FSS handoff state (migration 068, ADR 0037): one open task per holding, idempotent and monotonic notices, the holding-to-product link,
+// FSS handoff state (migration 068): one open task per holding, idempotent and monotonic notices, the holding-to-product link,
 // and erasure with the holding, the document and the household. Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 
 const opts = postgresTestOptions();

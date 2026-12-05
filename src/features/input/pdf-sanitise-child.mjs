@@ -1,4 +1,4 @@
-// Permission-restricted PDF sanitiser child (ADR 0035). One PDF on stdin; stdout is one JSON header line
+// Permission-restricted PDF sanitiser child. One PDF on stdin; stdout is one JSON header line
 // ({"removed":[...]}), a newline, then the rebuilt PDF bytes. A known rejection prints only {"code":"..."} and
 // exits 66. Nothing from the document is logged.
 import { sanitisePdf } from './pdf-sanitise.js';

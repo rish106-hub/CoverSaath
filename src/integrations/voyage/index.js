@@ -1,6 +1,6 @@
 import { defineModelProvider } from '../shared/model-provider.js';
 
-// Voyage AI embeddings (ADR 0031). Endpoint, body and response shape follow the Voyage embeddings API reference
+// Voyage AI embeddings. Endpoint, body and response shape follow the Voyage embeddings API reference
 // (POST https://api.voyageai.com/v1/embeddings; Authorization: Bearer; body { input, model, input_type, output_dimension, truncation };
 // response { data: [{ embedding, index }], usage: { total_tokens } }). Key: VOYAGE_API_KEY, from the environment only. Rate:
 // VOYAGE_INPUT_USD_PER_MILLION must be set from Voyage's price list (never guessed), else the route is not_configured.

@@ -3,7 +3,7 @@ import { containsContactValue, containsIdentifier } from '../../features/chat-an
 import { insurerPackWindows, insurerWindowBlocked, readInsurerPack } from './policy-evidence-service.js';
 import { signatureFor } from './reference-data-port.js';
 
-// Insurer wording for chat v1 (ADR 0039 D9): lines of the cached FSS pack pages of the version a holding is linked to (holding_fss_links), for a
+// Insurer wording for chat v1: lines of the cached FSS pack pages of the version a holding is linked to (holding_fss_links), for a
 // question the person's own documents did not answer. Read only, deterministic, no model, nothing stored, never embedded and never put into
 // memory_chunks (migration 053 keeps own_pdf only). Every line is the RAW cached pack text (a quote cut from it is exact against the pack), kept
 // only when it clears the question's relevance floor and holds no contact value, identifier or identity label (the passages route's filters).

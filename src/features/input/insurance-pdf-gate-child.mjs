@@ -1,4 +1,4 @@
-// Permission-restricted insurance-PDF gate child (ADR 0035). One PDF on stdin; stdout is {"verdict":"..."}.
+// Permission-restricted insurance-PDF gate child. One PDF on stdin; stdout is {"verdict":"..."}.
 import { assessInsurancePdf } from './insurance-pdf-gate.js';
 
 const MAX_INPUT_BYTES = 15 * 1024 * 1024;

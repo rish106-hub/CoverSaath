@@ -45,18 +45,18 @@ const notConfigured = message => Object.assign(new Error(message), { code: 'ERAS
 export class ConsentRepository {
   constructor(database, { clock = () => new Date(), audit, coverageParameters = null, policyStructuring = null, clauses = null, appEvents = null, jobQueue = null, ...options } = {}) {
     this.database = database;
-    // Revocation reasons, outbox error text and run input are sealed (ADR 0013 addendum D2).
+    // Revocation reasons, outbox error text and run input are sealed.
     this.crypto = resolveColumnCrypto(options);
     this.clock = clock;
     this.audit = audit;
     this.coverageParameters = coverageParameters;
-    // Activity events tied to a grant lose their sealed payload on revocation (ADR 0014). Needs only the database.
+    // Activity events tied to a grant lose their sealed payload on revocation. Needs only the database.
     this.appEvents = appEvents ?? (database ? new AppEventRepository(database) : null);
     // Structuring proposals and runs are derived data: erasure always has a path, so a missing
     // injection never leaves proposals behind (the repository needs only the database to erase).
     this.policyStructuring = policyStructuring
       ?? (database ? optionalRepository(() => new PolicyStructuringRepository(database, { clock, ...(audit ? { audit } : {}), ...(coverageParameters ? { coverageParameters } : {}) })) : null);
-    // Clauses and answers are derived stores too (ADR 0008): the same rule, erasure always has a path.
+    // Clauses and answers are derived stores too: the same rule, erasure always has a path.
     this.clauses = clauses ?? (database ? optionalRepository(() => new ClauseRepository(database, { clock, ...(audit ? { audit } : {}) })) : null);
     // Queued worker jobs reference documents and grants by id: erasure deletes them too (migration 034). Needs only the database.
     this.jobQueue = jobQueue ?? (database ? optionalRepository(() => new JobQueueRepository(database, { clock: () => new Date(clock()) })) : null);
@@ -330,7 +330,7 @@ export class ConsentRepository {
           householdId: document.household_id, documentIds: [document.id], reasonCode: ERASURE_MARKER,
           resourceType: 'consent_grant', resourceId: grantId, actorType: actor.type, actorId: actor.id, at,
         });
-        // Question-time grants (ADR 0008): clauses, their FTS rows and answers citing the document go too.
+        // Question-time grants: clauses, their FTS rows and answers citing the document go too.
         if (!this.clauses) throw notConfigured('Policy evidence erasure is not configured.');
         await this.clauses.eraseDerived({
           householdId: document.household_id, documentIds: [document.id], reasonCode: ERASURE_MARKER,
@@ -367,7 +367,7 @@ export class ConsentRepository {
       // `auditActor` (household erasure only, never reachable from a request) names who really acted when the owner
       // erases a household that holds another adult's grant; the revocation row still names the subject adult.
       await this.audit?.append({ householdId: grant.household_id, actorType: actor.type, actorId: actor.id, action: 'consent.revoked', resourceType: 'consent_grant', resourceId: grantId, payload: { reasonProvided: reason !== null && reason !== undefined } });
-      // Holdings and memory written under this grant (migrations 048-052) are erased in the same transaction (ADR 0032).
+      // Holdings and memory written under this grant (migrations 048-052) are erased in the same transaction.
       await eraseMemoryForConsentGrant(db, { householdId: grant.household_id, consentGrantId: grantId });
       // Thumbs feedback and NPS state are kept only under analytics consent (#391). Household-wide on purpose, even if another adult still
       // holds an analytics grant: erasing more is the fail-safe side, and a re-grant may show the survey prompt again.
@@ -375,7 +375,7 @@ export class ConsentRepository {
         await db.run('DELETE FROM chat_turn_feedback WHERE household_id = ?', [grant.household_id]);
         await db.run('DELETE FROM chat_nps_prompts WHERE household_id = ?', [grant.household_id]);
       }
-      // Person records gated by this grant's data categories (health context, nominees) are erased in the same transaction (ADR 0026).
+      // Person records gated by this grant's data categories (health context, nominees) are erased in the same transaction.
       if (grant.purpose === 'profile_intake') {
         const categories = (await db.many(`SELECT DISTINCT data_category FROM consent_scopes
           WHERE consent_grant_id = ? AND resource_type = 'profile_field' AND action = 'collect'`, [grantId]))
@@ -534,7 +534,7 @@ export class ConsentRepository {
           WHERE snapshot_id IN (SELECT id FROM coverage_graph_snapshots WHERE generated_by_run_id = ?)`, [row.id])).changes;
         graphNodes += (await db.run(`DELETE FROM coverage_graph_nodes
           WHERE snapshot_id IN (SELECT id FROM coverage_graph_snapshots WHERE generated_by_run_id = ?)`, [row.id])).changes;
-        // graph_json is sealed (ADR 0013 addendum D2), so "already erased" is decided after opening: a snapshot counts as erased
+        // graph_json is sealed, so "already erased" is decided after opening: a snapshot counts as erased
         // only when it is superseded and holds the empty marker. The marker is written sealed, bound to its own row.
         const snapshotRows = await db.many('SELECT id, status, graph_json FROM coverage_graph_snapshots WHERE generated_by_run_id = ? ORDER BY id', [row.id]);
         for (const snapshot of snapshotRows) {

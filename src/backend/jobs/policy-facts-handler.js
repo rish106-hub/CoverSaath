@@ -1,6 +1,6 @@
 import { POLICY_FACTS_JOB_KIND } from '../services/policy-facts-service.js';
 
-// Job handler for `policy_facts.extract` (ADR 0025). The job carries identifiers only (household and document columns, a payload of
+// Job handler for `policy_facts.extract`. The job carries identifiers only (household and document columns, a payload of
 // identifier values); this handler holds no text. It runs PolicyFactsService.extract, which re-checks the document, its processing
 // consent and the OCR reading grant, and re-checks them again inside the writing transaction.
 //

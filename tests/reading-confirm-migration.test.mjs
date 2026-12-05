@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 
-// Migration 073 (ADR 0032 amendment, FOR LEGAL REVIEW): a user may confirm a printed reading. capture_method reading_confirm cites exactly
+// Migration 073 (FOR LEGAL REVIEW): a user may confirm a printed reading. capture_method reading_confirm cites exactly
 // one row; a product term is a user row only as conflict_resolution or reading_confirm. Raw inserts prove the database CHECK without the
 // application. Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 

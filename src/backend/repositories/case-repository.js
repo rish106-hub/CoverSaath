@@ -31,7 +31,7 @@ function staleRevision() {
 export class CaseRepository {
   constructor(database, { clock = () => new Date(), audit, ...options } = {}) {
     this.database = database; this.clock = clock; this.audit = audit;
-    // The user-stated estimate is sealed (ADR 0013 addendum D2); records come back with stated_estimate_minor as before.
+    // The user-stated estimate is sealed; records come back with stated_estimate_minor as before.
     this.crypto = resolveColumnCrypto(options);
   }
 

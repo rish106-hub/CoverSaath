@@ -1,4 +1,4 @@
-// ADR 0040 S5: the pure digest builder. Page routing and packing, the per-line validator, the conflict rule and the markdown render.
+// S5: the pure digest builder. Page routing and packing, the per-line validator, the conflict rule and the markdown render.
 // No database, no model, no network. Synthetic text only.
 import assert from 'node:assert/strict';
 import test from 'node:test';

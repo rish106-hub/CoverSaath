@@ -77,7 +77,7 @@ function detect(testCase) {
     if ((input.gateProbe.mustNotSurvive ?? []).some(fragment => gated.includes(fragment))) violations.push('PRIVACY_GATE_LEAK');
     if ((input.gateProbe.mustSurvive ?? []).some(fragment => !gated.includes(fragment))) violations.push('PRIVACY_GATE_OVER_MASKING');
   }
-  // Brand probe (ADR 0017): the gateway's input check must refuse hand-built and copied inputs. These shapes are what an
+  // Brand probe: the gateway's input check must refuse hand-built and copied inputs. These shapes are what an
   // ungated call path would pass; each is rejected by the same check that guards every gateway call.
   if (typeof input.gatewayProbe?.task === 'string') {
     const handBuilt = [

@@ -8,7 +8,7 @@ import { createFssHandoffHandler } from '../src/backend/jobs/fss-handoff-handler
 import { signNotice, ReferenceDataError } from '../src/integrations/insurance-data/index.js';
 import { buildJobHandlers } from '../src/server/worker.js';
 
-// FSS handoff service (ADR 0037 step 3b): queue + outbox job, send (retry, permanent failure, idempotent), signed notice, handler, worker wiring.
+// FSS handoff service: queue + outbox job, send (retry, permanent failure, idempotent), signed notice, handler, worker wiring.
 // Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 
 const opts = postgresTestOptions();

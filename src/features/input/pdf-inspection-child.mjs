@@ -1,4 +1,4 @@
-// Child entry for sandboxed PDF inspection (ADR 0005 amendment). Spawned only by
+// Child entry for sandboxed PDF inspection. Spawned only by
 // sandboxed-pdf-inspection.js with the Node permission model on, a scoped --allow-fs-read,
 // a heap cap and an empty environment. Reads untrusted PDF bytes from stdin and writes one
 // bounded JSON object to stdout. It never writes document content, names or messages.

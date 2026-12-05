@@ -1,4 +1,4 @@
--- CoverSaath least-privilege database roles (S1, ADR 0011 D5). Idempotent: safe to run again, and it MUST be
+-- CoverSaath least-privilege database roles (S1). Idempotent: safe to run again, and it MUST be
 -- run again after any migration that adds a table, view or sequence (see docs/reference/runbooks/db-roles.md).
 --
 -- Run as the current owner/admin of the CoverSaath database (Supabase: the `postgres` user), connected to the
@@ -77,7 +77,7 @@ BEGIN
   EXECUTE format('REVOKE CREATE ON SCHEMA %I FROM %I', target_schema, runtime_role);
   EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO %I', target_schema, migrator_role);
   EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', target_schema, runtime_role);
-  -- Extensions schema (migration 053, ADR 0031): the pgvector type and operators live in `extensions`, so both roles need USAGE
+  -- Extensions schema (migration 053): the pgvector type and operators live in `extensions`, so both roles need USAGE
   -- there (never CREATE). Skipped when the schema does not exist; the migration creates it, and re-running this file grants it.
   IF to_regnamespace('extensions') IS NOT NULL THEN
     EXECUTE format('GRANT USAGE ON SCHEMA extensions TO %I, %I', runtime_role, migrator_role);

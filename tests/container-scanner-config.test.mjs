@@ -32,7 +32,7 @@ test('entrypoint starts clamd and the updater only in clamd mode and lets only t
   const script = read('entrypoint.sh');
   assert.match(script, /DOCUMENT_SCAN_MODE:-disabled\}" = "clamd"/);
   assert.match(script, /freshclam --config-file=\/app\/docker\/freshclam\.conf --daemon/);
-  // The worker is supervised with the API (ADR 0014); WORKER_IN_CONTAINER=false is the kill switch.
+  // The worker is supervised with the API; WORKER_IN_CONTAINER=false is the kill switch.
   assert.match(script, /WORKER_IN_CONTAINER:-true\}" != "false"/);
   assert.match(script, /wait -n "\$node_pid" \$\{worker_pid:\+"\$worker_pid"\} \$\{clamd_pid:\+"\$clamd_pid"\}/);
   assert.doesNotMatch(script, /wait -n[^\n]*freshclam_pid/);
