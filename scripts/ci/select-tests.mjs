@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Grades the tests a pull request needs by change type: docs (none), targeted (importer tests), full (everything).
+// Grades the tests a pull request needs by change type: docs (none), targeted (direct and one-hop importer tests), full (everything).
 // Why: a docs PR should finish in about a minute and a code PR should run only tests its change can break, while
 // high-risk paths (database, security, AI, HTTP, contracts, CI itself) never skip the full suite.
 // Usage: node scripts/ci/select-tests.mjs <file>... | --base <ref> [--list]
@@ -58,21 +58,22 @@ function buildImportGraph(moduleFiles) {
   return imports;
 }
 
-// Tests that import any changed module, directly or through other modules.
-function transitiveImporterTests(changedModules, repoRoot) {
+// Tests that import a changed module directly (depth 1) or import a module that imports it directly (depth 2).
+// Why no deeper walk: the full transitive closure of a shared module reached about 200 tests, which defeats grading;
+// pushes to main and high-risk paths still run the full suite as the safety net.
+function nearbyImporterTests(changedModules, repoRoot) {
   const imports = buildImportGraph(collectModuleFiles(repoRoot));
-  const reached = new Set(changedModules.map((file) => path.resolve(repoRoot, file)));
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const [file, targets] of imports) {
-      if (!reached.has(file) && [...targets].some((target) => reached.has(target))) {
-        reached.add(file);
-        grew = true;
-      }
+  const importersOf = (targets) => {
+    const found = new Set();
+    for (const [file, specifiers] of imports) {
+      if ([...specifiers].some((specifier) => targets.has(specifier))) found.add(file);
     }
-  }
-  return [...reached]
+    return found;
+  };
+  const changed = new Set(changedModules.map((file) => path.resolve(repoRoot, file)));
+  const directImporters = importersOf(changed);
+  const oneHopImporters = importersOf(directImporters);
+  return [...directImporters, ...oneHopImporters]
     .map((file) => path.relative(repoRoot, file).split(path.sep).join('/'))
     .filter((file) => TEST_FILE.test(file));
 }
@@ -84,7 +85,7 @@ export function selectTests(changedFiles, repoRoot = process.cwd()) {
 
   const chosen = new Set(files.filter((file) => TEST_FILE.test(file) && fs.existsSync(path.join(repoRoot, file))));
   const changedModules = files.filter((file) => /^(src|scripts)\//.test(file));
-  for (const test of transitiveImporterTests(changedModules, repoRoot)) chosen.add(test);
+  for (const test of nearbyImporterTests(changedModules, repoRoot)) chosen.add(test);
   return { tier: 'targeted', tests: [...chosen].sort() };
 }
 

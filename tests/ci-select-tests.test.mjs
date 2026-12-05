@@ -55,3 +55,10 @@ test('a high-risk path wins over docs files in the same change', () => {
 test('an empty change list selects the docs tier', () => {
   assert.equal(selectTests([], repoRoot).tier, 'docs');
 });
+
+test('a widely imported module stays under 60 targeted tests', () => {
+  const selection = selectTests(['src/features/insurance-rules/verdict-question.js'], repoRoot);
+  assert.equal(selection.tier, 'targeted');
+  assert.ok(selection.tests.length < 60, `selected ${selection.tests.length} tests`);
+  assert.ok(selection.tests.includes('tests/verdict-question.test.mjs'));
+});

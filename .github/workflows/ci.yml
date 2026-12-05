@@ -54,10 +54,10 @@ jobs:
           tests='[]'
           # A pull_request checkout is the merge commit; its first parent is the base tip.
           if [ "$EVENT" = pull_request ] && [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ]; then
-            files=$(git diff --name-only HEAD^1 HEAD)
-            printf '%s\n' "$files"
-            # shellcheck disable=SC2086
-            if selection=$(node scripts/ci/select-tests.mjs $files); then
+            git diff --name-only HEAD^1 HEAD
+            # Read the diff line by line so a filename with a space is one argument.
+            mapfile -t changed_files < <(git diff --name-only HEAD^1 HEAD)
+            if selection=$(node scripts/ci/select-tests.mjs "${changed_files[@]}"); then
               tier=$(printf '%s' "$selection" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).tier")
               tests=$(printf '%s' "$selection" | node -p "JSON.stringify(JSON.parse(require('fs').readFileSync(0, 'utf8')).tests)")
             fi
