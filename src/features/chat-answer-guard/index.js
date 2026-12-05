@@ -186,6 +186,16 @@ function runChecks(card, evidence, ruleResults, mode, contacts) {
 const VERIFIED_STATUSES = new Set(['user_confirmed', 'reviewed_reference']);
 const COVERAGE_VERDICTS = new Set(['covered', 'not_covered', 'partly_covered']);
 
+// FS1 T4: a reviewed_reference input that names a reviewed-term source id ('rs:<id>', src/features/insurance-rules/reviewed-overlay.js) counts as verified only
+// when a card source cites that same id as a reviewed insurer source. WHY: the id is minted only by the chat overlay, so no other path can claim reviewed
+// authority by writing the status on a rule input. Other reviewed_reference inputs (collate rows) keep their existing rule.
+const REVIEWED_TERM_PREFIX = 'rs:';
+function isVerifiedInput(card, input) {
+  if (!VERIFIED_STATUSES.has(input?.status)) return false;
+  if (input.status !== 'reviewed_reference' || typeof input.factId !== 'string' || !input.factId.startsWith(REVIEWED_TERM_PREFIX)) return true;
+  return (card.sources ?? []).some((source) => (source.factIds ?? []).includes(input.factId) && source.tier === 'ida_wording' && source.status === 'reviewed_reference');
+}
+
 // ADR 0045 D5: an input read from the household's own schedule ("as printed") may back a covered / not_covered verdict even though the reading is not yet confirmed.
 // Every condition is required, and each one alone is not enough: only src/features/insurance-rules/fact-verdict.js builds a `fact_verdict:` rule result with basis
 // 'as_printed' (its tier gate mirrors this check), the card verdict is never partly_covered, the input names its page, and the card cites the same fact from the
@@ -235,10 +245,10 @@ function downgradeIfUnverified(card, ruleResults, evidence = {}) {
   if (!COVERAGE_VERDICTS.has(card.verdict)) return { card, downgradedFactIds: [] };
   const inputs = ruleResults?.[card.ruleResultId]?.inputs;
   const list = Array.isArray(inputs) ? inputs : [];
-  const asPrinted = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && isAsPrintedInput(card, i));
+  const asPrinted = list.filter((i) => !isVerifiedInput(card, i) && isAsPrintedInput(card, i));
   // EXCL9: a printed clause input passes like an as-printed one, but offers no "Is this right?" action (it is the insurer's text, not the person's reading).
-  const printedClause = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && !asPrinted.includes(i) && isPrintedClauseInput(card, i, evidence));
-  const unverified = list.filter((i) => !VERIFIED_STATUSES.has(i?.status) && !asPrinted.includes(i) && !printedClause.includes(i));
+  const printedClause = list.filter((i) => !isVerifiedInput(card, i) && !asPrinted.includes(i) && isPrintedClauseInput(card, i, evidence));
+  const unverified = list.filter((i) => !isVerifiedInput(card, i) && !asPrinted.includes(i) && !printedClause.includes(i));
   if (list.length > 0 && unverified.length === 0) {
     if (asPrinted.length === 0) return { card, downgradedFactIds: [] };
     const next = { ...card };
