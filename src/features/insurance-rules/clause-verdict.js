@@ -207,11 +207,16 @@ function negatedException(asks, exceptionWords) {
 }
 // EXCL9-R3 R4: every printed form of one exclusion code ("Excl18", "Excl-18", "Excl. 18", "Exclusion 18", "Standard Exclusion 18", "Exclusion No. 18", "Excl No 18").
 const codeRef = code => new RegExp(`\\bExcl(?:usion)?\\s*[-–—.]?\\s*(?:No\\.?\\s*)?0?${Number(code)}\\b`, 'i');
+// T1.4: any printed exclusion code number ("Excl18", "Excl 18", "Excl-18", "Exclusion 18", "Exclusion No. 18"), for the merged-clause check.
+const ANY_CODE_G = /\bExcl(?:usion)?\s*[-–—.]?\s*(?:No\.?\s*)?(\d{1,2})\b/gi;
 
 function readExclusion(clause, { terms, all, amateur, earlier, story, asks }) {
   const match = EXCLUSION_CODE.exec(clause);
   const code = match?.[1];
   if (!code || !carries(clause, terms)) return null;
+  // T1.4: a clause that prints a second, different exclusion code in any form ("Excl09 ... (Code Excl18) ...") is two clauses the page layout merged:
+  // never read (its words may belong to the other clause, so the reason could name the wrong one).
+  if (new Set([...clause.matchAll(ANY_CODE_G)].map(m => Number(m[1]))).size > 1) return { undecided: true };
   if (codeLayout(clause, match) === 'loose') return { undecided: true };
   if (WAITING_CODES.has(code) || WAIVED.test(clause)) return { undecided: true };
   if (PROFESSIONAL.test(clause)) {
@@ -327,7 +332,7 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       if (read.undecided) return null;
       // A stored fact whose own value says the opposite of its quote (an FSS "not covered" next to a benefit line) makes the answer undecided.
       if (typeof item.value === 'string' && (read.verdict === 'covered' ? /\bnot\s+covered\b|\bexclu/i : /\b(?:is|are)\s+covered\b/i).test(item.value)) return null;
-      decided.push({ ...read, page: item.page, tier: item.tier, factId: typeof item.factId === 'string' ? item.factId : null, clause, anchor: read.anchor ?? `Excl${read.code}` });
+      decided.push({ ...read, page: item.page, tier: item.tier, factId: typeof item.factId === 'string' ? item.factId : null, clause, anchor: read.anchor ?? /\bExcl\s?\d{2}\b/i.exec(EXCLUSION_CODE.exec(clause)?.[0] ?? '')?.[0] ?? `Excl${read.code}` });
     }
   }
   if (decided.length === 0) return null;

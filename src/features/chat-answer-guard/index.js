@@ -210,7 +210,7 @@ function isPrintedClauseInput(card, input, evidence) {
     && Number.isInteger(input.page) && input.page >= 1 && typeof input.anchor === 'string' && input.anchor.length >= 4
     && typeof input.clause === 'string' && squash(input.clause).length >= 12
     && (card.sources ?? []).some((source) => source.tier === input.tier && source.page === input.page && typeof source.quote === 'string'
-      && squash(source.quote).toLowerCase().includes(input.anchor.toLowerCase())
+      && (/^excl ?\d{2}$/i.test(input.anchor) ? new RegExp(`(?<![\\p{L}\\p{N}])${input.anchor}(?!\\p{N})`, 'iu').test(squash(source.quote)) : squash(source.quote).toLowerCase().includes(input.anchor.toLowerCase()))
       && Object.hasOwn(evidence ?? {}, source.id) && squash(evidence[source.id].text).includes(squash(input.clause)));
 }
 

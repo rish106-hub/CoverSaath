@@ -368,3 +368,55 @@ test('FIX-GR002: a non-buy-back exclusion is not skipped for an add-on cover lin
   assert.equal(verdictOf('Is treatment for alcoholism covered?', at(EXCL12_TAIL, 37))?.verdict, 'not_covered');
   assert.equal(verdictOf('Is treatment for alcoholism covered?', at(EXCL12_TAIL, 37), [{ text: ALCOHOL_COVER, addOn: true }]), null);
 });
+
+// T1.4 (issue #418): the exclusion anchor is the code as printed, and a clause that prints two different exclusion codes is never read.
+// Synthetic and public IRDAI wording only.
+const EXCL18_SPACED = 'o. Maternity Expenses (Code - Excl 18):\ni. Medical treatment expenses traceable to childbirth (including complicated deliveries and caesarean sections incurred during hospitalization) except ectopic pregnancy;';
+const EXCL08_SPACED = 'Cosmetic or plastic Surgery: Code - Excl 08: Expenses for cosmetic or plastic surgery or any treatment to change appearance unless for reconstruction following an Accident, Burn(s) or Cancer.';
+const MERGED_EXCL09_EXCL18 = '7.6 Hazardous or Adventure sports: (Code- Excl09) (iv) Reversal of sterilization Expenses related to any treatment necessitated due to 7.15 Maternity: (Code Excl18) participation as a professional in hazardous or adventure sports, including scuba diving.';
+const EXCL18_SAME_CODE_TWICE = 'Maternity: Code - Excl18: Medical treatment expenses traceable to childbirth except ectopic pregnancy; see Exclusion 18 for the optional cover.';
+
+test('T1.4 merged clause: two different printed exclusion codes leave the verdict undecided; one code (even printed twice) still decides', () => {
+  assert.equal(verdictOf('Is maternity covered?', at(MERGED_EXCL09_EXCL18, 91)), null);
+  assert.equal(verdictOf('Is scuba diving covered?', at(MERGED_EXCL09_EXCL18, 91)), null);
+  assert.equal(verdictOf('Is cosmetic or plastic surgery covered?', at(EXCL08, 33))?.verdict, 'not_covered');
+  assert.equal(verdictOf('Is cosmetic or plastic surgery covered?', at(EXCL08, 33))?.code, 'Excl08');
+  const twice = verdictOf('Is maternity covered?', at(EXCL18_SAME_CODE_TWICE, 90));
+  assert.equal(twice?.verdict, 'not_covered');
+  assert.equal(twice?.code, 'Excl18');
+});
+
+test('T1.4 printed anchor: "Excl 18" keeps its space in the anchor, "Excl18" stays unchanged, reason text and code field stay Excl18', () => {
+  const spaced = verdictOf('Is maternity covered?', at(EXCL18_SPACED, 90));
+  assert.equal(spaced?.anchor, 'Excl 18');
+  assert.equal(spaced?.code, 'Excl18');
+  assert.match(spaced.reason, /\(Excl18, page 90\)/);
+  assert.equal(verdictOf('Is cosmetic or plastic surgery covered?', at(EXCL08_SPACED, 93))?.anchor, 'Excl 08');
+  assert.equal(verdictOf('Is maternity covered?', at(EXCL18, 34))?.anchor, 'Excl18');
+  assert.equal(verdictOf('Is cosmetic or plastic surgery covered?', at(EXCL08, 33))?.anchor, 'Excl08');
+  // Benefit anchors keep today's form.
+  assert.equal(verdictOf('Is AYUSH treatment covered?', at(AYUSH_RS, 52))?.anchor, 'AYUSH');
+});
+
+// T1.4 guard C9 identity: an exclusion-code anchor must be the same code in the source quote, not a code that merely contains it.
+const codeClause = code => `Cataract surgery: Code - ${code}: Expenses for cataract surgery are excluded until the waiting period has passed.`;
+const guardCodeCard = (anchor, quotedCode) => clauseCard({ input: { anchor, clause: codeClause(quotedCode) },
+  wording: [{ documentId: 'insurer:v1', page: 33, ref: 'c1|x', text: codeClause(quotedCode), tier: 'ida_wording' }] });
+
+test('T1.4 guard identity: the same printed code passes (spaced and unspaced); a different or lookalike code downgrades to depends', () => {
+  for (const [anchor, quoted] of [['Excl 18', 'Excl 18'], ['Excl18', 'Excl18'], ['Excl 08', 'Excl 08'], ['excl08', 'Excl08']]) {
+    assert.equal(guardCodeCard(anchor, quoted).card.verdict, 'not_covered', `${anchor} vs ${quoted}`);
+  }
+  for (const [anchor, quoted] of [['Excl 02', 'Excl 021'], ['Excl02', 'Excl021'], ['Excl08', 'XExcl08'], ['Excl02', 'Excl20'], ['Excl02', 'Excl0 2'], ['Excl18', 'Excl 18']]) {
+    const result = guardCodeCard(anchor, quoted);
+    assert.equal(result.released, true, `${anchor} vs ${quoted}`);
+    assert.equal(result.card.verdict, 'depends', `${anchor} vs ${quoted}`);
+  }
+});
+
+test('T1.4 guard identity: a benefit anchor keeps the substring compare', () => {
+  const text = 'AYUSH Treatment: The Company shall indemnify Ayurveda in-patient treatment up to Rs. 25,000 per Policy Year.';
+  const result = clauseCard({ verdict: 'covered', input: { anchor: 'ayurved', clause: text },
+    wording: [{ documentId: 'insurer:v1', page: 33, ref: 'c1|x', text, tier: 'ida_wording' }] });
+  assert.equal(result.card.verdict, 'covered');
+});
