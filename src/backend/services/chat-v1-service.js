@@ -23,7 +23,8 @@ import { INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
 import { buildTurnCardDraft, guardTurnAnswer, quoteFrom } from './chat-answer-card.js';
 import { resolveEvidenceSpans } from './evidence-span.js';
-import { CLASH_TAIL, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { CLASH_TAIL, IDENTITY_LINE_SHAPE, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
+import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insurance-rules/plan-tag.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
@@ -89,10 +90,9 @@ const WORDING_POLL_MS = 500;
 // one plan's pack and hid right answers that scored 2 to 3.6 (V08 replay 2026-11-25).
 // WHY / TODO (many linked policies): the budget and the cap are shared across all holdings, and ranked scores come from a per-pack IDF table, so a
 // score on one pack is not comparable with a score on another. Before several policies are linked, give each holding a share of the budget
-// (floor(budget / holdings), at least one line per holding that has any score > 0), normalise scores per pack (rank percentile or a shared IDF over
-// the household's packs), and label each source with its policy name.
-// Also: the ranked dedupe in insurer-wording-service.js (lineDedupeKey) works across packs, so the same IRDAI standard sentence in a second policy is
-// dropped and that policy loses its citation; key the dedupe per holding before several policies are linked. Own-document passages and insurer packs stay separate tiers.
+// (floor(budget / holdings), at least one line per holding that has any score > 0) and normalise scores per pack (rank percentile or a shared IDF over
+// the household's packs). Source labels already name the policy (planTagsFor, #263); a sentence printed in several packs is kept once and its label
+// names every holder (alsoHoldingIds in insurer-wording-service.js). Own-document passages and insurer packs stay separate tiers.
 const INSURER_MODEL_LINES = Object.freeze({ min: 1, max: 24, fallback: 24 });
 const INSURER_MODEL_CHARS = Object.freeze({ min: 600, max: 6000, fallback: 2400 });
 const INSURER_MIN_SCORE = Object.freeze({ min: 0, max: 50, fallback: 0 });
@@ -276,6 +276,11 @@ const OVER_CAP_LEAD = 'The bill you named is above your sum insured. What your p
 // Evidence tier by memory source; anything unknown is treated as insurer text so it never reads as the household's own.
 // Stands in, in a model's history, for an earlier answer that was read from the family member table (it holds names and declared conditions).
 const MEMBER_TURN_STUB = 'Answered from the family member list on this policy.';
+// #263: two deterministic answers print the opened sealed plan name (the identity answer and the memory identity line). A stored assistant turn that
+// holds either goes to a model as this stub, never as its text. Model-only text, not shown to the user.
+export const CONFIRMED_PLAN_LINE = '- From the plan you confirmed: ';
+const PLAN_TURN_STUB = 'Answered from the plan details the owner confirmed.';
+const isSealedPlanTurn = turn => turn.role === 'assistant' && typeof turn.text === 'string' && (turn.text.includes(CONFIRMED_PLAN_LINE) || IDENTITY_LINE_SHAPE.test(turn.text));
 // Trace marker of a turn the member table answered (its lines hold member names and declared conditions). Not a `member:` id, so erasure by member is unaffected.
 const MEMBER_TABLE_TRACE_ID = 'member-table';
 const MEMORY_SOURCE_TIERS = Object.freeze({ own_pdf: 'own_pdf', 'owner statement': 'user_declaration', insurer_wording: 'ida_wording', reference: 'ida_wording' });
@@ -498,7 +503,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const lines = [];
     for (const holding of holdings) {
       const named = names.get(holding.id);
-      if (named?.insurerName || named?.productName) lines.push(`- From the plan you confirmed: ${[named.insurerName, named.productName].filter(Boolean).join(' - ')}.`);
+      if (named?.insurerName || named?.productName) lines.push(`${CONFIRMED_PLAN_LINE}${[named.insurerName, named.productName].filter(Boolean).join(' - ')}.`);
     }
     // FOR LEGAL REVIEW: wording is policy voice, no "you have" (the answer guard reads it as a diagnosis phrase).
     return lines.length > 0 ? lines : ['- The insurer and plan are not confirmed yet. Confirm it on the Add a cover page, then ask again.'];
@@ -569,7 +574,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const awaiting = mayReadFacts && (await database.many(`SELECT holding.id FROM policy_holdings holding LEFT JOIN policy_profiles profile ON profile.id = holding.policy_profile_id AND profile.household_id = holding.household_id
       WHERE holding.household_id = ? AND holding.status IN ('uploaded', 'insurer_pending', 'product_reported') AND profile.confirmed_at IS NULL
       ORDER BY holding.created_at, holding.id LIMIT ?`, [householdId, MAX_HOLDINGS])).some(row => !thread.holdingId || row.id === thread.holdingId);
-    return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, awaiting };
+    return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, awaiting, mayReadFacts };
   }
 
   // Wording of the case: the holding's own document (the schedule) and every other active document of the same household case (the T&C
@@ -670,6 +675,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) return null;
       throw error;
     }
+    // #263: with two or more linked policies in an owner's household-wide turn, each slot label names the policy it came from. The name is the public
+    // catalogue name of the holding's insurer pack, else a neutral letter label: the sealed or typed plan name is never read here. A non-owner turn and a
+    // single holding get no tag, so their prompt is unchanged. A failed name read leaves every holding with its neutral label.
+    let tags = new Map();
+    if (context.mayReadFacts === true && context.holdingIds.length >= 2) {
+      let names = new Map();
+      try { names = await insurerWording?.planNamesFor?.({ householdId, holdingIds: context.holdingIds }) ?? new Map(); } catch { names = new Map(); }
+      tags = planTagsFor({
+        holdingIds: context.holdingIds, productNames: new Map([...names].map(([id, entry]) => [id, entry.productName])),
+        gateUnchanged: name => gateText(name, { knownIdentifiers: [] }).text === name,
+      });
+    }
+    const tagOf = ({ fact = null, passage = null } = {}) => planTagSuffix(tags, slotHoldingIds({ fact, passage, documents: context.documents }));
     const aliasToFact = new Map();
     // T3.7b: the printed text, document and page behind each slot, so a model evidence span can become a display quote (evidence-span.js).
     const spanCandidates = new Map();
@@ -683,7 +701,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const value = formatFactValue(fact.entry.type, fact.value);
       // The model is told, in the label, that a reading from the household's own document is not confirmed.
       if (value !== null) {
-        await addSlot({ id: fact.sourceIds[0], label: modelSlotSuffix(fact) ? `${fact.entry.label} ${modelSlotSuffix(fact)}` : fact.entry.label, value, fact });
+        await addSlot({ id: fact.sourceIds[0], label: `${modelSlotSuffix(fact) ? `${fact.entry.label} ${modelSlotSuffix(fact)}` : fact.entry.label}${tagOf({ fact })}`, value, fact });
         const place = context.places.get(fact.sourceIds[0]);
         // A member's PED end date is answered by code (T3.2); a model span never sources it.
         if (place?.quote) spanCandidates.set(alias(householdId, fact.sourceIds[0]), { printedText: place.quote, documentId: place.documentId ?? null, page: place.page ?? null, excluded: /member/i.test(fact.factKey) && /ped/i.test(fact.factKey) });
@@ -704,14 +722,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         spanCandidates.set(key, passage.digestLine
           ? { printedText: passage.digestLine.quote, documentId: passage.digestLine.documentId ?? null, page: passage.digestLine.page ?? null }
           : { printedText: passage.text, documentId: passage.sourceDocumentId ?? null, page: null });
-        const label = passage.scope === 'ida_wording' ? (passage.line?.conditional ? INSURER_CONDITIONAL_MODEL_LABEL : INSURER_MODEL_LABEL) : passage.scope === 'digest_insurer' ? DIGEST_INSURER_MODEL_LABEL : passage.scope === 'digest_own' ? DIGEST_OWN_MODEL_LABEL : 'Policy passage';
-        slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: gated });
+        const baseLabel = passage.scope === 'ida_wording' ? (passage.line?.conditional ? INSURER_CONDITIONAL_MODEL_LABEL : INSURER_MODEL_LABEL) : passage.scope === 'digest_insurer' ? DIGEST_INSURER_MODEL_LABEL : passage.scope === 'digest_own' ? DIGEST_OWN_MODEL_LABEL : 'Policy passage';
+        slots.push({ fact_id: key, label: gateText(`${baseLabel}${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gated });
         continue;
       }
       // Stored passages were redacted at write time; their tokens are renamed so they never rehydrate as this question's people.
       const text = passage.text.replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}');
       aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
-      slots.push({ fact_id: key, label: gateText('Policy passage', { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: [] }) });
+      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: [] }) });
     }
     const historyGated = [];
     for (const turn of history) {
@@ -1037,7 +1055,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               return (trace.chunkIds ?? []).some(id => id === MEMBER_TABLE_TRACE_ID || id.startsWith('decl:'));
             };
             const modelHistory = [];
-            for (const turn of history) modelHistory.push(await memberPathTurn(turn) ? { ...turn, text: MEMBER_TURN_STUB } : { ...turn, text: resolveMembers(turn.text, members).tokenised });
+            for (const turn of history) {
+              // #263: a turn that printed the opened sealed plan name is found by its content (no query), before the member-path check.
+              if (isSealedPlanTurn(turn)) modelHistory.push({ ...turn, text: PLAN_TURN_STUB });
+              else modelHistory.push(await memberPathTurn(turn) ? { ...turn, text: MEMBER_TURN_STUB } : { ...turn, text: resolveMembers(turn.text, members).tokenised });
+            }
             // R3 F1: every decline below reads this copy, where a tokenised name is its relation word again.
             const declineMessage = withRelationWords(message);
             // S2: with the verdict switch on, a claim-shaped question that names a treatment is answered from the policy, so the claim-decision declines below step aside for it.
