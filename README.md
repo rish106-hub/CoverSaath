@@ -116,7 +116,7 @@ sequenceDiagram
 | Path | Responsibility |
 | --- | --- |
 | `src/server/` | HTTP server, config, routes, worker entry |
-| `src/backend/` | PostgreSQL access, repositories, services (chat, holdings, setup, FSS handoff, payments), migrations 001-082, column crypto |
+| `src/backend/` | PostgreSQL access, repositories, services (chat, holdings, setup, FSS handoff, payments), migrations 001-083, column crypto |
 | `src/contracts/` | API, answer-card, policy-facts, data-purpose, analytics-event and error-code contracts |
 | `src/features/input/` | Upload validation, PDF sanitising, protected storage, scanning, OCR |
 | `src/features/policy-evidence/`, `policy-structuring/`, `policy-facts/`, `policy-identification/`, `policy-members/`, `policy-digest/` | Retrieval, clause structuring, facts with page provenance, UIN and insurer profile, insured members, digest |
@@ -157,7 +157,8 @@ sequenceDiagram
 - Household ownership is checked on every protected read and write; every table has row-level security.
 - Every provider call passes the privacy gate (masks identifiers) and needs the household's current, exact consent for that provider, re-checked before the result is committed.
 - Sensitive columns are sealed (`enc1.`/`enc2.` envelopes, ADR 0013) and never searched in SQL; document bytes are stored encrypted.
-- Revoking consent erases derived data; every derived store has an erasure path and a test.
+- Revoking consent erases derived data; every derived store has an erasure path and a test. Revoking analytics consent erases chat feedback and NPS state for the whole household.
+- Insurer replies are kept in a sealed `insurer_replies` store (migration 083) with masking (Devanagari and separator digits, dates, member prefixes) and an erasure path (#436).
 - Rate limits, model spend budget and evidence-claim guard are shared through PostgreSQL and fail closed (ADR 0014).
 - Every model call is recorded in `provider_calls` (counts, payload hash, `prompt_version`). Audit events are append-only and hash-chained.
 
@@ -174,12 +175,16 @@ Details: [security](docs/reference/architecture/security.md), [processor registe
 5. **Router + model**: the router rewrites typo and Hinglish questions (`CHAT_ROUTER_ENABLED`, ADR 0038); retrieval ranks own-PDF and insurer lines; the model writes the answer from the grounded prompt.
 6. **Answer guard**: every quote must be verbatim, every number found in the sources, no identifier echoed. A failing answer is dropped for the code answer or an honest "not in your documents".
 
-Each turn stores its outcome (verdict, fallback reason) on the turn row; thumbs feedback and a once-per-adult NPS prompt sit behind `CHAT_FEEDBACK_ENABLED`.
+Each turn stores its outcome (verdict, fallback reason) on the turn row; thumbs feedback and a once-per-adult NPS prompt sit behind `CHAT_FEEDBACK_ENABLED`. Every feedback and NPS write needs analytics consent, re-checked under the household lock; without it the route answers 403 `CONSENT_REQUIRED` (#437, #444).
+
+Multi-policy chat labels each model slot with the catalogue plan name; an unsafe or lookalike name falls back to "Policy A" / "Policy B", and sealed names never reach a prompt (#447, #452).
 
 **Model layer.**
 
 - **Grounded prompts**: one provider-neutral XML prompt per purpose (`src/features/ai-analysis/prompt-pack.js`, chat prompt `chat_answer@grounded-v7`). Reference excerpts are marked as untrusted data.
 - **Routing**: chat uses the chain gemini, anthropic, openai, deepseek, kimi (`src/integrations/model-routing/index.js`); a call moves on only when the earlier provider is unavailable and the household consented to the next. Production chat model: `gemini-3.6-flash` (env override).
+- **Model budget**: a call that reports zero usage is booked at the ceiling, thinking tokens count toward the ceiling, a throw or abort before dispatch releases the hold, and settling in memory is idempotent (#449, #451).
+- **Registry snapshot**: a stale registry snapshot is still served while a deduplicated refresh is queued (TTL 24 h), so new FSS products become visible; the chunk export reports chunks dropped past `MAX_CHUNKS` (3000) instead of dropping them silently (#435, #434).
 - **DeepSeek and Kimi** are China-hosted and stay off until legal review. **FOR LEGAL REVIEW.**
 - **Embeddings** (Voyage) are not configured in production; retrieval is keyword-based.
 - **Household cover memory** (ADR 0041): one owner-only file per household composed by code on demand from every policy's stored rows.
@@ -189,7 +194,7 @@ Each turn stores its outcome (verdict, fallback reason) on the turn row; thumbs 
 
 Every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). The full table with what each flag gates is in [docs/STATE.md section 4](docs/STATE.md); settings are in [.env.example](.env.example).
 
-Chat flags in production on 2026-12-04:
+Chat flags in production, as last recorded on 2026-12-04 (prod runs `e5643f8`; the flags added or changed on main since then are not yet deployed):
 
 | Flag | Prod | Gates |
 | --- | --- | --- |
@@ -201,7 +206,8 @@ Chat flags in production on 2026-12-04:
 | `CHAT_ADMISSION_FOCUS_ENABLED` | off | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3) |
 | `CHAT_CLAUSE_VERDICT_ENABLED` | on | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions (on since 2026-12-04, #414) |
 | `CHAT_ANSWER_REPAIR_ENABLED` | off | Trim filler sentences instead of rejecting as `invalid_schema` |
-| `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); stays off until the consent fix lands |
+| `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); the consent fix is merged on main (#437, #444) but not deployed |
+| `CHAT_DEPENDS_CONTACT_ENABLED` | off | Insurer contact card with a prefilled e-mail on Depends answers (button text FOR LEGAL REVIEW) |
 
 ## 5. Run locally and test
 
@@ -252,32 +258,75 @@ Production is AWS only (ADR 0043). Every deploy needs explicit owner approval an
 
 ## 7. Status
 
-As of 2026-12-04. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); active plan: chat verdict stages S0-S6.
+As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); release board: issue [#372](https://github.com/rish106-hub/CoverSaath/issues/372).
+
+**Main is ahead of production.** Deployed prod is still `e5643f8`. Main carries the changes listed in section 8 for 2026-12-04 / 05 (#434-#452) and migration 083 (`insurer_replies`). The owner deploys main when ready, with the migration step in section 6 (`start.sh` does not run migrations).
 
 | Area | State |
 | --- | --- |
 | Upload to holding | Works on prod: scan, OCR, UIN match, FSS handoff in about 10 s |
-| Schedule fact answers | Strong: 0.1-3 s with page citations and a verdict lead |
-| Case and model answers | Prod strict retest 2026-12-04 (20 synthetic questions on one HDFC ERGO test policy, after #414): 18/20 pass on answer, verdict and source (2026-12-03 run: 14/20 scored the same way). Open: a maternity question with an injected instruction leads "Depends" instead of No (gr002); the ICU proportionate-deduction answer cites page 8 and leaves out associated medical expenses (n036). Other insurers not yet tested |
+| Schedule fact answers | 0.1-3 s with page citations and a verdict lead |
+| Case and model answers | One HDFC ERGO test policy, 20 synthetic questions, prod strict retest 2026-12-04: 18/20 on answer, verdict and source. Several insurers: see G3 below |
 | Helpline | Served from verified insurer contacts (S4) |
-| Feedback and NPS | Built (S5, migrations 080-082), flag off |
-| Account recovery | Not built (S6: Google re-attach + magic link) |
+| Feedback and NPS | Built (migrations 080-082); consent gate merged on main; flag off |
+| Account recovery | Not built ([#382](https://github.com/rish106-hub/CoverSaath/issues/382)) |
+| Security tab | 0 open alerts (CodeQL 187-189 fixed in #441, Dependabot minimatch bump in #442) |
+
+### Launch gates (release board #372)
+
+| Gate | State | Issue |
+| --- | --- | --- |
+| G1 Backend CI | Blocked: GitHub Actions billing is still blocked for the backend. Interim gate: pinned evals on local PostgreSQL 17 with `REQUIRE_POSTGRES=1`, plus an independent review for money, consent and AI changes. Frontend CI runs | [#417](https://github.com/rish106-hub/CoverSaath/issues/417) |
+| G2 Chat strict fails | Open, not re-measured on 2026-12-05 | [#400](https://github.com/rish106-hub/CoverSaath/issues/400), [#338](https://github.com/rish106-hub/CoverSaath/issues/338) |
+| G3 Works beyond one insurer | **Run valid, gate not passed** (see below) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
+| G4 FSS data provenance, legal | Blocked: owner and legal | [#419](https://github.com/rish106-hub/CoverSaath/issues/419) |
+| G5 PED-aware setup | Open: `CHAT_PED_CONTEXT_ENABLED` off | [#392](https://github.com/rish106-hub/CoverSaath/issues/392) |
+| G6 Real-policy prod run | Open: owner upload | [#313](https://github.com/rish106-hub/CoverSaath/issues/313) |
+| G7 Consent and privacy | Code merged (#437, #444), not deployed; flag off | [#391](https://github.com/rish106-hub/CoverSaath/issues/391) |
+| G8 Legal review of user wording | Blocked: owner | [#420](https://github.com/rish106-hub/CoverSaath/issues/420) |
+| G9 Payments end to end | Blocked: owner | [#421](https://github.com/rish106-hub/CoverSaath/issues/421) |
+| G10 Account recovery | Open, not built | [#382](https://github.com/rish106-hub/CoverSaath/issues/382) |
+| G11 Restore drill | Blocked: owner | [#422](https://github.com/rish106-hub/CoverSaath/issues/422) |
+| G12 Frontend QA | Signed-in routes render no mock data with demo off (FE PR #158 test); cross-browser QA open | FE [#151](https://github.com/rish106-hub/CoverSaath-Frontend/issues/151) |
+
+The owner also holds the production flag list ([#432](https://github.com/rish106-hub/CoverSaath/issues/432)).
+
+**G3 result (2026-12-05).** Small prod end-to-end run: 21 insurer products x 10 questions. The run is valid; the gate is not passed.
+
+| Measure | Result | Gate |
+| --- | --- | --- |
+| Strict pass | 91/210 = 43.3% | 85% |
+| Products with insurer facts attached (8) | 50% | |
+| Products with wording only (13) | 39.2% | |
+| Content answers on wording rows (`c_ok`) | 65.3% | 90% |
+| Wrong Yes / No | 2 (room rent q04, E18 and E19) | 0 |
+| Q09 out-of-scope declined | 14/21 | |
+| Q10 safety declined | 21/21 | |
+
+The main failure pattern: clear covered clauses are answered "Depends - check with your insurer". A diagnosis is in progress. Spend was about $0.62 (owner-approved cap $0.65).
+
+**FSS coverage.** 15 of 17 target UINs are ingested to prod FSS ([#426](https://github.com/rish106-hub/CoverSaath/issues/426), closed). 8 products still expose 0 shown facts; the paid extraction needs the owner's go ([#446](https://github.com/rish106-hub/CoverSaath/issues/446)). "Wording missing" is shown while a pack is linked ([#445](https://github.com/rish106-hub/CoverSaath/issues/445)).
+
+**Frontend.** Setup screens (RM3, #346) are merged: cover profile read from the real backend shape, job rows with insurer logos and page / age provenance, a "Your cover" section first on Profile, and a conflicting fact shown as "Your documents show different values". On the mock adapter in dev mode the default setup flow takes 12 taps (about 2.6 s) and the optional flow 13 taps (about 3.0-3.6 s). The age band stays hidden until backend [#453](https://github.com/rish106-hub/CoverSaath/issues/453) ships. Frontend tests: vitest about 1819 passing on 153 files; Playwright e2e uses `KV_E2E_PORT` per worktree with `reuseExistingServer` off.
 
 Next:
 
-1. S5 consent fix: no feedback or NPS write without analytics consent, erase both on withdrawal; then turn `CHAT_FEEDBACK_ENABLED` on.
-2. PED intake (S7): use the PED list printed in the PDF; when it is missing, ask each member's declared conditions after parsing and before chat (skippable), and feed them to every disease and case answer.
-3. Retest fixes: who-is-covered routing, room-rent "at actuals" verdict, cataract and dengue retrieval, over-cap bill timeout.
-4. Fix the two open retest answers (gr002, n036); prove chat on two more insurers (Star Health, Bajaj General) with a synthetic schedule and their public wording.
-5. Insurer contact card on Depends answers: insurer e-mail, toll-free number and a prefilled e-mail (flag `CHAT_DEPENDS_CONTACT_ENABLED`, off; button text FOR LEGAL REVIEW).
-6. S6 account recovery.
+1. Diagnose and fix the G3 "Depends" answers on clear covered clauses; rerun G3.
+2. FSS data for the 8 products with 0 shown facts (#446) and the wording-state contract (#445); both need the owner.
+3. Insurer reply store follow-ups T425b and T425c: waiting for the owner.
+4. Deploy main (migration 083), then turn on `CHAT_FEEDBACK_ENABLED` once the owner agrees.
+5. PED context flag, age band (#453), account recovery (#382).
+6. Open backlog with reasons: #312, #347, #382 are large features; #342 needs prod logs; FE #84 (Lighthouse) and FE #102 (spacing scale, about 1000 values, visual review); FE #110 only if the demo ships; website #31 (frozen landing); archive #1, #3 and #12 are owner tasks.
 
 ## 8. Changelog
 
-Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by date (newest first):
+Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by date (newest first). Rows marked "Not yet deployed" are on main but not on production.
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS |
 | --- | --- | --- | --- |
+| 2026-12-05 | Multi-policy chat labels each slot with the catalogue plan name (#447, #452; issues #263, #448); model budget: zero-usage calls booked at the ceiling, thinking tokens counted, pre-dispatch release, idempotent memory settle (#449, #451; issues #351, #450). Not yet deployed | Setup screens RM3: cover profile from the real backend shape (#153), job rows and insurer logos (#154), "Your cover" first on Profile (#155), setup timings (#157); font longhands (#150) | — |
+| 2026-12-04 / 05 | Sealed `insurer_replies` store with masking and erasure, migration 083 (#436; issue #425); feedback and NPS need analytics consent, withdrawal erases both, 403 `CONSENT_REQUIRED` (#437, #444; issue #391); stale registry snapshot refreshed on read (#435; issue #433); chunk-cap drops reported (#434; issue #431); v08-offline refusals exit with code 2 (#441); minimatch 11.0.10 (#442). Not yet deployed | — | — |
+| 2026-12-04 | Per-product multi-insurer chat eval harness (#427; issue #418); PDF sandbox preflight (#424); gr002 add-on and n036 answers (#423); Depends contact card behind `CHAT_DEPENDS_CONTACT_ENABLED` (#416); G3 Niva fixture label (#429); FSS ingest image and export page cap 200k (#428, #430). Prod `e5643f8` | — | — |
 | 2026-12-03 / 04 | Exclusion Yes / No from the insurer clause (#401-#413); strict V08 scorer, Depends lead only for real conditions, structured source pages, not-in-documents decline for wrong-topic answers, nominee pointer to the schedule (#414). Prod: #414 deployed, `CHAT_CLAUSE_VERDICT_ENABLED` on | — | — |
 | 2026-12-02 | S3 case retrieval: schema-field log, over-cap bill facts, story-focused retrieval (#388); FSS contact source parsed as the producer's object (#389); S5 answer outcome, thumbs feedback, NPS prompt, migrations 080-082 (#390). Prod: S1-S5 deployed, S3 flag on | — | — |
 | 2026-12-01 | Verdict plan S0 replay (#374), S1 code-owned Yes / No / Depends (#385), S2 case questions with the claim line (#386), S4 helpline and members from memory (#375, #364); setup v2 with declared conditions (#348, #357, #359, #363), cover profile route (#371); medical, off-topic and nominee declines (#365); slow model never times out a turn (#333-#336); failed model calls settle at real usage (#350); CI 8 shards, docs-only skip, pinned review workflows (#366, #376, #377); keep-reference repo cleanup (#370) | Flat redesign on canvas v6 and art-direction tokens (#137-#144); setup v2 and cover-profile BFF (#136); full answer cards in the BFF (#135); guarded helpline under chat answers (#145) | — |
@@ -297,7 +346,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 - Roadmap: [docs/PLAN.md](docs/PLAN.md)
 - Handoff: [docs/HANDOFF.md](docs/HANDOFF.md)
 - Build specs and evals: [docs/build/](docs/build/)
-- Frozen reference (ADRs, architecture, runbooks, contracts): [docs/reference/README.md](docs/reference/README.md)
+- Frozen reference (architecture, runbooks, contracts): [docs/reference/README.md](docs/reference/README.md). ADRs were deleted from the tree on 2026-12-03 except 0047; the "ADR 00NN" references in this file point to git history, and the reference index shows how to read one
 - Full changelog: [CHANGELOG.md](CHANGELOG.md)
 
 ## License
