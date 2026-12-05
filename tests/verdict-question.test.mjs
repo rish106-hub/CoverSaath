@@ -47,3 +47,8 @@ test('FULL_ASK matches a "fully paid" ask only', () => {
   for (const question of ['Will the full room rent be paid?', 'fully covered?', 'poora milega?', 'whole bill']) assert.match(question, FULL_ASK);
   for (const question of ['Is the room covered?', 'Is the hospital covered?', 'fullness']) assert.doesNotMatch(question, FULL_ASK);
 });
+
+test('a trailing clarifier is judged with its question', () => {
+  for (const question of ['Is maternity covered? I mean childbirth and delivery expenses.', 'Is AYUSH treatment covered? Matlab ayurvedic ilaj.', 'Is cataract surgery covered? Specifically the lens implant.']) assert.equal(isVerdictQuestion(question), true, question);
+  for (const question of ['Is maternity covered? I mean the waiting period.', 'Is maternity covered? I mean is it excluded.', 'Is maternity covered? I mean how much will they pay?', 'What is covered? I mean maternity.', 'I mean maternity.', 'Is maternity covered? My wife is pregnant.', 'Is maternity covered? I mean the co-pay on delivery.', 'Is maternity covered? I mean delivery. Also what is the limit?']) assert.equal(isVerdictQuestion(question), false, question);
+});

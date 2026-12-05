@@ -16,8 +16,18 @@ export const lastAsk = question => {
   return parts.at(-1) ?? '';
 };
 
+const CLARIFIER = /^(?:i\s+mean|matlab|meaning|i\.e\.|that\s+is|specifically)\b/i;
+// A question followed by one clarifier sentence ("Is maternity covered? I mean childbirth and delivery expenses.") is judged as one ask.
+const verdictAsk = question => {
+  const parts = String(question ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(part => part.trim()).filter(Boolean);
+  const last = parts.at(-1) ?? '';
+  if (parts.length < 2 || /\?\s*$/.test(last) || !CLARIFIER.test(last) || VALUE.test(last)) return last;
+  const prev = parts.at(-2);
+  return /\?\s*$/.test(prev) ? `${prev} ${last}` : last;
+};
+
 export const isVerdictQuestion = question => {
-  const ask = lastAsk(question);
+  const ask = verdictAsk(question);
   return (EN_OPENER.test(ask) || HI_MARKER.test(ask)) && !VALUE.test(ask) && COVER.test(ask) && !INVERT.test(ask) && !LIMIT.test(ask);
 };
 
