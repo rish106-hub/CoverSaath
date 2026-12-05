@@ -1,5 +1,5 @@
 #!/bin/bash
-# Connects the EC2 host to its own database (ADR 0043). The owner runs it in a real terminal:
+# Connects the EC2 host to its own database. The owner runs it in a real terminal:
 #   ssh -t coversaath sudo /opt/coversaath/connect-db.sh
 # It asks for the connection string and password with hidden input, creates the encryption keys on the
 # first run, applies the schema, saves the secrets for root only and starts the API. It always targets

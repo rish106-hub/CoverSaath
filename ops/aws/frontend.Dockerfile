@@ -1,4 +1,4 @@
-# Image for the Knowvia Frontend app (Next.js + its BFF) on the EC2 trial host (ADR 0043). Built on the host from a
+# Image for the Knowvia Frontend app (Next.js + its BFF) on the EC2 trial host. Built on the host from a
 # `git archive` of the frontend repository's main branch: docker build -f frontend.Dockerfile -t coversaath-web <dir>
 # Runtime secrets come from /etc/coversaath/frontend.env (frontend.sh), never from the image.
 FROM node:24-alpine AS build

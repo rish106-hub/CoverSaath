@@ -1,4 +1,4 @@
-# Privacy gate golden corpus, fuzzing and second detector (ADR 0017 D6)
+# Privacy gate golden corpus, fuzzing and second detector
 
 Status: spec for the S2 build. Synthetic data only. Health-data and identifier classifications are drafts **FOR LEGAL REVIEW**.
 
@@ -70,7 +70,7 @@ Rule (b) is deliberately strict: an Aadhaar "last four" counts as a leak. A row 
 - **PAN:** `[A-Z]{3}[PCHFATBLJG][A-Z]\d{4}[A-Z]`, generated from the seeded PRNG. The fourth letter is mostly `P` (person). Never copy a value from a real document.
 - **ABHA number:** 14 digits, printed `XX-XXXX-XXXX-XXXX` or contiguous. The checksum rules are unconfirmed (open question). Values come from the seeded PRNG.
 - **ABHA address:** `<handle>@abdm` and `<handle>@sbx`, where `handle` is built from the synthetic name list.
-- **Phones:** generated 10-digit mobiles starting 6 to 9, and STD landlines. No fictional Indian range is known (ADR 0017 Q3). Never dial a corpus value. The file header states this.
+- **Phones:** generated 10-digit mobiles starting 6 to 9, and STD landlines. No fictional Indian range is known. Never dial a corpus value. The file header states this.
 - **Emails:** only the `example.test` and `example.invalid` domains.
 - **Names:** from a fixed synthetic list (for example `Meera Testcase`, `Ravi Synthetic`, `Kavya Placeholder`, `Rahul Fakename`, `अनन्या नमूना`, `राहुल काल्पनिक`), plus transliteration variants of these. Never use names of real public figures.
 - **Seed:** `CORPUS_SEED = 0x5EC2_2026`. The PRNG is mulberry32, inline, with no dependency. The generated corpus is frozen at module load, so ids and values are identical on every run.

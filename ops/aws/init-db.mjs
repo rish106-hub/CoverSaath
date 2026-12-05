@@ -1,4 +1,4 @@
-// Prepares the EC2 host's own database (ADR 0043): creates the database named in DATABASE_URL when it is missing,
+// Prepares the EC2 host's own database: creates the database named in DATABASE_URL when it is missing,
 // then applies the migrations. Run inside the API image by connect-db.sh. Output carries only our own messages and
 // driver error codes (SQLSTATE or socket codes), never the connection string, user name or driver text.
 import pg from 'pg';

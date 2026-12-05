@@ -2,7 +2,7 @@
 
 Scope: the trusted insurer-source workflow on a developer's local SQLite database, with synthetic documents only. There is no production deployment, no production curator or checker, and no genuine insurer record. Nothing in this runbook makes a record genuinely verified: that needs a real insurer document, a real curator and a different real checker (see block-3-acceptance.md (deleted 2026-11-11)). Roles and identity limits: [reviewer-security.md](../architecture/reviewer-security.md).
 
-Code: `src/backend/repositories/curated-product-repository.js`, `src/features/decision-catalogue/source-verification.js`, `src/features/decision-catalogue/curated-actions.js` (signed actions), `src/features/input/pdf-text-extraction.js` (byte-derived text), `scripts/curated-source.mjs`. Tables: `source_curator_grants`, `curated_source_archives`, `curated_product_submissions` (SQLite 018, PostgreSQL 014), `curated_action_nonces` and the key and text-origin columns (SQLite 019, PostgreSQL 015). Design: [ADR 0010](../adr/0010-signed-curated-actions-and-derived-text.md).
+Code: `src/backend/repositories/curated-product-repository.js`, `src/features/decision-catalogue/source-verification.js`, `src/features/decision-catalogue/curated-actions.js` (signed actions), `src/features/input/pdf-text-extraction.js` (byte-derived text), `scripts/curated-source.mjs`. Tables: `source_curator_grants`, `curated_source_archives`, `curated_product_submissions` (SQLite 018, PostgreSQL 014), `curated_action_nonces` and the key and text-origin columns (SQLite 019, PostgreSQL 015). Design:.
 
 ## 1. Configure a local test environment
 
@@ -64,7 +64,7 @@ State `candidate`. Only the collector may propose. Every page and quote is check
 
 ## 6. Check and publish
 
-There is no API route for either. Both take an action signed with the checker's own Ed25519 key ([ADR 0010](../adr/0010-signed-curated-actions-and-derived-text.md)); the repository verifies it against the key on the checker's live grant, so an id typed by the operator is never enough.
+There is no API route for either. Both take an action signed with the checker's own Ed25519 key; the repository verifies it against the key on the checker's live grant, so an id typed by the operator is never enough.
 
 1. The checker reads the submission (`show` below, or `GET /api/v1/curated-products/{submissionId}` with their session). The digest and bytes are withheld; it shows `factsSha256`, the facts and the derived page text.
 2. The checker saves the `show` output they reviewed (for example `reviewed.json`), downloads their own copy of the source and signs, on their own machine. The CLI computes the source digest from the copy and the facts digest from `reviewed.json`; a facts file that differs from the submission is refused (`FACTS_CHANGED`).
@@ -123,7 +123,7 @@ Reason codes: `checker_compromised`, `review_found_wrong`, `source_superseded`. 
 - Every command is one transaction. A failure leaves nothing half-written; a digest-mismatch attempt is audited after the rollback.
 - `verify-archives` reports `digest_mismatch` or `source_bytes_invalid`: the archive was damaged or edited outside the application. The product is already out of use. Invalidate it, then register the correct bytes as a new source and take it through check and publish. Do not edit rows or archives by hand; triggers refuse it, and dropping them is itself tampering.
 - A stale source (`SOURCE_NOT_CURRENT`) needs revalidation with a fresh download.
-- Rollback of the feature: stop using the CLI. The tables and columns are additive and may stay empty. Dropping them needs a new migration; there is no down path. Rolling the code back to before ADR 0010 while keeping migration 019/015 is not clean: the older code cannot grant a checker (the trigger requires a key it never sends) and would publish rows with curator-supplied text again. Roll back only on a database where no curated work matters, or forward-fix.
+- Rollback of the feature: stop using the CLI. The tables and columns are additive and may stay empty. Dropping them needs a new migration; there is no down path. Rolling the code back to before while keeping migration 019/015 is not clean: the older code cannot grant a checker (the trigger requires a key it never sends) and would publish rows with curator-supplied text again. Roll back only on a database where no curated work matters, or forward-fix.
 - A changed extractor version makes every published row report `extractor_version_changed` in `verify-archives` while reads keep refusing rows whose stored version differs (they read as unknown). Re-register affected sources after an extractor upgrade.
 
 ## 10. Privacy and audit boundaries

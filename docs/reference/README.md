@@ -1,15 +1,15 @@
 # Reference (frozen)
 
-Open a file here only when a task or a code comment cites it. Do not edit existing files. ADRs were deleted on 2026-12-03; read one with git show 95620e90fa9e4fa67479f89ef87dbc2e39517eb7:docs/reference/adr/<file>. Paths written inside these files are as of the 2026-12 cleanup and may name files that were removed; recover them with: git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:<path> (tag pre-cleanup-2026-12, local until pushed).
+Open a file here only when a task or a code comment cites it. Do not edit existing files. Paths written inside these files are as of the 2026-12 cleanup and may name files that were removed; recover them with: git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:<path> (tag pre-cleanup-2026-12, local until pushed).
 
 - `architecture/data-lifecycle.md`: Data lifecycle: erasure, export and retention (S3)
 - `architecture/data.md`: Data architecture
 - `architecture/dpdp-purpose-registry.md`: DPDP field-to-purpose registry (spec)
-- `architecture/privacy-gate-golden-corpus.md`: Privacy gate golden corpus, fuzzing and second detector (ADR 0017 D6)
+- `architecture/privacy-gate-golden-corpus.md`: Privacy gate golden corpus, fuzzing and second detector
 - `architecture/processor-register.md`: Processor register
 - `architecture/reviewer-security.md`: Reviewer and curator security (Block 3)
 - `architecture/security.md`: Security, privacy and consent model
-- `contracts/fss-handoff-v1.md`: FSS handoff v1 (ADR 0037, Proposed)
+- `contracts/fss-handoff-v1.md`: FSS handoff v1 (Proposed)
 - `runbooks/alerts.md`: Runbook: metrics and alerts
 - `runbooks/aws-ec2.md`: Runbook: AWS production (EC2)
 - `runbooks/clamav.md`: Runbook: ClamAV for document scanning

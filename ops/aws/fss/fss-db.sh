@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts PostgreSQL 17 for the FSS (insurance-data-api) on its own EC2 host, published on loopback only (ADR 0043).
+# Starts PostgreSQL 17 for the FSS (insurance-data-api) on its own EC2 host, published on loopback only.
 # Run as root. Safe to run again: keeps the data volume and password.
 set -euo pipefail
 ENV_DIR=/etc/fss

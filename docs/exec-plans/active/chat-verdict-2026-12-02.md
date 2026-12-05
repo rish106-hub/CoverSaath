@@ -95,8 +95,8 @@ Order: S0 -> S1 + S4 (independent) -> S2 -> S3 -> S5. S6 runs on its own track a
 - D1 (decided): policy verdict + fixed line. The verdict is about what the policy says ("Yes, your policy covers this, after the 3-year pre-existing wait (page 6)"), never about the claim outcome, and every case answer ends with "The final claim decision is your insurer's." FOR LEGAL REVIEW: that sentence is draft wording.
 - D2 (decided): returning users who signed in with Google get their household back through the Google identity (the `identity-sessions` route already takes an allow-listed issuer); email users get a one-time magic link. S6 design goes to Opus first (security-sensitive).
 - D3 (decided): start now with S0, then S1 + S4. Opus red-team on this plan before any builder starts.
-- D4 (decided 2026-12-02): an uploaded-schedule fact not yet confirmed backs a verdict "Yes, as printed on your schedule (page N)". Needs ADR 0045 (supersedes ADR 0036 D6 for this case only) and a security re-review of guard C9 before S1 ships.
-- D5 (decided by main thread, reversible): contact and "who is covered" answers in S4 go behind a new narrow flag `CHAT_CONTACT_MEMBERS_ENABLED` (default off, on in prod after deploy), not the whole memory-first flag. ADR note required.
+- D4 (decided 2026-12-02): an uploaded-schedule fact not yet confirmed backs a verdict "Yes, as printed on your schedule (page N)". Needs a security re-review of guard C9 before S1 ships.
+- D5 (decided by main thread, reversible): contact and "who is covered" answers in S4 go behind a new narrow flag `CHAT_CONTACT_MEMBERS_ENABLED` (default off, on in prod after deploy), not the whole memory-first flag.
 - Prod chat flags read on host 2026-12-02 (names on/off only): CHAT_ROUTER_ENABLED=true; CHAT_QUESTION_BANK_ENABLED, CHAT_DIGEST_ENABLED, CHAT_MEMORY_FIRST_ENABLED, CHAT_STAGE_EVENTS_ENABLED unset (off).
 
 Red-team corrections: see `chat-verdict-2026-12-02-redteam.md` (S1 reuses the existing answer-card verdict set by code, no model schema field; F6 cause is member rows stored as `read`; S4 gate at `chat-v1-service.js:938`; S0 extends `scripts/lib/chat-quality-harness.mjs`).

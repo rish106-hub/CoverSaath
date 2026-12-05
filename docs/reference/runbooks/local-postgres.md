@@ -1,6 +1,6 @@
 # Runbook: local PostgreSQL
 
-Scope: a developer's machine. Synthetic data only. Decisions: [ADR 0004](../adr/0004-postgresql-runtime.md). The runtime still uses SQLite until Section 3 slice S3.2 lands (exec plan (deleted 2026-11-11)); today PostgreSQL serves the PostgreSQL tests.
+Scope: a developer's machine. Synthetic data only. The runtime still uses SQLite until Section 3 slice S3.2 lands (exec plan (deleted 2026-11-11)); today PostgreSQL serves the PostgreSQL tests.
 
 The test suite only requires `TEST_DATABASE_URL`, plus the `vector` extension (pgvector) in that server. **Default: Option B (Podman)**, the same pinned `pgvector/pgvector:0.8.6-pg17` image CI uses. Do not run both options on port 54329.
 
@@ -44,7 +44,7 @@ Without `LC_ALL`, macOS start-up fails with `FATAL: postmaster became multithrea
 /opt/homebrew/opt/postgresql@17/bin/psql -h localhost -p 54329 -U coversaath -d postgres -Atc "select version()"
 ```
 
-Every database must have collation `C` (ADR 0004 D4):
+Every database must have collation `C`:
 
 ```bash
 /opt/homebrew/opt/postgresql@17/bin/psql -h localhost -p 54329 -U coversaath -d postgres -Atc "select datname, datcollate from pg_database"
@@ -116,6 +116,6 @@ Then create the cluster and start it again (above).
 
 Production, TLS, runtime and migration roles, backups and restore drills (S3.3), connection pooling limits under load (no workload numbers exist).
 
-## pgvector (migration 053, ADR 0031)
+## pgvector (migration 053)
 
 Migration 053 runs `CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA extensions`, so the test PostgreSQL needs the pgvector extension files. Homebrew: `brew install pgvector` (builds for the installed `postgresql@17`). Container: use an image that ships pgvector (the start command above and the CI service image both use `pgvector/pgvector:0.8.6-pg17`, pinned by digest), not the stock `postgres:17.11`. Supabase allows the extension on the `extensions` schema.

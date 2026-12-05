@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts the FSS API, its handoff/webhook worker and the HTTPS proxy on the FSS EC2 host (ADR 0043). Run as root.
+# Starts the FSS API, its handoff/webhook worker and the HTTPS proxy on the FSS EC2 host. Run as root.
 # Safe to run again; fss.service runs it at boot. Secrets live only in /etc/fss/secrets.env (root only).
 set -euo pipefail
 APP_DIR=/opt/fss

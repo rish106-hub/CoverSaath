@@ -1,6 +1,6 @@
 # Runbook: metrics and alerts
 
-Decision record: ADR 0019. Synthetic data only. Rules live in `ops/alerts.rules.yml`; this page explains them. Thresholds are first guesses with no measured traffic behind them (no capacity numbers exist): tune after the first hosted week.
+Synthetic data only. Rules live in `ops/alerts.rules.yml`; this page explains them. Thresholds are first guesses with no measured traffic behind them (no capacity numbers exist): tune after the first hosted week.
 
 ## Metrics endpoint
 
@@ -38,7 +38,7 @@ Gate refusals rose at least threefold over the 6-hour baseline, minimum 10 in 15
 Connections in use above 80% of the pool (default 10) on one machine for 5 minutes. Check `db_pool_waiting_clients` and slow routes (`coversaath:http_request_duration_seconds:p95`). Raise the pool only if the database pooler has room; the provider-side connection count is not measured here.
 
 ### CoverSaathPaymentExtraCapture
-A paid policy-slot order received a second captured payment in the last 15 minutes (`payment_extra_captures_total`, `source` says checkout verify or webhook). Find the order from the `payment_extra_capture` log line (order row id and payment id only) and check it in the Razorpay dashboard. There is no refund path in code (ADR 0042 A5); what to do with the extra charge is an owner decision.
+A paid policy-slot order received a second captured payment in the last 15 minutes (`payment_extra_captures_total`, `source` says checkout verify or webhook). Find the order from the `payment_extra_capture` log line (order row id and payment id only) and check it in the Razorpay dashboard. There is no refund path in code; what to do with the extra charge is an owner decision.
 
 ## Known gaps
 

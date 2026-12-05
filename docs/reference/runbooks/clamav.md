@@ -1,6 +1,6 @@
 # Runbook: ClamAV for document scanning
 
-Scope: the clamd daemon that `DOCUMENT_SCAN_MODE=clamd` uses (ADR 0005). Synthetic documents only until real-document handling is approved.
+Scope: the clamd daemon that `DOCUMENT_SCAN_MODE=clamd` uses. Synthetic documents only until real-document handling is approved.
 
 ## Why the settings matter
 

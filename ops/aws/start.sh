@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts the HTTPS proxy and, once the database is connected, the API on one EC2 host (ADR 0043).
+# Starts the HTTPS proxy and, once the database is connected, the API on one EC2 host.
 # Run as root. Safe to run again; coversaath.service runs it at every boot because the public address
 # changes after a stop and start.
 set -euo pipefail

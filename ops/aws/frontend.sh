@@ -1,5 +1,5 @@
 #!/bin/bash
-# Starts the Knowvia Frontend app on the EC2 trial host (ADR 0043), next to the API. Run as root:
+# Starts the Knowvia Frontend app on the EC2 trial host, next to the API. Run as root:
 #   sudo /opt/coversaath/frontend.sh
 # The BFF calls the API on loopback (http://127.0.0.1:8080), so no backend secret or host list changes. The session
 # cookie secret is generated here once; the bootstrap token is read from the API's own secrets file. Safe to run again.

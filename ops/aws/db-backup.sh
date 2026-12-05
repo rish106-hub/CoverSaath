@@ -1,5 +1,5 @@
 #!/bin/sh
-# Nightly database backup to the private S3 bucket (ADR 0043 addendum A6). Run as root by db-backup.timer.
+# Nightly database backup to the private S3 bucket. Run as root by db-backup.timer.
 # Usage: db-backup.sh <db-container> <db-user> <database> <s3-prefix>
 #   API host: db-backup.sh coversaath-db coversaath coversaath_aws api
 #   FSS host: db-backup.sh fss-db fss insurance_data fss

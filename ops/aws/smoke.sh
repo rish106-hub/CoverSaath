@@ -1,5 +1,5 @@
 #!/bin/bash
-# End-to-end smoke test of the EC2 trial host through its public HTTPS address (ADR 0043): health, readiness, a new
+# End-to-end smoke test of the EC2 trial host through its public HTTPS address: health, readiness, a new
 # synthetic household, a case, document-processing consent, a synthetic PDF upload, the ClamAV scan result, and,
 # when the frontend runs, a sign-up through its BFF.
 # Run on the host as root (the bootstrap token never leaves the machine): sudo /opt/coversaath/smoke.sh

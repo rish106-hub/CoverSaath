@@ -7,7 +7,7 @@ Two separate authority systems. Household reviewers judge facts derived from one
 - Every route identifies the caller by the bearer session (`principal.adultId`). No body field names a reviewer, checker or authority; such fields are ignored.
 - Sessions are self-issued bearer tokens after a bootstrap token. There is no identity provider, no MFA and no staff directory (`security.md`, Known gaps). So "authenticated" here means "holds a session for that adult id", not "is a verified person".
 - Operator tooling (`scripts/curated-source.mjs`, `CatalogueReviewRepository.grantIndependentReviewer`) runs with database access. Its `operatorId` argument is a label written to the audit trail, **not** authentication. Whoever can run it can grant roles. This is the main production identity gap.
-- Curated check and publish have no route. They need an Ed25519 signature by the key registered on the checker's live grant ([ADR 0010](../adr/0010-signed-curated-actions-and-derived-text.md)); a checker id typed by the operator is never sufficient. The operator can still register a key they hold, so signing narrows but does not close the gap above.
+- Curated check and publish have no route. They need an Ed25519 signature by the key registered on the checker's live grant; a checker id typed by the operator is never sufficient. The operator can still register a key they hold, so signing narrows but does not close the gap above.
 
 ## Role and permission matrix
 

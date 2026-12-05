@@ -1,4 +1,4 @@
-# CoverSaath API on Fly.io (ADR 0011 D7): the Node server and a clamd sidecar in one container,
+# CoverSaath API on Fly.io: the Node server and a clamd sidecar in one container,
 # because uploads are scanned before storage and the scanner must be on loopback.
 FROM node:26-bookworm-slim
 

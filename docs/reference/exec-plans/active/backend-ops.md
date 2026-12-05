@@ -1,6 +1,6 @@
 # Backend ops: audit, ranking and slices (run backend-ops, 2026-11-01)
 
-Branch `feat/backend-ops` (from main f50eeaa). Synthetic data only. Owner goals: (1) store every minute's scale of application data with encryption, (2) backend efficiency, (3) rate limiter, deployment, provider calls, latency, migration and distribution. Run E1 (profile answers, column encryption, DB document bytes, ADR 0013) is built elsewhere; nothing here duplicates it.
+Branch `feat/backend-ops` (from main f50eeaa). Synthetic data only. Owner goals: (1) store every minute's scale of application data with encryption, (2) backend efficiency, (3) rate limiter, deployment, provider calls, latency, migration and distribution. Run E1 (profile answers, column encryption, DB document bytes) is built elsewhere; nothing here duplicates it.
 
 Line numbers refer to main f50eeaa before this run's edits.
 
@@ -22,7 +22,7 @@ Line numbers refer to main f50eeaa before this run's edits.
 | Worker events (scan exhausted, sweep failed) | `create-server.js:226-240` `console.warn` only | stdout only |
 | Session use | `auth-repository.js:55` writes `last_seen_at` per request (one HOT update) | last value only |
 
-Decision: a new append-only `app_events` table (migration 022), written off the request path in batches, with route templates and keyed hashes only and the rest sealed (ADR 0014).
+Decision: a new append-only `app_events` table (migration 022), written off the request path in batches, with route templates and keyed hashes only and the rest sealed.
 
 ### (b) Per-process state that breaks with more than one machine
 
@@ -72,7 +72,7 @@ No N+1 found in the routes read (`listForSubject` is two bounded queries). `auth
 - All new migrations are expand-only and re-runnable (`IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP TRIGGER IF EXISTS`); the runner applies any unapplied file by name, so 021 to 023 can land before or after E1's 018 to 020 (verified: runner iterates files, no contiguity check, `migrate.js:128-130`).
 - The migration checksum guard means a merged file must never be edited after it is applied anywhere.
 - Hardcoded migration lists in three tests and `schema-expectations.js` are the expected merge conflicts with E1.
-- Data residency (ADR 0011 D8) is unchanged: events hold no personal data, but any move to real data needs the owner's residency decision.
+- Data residency is unchanged: events hold no personal data, but any move to real data needs the owner's residency decision.
 
 ## 2. Ranking (value / risk)
 
@@ -91,7 +91,7 @@ No N+1 found in the routes read (`listForSubject` is two bounded queries). `auth
 | S2 `rate_limit_buckets`, `model_budget_*`, shared limiter, ledger scope | done, tests pass | `023_runtime_limits.sql`, `runtime-limits-repository.js`, `shared-rate-limiter.js`, `live-coverage-runtime.js` |
 | S3 indexes | done | `024_hot_path_indexes.sql` |
 | S4 latency metrics as events | done (request duration, provider latency) | same as S1 |
-| ADR 0014 | done | `docs/adr/0014-app-events-and-shared-runtime-limits.md` |
+| | done | |
 
 ## 4. Deferred or needs the owner
 

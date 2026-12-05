@@ -1,12 +1,12 @@
 # Runbook: least-privilege database roles (S1)
 
-Decision: [ADR 0011](../adr/0011-supabase-master-database.md) D5 and D10. Status: prepared and tested on local PostgreSQL 17 only. **Nothing here has been applied to Supabase.** Synthetic data only. Wording about residency and access is a draft for legal review.
+Status: prepared and tested on local PostgreSQL 17 only. **Nothing here has been applied to Supabase.** Synthetic data only. Wording about residency and access is a draft for legal review.
 
 ## How the app connects today (from code, config and docs only)
 
-- The API reads one variable, `DATABASE_URL`. `npm run db:init` and `scripts/postgres-migrate.mjs` read `MIGRATION_DATABASE_URL` when it is set and `DATABASE_URL` otherwise; the other scripts read `DATABASE_URL` (`src/backend/database/postgres/pool.js`). The Fly secret of the same name is the Supabase session-pooler URL for the Supabase `postgres` user (ADR 0011 D3, D5). That user created the schema, so it **owns every table** and, on Supabase, has `BYPASSRLS`. ADR 0011 D10 says so: "The connection role owns the tables and bypasses RLS."
+- The API reads one variable, `DATABASE_URL`. `npm run db:init` and `scripts/postgres-migrate.mjs` read `MIGRATION_DATABASE_URL` when it is set and `DATABASE_URL` otherwise; the other scripts read `DATABASE_URL` (`src/backend/database/postgres/pool.js`). The Fly secret of the same name is the Supabase session-pooler URL for the Supabase `postgres` user. That user created the schema, so it **owns every table** and, on Supabase, has `BYPASSRLS`. says so: "The connection role owns the tables and bypasses RLS."
 - So the running API holds the same power as the migrator: it can `ALTER`, `DROP`, `TRUNCATE` and disable triggers. `db:init` is the only code that needs DDL; the API needs only DML.
-- The pool sets session timeouts and TLS itself and strips URL overrides. The password is in `DATABASE_URL` only; it was pasted into chat twice (ADR 0011 D9, `fly-deploy.md`) and must be treated as exposed.
+- The pool sets session timeouts and TLS itself and strips URL overrides. The password is in `DATABASE_URL` only; it was pasted into chat twice (`fly-deploy.md`) and must be treated as exposed.
 - Row level security is on for every table with no policy, which only blocks `anon` and `authenticated` (Supabase Data API). The owner and `BYPASSRLS` roles ignore it.
 
 ## Target
@@ -32,7 +32,7 @@ Files:
 |---|---|---|
 | `DATABASE_URL` | Fly secret, `.env.local` | `knowvia_runtime` URL. The only database variable the API reads. |
 | `MIGRATION_DATABASE_URL` | owner's shell or `.env.local` only; **never a Fly secret** | `knowvia_migrator` URL. Read by `npm run db:init` and `scripts/postgres-migrate.mjs` (`migrationPoolOptionsFromEnv`); falls back to `DATABASE_URL` when unset, so local development is unchanged. |
-| `DATABASE_SSL_CA_PATH` | both | unchanged (ADR 0011 D4) |
+| `DATABASE_SSL_CA_PATH` | both | unchanged |
 
 Owner-only scripts that disable triggers or alter rows as the table owner (`scripts/encrypt-existing-rows.mjs`, `scripts/backfill-adult-contacts.mjs`) still read `DATABASE_URL`: run them with `DATABASE_URL="$MIGRATION_DATABASE_URL"` for that one command. Operator scripts that only read or write rows (`scripts/curated-source.mjs`) work with the runtime URL.
 
@@ -52,7 +52,7 @@ Tables that must not be fully writable by the API (append-only or read-only) nee
 
 Do these in order. Keep passwords out of chat, shell history and files in the repo: use a password manager and the prompts below. The agent that prepared this never touched Supabase or Fly.
 
-0. **Before you start.** `fly status -a knowvia-api` (ADR 0011 says no machine runs; if one does, expect a short outage at step 7). Check which other things use the `postgres` password: the website repos (`Knowvia_website*`) and their Vercel environment variables for the `knowvia_web` schema (names only: look for a database URL variable), local `.env.local`, any CI secret. They break at step 1 and are out of this repo's reach. Take a dump of the `coversaath` database as a rollback point (synthetic data): `pg_dump "$ADMIN_DATABASE_URL" -Fc -f <path outside the repo>`.
+0. **Before you start.** `fly status -a knowvia-api` (says no machine runs; if one does, expect a short outage at step 7). Check which other things use the `postgres` password: the website repos (`Knowvia_website*`) and their Vercel environment variables for the `knowvia_web` schema (names only: look for a database URL variable), local `.env.local`, any CI secret. They break at step 1 and are out of this repo's reach. Take a dump of the `coversaath` database as a rollback point (synthetic data): `pg_dump "$ADMIN_DATABASE_URL" -Fc -f <path outside the repo>`.
 1. **Rotate.** Supabase dashboard, Project Settings, Database, reset the database password. Use a long random value; if it contains URL-special characters, percent-encode it in URLs. The exposed password stops working for new connections here. Sessions already open with it may stay alive, so end them too, as the admin: `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = 'postgres' AND pid <> pg_backend_pid();` (Supabase's own service connections reconnect by themselves; whether the dashboard role may terminate them is unverified). Put the new admin URL in a local shell variable only (`ADMIN_DATABASE_URL`, pooler session mode, database `coversaath`).
 2. **Update the other holders** of the old URL found in step 0, or accept they are down until you do.
 3. **Create the roles** (admin URL, `coversaath` database, never `postgres`):

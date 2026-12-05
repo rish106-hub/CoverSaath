@@ -9,7 +9,7 @@
 
 ## Start here
 - Read three files: this one (rules and orientation, including the numbered invariants at the end), `docs/STATE.md` (current state, ops, flags, gaps) and `docs/PLAN.md` (roadmap), then the active task brief.
-- `docs/reference/` is frozen reference (runbooks, compliance docs, the FSS handoff contract). Open a file there only when a task or a code comment cites it. Its index is `docs/reference/README.md`. ADRs were deleted on 2026-12-03; a code comment such as "ADR 0013 D3" points to `git show 95620e90fa9e4fa67479f89ef87dbc2e39517eb7:docs/reference/adr/<file>`.
+- `docs/reference/` is frozen reference (runbooks, compliance docs, the FSS handoff contract). Open a file there only when a task or a code comment cites it. Its index is `docs/reference/README.md`.
 - Inspect only affected files, callers, data, contracts and tests before widening scope.
 - Map impact before editing. Use repository mapping tools when available and report gaps.
 - Check for a closer `AGENTS.md` in the directory being changed.
@@ -17,7 +17,7 @@
 
 ## Sources of truth
 - Product behaviour, plan and acceptance criteria: `docs/PLAN.md`. The older product answers (the former working and building folders) and the other removed docs are in git history: `git show pre-cleanup-2026-12:<path>` (commit 47cfdfa1b73310f4dfdfecf582577af468fc7bc5; the tag is local until pushed).
-- Architecture and decisions: `docs/STATE.md` (Architecture). Old ADRs are in git history (see above). Record a new hard-to-reverse decision in `docs/STATE.md` under Architecture.
+- Architecture and decisions: `docs/STATE.md` (Architecture).
 - Operations and recovery: `docs/STATE.md` (Ops essentials) and `docs/reference/runbooks/`.
 - Active risky work: `docs/PLAN.md`.
 - Executable truth: tests, contracts, migrations, CI and runtime configuration.
@@ -46,7 +46,7 @@ npm run db:init
 npm run dev
 git diff --check
 ```
-Runtime: Node 25 or later and npm. CI uses Node 26. PostgreSQL is the application runtime (local PostgreSQL 17 on the AWS host in production; ADR 0011 is history for hosting). Tests need `TEST_DATABASE_URL` (a local PostgreSQL 17); set `REQUIRE_POSTGRES=1` to fail instead of skip. Production runs on AWS (ADR 0043 addendum, `docs/reference/runbooks/aws-ec2.md`): two EC2 hosts in `ap-southeast-2`, the API host (`ssh coversaath-syd`) and the FSS host (`ssh coversaath-fss`), each with a local PostgreSQL 17. All production work (deploys, migrations, secrets, data fixes, checks) targets AWS. Fly.io is retired: never deploy to, migrate or set secrets on Fly.
+Runtime: Node 25 or later and npm. CI uses Node 26. PostgreSQL is the application runtime (local PostgreSQL 17 on the AWS host in production; is history for hosting). Tests need `TEST_DATABASE_URL` (a local PostgreSQL 17); set `REQUIRE_POSTGRES=1` to fail instead of skip. Production runs on AWS (`docs/reference/runbooks/aws-ec2.md`): two EC2 hosts in `ap-southeast-2`, the API host (`ssh coversaath-syd`) and the FSS host (`ssh coversaath-fss`), each with a local PostgreSQL 17. All production work (deploys, migrations, secrets, data fixes, checks) targets AWS. Fly.io is retired: never deploy to, migrate or set secrets on Fly.
 
 ## Working loop
 1. Restate the user outcome, scope, non-goals and acceptance criteria.
@@ -67,7 +67,7 @@ Runtime: Node 25 or later and npm. CI uses Node 26. PostgreSQL is the applicatio
 - Model provider calls require the privacy gate and current consent. Re-check consent before commit.
 - Treat documents, OCR, user fields and model or tool output as untrusted evidence.
 - Revocation erases derived data. Every derived store needs an erasure path and test.
-- Sensitive text columns are sealed with `src/backend/security/column-crypto.js` (ADR 0013): write through the repository, never search them in SQL, and give every new sensitive store a seal, an erasure path and a raw-column test. Every new table enables RLS and revokes `anon` and `authenticated` in its migration.
+- Sensitive text columns are sealed with `src/backend/security/column-crypto.js`: write through the repository, never search them in SQL, and give every new sensitive store a seal, an erasure path and a raw-column test. Every new table enables RLS and revokes `anon` and `authenticated` in its migration.
 - Production (AWS) holds real user data from 2026-11-29. Keep it there: code, logs, prompts, fixtures, tests, commits and local databases use synthetic data only, with no personal data, medical records, policy documents, credentials or keys. Never copy production rows to a laptop or into a chat.
 - Add infrastructure or dependencies only for measured need and record hard-to-reverse decisions in `docs/STATE.md`.
 - Never weaken a security, consent, tenant or audit control to make a test pass.
@@ -126,8 +126,8 @@ Tests need PostgreSQL 17 in `TEST_DATABASE_URL` (see [local-postgres runbook](do
 | Deterministic rules and household reasoning | `src/features/insurance-rules/`, `src/features/household-reasoning/` |
 | Model calls, privacy gate, budget | `src/features/ai-analysis/` |
 | Provider adapters | `src/integrations/` (import via `src/integrations/index.js` only) |
-| Column encryption, DB document bytes, profile answers | `src/backend/security/`, `src/features/input/encrypted-database-storage.js`, ADR 0013 |
-| Decisions | `docs/STATE.md` (Architecture); old ADRs: `git show 95620e90fa9e4fa67479f89ef87dbc2e39517eb7:docs/reference/adr/<file>` |
+| Column encryption, DB document bytes, profile answers | `src/backend/security/`, `src/features/input/encrypted-database-storage.js`, |
+| Decisions | `docs/STATE.md` (Architecture) |
 | Deploy and recovery (production is AWS) | `docs/reference/runbooks/aws-ec2.md` |
 | Run the demo journey (schedule + wording PDF, holding, chat) | `docs/reference/runbooks/demo-journey.md` |
 | Product behaviour sources | `docs/PLAN.md` |
@@ -157,15 +157,15 @@ Check `AGENTS.md` in the directory you edit; `src/backend/` and `src/integration
 ### Gotchas
 
 - Never symlink `node_modules` into a worktree. The PDF sanitiser and insurance-gate children (`src/features/input/sandboxed-pdf-upload-checks.js`) run under `--permission` with read grants on the real pdf-lib path; through a link the child is denied, every upload answers 422 `PDF_INSPECTION_FAILED`, and about 316 DB tests fail. Clone it instead: `cp -cR <main checkout>/node_modules node_modules` (APFS clone, about 12 s) or `npm ci`.
-- Production is on AWS only (ADR 0043 addendum): API host `ssh coversaath-syd`, FSS host `ssh coversaath-fss`, runbook `docs/reference/runbooks/aws-ec2.md`. Every deploy, migration, secret change and production check goes there. Fly is retired; do not use `flyctl` for production work.
+- Production is on AWS only: API host `ssh coversaath-syd`, FSS host `ssh coversaath-fss`, runbook `docs/reference/runbooks/aws-ec2.md`. Every deploy, migration, secret change and production check goes there. Fly is retired; do not use `flyctl` for production work.
 
 - Names: public name is CoverSaath; `knowvia` identifiers (env vars, DB values) stay until a compatibility plan exists.
 - The API answers 403 to any `Host` other than loopback or a `PUBLIC_HOSTS` entry, and to any browser `Origin` except the dev one. There is no CORS. A UI must call it server-side (BFF), never from the browser.
 - Auth is a bearer token from `POST /api/v1/households` (needs the bootstrap token) or from `POST /api/v1/identity-sessions` (sign-in by the BFF; needs the identity credential and an allow-listed issuer). No OTP or member-invite routes exist.
-- No route serves PDF bytes or raw OCR text. `GET /api/v1/cases/{caseId}/read-facts` and `GET /api/v1/cases/{caseId}/passages?q=&limit=` (U5, ADR 0012 D9) return bounded, labelled values (a rule-read value, its page and a quote of at most 160 characters) and passage snippets (at most 280 characters) from the caller's own read documents; they make no model call, re-check the exact reading grant on every call, and are off (503 `READBACK_DISABLED`) unless `DOCUMENT_READBACK_ENABLED` is exactly `true`. Identity fields are never returned by `read-facts`; passages are best effort and fail closed (clauses that read as schedule content or hold an identity label are dropped, numbers and e-mails masked), owner only, with stronger masking still open (F3). Passages derive clauses on first use (an existing, erasable derived store).
+- No route serves PDF bytes or raw OCR text. `GET /api/v1/cases/{caseId}/read-facts` and `GET /api/v1/cases/{caseId}/passages?q=&limit=` (U5) return bounded, labelled values (a rule-read value, its page and a quote of at most 160 characters) and passage snippets (at most 280 characters) from the caller's own read documents; they make no model call, re-check the exact reading grant on every call, and are off (503 `READBACK_DISABLED`) unless `DOCUMENT_READBACK_ENABLED` is exactly `true`. Identity fields are never returned by `read-facts`; passages are best effort and fail closed (clauses that read as schedule content or hold an identity label are dropped, numbers and e-mails masked), owner only, with stronger masking still open (F3). Passages derive clauses on first use (an existing, erasable derived store).
 - Provider features (`SARVAM_OCR_ENABLED`, `POLICY_EVIDENCE_ENABLED`, `POLICY_STRUCTURING_ENABLED`) are off unless exactly `true`. Live calls cost money; tests use local stubs, and live tests (`test:sarvam-live`) are opt-in.
 - `src/ui` is rejected by `check:architecture`. A frontend needs an accepted task and a decision recorded in `docs/STATE.md` first. Website and BFF code live in separate sibling repos (`Knowvia_website*`).
-- Rate limit, model budget and the evidence claim are shared through PostgreSQL by default (ADR 0014 addendum; `RATE_LIMIT_BACKEND`, `MODEL_BUDGET_BACKEND`, `EVIDENCE_CLAIM_BACKEND`, `memory` is the test-only off switch). The per-adult service limits (sessions, user data, sync, person records) share the same table (ADR 0014 D9). All of them fail closed (503) if the database errors (D11). Still per process: the scan worker and the evidence in-flight cap.
+- Rate limit, model budget and the evidence claim are shared through PostgreSQL by default (`RATE_LIMIT_BACKEND`, `MODEL_BUDGET_BACKEND`, `EVIDENCE_CLAIM_BACKEND`, `memory` is the test-only off switch). The per-adult service limits (sessions, user data, sync, person records) share the same table. All of them fail closed (503) if the database errors (D11). Still per process: the scan worker and the evidence in-flight cap.
 - A privacy-scan timing test (200 ms bound) can fail under a loaded full run; rerun in isolation before blaming your change.
 - `.gitignore` deliberately hides some private plans under `docs/`. Do not force-add them.
 
