@@ -19,7 +19,8 @@ import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatM
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
-import { INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
+import { INSURER_REVIEWED_LABEL, INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
+import { isReviewedTermSourceId, overlayReviewedTerms } from '../../features/insurance-rules/reviewed-overlay.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
 import { buildTurnCardDraft, guardTurnAnswer, quoteFrom } from './chat-answer-card.js';
 import { resolveEvidenceSpans } from './evidence-span.js';
@@ -442,7 +443,7 @@ export function stripLeadingYesNo(text) {
   return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, reviewedTerms = null, fssLinks = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -454,6 +455,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
   // dep-contact: the insurer contact card on a Depends answer. Off unless exactly "true"; off, every card is byte-identical to before.
   const dependsContactOn = () => env.CHAT_DEPENDS_CONTACT_ENABLED === 'true' && Boolean(insurerContactLookup);
+  // FS1 T4: owner-reviewed insurer terms overlaid on a holding's facts (reviewed-overlay.js). Off unless exactly "true" and both ports exist; off makes no repository call.
+  const reviewedTermsOn = () => env.REVIEWED_TERMS_ENABLED === 'true' && Boolean(reviewedTerms) && Boolean(fssLinks);
 
   /**
    * dep-contact: a Depends answer's card (verdict depends or partly_covered, same lead) again, now with the insurer's holder phone and e-mail (show_contact actions, the e-mail with a code-built
@@ -545,10 +548,24 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
       for (const [id, place] of await holdingRepository.ownFactSources({ householdId, rows })) places.set(id, place);
       for (const [id, place] of insurerPlaces) places.set(id, place);
+      // One read of the open conflicts per holding: the reviewed-terms overlay needs their keys, and the choices loop below reuses the same result.
+      const pendingConflicts = await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true });
+      if (reviewedTermsOn()) {
+        // The version is the one the holding's FSS handoff matched, in this household only (same rule as fss-reference-facts.js linkedVersion); no link, nothing served.
+        const link = await fssLinks.linkFor(holdingId);
+        const versionId = link && link.householdId === householdId && link.versionId ? link.versionId : null;
+        if (versionId) {
+          const reviewed = await reviewedTerms.listCurrent({ versionId });
+          const overlaid = overlayReviewedTerms({ facts, reviewed, holdingId, conflictKeys: new Set(pendingConflicts.map(conflict => conflict.factKey)) });
+          facts.length = 0;
+          facts.push(...overlaid.facts);
+          for (const [id, place] of overlaid.places) places.set(id, place);
+        }
+      }
       // T3.6c: each open conflict also carries the owner's choices (one per reading), built from rows already loaded above (no new query).
       // chosenFactId on the resolve route is the candidate row id; a reading with several alternative values needs alternativeIndex, which the
       // card does not carry, so such a reading is left out and a conflict with fewer than two tappable readings offers no choices.
-      for (const conflict of await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true })) {
+      for (const conflict of pendingConflicts) {
         const entry = getPolicyFactKey(conflict.factKey);
         const choices = [];
         for (const id of conflict.candidateFactIds) {
@@ -864,7 +881,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     for (const fact of evidenceFacts) {
       const place = context.places.get(fact.sourceIds[0]);
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-      factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page) });
+      factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page), ...(isReviewedTermSourceId(fact.sourceIds[0]) ? { label: INSURER_REVIEWED_LABEL } : {}) });
     }
     const guarded = guardTurnAnswer({ status: 'evidence_found', text, headline: citesInsurer ? null : model.headline, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
     if (!guarded.released) {
@@ -1589,7 +1606,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               for (const fact of usedFacts) {
                 const place = context.places.get(fact.sourceIds[0]);
                 if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place.quote, holding_id: fact.holdingId });
-                else if (place?.quote && fact.sourceTier === 'ida_wording') sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, page: place.page, quote: place.quote.slice(0, 160), holding_id: fact.holdingId ?? null });
+                else if (place?.quote && fact.sourceTier === 'ida_wording') sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: isReviewedTermSourceId(fact.sourceIds[0]) ? INSURER_REVIEWED_LABEL : INSURER_UNCHECKED_LABEL, fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, page: place.page, quote: place.quote.slice(0, 160), holding_id: fact.holdingId ?? null });
               }
 
               // answer-card/v1 (#138): the card is built from the evidence above and released only through the guard, BEFORE anything is
@@ -1623,7 +1640,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const place = context.places.get(fact.sourceIds[0]);
                 const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
                 factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, // A fact backing an as-printed code verdict carries the "not yet confirmed by you" chip (guard C9 needs it); every other source keeps today's label.
-                notConfirmed: fact.checkWithInsurer === true && !asPrintedFactIds.has(fact.sourceIds[0]), holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page) });
+                notConfirmed: fact.checkWithInsurer === true && !asPrintedFactIds.has(fact.sourceIds[0]), holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page), ...(isReviewedTermSourceId(fact.sourceIds[0]) ? { label: INSURER_REVIEWED_LABEL } : {}) });
               }
               // EXCL9 (owner order 2026-12-03): a coverage question answered from one printed wording clause gets a code-read Yes or No (clause-verdict.js). The verdict
               // reads only printed clause text the answer rests on: the passages the model cited, the insurer lines shown, the own clauses shown and the quotes of the facts

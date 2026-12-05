@@ -49,6 +49,7 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 | `POLICY_STRUCTURING_ENABLED`, `POLICY_EVIDENCE_ENABLED` | Clause structuring runs; evidence retrieval (both use Gemini, `LLM_PROVIDER=google`) |
 | `POLICY_FACTS_ENABLED` | Policy facts, fact evidence and their worker jobs |
 | `DOCUMENT_READBACK_ENABLED` | Deterministic read-facts and passages routes (no model call) |
+| `REVIEWED_TERMS_ENABLED` | Chat read-time overlay of owner-reviewed insurer terms (`reviewed_product_terms`, FS1 T4) onto a holding's facts; off is byte-identical |
 | `REFERENCE_DATA_ENABLED`, `FSS_HANDOFF_ENABLED` | Reference import; FSS handoff, signed notice route, hourly poll (needs the `REFERENCE_DATA_*` settings) |
 | `HOLDINGS_ENABLED` | Holdings, declarations, premiums, dues, hospitals routes and holdings worker jobs |
 | `MEMORY_ENABLED` | Memory writes and retrieval, chat v1 threads and turns |

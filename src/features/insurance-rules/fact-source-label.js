@@ -3,6 +3,8 @@
 // "read from your policy document". Wording is DRAFT and FOR LEGAL REVIEW.
 
 export const INSURER_UNCHECKED_LABEL = "From the insurer's wording, not checked";
+// Chip of a fact served from an owner-reviewed insurer term (reviewed_product_terms, FS1 T4). FOR LEGAL REVIEW: user-facing wording.
+export const INSURER_REVIEWED_LABEL = "From the insurer's published terms, reviewed";
 
 const BY_TIER_STATUS = Object.freeze({
   'ida_wording|extracted_unverified': INSURER_UNCHECKED_LABEL,

@@ -12,6 +12,7 @@ import { DAY_ONE_QUESTION } from './fact-answer-phrases.js';
 import { addCalendarDays } from './ped-waiting.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 import { FULL_ASK, isVerdictQuestion } from './verdict-question.js';
+import { isReviewedTermSourceId } from './reviewed-overlay.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const SERVED_STATUSES = new Set(['user_confirmed', 'reviewed_reference', 'extracted_unverified']);
@@ -513,9 +514,13 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   // An own reading that failed the as-printed gate is never called "as printed": the person is told it is not yet confirmed.
   const unconfirmed = inputs.some(item => item.fact.sourceTier === 'own_pdf' && item.fact.status === 'extracted_unverified' && !asPrinted(item));
   const source = sourceSentence(lead, pages, place(lead)?.page, unconfirmed);
+  // A reviewed insurer term is the insurer's published terms, not the person's schedule, so the reason names it (FOR LEGAL REVIEW). Keyed on the
+  // reviewed-term source id so every other insurer-tier and own-schedule reason stays byte-identical.
+  const reason = lead.sourceTier === 'ida_wording' && isReviewedTermSourceId(lead.sourceIds[0])
+    ? result.reason.replace(/Your policy schedule lists/g, "Your insurer's published terms list").replace(/Your policy schedule prints/g, "Your insurer's published terms print") : result.reason;
   return {
     ruleResult: { ruleResultId: `fact_verdict:${factId(lead)}`, verdict, values, inputs: ruleInputs },
-    text: `${result.reason}. ${source}.`,
+    text: `${reason}. ${source}.`,
     factsUsed: inputs.map(item => item.fact),
   };
 }
