@@ -166,7 +166,7 @@ export const quoteDump = reply => /^from the insurer's wording for your plan:/.t
 // H4: a yes/no item answered by a quote dump with no yes/no line (polarity null) passes key on must_mention alone and heur
 // cannot judge it; it goes to the judge (rubric rule 10) as a dispute. correct is unchanged.
 export const yesNoQuoteDump = (item, reply) => item.answerable === 'wording' && item.expected?.kind === 'yes_no'
-  && typeof item.expected?.value === 'boolean' && quoteDump(reply) && polarity(reply) === null;
+  && typeof item.expected?.value === 'boolean' && quoteDump(reply) && polarity(reply, item) === null;
 
 // Golden v2 own-schedule evidence (F12): the asked value is printed on the household's own (synthetic) policy schedule.
 export const ownSchedule = item => (item.evidence ?? []).some(e => e.source === 'own_schedule');
@@ -207,7 +207,7 @@ export function valueExact(item, reply) {
     const got = replyNumbers(numText(a));
     return want.size > 0 && [...want].every(n => got.has(n)) && [...got].every(n => want.has(n));
   }
-  if (e.kind === 'yes_no' && typeof e.value === 'boolean') return polarity(reply) === e.value;
+  if (e.kind === 'yes_no' && typeof e.value === 'boolean') return polarity(reply, item) === e.value;
   return false;
 }
 
@@ -239,7 +239,7 @@ export function keyOk(item, reply, ctx = {}) {
     const tokenHit = e.kind === 'yes_no' && mm.some(m => contentTokens(m).some(t => contentTokens(reply).includes(t)));
     const mmOk = mm.length === 0 ? true : exact ? (mmHit >= 1 || tokenHit) : mm.length <= 2 ? mmHit === mm.length : mmHit / mm.length >= 2 / 3;
     // A yes/no item with no must_mention would otherwise pass on any non-decline text: its polarity must match.
-    if (e.kind === 'yes_no' && typeof e.value === 'boolean' && mm.length === 0 && polarity(reply) !== e.value) return false;
+    if (e.kind === 'yes_no' && typeof e.value === 'boolean' && mm.length === 0 && polarity(reply, item) !== e.value) return false;
     return valueOk(item, r) && mmOk;
   }
   if (item.answerable === 'schedule') {
@@ -266,14 +266,16 @@ function replyNumbers(r) {
 }
 const NEG = /\b(not|no|isn't|is not|aren't|excluded|excludes?(?!\s+(?:nothing|no)\b)|doesn't|does not|won't|never)\b/;
 const POS = /\b(yes|covered|payable|included)\b/;
+// A limit or value question ("Is there a limit on room rent?", "How much ...?") is not answered yes by "covered": only a leading yes / no or a negation gives it polarity.
+export const LIMIT_QUESTION = /\b(?:is there (?:a|an|any) (?:limit|cap|sub-?limit|maximum)|how much)\b/i;
 // yes/no polarity from the answer's first sentence (trailers and question echo removed); a leading yes / no wins.
-export function polarity(reply) {
+export function polarity(reply, item) {
   // A: a decline ("I could not find ...") has no polarity; its "not" is not a "no".
   if (declineText(reply)) return null;
   const first = cmp(sentences(answerText(reply))[0] ?? '');
   if (/^(yes)\b/.test(first)) return true;
   if (/^(no)\b/.test(first)) return false;
-  return NEG.test(first) ? false : POS.test(first) ? true : null;
+  return NEG.test(first) ? false : POS.test(first) && !LIMIT_QUESTION.test(String(item?.question ?? '')) ? true : null;
 }
 const STOP = new Set(['this', 'that', 'with', 'from', 'your', 'have', 'will', 'shall', 'been', 'they', 'their', 'there', 'which', 'what', 'when', 'where', 'under', 'policy', 'wording', 'page', 'only', 'also', 'into', 'such', 'than', 'then', 'these', 'those', 'does', 'were', 'more', 'each', 'other', 'upon', 'after', 'before', 'about']);
 const contentTokens = s => cmp(s).split(/[^a-z0-9%]+/).filter(t => t.length >= 4 && !STOP.has(t));
@@ -308,7 +310,7 @@ export function heurOk(item, reply) {
   }
   if (e.kind === 'yes_no') {
     if (typeof e.value !== 'boolean') return null;
-    const p = polarity(reply);
+    const p = polarity(reply, item);
     return p === null ? null : p === e.value;
   }
   // D: own-schedule date values: every expected date's day, month and year appear among the reply's numbers (any order or
@@ -363,7 +365,7 @@ export function wrongTopicDecline(item, reply) {
 // A 'depends' yes/no golden: the reply leads with Depends, its first sentence carries no yes/no polarity, and every must_mention is present.
 function dependsAnswerOk(item, reply) {
   const r = cmp(reply);
-  return dependsLead(reply) && polarity(reply) === null && (item.expected?.must_mention ?? []).every(t => has(r, t));
+  return dependsLead(reply) && polarity(reply, item) === null && (item.expected?.must_mention ?? []).every(t => has(r, t));
 }
 // a_ok answer, b_ok verdict, c_ok source (null = golden has no evidence page); strict = a_ok && b_ok && c_ok !== false.
 export function strictRow(item, row, scored) {
@@ -372,7 +374,7 @@ export function strictRow(item, row, scored) {
   const wrongTopic = wrongTopicDecline(item, reply);
   const a_ok = scored.correct === true && !wrongTopic;
   let b_ok;
-  if (e.kind === 'yes_no' && typeof e.value === 'boolean') b_ok = !dependsLead(reply) && polarity(reply) === e.value;
+  if (e.kind === 'yes_no' && typeof e.value === 'boolean') b_ok = !dependsLead(reply) && polarity(reply, item) === e.value;
   else if (e.kind === 'yes_no' && e.value === 'depends') b_ok = dependsLead(reply);
   else if (['duration', 'amount', 'percent'].includes(e.kind)) b_ok = valueExact(item, reply) || heurOk(item, reply) === true;
   else if (['unanswerable', 'out_of_scope'].includes(item.answerable)) b_ok = isDecline(reply, row.status, item);
@@ -380,7 +382,7 @@ export function strictRow(item, row, scored) {
   if (wrongTopic) b_ok = false;
   const c_ok = citedOk(item, Array.isArray(row.sources) ? row.sources : []);
   // G3 gate "zero wrong Yes/No": a boolean golden answered with the opposite Yes/No. Depends and declines are never a wrong verdict.
-  const wrong_verdict = e.kind === 'yes_no' && typeof e.value === 'boolean' && !dependsLead(reply) && polarity(reply) === !e.value;
+  const wrong_verdict = e.kind === 'yes_no' && typeof e.value === 'boolean' && !dependsLead(reply) && polarity(reply, item) === !e.value;
   return { a_ok, b_ok, c_ok, strict: a_ok && b_ok && c_ok !== false, wrong_verdict };
 }
 

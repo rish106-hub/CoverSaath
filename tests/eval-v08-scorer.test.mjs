@@ -829,3 +829,19 @@ test('T2-6: keyOk accepts the claim line on an unanswerable item only', () => {
   // A wording yes/no item gets no credit through the claim line; false as on origin/main's scorer.
   assert.equal(keyOk(yn(true), CLAIM_LINE_REPLY), false);
 });
+// T1.2 limit-aware polarity: six rows, one test each, so a failure names its row.
+const T12_LQ = { question: 'Is there a limit on room rent? How much per day?' };
+const T12_YQ = { question: 'Is cosmetic or plastic surgery covered?' };
+const T12_ROOM = 'Room category is covered up to Single Private Room for Sum Insured of Rs. 5.5 Lacs (policy wording, page 2).';
+test('T1.2 limit-aware polarity: T12-1 "covered" on a limit question has no polarity', () => assert.equal(polarity(T12_ROOM, T12_LQ), null));
+test('T1.2 limit-aware polarity: T12-2 yes/no question and no-item call keep the old reading', () => {
+  assert.equal(polarity(T12_ROOM, T12_YQ), true);
+  assert.equal(polarity(T12_ROOM), true);
+});
+test('T1.2 limit-aware polarity: T12-3 a leading yes still wins on a limit question', () => assert.equal(polarity('Yes, room rent is capped at 1% of the sum insured.', T12_LQ), true));
+test('T1.2 limit-aware polarity: T12-4 a negation still wins on a limit question', () => assert.equal(polarity('There is no limit on room rent.', T12_LQ), false));
+test('T1.2 limit-aware polarity: T12-5 "How much" question gets no polarity from "covered"', () => assert.equal(polarity('It is covered at 10% co-payment.', { question: 'How much co-payment do I pay?' }), null));
+test('T1.2 limit-aware polarity: T12-6 scorer no longer counts a covered limit answer as a wrong Yes', () => {
+  const item = { id: 't12', answerable: 'wording', question: T12_LQ.question, expected: { kind: 'yes_no', value: false, must_mention: ['Suite'] }, evidence: [{ source: 'wording', page: 2, quote: '' }] };
+  assert.equal(scoreRow(item, det(T12_ROOM, { answer_source: 'model', sources: [{ page: 2 }] })).wrong_verdict, false);
+});
