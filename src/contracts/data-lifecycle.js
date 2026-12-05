@@ -115,6 +115,7 @@ export const DATA_STORES = Object.freeze([
   store('household_memory_facts', 'delete', 'household_id = ?', null, 'Deleted with its holding, document, member, on consent revocation and household erasure. Values are sealed.'),
   store('memory_conflicts', 'delete', 'household_id = ?', null, 'Deleted with its holding or facts, on consent revocation and household erasure. Ids and closed enums only.'),
   store('member_declarations', 'delete', 'household_id = ?', null, 'Deleted with its member, on consent revocation and household erasure. The label is sealed.'),
+  store('insurer_replies', 'delete', 'household_id = ?', null, 'Deleted on consent revocation (profile_intake), with its holding (cascade and memory-erasure.js), on member removal (member_ids), on owner delete and on household erasure. The question copy and masked reply text are sealed (migration 083, ADR 0047).'),
   store('holding_members', 'delete', 'household_id = ?', null, 'Deleted with its holding or document (cascade), on consent revocation, member removal and household erasure (memory-erasure.js). The printed name, listed conditions and insured-since are sealed (migration 076).'),
   store('premium_payments', 'delete', 'household_id = ?', null, 'Deleted with its holding, on consent revocation and household erasure. Amount and agent name and code are sealed.'),
   store('premium_dues', 'delete', 'household_id = ?', null, 'Deleted with its holding, on consent revocation and household erasure. Amount is sealed.'),

@@ -21,6 +21,8 @@ const SEALED_ELSEWHERE = {
   profile_answers: ['value_ciphertext'],
   tool_scenarios: ['inputs_ciphertext'],
   webauthn_credentials: ['label_ciphertext'],
+  // T425a (migration 083, ADR 0047): new table, sealed by InsurerReplyRepository on write (nothing to backfill); raw-column proof in tests/insurer-reply-store.test.mjs.
+  insurer_replies: ['question_enc', 'reply_text_enc'],
 };
 
 // Columns the migration keeps only for rows not yet backfilled and for rollback. The application never writes them;
@@ -46,6 +48,10 @@ const PLAIN = {
   },
   chat_nps_prompts: {
     'closed vocabulary: how the once-per-adult NPS prompt was closed (answered or dismissed); the score itself is never stored (migration 082)': ['closed_how'],
+  },
+  insurer_replies: {
+    'closed vocabulary: reply provenance (user_pasted) and status (extracted_unverified); a pasted reply is never treated as checked (migration 083, ADR 0047)': ['provenance', 'status'],
+    'topic keys are registry fact-key names, member_ids are plain member row ids and received_on is a calendar day; no content (question and reply text are sealed)': ['topic_keys', 'member_ids', 'received_on'],
   },
   retrieval_traces: {
     'closed vocabulary and ids only (holding, fact, chunk and conflict ids), no content': ['mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],
@@ -220,6 +226,7 @@ const PLAIN_NUMBERS = {
   memory_chunks: { 'token count of the redacted passage, no content': ['token_count'] },
   chat_turns: { 'turn order, token counts, cost in paise and latency of one answer, no content': ['turn_index', 'tokens_in', 'tokens_out', 'cost_paise', 'latency_ms'] },
   chat_nps_prompts: { 'count of answered questions that decides when the once-per-adult NPS prompt is shown; no content (migration 082)': ['answered_count'] },
+  insurer_replies: { 'how many identifiers or contact values masking removed from the reply before sealing; a count, no content (migration 083)': ['masked_count'] },
   provider_calls: { 'token counts and cost in paise, no content': ['input_tokens', 'output_tokens', 'cost_paise'] },
   policy_slot_payments: {
     'the fixed slot price charged, in paise': ['amount_paise'],

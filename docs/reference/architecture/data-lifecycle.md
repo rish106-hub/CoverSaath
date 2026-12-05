@@ -79,6 +79,7 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `chat_threads` | delete | - | Deleted on household erasure, with its holding, and whenever a retrieval trace names an erased holding, fact or chunk. |
 | `chat_turns` | delete | - | Deleted with its thread. Content and voice transcript are sealed; audio only under VOICE_AUDIO_RETAIN (ADR 0029). |
 | `chat_nps_prompts` | delete | - | Deleted by household erasure and with the adult. A counter, two timestamps and a closed outcome; the NPS score itself is never stored here (it goes only to the consent-gated analytics outbox). |
+| `insurer_replies` | delete | - | Deleted on revocation of the profile_intake grant it was written under, with its holding (memory-erasure.js and cascade), on member removal, on owner delete and on household erasure. The question copy and masked reply text are sealed; provenance is always user_pasted and status extracted_unverified (migration 083, ADR 0047). |
 | `retrieval_traces` | delete | - | Deleted with its thread. Ids and a retrieval mode only. |
 | `chat_turn_feedback` | delete | - | Deleted with its turn (ON DELETE CASCADE), so with its thread on household erasure, document erasure, consent revocation and member removal. A value and closed reasons only; never free text. |
 | `provider_calls` | delete | - | Deleted by household erasure (ADR 0030). Counts, a payload digest, usage and cost only; never a prompt or a response. |
