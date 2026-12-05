@@ -1,9 +1,10 @@
 # Required status check: "CI / verify"  (workflow name "CI", job name "verify").
 # Do not rename the workflow or the job without updating the repository ruleset.
 # No trigger path filters: this workflow must run on every pull request so the required
-# check always reports. Instead, the `changes` job marks a pull request that only touches
-# README.md, docs/exec-plans/ or docs/build/ (files no test or script reads); the test and
-# static jobs then skip and `verify` passes on that skip. Anything else runs in full. No secrets, no cloud credentials, read-only token.
+# check always reports. Instead, the `changes` job grades the pull request with
+# scripts/ci/select-tests.mjs: docs (no tests), targeted (changed tests plus their importer tests) or
+# full (high-risk paths, pushes, any error). `verify` passes when every job the tier needs passed.
+# No secrets, no cloud credentials, read-only token.
 name: CI
 
 on:
@@ -19,8 +20,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Decides whether the change can affect code. Fails closed: any error, a push, or a file outside
-  # the docs-only list gives code=true.
+  # Grades the change. Fails closed: any error, a push, or an unexpected checkout gives tier=full.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -29,6 +29,8 @@ jobs:
       contents: read
     outputs:
       code: ${{ steps.diff.outputs.code }}
+      tier: ${{ steps.diff.outputs.tier }}
+      tests: ${{ steps.diff.outputs.tests }}
     steps:
       - name: Check out repository (merge commit and its base parent)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -36,31 +38,49 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      - name: List changed files
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      - name: Grade the change
         id: diff
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          code=true
+          tier=full
+          tests='[]'
           # A pull_request checkout is the merge commit; its first parent is the base tip.
           if [ "$EVENT" = pull_request ] && [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ]; then
             files=$(git diff --name-only HEAD^1 HEAD)
             printf '%s\n' "$files"
-            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '^(README\.md|docs/exec-plans/.+|docs/build/.+)$'; then
-              code=false
+            # shellcheck disable=SC2086
+            if selection=$(node scripts/ci/select-tests.mjs $files); then
+              tier=$(printf '%s' "$selection" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).tier")
+              tests=$(printf '%s' "$selection" | node -p "JSON.stringify(JSON.parse(require('fs').readFileSync(0, 'utf8')).tests)")
+            fi
+            if [ "$tier" = docs ]; then
+              # Docs tier runs no tests, so whitespace is checked here (pr-quality is the second check).
+              git diff --check HEAD^1 HEAD
             fi
           fi
-          echo "code=$code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          code=true
+          [ "$tier" != docs ] || code=false
+          echo "tier=$tier tests=$tests code=$code"
+          {
+            echo "tier=$tier"
+            echo "tests=$tests"
+            echo "code=$code"
+          } >> "$GITHUB_OUTPUT"
 
   # The suite is split into 8 shards on separate runners (node --test-shard), each with its own throwaway PostgreSQL.
   # One runner took 20-30 minutes on 2026-12-01; four shards took 4-6.5 minutes on 2026-12-02; eight halve that.
   tests:
     name: tests (${{ matrix.shard }}/8)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.tier == 'full'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -108,10 +128,58 @@ jobs:
       - name: Run tests (shard ${{ matrix.shard }} of 8)
         run: node --test --test-timeout=180000 --test-shard=${{ matrix.shard }}/8 tests/*.test.mjs tests/evals/*.test.mjs
 
+  tests-targeted:
+    name: tests (targeted)
+    needs: changes
+    if: needs.changes.outputs.tier == 'targeted' && needs.changes.outputs.tests != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    # Throwaway PostgreSQL for tests only (ADR 0004 D1, D9). Trust auth is
+    # reachable only from this job's runner; it holds synthetic data only.
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.6-pg17@sha256:cf134a767f474095eeba57e0117be8e568e011a63f33fbf252f14c9b760f8e6f
+        env:
+          POSTGRES_USER: coversaath
+          POSTGRES_DB: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U coversaath"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://coversaath@localhost:5432/postgres
+      REQUIRE_POSTGRES: '1'
+      TESTS_JSON: ${{ needs.changes.outputs.tests }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install dependencies from lockfile
+        run: npm ci
+
+      # Only the tests the change can break (changed tests plus importer tests, from select-tests.mjs).
+      - name: Run targeted tests
+        run: node --test --test-timeout=180000 $(node -p "JSON.parse(process.env.TESTS_JSON).join(' ')")
+
   static:
     name: static
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.tier != 'docs'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -141,30 +209,41 @@ jobs:
       - name: Chat quality eval
         run: node scripts/eval-chat-quality.mjs
 
-  # The required check. It passes only when every test shard and the static job passed, so `npm run check` is still
-  # fully covered (architecture + all tests + entry point) and the check name stays "CI / verify".
+  # The required check. It passes only when every job the change tier needs passed: docs needs `changes` only,
+  # targeted needs static and the targeted tests (or a skip when no test was selected), full needs every shard
+  # and static, so `npm run check` stays fully covered for high-risk changes. The check name stays "CI / verify".
   verify:
     name: verify
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, tests, static]
+    needs: [changes, tests, tests-targeted, static]
     if: always()
     permissions: {}
     steps:
-      - name: Require every shard and the static job to pass (or a docs-only skip)
+      - name: Require every job the tier needs to pass
         env:
           CHANGES: ${{ needs.changes.result }}
-          CODE: ${{ needs.changes.outputs.code }}
+          TIER: ${{ needs.changes.outputs.tier }}
           TESTS: ${{ needs.tests.result }}
+          TARGETED: ${{ needs.tests-targeted.result }}
           STATIC: ${{ needs.static.result }}
         run: |
-          echo "changes=$CHANGES code=$CODE tests=$TESTS static=$STATIC"
+          echo "changes=$CHANGES tier=$TIER tests=$TESTS targeted=$TARGETED static=$STATIC"
           [ "$CHANGES" = success ] || exit 1
-          if [ "$CODE" = false ]; then
-            [ "$TESTS" = skipped ] && [ "$STATIC" = skipped ]
-          else
-            [ "$TESTS" = success ] && [ "$STATIC" = success ]
-          fi
+          case "$TIER" in
+            docs)
+              [ "$TESTS" = skipped ] && [ "$TARGETED" = skipped ] && [ "$STATIC" = skipped ]
+              ;;
+            targeted)
+              [ "$TESTS" = skipped ] && [ "$STATIC" = success ] && { [ "$TARGETED" = success ] || [ "$TARGETED" = skipped ]; }
+              ;;
+            full)
+              [ "$TESTS" = success ] && [ "$TARGETED" = skipped ] && [ "$STATIC" = success ]
+              ;;
+            *)
+              exit 1
+              ;;
+          esac
 
   hygiene:
     name: hygiene

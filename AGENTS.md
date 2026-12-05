@@ -41,6 +41,7 @@ npm run check
 npm run eval:safety
 npm run check:architecture
 npm test
+npm run test:changed
 npm run db:init
 npm run dev
 git diff --check
@@ -75,7 +76,7 @@ Runtime: Node 25 or later and npm. CI uses Node 26. PostgreSQL is the applicatio
 ## Verification and approval
 - Match test depth to risk. Test failure, retry, duplicate, permission, revocation and rollback paths.
 - Mocked or isolated tests do not prove the user journey. State exactly what remains unverified.
-- Run `npm run check`, `npm run eval:safety` and `git diff --check` before completion.
+- Run `npm run test:changed`, `npm run check:architecture`, `npm run eval:safety` and `git diff --check` before completion; run `npm run check` (full suite) only for high-risk paths (scripts/ci/select-tests.mjs tier full).
 - Migration, consent, security and AI changes need an independent read-only review.
 - Ask before destructive data changes, deployment, irreversible migrations, external messages, purchases, paid services or repository settings.
 - Do not commit, push, merge or deploy unless the task explicitly asks. Never invent attribution or sign-off.
@@ -103,7 +104,8 @@ Tests need PostgreSQL 17 in `TEST_DATABASE_URL` (see [local-postgres runbook](do
 
 | Command | Use |
 | --- | --- |
-| `npm run check` | architecture + all tests + entry-point check. Run before claiming done. |
+| `npm run check` | architecture + all tests + entry-point check. Run before claiming done. Full suite: only for tier-full changes. |
+| `npm run test:changed` | tests graded to the change vs origin/main (docs: none; code: changed + importer tests; high-risk paths: full suite). Use for PRs. |
 | `npm run eval:safety` | safety evals. Required before completion. |
 | `npm run check:architecture` | import and naming boundaries only (fast). |
 | `node --test tests/<file>.test.mjs` | one test file. |
