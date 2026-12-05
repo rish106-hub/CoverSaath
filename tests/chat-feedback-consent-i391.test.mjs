@@ -5,6 +5,7 @@ import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createApiServer } from '../src/server/create-server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { ANALYTICS_CONSENT_SCOPE } from '../src/contracts/analytics-events.js';
+import { CHAT_NPS_AFTER_ANSWERS } from '../src/contracts/chat.js';
 
 // Issue #391 (gate G7): thumbs feedback and NPS state exist only while the household holds an active analytics grant, the check runs under
 // the household lock, and withdrawing the analytics grant erases both stores for that household. Real HTTP server, real chat turns on synthetic
@@ -175,4 +176,62 @@ test('E10: feedback on a turn erased between the pre-read and the transaction is
   t.after(() => { repo.database = realDatabase; });
   await assert.rejects(() => repo.setFeedback({ turnId, adultId: w.a.adult, value: 'up' }), error => error.code === 'CHAT_TURN_NOT_FOUND' && error.statusCode === 404);
   assert.equal((await w.feedbackRows(w.a.household)).length, 0);
+});
+
+// Runs `beforeFirst` once, right before the first call to any of the named methods on the repository's database handle.
+function hookDatabase(t, repo, methods, beforeFirst) {
+  const realDatabase = repo.database;
+  let fired = false;
+  repo.database = new Proxy(realDatabase, {
+    get(target, property) {
+      const original = Reflect.get(target, property);
+      if (!methods.includes(property)) return original;
+      return async (...args) => {
+        if (!fired) { fired = true; await beforeFirst(); }
+        return original.apply(target, args);
+      };
+    },
+  });
+  t.after(() => { repo.database = realDatabase; });
+}
+
+test('E11: an analytics revoke committing before the NPS write leaves no prompt row and answers due false', opts, async t => {
+  const w = await world(t);
+  const repo = w.services.chatRepository;
+  // Base code has no transaction here, so its first database call is the INSERT; fixed code opens a transaction first.
+  hookDatabase(t, repo, ['transaction', 'run'], () => w.revoke('an-a', w.a.adult));
+  const result = await repo.noteAnsweredTurn({ householdId: w.a.household, adultId: w.a.adult, mayShow: true });
+  assert.equal(result.due, false);
+  assert.equal((await w.promptRows(w.a.household)).length, 0);
+});
+
+test('E12: closeNps with an expired analytics grant is 403 CONSENT_REQUIRED and the prompt stays open', opts, async t => {
+  const w = await world(t);
+  const repo = w.services.chatRepository;
+  for (let i = 0; i < CHAT_NPS_AFTER_ANSWERS; i += 1) await repo.noteAnsweredTurn({ householdId: w.a.household, adultId: w.a.adult, mayShow: true });
+  await w.handle.pool.query("UPDATE consent_grants SET expires_at = '2000-01-01T00:00:00.000Z' WHERE id = 'an-a'");
+  await assert.rejects(() => repo.closeNps({ adultId: w.a.adult, how: 'dismissed' }), error => error.code === 'CONSENT_REQUIRED' && error.statusCode === 403);
+  const [row] = await w.promptRows(w.a.household);
+  assert.ok(row.shown_at);
+  assert.equal(row.closed_how, null);
+});
+
+test('E13: an analytics revoke between the household pre-read and the transaction makes feedback 403 and stores no row', opts, async t => {
+  const w = await world(t);
+  const { turn_id: turnId } = await w.ask();
+  const repo = w.services.chatRepository;
+  hookDatabase(t, repo, ['transaction'], () => w.revoke('an-a', w.a.adult));
+  await assert.rejects(() => repo.setFeedback({ turnId, adultId: w.a.adult, value: 'up' }), error => error.code === 'CONSENT_REQUIRED' && error.statusCode === 403);
+  assert.equal((await w.feedbackRows(w.a.household)).length, 0);
+});
+
+test('E14: with a live analytics grant the counter grows per answered turn and the threshold call is due', opts, async t => {
+  const w = await world(t);
+  const repo = w.services.chatRepository;
+  const flags = [];
+  for (let i = 0; i < CHAT_NPS_AFTER_ANSWERS; i += 1) flags.push((await repo.noteAnsweredTurn({ householdId: w.a.household, adultId: w.a.adult, mayShow: true })).due);
+  const [row] = await w.promptRows(w.a.household);
+  assert.equal(row.answered_count, CHAT_NPS_AFTER_ANSWERS);
+  assert.equal(flags.at(-1), true);
+  assert.deepEqual(flags.slice(0, -1).filter(Boolean), []);
 });
