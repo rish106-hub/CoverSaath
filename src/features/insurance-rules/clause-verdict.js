@@ -1,5 +1,5 @@
 import { contentTerms, WEAK } from './clause-answer.js';
-import { FULL_ASK, lastAsk } from './verdict-question.js';
+import { FULL_ASK, lastAsk, verdictAsk } from './verdict-question.js';
 import { squash } from '../chat-answer-guard/index.js';
 
 // EXCL9 (owner order 2026-12-03, overrides for this scope only): a code-owned Yes or No for a coverage question answered from one printed
@@ -85,17 +85,56 @@ const BENEFIT_BLOCK = /\bnot\b|\bno\b|\bexclu|\bnor\b|\bexcept\b|\bunless\b|\bwa
 const INPATIENT_ONLY = /\bonly\s+for\s+in-?\s?patient(?:\s+care|\s+treatment)?\b/i;
 const EXCEPTION_MAX = 140;
 
+// CV1: the IRDAI standard name of an exclusion code, so the reason says what is excluded in the chat's own words (not only inside the quote). Closed
+// map, cover-question scope only (q05 cosmetic, q06 maternity, and Excl17 because it shares the buy-back rule). A name is used only when the clause
+// itself carries the name's words, so a code the insurer prints on another clause never names the wrong topic. FOR LEGAL REVIEW: user-visible.
+const EXCLUSION_NAMES = Object.freeze({ 8: 'cosmetic or plastic surgery', 17: 'sterility and infertility treatment', 18: 'maternity expenses' });
+const nameFor = (code, clause) => {
+  const name = EXCLUSION_NAMES[Number(code)];
+  return name && contentTerms(name).every(term => new Set(contentTerms(clause)).has(term)) ? name : null;
+};
+// CV1: the standard IRDAI text of an exclusion, printed without its code on the cited line (the coded heading sits on another line of the page). Closed
+// list of whole standard sentences; the line must start with the sentence and hold nothing after it but its full stop. Normalised for spacing, case and quotes.
+const STANDARD_TEXTS = Object.freeze([
+  { code: '08', anchor: 'cosmetic or plastic surgery', text: 'expenses for cosmetic or plastic surgery or any treatment to change appearance unless for reconstruction following an accident, burn(s) or cancer or as part of medically necessary treatment to remove a direct and immediate health risk to the insured' },
+]);
+const flat = text => squash(text).normalize('NFKC').toLowerCase().replace(/[‘’]/g, "'").replace(/[{]/g, '(').replace(/[}]/g, ')').replace(/\s+/g, ' ').trim();
+function standardText(clause) {
+  const line = flat(clause);
+  for (const item of STANDARD_TEXTS) {
+    if (!line.startsWith(item.text)) continue;
+    const rest = line.slice(item.text.length).trim();
+    if (/^(?:person)?\s*[.;]?$/.test(rest)) return item;
+  }
+  return null;
+}
+
+// CV1: the standard IRDAI carve-out of an exclusion, said in plain words in the reason (the printed clause still follows as the quote). Closed list keyed by
+// code; the printed exception must start with the standard words and hold nothing else but the standard rest (or the reason's cut). FOR LEGAL REVIEW.
+const PLAIN_EXCEPTIONS = Object.freeze({
+  8: [
+    { start: 'for reconstruction following an accident, burn(s) or cancer or as part of medically necessary treatment to remove a direct and immediate', rest: /^health risk to the insured(?: person)?$/, plain: 'for reconstruction after an accident, burns or cancer, or for medically necessary treatment to remove a direct and immediate health risk' },
+    { start: 'for reconstruction following an accident, burn(s) or cancer', rest: /^$/, plain: 'for reconstruction after an accident, burns or cancer' },
+  ],
+});
+const plainException = (code, exception) => {
+  const text = flat(exception ?? '');
+  const hit = (PLAIN_EXCEPTIONS[Number(code)] ?? []).find(item => text.startsWith(item.start) && item.rest.test(text.slice(item.start.length).trim()));
+  return hit ? hit.plain : null;
+};
+const exceptionWords = (code, exception, full) => (full ? plainException(code, full) : null) ?? `"${exception}"`;
+
 // FOR LEGAL REVIEW: draft wording, not final. Never "you are not covered" or "your claim will be rejected"; the verdict is about what the wording says.
 const at = (code, page) => `${code ? `Excl${code}` : ''}${code && page ? ', ' : ''}${page ? `page ${page}` : ''}`;
 const paren = (code, page) => (code || page ? ` (${at(code, page)})` : '');
 // REV404: the subject names whose text it is: the insurer's general wording, or the person's own uploaded policy wording (own_pdf).
 const whose = source => (source === 'own_pdf' ? 'Your policy wording' : "The insurer's wording");
 export const CLAUSE_REASONS = Object.freeze({
-  exclusion: ({ code, page, source }) => `${whose(source)} lists this as a standard exclusion${paren(code, page)}.`, // FOR LEGAL REVIEW
-  exception: ({ code, page, exception, source }) => `${whose(source)} lists this as a standard exclusion${paren(code, page)}, except "${exception}".`, // FOR LEGAL REVIEW
+  exclusion: ({ code, page, source, name }) => `${whose(source)} lists ${name ?? 'this'} as a standard exclusion${paren(code, page)}.`, // FOR LEGAL REVIEW
+  exception: ({ code, page, exception, source, name, nameCode, full }) => `${whose(source)} lists ${name ?? 'this'} as a standard exclusion${paren(code, page)}, except ${exceptionWords(nameCode ?? code, exception, full)}.`, // FOR LEGAL REVIEW
   exception_hit: ({ code, page, exception, source }) => `${whose(source)} excludes this kind of treatment${paren(code, page)}, but not "${exception}", which matches your question.`, // FOR LEGAL REVIEW
   professional: ({ code, page, source }) => `${whose(source)} excludes this only when it is done as a professional${paren(code, page)}; amateur participation is not excluded by this clause.`, // FOR LEGAL REVIEW
-  buy_back: ({ code, page, cover, exception, source }) => `${whose(source)} lists this as a standard exclusion${paren(code, page)}${exception ? `, except "${exception}"` : ''}. It is covered only if your plan includes ${cover}.`, // FOR LEGAL REVIEW
+  buy_back: ({ code, page, cover, exception, source, name, nameCode, full }) => `${whose(source)} lists ${name ?? 'this'} as a standard exclusion${paren(code, page)}${exception ? `, except ${exceptionWords(nameCode ?? code, exception, full)}` : ''}. It is covered only if your plan includes ${cover}.`, // FOR LEGAL REVIEW
   benefit: ({ page, label, limit, source }) => `${whose(source)} covers ${label}${limit}${page ? ` (page ${page})` : ''}.`, // FOR LEGAL REVIEW
 });
 
@@ -161,6 +200,18 @@ function codeLayout(clause, match) {
   return after.replace(/[\s).;:]+/g, '') === '' ? 'tail' : 'loose';
 }
 
+// CV1: "<n.> Heading: Code- Excl08 Body ..." prints the code right after its heading's colon. Only the cover-scope codes (08, 18). The heading (from the
+// clause start to the colon) must carry every topic word and nothing but a list number before it, the body after the code must carry them too (an
+// interleaved column does not), and the clause must end a sentence (a cut line may hide its carve-out).
+const HEADING_CODES = new Set(['08', '18']);
+function headingCode(clause, match, terms) {
+  if (!HEADING_CODES.has(match[1])) return false;
+  if (!carries(clause.slice(match.index + match[0].length), terms)) return false;
+  const before = clause.slice(0, match.index);
+  if (!/:\s*$/.test(before) || /[.;]\s/.test(before.replace(/^\s*[\p{L}\d]{1,4}(?:\.[\p{L}\d]{1,4})*\.?\s+/u, ''))) return false;
+  return carries(before, terms) && /[.;]\s*$/.test(clause);
+}
+
 // Every sentence but the last ask (the same split as verdict-question.js lastAsk).
 const earlierSentences = text => String(text ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(part => part.trim()).filter(Boolean).slice(0, -1).join(' ');
 const topicWords = text => contentTerms(text).filter(term => !FRAME.test(term) && !WEAK.has(term));
@@ -223,7 +274,7 @@ function readExclusion(clause, { terms, all, amateur, earlier, story, asks }) {
   // T1.4: a clause that prints a second, different exclusion code in any form ("Excl09 ... (Code Excl18) ...") is two clauses the page layout merged:
   // never read (its words may belong to the other clause, so the reason could name the wrong one).
   if (new Set([...clause.matchAll(ANY_CODE_G)].map(m => Number(m[1]))).size > 1) return { undecided: true };
-  if (codeLayout(clause, match) === 'loose') return { undecided: true };
+  if (codeLayout(clause, match) === 'loose' && !headingCode(clause, match, terms)) return { undecided: true };
   if (WAITING_CODES.has(code) || WAIVED.test(clause)) return { undecided: true };
   if (PROFESSIONAL.test(clause)) {
     // REV404 B2: the story before the ask says how the person took part ("I am a professional diver", "as a hobby"): the ask alone no longer decides.
@@ -278,8 +329,8 @@ function readExclusion(clause, { terms, all, amateur, earlier, story, asks }) {
       const core = exceptionAfter({ text: first.core });
       return core ? { verdict: 'covered', kind: 'exception_hit', code, exception: core } : { undecided: true };
     }
-    if (Object.hasOwn(BUY_BACK, Number(code))) return { verdict: 'not_covered', kind: 'buy_back', code, exception, cover: BUY_BACK[Number(code)] };
-    return { verdict: 'not_covered', kind: 'exception', code, exception };
+    if (Object.hasOwn(BUY_BACK, Number(code))) return { verdict: 'not_covered', kind: 'buy_back', code, exception, full: first.text, cover: BUY_BACK[Number(code)] };
+    return { verdict: 'not_covered', kind: 'exception', code, exception, full: first.text };
   }
   if (Object.hasOwn(BUY_BACK, Number(code))) return { verdict: 'not_covered', kind: 'buy_back', code, cover: BUY_BACK[Number(code)] };
   return { verdict: 'not_covered', kind: 'exclusion', code };
@@ -320,12 +371,15 @@ function readBenefit(clause, { ask, terms, ownAsk }) {
  * Returns null, or { verdict: 'covered' | 'not_covered', kind, reason, code, page, tier, factId, clause, anchor }.
  */
 export function clauseVerdict({ question, message = null, evidence = [], context = [] }) {
-  const ask = lastAsk(question);
+  // CV1: the ask is the verdict ask of verdict-question.js (a question plus one clarifier sentence, "Is maternity covered? I mean childbirth ..."), so
+  // the clause reader and the lead read the same words; the clarifier's question is part of the ask, never a story sentence.
+  const ask = verdictAsk(question);
+  const beforeAsk = text => { const t = String(text ?? '').normalize('NFKC'); const a = verdictAsk(t); return a && t.trimEnd().endsWith(a) ? t.trimEnd().slice(0, -a.length) : t; };
   // REV404 B2: the topic comes from the last ask; every sentence before it (in the question and in the person's own message) is the story.
-  const earlier = [question, message].filter(Boolean).map(text => earlierSentences(text)).join(' ');
+  const earlier = [question, message].filter(Boolean).map(text => earlierSentences(`${beforeAsk(text)} .`)).join(' ');
   // EXCL9-R3 R3: the story check reads the person's own message (and the question, when no rewrite happened).
-  const asks = [ask, lastAsk(message ?? '')].filter(Boolean);
-  const { story, instructed } = storyOf([question, message].filter(Boolean), new Set(asks.flatMap(text => contentTerms(text))));
+  const asks = [ask, verdictAsk(message ?? '')].filter(Boolean);
+  const { story, instructed } = storyOf([question, message].filter(Boolean).map(text => `${beforeAsk(text)} ${lastAsk(text)}`), new Set(asks.flatMap(text => contentTerms(text))));
   if (!ask || NOT_COVERAGE_ASK.test(ask)) return null;
   const amateur = AMATEUR_ASK.test(ask);
   const all = contentTerms(ask).filter(term => !(amateur && AMATEUR_TERMS.test(term)));
@@ -339,18 +393,33 @@ export function clauseVerdict({ question, message = null, evidence = [], context
     // WHY: a verdict is only as good as the page the person can open; a clause with no page never decides.
     if (!Number.isInteger(item?.page) || item.page < 1) continue;
     for (const clause of clauseSegments(item?.text)) {
-      const read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur, earlier, story, asks }) : readBenefit(clause, { ask, terms, ownAsk: String(message ?? '') });
+      const standard = EXCLUSION_CODE.test(clause) || item?.addOn === true || item?.conditional === true ? null : standardText(clause);
+      let read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur, earlier, story, asks })
+        : standard ? readExclusion(`(Code - Excl${standard.code}) ${clause}`, { terms: exclusionTerms, all, amateur, earlier, story, asks })
+          : readBenefit(clause, { ask, terms, ownAsk: String(message ?? '') });
+      // CV1: the two new ways to read a clause (an uncoded standard sentence, a heading-colon code) may only give a printed No; a Yes from them
+      // (a carve-out the ask names) stays undecided.
+      const viaHeading = EXCLUSION_CODE.test(clause) && codeLayout(clause, EXCLUSION_CODE.exec(clause)) === 'loose';
+      if ((standard || viaHeading) && read?.verdict === 'covered') read = { undecided: true };
       if (!read) continue;
       // A clause on the topic that code cannot read makes the whole answer undecided (fail closed, never pick the readable one).
       if (read.undecided) return null;
       // A stored fact whose own value says the opposite of its quote (an FSS "not covered" next to a benefit line) makes the answer undecided.
       if (typeof item.value === 'string' && (read.verdict === 'covered' ? /\bnot\s+covered\b|\bexclu/i : /\b(?:is|are)\s+covered\b/i).test(item.value)) return null;
-      decided.push({ ...read, page: item.page, tier: item.tier, factId: typeof item.factId === 'string' ? item.factId : null, clause, anchor: read.anchor ?? /\bExcl\s?\d{2}\b/i.exec(EXCLUSION_CODE.exec(clause)?.[0] ?? '')?.[0] ?? `Excl${read.code}` });
+      decided.push({ ...read, ...(standard ? { code: null, nameCode: read.code } : {}), page: item.page, tier: item.tier, factId: typeof item.factId === 'string' ? item.factId : null, clause, anchor: standard && !read.anchor ? standard.anchor : read.anchor ?? /\bExcl\s?\d{2}\b/i.exec(EXCLUSION_CODE.exec(clause)?.[0] ?? '')?.[0] ?? `Excl${read.code}` });
     }
   }
   if (decided.length === 0) return null;
   if (decided.some(item => item.verdict !== decided[0].verdict)) return null;
   const hit = decided[0];
+  // CV1: a clarifier sentence joined to the ask ("Is maternity covered? I mean ...") may only lead to a printed No: what the person means can name the
+  // carve-out or their own case, so a Yes from a joined ask stays Depends.
+  const joined = [question, message].filter(Boolean).some(text => verdictAsk(text) !== lastAsk(text));
+  if (joined && hit.verdict === 'covered') return null;
+  // The clarifier's own words ("I mean after my accident") must be printed on the deciding clause, generic words included; otherwise it is not the
+  // clause the person means.
+  const clarifierTerms = joined ? [...new Set([question, message].filter(Boolean).filter(text => verdictAsk(text) !== lastAsk(text)).flatMap(text => contentTerms(lastAsk(text)).filter(term => !FRAME.test(term) && !WEAK.has(term))))] : [];
+  if (clarifierTerms.length > 0 && decided.some(item => !carries(item.clause, clarifierTerms))) return null;
   // A condition or limit printed as its own line on the same page ("Provided that ...", "a. the treatment lasts more than three days") may narrow the
   // benefit line, so a Yes is not safe. Only same-page evidence lines are read; context lines never decide this.
   if (hit.kind === 'benefit') {
@@ -383,6 +452,6 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       if (hit.verdict === 'covered' && hit.kind === 'benefit' && (coded || line.excluded) && carries(clause, terms)) return null;
     }
   }
-  const reason = CLAUSE_REASONS[hit.kind]({ code: hit.code, page: hit.page, exception: hit.exception, cover: hit.cover, label: hit.label, limit: hit.limit, source: hit.tier });
+  const reason = CLAUSE_REASONS[hit.kind]({ code: hit.code, page: hit.page, exception: hit.exception, cover: hit.cover, label: hit.label, limit: hit.limit, source: hit.tier, name: hit.code ?? hit.nameCode ? nameFor(hit.code ?? hit.nameCode, hit.clause) : null, nameCode: hit.nameCode, full: hit.full });
   return Object.freeze({ verdict: hit.verdict, kind: hit.kind, reason, code: hit.code ? `Excl${hit.code}` : null, page: hit.page, tier: hit.tier, factId: hit.factId, clause: hit.clause, anchor: hit.anchor });
 }

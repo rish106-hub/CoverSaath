@@ -1678,9 +1678,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 && !primaryKeys.some(key => conflictKeys.has(key))) {
                 const clauseEvidence = [
                   ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
-                    ? { text: item.line.line, page: item.line.page, tier: 'ida_wording' }
+                    ? { text: item.line.line, page: item.line.page, tier: 'ida_wording', addOn: item.line?.addOn === true, conditional: item.line?.conditional === true }
                     : { text: item.text, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, tier: 'own_pdf' })) : []),
-                  ...(answerSource !== 'model' && showInsurerDeterministic ? insurerLines.slice(0, 2).map(item => ({ text: item.line, page: item.page, tier: 'ida_wording' })) : []),
+                  ...(answerSource !== 'model' && showInsurerDeterministic ? insurerLines.slice(0, 2).map(item => ({ text: item.line, page: item.page, tier: 'ida_wording', addOn: item.addOn === true, conditional: item.conditional === true })) : []),
                   ...shownOwnClauses.map(clause => ({ text: clause.window, page: clause.page, tier: 'own_pdf' })),
                   ...usedFacts.map(fact => { const place = context.places.get(fact.sourceIds[0]); return { text: place?.quote ?? '', page: place?.page ?? null, tier: fact.sourceTier, factId: fact.sourceIds[0], value: formatFactValue(fact.entry.type, fact.value) }; }),
                 ];

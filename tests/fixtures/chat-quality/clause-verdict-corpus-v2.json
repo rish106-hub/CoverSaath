@@ -73,7 +73,7 @@
     "include": [
      "No. ",
      "Excl08, page 33",
-     "except \"for reconstruction"
+     "except for reconstruction after an accident, burns or cancer"
     ],
     "exclude": []
    },
@@ -165,7 +165,7 @@
     "include": [
      "No. ",
      "Excl08",
-     "except \"for reconstruction"
+     "except for reconstruction after an accident, burns or cancer"
     ],
     "exclude": []
    },
@@ -2925,7 +2925,7 @@
    "expect": {
     "verdict": "not_covered",
     "include": [
-     "No. Your policy wording lists this as a standard exclusion (Excl08, page 5)"
+     "No. Your policy wording lists cosmetic or plastic surgery as a standard exclusion (Excl08, page 5)"
     ],
     "exclude": [
      "insurer's wording lists"
@@ -2959,7 +2959,7 @@
    "expect": {
     "verdict": "not_covered",
     "include": [
-     "No. Your policy wording lists this as a standard exclusion (Excl08, page 5)"
+     "No. Your policy wording lists cosmetic or plastic surgery as a standard exclusion (Excl08, page 5)"
     ],
     "exclude": [
      "insurer's wording lists"
