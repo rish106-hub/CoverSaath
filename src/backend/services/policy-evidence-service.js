@@ -184,7 +184,8 @@ export function insurerPackLines({ body, match, limit }) {
   if (!(limit > 0)) return found;
   const shaOf = new Map();
   for (const document of Array.isArray(body.documents) ? body.documents : []) {
-    for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256);
+    // The pack cache names the page hash pageSha256; the FSS export cache names it contentSha256 (schemas.js parseExportPage).
+    for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256 ?? page.contentSha256);
   }
   for (const chunk of body.chunks) {
     if (typeof chunk?.text !== 'string' || !Number.isSafeInteger(chunk.pageNumber) || chunk.pageNumber < 1) continue;
@@ -316,7 +317,8 @@ export function insurerPackWindows({ body, match, limit, carry = null, scheduleR
   if (!(limit > 0)) return found;
   const shaOf = new Map();
   for (const document of Array.isArray(body.documents) ? body.documents : []) {
-    for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256);
+    // The pack cache names the page hash pageSha256; the FSS export cache names it contentSha256 (schemas.js parseExportPage).
+    for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256 ?? page.contentSha256);
   }
   // The pack chunker cuts every ~1200 characters, often mid-sentence, so the subject term lands in one window and the rule in the next. Consecutive
   // chunks of the same document and page are therefore windowed as one text. Never across pages: the page citation and page hash must stay exact.

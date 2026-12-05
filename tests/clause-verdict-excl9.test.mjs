@@ -386,6 +386,20 @@ test('T1.4 merged clause: two different printed exclusion codes leave the verdic
   assert.equal(twice?.code, 'Excl18');
 });
 
+// FU2: a second, different exclusion code printed as plural, "No." or zero-padded forms is still a merged clause.
+const mergedWith = second => `Maternity: Code - Excl18: Medical treatment expenses traceable to childbirth except ectopic pregnancy; see ${second} for hazardous sports.`;
+for (const [id, second] of [['FU2-4', 'Exclusion 9'], ['FU2-5', 'Excl No. 9'], ['FU2-6', 'Excl-09'], ['FU2-7', 'Exclusions 9']]) {
+  test(`${id}: merged clause with "Code - Excl18" and "${second}" stays undecided`, () => {
+    assert.equal(verdictOf('Is maternity covered?', at(mergedWith(second), 90)), null);
+  });
+}
+
+test('FU2-8: "Code - Excl18" printed twice still decides', () => {
+  const twice = verdictOf('Is maternity covered?', at('Maternity: Code - Excl18: Medical treatment expenses traceable to childbirth except ectopic pregnancy; see Code - Excl18 for the optional cover.', 90));
+  assert.equal(twice?.verdict, 'not_covered');
+  assert.equal(twice?.code, 'Excl18');
+});
+
 test('T1.4 printed anchor: "Excl 18" keeps its space in the anchor, "Excl18" stays unchanged, reason text and code field stay Excl18', () => {
   const spaced = verdictOf('Is maternity covered?', at(EXCL18_SPACED, 90));
   assert.equal(spaced?.anchor, 'Excl 18');
