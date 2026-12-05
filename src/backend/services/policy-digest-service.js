@@ -266,7 +266,8 @@ export function createPolicyDigestService({
     // Insurer pages: one text per (document, page); routed on the ungated text, gated before it can be sent. A page the gate refuses is left out.
     const shaOf = new Map();
     for (const document of Array.isArray(inputs.body.documents) ? inputs.body.documents : []) {
-      for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256);
+      // The pack cache names the page hash pageSha256; the FSS export cache names it contentSha256 (schemas.js parseExportPage).
+      for (const page of Array.isArray(document.pages) ? document.pages : []) shaOf.set(`${document.documentId}|${page.pageNumber}`, page.pageSha256 ?? page.contentSha256);
     }
     const pageTexts = new Map();
     for (const chunk of inputs.body.chunks) {

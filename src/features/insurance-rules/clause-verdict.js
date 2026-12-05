@@ -208,7 +208,7 @@ function negatedException(asks, exceptionWords) {
 // EXCL9-R3 R4: every printed form of one exclusion code ("Excl18", "Excl-18", "Excl. 18", "Exclusion 18", "Standard Exclusion 18", "Exclusion No. 18", "Excl No 18").
 const codeRef = code => new RegExp(`\\bExcl(?:usion)?\\s*[-–—.]?\\s*(?:No\\.?\\s*)?0?${Number(code)}\\b`, 'i');
 // T1.4: any printed exclusion code number ("Excl18", "Excl 18", "Excl-18", "Exclusion 18", "Exclusion No. 18"), for the merged-clause check.
-const ANY_CODE_G = /\bExcl(?:usion)?\s*[-–—.]?\s*(?:No\.?\s*)?(\d{1,2})\b/gi;
+const ANY_CODE_G = /\bExcl(?:usions?)?\s*[-–—.]?\s*(?:No\.?\s*)?(\d{1,2})(?![\p{L}\p{N}_])/giu;
 
 function readExclusion(clause, { terms, all, amateur, earlier, story, asks }) {
   const match = EXCLUSION_CODE.exec(clause);
