@@ -33,7 +33,7 @@ const MAX_REGISTRY_PRODUCTS = 5000;
 const CHUNK_CHARS = 1200;
 /** Bump when chunking rules change: a cached export built by an older chunker is stale and is pulled again. */
 export const CHUNKER_VERSION = 3;
-const MAX_CHUNKS = 3000;
+export const MAX_CHUNKS = 3000;
 const sha256 = value => createHash('sha256').update(value, 'utf8').digest('hex');
 
 const coded = (code, message, statusCode, extra = {}) => Object.assign(new Error(message), { code, statusCode, ...extra });
@@ -88,9 +88,13 @@ function splitParagraph(paragraph) {
   return parts;
 }
 
-/** Deterministic chunks of the exported pages (no model, no embedding): paragraphs packed up to CHUNK_CHARS. */
-export function chunkExport(documents) {
+/**
+ * Deterministic chunks of the exported pages (no model, no embedding): paragraphs packed up to CHUNK_CHARS.
+ * Chunks past MAX_CHUNKS are dropped to bound the cached body; `onTruncated({ kept, dropped })` fires once so the loss is never silent.
+ */
+export function chunkExport(documents, { onTruncated } = {}) {
   const chunks = [];
+  let dropped = 0;
   for (const document of documents) {
     for (const page of document.sourcePages) {
       let current = '';
@@ -99,6 +103,8 @@ export function chunkExport(documents) {
         if (current.trim() && chunks.length < MAX_CHUNKS) {
           chunks.push({ id: `${document.documentId}:p${page.pageNumber}:c${index}`, documentId: document.documentId, pageNumber: page.pageNumber, text: current.trim() });
           index += 1;
+        } else if (current.trim()) {
+          dropped += 1;
         }
         current = '';
       };
@@ -111,11 +117,12 @@ export function chunkExport(documents) {
       flush();
     }
   }
+  if (dropped > 0 && onTruncated) onTruncated({ kept: chunks.length, dropped });
   return chunks;
 }
 
 export function createHoldingProductService({
-  repository, policyHoldings, policyProfiles, referenceCache, jobQueue, ocr, pipeline = null, env = process.env, clock = () => new Date(), client = null,
+  repository, policyHoldings, policyProfiles, referenceCache, jobQueue, ocr, pipeline = null, env = process.env, clock = () => new Date(), client = null, onEvent = () => {},
 }) {
   for (const [name, dep] of Object.entries({ repository, policyHoldings, policyProfiles, referenceCache, jobQueue, ocr })) {
     if (!dep) throw new TypeError(`createHoldingProductService needs ${name}.`);
@@ -359,7 +366,7 @@ export function createHoldingProductService({
           chunkerVersion: CHUNKER_VERSION,
           product,
           documents: documents.map(({ sourcePages, ...rest }) => ({ ...rest, pages: sourcePages.map(({ text, ...page }) => page) })),
-          chunks: chunkExport(documents),
+          chunks: chunkExport(documents, { onTruncated: ({ kept, dropped }) => onEvent({ type: 'reference.chunks_truncated', chunks: kept, count: dropped }) }),
         };
         await referenceCache.put({ key, etag: result.etag, body, signature: signatureFor(body), ttlMs: EXPORT_TTL_MS });
         return { stored: true, chunks: body.chunks.length, exportVersion };
