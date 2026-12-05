@@ -42,6 +42,7 @@ import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-ru
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
 import { askedListedCondition, conditionListRow, listedConditionWait, listedWaitLead, waitTierLine } from '../../features/insurance-rules/listed-wait.js';
+import { isLimitAsk, limitDependsReason } from '../../features/insurance-rules/limit-depends.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -1614,6 +1615,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 showInsurerDeterministic = insurerLines.length > 0;
                 if (showInsurerDeterministic) text = `${text}\n\n${insurerDeterministic.text.replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE)}`;
               }
+              // VQ1: a model answer to a limit question ("Is there a limit on room rent?", "Does a co-payment apply?") that opens with no yes or no of its own and
+              // cites an insurer line leaving the answer to the schedule, the plan or the zone/tier gets the code Depends lead and a code-written reason. Code never adds
+              // a Yes or No here; a model text that already opens with yes or no keeps today's answer.
+              const limitCited = answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix && holdingLines.length === 0
+                && memoryAnswer === null && !LEADING_YES_NO.test(String(model?.text ?? '').trim()) && !/^(?:yes|no)\b/i.test(String(model?.text ?? '').trim().replace(/^no\s+(?=co-?\s?pay|room|limit|cap|deductible)/i, ''))
+                && isLimitAsk(asked) !== null ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line?.line ?? '') : [];
+              const limitDepends = limitCited.length > 0 ? limitDependsReason(limitCited, { topic: isLimitAsk(asked) }) : null;
+              if (limitDepends) text = `${limitDepends.reason}\n\n${text}`;
               const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
@@ -1709,7 +1718,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const clauseRule = clauseHit ? { ruleResultId: `clause_verdict:${createHash('sha256').update(clauseHit.clause).digest('hex').slice(0, 16)}`, verdict: clauseHit.verdict, values: [],
                 inputs: [{ ...(clauseHit.factId ? { factId: clauseHit.factId } : {}), tier: clauseHit.tier, status: 'extracted_unverified', basis: 'printed_clause', page: clauseHit.page, anchor: clauseHit.anchor, clause: clauseHit.clause }] } : null;
               const verdictRules = codeVerdict ? [codeVerdict.ruleResult] : clauseRule ? [clauseRule]
-                : verdictAsk && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
+                : (verdictAsk || limitDepends) && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
               // A fixed decline reply (holdingLines) never gets the case line.
               const caseAnswer = caseQuestion && holdingLines.length === 0;
               // S2 relevance floor: a case answer whose cited lines name none of the question's treatment words (an ambulance clause for a dengue question) says nothing
@@ -1738,7 +1747,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
               const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
-              const guardTurn = { status, text, headline: verdictAsk ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
+              const guardTurn = { status, text, headline: verdictAsk || limitDepends ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk || Boolean(limitDepends), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
               guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
               // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
               if (!guarded.released && pointerLines.length > 0) {
@@ -1752,7 +1761,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (withContact) guarded = withContact;
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if ((verdictAsk || caseAnswer) && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer || limitDepends) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
