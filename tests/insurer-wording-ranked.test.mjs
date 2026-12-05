@@ -169,3 +169,76 @@ test('FIX-GR002: an add-on heading, an un-headed paragraph, a plan name and a ri
     assert.notEqual(row.addOn, true, needle);
   }
 });
+
+// P7 (T1.3, issue #418): a line that scopes itself to a named optional benefit ("under this benefit") after an optional-benefits title on the same page is
+// conditional. It never sets addOn, never crosses a page and closes at a base-section heading. Synthetic text; each row runs in ranked and floor mode.
+const P7_QUESTION = 'Is there a room rent limit?';
+const p7Rows = async (pages, mode, question = P7_QUESTION) => ask(wordingOver({ getBody: () => PACK_OF('ver_p7', pages.map(lines => lines.join('\n'))), versionId: 'ver_p7' }), question, { mode, limit: 20 });
+const p7Check = async (title, pages, needle, check, question) => {
+  for (const mode of ['ranked', 'floor']) {
+    const out = await p7Rows(pages, mode, question);
+    const row = rowFor(out, needle);
+    assert.ok(row, `${title} (${mode}): ${JSON.stringify(out)}`);
+    check(row, `${title} (${mode})`);
+  }
+};
+const P7_NO_LIMIT = '(iii) No limit on Room Rent/ICU charges applicable under this benefit provided the room rent charges are reasonable.';
+const P7_DEICTIC = 'The room rent limit under this cover is independent of the base Sum Insured room rent limit.';
+
+test('P7 optional scope: row 1 a deictic line after an all-caps optional benefits title is conditional, never addOn', async () => {
+  await p7Check('row 1', [['OPTIONAL BENEFITS (Plan A)', P7_NO_LIMIT]], 'No limit on Room Rent', (row, msg) => {
+    assert.equal(row.conditional, true, msg);
+    assert.notEqual(row.addOn, true, msg);
+  });
+});
+
+test('P7 optional scope: row 2 a deictic line after a numbered optional benefits heading is conditional', async () => {
+  await p7Check('row 2', [['5. Optional Benefits', P7_DEICTIC]], 'independent of the base', (row, msg) => assert.equal(row.conditional, true, msg));
+});
+
+test('P7 optional scope: row 3 a line under an optional title with no deictic phrase is not conditional', async () => {
+  await p7Check('row 3', [['5. Optional Benefits', 'Room rent limit is a single private room.']], 'single private room', (row, msg) => assert.notEqual(row.conditional, true, msg));
+});
+
+test('P7 optional scope: row 4 a deictic line with no optional title is not conditional', async () => {
+  await p7Check('row 4', [['This benefit is payable once per policy year within the room rent limit.']], 'payable once per policy year', (row, msg) => assert.notEqual(row.conditional, true, msg));
+});
+
+test('P7 optional scope: row 5 the scope never crosses a page', async () => {
+  await p7Check('row 5', [['5. Optional Benefits'], ['Room rent limit is not applicable under this benefit provided the charges are reasonable.']], 'not applicable under this benefit', (row, msg) => assert.notEqual(row.conditional, true, msg));
+});
+
+test('P7 optional scope: row 6 a base-section heading closes the scope', async () => {
+  await p7Check('row 6', [['Optional Covers', '4. Exclusions', 'Room rent limit does not apply to charges under this benefit provided the charges are reasonable.']], 'does not apply to charges under this benefit', (row, msg) => assert.notEqual(row.conditional, true, msg));
+});
+
+test('P7 optional scope: row 7 a sentence that mentions an optional cover never opens a scope', async () => {
+  await p7Check('row 7', [['v. Optional Cover “Smart Returns” and “Voluntary Deductible” cannot be opted together.', 'Room rent limit is waived under this cover when the sum insured benefit is payable.']], 'waived under this cover', (row, msg) => assert.notEqual(row.conditional, true, msg));
+});
+
+test('P7 optional scope: row 8 an AYUSH clause under a numbered heading stays unmarked and its text is unchanged', async () => {
+  const text = 'The Company shall indemnify medical expenses incurred for inpatient care treatment under Ayurveda in any AYUSH Hospital.';
+  await p7Check('row 8', [['4.2. AYUSH Treatment', text]], 'inpatient care treatment under Ayurveda', (row, msg) => {
+    assert.notEqual(row.conditional, true, msg);
+    assert.equal(row.line, text, msg);
+  }, 'Is AYUSH treatment under Ayurveda covered in a hospital?');
+});
+
+test('P7 optional scope: row 9 a room, board and nursing clause stays unmarked and its text is unchanged', async () => {
+  const text = '1. Room, Board & Nursing expenses are covered up to one percent of the Sum Insured per day in a hospital.';
+  await p7Check('row 9', [[text]], 'Room, Board & Nursing', (row, msg) => {
+    assert.notEqual(row.conditional, true, msg);
+    assert.equal(row.line, text, msg);
+  }, 'Are room board and nursing expenses covered per day?');
+});
+
+test('P7 optional scope: row 10 an optional title before an add-on list leaves addOn exactly as the add-on list rules set it', async () => {
+  const labelled = '1. Hospital Cash: Pays a fixed amount for each day of hospitalisation room rent limit benefit payable.';
+  const plain = 'Separately, the room rent limit is covered as stated in the schedule for the sum insured.';
+  const pages = [['5. Optional Benefits', 'The Policy offers following Add on Covers:', labelled, plain]];
+  for (const mode of ['ranked', 'floor']) {
+    const out = await p7Rows(pages, mode);
+    assert.equal(rowFor(out, 'Hospital Cash')?.addOn, true, `row 10 labelled (${mode}): ${JSON.stringify(out)}`);
+    assert.notEqual(rowFor(out, 'Separately')?.addOn, true, `row 10 plain (${mode}): ${JSON.stringify(out)}`);
+  }
+});

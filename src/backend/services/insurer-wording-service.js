@@ -55,7 +55,8 @@ const rankCache = new Map();
 //   (item-labelled or short) take its terms as context, and when any row is too short to stand alone today, the lead-in and its rows become one extra
 //   block window (same page, at most LINE_MAX), so "a. Aggregate Deductible b. Base Sum Insured ..." can be ranked as one line;
 // - conditional: a window that names another plan of the same product family ("Alpha Lite plan" when the product is "my Alpha Secure") or sits in an
-//   add-on list ("offers following Add on Covers:"). It is still sent, but chat labels it as another plan's or an add-on's text (FOR LEGAL REVIEW).
+//   add-on list ("offers following Add on Covers:"), or a line that scopes itself to a named optional benefit ("under this benefit") printed after an
+//   optional-benefits title on the same page (P7). It is still sent, but chat labels it as another plan's or an add-on's text (FOR LEGAL REVIEW).
 // - addOn (FIX-GR002): the narrowest add-on part of conditional (a labelled row of a list whose lead says its rows are add-ons, as in "offers
 //   following Add on Covers:"; never a plan name, an add-on heading's scope, a later row of another label kind, a block that joins one, or a line that only
 //   names a rider itself), so code can tell an add-on's cover line
@@ -69,6 +70,12 @@ const ADD_ON = /\badd[-\s]?ons?\b|\briders?\b/i;
 const ADD_ON_LIST = /\badd[-\s]?on\s+(?:covers?|benefits?)\b|\b(?:optional\s+)?riders?\s+(?:available|offered)\b/i;
 const PLAN_NAME = /\b((?:[A-Z][\w+]*\s+){0,3}[A-Z][\w+]*)\s+plan\b/g;
 const CTX_WEIGHT = 0.5;
+// P7: an optional-benefit section title ("5. Optional Benefits", "D. OPTIONAL COVERS", "Optional Benefit:"), as the whole window or an all-caps lead.
+const OPTIONAL_TITLE = line => /^\W*(?:(?:\d+(?:\.\d+)*|[A-Z])[.)]?\s+)?optional\s+(?:benefits?|covers?|add[-\s]?ons?)\s*[:–-]?\s*$/i.test(line)
+  || /^\W*(?:(?:\d+(?:\.\d+)*|[A-Z])[.)]?\s+)?OPTIONAL\s+(?:BENEFITS?|COVERS?)\b/u.test(line);
+// Only a line that scopes itself to the benefit ("under this benefit", "this cover") is marked; base text in the other column of the same page is not.
+const OPTIONAL_DEICTIC = /\bthis\s+(?:optional\s+)?(?:benefit|cover|add[-\s]?on)\b/i;
+const OPTIONAL_CLOSE = line => isHeadingWindow(line) && /\bexclusions?\b|\bgeneral\s+(?:terms|conditions)\b|\bclaims?\s+(?:procedure|process)\b|\bdefinitions?\b|\b(?:basic|base)\s+(?:benefits?|covers?)\b|^section\s+[a-z]\b/i.test(line);
 // A block never holds a phone, address or web value (an ombudsman or contact list): any 4+ digit run or a URL drops it.
 const BLOCK_VALUE = /\d{4,}|\d{3}\s\d{4}|https?:|www\./i;
 const labelKind = line => { const m = /^\s*(?:(\(?[ivx]{1,4}[.)])|(\(?[a-z][.)])|(\d{1,2}\.(?!\d))|(option\s+\d+)|([-*\u2022\u25aa]))\s/i.exec(line); return m ? m.findIndex((g, i) => i > 0 && g) : null; };
@@ -99,6 +106,7 @@ function rankedPack(key, body) {
   const windows = [];
   let heading = null;
   let list = null;
+  let optional = null;
   const flushBlock = () => {
     if (list && list.rows.some(row => !match(row.line)) && list.rows.length > 0) {
       let text = list.lead.line;
@@ -115,6 +123,8 @@ function rankedPack(key, body) {
   };
   for (const hit of all) {
     const line = hit.line;
+    if (optional !== null && (hit.page !== optional || OPTIONAL_CLOSE(line))) optional = null;
+    if (OPTIONAL_TITLE(line)) optional = hit.page;
     if (isHeadingWindow(line)) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; continue; }
     const short = !match(line);
     // A row of the open list: labelled (but not a sibling of a labelled lead-in, "b." after "a. ... table below"), short, or the first window after a
@@ -126,7 +136,7 @@ function rankedPack(key, body) {
     else flushBlock();
     const inList = list !== null;
     const planNames = otherPlanNames(line, productWords);
-    const conditional = (inList && list.conditional) || heading?.addOn === true || ADD_ON.test(line) || planNames.length > 0;
+    const conditional = (inList && list.conditional) || heading?.addOn === true || ADD_ON.test(line) || planNames.length > 0 || (optional !== null && OPTIONAL_DEICTIC.test(line));
     // addOn = a labelled row of an add-on list, with the same label kind as the list's first labelled row ("1.", "2." ...). WHY not the line's own
     // add-on word: a base-plan cover line that only names a rider is still the base plan. WHY not an add-on heading: a heading's scope runs to the
     // next numbered heading, so base-plan text after it would read as add-on text. WHY the same label kind: a "Notes:" row and an "a." line after
