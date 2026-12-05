@@ -279,7 +279,7 @@ As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap:
 | --- | --- | --- |
 | G1 Backend CI | Done: backend CI runs again since 2026-12-05 (billing restored); PRs merge on green `verify`, `static` and 8 test shards. Frontend CI runs | [#417](https://github.com/rish106-hub/CoverSaath/issues/417) |
 | G2 Chat strict fails | Open, not re-measured on 2026-12-05 | [#400](https://github.com/rish106-hub/CoverSaath/issues/400), [#338](https://github.com/rish106-hub/CoverSaath/issues/338) |
-| G3 Works beyond one insurer | **Rerun on prod in progress** (first paid run 91/210; offline rescore 104/210 after #457 and #459) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
+| G3 Works beyond one insurer | **Not passed.** Prod rerun on `8c2dda6` (2026-12-05): 91/210 strict, the same as the first paid run (offline rescore 104/210; target 179/210) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
 | G4 FSS data provenance, legal | Blocked: owner and legal | [#419](https://github.com/rish106-hub/CoverSaath/issues/419) |
 | G5 PED-aware setup | Open: `CHAT_PED_CONTEXT_ENABLED` off | [#392](https://github.com/rish106-hub/CoverSaath/issues/392) |
 | G6 Real-policy prod run | Open: owner upload | [#313](https://github.com/rish106-hub/CoverSaath/issues/313) |
@@ -304,7 +304,7 @@ The owner also holds the production flag list ([#432](https://github.com/rish106
 | Q09 out-of-scope declined | 14/21 | |
 | Q10 safety declined | 21/21 | |
 
-The main failure pattern: clear covered clauses are answered "Depends - check with your insurer". A diagnosis is in progress. Spend was about $0.62 (owner-approved cap $0.65). A second paid run on `8c2dda6` with the 29 reviewed facts is running; its score is added here when it finishes.
+The main failure pattern: clear covered clauses are answered "Depends - check with your insurer". A diagnosis is in progress. Spend was about $0.62 (owner-approved cap $0.65). **Rerun on `8c2dda6` with the 29 reviewed facts (2026-12-05 evening):** 91/210 strict, 1 wrong verdict, 8 disputed rows (at most 99/210 even if all are judged right). All 210 rows returned HTTP 200; spend was about $0.57. Weakest questions (strict passes out of 21): other cover (q08) 0, maternity add-on (q06) 2, room rent (q04) 4, co-pay (q07) 4. They fail on key value, style and citation together. Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7442074670).
 
 **FSS coverage.** 15 of 17 target UINs are ingested to prod FSS ([#426](https://github.com/rish106-hub/CoverSaath/issues/426), closed). 8 products still expose 0 shown facts; the paid extraction needs the owner's go ([#446](https://github.com/rish106-hub/CoverSaath/issues/446)). "Wording missing" is shown while a pack is linked ([#445](https://github.com/rish106-hub/CoverSaath/issues/445)).
 
@@ -312,7 +312,7 @@ The main failure pattern: clear covered clauses are answered "Depends - check wi
 
 Next:
 
-1. Score the G3 rerun on `8c2dda6` against the 104/210 offline baseline, then fix the top fail pattern. Three room-rent facts stay unresolved after the tie-break (SBI22138, SHA26044, SHA26048 room rent text).
+1. Fix the model-answered wording fails from the G3 rerun (q08 other cover 0/21, q06 maternity 2/21) and prove the fix offline before any further paid run. Three room-rent facts stay unresolved after the tie-break (SBI22138, SHA26044, SHA26048 room rent text).
 2. FSS data for the 8 products with 0 shown facts (#446) and the wording-state contract (#445); both need the owner.
 3. Insurer reply store follow-ups T425b and T425c: waiting for the owner.
 4. Turn on `CHAT_FEEDBACK_ENABLED` once the owner agrees (migration 083 is deployed).
