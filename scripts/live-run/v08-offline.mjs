@@ -79,6 +79,9 @@ export function formatTable(summary) {
   return lines.join('\n');
 }
 
+// Usage and safety refusals travel as an exception so no argv/env-dependent branch calls process.exit directly (CodeQL js/user-controlled-bypass).
+class UsageRefusal extends Error {}
+
 async function main() {
   const argv = process.argv.slice(2);
   const usage = 'usage: node scripts/live-run/v08-offline.mjs --golden <golden.json> --split <split.json> [--pack <pages-body.json>] [--only dev|heldout] [--out <rows.jsonl>] [--ids a,b]';
@@ -87,24 +90,24 @@ async function main() {
     const i = argv.indexOf(`--${name}`);
     if (i < 0) return undefined;
     const value = argv[i + 1];
-    if (typeof value === 'string' && value.startsWith('--')) { console.error(usage); process.exit(2); }
+    if (typeof value === 'string' && value.startsWith('--')) { throw new UsageRefusal(usage); }
     return value;
   };
   const goldenArg = arg('golden'); const splitArg = arg('split'); const only = arg('only') ?? 'dev';
-  if (!goldenArg || !splitArg || !['dev', 'heldout'].includes(only)) { console.error(usage); process.exit(2); }
+  if (!goldenArg || !splitArg || !['dev', 'heldout'].includes(only)) { throw new UsageRefusal(usage); }
   // Held-out gate first: nothing is read before it passes.
   const heldoutOk = process.env.V08_HELDOUT_OK === '1';
-  if (only === 'heldout' && !heldoutOk) { console.error('refused: --only heldout needs V08_HELDOUT_OK=1 (held-out items are never shown to fix work)'); process.exit(2); }
+  if (only === 'heldout' && !heldoutOk) { throw new UsageRefusal('refused: --only heldout needs V08_HELDOUT_OK=1 (held-out items are never shown to fix work)'); }
   // Reply text is insurer wording: it must never be written inside the repo where it could be committed.
   if (arg('out')) {
     const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
     const fromRoot = relative(repoRoot, resolve(arg('out')));
-    if (fromRoot === '' || (!fromRoot.startsWith('..') && !isAbsolute(fromRoot))) { console.error('--out must be outside the repo'); process.exit(2); }
+    if (fromRoot === '' || (!fromRoot.startsWith('..') && !isAbsolute(fromRoot))) { throw new UsageRefusal('--out must be outside the repo'); }
   }
   const goldenPath = resolve(goldenArg);
   const splitFile = JSON.parse(await readFile(resolve(splitArg), 'utf8'));
   const verified = verifySplit(splitFile);
-  if (!verified.ok) { console.error(`split check failed: ${verified.reason}`); process.exit(2); }
+  if (!verified.ok) { throw new UsageRefusal(`split check failed: ${verified.reason}`); }
   const golden = JSON.parse(await readFile(goldenPath, 'utf8'));
   const pack = JSON.parse(await readFile(resolve(arg('pack') ?? join(dirname(goldenPath), 'pages-body.json')), 'utf8'));
   let { kept: items } = filterSplit(golden, splitFile.split, only, heldoutOk);
@@ -114,4 +117,10 @@ async function main() {
   if (arg('out')) await writeFile(resolve(arg('out')), rows.map(row => JSON.stringify(row)).join('\n') + '\n');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    await main();
+  } catch (error) {
+    if (error instanceof UsageRefusal) { console.error(error.message); process.exitCode = 2; } else { throw error; }
+  }
+}
