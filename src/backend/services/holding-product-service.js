@@ -26,7 +26,7 @@ export { holdingsEnabled };
 export const REFERENCE_IMPORT_JOB_KIND = 'reference.import';
 export const DETECT_INSURER_JOB_KIND = 'holding.detect_insurer';
 export const REGISTRY_CACHE_KEY = 'registry/snapshot-v1';
-export const REGISTRY_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+export const REGISTRY_TTL_MS = 24 * 60 * 60 * 1000;
 export const EXPORT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_REGISTRY_PAGES = 50;
 const MAX_REGISTRY_PRODUCTS = 5000;
@@ -137,9 +137,18 @@ export function createHoldingProductService({
     return built;
   };
 
-  async function readRegistry() {
+  // A stale but validly signed snapshot is still served: a stale product list beats no list. It also queues one deduped refresh so
+  // products FSS imported since the snapshot become detection candidates. A refresh problem never fails the caller.
+  async function readRegistry(householdId) {
     const row = await referenceCache.get(REGISTRY_CACHE_KEY);
     if (!row || row.signature !== signatureFor(row.body)) return null;
+    if (row.fresh === false) {
+      try {
+        await enqueueRegistryRefresh(householdId);
+      } catch {
+        // Swallowed on purpose: the stale body below is the answer; the next read queues the refresh again.
+      }
+    }
     return row.body;
   }
 
@@ -177,7 +186,7 @@ export function createHoldingProductService({
   async function detect({ householdId, document }) {
     const text = await firstPagesText(document);
     if (text === null) throw coded('HOLDING_DOCUMENT_NOT_READABLE', 'The document text is not available yet.', 409);
-    const registry = await readRegistry();
+    const registry = await readRegistry(householdId);
     if (!registry) {
       await enqueueRegistryRefresh(householdId);
       throw coded('HOLDING_REGISTRY_UNAVAILABLE', 'The product list is not ready yet. Try again shortly.', 503, { retryable: true });
@@ -220,7 +229,7 @@ export function createHoldingProductService({
       if (fragment.length < 2 || fragment.length > 80 || fragment.split(' ').length > 8) {
         throw coded('HOLDING_PRODUCT_SEARCH_INVALID', 'Type 2 to 80 characters of the product name.', 400);
       }
-      const registry = await readRegistry();
+      const registry = await readRegistry(holding.householdId);
       if (!registry) {
         await enqueueRegistryRefresh(holding.householdId);
         throw coded('HOLDING_REGISTRY_UNAVAILABLE', 'The product list is not ready yet. Try again shortly.', 503, { retryable: true });
@@ -274,7 +283,7 @@ export function createHoldingProductService({
       try {
         const product = (await reference().read('products.get', { productId: candidateId })).data;
         // The insurer name comes from the cached registry snapshot (FSS has no name-search route). No snapshot yet: ask again later.
-        const registry = await readRegistry();
+        const registry = await readRegistry(holding.householdId);
         if (!registry) {
           await enqueueRegistryRefresh(holding.householdId);
           throw coded('HOLDING_REGISTRY_UNAVAILABLE', 'The product list is not ready yet. Try again shortly.', 503, { retryable: true });
