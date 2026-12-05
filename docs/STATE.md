@@ -8,12 +8,12 @@ Condensed 2026-12-01 from `docs/iterations/LATEST.md`, README sections 2-4 and t
 - `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it. ADRs were deleted on 2026-12-03; a code comment such as "ADR 0013 D3" points to `git show 95620e90fa9e4fa67479f89ef87dbc2e39517eb7:docs/reference/adr/<file>`. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
 - Facts here carry a date. A fact that disagrees with code or a test is stale: trust the code and fix this file.
 
-## 2. Production (as of 2026-12-01)
+## 2. Production (as of 2026-12-05)
 
 - **Live for real users since 2026-11-29.** Production holds real personal data. Everything outside the production database stays synthetic: code, logs, prompts, fixtures, tests, commits, local databases. Never copy production rows to a laptop or into a chat.
 - **Hosting: AWS only**, region `ap-southeast-2`, two EC2 hosts with Elastic IPs and a local PostgreSQL 17 (pgvector) each (ADR 0043 and its addendum). API host `ssh coversaath-syd`: container `coversaath-api` (API process, job worker and ClamAV under one entrypoint that stops all three if one stops), container `coversaath-web` (the app and its BFF, loopback port 3200), Caddy on 80/443, PostgreSQL container `coversaath-db`. FSS host `ssh coversaath-fss`: insurance-data-api plus its worker and PostgreSQL behind Caddy. Fly is retired (machines stopped 2026-11-28); never deploy, migrate or set secrets there. Runbook: `docs/reference/runbooks/aws-ec2.md`.
 - **Deploys** need an explicit owner "deploy now". Migrations are not run by the start script: after a change that adds one, run `sudo /opt/coversaath/local-db.sh` on the API host (safe to repeat, keeps data and keys). A new migration needs owner approval per environment.
-- **Migrations**: 001 to 082 (079 `holding_members_refresh_marker`, 080 `chat_turn_outcome`, 081 `chat_turn_feedback`, 082 `chat_nps_prompts`; applied on prod 2026-12-02). Append-only: CI fails any edit of an existing migration.
+- **Migrations**: 001 to 084 (083 `insurer_replies`, 084 `reviewed_product_terms`; both applied on prod 2026-12-05). Append-only: CI fails any edit of an existing migration.
 - **Model**: Gemini is active. The prod chat model is `gemini-3.6-flash` (switched from 3.8 on 2026-12-01: 3.8 timed out), an env override of the code default in `src/integrations/gemini/index.js:7`; check `provider_calls.model` before any model fix. Eval budget is a $3 hard cap (held amounts count until RM1.2 releases them). `CHAT_DAILY_BUDGET_USD` (default 0.5) caps production chat per household per day.
 - **Flags**: every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). The names that were on in production at the 2026-11-15 import: `HOLDINGS_ENABLED`, `MEMORY_ENABLED`, `CHAT_ENABLED`, `CHAT_MODEL_ENABLED`, `SARVAM_OCR_ENABLED`, `POLICY_FACTS_ENABLED`, `REFERENCE_DATA_ENABLED`, `DOCUMENT_READBACK_ENABLED`. Later changes (router, memory-first, payments, view route, question bank) are not recorded here: RM0.2 reads the real list from the host (names and on/off only).
 - **Reference data on prod** (2026-11-15 import, owner approved): 61 insurers, 1,935 products, 274 UIN exports in the registry snapshot.
@@ -95,6 +95,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-05 | FS1 reviewed insurer terms (#467, #469, #470, #472) and chat fixes (#466, #468, #471) deployed as `8c2dda6` (tag `v2026.12.05`), migration 084; `REVIEWED_TERMS_ENABLED` on; 29 reviewed facts imported; G3 paid rerun running |
 | 2026-12-05 | Prod deployed (7842712 / f73aec8 / b46e3a6, migration 083); #455 "Rs." split fix; #457 V08 scorer: claim line and exclusion-code fold (offline G3 91 -> 103/210); legal gates closed |
 | 2026-12-04 | #414 chat strict fixes deployed (dba9006); `CHAT_CLAUSE_VERDICT_ENABLED` on; prod strict retest 18/20 (open: gr002, n036; issue #400) |
 | 2026-12-01 | #339 RM0.1 docs sync; #337 roadmap 2026-12 (owner "rec all"); chat reliability continues as RM1 (issue #338) |
@@ -113,7 +114,7 @@ Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/it
 ## 8. In flight 2026-12-05 (handoff; launch target 2026-12-07)
 
 - **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop). It lists the state, the WIP designs, the backlog and the rules.
-- **Production** runs backend 7842712, frontend f73aec8 and FSS b46e3a6 (deployed 2026-12-05, smoke passed, migration 083 applied). `origin/main` is ahead only by #457 (eval scorer, nothing to deploy).
+- **Production** runs backend 8c2dda6 (tag v2026.12.05, migration 084), frontend f73aec8 and FSS b46e3a6 (deployed 2026-12-05, health and ready 200). `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts.
 - **Launch gate G3 (#418), chat accuracy:** the last paid run scored 91/210 strict (43%). The offline rescore after #457 gives 103/210 (49%). The target is 85%. Causes and ranked fixes: `~/fss-ingest/plan/g3-fail-diagnosis.md`.
   - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
   - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).

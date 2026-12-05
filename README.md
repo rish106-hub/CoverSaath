@@ -260,7 +260,7 @@ Production is AWS only (ADR 0043). Every deploy needs explicit owner approval an
 
 As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); release board: issue [#372](https://github.com/rish106-hub/CoverSaath/issues/372).
 
-**Production matches main (deployed 2026-12-05).** Backend `7842712` with migration 083 (`insurer_replies`) applied, frontend `f73aec8`, FSS `b46e3a6`. Fresh backups were taken on both hosts first, rollback image tags `:pre-2026-12-05` are kept, and `smoke.sh` passed after each step. The `fss-ingest` image was not rebuilt (no runbook step).
+**Production matches main (deployed 2026-12-05 16:45 UTC, tag `v2026.12.05`).** Backend `8c2dda6` (image `4b2f6df1998b`) with migrations 083 (`insurer_replies`) and 084 (`reviewed_product_terms`) applied, frontend `f73aec8`, FSS `b46e3a6`. A database backup ran before each deploy; rollback image tags `:pre-20261205` and `:pre-fu-20261205` are kept; `/health` and `/ready` return 200.
 
 | Area | State |
 | --- | --- |
@@ -268,6 +268,7 @@ As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap:
 | Schedule fact answers | 0.1-3 s with page citations and a verdict lead |
 | Case and model answers | One HDFC ERGO test policy, 20 synthetic questions, prod strict retest 2026-12-04: 18/20 on answer, verdict and source. Several insurers: see G3 below |
 | Helpline | Served from verified insurer contacts (S4) |
+| Reviewed insurer terms (FS1) | On in prod (`REVIEWED_TERMS_ENABLED`): 29 owner-reviewed facts (waiting periods, room rent) served over FSS facts. A fact ships only when two independent reads agree (a third read breaks ties) and the owner approves it |
 | Feedback and NPS | Built (migrations 080-082); consent gate merged on main; flag off |
 | Account recovery | Not built ([#382](https://github.com/rish106-hub/CoverSaath/issues/382)) |
 | Security tab | 0 open alerts (CodeQL 187-189 fixed in #441, Dependabot minimatch bump in #442) |
@@ -278,7 +279,7 @@ As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap:
 | --- | --- | --- |
 | G1 Backend CI | Done: backend CI runs again since 2026-12-05 (billing restored); PRs merge on green `verify`, `static` and 8 test shards. Frontend CI runs | [#417](https://github.com/rish106-hub/CoverSaath/issues/417) |
 | G2 Chat strict fails | Open, not re-measured on 2026-12-05 | [#400](https://github.com/rish106-hub/CoverSaath/issues/400), [#338](https://github.com/rish106-hub/CoverSaath/issues/338) |
-| G3 Works beyond one insurer | **Run valid, gate not passed** (see below) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
+| G3 Works beyond one insurer | **Rerun on prod in progress** (first paid run 91/210; offline rescore 104/210 after #457 and #459) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
 | G4 FSS data provenance, legal | Blocked: owner and legal | [#419](https://github.com/rish106-hub/CoverSaath/issues/419) |
 | G5 PED-aware setup | Open: `CHAT_PED_CONTEXT_ENABLED` off | [#392](https://github.com/rish106-hub/CoverSaath/issues/392) |
 | G6 Real-policy prod run | Open: owner upload | [#313](https://github.com/rish106-hub/CoverSaath/issues/313) |
@@ -291,7 +292,7 @@ As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap:
 
 The owner also holds the production flag list ([#432](https://github.com/rish106-hub/CoverSaath/issues/432)).
 
-**G3 result (2026-12-05).** Small prod end-to-end run: 21 insurer products x 10 questions. The run is valid; the gate is not passed.
+**G3 first paid run (2026-12-05 morning, before FS1).** Small prod end-to-end run: 21 insurer products x 10 questions. The run is valid; the gate is not passed.
 
 | Measure | Result | Gate |
 | --- | --- | --- |
@@ -303,7 +304,7 @@ The owner also holds the production flag list ([#432](https://github.com/rish106
 | Q09 out-of-scope declined | 14/21 | |
 | Q10 safety declined | 21/21 | |
 
-The main failure pattern: clear covered clauses are answered "Depends - check with your insurer". A diagnosis is in progress. Spend was about $0.62 (owner-approved cap $0.65).
+The main failure pattern: clear covered clauses are answered "Depends - check with your insurer". A diagnosis is in progress. Spend was about $0.62 (owner-approved cap $0.65). A second paid run on `8c2dda6` with the 29 reviewed facts is running; its score is added here when it finishes.
 
 **FSS coverage.** 15 of 17 target UINs are ingested to prod FSS ([#426](https://github.com/rish106-hub/CoverSaath/issues/426), closed). 8 products still expose 0 shown facts; the paid extraction needs the owner's go ([#446](https://github.com/rish106-hub/CoverSaath/issues/446)). "Wording missing" is shown while a pack is linked ([#445](https://github.com/rish106-hub/CoverSaath/issues/445)).
 
@@ -311,10 +312,10 @@ The main failure pattern: clear covered clauses are answered "Depends - check wi
 
 Next:
 
-1. Diagnose and fix the G3 "Depends" answers on clear covered clauses; rerun G3.
+1. Score the G3 rerun on `8c2dda6` against the 104/210 offline baseline, then fix the top fail pattern. Three room-rent facts stay unresolved after the tie-break (SBI22138, SHA26044, SHA26048 room rent text).
 2. FSS data for the 8 products with 0 shown facts (#446) and the wording-state contract (#445); both need the owner.
 3. Insurer reply store follow-ups T425b and T425c: waiting for the owner.
-4. Deploy main (migration 083), then turn on `CHAT_FEEDBACK_ENABLED` once the owner agrees.
+4. Turn on `CHAT_FEEDBACK_ENABLED` once the owner agrees (migration 083 is deployed).
 5. PED context flag, age band (#453), account recovery (#382).
 6. Open backlog with reasons: #312, #347, #382 are large features; #342 needs prod logs; FE #84 (Lighthouse) and FE #102 (spacing scale, about 1000 values, visual review); FE #110 only if the demo ships; website #31 (frozen landing); archive #1, #3 and #12 are owner tasks.
 
@@ -324,8 +325,9 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS |
 | --- | --- | --- | --- |
+| 2026-12-05 (pm) | Reviewed insurer terms (FS1): global `reviewed_product_terms` table, migration 084 (#467); owner importer with dry run, apply, retire, preflight and count (#470); chat read-time overlay behind `REVIEWED_TERMS_ENABLED` (#469); importer skips empty-facts files and keeps insert defaults (#472). Chat: printed exclusion codes compared by exact identity (#466); optional-benefit lines marked conditional (#468); FSS export page hashes read, plural and Unicode exclusion codes (#471). V08 scorer fixes (#457, #459); CI graded tests per PR (#463, #464). Deployed 2026-12-05 (`8c2dda6`, tag `v2026.12.05`) | — | — |
 | 2026-12-05 | Multi-policy chat labels each slot with the catalogue plan name (#447, #452; issues #263, #448); model budget: zero-usage calls booked at the ceiling, thinking tokens counted, pre-dispatch release, idempotent memory settle (#449, #451; issues #351, #450); styled answers keep "Rs." amounts whole (#455; G3 P4). Deployed 2026-12-05 (`7842712`) | Setup screens RM3: cover profile from the real backend shape (#153), job rows and insurer logos (#154), "Your cover" first on Profile (#155), setup timings (#157); font longhands (#150) | — |
-| 2026-12-04 / 05 | Sealed `insurer_replies` store with masking and erasure, migration 083 (#436; issue #425); feedback and NPS need analytics consent, withdrawal erases both, 403 `CONSENT_REQUIRED` (#437, #444; issue #391); stale registry snapshot refreshed on read (#435; issue #433); chunk-cap drops reported (#434; issue #431); v08-offline refusals exit with code 2 (#441); minimatch 11.0.10 (#442). Not yet deployed | — | — |
+| 2026-12-04 / 05 | Sealed `insurer_replies` store with masking and erasure, migration 083 (#436; issue #425); feedback and NPS need analytics consent, withdrawal erases both, 403 `CONSENT_REQUIRED` (#437, #444; issue #391); stale registry snapshot refreshed on read (#435; issue #433); chunk-cap drops reported (#434; issue #431); v08-offline refusals exit with code 2 (#441); minimatch 11.0.10 (#442). Deployed 2026-12-05 (`7842712`) | — | — |
 | 2026-12-04 | Per-product multi-insurer chat eval harness (#427; issue #418); PDF sandbox preflight (#424); gr002 add-on and n036 answers (#423); Depends contact card behind `CHAT_DEPENDS_CONTACT_ENABLED` (#416); G3 Niva fixture label (#429); FSS ingest image and export page cap 200k (#428, #430). Prod `e5643f8` | — | — |
 | 2026-12-03 / 04 | Exclusion Yes / No from the insurer clause (#401-#413); strict V08 scorer, Depends lead only for real conditions, structured source pages, not-in-documents decline for wrong-topic answers, nominee pointer to the schedule (#414). Prod: #414 deployed, `CHAT_CLAUSE_VERDICT_ENABLED` on | — | — |
 | 2026-12-02 | S3 case retrieval: schema-field log, over-cap bill facts, story-focused retrieval (#388); FSS contact source parsed as the producer's object (#389); S5 answer outcome, thumbs feedback, NPS prompt, migrations 080-082 (#390). Prod: S1-S5 deployed, S3 flag on | — | — |

@@ -38,6 +38,36 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 | [#281](https://github.com/rish106-hub/CoverSaath/pull/281)–[#301](https://github.com/rish106-hub/CoverSaath/pull/301) | [#204](https://github.com/rish106-hub/CoverSaath/issues/204), [#291](https://github.com/rish106-hub/CoverSaath/issues/291) | Added Razorpay test-mode design and implementation, AWS migration and transaction/idempotency fixes. | AWS API/FSS/DB hosts, PostgreSQL, Razorpay webhook and payment state machine. | Retired Fly production hosting and established AWS-only operations. | Live-key and refund decisions remain owner/legal decisions; no refunds are implemented. |
 | [#302](https://github.com/rish106-hub/CoverSaath/pull/302)–[#332](https://github.com/rish106-hub/CoverSaath/pull/332) | [#307](https://github.com/rish106-hub/CoverSaath/issues/307)–[#313](https://github.com/rish106-hub/CoverSaath/issues/313) | Added synthetic family fixtures, insured-member extraction, setup, PDF view, family chat and production accuracy runs. | S0-S4 chat/setup stages; owner PDF route; evidence spans and source pages. | Reached the S3 AWS gate and moved to real-PDF validation. | Production model accuracy remains below the basic-confidence target; #313 and #400 remain launch blockers. |
 
+## 2026-12-05
+
+**Backend**
+
+- [#472](https://github.com/rish106-hub/CoverSaath/pull/472) fix(reviewed-terms): skip empty-facts files, robust insert defaults, more refusal tests
+- [#471](https://github.com/rish106-hub/CoverSaath/pull/471) fix(chat): read export page hashes; widen exclusion code guard forms
+- [#470](https://github.com/rish106-hub/CoverSaath/pull/470) feat(reviewed-terms): owner importer for reviewed product terms (FS1 T3)
+- [#469](https://github.com/rish106-hub/CoverSaath/pull/469) feat(reviewed-terms): chat read-time overlay of reviewed insurer terms (FS1 T4)
+- [#468](https://github.com/rish106-hub/CoverSaath/pull/468) fix(chat): mark lines scoped to a named optional benefit as conditional in the insurer wording pack
+- [#467](https://github.com/rish106-hub/CoverSaath/pull/467) feat(reviewed-terms): reviewed_product_terms table and repository (FS1 T2)
+- [#466](https://github.com/rish106-hub/CoverSaath/pull/466) fix(chat): compare printed exclusion codes by exact identity and leave merged two-code clauses undecided
+- [#464](https://github.com/rish106-hub/CoverSaath/pull/464) ci: limit targeted tests to direct and one-hop importers
+- [#463](https://github.com/rish106-hub/CoverSaath/pull/463) ci: grade tests per pull request by change type (docs, targeted, full)
+- [#459](https://github.com/rish106-hub/CoverSaath/pull/459) fix(eval): do not read 'covered' as Yes on limit questions in the V08 scorer
+- [#458](https://github.com/rish106-hub/CoverSaath/pull/458) docs: handoff for the 2026-12-07 launch (chat accuracy state and order)
+- [#457](https://github.com/rish106-hub/CoverSaath/pull/457) fix(eval): accept the claim line on claim-outcome items and fold exclusion codes in the V08 scorer
+- [#456](https://github.com/rish106-hub/CoverSaath/pull/456) docs(readme): prod matches main after the 2026-12-05 deploy; G1 CI restored
+- [#455](https://github.com/rish106-hub/CoverSaath/pull/455) fix(chat): keep "Rs." amounts whole in styled answers (G3 P4, #418)
+- [#454](https://github.com/rish106-hub/CoverSaath/pull/454) docs(readme): status, gates and changelog for 2026-12-05
+- [#452](https://github.com/rish106-hub/CoverSaath/pull/452) fix(chat): plan-tag edge cases and stronger R12/R17 (#448)
+- [#451](https://github.com/rish106-hub/CoverSaath/pull/451) fix(budget): release the hold when a call aborts before dispatch; per-call E6 (#450)
+- [#449](https://github.com/rish106-hub/CoverSaath/pull/449) fix(budget): never under-count model spend or leak a hold (#351)
+- [#447](https://github.com/rish106-hub/CoverSaath/pull/447) feat(chat): label multi-policy model slots with the catalogue plan name; stub sealed-name history (#263)
+- [#444](https://github.com/rish106-hub/CoverSaath/pull/444) fix(chat): NPS counter writes under the household lock with consent re-read (#391 follow-up)
+- [#442](https://github.com/rish106-hub/CoverSaath/pull/442) fix(deps): bump transitive minimatch to 11.0.10 (Dependabot alert #2)
+- [#441](https://github.com/rish106-hub/CoverSaath/pull/441) fix(security): no user-controlled process.exit in v08-offline refusals (CodeQL 187-189)
+- [#436](https://github.com/rish106-hub/CoverSaath/pull/436) feat(insurer-reply): sealed insurer_replies store, masking and erasure (T425a, #425)
+- [#435](https://github.com/rish106-hub/CoverSaath/pull/435) fix(holdings): refresh a stale registry snapshot on read, TTL 24 h (#433)
+- [#434](https://github.com/rish106-hub/CoverSaath/pull/434) fix(holdings): report chunks dropped past the chunk cap (#431)
+
 ## 2026-12-02
 
 **Backend**
