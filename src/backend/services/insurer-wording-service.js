@@ -15,6 +15,8 @@ import { signatureFor } from './reference-data-port.js';
 // (current document_processing grant); a revoked household has no holding, no link and no cached facts left to read through.
 
 const MAX_HOLDINGS = 5;
+// Plan names are read for every holding a chat turn can span (chat's own MAX_HOLDINGS), not only the few whose wording is read.
+const PLAN_NAME_HOLDINGS = 20;
 const LINE_MAX = 600;
 // Lines that clear the floor are collected (up to this many per pack) and ranked, so the best lines win, not the first ones printed.
 const CANDIDATES_MAX = 60;
@@ -257,6 +259,27 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       }
       return null;
     },
+    /**
+     * Map<holdingId, { productName: string | null }>: the public catalogue plan name of the cached insurer pack each holding is linked to (#263).
+     * Same checks as linesFor (link of this household, holding exists with a document, document still readable, pack verifies); a holding that fails
+     * one is absent. The name is the pack's product name, never the sealed or typed profile name. No model, nothing stored, never throws for a missing link or pack.
+     */
+    async planNamesFor({ householdId, holdingIds }) {
+      const names = new Map();
+      if (typeof householdId !== 'string' || !Array.isArray(holdingIds)) return names;
+      for (const holdingId of holdingIds.slice(0, PLAN_NAME_HOLDINGS)) {
+        const link = await fssHandoffs.linkFor(holdingId);
+        if (!link || link.householdId !== householdId || !link.versionId) continue;
+        const holding = await holdingRepository.getHolding({ householdId, holdingId });
+        if (!holding?.documentId) continue;
+        const readable = await holdingRepository.readableDocuments({ householdId, documentIds: [holding.documentId] });
+        if (!readable.has(holding.documentId)) continue;
+        const body = await readInsurerPack({ referenceCache, versionId: link.versionId });
+        if (!body) continue;
+        names.set(holdingId, { productName: typeof body.product?.productName === 'string' ? body.product.productName : null });
+      }
+      return names;
+    },
     /** [{ chunkId, versionId, holdingId, page, line }] for the question, at most `limit`, best effort. Never throws for a missing link, pack or line. */
     async linesFor({ householdId, holdingIds, question, limit = 2, mode = 'floor' }) {
       const found = [];
@@ -294,6 +317,16 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
         const { conditionalLines, addOnLines } = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
         for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit: conditionalLines.has(hit.line) ? { ...hit, conditional: true, ...(addOnLines.has(hit.line) ? { addOn: true } : {}) } : hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
       }
+      // Cross-pack dedupe keeps one copy of a sentence printed in several packs; every holding that prints it is remembered here, so the caller can
+      // name all their plans on that one line (#263). Rejected: keeping a copy per holding, which spends the shared character budget twice.
+      const holdersOf = new Map();
+      for (const { hit, holdingId } of candidates) {
+        const key = lineDedupeKey(hit.line);
+        const holders = holdersOf.get(key) ?? [];
+        if (!holders.includes(holdingId)) holders.push(holdingId);
+        holdersOf.set(key, holders);
+      }
+      const alsoOf = (line, holdingId) => { const others = (holdersOf.get(lineDedupeKey(line)) ?? []).filter(id => id !== holdingId); return others.length > 0 ? { alsoHoldingIds: others } : {}; };
       if (ranked) {
         candidates.sort((a, b) => b.score - a.score || a.order - b.order);
         const seenRanked = new Set();
@@ -302,7 +335,7 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
           const key = lineDedupeKey(hit.line);
           if (seenRanked.has(key)) continue;
           seenRanked.add(key);
-          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}), ...(addOn ? { addOn: true } : {}) });
+          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}), ...(addOn ? { addOn: true } : {}), ...alsoOf(hit.line, holdingId) });
         }
         return found;
       }
@@ -310,7 +343,7 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       candidates.sort((a, b) => b.rank.matched - a.rank.matched || a.rank.firstHit - b.rank.firstHit || a.order - b.order);
       const seen = new Set();
       const unique = candidates.filter(({ hit }) => { const key = lineDedupeKey(hit.line); if (seen.has(key)) return false; seen.add(key); return true; });
-      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), ...(hit.conditional ? { conditional: true } : {}), ...(hit.addOn ? { addOn: true } : {}) });
+      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), ...(hit.conditional ? { conditional: true } : {}), ...(hit.addOn ? { addOn: true } : {}), ...alsoOf(hit.line, holdingId) });
       for (const candidate of unique) { if (found.length >= limit) break; found.push(view(candidate)); }
       // G9: one benefit line and one exclusion line that carry the question's terms equally say opposite things. Both are kept (the best of each kind),
       // so the answer never silently picks one side; the caller words the conflict.
