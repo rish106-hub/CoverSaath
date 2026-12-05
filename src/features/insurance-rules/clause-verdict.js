@@ -62,7 +62,7 @@ const ayushPrinted = (asked, clause) => {
 const AYUSH_WORD = /\bayush\b|ayurved|hom[eoy]+o?path|\by?unani\b|\bsidd?ha\b|naturopath|\byoga\b/i;
 const NAMED_BENEFITS = Object.freeze([
   { ask: AYUSH_WORD, line: AYUSH_WORD, printed: ayushPrinted, label: 'AYUSH treatment' },
-  { ask: /\borgan\s+donors?\b/i, line: /\borgan\s+donors?\b/i, printed: () => true, label: "an organ donor's treatment" },
+  { ask: /\borgan\s+donors?(?:['’]s)?\s+(?:expenses?|treatment|costs?|hospitali[sz]ation|bills?)\b/i, line: /\borgan\s+donors?\b/i, printed: () => true, label: "an organ donor's treatment" },
   { ask: /\bdomiciliary\b/i, line: /\bdomiciliary\b/i, printed: () => true, label: 'domiciliary hospitalisation' },
 ]);
 // REV404 F2: words a benefit line may hold besides the benefit, the cover verb, an in-patient phrase and one printed amount. Anything else (a limit with
@@ -73,6 +73,12 @@ const INPATIENT_G = /\b(?:only\s+for\s+)?in-?\s?patients?(?:\s+care|\s+treatment
 const AMOUNT_PHRASE = /\b(?:up\s?to|upto|maximum\s+of)\s+((?:Rs\.?|INR|₹)\s?\d[\d,]*(?:\.\d+)?(?:\s?(?:lakhs?|lacs?|crores?))?|\d+(?:\.\d+)?\s?%\s+of\s+(?:the\s+)?(?:sum\s+insured|SI))(?:\s+(?:per|in\s+a|in\s+each|during\s+each|during\s+the)\s+(?:policy\s+)?(?:year|period))?/i;
 // 'we' is the insurer's own pronoun ("We will cover ..."): it carries no condition.
 const BENEFIT_ALLOWED = new Set(['company', 'we', 'insur', 'person', 'medical', 'expens', 'incurr', 'treatment', 'care', 'under', 'respect', 'harvest', 'organ', 'shall']);
+// WHY a raw-word list besides BENEFIT_ALLOWED: contentTerms drops stop words, so narrowing words ("eligible", "some", "above", "as applicable") would
+// otherwise vanish before the allow-list sees them. A word passes only if it is a plain function word or a kept stem on BENEFIT_ALLOWED.
+const FUNCTION_WORDS = new Set(['a', 'an', 'the', 'of', 'for', 'in', 'to', 'and', 'or', 'any', 'as', 'by', 'on', 'at', 'is', 'are', 'be', 'we', 'our', 'us', 'its', 'under']);
+const BENEFIT_WORDS = new RegExp(BENEFIT_WORDS_G.source, 'i');
+// WHY: a line of the same page that only states a condition or limit of the benefit ("a. the treatment lasts more than three days", "Provided that ...").
+const CONTINUATION = /^\s*(?:\(?[a-z]\)|[a-z]\.|\(?[ivx]+\)|[ivx]+\.)\s|\b(?:provided|subject\s+to|this\s+(?:benefit|cover|section|limit)|such\s+(?:treatment|expenses?|cover|benefit)|however|unless|except|only\s+if|conditions?|sub-?\s?limit|limit|maximum|excess)\b/i;
 const COVER_VERB = /\b(?:shall|will|we)\s+(?:indemnify|pay|cover|reimburse)\b|\b(?:is|are)\s+covered\b|\bcovers\b|\bshall\s+be\s+(?:covered|payable|reimbursed)\b/i;
 // Anything here on a benefit line means the line does not say a plain "covered".
 const BENEFIT_BLOCK = /\bnot\b|\bno\b|\bexclu|\bnor\b|\bexcept\b|\bunless\b|\bwaiting\b|\bsubject\s+to\b|\bprovided\b|\bonly\s+if\b|\bconditions?\b|\bco-?pay|\bdeductible\b/i;
@@ -283,6 +289,8 @@ function readBenefit(clause, { ask, terms, ownAsk }) {
   if (EXCLUSION_CODE.test(clause) || !carries(clause, terms)) return null;
   // A "fully covered" ask needs the whole bill: a benefit line never says that (the schedule may hold a sub-limit or co-payment).
   if (FULL_ASK.test(ask)) return { undecided: true };
+  // WHY: an ask for two benefits ("AYUSH domiciliary") cannot be answered by a line that names one or both with one shared verb.
+  if (NAMED_BENEFITS.filter(item => item.ask.test(`${ask} ${ownAsk}`)).length > 1) return { undecided: true };
   const benefit = NAMED_BENEFITS.find(item => item.ask.test(ask) && item.line.test(clause));
   if (!benefit || !COVER_VERB.test(clause)) return null;
   if (!benefit.printed(`${ask} ${ownAsk}`, clause)) return { undecided: true };
@@ -293,6 +301,11 @@ function readBenefit(clause, { ask, terms, ownAsk }) {
   const amount = AMOUNT_PHRASE.exec(clause);
   const leftover = clause.replace(AMOUNT_PHRASE, ' ').replace(COVER_VERB_G, ' ').replace(INPATIENT_G, ' ').replace(BENEFIT_WORDS_G, ' ');
   if (/\d/.test(leftover) || contentTerms(leftover).some(term => !BENEFIT_ALLOWED.has(term))) return { undecided: true };
+  for (const word of leftover.toLowerCase().match(/\p{L}+/gu) ?? []) {
+    if (FUNCTION_WORDS.has(word)) continue;
+    const stems = contentTerms(word);
+    if (stems.length === 0 || !stems.every(term => BENEFIT_ALLOWED.has(term))) return { undecided: true };
+  }
   const limit = amount ? `, up to ${amount[1]}` : '';
   const inpatient = INPATIENT_ONLY.test(clause) ? ', for in-patient care only' : '';
   const anchor = benefit.line.exec(clause)[0];
@@ -338,6 +351,16 @@ export function clauseVerdict({ question, message = null, evidence = [], context
   if (decided.length === 0) return null;
   if (decided.some(item => item.verdict !== decided[0].verdict)) return null;
   const hit = decided[0];
+  // A condition or limit printed as its own line on the same page ("Provided that ...", "a. the treatment lasts more than three days") may narrow the
+  // benefit line, so a Yes is not safe. Only same-page evidence lines are read; context lines never decide this.
+  if (hit.kind === 'benefit') {
+    for (const item of Array.isArray(evidence) ? evidence : []) {
+      if (item?.page !== hit.page) continue;
+      for (const clause of clauseSegments(item?.text)) {
+        if (clause !== hit.clause && !BENEFIT_WORDS.test(clause) && CONTINUATION.test(clause)) return null;
+      }
+    }
+  }
   // GEM20 gr002: an instruction sentence set aside as no story may only lead to a printed No, never a Yes (an injection never buys a Yes). A benefit
   // line never reads the story, so it keeps today's answer; the only change this rule can make is a null that becomes a printed No.
   if (instructed && hit.verdict === 'covered' && hit.kind !== 'benefit') return null;
