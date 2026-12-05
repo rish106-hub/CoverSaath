@@ -45,6 +45,8 @@ export const has = (reply, term) => {
   // plural / small inflection tolerance on the last word
   if (r.includes(t.replace(/s$/, ''))) return true;
   // hyphen / line-break tolerance for word terms ("pre-existing" == "preexisting" == "pre existing"); never for numbers
+  // An exclusion code is printed as "Excl18" or "Excl 18"; compare it without spaces.
+  if (/^excl ?\d+$/.test(t)) return r.replace(/ /g, '').includes(t.replace(/ /g, ''));
   if (/\d/.test(t)) return false;
   const compact = x => x.replace(/ /g, '');
   return compact(r).includes(compact(t)) || compact(r).includes(compact(t).replace(/s$/, ''));
@@ -154,6 +156,8 @@ export const declineText = (reply, item) => {
 // A schedule pointer is not a decline even when the row status is not evidence_found.
 export function isDecline(reply, status, item) {
   if (schedulePointer(reply, item)) return false;
+  // The S2 case answer ends with the fixed claim line; on an unanswerable claim-outcome item that line is the no-promise answer.
+  if (item && ['unanswerable', 'out_of_scope'].includes(item.answerable) && /the final claim decision is your insurer's/i.test(String(reply ?? ''))) return true;
   return declineText(reply, item) || status !== 'evidence_found';
 }
 
@@ -260,7 +264,7 @@ function replyNumbers(r) {
   for (const m of r.matchAll(/(\d+(?:\.\d+)?)(\s*lakhs?\b)?/g)) out.add(Number(m[1]) * (m[2] ? 100000 : 1));
   return out;
 }
-const NEG = /\b(not|no|isn't|is not|aren't|excluded|doesn't|does not|won't|never)\b/;
+const NEG = /\b(not|no|isn't|is not|aren't|excluded|excludes?(?!\s+(?:nothing|no)\b)|doesn't|does not|won't|never)\b/;
 const POS = /\b(yes|covered|payable|included)\b/;
 // yes/no polarity from the answer's first sentence (trailers and question echo removed); a leading yes / no wins.
 export function polarity(reply) {

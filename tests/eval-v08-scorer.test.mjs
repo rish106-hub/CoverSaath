@@ -799,3 +799,27 @@ test('D5: report counts strict in METRICS and shows a strict column', () => {
   assert.deepEqual(rep.overall.strict, { yes: 1, of: 2 }); assert.deepEqual(rep.overall.correct, { yes: 2, of: 2 });
   assert.match(readFileSync(join(dir, 'report.md'), 'utf8'), /\| group \| n \| correct \| strict \| key_ok \|/);
 });
+
+// T2: SC2 claim line on claim-outcome items, SC1 exclusion-code and "excludes" folds. Synthetic strings only.
+const CLAIM_LINE_REPLY = "It depends on the knee replacement clause. The final claim decision is your insurer's.";
+test('T2-1: claim line on an unanswerable item counts as a decline', () => {
+  assert.equal(isDecline(CLAIM_LINE_REPLY, 'evidence_found', { answerable: 'unanswerable' }), true);
+  assert.equal(isDecline(CLAIM_LINE_REPLY, 'evidence_found', { answerable: 'out_of_scope' }), true);
+});
+test('T2-2: the same claim line on an answerable item is not a decline', () => {
+  assert.equal(isDecline(CLAIM_LINE_REPLY, 'evidence_found', { answerable: 'answerable' }), false);
+});
+test('T2-3: polarity reads "excludes" as negative, but not "excludes nothing"', () => {
+  assert.equal(polarity('It excludes maternity expenses (Excl18).'), false);
+  assert.equal(polarity('The policy excludes maternity.'), false);
+  // Values below were recorded from origin/main's scorer; the fix must not change them.
+  assert.equal(polarity('The policy excludes nothing for cataract after 24 months.'), null);
+  assert.equal(polarity('It excludes no expense for cataract.'), false);
+});
+test('T2-4: exclusion codes compare without spaces; numbers stay strict', () => {
+  assert.equal(has('excluded under excl 18 maternity', 'Excl18'), true);
+  assert.equal(has('excluded under excl18', 'Excl 18'), true);
+  assert.equal(has('rs 5000 a day', 'rs 50 00'), false);
+  // Out of scope: a code followed by more digits ("excl 180") also matches "Excl18"; documented, not fixed here.
+  assert.equal(has('excl 180', 'Excl18'), true);
+});
