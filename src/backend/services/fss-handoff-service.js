@@ -351,7 +351,7 @@ export function createFssHandoffService({
       const pagesBody = {
         packVersion: pack.packVersion, product: pack.product, version: pack.version,
         documents: pack.documents.map(({ sourcePages, ...rest }) => ({ ...rest, pages: sourcePages.map(({ text, ...page }) => page) })),
-        chunks: chunkExport(pack.documents),
+        chunks: chunkExport(pack.documents, { onTruncated: ({ kept, dropped }) => onEvent({ type: 'fss.pack_chunks_truncated', chunks: kept, count: dropped }) }),
       };
       await referenceCache.put({ key: packCacheKey('pages', handoff.versionId), etag: null, body: pagesBody, signature: signatureFor(pagesBody), ttlMs: EXPORT_TTL_MS });
       return await finishLink({ householdId, holdingId, requestId, productId: pack.product.productId, versionId: pack.version.versionId, stored: { facts: pack.facts.length, chunks: pagesBody.chunks.length } });
