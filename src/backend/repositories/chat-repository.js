@@ -169,17 +169,22 @@ export class ChatRepository {
    * Counts one answered turn for an owner adult (S5c) and, when `mayShow`, claims the one NPS prompt: the conditional UPDATE sets `shown_at` for
    * exactly one caller (the row lock serialises two concurrent third answers, and `shown_at IS NULL` lets only the first win), so "due" is true
    * once per adult. Without `mayShow` (no analytics consent) nothing is written at all: no counter grows without consent, so answers asked
-   * before the grant do not count toward the threshold (accepted trade-off, #391). The caller has already checked the adult is an owner (the scope trigger repeats it). Resolves { due }.
+   * before the grant do not count toward the threshold (accepted trade-off, #391). Consent is re-read under the household lock, so a revoke that commits after `mayShow` was computed leaves no row. The caller has already checked the adult is an owner (the scope trigger repeats it). Resolves { due }.
    */
   async noteAnsweredTurn({ householdId, adultId, mayShow, at = this.clock().toISOString() }) {
     str(householdId, 'householdId'); str(adultId, 'adultId');
     if (!mayShow) return Object.freeze({ due: false });
     const db = this.database;
-    await db.run(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
-      ON CONFLICT (adult_id) DO UPDATE SET answered_count = chat_nps_prompts.answered_count + 1, updated_at = EXCLUDED.updated_at`, [adultId, householdId, at, at]);
-    const shown = await db.one(`UPDATE chat_nps_prompts SET shown_at = ?, updated_at = ? WHERE adult_id = ? AND shown_at IS NULL AND answered_count >= ? RETURNING adult_id`,
-      [at, at, adultId, CHAT_NPS_AFTER_ANSWERS]);
-    return Object.freeze({ due: Boolean(shown) });
+    // `mayShow` was computed by the caller outside any transaction, so an analytics revoke can commit after it. Consent is read again under the
+    // household lock, the same lock the revoke holds while it erases chat_nps_prompts, so no counter row can be recreated after an erasure.
+    return db.transaction(async () => {
+      if (!(await this.analyticsConsent.hasConsent(householdId, db))) return Object.freeze({ due: false });
+      await db.run(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
+        ON CONFLICT (adult_id) DO UPDATE SET answered_count = chat_nps_prompts.answered_count + 1, updated_at = EXCLUDED.updated_at`, [adultId, householdId, at, at]);
+      const shown = await db.one(`UPDATE chat_nps_prompts SET shown_at = ?, updated_at = ? WHERE adult_id = ? AND shown_at IS NULL AND answered_count >= ? RETURNING adult_id`,
+        [at, at, adultId, CHAT_NPS_AFTER_ANSWERS]);
+      return Object.freeze({ due: Boolean(shown) });
+    }, { locks: [householdLock(householdId)] });
   }
 
   /**

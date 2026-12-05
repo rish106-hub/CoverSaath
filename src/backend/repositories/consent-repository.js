@@ -369,13 +369,13 @@ export class ConsentRepository {
       await this.audit?.append({ householdId: grant.household_id, actorType: actor.type, actorId: actor.id, action: 'consent.revoked', resourceType: 'consent_grant', resourceId: grantId, payload: { reasonProvided: reason !== null && reason !== undefined } });
       // Holdings and memory written under this grant (migrations 048-052) are erased in the same transaction (ADR 0032).
       await eraseMemoryForConsentGrant(db, { householdId: grant.household_id, consentGrantId: grantId });
-      // Person records gated by this grant's data categories (health context, nominees) are erased in the same transaction (ADR 0026).
       // Thumbs feedback and NPS state are kept only under analytics consent (#391). Household-wide on purpose, even if another adult still
       // holds an analytics grant: erasing more is the fail-safe side, and a re-grant may show the survey prompt again.
       if (grant.purpose === ANALYTICS_PURPOSE) {
         await db.run('DELETE FROM chat_turn_feedback WHERE household_id = ?', [grant.household_id]);
         await db.run('DELETE FROM chat_nps_prompts WHERE household_id = ?', [grant.household_id]);
       }
+      // Person records gated by this grant's data categories (health context, nominees) are erased in the same transaction (ADR 0026).
       if (grant.purpose === 'profile_intake') {
         const categories = (await db.many(`SELECT DISTINCT data_category FROM consent_scopes
           WHERE consent_grant_id = ? AND resource_type = 'profile_field' AND action = 'collect'`, [grantId]))
