@@ -8,8 +8,11 @@
 import { containsContactValue, containsIdentifier } from '../chat-answer-guard/index.js';
 
 const NAME_MAX = 80;
-// Characters that could break out of the "[plan: a; b]" suffix or read as markup; ";" is the join separator. Line breaks are folded to spaces by the squash first.
-const UNSAFE_NAME_CHARACTERS = /[<>()[\]{}";\r\n]/;
+// Characters that could break out of the "[plan: a; b]" suffix or read as markup; ";" is the join separator. CR and LF are folded to spaces by the squash
+// first (so they are not listed); NEL (U+0085) is not whitespace to the squash, so it is refused here.
+const UNSAFE_NAME_CHARACTERS = /[<>()[\]{}";\u0085]/;
+// WHY: a catalogue plan literally named "Policy B" would collide with the neutral label of another holding and make two plans read alike.
+const NEUTRAL_LABEL_LOOKALIKE = /^policy [a-z]$/i;
 const DIGIT = /\p{N}/u;
 const MAX_TAGGED_HOLDINGS = 20;
 
@@ -18,7 +21,7 @@ const letterOf = index => String.fromCharCode(65 + index);
 function usableName(raw, gateUnchanged) {
   if (typeof raw !== 'string') return null;
   const name = raw.normalize('NFKC').replace(/\s+/g, ' ').trim();
-  if (name.length < 1 || name.length > NAME_MAX || DIGIT.test(name) || UNSAFE_NAME_CHARACTERS.test(name)) return null;
+  if (name.length < 1 || name.length > NAME_MAX || DIGIT.test(name) || UNSAFE_NAME_CHARACTERS.test(name) || NEUTRAL_LABEL_LOOKALIKE.test(name)) return null;
   if (containsContactValue(name) || containsIdentifier(name)) return null;
   return gateUnchanged(name) === true ? name : null;
 }
