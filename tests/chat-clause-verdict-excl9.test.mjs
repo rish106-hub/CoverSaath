@@ -142,3 +142,29 @@ test('FIX-N036: a question with no apply word keeps the one-sided model answer',
   const got = await askService({ question: 'What is proportionate deduction in ICU?', pages: APPLY_PAGES, env: ON, pick: /not be applicable/, answer: 'Proportionate deduction shall not be applicable to ICU charges.' });
   assert.doesNotMatch(got.reply, /shall only apply/, flat(got.reply));
 });
+
+// T1.4 (issue #418): printed-anchor and merged-clause rows through the real service (synthetic and public IRDAI wording).
+const SPACED_COSMETIC_PAGE = { pageNumber: 93, text: 'Cosmetic or plastic Surgery: Code - Excl 08: Expenses for cosmetic or plastic surgery or any treatment to change appearance unless for reconstruction following an Accident, Burn(s) or Cancer.' };
+const MERGED_PAGE = { pageNumber: 91, text: '7.6 Hazardous or Adventure sports: (Code- Excl09) (iv) Reversal of sterilization Expenses related to any treatment necessitated due to 7.15 Maternity: (Code Excl18) participation as a professional in hazardous or adventure sports, including scuba diving.' };
+
+test('T1.4: a printed "Excl 08" anchor passes the guard, so the code No stands through the service; flag off keeps the old answer', async () => {
+  const row = { question: 'Is cosmetic or plastic surgery covered?', pages: [SPACED_COSMETIC_PAGE, corpusPage(41), corpusPage(49)], pick: /Excl 08/, answer: 'Cosmetic surgery is excluded unless for reconstruction.' };
+  const on = await askService({ ...row, env: ON });
+  assert.equal(on.verdict, 'not_covered', flat(on.reply));
+  assert.ok(on.rule.startsWith('clause_verdict:'), on.rule);
+  const off = await askService({ ...row, env: {} });
+  assert.ok(!String(off.rule ?? '').startsWith('clause_verdict:'), String(off.rule));
+  const plain = await askService({ question: row.question, pages: [corpusPage(33), corpusPage(34), corpusPage(41), corpusPage(49)], pick: /Excl08/, answer: row.answer, env: ON });
+  assert.equal(plain.verdict, 'not_covered', flat(plain.reply));
+});
+
+test('T1.4: a page that merged an Excl09 and an Excl18 clause gives no code verdict, for either topic', async () => {
+  for (const [question, pick, answer] of [
+    ['Is maternity covered?', /Maternity/, 'Maternity is not covered under this plan.'],
+    ['Is scuba diving covered?', /scuba/, 'Scuba diving is excluded for professionals.'],
+  ]) {
+    const got = await askService({ question, pages: [MERGED_PAGE, corpusPage(41), corpusPage(49)], pick, answer, env: ON });
+    assert.ok(!String(got.rule ?? '').startsWith('clause_verdict:'), `${question}: ${got.rule} ${flat(got.reply)}`);
+    assert.ok(!/professional/i.test(got.reply) || got.verdict !== 'not_covered', `${question}: ${flat(got.reply)}`);
+  }
+});
