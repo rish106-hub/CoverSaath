@@ -94,6 +94,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-05 | Prod deployed (7842712 / f73aec8 / b46e3a6, migration 083); #455 "Rs." split fix; #457 V08 scorer: claim line and exclusion-code fold (offline G3 91 -> 103/210); legal gates closed |
 | 2026-12-04 | #414 chat strict fixes deployed (dba9006); `CHAT_CLAUSE_VERDICT_ENABLED` on; prod strict retest 18/20 (open: gr002, n036; issue #400) |
 | 2026-12-01 | #339 RM0.1 docs sync; #337 roadmap 2026-12 (owner "rec all"); chat reliability continues as RM1 (issue #338) |
 | 2026-12-01 | #333 T3.8e turn deadline; #334 T3.8f; #335 T3.8g router thinking low; #336 T3.9 failure sub-code and router budget 8 s |
@@ -108,9 +109,13 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 
-## 8. In flight 2026-12-01
+## 8. In flight 2026-12-05 (handoff; launch target 2026-12-07)
 
-- #353 T4 cover-profile route: branch `feat/t4-cover-profile`, parked for the S6 real-PDF run.
-- S6: the owner's real PDF walked end to end on production (counts-only checks; the real document is never read or copied outside production).
-- RM1 (#338): chat reliability and latency, see `docs/PLAN.md` section 4 and 6.
-- Kept in-flight evals and plans (fold into `docs/PLAN.md` in phase 2, then delete): `docs/build/evals/` I358, I360, I362, RM2.*, RM4.5, T3.8c, T3.9, T3.10*, T3.11; `docs/build/fe-backend-contract-2026-12.md`; `docs/exec-plans/active/chat-quality-hdfc-2026-11-30.md`; `docs/exec-plans/active/roadmap-2026-12.md`.
+- **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop). It lists the state, the WIP designs, the backlog and the rules.
+- **Production** runs backend 7842712, frontend f73aec8 and FSS b46e3a6 (deployed 2026-12-05, smoke passed, migration 083 applied). `origin/main` is ahead only by #457 (eval scorer, nothing to deploy).
+- **Launch gate G3 (#418), chat accuracy:** the last paid run scored 91/210 strict (43%). The offline rescore after #457 gives 103/210 (49%). The target is 85%. Causes and ranked fixes: `~/fss-ingest/plan/g3-fail-diagnosis.md`.
+  - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
+  - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).
+  - Production text was checked to match the local replay (P-B, `~/fss-ingest/plan/g3-probes/pb-result.md`).
+- **Owner answer shape:** verdict first, a "why, for you" line from the person's profile, the exact condition for a Depends, and the source last. Code owns the verdict, dates and maths.
+- **Done 2026-12-05:** legal sign-off (#419, #420 closed). **Postponed:** insurer e-mail channel (#425). **Paid steps need an owner go:** G3 rerun, schema probe P-A, #446.

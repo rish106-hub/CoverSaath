@@ -4,6 +4,19 @@ Condensed 2026-12-01 from `docs/exec-plans/active/roadmap-2026-12.md` (PR #337, 
 
 Binding rules: `AGENTS.md` invariants. Code decides consent, eligibility, money and release; model output is only `extracted_unverified`, `conflicting` or `unknown`; privacy gate and current exact consent before every provider call; new sensitive stores are sealed, have RLS and an erasure path; synthetic data everywhere outside production; all consent, health and legal wording is a draft FOR LEGAL REVIEW. Synthetic example family: Ravi Verma (self), Asha (spouse), Kabir (son), Sunita (mother).
 
+## 0. Now: launch 2026-12-07 with accurate chat (2026-12-05)
+
+- **Goal:** the G3 chat gate (#418) reaches 85% strict on the 210-row E2E set with 0 wrong Yes/No. It is at 49% offline today.
+- **Order:**
+  1. Line windowing P5 plus benefit scope P7.
+  2. Q06 clarifier P3 with printed code anchor P2b.
+  3. AYUSH and code forms P1/P2.
+  4. Schema fix P6 (after the paid probe P-A).
+  5. Verdict-plus-reason scorer.
+  6. One paid confirm run (owner go).
+- Each fix is proven by the offline rescore before its PR.
+- **Plan and state:** `~/fss-ingest/plan/NEXT-SESSION.md` and `~/fss-ingest/plan/g3-fail-diagnosis.md`. The owner plans the order with the next agent.
+
 ## 1. Goal and shape
 
 A family health-policy app: after one PDF upload the person confirms the insurer card, then taps through who is covered, ages, conditions told to the insurer and (optionally) not told, and ends with a profile of what the policy says. Chat then answers any question about the policy correctly, within topic limits, at a considered pace. Later, one personal insurance memory across policies.
