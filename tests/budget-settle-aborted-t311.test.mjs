@@ -6,7 +6,8 @@ import test from 'node:test';
 import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget, CHAT_GATEWAY_LIMITS, DIGEST_GATEWAY_LIMITS } from '../src/features/ai-analysis/chat-runtime.js';
 import { createModelGateway, createMemoryBudget } from '../src/features/ai-analysis/model-gateway.js';
-import { dispatchCeilingUsd } from '../src/features/ai-analysis/ai-sdk-runner.js';
+import { dispatchCeilingUsd, thinkingAllowanceTokens } from '../src/features/ai-analysis/ai-sdk-runner.js';
+import { providerOptionsFor } from '../src/features/ai-analysis/prompt-pack.js';
 import { buildPromptContract } from '../src/features/ai-analysis/prompts.js';
 import { TASK_OUTPUT_SCHEMAS } from '../src/features/ai-analysis/schemas.js';
 import { gateText, sealModelInput } from '../src/features/ai-analysis/privacy-evidence-gate.js';
@@ -34,7 +35,10 @@ const near = (actual, expected, tolerance = 1e-9) => assert.ok(Math.abs(actual -
 const bytes = value => Buffer.byteLength(typeof value === 'string' ? value : JSON.stringify(value), 'utf8');
 
 const ceiling = (task, input) => dispatchCeilingUsd({
-  prompt: buildPromptContract(task, input), outputSchema: TASK_OUTPUT_SCHEMAS[task], maxOutputTokens: 1500, maxRetries: 0, inputUsdPerMillion: 0.5, outputUsdPerMillion: 3,
+  prompt: buildPromptContract(task, input), outputSchema: TASK_OUTPUT_SCHEMAS[task], maxOutputTokens: 1500, maxRetries: 0,
+  // The test ENV runs on the gemini-2.5-flash default: intent gets a 0 thinking budget, chat and digest 1024.
+  thinkingAllowanceTokens: thinkingAllowanceTokens({ providerOptions: providerOptionsFor('gemini', task, { model: 'gemini-2.5-flash' }), maxOutputTokens: 1500 }),
+  inputUsdPerMillion: 0.5, outputUsdPerMillion: 3,
 });
 // A stub that never answers: it rejects only when the call signal aborts, with the signal's own reason (as the real SDK does).
 const hang = ({ abortSignal }) => new Promise((_, reject) => abortSignal.addEventListener('abort', () => reject(abortSignal.reason), { once: true }));
@@ -100,7 +104,8 @@ test('dispatched throw without usage settles at the ceiling', async () => {
   const loadFails = build({ agent: async () => ({ output: routerOut }), loadModel: async () => { throw new Error('load failed'); } });
   await assert.rejects(loadFails.gateway.call({ task: 'intent_classify', input, householdId: 'h1' }));
   snap = await loadFails.budget('h1').snapshot();
-  near(snap.reservedUsd, loadFails.gateway.reservationUsd('intent_classify'));
+  // I351 D1: a throw before agent.generate never reached the provider, so the hold is released (T3.11 used to keep it reserved).
+  assert.equal(snap.reservedUsd, 0);
   assert.equal(snap.spentUsd, 0);
 });
 

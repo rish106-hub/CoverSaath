@@ -102,9 +102,16 @@ export function createChatModelGateway({ env = process.env, router, providerCall
 
   const liveRunner = async request => {
     // `request.provider` pins the attempt to one provider (callRouted); absent, the first ready route answers.
-    const route = router.resolve(request.task, request.provider ? { provider: request.provider } : undefined);
-    if (route.status !== 'ready') return { unavailable: true, provider: route.provider, model: route.model, reason: route.reason };
-    return runnerFor(route)(request);
+    // Route and runner setup happen before any dispatch: a throw here releases the reservation (modelDispatched: false).
+    let runner;
+    try {
+      const route = router.resolve(request.task, request.provider ? { provider: request.provider } : undefined);
+      if (route.status !== 'ready') return { unavailable: true, provider: route.provider, model: route.model, reason: route.reason };
+      runner = runnerFor(route);
+    } catch (error) {
+      throw Object.assign(error !== null && typeof error === 'object' ? error : new Error('Model route setup failed before dispatch.', { cause: error }), { modelDispatched: false });
+    }
+    return runner(request);
   };
 
   const record = async event => {
