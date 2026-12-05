@@ -126,7 +126,7 @@ export function stubHouseholdMemory() {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
@@ -134,10 +134,13 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
   // S7 opt-in: drop whole fact keys to prove the "not found" wording ('start_date' also drops the policy period, the other source of the start day).
   if (pedDropFacts.length > 0) ownFacts = ownFacts.filter(fact => !pedDropFacts.includes(fact.factKey) && !(pedDropFacts.includes('start_date') && fact.factKey === 'policy_period'));
   const row = pack ? { body: pack, signature: signatureFor(pack) } : null;
-  const referenceCache = { async get(key) { return row && key === packCacheKey('pages', versionId) ? row : null; } };
+  // Opt-in `linkedPacks` ({ [holdingId]: packBody }): each listed holding links to its own pack version; `linked`, `pack` and `versionId` are then ignored.
+  const packRows = linkedPacks ? new Map(Object.values(linkedPacks).map(body => [packCacheKey('pages', body.version.versionId), { body, signature: signatureFor(body) }])) : null;
+  const referenceCache = { async get(key) { return packRows ? packRows.get(key) ?? null : row && key === packCacheKey('pages', versionId) ? row : null; } };
   const holdingRepository = {
     async getHolding({ holdingId } = {}) { return { id: holdingId ?? HOLDING, documentId: DOCUMENT }; },
-    async confirmedNames() { return new Map(); },
+    // Opt-in `confirmedNames` ({ [holdingId]: { insurerName, productName } }) plays the sealed policy_profiles names.
+    async confirmedNames({ holdings = [] } = {}) { return confirmedNames ? new Map(holdings.filter(holding => confirmedNames[holding.id]).map(holding => [holding.id, confirmedNames[holding.id]])) : new Map(); },
     async currentMemory() { return factRows(ownFacts); },
     // Opt-in: an ownFacts entry may carry `page` and `quote` (the printed place of the reading). Entries without them add nothing, so every existing caller keeps an empty map.
     async ownFactSources() { return new Map(ownFacts.flatMap((fact, index) => (fact.page === undefined ? [] : [[`fact-${index}`, { documentId: DOCUMENT, page: fact.page, quote: fact.quote }]]))); },
@@ -145,7 +148,10 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async linkedDocuments() { return []; },
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
-  const fssHandoffs = { async linkFor(holdingId) { return linked && holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId } : null; } };
+  const fssHandoffs = { async linkFor(holdingId) {
+    if (linkedPacks) return linkedPacks[holdingId] ? { householdId: HOUSEHOLD, versionId: linkedPacks[holdingId].version.versionId } : null;
+    return linked && holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId } : null;
+  } };
   const database = {
     async many(sql) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : (holdingIds ?? [HOLDING]).map(id => ({ id })); },
     async one() { return { case_id: CASE }; },
@@ -173,7 +179,9 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
       ...(familyOn ? { households: familyOn.households } : {}),
       // Opt-in `mayReadFacts: false` plays a non-owner member (holding facts are owner-only).
       async mayReadHoldingFacts() { return mayReadFacts; },
-      async recentTurns() { return []; },
+      // Opt-in `history`: earlier turns ({ role, text, answerSource }) the model-history path reads back.
+      async recentTurns() { return history ? history.map((turn, index) => ({ ...turn, id: `turn-h-${index}`, index })) : []; },
+      ...(history ? { async trace() { return { chunkIds: [] }; } } : {}),
       async appendExchange() { return { assistantTurnId: 'turn-quality' }; },
     },
     holdingRepository, chunks: { async search() { return []; } }, clauses, database,
