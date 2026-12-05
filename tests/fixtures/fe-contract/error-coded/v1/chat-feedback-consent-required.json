@@ -1,0 +1,9 @@
+{
+  "status": 403,
+  "body": {
+    "error": {
+      "code": "CONSENT_REQUIRED",
+      "message": "Analytics consent is required for feedback."
+    }
+  }
+}
