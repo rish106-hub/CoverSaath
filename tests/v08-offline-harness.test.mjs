@@ -129,3 +129,9 @@ test('a flag used as a value (--golden --split x) prints usage and exits 2', () 
   assert.equal(result.status, 2);
   assert.match(result.stderr, /usage/);
 });
+
+test('--only heldout with V08_HELDOUT_OK=1 but no --split still prints usage and exits 2', () => {
+  const result = runScript(['--golden', 'g.json', '--only', 'heldout'], { V08_HELDOUT_OK: '1' });
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /usage/);
+});
