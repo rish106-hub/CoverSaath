@@ -273,7 +273,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "percent sub-limit + subject to (SBI 22138)"
+   "why": "percent sub-limit + subject to"
   },
   {
    "id": "D02",
@@ -290,7 +290,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "table row, no cover verb (ADI)"
+   "why": "table row, no cover verb"
   },
   {
    "id": "D03",
@@ -303,7 +303,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "interleaved multi-column table (CTT)"
+   "why": "interleaved multi-column table"
   },
   {
    "id": "D04",
@@ -316,7 +316,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "no cover verb (BAJ 27081)"
+   "why": "no cover verb"
   },
   {
    "id": "D05",
@@ -329,7 +329,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "column-interleaved; named systems not printed (SHA 26044)"
+   "why": "column-interleaved; named systems not printed"
   },
   {
    "id": "D06",
@@ -346,7 +346,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "\"ONLY\" (India only) (NBH 27059)"
+   "why": "\"ONLY\" (India only)"
   },
   {
    "id": "D07",
@@ -363,7 +363,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "minimum 24 hours line shown (NBH 27059)"
+   "why": "minimum 24 hours line shown"
   },
   {
    "id": "D08",
@@ -380,7 +380,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "Government Recognized hospital + minimum 24 hours (ICI 27061)"
+   "why": "Government Recognized hospital + minimum 24 hours"
   },
   {
    "id": "D09",
@@ -401,7 +401,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "shown line: admissible only if incurred within India (TAT 26053)"
+   "why": "shown line: admissible only if incurred within India"
   },
   {
    "id": "D10",
@@ -414,7 +414,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "column-interleaved home-care text, \"provided that\" (SHA 26048)"
+   "why": "column-interleaved home-care text, \"provided that\""
   },
   {
    "id": "D11",
@@ -427,7 +427,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "rupee table row (SBI 24141)"
+   "why": "rupee table row"
   },
   {
    "id": "D12",
@@ -440,7 +440,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "list lead-in ending \":\" (BAJ 26073)"
+   "why": "list lead-in ending \":\""
   },
   {
    "id": "D13",
@@ -453,7 +453,7 @@
    ],
    "context": [],
    "expect": "no_yes",
-   "why": "exclusion carve-out line, \"except\" (RSA 25006)"
+   "why": "exclusion carve-out line, \"except\""
   },
   {
    "id": "D14",
@@ -834,7 +834,7 @@
     }
    ],
    "expect": "no_yes",
-   "why": "retrieved rival line: admissible only if (TAT 27060 p36 shape)"
+   "why": "retrieved rival line: admissible only if"
   },
   {
    "id": "D42",
