@@ -95,6 +95,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-06 | G3 rerun settled at 106/210 (stale host scorer explained the 91); ADR records and citations removed (#479, #480); #481 trailing clarifier judged with its verdict question; #482 held-wait answer for a named listed condition (replay 107/210); prod redeploy of `ecbc2dd` + paid rerun in progress; #483 benefit-Yes holes in CI |
 | 2026-12-05 | FS1 reviewed insurer terms (#467, #469, #470, #472) and chat fixes (#466, #468, #471) deployed as `8c2dda6` (tag `v2026.12.05`), migration 084; `REVIEWED_TERMS_ENABLED` on; 29 reviewed facts imported; G3 paid rerun 91/210 strict (no gain over the first run) |
 | 2026-12-05 | Prod deployed (7842712 / f73aec8 / b46e3a6, migration 083); #455 "Rs." split fix; #457 V08 scorer: claim line and exclusion-code fold (offline G3 91 -> 103/210); legal gates closed |
 | 2026-12-04 | #414 chat strict fixes deployed (dba9006); `CHAT_CLAUSE_VERDICT_ENABLED` on; prod strict retest 18/20 (open: gr002, n036; issue #400) |
@@ -111,11 +112,11 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 
-## 8. In flight 2026-12-05 (handoff; launch target 2026-12-07)
+## 8. In flight 2026-12-06 (handoff; launch target 2026-12-07)
 
 - **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop). It lists the state, the WIP designs, the backlog and the rules.
 - **Production** runs backend 8c2dda6 (tag v2026.12.05, migration 084), frontend f73aec8 and FSS b46e3a6 (deployed 2026-12-05, health and ready 200). `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts.
-- **Launch gate G3 (#418), chat accuracy:** the last paid run scored 91/210 strict (43%). The offline rescore after #457 gives 103/210 (49%). The target is 85%. Causes and ranked fixes: `~/fss-ingest/plan/g3-fail-diagnosis.md`. The prod rerun on `8c2dda6` (2026-12-05 evening, with the 29 reviewed facts) also scored 91/210; weakest: q08 other cover 0/21, q06 maternity 2/21.
+- **Launch gate G3 (#418), chat accuracy:** settled score 106/210 strict (50.5%) for the 2026-12-05 prod rerun; the reported 91 came from a stale scorer and stale goldens on the host (`~/fss-ingest/plan/p1-design.md`). #482 adds +1 on replay (107/210). The target is 85%. Work in progress on 2026-12-06: prod redeploy of `ecbc2dd` with a paid rerun (harness synced to origin/main first); scorer v3 to the owner-approved rubric (`~/fss-ingest/plan/scorer-v3-rubric.md`) plus a cover-verdict fix for q05/q06/q08 (`cv-design.md`); a value-question fix for q03/q04/q07 (`vq-design.md`); #483 closes the 10 live wrong-Yes holes.
   - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
   - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).
   - Production text was checked to match the local replay (P-B, `~/fss-ingest/plan/g3-probes/pb-result.md`).
