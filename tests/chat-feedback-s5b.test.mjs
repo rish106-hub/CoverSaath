@@ -100,8 +100,8 @@ test('thumbs up then down with reasons sorted stores the new value; each change 
   assert.equal((await w.outbox(2)).length, 2);
 });
 
-test('analytics off, no consent or no salt: the feedback is stored and the call is 200, but no outbox row exists', opts, async t => {
-  for (const [env, consent] of [[{ ...ENV, ANALYTICS_ENABLED: 'false' }, true], [ENV, false], [{ ...ENV, ANALYTICS_DISTINCT_ID_SALT: '' }, true]]) {
+test('analytics off or no salt: the feedback is stored and the call is 200, but no outbox row exists', opts, async t => {
+  for (const [env, consent] of [[{ ...ENV, ANALYTICS_ENABLED: 'false' }, true], [{ ...ENV, ANALYTICS_DISTINCT_ID_SALT: '' }, true]]) {
     const w = await world(t, { env, consent });
     const { turnId } = await w.ask();
     const result = await w.put(turnId, { value: 'down', reasons: ['too_long'] });
@@ -110,6 +110,17 @@ test('analytics off, no consent or no salt: the feedback is stored and the call 
     await new Promise(resolve => setTimeout(resolve, 150));
     assert.equal((await w.db.many('SELECT id FROM analytics_outbox')).length, 0);
   }
+});
+
+test('no analytics consent (#391): the feedback is refused with 403 CONSENT_REQUIRED, nothing is stored and no outbox row exists', opts, async t => {
+  const w = await world(t, { consent: false });
+  const { turnId } = await w.ask();
+  const result = await w.put(turnId, { value: 'down', reasons: ['too_long'] });
+  assert.equal(result.status, 403, result.text);
+  assert.equal(result.data.error.code, 'CONSENT_REQUIRED');
+  assert.equal((await w.rows()).length, 0);
+  await new Promise(resolve => setTimeout(resolve, 150));
+  assert.equal((await w.db.many('SELECT id FROM analytics_outbox')).length, 0);
 });
 
 test('404 CHAT_TURN_NOT_FOUND is the same body for a user turn, a missing id, another household and a non-owner member', opts, async t => {

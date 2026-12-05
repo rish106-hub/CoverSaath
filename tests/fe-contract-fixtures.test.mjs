@@ -346,6 +346,13 @@ test('fe-contract: chat feedback v1 (put, replay, reasons) and its error bodies 
   record('error-coded/v1', 'chat-feedback-disabled', disabled);
   env.CHAT_FEEDBACK_ENABLED = 'true';
 
+  // No analytics grant yet (#391): feedback is refused and nothing is stored.
+  const noConsent = await put({ value: 'up' });
+  assert.deepEqual([noConsent.status, noConsent.data.error.code], [403, 'CONSENT_REQUIRED']);
+  record('error-coded/v1', 'chat-feedback-consent-required', noConsent);
+  await insert(pool, 'consent_grants', { id: 'an-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'analytics' });
+  await insert(pool, 'consent_scopes', { id: 'an-a-scope', consent_grant_id: 'an-a', resource_type: 'household', action: 'share', data_category: 'usage_events', recipient: 'posthog' });
+
   const up = await put({ value: 'up' });
   assert.deepEqual([up.status, up.data.changed], [200, true]);
   record('chat-feedback/v1', 'put-up', up);
@@ -362,8 +369,8 @@ test('fe-contract: chat feedback v1 (put, replay, reasons) and its error bodies 
   const missing = await w.call('/api/v1/chat/turns/turn-does-not-exist/feedback', { method: 'PUT', body: { value: 'up' } });
   assert.deepEqual([missing.status, missing.data.error.code], [404, 'CHAT_TURN_NOT_FOUND']);
   record('error-coded/v1', 'chat-turn-not-found', missing);
-  // The limit is 30 a minute per adult; five calls are already counted (the 503 is refused before the limiter).
-  for (let i = 0; i < 25; i += 1) assert.equal((await put({ value: 'down' })).status, 200);
+  // The limit is 30 a minute per adult; six calls are already counted (the 503 is refused before the limiter; the 403 is counted).
+  for (let i = 0; i < 24; i += 1) assert.equal((await put({ value: 'down' })).status, 200);
   const limited = await put({ value: 'up' });
   assert.deepEqual([limited.status, limited.data.error.code], [429, 'CHAT_FEEDBACK_RATE_LIMITED']);
   record('error-coded/v1', 'chat-feedback-rate-limited', limited);

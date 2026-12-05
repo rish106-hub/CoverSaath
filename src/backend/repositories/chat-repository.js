@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
+import { AnalyticsOutboxRepository } from './analytics-outbox-repository.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { fail, requirePerson, requireScopedGrant, str } from './holdings-common.js';
 import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
@@ -44,6 +45,9 @@ export class ChatRepository {
     this.clock = clock;
     this.households = households;
     this.crypto = resolveColumnCrypto(options);
+    // Analytics consent is the legal basis for keeping feedback and NPS state, so the check runs here, inside the household-locked
+    // transaction, and not in the service (a revoke that commits between a service check and the write would otherwise leave a row behind).
+    this.analyticsConsent = new AnalyticsOutboxRepository(database, { clock });
   }
 
   #thread(row) { return Object.freeze({ id: row.id, householdId: row.household_id, holdingId: row.holding_id, createdAt: row.created_at, updatedAt: row.updated_at }); }
@@ -137,12 +141,18 @@ export class ChatRepository {
     str(turnId, 'turnId'); str(adultId, 'adultId');
     const db = this.database;
     const missing = () => fail('CHAT_TURN_NOT_FOUND', 'The chat turn was not found.', 404);
-    const turn = await db.one('SELECT household_id, role, verdict, fallback_kind FROM chat_turns WHERE id = ?', [turnId]);
-    if (!turn || turn.role !== 'assistant') throw missing();
-    const roles = await this.households.listActiveRoles(turn.household_id, adultId);
-    if (!roles.some(item => item.role === 'owner')) throw missing();
+    // Only the household id is read outside the transaction: it is needed to take the household lock. Everything that decides the write
+    // (turn still there, assistant role, owner role, analytics consent) is read again under that lock, so a household erasure or a consent
+    // withdrawal that commits in between cannot leave a feedback row behind.
+    const located = await db.one('SELECT household_id FROM chat_turns WHERE id = ?', [turnId]);
+    if (!located) throw missing();
     const sorted = [...new Set(reasons)].sort();
     return db.transaction(async () => {
+      const turn = await db.one('SELECT household_id, role, verdict, fallback_kind FROM chat_turns WHERE id = ?', [turnId]);
+      if (!turn || turn.household_id !== located.household_id || turn.role !== 'assistant') throw missing();
+      const roles = await this.households.listActiveRoles(turn.household_id, adultId);
+      if (!roles.some(item => item.role === 'owner')) throw missing();
+      if (!(await this.analyticsConsent.hasConsent(turn.household_id, db))) throw fail('CONSENT_REQUIRED', 'Analytics consent is required for feedback.', 403);
       const current = await db.one('SELECT * FROM chat_turn_feedback WHERE turn_id = ? FOR UPDATE', [turnId]);
       const outcome = { verdict: turn.verdict ?? null, fallbackKind: turn.fallback_kind ?? null };
       if (current && current.value === value && JSON.stringify([...current.reasons].sort()) === JSON.stringify(sorted)) return Object.freeze({ changed: false, row: current, householdId: turn.household_id, ...outcome });
@@ -152,21 +162,21 @@ export class ChatRepository {
         ON CONFLICT (turn_id) DO UPDATE SET value = EXCLUDED.value, reasons = EXCLUDED.reasons, updated_at = EXCLUDED.updated_at
         RETURNING *`, [turnId, turn.household_id, adultId, value, sorted, at, at]);
       return Object.freeze({ changed: true, row, householdId: turn.household_id, ...outcome });
-    }, { locks: [householdLock(turn.household_id)] });
+    }, { locks: [householdLock(located.household_id)] });
   }
 
   /**
    * Counts one answered turn for an owner adult (S5c) and, when `mayShow`, claims the one NPS prompt: the conditional UPDATE sets `shown_at` for
    * exactly one caller (the row lock serialises two concurrent third answers, and `shown_at IS NULL` lets only the first win), so "due" is true
-   * once per adult. Without `mayShow` (no analytics consent) the count still grows and the prompt stays unclaimed, so the next answered turn
-   * after the grant claims it. The caller has already checked the adult is an owner (the scope trigger repeats it). Resolves { due }.
+   * once per adult. Without `mayShow` (no analytics consent) nothing is written at all: no counter grows without consent, so answers asked
+   * before the grant do not count toward the threshold (accepted trade-off, #391). The caller has already checked the adult is an owner (the scope trigger repeats it). Resolves { due }.
    */
   async noteAnsweredTurn({ householdId, adultId, mayShow, at = this.clock().toISOString() }) {
     str(householdId, 'householdId'); str(adultId, 'adultId');
+    if (!mayShow) return Object.freeze({ due: false });
     const db = this.database;
     await db.run(`INSERT INTO chat_nps_prompts (adult_id, household_id, answered_count, created_at, updated_at) VALUES (?, ?, 1, ?, ?)
       ON CONFLICT (adult_id) DO UPDATE SET answered_count = chat_nps_prompts.answered_count + 1, updated_at = EXCLUDED.updated_at`, [adultId, householdId, at, at]);
-    if (!mayShow) return Object.freeze({ due: false });
     const shown = await db.one(`UPDATE chat_nps_prompts SET shown_at = ?, updated_at = ? WHERE adult_id = ? AND shown_at IS NULL AND answered_count >= ? RETURNING adult_id`,
       [at, at, adultId, CHAT_NPS_AFTER_ANSWERS]);
     return Object.freeze({ due: Boolean(shown) });
@@ -180,14 +190,22 @@ export class ChatRepository {
   async closeNps({ adultId, how, at = this.clock().toISOString() }) {
     str(adultId, 'adultId');
     const db = this.database;
+    const notDue = () => fail('CHAT_NPS_NOT_DUE', 'No survey is waiting.', 409);
+    // The household id is read first only to take the household lock; the row is read again under it.
+    const located = await db.one('SELECT household_id FROM chat_nps_prompts WHERE adult_id = ?', [adultId]);
+    if (!located) throw notDue();
     return db.transaction(async () => {
       const row = await db.one('SELECT * FROM chat_nps_prompts WHERE adult_id = ? FOR UPDATE', [adultId]);
-      if (!row || !row.shown_at) throw fail('CHAT_NPS_NOT_DUE', 'No survey is waiting.', 409);
+      if (!row || !row.shown_at || row.household_id !== located.household_id) throw notDue();
+      // An adult who is no longer an owner of the household cannot change its survey state.
+      const roles = await this.households.listActiveRoles(row.household_id, adultId);
+      if (!roles.some(item => item.role === 'owner')) throw notDue();
+      if (!(await this.analyticsConsent.hasConsent(row.household_id, db))) throw fail('CONSENT_REQUIRED', 'Analytics consent is required for the survey.', 403);
       if (row.closed_how === how) return Object.freeze({ changed: false, householdId: row.household_id });
       if (row.closed_how) throw fail('CHAT_NPS_CLOSED', 'The survey is already closed.', 409);
       await db.run('UPDATE chat_nps_prompts SET closed_how = ?, closed_at = ?, updated_at = ? WHERE adult_id = ?', [how, at, at, adultId]);
       return Object.freeze({ changed: true, householdId: row.household_id });
-    });
+    }, { locks: [householdLock(located.household_id)] });
   }
 
   /** Counts for a household (a test or operator read). */

@@ -100,15 +100,16 @@ test('declined and not-found turns do not count toward nps_due', opts, async t =
   assert.equal(w.npsQueries.count, 2, 'no NPS query ran for the declined turns');
 });
 
-test('without analytics consent the count reaches 3 and nps_due stays false; after the grant the next answered turn is true', opts, async t => {
+test('without analytics consent no prompt row is written and nps_due stays false; after the grant three more answered turns make it true (#391)', opts, async t => {
   const w = await world(t, { consent: false });
   const flags = [];
   for (let i = 0; i < 3; i += 1) flags.push((await w.ask()).nps_due);
   assert.deepEqual(flags, [false, false, false]);
-  const [row] = await w.prompts();
-  assert.deepEqual([row.answered_count, row.shown_at], [3, null]);
+  assert.deepEqual(await w.prompts(), [], 'no counter grows without consent');
   await w.grantAnalytics();
-  assert.equal((await w.ask()).nps_due, true);
+  const after = [];
+  for (let i = 0; i < 3; i += 1) after.push((await w.ask()).nps_due);
+  assert.deepEqual(after, [false, false, true], 'answers asked before the grant do not count');
 });
 
 test('a non-owner member never gets nps_due true, has no prompt row and runs no NPS query', opts, async t => {
@@ -204,7 +205,7 @@ test('nps route: 400 CHAT_REQUEST_INVALID for score 11, 9.5, score with dismisse
   assert.equal((await w.prompts())[0].closed_how, null);
   const noConsent = await world(t, { consent: false });
   for (let i = 0; i < 3; i += 1) await noConsent.ask();
-  assert.equal((await noConsent.prompts())[0].shown_at, null, 'never shown without consent');
+  assert.deepEqual(await noConsent.prompts(), [], 'no prompt row without consent');
   assert.equal((await noConsent.nps({ score: 9 })).data.error.code, 'CHAT_NPS_NOT_DUE');
   assert.equal((await noConsent.db.many('SELECT id FROM analytics_outbox')).length, 0);
 });
