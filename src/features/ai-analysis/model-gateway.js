@@ -218,7 +218,6 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
           //     the request (bytes sent x rates + output cap + thinking allowance): settle at the larger of the ceiling and any reported cost, capped at
           //     the reservation. An estimate is never reservation_exceeded.
           // (iii) otherwise a dispatched failure stays reserved (the provider may have charged) and an undispatched one is released.
-          // The success path books the reported cost, but never below the ceiling estimate when the reading is not a real one.
           const cost = dispatched && Number.isFinite(error?.usageCostUsd) && error.usageCostUsd >= 0 ? error.usageCostUsd : null;
           const billed = cost !== null && billedUsage(error?.usageTokens);
           const over = cost !== null && cost > reservation.amountUsd;
@@ -235,6 +234,7 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
           if (acquired) release();
         }
         emit({ task, outcome: 'ok', latencyMs: result.metadata.latencyMs, dispatched: true, inputTokens: result.metadata.inputTokens, outputTokens: result.metadata.outputTokens, costUsd: result.metadata.costUsd, ...gate, ...audit, provider: result.metadata.provider, model: result.metadata.model });
+        // Success path: books the reported cost, but never below the ceiling estimate when the reading is not a real one.
         const okCeiling = request?.dispatchCeilingUsd;
         const estimateUsd = Number.isFinite(okCeiling) && okCeiling > 0 ? Math.min(okCeiling, reservation.amountUsd) : reservation.amountUsd;
         const bookedUsd = billedUsage(result.metadata) ? result.metadata.costUsd : Math.max(result.metadata.costUsd, estimateUsd);

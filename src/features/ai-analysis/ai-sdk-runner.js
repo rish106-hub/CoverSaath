@@ -104,6 +104,16 @@ export function createAiSdkRunner({ loadModel, provider, model, modelVersion, in
         inputUsdPerMillion: inputRate,
         outputUsdPerMillion: outputRate,
       });
+      // An abort that landed during setup (for example while loadModel was pending) means generate is never called, so nothing was sent
+      // and the hold is released. The tag goes on a fresh error, never on the abort reason: one reason object is shared by every call on
+      // the signal, and a tag on it would make calls that did dispatch look undispatched and release a hold the provider may have charged.
+      if (abortSignal?.aborted) {
+        const reason = abortSignal.reason;
+        throw Object.assign(new Error('Model call aborted before dispatch.', { cause: reason }), {
+          name: typeof reason?.name === 'string' ? reason.name : 'AbortError',
+          ...(typeof reason?.code === 'string' ? { code: reason.code } : {}),
+        });
+      }
     } catch (error) {
       throw Object.assign(error !== null && typeof error === 'object' ? error : new Error('Model setup failed before dispatch.', { cause: error }), { modelDispatched: false });
     }

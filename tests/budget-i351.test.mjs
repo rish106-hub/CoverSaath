@@ -142,14 +142,27 @@ test('E6 concurrent aborted calls on one signal each book their own ceiling and 
   const controller = new AbortController();
   let reached;
   const threeSeen = new Promise(resolve => { reached = resolve; });
-  const run = build({ agent: (args, count) => { if (count === 3) reached(); return hang(args); } });
+  // Spy on every settle so each call's booked amount is checked against its own input's ceiling, not only the sum.
+  const settled = [];
+  const inner = createHouseholdDayBudget({ maxUsd: 1 });
+  const budget = householdId => {
+    const scope = inner(householdId);
+    return Object.assign(Object.create(scope), { settle: async (reservation, amount, options) => { settled.push(amount); return scope.settle(reservation, amount, options); } });
+  };
+  const run = build({ budget, agent: (args, count) => { if (count === 3) reached(); return hang(args); } });
   const inputs = [chatInput(1), chatInput(20), chatInput(1)];
   const calls = inputs.map(input => run.gateway.call({ task: 'chat_answer', input, householdId: 'h1', signal: controller.signal }).then(() => null, e => e));
   await threeSeen;
   controller.abort();
   assert.ok((await Promise.all(calls)).every(Boolean));
+  const expected = inputs.map(input => ceiling('chat_answer', input, 'gemini-2.5-flash'));
+  assert.equal(settled.length, 3);
+  // The settle order follows the abort listeners, not the input order, so compare the sorted amounts one by one.
+  const byAmount = (a, b) => a - b;
+  [...settled].sort(byAmount).forEach((amount, index) => near(amount, [...expected].sort(byAmount)[index]));
+  assert.ok(Math.max(...expected) - Math.min(...expected) > 1e-6, 'inputs must have different ceilings');
   const snap = await run.budget('h1').snapshot();
-  near(snap.spentUsd, inputs.reduce((sum, input) => sum + ceiling('chat_answer', input, 'gemini-2.5-flash'), 0));
+  near(snap.spentUsd, expected.reduce((sum, value) => sum + value, 0));
   near(snap.reservedUsd, 0);
   assert.equal(Object.hasOwn(controller.signal.reason ?? {}, 'modelDispatched'), false);
 });
@@ -396,4 +409,43 @@ test('E33 the PostgreSQL ledger scope and the memory scope end in the same snaps
   near(ledger.reservedUsd, memory.reservedUsd, 1e-9);
   near(ledger.spentUsd, memory.spentUsd, 1e-9);
   near(ledger.availableUsd, memory.availableUsd, 1e-9);
+});
+
+test('E34 an abort while loadModel is pending never dispatches and releases the hold', async () => {
+  const controller = new AbortController();
+  let loadStarted;
+  let finishLoad;
+  const loading = new Promise(resolve => { loadStarted = resolve; });
+  const run = build({ loadModel: () => { loadStarted(); return new Promise(resolve => { finishLoad = () => resolve({ stub: true }); }); } });
+  const call = run.gateway.call({ task: 'intent_classify', input: routerInput(), householdId: 'h1', signal: controller.signal }).then(() => null, e => e);
+  await loading;
+  controller.abort();
+  finishLoad();
+  const error = await call;
+  assert.ok(error);
+  assert.equal(run.seen.length, 0, 'generate must never be called');
+  const snap = await run.budget('h1').snapshot();
+  assert.equal(snap.spentUsd, 0);
+  assert.equal(snap.reservedUsd, 0);
+  assert.equal(run.events.at(-1).dispatched, false);
+  // The tag goes on a fresh error: the shared abort reason may also be thrown by calls that did dispatch.
+  assert.equal(Object.hasOwn(controller.signal.reason ?? {}, 'modelDispatched'), false);
+});
+
+test('E35 an abort after generate has started stays booked at the ceiling', async () => {
+  const controller = new AbortController();
+  const input = routerInput();
+  let started;
+  const generating = new Promise(resolve => { started = resolve; });
+  const run = build({ agent: args => { started(); return hang(args); } });
+  const call = run.gateway.call({ task: 'intent_classify', input, householdId: 'h1', signal: controller.signal }).then(() => null, e => e);
+  await generating;
+  controller.abort();
+  const error = await call;
+  assert.ok(error);
+  assert.notEqual(error.modelDispatched, false);
+  assert.equal(run.events.at(-1).dispatched, true);
+  const snap = await run.budget('h1').snapshot();
+  near(snap.spentUsd, ceiling('intent_classify', input, 'gemini-2.5-flash'));
+  near(snap.reservedUsd, 0);
 });
