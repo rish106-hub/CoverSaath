@@ -1,0 +1,210 @@
+// P1 F1 rows: when the model finds nothing, code answers a named listed condition from a held reviewed (or user-confirmed) specific-disease wait,
+// but only where the insurer's own wording prints that condition as a list row on the wait's page or the next page, with no tier split.
+// Why it exists: base replied "I could not find a waiting period" to "is there a waiting period for cataract?" even though a reviewed 730-day wait was held.
+// Runs the REAL chat v1 service over in-memory ports with a stub model, base-vs-branch comparable. Synthetic text only. No database, no network.
+// The harness createChat has no reviewed-terms ports, so this file wires the same service the way tests/reviewed-overlay.test.mjs does and reuses the
+// harness stub agent; the harness fixture itself is not edited.
+import test from 'node:test';
+import { fileURLToPath } from 'node:url';
+import assert from 'node:assert/strict';
+import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
+import { createInsurerWording } from '../src/backend/services/insurer-wording-service.js';
+import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
+import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
+import { createModelRouter } from '../src/integrations/index.js';
+import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url)).replace(/\/$/, '');
+const { stubAgent } = await loadTree(ROOT);
+
+const HOUSEHOLD = 'hh-held-wait';
+const HOLDING = 'hold-held-wait';
+const DOCUMENT = 'doc-own-held-wait';
+const VERSION = 'ver_held_wait';
+const NOT_FOUND = "I could not find a waiting period in your documents or the insurer's wording for your plan.";
+const LEAD = "Your plan's wording lists cataract under a waiting period:";
+const QUESTION = 'Is there a waiting period for cataract surgery? How long?';
+const BASE_ENV = {
+  MEMORY_ENABLED: 'true', CHAT_MODEL_ENABLED: 'true', MODEL_PROVIDERS: 'anthropic', ANTHROPIC_API_KEY: 'test-key-not-real',
+  ANTHROPIC_INPUT_USD_PER_MILLION: '3', ANTHROPIC_OUTPUT_USD_PER_MILLION: '15', ANTHROPIC_CLASSIFY_INPUT_USD_PER_MILLION: '1', ANTHROPIC_CLASSIFY_OUTPUT_USD_PER_MILLION: '5',
+  CHAT_VERDICT_ENABLED: 'true', CHAT_ROUTER_ENABLED: 'true', CHAT_QUESTION_BANK_ENABLED: 'true', REVIEWED_TERMS_ENABLED: 'true',
+};
+
+const reviewedWait = (page = 5, extra = {}) => ({
+  id: 'rpt_0123456789abcdef01234567', fss_version_id: VERSION, fact_key: 'waiting_specific', value_json: JSON.stringify({ days: 730, original: [{ amount: 24, unit: 'month' }] }),
+  headline: true, conditions: [], exceptions: [], page_number: page, quote: 'Specific waiting period of 24 months applies to the listed conditions.', quote2: null, superseded_at: null, ...extra,
+});
+const page = (pageNumber, text) => ({ pageNumber, text });
+// Pages for R1: the fact page (5), the list page right after it (6) and a floor-clearing line elsewhere (9) so the insurer search finds a line, the
+// model (stub: unknown) is overruled by the not-found decline on base, and F1 gets its chance. Without a floor line base serves the held fact itself.
+const FLOOR_LINE = 'Cataract surgery has a waiting period before any claim for it is admitted.';
+const JOINT_FLOOR_LINE = 'Knee or hip joint replacement surgery has a waiting period before any claim for it is admitted.';
+const R1_PAGES = [
+  page(5, 'Specific waiting period: the conditions listed in the table below are excluded for 24 months from the policy start date.'),
+  page(6, 'b. Cataract, glaucoma and retinal detachment'),
+  page(9, FLOOR_LINE),
+];
+const withPage = (pages, number, text) => pages.map(p => (p.pageNumber === number ? page(number, text) : p));
+
+function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null }) {
+  const fullEnv = { ...BASE_ENV, ...env };
+  const pack = {
+    packVersion: 'f'.repeat(64), product: { productId: 'prod_held_wait' }, version: { versionId: VERSION },
+    documents: [{ documentId: `doc_${VERSION}`, sha256: 'd'.repeat(64), pages: pages.map(p => ({ pageNumber: p.pageNumber, pageSha256: 'a'.repeat(64) })) }],
+    chunks: pages.map((p, i) => ({ id: `doc_${VERSION}:p${p.pageNumber}:c${i}`, documentId: `doc_${VERSION}`, pageNumber: p.pageNumber, text: p.text })),
+  };
+  const row = { body: pack, signature: signatureFor(pack) };
+  const referenceCache = { async get(key) { return key === packCacheKey('pages', VERSION) ? row : null; } };
+  const memoryRows = ownFacts.map((fact, index) => ({ id: `fact-${index}`, scopeKey: '', alternatives: [], captureMethod: fact.captureMethod ?? 'document', resolvesFactIds: [], tier: fact.tier ?? 'own_pdf', status: fact.status ?? 'extracted_unverified', ...fact }));
+  const holdingRepository = {
+    async getHolding() { return { id: HOLDING, documentId: DOCUMENT }; },
+    async confirmedNames() { return new Map(); },
+    async currentMemory() { return memoryRows; },
+    // An own-PDF fact carries its page, so a missing page can never be the reason a row does not fire.
+    async ownFactSources() { return new Map(memoryRows.map(item => [item.id, { documentId: DOCUMENT, page: 5, quote: 'Specific waiting period of 24 months applies to the listed conditions.' }])); },
+    async listConflicts() { return []; },
+    async linkedDocuments() { return []; },
+    async readableDocuments({ documentIds }) { return new Set(documentIds); },
+  };
+  const fssLinks = { async linkFor(holdingId) { return holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION } : null; } };
+  const reviewedTerms = { async listCurrent(args) { return reviewed.filter(item => item.fss_version_id === args.versionId && item.superseded_at == null); } };
+  const gateway = createChatModelGateway({
+    env: fullEnv, router: createModelRouter({ env: fullEnv }), providerCalls: null, budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
+    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: stubAgent({ answer }),
+  });
+  const service = createChatV1Service({
+    chatRepository: {
+      async getThread() { return { id: 'thread-held-wait', householdId: HOUSEHOLD, holdingId: HOLDING }; },
+      async mayReadHoldingFacts() { return true; },
+      async recentTurns() { return []; },
+      async trace() { return { chunkIds: [] }; },
+      async appendExchange() { return { assistantTurnId: 'turn-held-wait' }; },
+    },
+    holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
+    database: {
+      async many(sql) { return /FROM policy_clauses/.test(sql) ? [] : /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : [{ id: HOLDING }]; },
+      async one() { return { case_id: 'case-held-wait' }; },
+    },
+    memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
+    providerConsent: { async resolve() { return 'grant-held-wait'; }, async require() {} },
+    gateway, insurerWording: createInsurerWording({ fssHandoffs: fssLinks, referenceCache, holdingRepository }),
+    reviewedTerms, fssLinks, loadKnownIdentifiers: async () => [], env: fullEnv, clock: () => new Date('2026-12-05T09:00:00.000Z'),
+  });
+  return {
+    async ask(message = QUESTION) {
+      const events = [];
+      const run = await service.startTurn({ principal: { adultId: 'adult-held-wait' }, threadId: 'thread-held-wait', body: { message } });
+      await run.run((event, data) => events.push([event, data]));
+      const answer = events.find(([event]) => event === 'answer')?.[1] ?? null;
+      assert.equal(events.find(([event]) => event === 'error'), undefined);
+      return answer;
+    },
+  };
+}
+
+const pagesOf = reply => (reply.sources ?? []).map(source => source.page);
+const assertFires = (reply, label = 'cataract') => {
+  assert.match(reply.answer, new RegExp(`^Your plan's wording lists ${label} under a waiting period:`));
+  assert.match(reply.answer, /730 days/);
+  assert.equal(reply.status, 'evidence_found');
+  assert.equal((reply.facts_used ?? []).length, 1);
+};
+const assertNotFound = reply => { assert.equal(reply.answer, NOT_FOUND); };
+// "byte-equal to base" rows pin the base reply text literally; the same file was run on origin/main to confirm those literals are base output.
+const run = (options, message) => chatWith(options).ask(message);
+
+test('R1 fires: held reviewed wait + printed list row on the next page, model unknown', async () => {
+  const reply = await run({ pages: R1_PAGES });
+  assertFires(reply);
+  assert.equal(reply.answer.split('\n\n')[0], LEAD);
+  for (const wanted of [5, 6]) assert.ok(pagesOf(reply).includes(wanted), `page ${wanted} in sources`);
+  assert.ok(reply.sources.some(source => source.page === 6 && /Cataract, glaucoma/.test(source.quote)));
+});
+
+test('R2 no fire: list row not on the fact page or the next one', async () => {
+  assertNotFound(await run({ pages: [page(5, R1_PAGES[0].text), page(9, FLOOR_LINE), page(10, 'b. Cataract, glaucoma and retinal detachment')] }));
+});
+
+test('R3 no fire: the only fact-page cataract line is a sub-limit', async () => {
+  assertNotFound(await run({ pages: withPage(R1_PAGES, 6, 'Cataract treatment is limited to 20% of the Sum Insured') }));
+});
+
+test('R4 no fire: the row is a claim-document line', async () => {
+  assertNotFound(await run({ pages: withPage(R1_PAGES, 6, '10.Cataract claims - IOL sticker and invoice must be sent with the claim form') }));
+});
+
+test('R5 no fire: own-PDF extracted_unverified reading is not a reviewed fact', async () => {
+  const ownFact = { factKey: 'waiting_specific', value: { days: 730 } };
+  const reply = await run({ pages: R1_PAGES, reviewed: [], ownFacts: [ownFact] });
+  assertNotFound(reply);
+});
+
+test('R6 no fire: the printed row is an exclusion line', async () => {
+  assertNotFound(await run({ pages: withPage(R1_PAGES, 6, 'Expenses related to cataract surgery are excluded under this policy.') }));
+});
+
+test('R7 no fire: the printed row is an add-on list row', async () => {
+  assertNotFound(await run({ pages: withPage(R1_PAGES, 6, 'The insurer offers following Add on Covers: a. Cataract cover') }));
+});
+
+test('R8 no fire: a verdict question keeps the base reply', async () => {
+  const reply = await run({ pages: R1_PAGES }, 'Is cataract surgery covered?');
+  assert.equal(reply.answer, "Depends - check with your insurer. Your policy has a 730-day waiting period for the named diseases and procedures. From the insurer's published terms, page 5.");
+});
+
+test('R9 no fire: two topics in one question', async () => {
+  assertNotFound(await run({ pages: R1_PAGES }, 'Is there a waiting period for cataract and for pre-existing diseases?'));
+});
+
+test('R10 no fire: a model answer with a cited line is kept', async () => {
+  const modelText = 'The insurer wording says cataract surgery has a waiting period before any claim for it is admitted.';
+  const reply = await run({ pages: R1_PAGES, answer: () => ({ answer: modelText, pick: /cataract/i }) });
+  assert.doesNotMatch(reply.answer, new RegExp(`^${LEAD}`));
+  assert.match(reply.answer, /waiting period before any claim for it is admitted/);
+});
+
+test('R11 fires: numbered list labels on the fact page are not amounts', async () => {
+  // The only printed cataract row is a numbered list on the fact page itself; page 6 prints no cataract row, so the row check alone decides.
+  const pages = withPage(withPage(R1_PAGES, 5, 'Specific waiting period list: 9.Hemorrhoids 10.Hydrocele 11.Cataracts'), 6, 'Other exclusions are listed in the next section of this document.');
+  const reply = await run({ pages });
+  assertFires(reply);
+  assert.ok(reply.sources.some(source => source.page === 5 && /11\.Cataracts/.test(source.quote)));
+});
+
+test('R12 no fire: knee question, only "knee braces" is printed', async () => {
+  const pages = withPage(withPage(R1_PAGES, 6, 'Knee braces are listed in the annexure of non-payable items'), 9, JOINT_FLOOR_LINE);
+  assertNotFound(await run({ pages }, 'Is there a waiting period for knee surgery?'));
+});
+
+test('R13 no fire: no reviewed fact held, the base not-found reply stays', async () => {
+  assertNotFound(await run({ pages: R1_PAGES, reviewed: [] }));
+});
+
+test('R14 no fire (tier): "24/36 months" printed on the fact page', async () => {
+  assertNotFound(await run({ pages: withPage(R1_PAGES, 5, 'Specific conditions are excluded until the expiry of 24/36 months from the policy start date.') }));
+});
+
+test('R15 no fire (tier sub-heading): a tier sub-heading is printed on the fact page', async () => {
+  // The cataract row on page 6 is a clean list row, so only the tier guard decides. The sub-heading sits on its own window: a heading joined to the
+  // row would put a digit in the row and make the row check refuse it, which would not prove the guard.
+  const pages = withPage(R1_PAGES, 5, 'Specific waiting period of 24 months applies to the listed conditions below.\nii. 36 Months waiting period applies to the procedures listed below.');
+  assertNotFound(await run({ pages }));
+});
+
+test('R16 no fire: two named conditions in one question', async () => {
+  assertNotFound(await run({ pages: withPage(R1_PAGES, 6, 'b. Cataract, hernia, glaucoma and retinal detachment') }, 'Is there a waiting period for cataract and hernia surgery?'));
+});
+
+test('R17 fires: "knee or hip replacement" counts as one printed word, joint replacement', async () => {
+  const pages = withPage(withPage(R1_PAGES, 6, 'c. Joint replacement due to degenerative condition'), 9, JOINT_FLOOR_LINE);
+  const reply = await run({ pages }, 'Is there a waiting period for knee or hip replacement surgery? How long?');
+  assertFires(reply, 'joint replacement');
+});
+
+test('R18 precedence: with admission focus on, the F1 reviewed text wins over the F3a wording text', async () => {
+  // p9 prints one sentence with the condition, a wait cue and a duration, which is the shape F3a answers from; base answers with that wording quote.
+  const pages = withPage(R1_PAGES, 9, 'Cataract surgery has a waiting period of 24 months before any claim for it is admitted.');
+  const reply = await run({ pages, env: { CHAT_ADMISSION_FOCUS_ENABLED: 'true' } });
+  assertFires(reply);
+  assert.doesNotMatch(reply.answer, /24 months/);
+});

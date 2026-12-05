@@ -41,7 +41,7 @@ import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-f
 import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
-import { listedConditionWait, listedWaitLead } from '../../features/insurance-rules/listed-wait.js';
+import { askedListedCondition, conditionListRow, listedConditionWait, listedWaitLead, waitTierLine } from '../../features/insurance-rules/listed-wait.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -1569,6 +1569,26 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
                 const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true, namedKeys });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
+              }
+              // P1: the model found nothing, but code holds a reviewed or confirmed specific-disease wait and the question names a listed condition. When the
+              // insurer's wording prints that condition on the wait's own page or the next one, code answers with the held wait and shows the printed line,
+              // instead of the not-found text. The held fact says one wait applies to the whole list; the printed line is the list membership.
+              if (declinedAfterUnknown && !verdictAsk && !codeVerdict && holdingLines.length === 0 && primaryKeys.length === 1 && primaryKeys[0] === 'waiting_specific') {
+                const condition = askedListedCondition(declineMessage);
+                const held = deterministicBase.usedFacts.find(fact => fact.factKey === 'waiting_specific' && ['reviewed_reference', 'user_confirmed'].includes(fact.status));
+                const heldPage = held ? context.places.get(held.sourceIds[0])?.page : null;
+                if (condition && held && Number.isInteger(heldPage)) {
+                  const printed = (await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: condition.label, rawQuestion: condition.label, limit: 10, mode: 'ranked' }))
+                    .find(item => condition.pattern.test(item.line) && conditionListRow(item.line) && !item.conditional && !item.excluded && (item.page === heldPage || item.page === heldPage + 1));
+                  // P1 tier guard: a list split into tiers ("24/36 months", "ii. 36 Months waiting period") on the held page or the next one means one held
+                  // wait may not apply to this row, so code keeps the not-found text.
+                  const tiers = printed ? (await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: 'months waiting period', rawQuestion: 'months waiting period', limit: 20, mode: 'ranked' }))
+                    .some(item => (item.page === heldPage || item.page === heldPage + 1) && waitTierLine(item.line)) : false;
+                  if (printed && !tiers) {
+                    text = `${listedWaitLead(condition.label)}\n\n${deterministicBase.text}`; usedFacts = deterministicBase.usedFacts; declinedAfterUnknown = false;
+                    insurerLines = [printed]; showInsurerDeterministic = true;
+                  }
+                }
               }
               // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
               // The own-and-insurer source line is used because the answer rests on the person's own facts as well as the wording.
