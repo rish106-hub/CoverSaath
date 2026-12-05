@@ -33,14 +33,14 @@ test('a valid reviewed term is stored', opts, async t => {
 
 test('a headline term with conditions or exceptions is refused, a non-headline one is kept', opts, async t => {
   const { db } = await freshDatabase(t);
-  await assert.rejects(insertTerm(db, term({ id: 'rpt-c', conditions: ['only after the first year'] })), constraint(/violates check constraint/));
-  await assert.rejects(insertTerm(db, term({ id: 'rpt-e', exceptions: ['accidents'] })), constraint(/violates check constraint/));
+  await assert.rejects(insertTerm(db, term({ id: 'rpt-c', conditions: ['only after the first year'] })), constraint(/violates check constraint "reviewed_product_terms_check"/));
+  await assert.rejects(insertTerm(db, term({ id: 'rpt-e', exceptions: ['accidents'] })), constraint(/violates check constraint "reviewed_product_terms_check"/));
   await insertTerm(db, term({ id: 'rpt-ok', headline: false, conditions: ['only after the first year'], exceptions: ['accidents'] }));
 });
 
 test('reviewed_by other than owner is refused', opts, async t => {
   const { db } = await freshDatabase(t);
-  await assert.rejects(insertTerm(db, term({ reviewed_by: 'curator' })), constraint(/violates check constraint/));
+  await assert.rejects(insertTerm(db, term({ reviewed_by: 'curator' })), constraint(/violates check constraint "reviewed_product_terms_reviewed_by_check"/));
 });
 
 test('a second current row for the same version and fact key is refused; a superseded one does not block', opts, async t => {
@@ -55,9 +55,9 @@ test('a second current row for the same version and fact key is refused; a super
 
 test('a quote, a fact key and a page number outside their limits are refused', opts, async t => {
   const { db } = await freshDatabase(t);
-  await assert.rejects(insertTerm(db, term({ id: 'rpt-q', quote: 'too short' })), constraint(/violates check constraint/));
-  await assert.rejects(insertTerm(db, term({ id: 'rpt-k', fact_key: 'Waiting PED' })), constraint(/violates check constraint/));
-  await assert.rejects(insertTerm(db, term({ id: 'rpt-p', page_number: 0 })), constraint(/violates check constraint/));
+  await assert.rejects(insertTerm(db, term({ id: 'rpt-q', quote: 'too short' })), constraint(/violates check constraint "reviewed_product_terms_quote_check"/));
+  await assert.rejects(insertTerm(db, term({ id: 'rpt-k', fact_key: 'Waiting PED' })), constraint(/violates check constraint "reviewed_product_terms_fact_key_check"/));
+  await assert.rejects(insertTerm(db, term({ id: 'rpt-p', page_number: 0 })), constraint(/violates check constraint "reviewed_product_terms_page_number_check"/));
 });
 
 test('an UPDATE of the quote is refused; stamping superseded_at is allowed once, a second stamp is refused', opts, async t => {
@@ -102,4 +102,12 @@ test('retireBatch stamps only that batch and returns the count; listCurrent excl
   assert.equal(await repo.retireBatch('batch-1'), 0);
   assert.deepEqual(await repo.listCurrent({ versionId: 'synthetic-version-1' }), []);
   assert.deepEqual((await repo.listCurrent({ versionId: 'synthetic-version-2' })).map(row => row.id), ['rpt-c']);
+});
+
+test('FU1-8 importBatch keeps the defaults when scope_note and quote2 are undefined', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = new ReviewedTermsRepository(db, { clock: () => new Date(later) });
+  await repo.importBatch({ rows: [term({ id: 'rpt-u', scope_note: undefined, quote2: undefined, conditions: undefined, exceptions: undefined, reviewed_by: undefined })], batch: 'batch-1' });
+  const row = await db.one("SELECT scope_note, quote2, conditions, exceptions, reviewed_by FROM reviewed_product_terms WHERE id = 'rpt-u'");
+  assert.deepEqual([row.scope_note, row.quote2, row.conditions, row.exceptions, row.reviewed_by], [null, null, [], [], 'owner']);
 });
