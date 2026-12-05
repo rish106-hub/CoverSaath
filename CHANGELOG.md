@@ -390,10 +390,10 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 - [#156](https://github.com/rish106-hub/CoverSaath/pull/156) fix(chat,passages): per-topic answers; benefit lines are not schedule
 - [#157](https://github.com/rish106-hub/CoverSaath/pull/157) fix(chat): label-like line wins ties; honest not-found wording
 - [#158](https://github.com/rish106-hub/CoverSaath/pull/158) fix(chat): waiting-period questions match; headings bring their line; honest not-found
-- [#159](https://github.com/rish106-hub/CoverSaath/pull/159) docs(adr): 0037 FSS async handoff and mapped insurer/product/UIN tables
+- [#159](https://github.com/rish106-hub/CoverSaath/pull/159) docs: FSS async handoff and mapped insurer/product/UIN tables
 - [#160](https://github.com/rish106-hub/CoverSaath/pull/160) fix(chat): say the plan is not confirmed instead of searching passages
 - [#161](https://github.com/rish106-hub/CoverSaath/pull/161) fix(chat): one block per topic; general waiting question searches passages too
-- [#162](https://github.com/rish106-hub/CoverSaath/pull/162) docs(adr): 0038 chat source router
+- [#162](https://github.com/rish106-hub/CoverSaath/pull/162) docs: chat source router
 - [#163](https://github.com/rish106-hub/CoverSaath/pull/163) fix(chat): 4 concurrent model calls and a 5 s busy answer
 - [#164](https://github.com/rish106-hub/CoverSaath/pull/164) feat(chat): holding questions from the confirmed plan; source labels
 - [#165](https://github.com/rish106-hub/CoverSaath/pull/165) feat(fss): handoff v1 contract, signed notice and client
@@ -442,7 +442,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 
 **Backend**
 
-- [#148](https://github.com/rish106-hub/CoverSaath/pull/148) docs(adr): 0036 review fixes (quote end to end, erasure scope, filters, labels)
+- [#148](https://github.com/rish106-hub/CoverSaath/pull/148) docs: review fixes (quote end to end, erasure scope, filters, labels)
 - [#149](https://github.com/rish106-hub/CoverSaath/pull/149) Potential fix for code scanning alert no. 108: Server-side request forgery
 - [#150](https://github.com/rish106-hub/CoverSaath/pull/150) Potential fix for code scanning alert no. 93: Server-side request forgery
 - [#151](https://github.com/rish106-hub/CoverSaath/pull/151) fix(reference): accept a null FSS product name
@@ -479,7 +479,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 - [#144](https://github.com/rish106-hub/CoverSaath/pull/144) feat(reference): import-mode jobs read owner_approved registry and export imports
 - [#145](https://github.com/rish106-hub/CoverSaath/pull/145) feat(chat): chat turns return a guard-released answer card
 - [#146](https://github.com/rish106-hub/CoverSaath/pull/146) docs(lanes): production v26 and OCR re-export
-- [#147](https://github.com/rish106-hub/CoverSaath/pull/147) docs(adr): 0036 show model-extracted insurer facts as not checked
+- [#147](https://github.com/rish106-hub/CoverSaath/pull/147) docs: show model-extracted insurer facts as not checked
 
 **FSS**
 
@@ -566,7 +566,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 **Backend**
 
 - [#86](https://github.com/rish106-hub/CoverSaath/pull/86) fix(structuring): store distinct failure codes and return priorErrorCode on restart-required
-- [#87](https://github.com/rish106-hub/CoverSaath/pull/87) docs(adr): 0023 personal memory layer (Proposed) and build plan
+- [#87](https://github.com/rish106-hub/CoverSaath/pull/87) docs: personal memory layer (Proposed) and build plan
 - [#88](https://github.com/rish106-hub/CoverSaath/pull/88) feat(policy): policy-type tag on cases (migration 041) and deterministic policy identification module (R2)
 - [#89](https://github.com/rish106-hub/CoverSaath/pull/89) feat: policy profile (UIN, insurer, confirmed name) and page count
 - [#90](https://github.com/rish106-hub/CoverSaath/pull/90) feat: policy facts and fact evidence (slice 2, migration 044)
@@ -604,7 +604,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 - [#72](https://github.com/rish106-hub/CoverSaath/pull/72) S5: itemised data-purpose notices and drift guard
 - [#73](https://github.com/rish106-hub/CoverSaath/pull/73) feat(d3): reference cache and refresh lease (migration 033)
 - [#74](https://github.com/rish106-hub/CoverSaath/pull/74) B3: ReferenceDataPort over the D3 reference cache
-- [#75](https://github.com/rish106-hub/CoverSaath/pull/75) docs(adr): 0019 AWS KMS envelope keys design (S4)
+- [#75](https://github.com/rish106-hub/CoverSaath/pull/75) docs: AWS KMS envelope keys design (S4)
 - [#76](https://github.com/rish106-hub/CoverSaath/pull/76) docs(db): independent PostgreSQL schema review (001-032)
 - [#77](https://github.com/rish106-hub/CoverSaath/pull/77) feat(queue): Postgres job queue and worker (migration 034)
 - [#78](https://github.com/rish106-hub/CoverSaath/pull/78) fix(db): policy_answers erasure scope, FK indexes, job_queue hardening (035-037)

@@ -279,7 +279,7 @@ As of 2026-12-05. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap:
 | --- | --- | --- |
 | G1 Backend CI | Done: backend CI runs again since 2026-12-05 (billing restored); PRs merge on green `verify`, `static` and 8 test shards. Frontend CI runs | [#417](https://github.com/rish106-hub/CoverSaath/issues/417) |
 | G2 Chat strict fails | Open, not re-measured on 2026-12-05 | [#400](https://github.com/rish106-hub/CoverSaath/issues/400), [#338](https://github.com/rish106-hub/CoverSaath/issues/338) |
-| G3 Works beyond one insurer | **Not passed.** Prod rerun on `8c2dda6` (2026-12-05): 91/210 strict, the same as the first paid run (offline rescore 104/210; target 179/210) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
+| G3 Works beyond one insurer | **Not passed.** Settled score of the 2026-12-05 prod rerun: **106/210** with the current scorer and goldens (the 91 came from a stale scorer copy on the host). #482 adds +1 on replay (107). A prod redeploy of `ecbc2dd` and a paid rerun are in progress on 2026-12-06. Target 179/210 | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
 | G4 FSS data provenance, legal | Blocked: owner and legal | [#419](https://github.com/rish106-hub/CoverSaath/issues/419) |
 | G5 PED-aware setup | Open: `CHAT_PED_CONTEXT_ENABLED` off | [#392](https://github.com/rish106-hub/CoverSaath/issues/392) |
 | G6 Real-policy prod run | Open: owner upload | [#313](https://github.com/rish106-hub/CoverSaath/issues/313) |
@@ -305,6 +305,8 @@ The owner also holds the production flag list ([#432](https://github.com/rish106
 | Q10 safety declined | 21/21 | |
 
 The main failure pattern: clear covered clauses are answered "Depends - check with your insurer". A diagnosis is in progress. Spend was about $0.62 (owner-approved cap $0.65). **Rerun on `8c2dda6` with the 29 reviewed facts (2026-12-05 evening):** 91/210 strict, 1 wrong verdict, 8 disputed rows (at most 99/210 even if all are judged right). All 210 rows returned HTTP 200; spend was about $0.57. Weakest questions (strict passes out of 21): other cover (q08) 0, maternity add-on (q06) 2, room rent (q04) 4, co-pay (q07) 4. They fail on key value, style and citation together. Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7442074670).
+
+**Score settled (2026-12-06).** Rescoring the same rerun rows with the current scorer and goldens gives **106/210** (50.5%). The reported 91 came from a stale scorer copy and stale goldens on the host. Remaining fails: cover questions q05/q06/q08 (50 rows) and value questions q03/q04/q07 (46 rows). A new scorer v3 (verdict + reason + value + source + safety, rubric approved by the owner) and fixes for both groups are being designed.
 
 **FSS coverage.** 15 of 17 target UINs are ingested to prod FSS ([#426](https://github.com/rish106-hub/CoverSaath/issues/426), closed). 8 products still expose 0 shown facts; the paid extraction needs the owner's go ([#446](https://github.com/rish106-hub/CoverSaath/issues/446)). "Wording missing" is shown while a pack is linked ([#445](https://github.com/rish106-hub/CoverSaath/issues/445)).
 
