@@ -105,6 +105,11 @@ export async function runImporter({ argv, database, now = new Date(), out = line
   for (const [index, header] of files.entries()) {
     const label = `file=${index + 1}`;
     const problem = headerError(header);
+    // WHY: an approved file with no facts has nothing to write and nothing to verify, so it is skipped; every other header problem still refuses the run.
+    if (problem === 'facts' && Array.isArray(header.facts) && header.facts.length === 0) {
+      out(`skipped ${label} facts=0`);
+      continue;
+    }
     if (problem) {
       out(`refused ${label} check=${problem}`);
       refusals += 1;

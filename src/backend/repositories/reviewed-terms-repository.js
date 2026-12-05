@@ -37,8 +37,9 @@ export class ReviewedTermsRepository {
         superseded += result.changes;
       }
       for (const row of rows) {
-        const record = { id: row.id ?? randomUUID(), conditions: [], exceptions: [], scope_note: null, quote2: null, reviewed_by: 'owner', created_at: now, ...row,
-          import_batch: batch, superseded_at: null };
+        // WHY: defaults are applied per field with ??, because a spread of row would let an undefined field overwrite its default.
+        const record = { ...row, id: row.id ?? randomUUID(), conditions: row.conditions ?? [], exceptions: row.exceptions ?? [], scope_note: row.scope_note ?? null,
+          quote2: row.quote2 ?? null, reviewed_by: row.reviewed_by ?? 'owner', created_at: row.created_at ?? now, import_batch: batch, superseded_at: null };
         const values = COLUMNS.map(column => (column === 'value_json' ? JSON.stringify(record[column]) : record[column] ?? null));
         await this.database.run(
           `INSERT INTO ${TABLE} (${COLUMNS.join(', ')}) VALUES (${COLUMNS.map(column => (column === 'value_json' ? 'CAST(? AS jsonb)' : column === 'conditions' || column === 'exceptions' ? 'CAST(? AS text[])' : '?')).join(', ')})`,

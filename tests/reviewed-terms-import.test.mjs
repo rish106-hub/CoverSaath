@@ -88,6 +88,27 @@ test('refuses a headline with exceptions', opts, t => assertRefused(t, { excepti
 test('refuses a key that is not a product term', opts, t => assertRefused(t, { key: 'sum_insured', value: { amountMinor: 100, currency: 'INR' } }, 'key_not_product_term'));
 test('refuses a key outside the registry', opts, t => assertRefused(t, { key: 'synthetic_unknown_key' }, 'key_not_in_registry'));
 test('refuses a value that is not valid for its type', opts, t => assertRefused(t, { value: { days: 'three years' } }, 'value_invalid'));
+test('FU1-1 refuses a quote of 201 characters', opts, t => assertRefused(t, { quote: 'q'.repeat(201) }, 'shape'));
+test('FU1-2 refuses a second quote of 2 characters', opts, t => assertRefused(t, { quote2: 'ab' }, 'shape'));
+test('FU1-3 refuses a second quote of 201 characters', opts, t => assertRefused(t, { quote2: 'q'.repeat(201) }, 'shape'));
+test('FU1-4 refuses a scope note of 301 characters and accepts 300', opts, async t => {
+  await assertRefused(t, { scope_note: 's'.repeat(301) }, 'shape');
+  const { db } = await freshDatabase(t);
+  await cachePack(db);
+  const result = await run(db, ['--apply', approvedDir(t, [approvedFile([fact({ scope_note: 's'.repeat(300) })])])]);
+  assert.equal(result.code, 0, result.text);
+  assert.equal(await countRows(db), 1);
+});
+test('FU1-5 refuses a page sha that is not 64 hex characters', opts, t => assertRefused(t, { page_sha256: 'zz' }, 'shape'));
+test('FU1-6 refuses the same key twice in one file', opts, async t => {
+  const { db } = await freshDatabase(t);
+  await cachePack(db);
+  const result = await run(db, ['--apply', approvedDir(t, [approvedFile([fact(), fact()])])]);
+  assert.equal(result.code, 1);
+  assert.match(result.text, /key=waiting_ped check=duplicate_key/);
+  assert.equal(await countRows(db), 0);
+});
+
 test('refuses every fact when the pack is not cached', opts, async t => {
   const { db } = await freshDatabase(t);
   const directory = approvedDir(t, [approvedFile([fact()])]);
@@ -217,4 +238,19 @@ test('the command line refuses to start without a database url', () => {
   const result = spawnSync(process.execPath, ['scripts/reviewed-terms/import.mjs', '--count', '/nonexistent'], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /DATABASE_URL/);
+});
+
+test('FU1-7 skips an empty-facts file, refuses nothing, and applies the valid file', opts, async t => {
+  const { db } = await freshDatabase(t);
+  await cachePack(db);
+  const directory = approvedDir(t, [approvedFile([]), approvedFile([fact()])]);
+  const dry = await run(db, [directory]);
+  assert.equal(dry.code, 0, dry.text);
+  assert.match(dry.text, /skipped file=1 facts=0/);
+  assert.doesNotMatch(dry.text, /refused/);
+  assert.equal(await countRows(db), 0);
+  const applied = await run(db, ['--apply', directory]);
+  assert.equal(applied.code, 0, applied.text);
+  assert.match(applied.text, /skipped file=1 facts=0/);
+  assert.equal(await countRows(db), 1);
 });
