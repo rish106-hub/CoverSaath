@@ -375,6 +375,8 @@ export const DATA_REGISTRY = Object.freeze({
   reference_cache: entry('reference_data', {}, ['key', 'etag', 'body', 'signature', 'fetched_at', 'stale_after', 'status']),
   reference_cache_leases: entry('reference_data', {}, ['key', 'owner', 'claimed_at', 'expires_at']),
   // Network hospitals (migration 055): the public hospital directory synced from the reference service; no household link.
+  // Owner-reviewed public product terms (migration 084, ADR 0048): global, no person data, so nothing is sealed. FOR LEGAL REVIEW.
+  reviewed_product_terms: entry('reference_data', {}, ['id', 'fss_version_id', 'document_sha256', 'fact_key', 'value_json', 'headline', 'conditions', 'exceptions', 'scope_note', 'page_number', 'page_sha256', 'quote', 'quote2', 'review_hash', 'reviewed_by', 'reviewed_at', 'import_batch', 'superseded_at', 'created_at']),
   network_hospitals: entry('reference_data', {}, ['id', 'insurer_id', 'tpa_id', 'name', 'address', 'city', 'pincode', 'lat', 'lng', 'cashless', 'source_ref', 'valid_from', 'valid_to', 'synced_at']),
 });
 

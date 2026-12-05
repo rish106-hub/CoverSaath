@@ -141,6 +141,7 @@ export const DATA_STORES = Object.freeze([
   store('evidence_claims', 'global', null, null, 'Short-lived question claims keyed by a hash; no household content, purged at expiry.'),
   store('reference_cache', 'global', null, null, 'Public insurer and product reference data fetched from the reference service; no household, case or consent link.'),
   store('reference_cache_leases', 'global', null, null, 'Expiring refresh lease keyed by reference key; random owner token only.'),
+  store('reviewed_product_terms', 'global', null, null, 'Product-level reviewed insurer terms (migration 084, ADR 0048); no household, case or consent link; retire = superseded_at.'),
   store('network_hospitals', 'global', null, null, 'Public hospital directory synced from the reference service (migration 055); no household, case or consent link.'),
   store('schema_migrations', 'global', null, null, 'Migration ledger.'),
   store('coverage_parameter_registry_versions', 'global', null, null, 'Registry reference data.'),

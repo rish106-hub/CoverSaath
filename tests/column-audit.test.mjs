@@ -90,6 +90,10 @@ const PLAIN = {
   reference_cache: {
     'public reference-service data only (no household link), cache key, etag, integrity signature, expiry time and status': ['key', 'etag', 'body', 'signature', 'stale_after', 'status'],
   },
+  reviewed_product_terms: {
+    'public product terms the owner reviewed on the printed wording (migration 084, ADR 0048): FSS version id, fact key, value, qualifiers, quotes and import batch; no household link, no person data': ['fss_version_id', 'fact_key', 'value_json', 'headline', 'conditions', 'exceptions', 'scope_note', 'quote', 'quote2', 'reviewed_by', 'import_batch'],
+    'the printed page number of the quote': ['page_number'],
+  },
   network_hospitals: { 'public hospital directory (name, address, city, pincode, cashless flag, source reference), no person data': ['id', 'insurer_id', 'tpa_id', 'name', 'address', 'city', 'pincode', 'lat', 'lng', 'cashless', 'source_ref', 'valid_from', 'valid_to', 'synced_at'] },
   reference_cache_leases: { 'lease key and random per-process owner id, no content': ['key', 'owner'] },
   evidence_claims: { 'random per-process owner id (16-64 chars), no content': ['owner'] },
