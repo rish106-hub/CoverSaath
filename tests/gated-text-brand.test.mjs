@@ -1,4 +1,4 @@
-// ADR 0017 D1 / WP1: GatedText is a frozen, module-private-branded gate output. Synthetic data only.
+// WP1: GatedText is a frozen, module-private-branded gate output. Synthetic data only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as aiAnalysis from '../src/features/ai-analysis/index.js';

@@ -1,4 +1,4 @@
-// Evidence-first reasoning contracts (ADR 0008). Policy content stays open-ended; only document metadata,
+// Evidence-first reasoning contracts. Policy content stays open-ended; only document metadata,
 // evidence structure and answer structure are standardised. Model output never exceeds extracted_unverified.
 import { GEMINI_RECIPIENT_ID } from './policy-evidence-consent.js';
 

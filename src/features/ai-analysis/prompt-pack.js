@@ -271,7 +271,7 @@ const REFERENCE_SPECS = Object.freeze({
     request: () => ({}),
     rebuild: docs => ({ lines: docs.map(({ attrs: a, text }) => ({ line_id: a.id, text })) }),
   },
-  // ADR 0040: pages are <document id=ref source>; own facts are <document id=ref label> (label marks the kind). Section keys and topics ride in the request.
+  // Pages are <document id=ref source>; own facts are <document id=ref label> (label marks the kind). Section keys and topics ride in the request.
   [POLICY_DIGEST_BUILD_TASK]: {
     documents: payload => [
       ...payload.pages.map(entry => documentTag({ id: entry.ref, page: entry.page, extra: { source: entry.source }, text: entry.text })),
@@ -417,7 +417,7 @@ const PURPOSES = Object.freeze({
       'Cannot reword safely: status unknown and lines [].',
     ],
   },
-  // ADR 0040. Prompt version for the digest (policy-digest-v1) is POLICY_DIGEST_PROMPT_VERSION; the purpose version below is the pack's own scheme.
+  // . Prompt version for the digest (policy-digest-v1) is POLICY_DIGEST_PROMPT_VERSION; the purpose version below is the pack's own scheme.
   [POLICY_DIGEST_BUILD_TASK]: {
     version: `${POLICY_DIGEST_BUILD_TASK}@grounded-v2`,
     work: `${GATEWAY_INSTRUCTIONS[POLICY_DIGEST_BUILD_TASK]} Prompt version ${POLICY_DIGEST_PROMPT_VERSION}.`,

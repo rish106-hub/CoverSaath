@@ -5,7 +5,7 @@ import { seedWorld, hex } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { PolicyDigestRepository } from '../src/backend/repositories/policy-digest-repository.js';
 
-// Policy digest store (migration 074, ADR 0040): sealed columns, household scope, replace-in-place, failed rows without text, scope trigger.
+// Policy digest store (migration 074): sealed columns, household scope, replace-in-place, failed rows without text, scope trigger.
 // Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 
 const opts = postgresTestOptions();

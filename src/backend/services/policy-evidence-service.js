@@ -5,7 +5,7 @@ import { packCacheKey, signatureFor } from './reference-data-port.js';
 import { documentReadState } from './readable-document.js';
 import { extractFields, flattenBlock, tableRows, FIELD_NAMES, FIELD_SPECS } from '../../features/ai-analysis/eval-extractor.js';
 
-// Answers one question about a case's policy documents (ADR 0008): stored OCR blocks become clauses, the
+// Answers one question about a case's policy documents: stored OCR blocks become clauses, the
 // privacy-gated clauses go to Gemini through the injected model call, code validates and assembles a cited
 // conditional answer, and one immutable answer row is committed after consent is re-checked. The answer is
 // evidence with unknowns, never a coverage decision. Off unless POLICY_EVIDENCE_ENABLED=true.
@@ -18,7 +18,7 @@ const MAX_CASE_DOCUMENTS = 1_000;
 const SKIP_REASONS = Object.freeze({ OCR_PAGES_UNAVAILABLE: 'ocr_unavailable', OCR_PAGES_INCOMPLETE: 'ocr_incomplete', DOCUMENT_NOT_FOUND: 'not_found' });
 
 export const evidenceEnabled = (env = process.env) => env.POLICY_EVIDENCE_ENABLED === 'true';
-// Read-back of values and passages (ADR 0012 D9) is a separate switch: it makes no model call and does not need
+// Read-back of values and passages is a separate switch: it makes no model call and does not need
 // POLICY_EVIDENCE_ENABLED, and enabling it never opens the paid question route.
 export const readbackEnabled = (env = process.env) => env.DOCUMENT_READBACK_ENABLED === 'true';
 
@@ -166,7 +166,7 @@ const maskNumbers = text => text.replace(EMAIL, HIDDEN).replace(DIGIT_RUN, HIDDE
 
 /**
  * The cached insurer pack pages of one FSS version (reference_cache, public data), or null when there is none, its signature does not verify or it
- * is another version's. Shared by the passages route and chat v1 (ADR 0039 D9).
+ * is another version's. Shared by the passages route and chat v1.
  */
 export async function readInsurerPack({ referenceCache, versionId }) {
   const row = await referenceCache.get(packCacheKey('pages', versionId));
@@ -238,7 +238,7 @@ export function sentenceWindows(text, { max = WINDOW_MAX } = {}) {
   return out;
 }
 
-// Insurer wording (public pack text, ADR 0039 D9) uses "the policyholder" as a role in prose ("The policyholder may cancel ..."). That phrase is
+// Insurer wording (public pack text) uses "the policyholder" as a role in prose ("The policyholder may cancel ..."). That phrase is
 // masked before the identity-label test only when a rule verb follows it and no value-shaped token (4+ digits, e-mail, non-Latin letters,
 // honorific, all-caps run, capitalised name pair) sits within ROLE_NEAR characters; otherwise the line is dropped.
 // Flags are `gu` with no `i` on purpose: with `iu`, \p{Lu} and \p{Ll} match both cases and the checks stop working.
@@ -309,7 +309,7 @@ export function insurerWindowBlocked(line, { scheduleRefs = false } = {}) {
 }
 
 /**
- * Like insurerPackLines but over sentence windows instead of raw lines: for chat v1 (ADR 0039 D9), where a cut-off PDF line is no answer. The
+ * Like insurerPackLines but over sentence windows instead of raw lines: for chat v1, where a cut-off PDF line is no answer. The
  * window is the evidence text a quote is cut from, so a quote of it is exact. The passages route keeps using insurerPackLines.
  */
 export function insurerPackWindows({ body, match, limit, carry = null, scheduleRefs = false }) {
@@ -402,7 +402,7 @@ export function createPolicyEvidenceService({ services, loadKnownIdentifiers, cr
   }
   let inFlight = 0;
   // The per-process set is the fast path and the only guard when EVIDENCE_CLAIM_BACKEND=memory (tests, one machine). By
-  // default the claim is also an expiring database lease shared by every machine (ADR 0014, migration 032).
+  // default the claim is also an expiring database lease shared by every machine (migration 032).
   const claims = new Set();
   const sharedClaims = env.EVIDENCE_CLAIM_BACKEND === 'memory' ? null
     : (typeof services.runtimeLimits?.acquireClaim === 'function' ? services.runtimeLimits : null);
@@ -528,7 +528,7 @@ export function createPolicyEvidenceService({ services, loadKnownIdentifiers, cr
       throw coded('POLICY_EVIDENCE_SUPERSEDED', 'A newer version of this document exists. A question grant for the current version is required.', 409);
     }
     if (!checks.size) throw coded('CONSENT_SCOPE_REQUIRED', 'A document-specific question grant is required.', 403);
-    // Which policy a document belongs to is not established (ADR 0007 is blocked), so several documents are read
+    // Which policy a document belongs to is not established, so several documents are read
     // together only when the request names them; the association is then recorded as asserted, not verified.
     if (!named && checks.size > 1) {
       throw coded('POLICY_EVIDENCE_DOCUMENTS_REQUIRED', 'Several current documents are authorised. Name the documents of one policy in documentIds.', 409);

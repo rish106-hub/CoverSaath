@@ -1,4 +1,4 @@
-// Evidence verification for policy facts (ADR 0025). A fact is kept only when BOTH hold:
+// Evidence verification for policy facts. A fact is kept only when BOTH hold:
 //   1. its quote is a literal substring of the cited chunk's text (NFC, so a composed and a decomposed letter match), on the cited
 //      page and block; and
 //   2. its value parses from that quote with the fact type's normaliser (normalisers.js), to the same value.

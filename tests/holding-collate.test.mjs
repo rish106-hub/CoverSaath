@@ -7,7 +7,7 @@ import { HOLDING_STATUSES } from '../src/contracts/holdings.js';
 import { holdingsEnabled } from '../src/backend/services/holdings-flag.js';
 import { holdingJobDedupeKey, holdingInputSha } from '../src/backend/services/holding-pipeline.js';
 
-// Pure collate, status machine, equality and idempotency key (complete.md 3.2, 9.4; ADR 0023 D3). Synthetic values only.
+// Pure collate, status machine, equality and idempotency key (complete.md 3.2, 9.4). Synthetic values only.
 
 const days = n => ({ days: n, original: [] });
 const own = (value, { factId = 'pf-1', origin = 'deterministic', state = 'extracted_unverified', alternatives = [] } = {}) => ({ factId, origin, state, value, alternatives });

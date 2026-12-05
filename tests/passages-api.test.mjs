@@ -10,7 +10,7 @@ import {
 
 const pgOptions = postgresTestOptions();
 
-// GET /api/v1/cases/{caseId}/passages (ADR 0012 D9, run V3b) through the real application: upload, stored OCR blocks from
+// GET /api/v1/cases/{caseId}/passages (run V3b) through the real application: upload, stored OCR blocks from
 // a local Sarvam stub, deterministic clauses, full-text search. No model call, no real provider call. Synthetic data only.
 
 const FILLER = Array.from({ length: 120 }, (_, index) => `filler${index}`).join(' ');

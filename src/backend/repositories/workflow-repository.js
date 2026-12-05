@@ -29,7 +29,7 @@ const CLAIMABLE_RUN_STATES = new Set(['queued', 'running']);
 export class WorkflowRepository {
   constructor(database, { clock = () => new Date(), audit, leaseDurationMs = 60_000, ...options } = {}) {
     this.database = database;
-    // Run and task JSON, error text and event payloads are sealed (ADR 0013 addendum D2) and opened at the edge of this class.
+    // Run and task JSON, error text and event payloads are sealed and opened at the edge of this class.
     this.crypto = resolveColumnCrypto(options);
     this.clock = clock;
     this.audit = audit;

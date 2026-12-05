@@ -1,5 +1,5 @@
 // Shared check: does a printed quote hold the stored value of a fact? Used by the chat service (an insurer quote cut off before its number cannot back a card)
-// and by the code verdict (fact-verdict.js: a page whose quote lacks the value never backs a Yes or No). Moved unchanged from chat-v1-service.js (ADR 0045 D4).
+// and by the code verdict (fact-verdict.js: a page whose quote lacks the value never backs a Yes or No). Moved unchanged from chat-v1-service.js.
 
 // WHY: an insurer quote cut off before its number cannot back the number the card prints (the guard drops the card as number_grounded and the
 // user reads "Your documents don't say."). A numeric fact is served only when its whole-number token is in the quote, not inside a longer digit

@@ -47,7 +47,7 @@ test('limits are inclusive', () => {
   assert.equal(validateAnswerCardShape(card({ headline: 'a'.repeat(90), explanation: 'a'.repeat(280), speech: { lang: 'en', text: Array(25).fill('w').join(' ') } })).valid, true);
 });
 
-// ADR 0045: the code-owned verdict leads and the fixed claim line.
+// The code-owned verdict leads and the fixed claim line.
 test('verdict leads: every verdict but unknown has exactly one lead, and unknown has none', () => {
   assert.ok(Object.isFrozen(ANSWER_CARD_VERDICT_LEADS));
   for (const verdict of ANSWER_CARD_VERDICTS) {

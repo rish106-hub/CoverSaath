@@ -74,7 +74,7 @@ test('api: reads need a live role from the session; there is no check or publish
   const view = await api.call(path, { token: checkerToken });
   assert.equal(view.status, 200);
   assert.ok(!('content' in view.data) && !JSON.stringify(view.data).includes('%PDF'), 'bytes are never returned');
-  // Approval is operator tooling with a signed action (ADR 0010). Even a valid signed action sent over the API is not applied.
+  // Approval is operator tooling with a signed action. Even a valid signed action sent over the API is not applied.
   const signedAction = w.signed('check', w.people.checker, { submissionId: id, decision: 'accept', reasonCode: 'quote_matches_source', observedSha256: sha256Hex(BYTES), factsSha256: await factsHash(w, id), quotesReviewed: true });
   for (const suffix of ['check', 'publish']) {
     for (const body of [{}, { signedAction }, { decision: 'accept', reasonCode: 'quote_matches_source', checkerId: w.people.checker }]) {

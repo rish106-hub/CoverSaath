@@ -1,10 +1,10 @@
-// Owner PDF view (ADR 0044): the stored, sanitised bytes of one of the caller's own policy documents, so the app can open
+// Owner PDF view: the stored, sanitised bytes of one of the caller's own policy documents, so the app can open
 // the PDF beside a chat answer and highlight the quoted text. It exists as its own service so the gates that decide whether
 // bytes may leave the server (flag, lifecycle, current version, exact reading grant, stored bytes) sit in one place that a
 // security review can read top to bottom.
 //
 // The route has already checked the session, the document's household, the owner role and the source_pack field; this
-// service applies the rest, in ADR order: flag, lifecycle, version, reading grant. The grant rule is the shared
+// service applies the rest, in order: flag, lifecycle, version, reading grant. The grant rule is the shared
 // documentReadState helper, the same copy read-facts and passages use. No provider, no model, nothing stored, nothing logged:
 // the bytes are decrypted in memory and returned to the server, which writes them and drops them.
 
@@ -18,7 +18,7 @@ export const documentViewEnabled = (env = process.env) => env.DOCUMENT_VIEW_ENAB
 const UNAVAILABLE_REASONS = new Set(['reading_permission_expired', 'reading_permission_withdrawn', 'not_read']);
 
 // Opening a document decrypts a whole PDF in memory on a small shared host, so one adult is held to 30 views a minute, shared by
-// every API machine through `limitStore` (ADR 0014 D9). The route-wide client limit counts requests, not decrypted bytes.
+// every API machine through `limitStore`. The route-wide client limit counts requests, not decrypted bytes.
 const VIEWS_PER_MINUTE = 30;
 const PDF_MIME_TYPE = 'application/pdf';
 
@@ -27,7 +27,7 @@ const documentNotFound = () => coded('DOCUMENT_NOT_FOUND', 'Document not found.'
 
 export function createDocumentViewService({ services, storage, env = process.env, clock = () => Date.now(), limitStore = null, viewsPerMinute = VIEWS_PER_MINUTE }) {
   const limiter = createSharedWindowLimiter({ limit: viewsPerMinute, store: limitStore, clock });
-  // Only the 429 becomes the coded view error. A limiter database failure stays a 503 and fails closed (ADR 0014 D11).
+  // Only the 429 becomes the coded view error. A limiter database failure stays a 503 and fails closed.
   const throttle = async adultId => {
     try { await limiter.check(`document-view:${adultId}`); } catch (error) {
       if (error?.status === 429) throw coded('DOCUMENT_VIEW_RATE_LIMITED', 'Too many document views. Wait a moment and try again.', 429);

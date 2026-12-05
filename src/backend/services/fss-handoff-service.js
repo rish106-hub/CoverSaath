@@ -4,7 +4,7 @@ import { FSS_MAX_ATTEMPTS } from '../repositories/fss-handoff-repository.js';
 import { chunkExport, EXPORT_TTL_MS } from './holding-product-service.js';
 import { packCacheKey, signatureFor } from './reference-data-port.js';
 
-// FSS handoff service (ADR 0037, docs/reference/contracts/fss-handoff-v1.md). Identifiers only leave this process: an opaque request id, the insurer and
+// FSS handoff service (docs/reference/contracts/fss-handoff-v1.md). Identifiers only leave this process: an opaque request id, the insurer and
 // product name the owner confirmed, and the confirmed UIN (to FSS's server only). No document, person, policy number or text.
 //
 //   queueForHolding  after the product is confirmed: one open handoff per holding, one outbox job `holding.fss_handoff` per handoff. The row and the
@@ -361,7 +361,7 @@ export function createFssHandoffService({
   }
 
   /**
-   * Chat sync point (ADR 0037 addendum, 2026-11-24): a wording question on a holding whose insurer terms are not attached yet. Never calls FSS
+   * Chat sync point (2026-11-24): a wording question on a holding whose insurer terms are not attached yet. Never calls FSS
    * from the request: it only uses the existing outbox jobs, so the breaker, the consent re-check and the dedupe stay in the job path.
    *   'ready'    the holding is linked to an FSS version (its pack is readable now).
    *   'pending'  a handoff is open, or matched with its pull job queued or running now. Chat never queues a pull itself: the pull job's attempt

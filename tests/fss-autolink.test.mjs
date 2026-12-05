@@ -11,7 +11,7 @@ import { createInsuranceDataClient } from '../src/integrations/index.js';
 import { buildJobHandlers } from '../src/server/worker.js';
 import { WORDING_STATES, WORDING_REASONS } from '../src/contracts/holdings.js';
 
-// ADR 0034, row 1b: the confirmed product attaches the insurer's terms from FSS (a local fixture stub, never the network) as the
+// row 1b: the confirmed product attaches the insurer's terms from FSS (a local fixture stub, never the network) as the
 // ida_wording tier, once, through collate. Synthetic data only. Needs TEST_DATABASE_URL.
 
 const opts = postgresTestOptions();

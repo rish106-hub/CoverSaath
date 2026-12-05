@@ -1,4 +1,4 @@
-// Whole-document policy structuring (ADR 0006). Sarvam block pages are sectioned, privacy-gated,
+// Whole-document policy structuring. Sarvam block pages are sectioned, privacy-gated,
 // extracted and reconciled by an injected model call, then decided by deterministic code. Nothing a
 // model returns is stored above extracted_unverified or conflicting. Off unless POLICY_STRUCTURING_ENABLED.
 import { GEMINI_MODEL_RECIPIENT, gateText } from '../ai-analysis/privacy-evidence-gate.js';
@@ -26,7 +26,7 @@ function fail(code, message) { throw Object.assign(new Error(message), { code })
 
 export const structuringEnabled = (env = process.env) => env.POLICY_STRUCTURING_ENABLED === 'true';
 
-// Document-specific Gemini grant (ADR 0006): an active grant whose scope names this exact document for
+// Document-specific Gemini grant: an active grant whose scope names this exact document for
 // `derive` by the Gemini recipient. A scope without a document id does not count. `consents` is the
 // ConsentRepository (requireActive and get). The check is async (S3.2): every caller awaits it,
 // including the commit, which runs it inside its transaction.
@@ -48,7 +48,7 @@ export function documentGrantCheck({ consents, grantId, subjectAdultId, document
 // The gated text is what the model sees and what evidence quotes are checked against. A truncated or
 // refused chunk is not sent; a refused title is dropped, never sent raw. Each sent chunk keeps `text` as a plain
 // string (the gated text) and carries the branded values (`gated`, `gatedTitle`) that the model-input seal requires
-// (ADR 0017): chunk.text === chunk.gated.text always.
+//: chunk.text === chunk.gated.text always.
 export function gateChunks(chunks, { knownIdentifiers } = {}) {
   const sent = [];
   const skipped = {};

@@ -1,4 +1,4 @@
-// Policy digest (ADR 0040, W2 spec A1 to A4): line ids, the conflict rule and the markdown render. Pure; code writes every label, heading and id.
+// Policy digest (W2 spec A1 to A4): line ids, the conflict rule and the markdown render. Pure; code writes every label, heading and id.
 // The model only supplies statement, topic, quote and ref; it never writes section 16 and never decides a conflict.
 import { createHash } from 'node:crypto';
 import { squash } from '../chat-answer-guard/index.js';
@@ -21,7 +21,7 @@ export const HOUSEHOLD_CONFLICT_NOTE = ' (general product text for the plan; you
 // A4: topics that describe this household's plan; a differing own value wins as the first line shown.
 export const HOUSEHOLD_TOPICS = Object.freeze(['sum_insured', 'plan_option', 'policy_type', 'family_floater', 'deductible', 'copay', 'zone_copay', 'room_category', 'optional_cover', 'variant']);
 
-// Section 16 wording for an open memory conflict of the holding (collate, ADR 0032). FOR LEGAL REVIEW: reader-facing wording is draft, never final.
+// Section 16 wording for an open memory conflict of the holding (collate). FOR LEGAL REVIEW: reader-facing wording is draft, never final.
 export const openConflictLine = label => `${label} Not settled: two readings disagree, see the conflicts to resolve. [unknown]`;
 
 export const topicLabel = topic => { const text = String(topic).replace(/_/g, ' '); return text.charAt(0).toUpperCase() + text.slice(1); };
@@ -83,7 +83,7 @@ export function renderLine(line) {
 
 /**
  * A1/A2 render. `lines`: digest lines (withLineIds). `sectionsBuilt`: keys of the sections whose call group succeeded (others read "Not built").
- * `openConflicts`: already worded lines for open memory_conflicts of the holding (collate, ADR 0032), added to section 16 by the caller's wording.
+ * `openConflicts`: already worded lines for open memory_conflicts of the holding (collate), added to section 16 by the caller's wording.
  * Returns { markdown, lineIndex, conflicts } with the line index in render order. Own lines first, then insurer lines, each by page.
  */
 export function renderDigest({ lines, sectionsBuilt, openConflicts = [] }) {

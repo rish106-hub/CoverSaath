@@ -1,7 +1,7 @@
 import { OVERVIEW_HOLDING_STATES } from '../../contracts/member-relationships.js';
 import { holdingsEnabled } from './holdings-flag.js';
 
-// GET /api/v1/households/{id}/overview and /policies, rebuilt on holdings (ADR 0032) instead of the legacy policies and policy_members.
+// GET /api/v1/households/{id}/overview and /policies, rebuilt on holdings instead of the legacy policies and policy_members.
 // Deterministic code over stored rows only: no model call, no inference. A field that was not extracted is null (never a guess, never a
 // default). Owner only, like the other holding routes: a non-owner member, viewer or foreign caller gets the same 404 HOUSEHOLD_NOT_FOUND.
 // Off unless HOLDINGS_ENABLED is exactly "true" (503 HOLDINGS_DISABLED, answered to the owner only, after the ownership check).

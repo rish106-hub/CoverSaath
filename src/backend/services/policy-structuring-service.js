@@ -4,7 +4,7 @@ import {
   POLICY_STRUCTURING_VERSION, documentGrantCheck, isConflict, storedOutcome, structurePolicyDocument, structuringEnabled,
 } from '../../features/policy-structuring/index.js';
 
-// Runs whole-document policy structuring (ADR 0006) for one stored, OCR'd document inside the application:
+// Runs whole-document policy structuring for one stored, OCR'd document inside the application:
 // stored Sarvam blocks in, privacy gate, gateway-backed Gemini calls, deterministic validation, one commit.
 // The run executes in this process after the start request returns. Each attempt is a durable job row
 // (identifiers and codes only); the in-memory map keeps only the promise. A running row carries a lease:

@@ -1,4 +1,4 @@
-// Retrieval recall for the question pipeline (ADR 0008). Pure scoring: given stored clauses, an FTS `search`, and
+// Retrieval recall for the question pipeline. Pure scoring: given stored clauses, an FTS `search`, and
 // owner-verified golden questions, report how many expected clauses the first context and the sweep context reach.
 // It makes no provider call and measures retrieval only, never answer accuracy.
 //

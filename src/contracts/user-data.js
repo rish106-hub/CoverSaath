@@ -1,4 +1,4 @@
-// App user data contract (spec docs/PLAN.md, ADR 0015, migrations 025-029).
+// App user data contract (spec docs/PLAN.md, migrations 025-029).
 //
 // Validators for everything the app stores for a person: device permissions, places (registered address, saved place, current
 // location), Settings preferences, onboarding progress, per-tool scenarios and the sign-in access request. Rules for every

@@ -19,7 +19,7 @@
 //   node scripts/curated-source.mjs sign-check   <privateKey.pem> <checkerAdultId> <submissionId> <accept|reject> <reasonCode> <their-copy.pdf> <reviewed-facts.json|-> [--quotes-reviewed]
 //   node scripts/curated-source.mjs sign-publish <privateKey.pem> <checkerAdultId> <submissionId> <their-copy.pdf> <reviewed-facts.json>
 //
-// check and publish apply an Ed25519-signed action (ADR 0010). The repository verifies it against the public key registered on
+// check and publish apply an Ed25519-signed action. The repository verifies it against the public key registered on
 // the checker's live grant, so an operator id or checker id typed here is never enough on its own. A checker grant needs the
 // base64 public key that `keygen` prints. CURATED_KEY_PASSPHRASE, when set, encrypts the private key (keygen) and unlocks it
 // (sign-*). Both signed digests are computed here: the source digest from the checker's own copy and the facts digest from the

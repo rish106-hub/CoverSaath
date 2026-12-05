@@ -40,7 +40,7 @@ function readDocumentConfig(env) {
       timeoutMs: boundedInteger(env.CLAMD_TIMEOUT_MS, 30_000, 'CLAMD_TIMEOUT_MS', 300_000),
     })
     : null;
-  // Where encrypted document bytes live (ADR 0013): the database (default) or the server filesystem. Documents stored under
+  // Where encrypted document bytes live: the database (default) or the server filesystem. Documents stored under
   // the other backend stay readable: reads fall back to the filesystem, and a removal clears both.
   const storageBackend = env.DOCUMENT_STORAGE_BACKEND ?? 'database';
   if (!STORAGE_BACKENDS.includes(storageBackend)) throw new Error('Invalid DOCUMENT_STORAGE_BACKEND.');
@@ -70,7 +70,7 @@ function readNetworkConfig(env) {
 
 const BACKENDS = Object.freeze(['memory', 'database']);
 
-// Shared state defaults to the database (ADR 0014 addendum, run B1): the request limit, the model spend cap and the
+// Shared state defaults to the database (run B1): the request limit, the model spend cap and the
 // evidence-question claim then hold across machines and restarts. 'memory' is an explicit off switch for tests and a
 // single local process; it is never the default.
 function backend(value, name) {
@@ -79,7 +79,7 @@ function backend(value, name) {
   return chosen;
 }
 
-// Activity events (ADR 0014): on by default, metadata plus sealed payloads, kept APP_EVENTS_RETENTION_DAYS (default 30).
+// Activity events: on by default, metadata plus sealed payloads, kept APP_EVENTS_RETENTION_DAYS (default 30).
 function readEventsConfig(env) {
   if (env.APP_EVENTS_ENABLED !== undefined && !['true', 'false'].includes(env.APP_EVENTS_ENABLED)) throw new Error('Invalid APP_EVENTS_ENABLED.');
   return Object.freeze({
@@ -135,7 +135,7 @@ export function readIdentityConfig(env) {
 
 const LOOPBACK_HOSTS = Object.freeze(['127.0.0.1', 'localhost', '[::1]']);
 
-// Reference data (ADR 0021): off unless REFERENCE_DATA_ENABLED is exactly "true". With no REFERENCE_DATA_BASE_URL the
+// Reference data: off unless REFERENCE_DATA_ENABLED is exactly "true". With no REFERENCE_DATA_BASE_URL the
 // port is import-only: it serves rows loaded by scripts/reference-import.mjs and never calls a service. With a base URL it
 // must be https (or http on loopback, for a local reference service) and needs REFERENCE_DATA_API_KEY; a half-configured
 // service mode stops startup instead of failing on the first read. The client re-checks the same rules (fail closed).
@@ -151,7 +151,7 @@ export function readReferenceDataConfig(env = process.env) {
   return Object.freeze({ enabled: true, mode: 'service' });
 }
 
-// FSS handoff poll (ADR 0037, hourly fallback for open handoffs without a notice). Read by the worker scheduler and validated here so a
+// FSS handoff poll (hourly fallback for open handoffs without a notice). Read by the worker scheduler and validated here so a
 // bad value stops startup. Default 1 hour; never below 1 minute. Only runs while FSS_HANDOFF_ENABLED and REFERENCE_DATA_ENABLED are "true".
 export function readFssPollConfig(env = process.env) {
   const raw = env.FSS_POLL_INTERVAL_MS;
@@ -181,7 +181,7 @@ export function readServerConfig(env = process.env) {
     budgetUsd: positiveAmount(env.ORCHESTRATION_RUN_BUDGET_USD, 'ORCHESTRATION_RUN_BUDGET_USD', 1),
     projectBudgetUsd: positiveAmount(env.ORCHESTRATION_PROJECT_BUDGET_USD, 'ORCHESTRATION_PROJECT_BUDGET_USD'),
     // 'database' (default) shares the request limit, the model spend cap and the evidence claim between machines and
-    // across restarts (ADR 0014). 'memory' keeps each per process; use it only in tests or a throwaway local run.
+    // across restarts. 'memory' keeps each per process; use it only in tests or a throwaway local run.
     rateLimitBackend: backend(env.RATE_LIMIT_BACKEND, 'RATE_LIMIT_BACKEND'),
     budgetBackend: backend(env.MODEL_BUDGET_BACKEND, 'MODEL_BUDGET_BACKEND'),
     // Read by the policy-evidence service; validated here so a typo fails startup rather than silently weakening the claim.

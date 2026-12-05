@@ -1,7 +1,7 @@
-// Stubbed end-to-end slot purchase (ADR 0042 D6, D7, D10; Amendment A8): one household goes through upload, 402, order, payment, verify,
+// Stubbed end-to-end slot purchase: one household goes through upload, 402, order, payment, verify,
 // a second upload, a duplicate webhook, household erasure and a replayed webhook, all over HTTP against real PostgreSQL and the in-memory
 // Razorpay stub (no network, no live key). It exists so the pieces proven one by one in the payment suites are also proven to work together.
-// The journey ends at erasure and replay: CoverSaath has no money-back path (ADR 0042 Amendment A8). Synthetic data only (secrets containing "not-real"). Needs PostgreSQL.
+// The journey ends at erasure and replay: CoverSaath has no money-back path. Synthetic data only (secrets containing "not-real"). Needs PostgreSQL.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';

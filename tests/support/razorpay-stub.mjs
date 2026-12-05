@@ -1,4 +1,4 @@
-// In-memory stand-in for the Razorpay test-mode API (ADR 0042 D13), shaped like tests/support/fss-stub.mjs: an injected fetchImpl that records
+// In-memory stand-in for the Razorpay test-mode API, shaped like tests/support/fss-stub.mjs: an injected fetchImpl that records
 // calls and fails on demand. It exists so payment code can be built and tested with no network and no live key. It serves POST /v1/orders and
 // GET /v1/orders/{id}/payments only (no refund routes, Amendment A4). Payment items carry email, contact and vpa fields on purpose, as the real
 // API does, so tests can prove the adapter drops them. The call log never holds the Authorization header, only whether it was accepted.

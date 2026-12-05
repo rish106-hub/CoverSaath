@@ -16,7 +16,7 @@ import { createLogger } from '../src/shared/logging/index.js';
 import { postgresMigrationDirectory } from '../src/backend/database/postgres/index.js';
 import { parameterAt as at, seedParameterWorld } from './support/parameter-fixtures.mjs';
 
-// Policy facts slice 2 (migration 044, ADR 0025): facts and evidence, extraction, verification, hook, erasure, encryption, RLS.
+// Policy facts slice 2 (migration 044): facts and evidence, extraction, verification, hook, erasure, encryption, RLS.
 // Synthetic values only. The PostgreSQL tests need TEST_DATABASE_URL (REQUIRE_POSTGRES=1 turns a skip into a failure).
 
 const opts = postgresTestOptions();

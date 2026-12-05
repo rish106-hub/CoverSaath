@@ -16,7 +16,7 @@ const FRAME = /^(treatment|expens|hospitalis|exclu|payabl|wait|period|anything|c
 const NO_TEXT = page => `No — the insurer's wording lists this as an exclusion${page ? ` (page ${page})` : ''}.`;
 const NO_EXCEPTIONS_TEXT = page => `No, with exceptions — the insurer's wording lists this as an exclusion, with exceptions in the insurer's wording${page ? ` (page ${page})` : ''}.`;
 
-// The same two sentences in a reason form, for a card that leads with the code-owned "Depends - check with your insurer." (ADR 0045 D3: insurer wording never backs
+// The same two sentences in a reason form, for a card that leads with the code-owned "Depends - check with your insurer." (insurer wording never backs
 // a Yes or No, so the coded exclusion becomes the reason of a Depends). The old forms above stay byte-identical for the switch-off path.
 export const NO_REASON = page => `The insurer's wording lists this as an exclusion${page ? ` (page ${page})` : ''}.`;
 export const NO_EXCEPTIONS_REASON = page => `The insurer's wording lists this as an exclusion, with exceptions in the insurer's wording${page ? ` (page ${page})` : ''}.`;

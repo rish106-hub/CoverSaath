@@ -1,4 +1,4 @@
-// Operator-signed check and publish (ADR 0010): a caller-supplied checker id is never sufficient, signatures bind the exact
+// Operator-signed check and publish: a caller-supplied checker id is never sufficient, signatures bind the exact
 // submission, facts and source digests, and each action applies at most once inside its validity window. Synthetic only.
 // Runs on PostgreSQL (S3.2): each test gets a fresh migrated database.
 import test from 'node:test';

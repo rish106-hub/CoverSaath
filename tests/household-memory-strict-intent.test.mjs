@@ -1,4 +1,4 @@
-// Unit test for strictMemoryIntent, the whole-question matcher that gates the S4 helpline and "who is covered" shortcut (ADR 0046).
+// Unit test for strictMemoryIntent, the whole-question matcher that gates the S4 helpline and "who is covered" shortcut.
 // It exists because the loose memoryIntent accepts a trigger word anywhere; the strict gate must reject every treatment, hospital, TPA
 // and personal-data question that merely reuses those words.
 import test from 'node:test';

@@ -8,7 +8,7 @@ import { DAY_ONE_QUESTION } from '../src/features/insurance-rules/fact-answer-ph
 import { formatFactValue } from '../src/features/insurance-rules/fact-format.js';
 import { quoteHoldsValue } from '../src/features/insurance-rules/quote-holds-value.js';
 
-// S1 code verdict (ADR 0045, design section 3). Synthetic facts only. A fact is { factKey, entry, status, value, sourceIds, sourceTier, checkWithInsurer }
+// S1 code verdict (design section 3). Synthetic facts only. A fact is { factKey, entry, status, value, sourceIds, sourceTier, checkWithInsurer }
 // as chat-v1-service.js gatherContext builds it; a place is what holdingRepository.ownFactSources returns for the fact's source id.
 const TODAY = '2026-12-02';
 const CLAIM_FREE = 'Is it covered?';
@@ -158,7 +158,7 @@ test('tier gate: a quote without the value, a missing page, or a missing quote g
     assert.ok(result.text.startsWith(same), `${name}: ${result.text}`);
     assert.ok(!result.ruleResult.inputs.some(input => input.basis === 'as_printed'), name);
   }
-  // checkWithInsurer is true for every unreviewed product_term (collate.js:193): an own printed reading is exempt (ADR 0045 D4 item 3), an insurer-tier one never reaches a Yes.
+  // checkWithInsurer is true for every unreviewed product_term (collate.js:193): an own printed reading is exempt, an insurer-tier one never reaches a Yes.
   const flagged = run({ ...base, facts: [mk('room_rent_text', textOf('At Actuals'), { check: true })], quotes: { room_rent_text: 'Room Rent: At Actuals' } });
   assert.equal(flagged.ruleResult.verdict, 'covered');
   const insurerFlagged = run({ ...base, facts: [mk('room_rent_text', textOf('At Actuals'), { check: true, tier: 'ida_wording' })], quotes: { room_rent_text: 'Room Rent: At Actuals' } });

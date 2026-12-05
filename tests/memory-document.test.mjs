@@ -202,7 +202,7 @@ test('memory document: value formatting and policy number masking are pure', () 
   assert.equal(formatFactValue('duration', null), null);
 });
 
-// ADR 0039 review: the own-PDF render is byte-identical to the render before the insurer tier (commit d0de335), except for the new fixed
+// The own-PDF render is byte-identical to the render before the insurer tier (commit d0de335), except for the new fixed
 // "Insurer terms your document doesn't state" section, which says none recorded here. Served through the route, which now calls
 // renderWithProse: with the prose flag off, and with it on but no model route, the text is this golden. Synthetic data only.
 const GOLDEN_OWN_RENDER = [

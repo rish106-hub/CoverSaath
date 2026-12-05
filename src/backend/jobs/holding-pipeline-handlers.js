@@ -20,7 +20,7 @@ const METHOD = Object.freeze({
   [HOLDING_JOB_KINDS.memorise]: 'memorise',
 });
 
-// `policyDigest` (ADR 0040) defaults to the one the holdings service carries; the build job is registered only when there is one. It carries { holdingId, fp }, not inputSha.
+// `policyDigest` defaults to the one the holdings service carries; the build job is registered only when there is one. It carries { holdingId, fp }, not inputSha.
 export function createHoldingHandlers({ service, policyDigest = service?.policyDigest ?? null }) {
   if (!service || typeof service.collate !== 'function') throw new TypeError('A holdings service is required.');
   const handlers = {};

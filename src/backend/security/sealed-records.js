@@ -1,5 +1,5 @@
-// Row helpers for the columns sealed by migration 030 (ADR 0013 addendum D2), shared by the repositories and by the few services that read
-// these tables with their own SQL. Every function takes the column crypto (ADR 0013) and works on one row; none of them logs or
+// Row helpers for the columns sealed by migration 030, shared by the repositories and by the few services that read
+// these tables with their own SQL. Every function takes the column crypto and works on one row; none of them logs or
 // throws a stored value. A value without the `enc` prefix is legacy plaintext and passes through until the backfill seals it.
 
 // workflow_runs and workflow_tasks: the JSON a run or task carries (source excerpts, task input and output, error text).
@@ -29,7 +29,7 @@ export function openIdempotencyRow(crypto, row) {
   return { ...row, response_json: crypto.open('idempotency_keys', 'response_json', idempotencyRowId(row.scope, row.idempotency_key), row.response_json) };
 }
 
-/** Keyed lookup value for "the idempotency record of this document" (see ADR 0013 addendum D2). Never reveals the document id. */
+/** Keyed lookup value for "the idempotency record of this document". Never reveals the document id. */
 export const documentIdempotencyIndex = (crypto, documentId) => crypto.blindIndex('idempotency_keys.document', documentId);
 
 /** The same index under every key of the ring, for erasure lookups (see column-crypto blindIndexes). */

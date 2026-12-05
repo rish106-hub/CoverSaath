@@ -19,7 +19,7 @@ import { memoryAnswerFrom } from '../src/backend/services/chat-v1-service.js';
 import { SHOW_CONTACT_LABELS } from '../src/contracts/answer-card.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
-// Memory-first chat (ADR 0041): behind CHAT_MEMORY_FIRST_ENABLED an owner's personal cover question ("whom do I call for a claim", "when is
+// Memory-first chat: behind CHAT_MEMORY_FIRST_ENABLED an owner's personal cover question ("whom do I call for a claim", "when is
 // renewal", "who is covered") is answered by code from the Household Cover Memory, cited, with zero model calls. Flag off changes nothing.
 // Synthetic data only; the model is a local stub that counts every call. Needs PostgreSQL (TEST_DATABASE_URL).
 

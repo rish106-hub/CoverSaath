@@ -1,4 +1,4 @@
-// Owner PDF view route (ADR 0044) through the real application: upload, stored OCR from a local Sarvam stub, the exact reading
+// Owner PDF view route through the real application: upload, stored OCR from a local Sarvam stub, the exact reading
 // grant, then GET /api/v1/documents/{id}/pdf. Covers the header set, the gate order, the identical 404, the closed 409 reasons,
 // no byte or id in logs and events, Range and HEAD, the shared rate limit. Synthetic data only; no real provider call.
 import test from 'node:test';
@@ -207,7 +207,7 @@ test('DOCUMENT_VIEW_ENABLED is on only when exactly "true", and the new codes ar
   assert.deepEqual(ANALYSIS_ERROR_CODES.DOCUMENT_VIEW_RATE_LIMITED, { httpStatus: 429, category: 'capacity', retryable: true });
 });
 
-test('owner gets 200 with exactly the ADR 0044 header set and the decrypted stored bytes (sha256 equal), no provider call', pgOptions, async t => {
+test('owner gets 200 with exactly header set and the decrypted stored bytes (sha256 equal), no provider call', pgOptions, async t => {
   const app = await startApp(t);
   const s = await scenario(app);
   const outboundBefore = app.outbound.length;

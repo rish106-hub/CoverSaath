@@ -1,7 +1,7 @@
-// Insurer reply masking (T425a, ADR 0047): data minimisation for text a household owner pastes from an insurer's e-mail reply.
+// Insurer reply masking (T425a): data minimisation for text a household owner pastes from an insurer's e-mail reply.
 // Why it exists: the reply is stored (sealed) beside a Depends answer and shown back, so identifiers and contact values in it (policy and claim
 // numbers, phone numbers, e-mail addresses, card and Aadhaar-like numbers, PAN, one-time codes, PIN codes) are removed BEFORE storage, never
-// kept "just sealed". Names cannot be detected and stay (sealed, owner-only); that residual risk is stated in ADR 0047.
+// kept "just sealed". Names cannot be detected and stay (sealed, owner-only); that residual risk is accepted.
 // Failure mode: masking fails closed. If the text still holds an identifier or contact shape after every pass, maskReplyText throws
 // INSURER_REPLY_UNSAFE instead of storing doubtful text. A last pass masks every digit run of six or more digits first, so an ordinary
 // signature block does not make a paste impossible.

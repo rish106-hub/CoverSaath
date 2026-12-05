@@ -3,11 +3,11 @@ import { createModelGateway } from './model-gateway.js';
 import { createBudgetScope, createRunBudget, positive, readConfig } from './live-coverage-runtime.js';
 import { isStructuringTask } from './structuring-contract.js';
 
-// Live model calls for policy structuring (ADR 0006) go only through the model gateway: task allowlist,
+// Live model calls for policy structuring go only through the model gateway: task allowlist,
 // prompt contract, input cap, budget reservation per call, concurrency, timeout and output shape check.
 // Every call is preceded by the caller's document-specific consent check; a refused check is marked as
 // never dispatched so its reservation is released. Chunk text reaches this module as a sealed model input
-// (sealModelInput, ADR 0017): the gateway refuses anything else. Quotes are checked against the gated text by the validator.
+// (sealModelInput): the gateway refuses anything else. Quotes are checked against the gated text by the validator.
 export const STRUCTURING_GATEWAY_LIMITS = Object.freeze({
   maxInputBytes: 64_000, maxOutputTokens: 16_000, timeoutMs: 240_000, maxConcurrentCalls: 1,
 });

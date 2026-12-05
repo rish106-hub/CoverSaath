@@ -208,13 +208,13 @@ function rejectUnsupportedClaims(task, output, input) {
   if (findings.length > 0) fail('unsupported_claim', 'Output contains unsupported insurance certainty.');
 }
 
-// Policy structuring (ADR 0006): the payload is privacy-gated chunk text (extract) or validated readings
+// Policy structuring: the payload is privacy-gated chunk text (extract) or validated readings
 // (reconcile), built by code. Output is checked for shape here; the policy-structuring validator then
 // decides item by item (verbatim quote, registry key, page and block), so a bad item is rejected there.
 const STRUCTURING_PAYLOAD_KEYS = Object.freeze({
   [STRUCTURING_EXTRACT_TASK]: ['chunks', 'registry'],
   policy_structuring_reconcile: ['groups'],
-  // Evidence-first questions (ADR 0008): `questions` holds the single question object, `checklist` the clause kinds.
+  // Evidence-first questions: `questions` holds the single question object, `checklist` the clause kinds.
   [EVIDENCE_INVESTIGATE_TASK]: ['questions', 'checklist', 'clauses'],
   [EVIDENCE_SWEEP_TASK]: ['questions', 'findings', 'clauses'],
 });
@@ -239,7 +239,7 @@ function validateStructuringOutput(task, output) {
   return structuredClone(output);
 }
 
-// Gateway tasks (ADR 0030): the input is a sealed { payload } built by code from gated text; this checks its shape.
+// Gateway tasks: the input is a sealed { payload } built by code from gated text; this checks its shape.
 function validateGatewayInput(task, input) {
   exactObject(input, ['payload'], 'Gateway task input');
   const payload = input.payload;

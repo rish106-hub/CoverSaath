@@ -1,4 +1,4 @@
-// Deterministic fact extraction over sectioned document chunks (ADR 0025). No model, no provider call, no I/O.
+// Deterministic fact extraction over sectioned document chunks. No model, no provider call, no I/O.
 // A fact is read only from a printed line of the form "Label: value", a table row "Label | value | Label | value ...", a two-row
 // table whose first row holds only labels and whose single second row holds the values, or a fixed sentence (premium certificate).
 // The label decides the fact type, the normaliser (normalisers.js) decides the value, and the printed cells are the quote. A label

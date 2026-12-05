@@ -1,4 +1,4 @@
-// The one shared apply path for payment facts (ADR 0042 D4, D5, D6).
+// The one shared apply path for payment facts.
 //
 // Why it exists: the signed webhook, the checkout verify route and the reconcile script all learn something about a Razorpay order
 // and must end with the same order state. Each of them hands one fact to applyFact; this module appends it under a lock, re-derives

@@ -1,4 +1,4 @@
-// ADR 0017 D3 / D5 / WP3: the gateway refuses input that is not sealed, in both modes, before any reservation.
+// D5 / WP3: the gateway refuses input that is not sealed, in both modes, before any reservation.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createMemoryBudget, createModelGateway } from '../src/features/ai-analysis/index.js';

@@ -1,11 +1,11 @@
-// Signed Razorpay webhook intake (ADR 0042 D3, D4, Amendment A5, A6).
+// Signed Razorpay webhook intake.
 //
 // Why it exists: Razorpay tells us a payment was captured or failed by calling a public URL, with no login. The only credential is the
 // HMAC over the raw body, so this service checks that first, before any JSON parse, and then reduces the body to a small allowlisted
 // fact (ids, amount, currency, enums). The household is never read from the payload: the shared apply path takes it from the order row,
 // so a forged or replayed event cannot attach a payment to another household. Raw bodies, e-mail, contact and VPA are never stored or logged.
 //
-// Razorpay payload paths (ADR D3), confirmed against the Razorpay webhook docs on 2026-11-27 (fetched with curl, both agree with D3):
+// Razorpay payload paths, confirmed against the Razorpay webhook docs on 2026-11-27 (fetched with curl, both agree with the code):
 //   https://razorpay.com/docs/webhooks/payloads/payments/   payment.authorized / payment.captured / payment.failed:
 //                                                           event, payload.payment.entity.{id, order_id, amount, currency, status, error_code}
 //   https://razorpay.com/docs/webhooks/payloads/orders/     order.paid: event, payload.order.entity.{id, amount, currency},

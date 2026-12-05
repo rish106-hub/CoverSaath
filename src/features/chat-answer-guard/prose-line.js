@@ -1,4 +1,4 @@
-// Line guard for the policy.md prose pass (ADR 0039 D6). Pure: no model, DB or network. It reuses the answer-card guard's primitives
+// Line guard for the policy.md prose pass. Pure: no model, DB or network. It reuses the answer-card guard's primitives
 // (number_grounded, no_outcome_promise, no_advice, no_identifier_echo, contact_trusted) and adds "no new facts": a reworded sentence may use
 // only the words of its own source sentence plus a short list of connecting words, keep every negation, and add no number.
 // Code owns the label, quote and citation of a line (never sent to the model), so quote_exact holds by construction.
@@ -23,7 +23,7 @@ export const PROSE_LINE_MAX = 400;
 
 // Connecting words that carry no fact. Anything else must come from the source sentence. Negations are deliberately absent, and so are
 // qualifiers and modals (less, more, than, only, within, after, before, up, over, under, any, all, each, per, can, may, will, should...):
-// "30 days" reworded as "less than 30 days" or "only after 30 days" is a new fact (review of ADR 0039).
+// "30 days" reworded as "less than 30 days" or "only after 30 days" is a new fact (review of).
 const FUNCTION_WORDS = new Set('a an the is are it its of to in on at by with from as and this that there has have do does for'.split(' '));
 // Dropping one of these from a sentence flips or hides its meaning; each one in the source must appear in the reworded sentence.
 const NEGATIONS = ['not', 'no', 'never', 'nil', 'none', 'unknown', 'excluded', 'without', 'cannot', 'neither', 'nor'];

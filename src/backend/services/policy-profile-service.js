@@ -3,12 +3,12 @@ import { flattenBlock } from '../../features/ai-analysis/eval-extractor.js';
 import { parseProfileStatement } from '../repositories/policy-profile-repository.js';
 import { createStoredPagesReader } from './readable-document.js';
 
-// Policy profile service (ADR 0024, policy facts slice 1). Off unless POLICY_FACTS_ENABLED is exactly "true".
+// Policy profile service (policy facts slice 1). Off unless POLICY_FACTS_ENABLED is exactly "true".
 //
 // GET: what the owner confirmed (opened values only) plus deterministic proposals computed on the spot from the stored OCR text.
 //      A proposal is never stored, except the public UIN and the insurer code, which are stored as 'extracted_unverified' the first
 //      time a version is read. The policy name and the insurer name are never stored before the owner confirms them.
-// POST confirm: the owner's own statement (state 'reported', source 'user_statement', ADR 0009), written by the repository.
+// POST confirm: the owner's own statement (state 'reported', source 'user_statement'), written by the repository.
 // No model and no provider call happens here. The route has already proved the caller owns the document.
 
 export const policyFactsEnabled = (env = process.env) => env.POLICY_FACTS_ENABLED === 'true';

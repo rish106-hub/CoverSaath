@@ -1,4 +1,4 @@
-// Policy digest page routing and call packing (ADR 0040, W2 spec B2 and B3). Pure and deterministic: no model, database or network.
+// Policy digest page routing and call packing (W2 spec B2 and B3). Pure and deterministic: no model, database or network.
 // Pages are routed to call groups G1 to G9 by a fixed lexicon, dropped when they read as schedule, identity or contact content,
 // and packed into bounded calls. The model never decides what it sees.
 import { containsContactValue } from '../chat-answer-guard/index.js';

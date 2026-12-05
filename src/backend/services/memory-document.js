@@ -9,7 +9,7 @@ import { disputesByMember, isDisputedLabel } from './listed-disputes-join.js';
 import { holdingsEnabled } from './holdings-flag.js';
 import { memoryEnabled } from './memory-service.js';
 
-// The owner's private "memory.md" (target flow step 12-13, ADR 0032), RENDERED ON DEMAND from rows that already exist and are already
+// The owner's private "memory.md" (target flow step 12-13), RENDERED ON DEMAND from rows that already exist and are already
 // sealed: the holding, its resolved facts and quotes, the declarations, premium payments and dues, open conflicts. Nothing is written:
 //   * no plaintext file and no new table, so nothing sits at rest unsealed (invariant 8), and
 //   * no new erasure path: erasing a holding, a document, a grant or the household already erases every row this reads (invariant 3).
@@ -20,7 +20,7 @@ import { memoryEnabled } from './memory-service.js';
 // Citations: every fact line ends with `[document kind, p.N, clause X]` (clause and page only when stored) or `[unknown]`. A line that rests
 // on the owner's own statement ends `[owner statement]`. Policy number: only the last 4 characters are shown.
 //
-// ADR 0039: for a holding with insurer-tier rows (ADR 0036) an own-PDF slot that is unknown may be filled by the insurer's wording. Those facts sit
+// For a holding with insurer-tier rows an own-PDF slot that is unknown may be filled by the insurer's wording. Those facts sit
 // in their own block, "Insurer terms your document doesn't state", each marked by tier and status, with the insurer's page and quote. Order of
 // authority per slot is collate's (reviewed insurer > own PDF > unchecked insurer > unknown): this file only presents what resolveSlot decided.
 // An optional prose pass (POLICY_DOC_PROSE_ENABLED, off) may reword fact sentences; see renderWithProse. Nothing is stored either way.
@@ -38,7 +38,7 @@ export const INSURER_BLOCK_HEADING = "Insurer terms your document doesn't state"
 export const MEMORY_DOCUMENT_SECTIONS = Object.freeze([
   'Policy', 'People covered', 'Cover and limits', 'Waiting periods', 'Exclusions', INSURER_BLOCK_HEADING, 'Declared conditions', 'Premiums and dues', 'Conflicts to resolve', 'Open questions',
 ]);
-// Only fact sentences of these sections may go to the prose pass (ADR 0039 D5): never names, the UIN, declarations, premiums or conflicts.
+// Only fact sentences of these sections may go to the prose pass: never names, the UIN, declarations, premiums or conflicts.
 const PROSE_SECTIONS = Object.freeze(['Cover and limits', 'Waiting periods', 'Exclusions', INSURER_BLOCK_HEADING]);
 export const PROSE_NOTICE = 'Wording simplified by a model; values, quotes and pages are set by code. (Draft wording, FOR LEGAL REVIEW.)';
 const PROSE_TIMEOUT_MS = 20_000;
@@ -164,7 +164,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
     const unknownLabels = [];
     for (const fact of factsView.facts) {
       const entry = getPolicyFactKey(fact.factKey);
-      // ADR 0039 D2: a fact only the insurer states (no own-PDF source) goes to its own block, never into a topic section as well.
+      // A fact only the insurer states (no own-PDF source) goes to its own block, never into a topic section as well.
       const insurerOnly = fact.sourceTier === 'ida_wording' && fact.status !== 'conflicting' && !fact.sources.some(source => source.tier === 'own_pdf');
       const section = sections.get(insurerOnly ? INSURER_BLOCK_HEADING : sectionOf(entry?.group));
       const label = entry?.label ?? fact.factKey;
@@ -172,14 +172,14 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
       const text = fact.status === 'unknown' ? null : formatFactValue(fact.valueType, fact.value);
       if (text === null) { unknownLabels.push(label); section.push(`- ${label} Unknown. [unknown]`); continue; }
       const cited = citeFact(fact);
-      // ADR 0036 D6 and 0039 D3: an unchecked insurer reading with no quote is not shown (chat does not cite it either); it is an open question.
+      // An unchecked insurer reading with no quote is not shown (chat does not cite it either); it is an open question.
       if (insurerOnly && fact.status === 'extracted_unverified' && !cited.quote) { unknownLabels.push(label); continue; }
-      // FOR LEGAL REVIEW (ADR 0036): an unchecked insurer reading is labelled by tier and status together.
+      // FOR LEGAL REVIEW: an unchecked insurer reading is labelled by tier and status together.
       const status = fact.status === 'extracted_unverified' ? (fact.sourceTier === 'ida_wording' ? ` (${factSourceLabel(fact)})` : ' (read from your document, not verified)') : fact.status === 'reviewed_reference' ? ' (insurer wording)' : fact.status === 'user_confirmed' ? ' (you stated this)' : '';
       section.push(factLine(`${label} ${text}`, `${status}${cited.quote ? ` Quote: "${cited.quote}"` : ''} ${cited.text}`, entry?.factClass, fact.factKey));
     }
     // A topic section with no reading of its own, while the insurer block holds facts of that topic: one pointer line (no value repeated, so the
-    // insurer reading is still shown once, in its own labelled block, ADR 0039 D2). FOR LEGAL REVIEW.
+    // insurer reading is still shown once, in its own labelled block). FOR LEGAL REVIEW.
     for (const topic of ['Waiting periods', 'Exclusions']) {
       if (sections.get(topic).length > 0) continue;
       const pointed = factsView.facts.filter(fact => sectionOf(getPolicyFactKey(fact.factKey)?.group) === topic
@@ -267,7 +267,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
 
   async function render(args) { return serialize(await build(args)); }
 
-  // The fact sentences the prose pass may see (ADR 0039 D5): fact lines of the fact sections that state a value, short enough for the task.
+  // The fact sentences the prose pass may see: fact lines of the fact sections that state a value, short enough for the task.
   function proseCandidates(parts) {
     const found = [];
     for (const name of PROSE_SECTIONS) {
@@ -337,7 +337,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
   }
 
   /**
-   * policy.md with an optional prose pass (ADR 0039). Resolves { text, source: 'prose' | 'deterministic', reason? }. The deterministic render is built first; the
+   * policy.md with an optional prose pass. Resolves { text, source: 'prose' | 'deterministic', reason? }. The deterministic render is built first; the
    * model only rewords fact sentences, every line is checked against its own source sentence, and any failure (flag off, no consent, budget, timeout, bad or
    * unguarded output, consent withdrawn while the call ran) serves the deterministic text. Nothing is stored. A withdrawn document grant is not a fallback:
    * it answers the same 403 CONSENT_REQUIRED as render().

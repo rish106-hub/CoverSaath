@@ -5,7 +5,7 @@ import { ENCRYPTED_COLUMNS } from '../src/backend/security/column-backfill.js';
 
 const pgOptions = postgresTestOptions();
 
-// D2 column audit (ADR 0013 addendum D2). Every column of every public base table is classified. A column that is not sealed
+// D2 column audit. Every column of every public base table is classified. A column that is not sealed
 // must be plain for a stated reason; a new column that is in neither list fails this test, so adding a user-derived column
 // without sealing it (or without a reasoned entry here) cannot go unnoticed. Synthetic data only.
 
@@ -21,7 +21,7 @@ const SEALED_ELSEWHERE = {
   profile_answers: ['value_ciphertext'],
   tool_scenarios: ['inputs_ciphertext'],
   webauthn_credentials: ['label_ciphertext'],
-  // T425a (migration 083, ADR 0047): new table, sealed by InsurerReplyRepository on write (nothing to backfill); raw-column proof in tests/insurer-reply-store.test.mjs.
+  // T425a (migration 083): new table, sealed by InsurerReplyRepository on write (nothing to backfill); raw-column proof in tests/insurer-reply-store.test.mjs.
   insurer_replies: ['question_enc', 'reply_text_enc'],
 };
 
@@ -34,7 +34,7 @@ const PLAIN = {
   memory_chunks: {
     'closed vocabulary and a public slug: chunk scope, source slug (a registry key or a hash of a clause id), embedding model id; no content (the text is sealed)': ['scope', 'source_ref', 'embedding_model'],
     'the printed page number a passage came from (migration 065), so an answer can cite it; no content': ['source_page'],
-    'the embedding is PLAINTEXT by necessity: pgvector cannot index ciphertext. It leaks some of the content it encodes, so own-PDF passages are redacted before embedding and rows are deleted on erasure (ADR 0031)': ['embedding'],
+    'the embedding is PLAINTEXT by necessity: pgvector cannot index ciphertext. It leaks some of the content it encodes, so own-PDF passages are redacted before embedding and rows are deleted on erasure': ['embedding'],
   },
   policy_digests: {
     'closed vocabulary and identifiers, no content (the digest text and line index are sealed): digest status, source fingerprint and pack signature (hashes), FSS version id, prompt version, model id, section keys, ids of own documents, consent grants and digest lines, and counts-only build stats (migration 074)': ['status', 'source_fingerprint', 'fss_version_id', 'pack_signature', 'own_document_ids', 'own_consent_grant_ids', 'prompt_version', 'model_id', 'sections_built', 'line_ids', 'build_stats_json'],
@@ -50,33 +50,33 @@ const PLAIN = {
     'closed vocabulary: how the once-per-adult NPS prompt was closed (answered or dismissed); the score itself is never stored (migration 082)': ['closed_how'],
   },
   insurer_replies: {
-    'closed vocabulary: reply provenance (user_pasted) and status (extracted_unverified); a pasted reply is never treated as checked (migration 083, ADR 0047)': ['provenance', 'status'],
+    'closed vocabulary: reply provenance (user_pasted) and status (extracted_unverified); a pasted reply is never treated as checked (migration 083)': ['provenance', 'status'],
     'topic keys are registry fact-key names, member_ids are plain member row ids and received_on is a calendar day; no content (question and reply text are sealed)': ['topic_keys', 'member_ids', 'received_on'],
   },
   retrieval_traces: {
     'closed vocabulary and ids only (holding, fact, chunk and conflict ids), no content': ['mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],
   },
   analytics_outbox: {
-    'closed vocabulary: allowlisted event name, a keyed hash of the household id and closed-vocabulary or bounded-count properties; never free text (ADR 0033)': ['event', 'distinct_id_hash', 'properties_json'],
+    'closed vocabulary: allowlisted event name, a keyed hash of the household id and closed-vocabulary or bounded-count properties; never free text': ['event', 'distinct_id_hash', 'properties_json'],
   },
   provider_calls: {
     'closed vocabulary: purpose, provider, model id and call status, no content': ['purpose', 'provider', 'model', 'status'],
-    'gate counts only (gate version, slots, placeholders, reason-code count, bytes) and a sha256 of the redacted payload; never the payload (ADR 0030)': ['redaction_report_json', 'payload_sha256'],
+    'gate counts only (gate version, slots, placeholders, reason-code count, bytes) and a sha256 of the redacted payload; never the payload': ['redaction_report_json', 'payload_sha256'],
   },
-  person_records: { 'closed vocabulary: record type, slot name, completeness, source and state (ADR 0026); the payload is sealed': ['record_type', 'slot', 'completeness', 'source', 'state'] },
+  person_records: { 'closed vocabulary: record type, slot name, completeness, source and state; the payload is sealed': ['record_type', 'slot', 'completeness', 'source', 'state'] },
   adult_users: { 'closed vocabulary or setting, no identity': ['locale', 'account_status'] },
   app_events: { 'operational metadata (route template, outcome, code), no content': ['event_name', 'route', 'method', 'provider', 'outcome', 'code'] },
   audit_events: {
-    'counts-only audit (ADR 0013 D3); free text is never put in a payload': ['actor_type', 'action', 'resource_type', 'event_payload_json'],
+    'counts-only audit; free text is never put in a payload': ['actor_type', 'action', 'resource_type', 'event_payload_json'],
   },
-  api_sessions: { 'closed vocabulary: session kind, authentication method and revocation reason (ADR 0027)': ['session_kind', 'amr', 'revoked_reason'] },
+  api_sessions: { 'closed vocabulary: session kind, authentication method and revocation reason': ['session_kind', 'amr', 'revoked_reason'] },
   auth_challenges: { 'closed vocabulary: challenge kind (the code and destination are keyed hashes)': ['kind'] },
   auth_identities: {
     'identity provider issuer URL, public': ['issuer'],
     'closed vocabulary (sign-in provider) and an e-mail verified flag, no address': ['provider', 'email_verified'],
   },
   auth_signing_keys: {
-    'public JWK, key id, algorithm and key state: public key material only, the private key lives in the environment (ADR 0027)': ['kid', 'alg', 'public_jwk', 'status'],
+    'public JWK, key id, algorithm and key state: public key material only, the private key lives in the environment': ['kid', 'alg', 'public_jwk', 'status'],
     'rotation time of a signing key': ['retire_after'],
   },
   devices: { 'closed vocabulary: client platform (the label is sealed)': ['platform'] },
@@ -91,7 +91,7 @@ const PLAIN = {
     'public reference-service data only (no household link), cache key, etag, integrity signature, expiry time and status': ['key', 'etag', 'body', 'signature', 'stale_after', 'status'],
   },
   reviewed_product_terms: {
-    'public product terms the owner reviewed on the printed wording (migration 084, ADR 0048): FSS version id, fact key, value, qualifiers, quotes and import batch; no household link, no person data': ['fss_version_id', 'fact_key', 'value_json', 'headline', 'conditions', 'exceptions', 'scope_note', 'quote', 'quote2', 'reviewed_by', 'import_batch'],
+    'public product terms the owner reviewed on the printed wording (migration 084): FSS version id, fact key, value, qualifiers, quotes and import batch; no household link, no person data': ['fss_version_id', 'fact_key', 'value_json', 'headline', 'conditions', 'exceptions', 'scope_note', 'quote', 'quote2', 'reviewed_by', 'import_batch'],
     'the printed page number of the quote': ['page_number'],
   },
   network_hospitals: { 'public hospital directory (name, address, city, pincode, cashless flag, source reference), no person data': ['id', 'insurer_id', 'tpa_id', 'name', 'address', 'city', 'pincode', 'lat', 'lng', 'cashless', 'source_ref', 'valid_from', 'valid_to', 'synced_at'] },
@@ -119,7 +119,7 @@ const PLAIN = {
   coverage_parameter_resolutions: { 'closed vocabulary and system actor': ['resolution_state', 'reason_code', 'transition_authority', 'updated_by'] },
   curated_action_nonces: { 'random single-use nonce and action name': ['nonce', 'action'] },
   curated_product_submissions: {
-    'public insurer product wording and curator ids, not household data (ADR 0010)': [
+    'public insurer product wording and curator ids, not household data': [
       'uin', 'insurer', 'product_name', 'wording_version', 'source_url', 'retrieved_on', 'effective_from', 'page_texts_json', 'facts_json',
       'machine_checks_json', 'state', 'collected_by', 'checked_by', 'page_text_origin', 'text_extractor_version'],
   },
@@ -137,8 +137,8 @@ const PLAIN = {
     'adult ids only': ['permitted_viewers_json'],
   },
   fact_conflicts: { 'fact key and closed vocabulary': ['fact_key', 'resolution_state'] },
-  household_changes: { 'closed vocabulary: synced entity name (a table label matching ^[a-z_]{1,40}$) and operation; the log holds ids and revisions, never values (ADR 0028)': ['entity', 'op'] },
-  household_members: { 'closed vocabulary': ['member_kind', 'relationship'], 'closed vocabulary or flag (ADR 0026): gender, age band, preferred channel, lives-with-household': ['gender', 'age_band', 'preferred_channel', 'lives_with_household'] },
+  household_changes: { 'closed vocabulary: synced entity name (a table label matching ^[a-z_]{1,40}$) and operation; the log holds ids and revisions, never values': ['entity', 'op'] },
+  household_members: { 'closed vocabulary': ['member_kind', 'relationship'], 'closed vocabulary or flag: gender, age band, preferred channel, lives-with-household': ['gender', 'age_band', 'preferred_channel', 'lives_with_household'] },
   household_places: { 'closed vocabulary': ['kind', 'slot', 'precision', 'source'] },
   household_roles: { 'closed vocabulary': ['role', 'status'] },
   households: { 'closed vocabulary': ['status'] },
@@ -162,9 +162,9 @@ const PLAIN = {
   fss_handoffs: { 'opaque request id, FSS handoff and version ids, closed vocabulary (state, outcome code), attempt counter; no name, UIN or value (migration 068)': ['request_id', 'fss_handoff_id', 'fss_version_id', 'state', 'attempts', 'pull_attempts', 'last_outcome'] },
   holding_fss_links: { 'FSS product and version ids and closed vocabulary (how it matched, confidence); no name, UIN or value (migration 068)': ['fss_product_id', 'fss_version_id', 'matched_by', 'confidence'] },
   holding_documents: { 'closed vocabulary: the kind of linked document (wording, endorsement, other); ids only': ['kind'] },
-  policy_holdings: { 'closed vocabulary: holding kind and lifecycle status (ADR 0032); no insurer, plan or number': ['kind', 'status'], 'closed vocabulary: outcome code of the last insurer-reference check (migration 066); no value, locator or UIN': ['reference_outcome'], 'sha256 hex of the last accepted setup answer (migration 077); a hash only, never an answer, name or condition': ['setup_last_answer_hash'], 'closed vocabulary: outcome code of the last insured-member refresh (migration 079); no name, condition or error text': ['members_refresh_outcome'] },
+  policy_holdings: { 'closed vocabulary: holding kind and lifecycle status; no insurer, plan or number': ['kind', 'status'], 'closed vocabulary: outcome code of the last insurer-reference check (migration 066); no value, locator or UIN': ['reference_outcome'], 'sha256 hex of the last accepted setup answer (migration 077); a hash only, never an answer, name or condition': ['setup_last_answer_hash'], 'closed vocabulary: outcome code of the last insured-member refresh (migration 079); no name, condition or error text': ['members_refresh_outcome'] },
   household_memory_facts: {
-    'public registry key, scope slug, key schema, class, tier, status, scope of member, capture method, derivation version and supersession id: closed vocabularies and identifiers, no value (the value and the reference are sealed). NOTE: a declared_* key names that a declaration exists; flagged for owner review (ADR 0032)': [
+    'public registry key, scope slug, key schema, class, tier, status, scope of member, capture method, derivation version and supersession id: closed vocabularies and identifiers, no value (the value and the reference are sealed). NOTE: a declared_* key names that a declaration exists; flagged for owner review': [
       'member_scope', 'fact_key', 'scope_key', 'key_schema', 'fact_class', 'source_tier', 'status', 'capture_method', 'derivation_version', 'supersedes_id'],
     'ids of the facts this declaration resolves, no content': ['resolves_fact_ids'],
   },
@@ -172,13 +172,13 @@ const PLAIN = {
     'public registry key and closed vocabulary: reason, resolution, resolver kind; ids of candidate and resolving facts, no value': ['fact_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by'],
   },
   member_declarations: {
-    'closed vocabulary: declaration kind (alone it says what sort of declaration a member has; flagged for owner review, ADR 0032), calendar day and a flag; the label is sealed': ['kind', 'declared_on', 'declared_to_insurer'],
+    'closed vocabulary: declaration kind (alone it says what sort of declaration a member has; flagged for owner review), calendar day and a flag; the label is sealed': ['kind', 'declared_on', 'declared_to_insurer'],
   },
   holding_members: {
     'closed vocabulary: row source, relation as printed and relation to the owner (the member relationship enum), review state, and the row key (a sha256 of page, block and row position, or the member id); no content (name, conditions and insured-since are sealed). Flagged for owner review: relation plus state says who is on a policy': ['source', 'row_key', 'relation_printed', 'relation_to_owner', 'state'],
     'printed page and block position of the row in the document, and the times the setup steps were answered; no content': ['page', 'block_index', 'conditions_answered_at', 'insurer_check_answered_at'],
   },
-  premium_payments: { 'closed vocabulary, coarse amount band by design (as policy_facts, ADR 0025 D3), currency code and a calendar day; exact amount, agent name and code are sealed': ['amount_band', 'currency', 'paid_on', 'channel', 'paid_via'] },
+  premium_payments: { 'closed vocabulary, coarse amount band by design (as policy_facts), currency code and a calendar day; exact amount, agent name and code are sealed': ['amount_band', 'currency', 'paid_on', 'channel', 'paid_via'] },
   premium_dues: { 'closed vocabulary, coarse amount band by design, currency code and a calendar day; the exact amount is sealed': ['due_on', 'amount_band', 'currency', 'state'] },
   policy_slot_payments: {
     "provider's opaque order and payment ids, closed vocabulary (provider, currency, status); no card, UPI, bank or contact detail": ['provider', 'order_id', 'payment_id', 'currency', 'status'],
@@ -200,7 +200,7 @@ const PLAIN = {
   policy_facts: {
     'document source version, run id, fact type, scope slug, origin, state, value type, normaliser version, confirmation source and supersession ids: closed vocabularies and identifiers, no value': [
       'source_version', 'extraction_run_id', 'fact_type', 'scope_key', 'ordinal', 'origin', 'state', 'value_type', 'normaliser_version', 'confirmation_source', 'supersedes_fact_id', 'superseded_by_fact_id'],
-    'coarse values by design (ADR 0025 D3): currency, amount band, day count, basis points, flag, enum, year-month; exact values are sealed': [
+    'coarse values by design: currency, amount band, day count, basis points, flag, enum, year-month; exact values are sealed': [
       'currency', 'amount_band', 'value_bool', 'value_enum', 'value_ym'],
   },
   policy_profiles: {
@@ -257,7 +257,7 @@ const PLAIN_NUMBERS = {
   document_uploads: { 'file size in bytes, scan retry counter and page count, no content': ['byte_size', 'scan_attempts', 'page_count'] },
   policy_profiles: { 'row version counter for optimistic concurrency': ['version'] },
   fact_evidence: { 'page and block index of the printed place, no content': ['page', 'block_index'] },
-  policy_facts: { 'ordinal, and coarse values by design (ADR 0025 D3): day count and basis points; exact values are sealed': ['ordinal', 'value_duration_days', 'value_percent_bp'] },
+  policy_facts: { 'ordinal, and coarse values by design: day count and basis points; exact values are sealed': ['ordinal', 'value_duration_days', 'value_percent_bp'] },
   evidence_facts: { 'confidence in basis points, a score about a fact, not the value': ['confidence_basis_points'] },
   household_places: { 'row revision counter': ['revision'] },
   human_reviews: { 'disclosure flag (0/1)': ['conflict_disclosure_shown'] },

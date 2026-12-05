@@ -1,4 +1,4 @@
-// ADR 0040: the policy_digest_build gateway task. Registration (authority, routing, purpose slots), the strict output schema,
+// The policy_digest_build gateway task. Registration (authority, routing, purpose slots), the strict output schema,
 // the prompt version and a stub-model round trip through the prompt pack. Pure: no database, no provider call. Synthetic text only.
 import assert from 'node:assert/strict';
 import test from 'node:test';

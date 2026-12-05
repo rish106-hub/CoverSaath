@@ -1,4 +1,4 @@
-// Deterministic clause builder (ADR 0008). Stored OCR blocks -> page-bounded clauses. No model, no provider call:
+// Deterministic clause builder. Stored OCR blocks -> page-bounded clauses. No model, no provider call:
 // the same blocks always give the same clause ids and digests. `kind` is a keyword classification used to build the
 // question checklist; it is a retrieval aid and never a coverage decision. Retrieval uses it to rank, never to filter:
 // an unusual clause classified 'other' (or misclassified) must still be reachable by search.

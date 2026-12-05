@@ -9,18 +9,18 @@ import { holdingInputSha, holdingJobDedupeKey } from './holding-pipeline.js';
 // Holdings pipeline service (complete.md 3.2 steps 3-6 as amended by section 9). Off unless HOLDINGS_ENABLED is exactly "true".
 //
 //   startPipeline   after the owner reported the insurer and plan (status product_reported): fan out parse_own_pdf and fetch_reference
-//   parseOwnPdf     own-PDF tier = the existing policy_facts (ADR 0025): runs its deterministic extract, then status parsed, then collate
-//   fetchReference  the insurer tier (ADR 0034): asks the reference reader to refresh (match the confirmed product to one FSS version, read its facts
+//   parseOwnPdf     own-PDF tier = the existing policy_facts: runs its deterministic extract, then status parsed, then collate
+//   fetchReference  the insurer tier: asks the reference reader to refresh (match the confirmed product to one FSS version, read its facts
 //                   through the cached port), stores the outcome code on the holding, then queues collate. A failure is an outcome code, never a thrown
 //                   error, so there is no retry storm. Without a reader (emptyReferenceFacts) it only queues collate. The own-product import is the
 //                   reference.import job (holding-product-service.js)
-//   collate         ADR 0023 D3 resolver (collate.js) over own-PDF facts and the reference port's values; writes rows and conflicts.
+//   collate         resolver (collate.js) over own-PDF facts and the reference port's values; writes rows and conflicts.
 //                   Own-PDF facts are those of the holding's document AND of every readable document linked to it (wording, endorsement):
 //                   same tier, no precedence between documents. Equal values collapse; different values make the slot `conflicting` with
 //                   both alternatives (collate.js ownIntent); nothing is overwritten and a user_confirmed fact or resolved conflict stays.
 //                   After the write it fills holding_members from the same documents (holding-members-service.js); a failure there is logged by code and never fails collate.
 //   memorise        settles the status (conflicts or ready), then embeds confirmed facts and own-PDF passages into memory_chunks through the
-//                   memory service (privacy gate, model gateway, provider_calls; ADR 0031). Off unless MEMORY_ENABLED; never blocks the status
+//                   memory service (privacy gate, model gateway, provider_calls). Off unless MEMORY_ENABLED; never blocks the status
 //   facts / conflicts / resolveConflict   the owner's reads and choice (routes in holdings-routes.js)
 //
 // Jobs are identifiers only (household, document, the document's processing grant, payload { holdingId, inputSha }). Every handler
@@ -69,7 +69,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
     return linked.filter(item => readable.has(item.documentId));
   }
 
-  // The deterministic extract (ADR 0025) of each readable linked document, so a wording linked before its own job ran still contributes.
+  // The deterministic extract of each readable linked document, so a wording linked before its own job ran still contributes.
   // Idempotent (ON CONFLICT DO NOTHING); the extract re-checks consent itself and answers 'unreadable' (not an error) when it cannot read.
   // Off with the policy-facts switch: then a linked document contributes only what is already stored, and no error is raised.
   async function extractLinked(holding) {
@@ -164,7 +164,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
   }
 
   const api = Object.freeze({
-    // The policy digest service (ADR 0040), when wired: the worker registers its build job from here.
+    // The policy digest service, when wired: the worker registers its build job from here.
     policyDigest,
     enabled,
 
@@ -176,7 +176,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       const inputSha = holdingInputSha([document.sourceVersion.replace(/[^A-Za-z0-9_.:-]/g, '_').slice(0, 128)]);
       const parse = await enqueue(HOLDING_JOB_KINDS.parseOwnPdf, holding, document, inputSha);
       const reference = await enqueue(HOLDING_JOB_KINDS.fetchReference, holding, document, inputSha);
-      // ADR 0037: also hand the lookup to FSS (own flag). Never blocks the pipeline: a failure here only means no handoff this time.
+      // Also hand the lookup to FSS (own flag). Never blocks the pipeline: a failure here only means no handoff this time.
       try { await fssHandoff?.queueForHolding({ holding, consentGrantId: document?.consentGrantId ?? null }); } catch { /* the synchronous reader still runs */ }
       return Object.freeze({ jobs: [parse.job.id, reference.job.id] });
     },
@@ -185,7 +185,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       requireEnabled();
       const holding = await loadHolding(householdId, holdingId);
       const document = await documentOf(holding);
-      // The existing deterministic extract (ADR 0025). ON CONFLICT DO NOTHING there, so repeating it writes nothing new.
+      // The existing deterministic extract. ON CONFLICT DO NOTHING there, so repeating it writes nothing new.
       if (policyFacts?.enabled?.()) {
         const result = await policyFacts.extract({ householdId, documentId: holding.documentId });
         if (result.status === 'unreadable') throw permanent('HOLDING_NOT_READY', 'The holding document is not readable.');
@@ -248,7 +248,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       }
       const status = await step(holding, 'collate', written.openConflicts);
       await enqueue(HOLDING_JOB_KINDS.memorise, holding, document, inputSha);
-      // ADR 0040: queues the policy digest build when the own parse, the insurer pack and the inputs make it stale. Identifiers only; a failure here never fails collate.
+      // Queues the policy digest build when the own parse, the insurer pack and the inputs make it stale. Identifiers only; a failure here never fails collate.
       if (policyDigest) {
         try { await policyDigest.queueIfStale({ householdId, holdingId }); } catch (error) { try { onEvent({ type: 'policy_digest.queue_failed', code: typeof error?.code === 'string' ? error.code.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) : 'UNKNOWN' }); } catch { /* observability never breaks collate */ } }
       }
@@ -268,7 +268,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       const open = await repository.openConflictCount({ householdId, holdingId });
       const status = await step(holding, 'memorise', open);
       const embedded = memory ? await memory.embedHolding({ householdId, holdingId }) : null;
-      // Product analytics (ADR 0033): counts and a duration only, once per holding, when it first settles.
+      // Product analytics: counts and a duration only, once per holding, when it first settles.
       if (analytics && holding.status === 'parsed') {
         void (async () => {
           try {

@@ -12,7 +12,6 @@
 // stored on a task/run (last_error_code / terminal_reason) and never returned as an HTTP error.
 // retryable: whether repeating the same request later can succeed without a change.
 //
-// ADR: docs/reference/adr/0001-workflow-v6-contracts.md
 
 const entry = (httpStatus, category, retryable) => Object.freeze({ httpStatus, category, retryable });
 
@@ -26,7 +25,7 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   ROUTE_NOT_FOUND: entry(404, 'request', false),
   // Authentication, tenancy and consent.
   AUTHENTICATION_REQUIRED: entry(401, 'authorization', false),
-  // Web sessions (ADR 0027).
+  // Web sessions.
   AUTH_REFRESH_INVALID: entry(401, 'authorization', false),
   AUTH_HOUSEHOLD_MISMATCH: entry(403, 'authorization', false),
   AUTH_SESSION_NOT_FOUND: entry(404, 'not_found', false),
@@ -74,12 +73,12 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   ERASURE_TOO_LARGE: entry(409, 'request', false),
   EXECUTION_MODE_NOT_CONFIGURED: entry(null, 'configuration', false),
   READBACK_DISABLED: entry(503, 'configuration', false),
-  // Owner PDF view (ADR 0044). UNAVAILABLE carries a closed `reason` (reading_permission_expired, reading_permission_withdrawn, not_read).
+  // Owner PDF view. UNAVAILABLE carries a closed `reason` (reading_permission_expired, reading_permission_withdrawn, not_read).
   DOCUMENT_VIEW_DISABLED: entry(503, 'configuration', false),
   DOCUMENT_VIEW_UNAVAILABLE: entry(409, 'conflict', false),
   DOCUMENT_VIEW_RATE_LIMITED: entry(429, 'capacity', true),
   DOCUMENT_STORAGE_UNAVAILABLE: entry(503, 'configuration', true),
-  // Reference data route (ADR 0021): registered here because the routes file names them (main had left them out).
+  // Reference data route: registered here because the routes file names them (main had left them out).
   REFERENCE_DATA_NOT_CONFIGURED: entry(503, 'configuration', false),
   REFERENCE_DATA_DISABLED: entry(503, 'configuration', false),
   REFERENCE_DATA_REQUEST_INVALID: entry(400, 'request', false),
@@ -104,7 +103,7 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   HOLDING_PRODUCT_SEARCH_INVALID: entry(400, 'request', false),
   DATABASE_UNAVAILABLE: entry(503, 'capacity', true),
   CONSENT_SCOPES_REQUIRED: entry(400, 'request', false),
-  // Policy profile (policy facts slice 1, ADR 0024): identity of a policy read from a document and confirmed by its owner.
+  // Policy profile (policy facts slice 1): identity of a policy read from a document and confirmed by its owner.
   // Already thrown by policy-structuring-service.js (409) and named in the route file; it was missing from this registry (found by p1a-error-codes).
   STRUCTURING_RESTART_REQUIRED: entry(409, 'conflict', false),
   POLICY_FACTS_DISABLED: entry(503, 'configuration', false),
@@ -124,7 +123,7 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   HOLDING_PRODUCT_UNSUPPORTED: entry(422, 'request', false),
   HOLDING_DOCUMENT_NOT_READABLE: entry(409, 'conflict', true),
   HOLDING_REGISTRY_UNAVAILABLE: entry(503, 'provider', true),
-  // Policy facts (slice 2, ADR 0025): datapoints read from a document, each with verified evidence.
+  // Policy facts (slice 2): datapoints read from a document, each with verified evidence.
   POLICY_FACTS_NOT_FOUND: entry(404, 'not_found', false),
   POLICY_FACTS_NOT_READY: entry(409, 'conflict', true),
   POLICY_FACT_NOT_READY: entry(409, 'conflict', true),
@@ -159,7 +158,7 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   MEMORY_CONFIRM_NOT_ALLOWED: entry(409, 'conflict', false),
   MEMORY_CONFIRM_BODY_INVALID: entry(400, 'request', false),
   // Document intake (Block 1): upload route, upload service, document repository and the
-  // document-intake module errors those surfaces return. ADR 0005.
+  // document-intake module errors those surfaces return.
   DOCUMENT_NOT_FOUND: entry(404, 'not_found', false),
   DOCUMENT_DELETE_FORBIDDEN: entry(403, 'authorization', false),
   DOCUMENT_DELETE_CONFLICT: entry(409, 'conflict', false),
@@ -189,7 +188,7 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   PDF_PAGE_LIMIT: entry(422, 'request', false),
   PDF_RESOURCE_LIMIT: entry(422, 'request', false),
   PDF_UNSUPPORTED_ENCODING: entry(422, 'request', false),
-  // Sandboxed PDF inspection (ADR 0005 amendment). Every one rejects the upload; none is clean.
+  // Sandboxed PDF inspection. Every one rejects the upload; none is clean.
   PDF_INSPECTION_FAILED: entry(422, 'request', false),
   PDF_INSPECTION_BUSY: entry(429, 'capacity', true),
   PDF_INSPECTION_UNAVAILABLE: entry(503, 'configuration', true),

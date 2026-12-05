@@ -1,4 +1,4 @@
-// Collate: the ADR 0023 D3 resolver, made deterministic and pure (complete.md section 3.2 step 4, section 9.1 and 9.4). No I/O, no
+// Collate: resolver, made deterministic and pure (complete.md section 3.2 step 4, section 9.1 and 9.4). No I/O, no
 // model, no provider call. The holding.collate job feeds it the candidates of one holding and writes what it returns.
 //
 // Per fact key (one slot; scope '' only in this slice) it takes:
@@ -7,7 +7,7 @@
 //   declaration  the current user_declaration memory row of the slot, or null.
 // and returns the machine-tier rows to hold (own_pdf, ida_wording) and the conflict to record, if any.
 //
-// Authority (AGENTS.md, ADR 0003, ADR 0009, complete.md 9.1):
+// Authority (AGENTS.md, complete.md 9.1):
 //   * This module never produces a user_declaration row or the status user_confirmed. Only the conflict-resolve route writes those,
 //     from an adult's own choice.
 //   * reviewed_reference is produced only for an IDA value whose origin is `reference` (deterministic). A model-proposed IDA value is
@@ -15,13 +15,13 @@
 //   * own_pdf rows are only extracted_unverified or conflicting. No row is ever plain "confirmed".
 //   * Missing means unknown: nothing is written for a tier with no value; the read-time resolver answers unknown.
 //
-// ADR 0036: an insurer value that a model extracted and FSS has not reviewed (item.unchecked === true) is held as an ida_wording row
+// An insurer value that a model extracted and FSS has not reviewed (item.unchecked === true) is held as an ida_wording row
 // with status extracted_unverified. It is never a decided value, never promoted, and never raises a conflict: when the own PDF
 // has the slot the unchecked insurer row is dropped; otherwise it is shown labelled "not checked" (resolveSlot).
 //
-// Fact classes (ADR 0023 D3):
+// Fact classes:
 //   product_term           IDA primary, own PDF corroborates. Equal -> reviewed_reference citing both. Differ -> both conflicting,
-//                          conflict own_vs_insurer. The user may choose (ADR 0032, FOR LEGAL REVIEW); chat keeps both quotes and asks the
+//                          conflict own_vs_insurer. The user may choose (FOR LEGAL REVIEW); chat keeps both quotes and asks the
 //                          owner to choose (never to check with the insurer, T3.6c).
 //   personal_value         own PDF primary, IDA ignored. A typed declaration that differs -> own conflicting, conflict own_vs_declaration.
 //   household_declaration  declaration primary, own PDF a candidate; same as personal_value for conflicts.
@@ -130,7 +130,7 @@ export function collateSlot({ factKey, own = [], ida = [], declaration = null })
   let idaRow = idaIntent(entry, ida, refused);
   let conflict = null;
 
-  // ADR 0036: with an own-PDF reading of the slot, an unchecked insurer row is dropped (not written) and raises no conflict.
+  // With an own-PDF reading of the slot, an unchecked insurer row is dropped (not written) and raises no conflict.
   if (ownRow && idaRow?.status === 'extracted_unverified') idaRow = null;
 
   if (ownRow && idaRow) {
@@ -175,7 +175,7 @@ export function assertMachineRowAuthority(row) {
 }
 
 /**
- * Read-time resolution of one slot from its current memory rows (ADR 0023 D3 with the ADR 0032 change: a user may resolve any
+ * Read-time resolution of one slot from its current memory rows (a user may resolve any
  * conflict). rows: { own, ida, declaration } each { id, status, value, alternatives, captureMethod?, resolvesFactIds? } or null.
  * Returns { status, value, sourceTier, sourceIds, alternatives, checkWithInsurer }.
  */
@@ -183,7 +183,7 @@ export function resolveSlot({ factKey, own = null, ida = null, declaration = nul
   const entry = getPolicyFactKey(factKey);
   if (!entry) throw coded('COLLATE_FACT_KEY_UNKNOWN', 'The fact key is not in the registry.');
   const productTerm = entry.factClass === 'product_term';
-  // ADR 0036: an unchecked insurer row (ida_wording, extracted_unverified) takes no part in agreement, conflict or declaration logic.
+  // An unchecked insurer row (ida_wording, extracted_unverified) takes no part in agreement, conflict or declaration logic.
   const unchecked = ida?.status === 'extracted_unverified' ? ida : null;
   if (unchecked) ida = null;
   const machine = [own, ida].filter(row => row && row.status !== 'unknown');
@@ -199,7 +199,7 @@ export function resolveSlot({ factKey, own = null, ida = null, declaration = nul
     const fresh = machine.filter(row => !resolved.includes(row.id));
     const freshDiffers = fresh.some(row => row.status === 'conflicting'
       || equalityKey(entry.type, row.value) !== equalityKey(entry.type, declaration.value));
-    // A conflict resolution, or a confirmed printed reading (reading_confirm, ADR 0032 amendment), covers the rows it cites. A later
+    // A conflict resolution, or a confirmed printed reading (reading_confirm), covers the rows it cites. A later
     // machine row with a different value makes the slot conflicting again; nothing is overwritten silently.
     if (declaration.captureMethod === 'conflict_resolution' || declaration.captureMethod === 'reading_confirm') {
       if (!covered && freshDiffers) return out('conflicting', null, null, [declaration, ...machine], distinctValues(entry.type, [declaration.value, ...machineValues]));

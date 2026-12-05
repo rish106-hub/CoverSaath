@@ -95,10 +95,10 @@ function usableHeadline(candidate, answer, evidence) {
  *                backs it (and equals `verdict` when the caller names one); otherwise it stays 'unknown'.
  *   choices:     [{ conflictId, factId, label, page }] one per reading of an open conflict (at least 2 or none)
  *   conditions:  [{ kind, text, sourceIds | ref, ruleResultId? }] (ref names a wording item);  the guard checks citations and numbers (C1, C3).
- *   verdictLead: true adds the code-owned lead of the card's final verdict ("Yes." / "No." / "Depends - check with your insurer.") before the text (ADR 0045).
+ *   verdictLead: true adds the code-owned lead of the card's final verdict ("Yes." / "No." / "Depends - check with your insurer.") before the text.
  *                No lead on an `unknown` card. The headline and explanation are split from the text WITHOUT the lead.
  *   caseQuestion: S2 case question; with claimNote and an unknown verdict the line is still appended to the answer text (not to card.claimNote).
- *   claimNote:   true adds the fixed claim line to the card (`claimNote`) and at the end of the answer, on a card that has a verdict (ADR 0045 D6).
+ *   claimNote:   true adds the fixed claim line to the card (`claimNote`) and at the end of the answer, on a card that has a verdict.
  *   headline:    optional model headline. Used as the card headline only when every number in it is in the answer or in the evidence
  *                (N10, same number rules as guard C3, through number-normaliser.js); otherwise it is dropped and the first sentence stands.
  */
@@ -113,7 +113,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     sourceIdByRef.set(item.ref, id);
     evidence[id] = { text: item.text, values: [], factIds: [] };
     const tier = tierOf(item.tier);
-    // A caller-supplied label wins; otherwise code sets the status chip (ADR 0036 D7 addendum: never in the answer prose).
+    // A caller-supplied label wins; otherwise code sets the status chip (never in the answer prose).
     const defaultLabel = tier === 'ida_wording' ? INSURER_UNCHECKED_LABEL : tier === 'own_pdf' ? AS_PRINTED_CHIP : undefined;
     // Own-PDF wording quotes the span that answers the question, not the window start. quoteAround returns an exact substring of the
     // squashed text (guard C2 quote_exact) and falls back to the window start when no term matches, so the card is never dropped for it.
@@ -123,7 +123,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
   }
   for (const fact of facts) {
     if (sources.length >= ANSWER_CARD_LIMITS.sources) break;
-    // ADR 0036: an unchecked insurer fact rests on the insurer's own words only; the formatted value never stands in for the quote.
+    // An unchecked insurer fact rests on the insurer's own words only; the formatted value never stands in for the quote.
     const insurerUnchecked = fact.tier === 'ida_wording' && fact.status === 'extracted_unverified';
     const evidenceText = insurerUnchecked ? String(fact.quote ?? '') : [fact.quote, fact.valueText].filter(Boolean).join(' ');
     if (!squash(evidenceText)) continue;
@@ -132,7 +132,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     evidence[id] = { text: evidenceText, values: [], factIds: [String(fact.factId)] };
     const tier = tierOf(fact.tier);
     const status = statusOf(fact.status);
-    // The status shows as a label on the source (never in the answer prose); the unchecked insurer label is ADR 0036 D7.
+    // The status shows as a label on the source (never in the answer prose).
     const defaultLabel = insurerUnchecked ? INSURER_UNCHECKED_LABEL : fact.notConfirmed ? NOT_CONFIRMED_CHIP : tier === 'own_pdf' && status === 'extracted_unverified' ? OWN_UNCONFIRMED_CHIP : undefined;
     sources.push(withHolding(withLabel({ id, factIds: [String(fact.factId)], tier, status, view: viewOf(fact.view), page: fact.page ?? null, clause: null, quote: quoteFrom(fact.quote || fact.valueText) }, labelOf(fact.label) ?? defaultLabel), fact.holdingId));
   }

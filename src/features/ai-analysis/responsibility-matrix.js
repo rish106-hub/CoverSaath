@@ -16,7 +16,7 @@ export const AI_TASKS = Object.freeze([
   'embed',
 ]);
 
-// Tasks that run through the provider-routing gateway (ADR 0030), behind CHAT_MODEL_ENABLED. Not workflow tasks.
+// Tasks that run through the provider-routing gateway, behind CHAT_MODEL_ENABLED. Not workflow tasks.
 export const GATEWAY_TASKS = Object.freeze(['chat_answer', 'intent_classify', 'fact_extract', 'policy_doc_prose', 'policy_digest_build', 'embed']);
 
 export const DETERMINISTIC_TASKS = Object.freeze([

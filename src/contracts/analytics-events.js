@@ -1,9 +1,9 @@
-// Product analytics event allowlist (complete.md section 4, D6, ADR 0033). Fourteen server-side events; each names the only property keys it may
+// Product analytics event allowlist (complete.md section 4, D6). Fourteen server-side events; each names the only property keys it may
 // carry and the closed shape of each value (a closed vocabulary or a bounded whole number). No free text, name, policy number, UIN or
 // amount ever fits: a key that is not listed, or a value that does not match its shape, rejects the whole event.
 //
 // A contract: no imports, no I/O. The app mirrors this file (Knowvia Frontend, src/lib/analytics-allowlist.ts, with a drift test).
-// FOR LEGAL REVIEW: whether these events need a notice, and their wording, are not final (ADR 0033).
+// FOR LEGAL REVIEW: whether these events need a notice, and their wording, are not final.
 
 export const ANALYTICS_PURPOSE = 'analytics';
 export const ANALYTICS_RECIPIENT = 'posthog';
@@ -19,7 +19,7 @@ export const ANALYTICS_EVENTS = Object.freeze({
   insurer_confirmed: Object.freeze({ candidate_rank: count(3), manual: flag }),
   parse_completed: Object.freeze({ facts: count(10_000), conflicts: count(10_000), ms: count(86_400_000) }),
   conflict_resolved: Object.freeze({ choice: oneOf('primary', 'alternative') }),
-  // The owner confirmed a printed reading (POST /holdings/{id}/facts/{factId}/confirm, ADR 0032 amendment). Only the fact class, never the key or value.
+  // The owner confirmed a printed reading (POST /holdings/{id}/facts/{factId}/confirm). Only the fact class, never the key or value.
   reading_confirmed: Object.freeze({ fact_class: oneOf('personal_value', 'product_term') }),
   declaration_added: Object.freeze({ kind: oneOf('pre_existing_disease', 'prior_condition', 'habit', 'occupation', 'nominee', 'other') }),
   premium_recorded: Object.freeze({ channel: oneOf('upi', 'card', 'netbanking', 'cheque', 'cash', 'salary_deduction', 'unknown'), via: oneOf('self', 'agent', 'employer', 'bank') }),

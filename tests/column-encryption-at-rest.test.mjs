@@ -15,7 +15,7 @@ import { createApiServer } from '../src/server/server.js';
 
 const pgOptions = postgresTestOptions();
 
-// E1b (ADR 0013): every listed sensitive column holds an enc1 envelope after the normal write path ran, the backfill seals
+// E1b: every listed sensitive column holds an enc1 envelope after the normal write path ran, the backfill seals
 // legacy rows idempotently, a key rotation re-seals, and legacy plaintext still reads. Synthetic values only.
 
 const MARKER = 'SyntheticMarkerRoomRentTwoLakh';

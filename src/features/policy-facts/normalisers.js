@@ -1,4 +1,4 @@
-// Table-driven normalisers for policy facts (ADR 0025). Pure: no I/O, no model, never throws on odd text (returns null).
+// Table-driven normalisers for policy facts. Pure: no I/O, no model, never throws on odd text (returns null).
 //
 // Each kind has two functions:
 //   scan(text)     the segments of a text that could hold a value of that kind (bounded work, no backtracking-heavy patterns)

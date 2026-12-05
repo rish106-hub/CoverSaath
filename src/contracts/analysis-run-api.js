@@ -9,7 +9,6 @@ import { IDEMPOTENCY_KEY_LENGTH, PERSISTED_RUN_STATES, PERSISTED_TASK_STATES } f
 //   GET  /api/v1/jobs/:jobId                   -> 200 job
 //   GET  /api/v1/tasks/:taskId                 -> 200 task summary
 //
-// ADR: docs/reference/adr/0001-workflow-v6-contracts.md
 
 export const ANALYSIS_RUN_API_VERSION = 'v1';
 export const API_CONTRACT_ERROR_CODE = 'API_CONTRACT_INVALID';
@@ -110,7 +109,7 @@ export function validateCreateAnalysisRunResponse(response) {
 
 /**
  * Error bodies. The /api/v1 route mapper returns { error: { code, message } }, including for
- * errors raised asynchronously by the analysis service (ADR 0001, finding F-API-1, fixed).
+ * errors raised asynchronously by the analysis service (finding F-API-1, fixed).
  * The { error: <string> } shape is still produced by the server's top-level publicError
  * handler for failures outside the route mapper, so both shapes are accepted here.
  */

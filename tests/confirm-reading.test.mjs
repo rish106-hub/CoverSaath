@@ -10,7 +10,7 @@ import { resolvedConfirmedFacts } from '../src/backend/services/memory-service.j
 import { planProcedure, procedureInputFacts } from '../src/features/insurance-rules/procedure-planning.js';
 import { resolveSlot } from '../src/features/insurance-rules/collate.js';
 
-// Issues 217 and 218 (ADR 0032 amendment): the owner confirms a printed reading of a personal value or a product term. The server copies
+// Issues 217 and 218: the owner confirms a printed reading of a personal value or a product term. The server copies
 // the value of the cited reading into a user_declaration row (reading_confirm, citing that one row, user_confirmed); the client sends no
 // value. An insurer (ida_wording) reading needs a quote.
 // Synthetic data only. Needs TEST_DATABASE_URL (REQUIRE_POSTGRES=1 turns a skip into a failure).
@@ -124,7 +124,7 @@ test('confirm to plan: a confirmed policy period and sum insured reach procedure
   const { rows, own, confirm } = await world(t);
   const served = async () => resolvedConfirmedFacts(await rows(), { includeUnverified: true });
   const inputs = async () => Object.fromEntries(procedureInputFacts(await served()).map(item => [item.factKey, { id: item.sourceIds[0], status: item.status, value: item.value }]));
-  assert.deepEqual(await inputs(), {}, 'unconfirmed readings never reach planning (ADR 0036 D6)');
+  assert.deepEqual(await inputs(), {}, 'unconfirmed readings never reach planning');
   const period = await own('policy_period');
   const sum = await own('sum_insured');
   assert.ok(period && sum);
@@ -200,7 +200,7 @@ test('collate: a reading_confirm covers the row it cites; a later reading with a
   const later = { id: 'ida-2', status: 'reviewed_reference', value: { days: 730 } };
   assert.equal(resolveSlot({ factKey: 'waiting_ped', own, ida: later, declaration }).status, 'conflicting');
   assert.equal(resolveSlot({ factKey: 'waiting_ped', own, ida: { ...later, value: { days: 1095 } }, declaration }).status, 'user_confirmed');
-  // An unchecked insurer reading never reopens the slot (ADR 0036).
+  // An unchecked insurer reading never reopens the slot.
   assert.equal(resolveSlot({ factKey: 'waiting_ped', own, ida: { ...later, status: 'extracted_unverified' }, declaration }).status, 'user_confirmed');
 });
 

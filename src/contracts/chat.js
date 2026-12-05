@@ -16,7 +16,7 @@ export const CHAT_ROUTES = Object.freeze({
   settings: Object.freeze({ route: '/settings', goLabel: 'Open settings' }),
 });
 
-// Chat v1 (memory + model, ADR 0031). Extends v0: v0 stays as the deterministic fallback when CHAT_MODEL_ENABLED is not "true" or the
+// Chat v1 (memory + model). Extends v0: v0 stays as the deterministic fallback when CHAT_MODEL_ENABLED is not "true" or the
 // budget is spent. Routes (src/server/routes/chat-v1-routes.js), owner or member of the household only, off unless MEMORY_ENABLED:
 //   POST /api/v1/chat/threads                    body { household_id, holding_id? }            -> 201 { thread }
 //   POST /api/v1/chat/threads/{id}/turns         body below                                    -> 200 text/event-stream
@@ -46,7 +46,7 @@ export const CHAT_NPS_AFTER_ANSWERS = 3;
 export const CHAT_NPS_REQUEST_KEYS = Object.freeze(['score', 'dismissed']);
 export const CHAT_NPS_OUTCOMES = Object.freeze(['answered', 'dismissed']);
 export const CHAT_RETRIEVAL_MODES = Object.freeze(['vector', 'keyword', 'facts_only', 'digest']);
-// `digest` is a meta-event value only (ADR 0040): the stored retrieval_traces.mode column keeps the CHECK of migration 054, so a trace stores the underlying mode.
+// `digest` is a meta-event value only: the stored retrieval_traces.mode column keeps the CHECK of migration 054, so a trace stores the underlying mode.
 // SSE events of a turn, in order: meta, delta (zero or more), answer, done. An error after the stream opened is one `error` event
 // { code } and the stream ends. Failures before it opens (validation, ownership) are ordinary JSON errors. A heartbeat is not an
 // event: it is the SSE comment line `: heartbeat`, written first and repeated while the turn works, which every SSE client skips.

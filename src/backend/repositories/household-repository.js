@@ -14,7 +14,7 @@ export class HouseholdRepository {
     this.database = database;
     this.clock = clock;
     this.audit = audit;
-    // Names, e-mail and phone are sealed before they are stored (ADR 0013) and opened at the edge of this class, so callers
+    // Names, e-mail and phone are sealed before they are stored and opened at the edge of this class, so callers
     // see the same plain rows as before. An unprefixed stored value is legacy plaintext until the backfill seals it.
     this.crypto = resolveColumnCrypto(options);
   }

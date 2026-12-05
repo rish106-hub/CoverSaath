@@ -69,7 +69,7 @@ test('SIGTERM stops both processes and the container exits', waitN, async t => {
   assert.ok(result.ms < 6000, 'the container ended on SIGTERM, not on the timeout');
 });
 
-// Transaction pooler rules (ADR 0011 D3, docs/STATE.md): no session-level lock, LISTEN/NOTIFY, named prepared statement or
+// Transaction pooler rules (docs/STATE.md): no session-level lock, LISTEN/NOTIFY, named prepared statement or
 // session-scoped setting in anything the API or the worker runs. migrate.js is the one allowed session lock and runs on port 5432.
 test('runtime SQL stays transaction-pooler safe (port 6543)', () => {
   const files = [];

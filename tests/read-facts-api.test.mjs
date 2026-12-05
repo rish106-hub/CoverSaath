@@ -16,7 +16,7 @@ import { ANALYSIS_ERROR_CODES } from '../src/contracts/error-codes.js';
 
 const pgOptions = postgresTestOptions();
 
-// Read-back of values (ADR 0012 D9, run V3a) through the real application: upload, stored OCR blocks from a local
+// Read-back of values (run V3a) through the real application: upload, stored OCR blocks from a local
 // Sarvam stub, a deterministic read of the stored pages. No model call, nothing stored, no real provider call.
 // Synthetic data only.
 
@@ -432,7 +432,7 @@ test('V3a: every succeeded job whose pages are returned must still hold a curren
   await app.database.run(`INSERT INTO ocr_jobs (id, document_upload_id, provider, provider_job_ref, status, attempt_count, contract_version, authorization_json, result_json, result_digest, requested_at, updated_at)
     VALUES (?, ?, 'sarvam', NULL, 'succeeded', 1, ?, ?, ?, ?, ?, ?)`, [
     'job-second', s.documentId, job.contract_version, JSON.stringify({ ...JSON.parse(job.authorization_json), consentGrantId: 'grant-does-not-exist' }),
-    // result_json is sealed with the job id in its AAD (ADR 0013), so the copy is re-sealed for the new row.
+    // result_json is sealed with the job id in its AAD, so the copy is re-sealed for the new row.
     crypto.seal('ocr_jobs', 'result_json', 'job-second', crypto.open('ocr_jobs', 'result_json', job.id, job.result_json)),
     job.result_digest, '2999-01-01T00:00:00.000Z', '2999-01-01T00:00:00.000Z']);
   await app.database.run("UPDATE source_pages SET ocr_job_id = 'job-second' WHERE document_upload_id = ? AND page_number = 2", [s.documentId]);

@@ -1,4 +1,4 @@
-// Fast deterministic "is this an insurance document" check on the text layer of the first pages (ADR 0035).
+// Fast deterministic "is this an insurance document" check on the text layer of the first pages.
 // Pure scoring plus `assessInsurancePdf`, which runs only inside the restricted child (insurance-pdf-gate-child.mjs).
 // A scanned PDF (no text layer) or one whose text cannot be decoded is NOT judged here: OCR-time classification stays.
 import { extractPdfPageTexts } from './pdf-text-extraction.js';

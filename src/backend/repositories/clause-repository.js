@@ -6,11 +6,11 @@ import { CLAUSE_KINDS, ANSWER_STATES, MAX_CLAUSE_TEXT_CHARS, MAX_CLAUSE_TITLE_CH
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { queryTerms, scoreClause } from './clause-text-search.js';
 
-// Storage for evidence-first reasoning (ADR 0008, PostgreSQL migration 012) on the async PostgreSQL
+// Storage for evidence-first reasoning (PostgreSQL migration 012) on the async PostgreSQL
 // interface (S3.2). Clauses are deterministic and immutable; answers are immutable. Both are derived
 // stores: erasure deletes them and audits counts only. Every read and write is household-scoped.
 //
-// Retrieval: clause text and title are sealed columns (ADR 0013), so PostgreSQL cannot search them. Search pages through
+// Retrieval: clause text and title are sealed columns, so PostgreSQL cannot search them. Search pages through
 // the clauses of the given documents (household and case scoped, bounded), opens them here and ranks them in
 // clause-text-search.js (English stemming, any-term match). Nothing sealed is ever compared in SQL.
 
@@ -21,7 +21,7 @@ const MAX_SEARCH_DOCUMENTS = 1000;
 const MAX_QUERY_WORDS = 24;
 // Insertion order of the SQLite runtime (rowid): page, then the clause's first block.
 const CLAUSE_ORDER = "clause.page, CAST(CAST(clause.block_indexes_json AS jsonb) ->> 0 AS bigint), clause.id";
-// Search decrypts clauses in the application (ADR 0013): at most this many clauses are scanned per search, in pages.
+// Search decrypts clauses in the application: at most this many clauses are scanned per search, in pages.
 // Each page is scored synchronously, so pages are small and the event loop is released between them. A search that reaches
 // the row cap or the time budget stops and reports `truncated` instead of holding the process.
 const SEARCH_PAGE_ROWS = 100;
@@ -255,7 +255,7 @@ export class ClauseRepository {
       let clauses = 0;
       let reviews = 0;
       for (const documentId of new Set(documentIds)) {
-        // Reviewed facts cite clauses of the document, so they are derived data too (ADR 0009).
+        // Reviewed facts cite clauses of the document, so they are derived data too.
         reviews += (await this.database.run(`DELETE FROM catalogue_reviews WHERE document_id = ?${householdFilter}`,
           [documentId, ...householdParams])).changes;
         answers += (await this.database.run(`DELETE FROM policy_answers

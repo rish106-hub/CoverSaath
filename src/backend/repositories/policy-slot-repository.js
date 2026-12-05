@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
-// Paid policy slots (migration 067) and their payment facts (migration 075, ADR 0042). Rows are Razorpay orders of one household; only a
+// Paid policy slots (migration 067) and their payment facts (migration 075). Rows are Razorpay orders of one household; only a
 // server-verified payment fact marks one paid. This is the one owner-checked place the webhook, checkout verify and reconcile paths read and
-// write through: SQL only, every household-facing statement filters on household_id, and there is no refund method (ADR 0042 Amendment A1).
+// write through: SQL only, every household-facing statement filters on household_id, and there is no refund method.
 
 /** Local order row id. 'sp_' + 32 hex = 35 characters, so it fits the 40-character Razorpay receipt limit. */
 export const newOrderRowId = () => `sp_${randomUUID().replaceAll('-', '')}`;
@@ -33,7 +33,7 @@ export class PolicySlotRepository {
     return row ? orderOf(row) : null;
   }
 
-  // ---- Migration 075 (ADR 0042). Every household-facing statement filters on household_id; bounded, parameterised SQL only. ----
+  // ---- Migration 075. Every household-facing statement filters on household_id; bounded, parameterised SQL only. ----
 
   /** The household's open order for a plan: unpaid (rank 0) and not superseded. At most one exists (partial unique index). */
   async findOpenOrder(householdId, planId) {

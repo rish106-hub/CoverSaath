@@ -3,7 +3,7 @@ import pino from 'pino';
 import { safeStackFrames } from './frames.js';
 import { PINO_REDACT_PATHS, REDACTED, scrubText, scrubValue } from './redact.js';
 
-// Structured JSON logging (ADR 0016). Metadata only: a log line never carries a request or response body, a header, a
+// Structured JSON logging. Metadata only: a log line never carries a request or response body, a header, a
 // document, OCR text, a prompt, a model output or an error message. Callers cannot add free-form text: events are named
 // from a fixed pattern, helpers keep an allowlist of fields, and every line is parsed and scrubbed again just before it
 // is written, so an identifier that slipped into any field is replaced instead of printed.
@@ -169,7 +169,7 @@ export function createLogger({ env = process.env, destination, level, service = 
     exhausted: value => safeInt(value, 0, 1e9),
     facts: value => safeInt(value, 0, 1e9),
     chunks: value => safeInt(value, 0, 1e9),
-    // Payment events (ADR 0042): the local order row id and the provider payment id are opaque ids, never a name, contact or free text.
+    // Payment events: the local order row id and the provider payment id are opaque ids, never a name, contact or free text.
     orderRowId: safeId,
     paymentId: safeId,
     // Guard check ids of a dropped chat answer (closed codes), joined with commas; never free text.

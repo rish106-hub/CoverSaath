@@ -4,9 +4,9 @@ import { deleteChatDerivedFrom } from './memory-erasure.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
 
-// Member declarations (migration 051, ADR 0032): what a member declared to an insurer or on a proposal form. The label is health data:
+// Member declarations (migration 051): what a member declared to an insurer or on a proposal form. The label is health data:
 // sealed (AAD member_declarations.label_enc.<row id>), opened only here. A declaration about a dependant, and any health declaration,
-// needs the household owner, the member's guardian adult or the member (the ADR 0026 rule); another real adult's own details are
+// needs the household owner, the member's guardian adult or the member; another real adult's own details are
 // theirs alone. Every read and write is scoped to a household the acting adult can see. Writes append a counts-only audit event
 // (ids and kind, never the label) in the same transaction, under the household lock, with a current profile_intake grant of the adult.
 

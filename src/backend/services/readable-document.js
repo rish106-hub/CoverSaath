@@ -1,9 +1,9 @@
 // The stored OCR pages of a document, only while every succeeded OCR job that holds its pages still has a current exact reading
-// grant (the same gate as the read-back routes). Null when the text may not be read now. Shared by the policy profile (ADR 0024)
-// and the policy facts (ADR 0025) services so both apply the identical gate. No model and no provider call.
+// grant (the same gate as the read-back routes). Null when the text may not be read now. Shared by the policy profile
+// and the policy facts services so both apply the identical gate. No model and no provider call.
 /**
  * The per-document read-back rule, in one place: may the stored text of this document be shown to its owner right now?
- * Used by the read-back routes (read-facts, passages) through readableDocuments, and by the owner PDF view (ADR 0044 gate 7),
+ * Used by the read-back routes (read-facts, passages) through readableDocuments, and by the owner PDF view,
  * so the consent rule has exactly one copy. A document is readable only if it is current and every succeeded sarvam job whose
  * stored pages would be returned still holds a current exact reading grant, re-checked here on every call (never trusted
  * from the job row). No model call, nothing stored.

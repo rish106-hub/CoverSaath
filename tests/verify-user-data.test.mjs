@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { assertSafeVerifyTarget, safeClientOptions, verifyUserData } from '../scripts/verify-user-data.js';
 
-// scripts/verify-user-data.js (ADR 0015): target guard and the sealed-at-rest check. Synthetic data only.
+// scripts/verify-user-data.js: target guard and the sealed-at-rest check. Synthetic data only.
 const opts = postgresTestOptions();
 
 test('the verify target must be a loopback database other than coversaath_dev', () => {

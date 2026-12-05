@@ -1,4 +1,4 @@
-// Test helpers for columns sealed at rest (ADR 0013, addendum D2). Synthetic data only.
+// Test helpers for columns sealed at rest. Synthetic data only.
 import { sharedColumnCrypto } from '../../src/backend/security/column-crypto.js';
 
 /** Opens one stored value with the process-wide (development) key the tests run under. Legacy plaintext passes through. */

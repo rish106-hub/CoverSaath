@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { DocumentIntakeError, MAX_DOCUMENT_BYTES } from './contracts.js';
 import { PdfSandboxError, PDF_SANDBOX_EXIT_CODES, buildSandboxArgs } from './sandboxed-pdf-inspection.js';
 
-// Sandboxed PDF sanitiser and insurance gate (ADR 0035). Same isolation as the inspector: a child Node process with
+// Sandboxed PDF sanitiser and insurance gate. Same isolation as the inspector: a child Node process with
 // the permission model, scoped reads (own code plus pdf-lib), an empty environment, a heap cap, a timeout and bounded
 // output. Any failure rejects the upload; nothing is ever treated as sanitised or insurance without a valid child result.
 

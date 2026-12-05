@@ -53,7 +53,7 @@ export async function handleHoldingFactsRoute({ req, url, principal, services })
     // An empty request needs no content type; a JSON body is read so that any field can be refused.
     const sent = req.headers['content-type'] ? await readBody(req) : {};
     const body = await services.holdings.confirmReading({ holding, factId: confirm[2], adultId: principal.adultId, body: sent });
-    // Product analytics (ADR 0033): the fact class only, never the key, id or value. A replay adds nothing. No-op unless enabled and consented.
+    // Product analytics: the fact class only, never the key, id or value. A replay adds nothing. No-op unless enabled and consented.
     const factClass = getPolicyFactKey(body.factKey)?.factClass;
     if (!body.replay && (factClass === 'personal_value' || factClass === 'product_term')) {
       void services.analytics?.track({ householdId: holding.householdId, event: 'reading_confirmed', properties: { fact_class: factClass } });
@@ -65,7 +65,7 @@ export async function handleHoldingFactsRoute({ req, url, principal, services })
   if (!ID.test(resolve[2])) throw Object.assign(new Error('The conflict was not found.'), { code: 'MEMORY_CONFLICT_NOT_FOUND', statusCode: 404 });
   const choice = await readBody(req);
   const body = await services.holdings.resolveConflict({ holding, conflictId: resolve[2], adultId: principal.adultId, body: choice });
-  // Product analytics (ADR 0033): one allowlisted word, never a fact id or value. No-op unless enabled and consented.
+  // Product analytics: one allowlisted word, never a fact id or value. No-op unless enabled and consented.
   void services.analytics?.track({ householdId: holding.householdId, event: 'conflict_resolved', properties: { choice: choice?.alternativeIndex == null ? 'primary' : 'alternative' } });
   return { status: 200, body };
 }

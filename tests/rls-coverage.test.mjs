@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { postgresTestOptions, useTestDatabase } from './support/postgres.mjs';
 import { validatePostgresSchema } from '../src/backend/database/postgres/index.js';
 
-// E1d (ADR 0013): row level security covers EVERY table in the public schema, and the Supabase Data API roles
+// E1d: row level security covers EVERY table in the public schema, and the Supabase Data API roles
 // hold no privilege on any of them. A later migration that adds a table and forgets ENABLE ROW LEVEL SECURITY
 // (or leaves a default grant to anon / authenticated) fails here, loudly, naming the table.
 

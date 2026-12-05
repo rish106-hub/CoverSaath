@@ -1,4 +1,4 @@
-// The closed list of policy fact types (ADR 0025). The database column is plain text with a shape CHECK; this list is the real
+// The closed list of policy fact types. The database column is plain text with a shape CHECK; this list is the real
 // vocabulary and is validated in the application. A new type is added here, with a test, and needs no migration.
 //
 //   valueType    how the value is stored (matches policy_facts.value_type and the shape CHECK of migration 044)

@@ -1,4 +1,4 @@
-// Question-driven investigation (ADR 0008). The model proposes cited findings; code validates every clause id and
+// Question-driven investigation. The model proposes cited findings; code validates every clause id and
 // quote, runs a mandatory override sweep, and assembles the answer. Nothing here decides coverage or does arithmetic.
 // Every clause sent to a model passes the privacy gate first, consent is re-checked before each call, and the
 // provider call is injected (no SDK or fetch is imported here).
@@ -51,7 +51,7 @@ export function gateClauses(clauses, knownIdentifiers) {
   return { sent, withheld };
 }
 
-// Clause and document ids reach the model only as opaque aliases (ADR 0017 Phase 3). The plain wire form measures the
+// Clause and document ids reach the model only as opaque aliases. The plain wire form measures the
 // payload; the draft form carries the branded text for sealModelInput. Both have the same strings.
 const toWire = clause => ({ clause_id: opaqueClauseId(clause.clauseId), document_id: opaqueDocumentId(clause.documentId), page: clause.page, kind: clause.kind, title: clause.title, text: clause.text });
 const toDraft = clause => ({ ...toWire(clause), title: clause.gatedTitle ?? null, text: clause.gated });
@@ -344,7 +344,7 @@ export function assembleAnswer({ gatedQuestion, findings, overrides, context, ch
       if (!context.clauses.some(clause => clause.kind === kind)) unknowns.push(`No clause labelled ${kind} by the keyword classifier was retrieved; such terms may be in policy text that was not read.`);
     }
   }
-  // Document-to-policy association is not established (ADR 0007 is blocked); callers read several documents together
+  // Document-to-policy association is not established; callers read several documents together
   // only when the requester names them, and that grouping is never presented as verified.
   const documents = new Set(context.clauses.map(clause => clause.documentId));
   if (documents.size > 1) unknowns.push(`${documents.size} documents were read together as named in the request. That they belong to one policy is not verified, so facts from different documents may describe different policies.`);
@@ -440,7 +440,7 @@ export async function investigate({ question, clauses, search = () => [], call, 
   const clauseText = new Map(context.clauses.map(clause => [clause.clauseId, clause.text]));
   const wire = context.clauses.map(toWire);
   const usage = { inputTokens: 0, outputTokens: 0, calls: 0 };
-  // `draft` carries the branded text; it is sealed (ADR 0017) before consent is checked or anything is reserved.
+  // `draft` carries the branded text; it is sealed before consent is checked or anything is reserved.
   const run = async (task, payload, draft, schema) => {
     // Budgets are derived so this never fires; if it does, it is a defect, reported as such rather than as a provider error.
     if (bytes(payload) > caps.maxInputBytes) fail('INVESTIGATION_BUDGET_EXCEEDED', 'The model payload exceeds the input limit.');
@@ -469,7 +469,7 @@ export async function investigate({ question, clauses, search = () => [], call, 
   const parsed = parseFindings({ ...first, findings: first.findings.map(item => (item && typeof item === 'object' ? { ...item, clause_ids: fromAliases(item.clause_ids) } : item)) }, clauseText, caps);
 
   // The subject is model-written free text (the quote is checked against the clause, the subject is not), and it is copied into the
-  // answer. Gate it like any other model-written string (ADR 0017 T3); a subject the gate refuses becomes empty. Finding subjects are
+  // answer. Gate it like any other model-written string; a subject the gate refuses becomes empty. Finding subjects are
   // gated when the answer is assembled, after the sweep: the sweep's own re-gate must still see (and refuse) the raw subject.
   const gatedSubject = value => {
     if (!value) return '';
@@ -485,7 +485,7 @@ export async function investigate({ question, clauses, search = () => [], call, 
   let sweepOverBudget = false;
   if (parsed.findings.length) {
     try {
-      // The model wrote each finding's subject and quote, so both are gated again before the sweep (ADR 0017 T3). A finding
+      // The model wrote each finding's subject and quote, so both are gated again before the sweep. A finding
       // the gate refuses is left out of the sweep and counted as rejected; it is never sent raw.
       const sweepFindings = [];
       const sweepDraftFindings = [];

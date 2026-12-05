@@ -10,7 +10,7 @@ import {
 import { createDatabase } from '../src/backend/database/postgres/db.js';
 import { forbiddenRuntimeStatements, probeCredentialRejected, probeMigratorRole, probeRuntimeRole } from '../scripts/lib/db-role-probe.mjs';
 
-// S1 (ADR 0011 D5): least-privilege database roles. These tests run scripts/sql/db-roles.sql against throwaway local
+// S1: least-privilege database roles. These tests run scripts/sql/db-roles.sql against throwaway local
 // databases under per-test role names (roles are cluster-wide, so the real names knowvia_runtime and
 // knowvia_migrator are never created here). Nothing here touches a remote database.
 

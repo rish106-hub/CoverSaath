@@ -4,10 +4,10 @@ import {
   parseScenarioBody, parseScenarioTool, PLACE_SLOTS,
 } from '../../contracts/user-data.js';
 
-// Service for the data the app collects from a person (spec user-data-store-spec.md, ADR 0015). Authorisation lives in two
+// Service for the data the app collects from a person (spec user-data-store-spec.md). Authorisation lives in two
 // places: here, before any work (every call proves the session adult belongs to the household, and household-wide places need
 // the owner or member role), and again inside each repository transaction. Validation runs on the plaintext before sealing.
-// Writes are limited to 60 per adult per minute, shared by every API machine through `limitStore` (ADR 0014 D9).
+// Writes are limited to 60 per adult per minute, shared by every API machine through `limitStore`.
 const WRITE_ROLES = ['owner', 'member'];
 const WRITES_PER_MINUTE = 60;
 

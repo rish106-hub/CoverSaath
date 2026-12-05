@@ -1,4 +1,4 @@
-// Code-owned verdict for a coverage yes/no question, derived from the household's stored facts (ADR 0045 D1, D3, D4). Pure: no model, no database, no clock
+// Code-owned verdict for a coverage yes/no question, derived from the household's stored facts. Pure: no model, no database, no clock
 // (today is passed in). The model never decides a verdict. This module is the ONLY producer of a `fact_verdict:` rule result and of the `as_printed` basis that
 // guard check C9 (src/features/chat-answer-guard/index.js) accepts, so its tier gate mirrors C9: a Yes or No is returned only when every input fact is
 // confirmed, reviewed, or read from the household's own schedule with a page and a printed quote that holds the value. Anything else is `depends`, with the
@@ -489,7 +489,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   if (inputs.some(({ fact }) => conflictKeys.has(fact.factKey))) return null;
 
   // Tier gate (mirrors guard C9): a Yes or No needs every input confirmed, reviewed, or read from the household's own schedule with a page and a quote that holds the value.
-  // checkWithInsurer is true for every unreviewed product_term (collate.js:193), so an own printed reading is exempt from it (ADR 0045 D4 item 3); insurer-tier facts never reach as-printed.
+  // checkWithInsurer is true for every unreviewed product_term (collate.js:193), so an own printed reading is exempt from it; insurer-tier facts never reach as-printed.
   const asPrinted = ({ fact, holds }) => {
     const spot = place(fact);
     return fact.sourceTier === 'own_pdf' && fact.status === 'extracted_unverified'

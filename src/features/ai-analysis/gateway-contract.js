@@ -1,4 +1,4 @@
-// Provider-routing gateway tasks (ADR 0030): chat_answer, intent_classify, fact_extract, embed.
+// Provider-routing gateway tasks: chat_answer, intent_classify, fact_extract, embed.
 // Data only: closed vocabularies, JSON output schemas and the typed-unknown builder. Validation lives in schemas.js.
 // Model output status is only extracted_unverified, conflicting or unknown (src/contracts/ai-authority.js).
 
@@ -6,11 +6,11 @@ export const CHAT_ANSWER_TASK = 'chat_answer';
 export const INTENT_CLASSIFY_TASK = 'intent_classify';
 export const FACT_EXTRACT_TASK = 'fact_extract';
 export const EMBED_TASK = 'embed';
-// ADR 0039: rewrites the wording of policy.md fact sentences. Code owns the label, quote and citation of every line (never sent).
+// Rewrites the wording of policy.md fact sentences. Code owns the label, quote and citation of every line (never sent).
 export const POLICY_DOC_PROSE_TASK = 'policy_doc_prose';
 export const POLICY_DOC_PROSE_MAX_LINES = 40;
 export const POLICY_DOC_PROSE_LINE_MAX = 400;
-// ADR 0040: builds the stored policy digest. One call covers one routed page group; code verifies every returned line (line-validator.js).
+// Builds the stored policy digest. One call covers one routed page group; code verifies every returned line (line-validator.js).
 export const POLICY_DIGEST_BUILD_TASK = 'policy_digest_build';
 export const POLICY_DIGEST_PROMPT_VERSION = 'policy-digest-v1';
 export const POLICY_DIGEST_MAX_LINES = 20;
@@ -27,7 +27,7 @@ export const MODEL_STATUSES = Object.freeze(['extracted_unverified', 'conflictin
 export const CHAT_INTENTS = Object.freeze([
   'coverage_question', 'waiting_period', 'sub_limit', 'procedure_planning', 'claim_process', 'premium_due', 'document_help', 'general', 'unknown',
 ]);
-// ADR 0038: where code may look for the answer. The model only names sources from this closed list; code decides whether one is possible.
+// Where code may look for the answer. The model only names sources from this closed list; code decides whether one is possible.
 export const ROUTER_SOURCES = Object.freeze(['memory_fact', 'own_clauses', 'insurer_terms', 'holding_record', 'planner', 'history', 'out_of_scope']);
 export const ROUTER_QUESTION_MAX = 300;
 export const MAX_EMBED_TEXTS = 64;

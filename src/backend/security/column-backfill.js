@@ -1,4 +1,4 @@
-// Seals rows written before column encryption (ADR 0013, ADR 0013 addendum D2), or re-seals them under the current key after a
+// Seals rows written before column encryption, or re-seals them under the current key after a
 // rotation. Idempotent: a row whose columns are already sealed under the current key is not selected, so a second run changes 0
 // rows. Batched (one transaction per batch), keyset-paged by key, dry-run capable. Resolves counts only; it never returns, logs or
 // throws a stored value. Run it as the table owner (the migrator role): several of the stores are append-only or immutable by
@@ -12,7 +12,7 @@
 import { ERASED_NAME } from '../../contracts/data-lifecycle.js';
 import { compositeRowId, documentIdOfUploadResponse, documentIdempotencyIndex, idempotencyRowId } from './sealed-records.js';
 
-// An idempotency record of a document upload also carries a keyed index of its document id (ADR 0013 addendum D2). It is derived
+// An idempotency record of a document upload also carries a keyed index of its document id. It is derived
 // from the plain response in the same statement that seals it, and recomputed on --rotate (the index depends on the current key).
 const DOCUMENT_INDEX = Object.freeze({
   column: 'document_index',
@@ -76,7 +76,7 @@ export const ENCRYPTED_COLUMNS = Object.freeze([
   { since: 'M1', table: 'household_memory_facts', columns: ['value_enc', 'reference_ref_enc'], triggers: ['household_memory_facts_immutable'], noUnseal: true },
   // Memory chunks and chat (migrations 053-054): sealed from the first write.
   { since: 'M1', table: 'memory_chunks', columns: ['chunk_text_enc'], triggers: ['memory_chunks_immutable'], noUnseal: true },
-  // Policy digests (migration 074, ADR 0040): sealed from the first write, so only a rotation touches them. noUnseal because the column CHECKs refuse plaintext.
+  // Policy digests (migration 074): sealed from the first write, so only a rotation touches them. noUnseal because the column CHECKs refuse plaintext.
   { since: 'W2', table: 'policy_digests', columns: ['digest_md_enc', 'line_index_enc'], triggers: [], noUnseal: true },
   { since: 'M1', table: 'chat_turns', columns: ['content_enc', 'transcript_enc'], triggers: ['chat_turns_append_only'], noUnseal: true },
   { since: 'M1', table: 'member_declarations', columns: ['label_enc'], triggers: [], noUnseal: true },

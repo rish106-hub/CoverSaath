@@ -4,10 +4,10 @@ import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { fail, invalid, requireScopedGrant, str } from './holdings-common.js';
 import { CHAT_CONSENT_PURPOSE, EMBED_SCOPE } from '../../contracts/data-purpose-registry.js';
 
-// Memory chunks (migration 053, ADR 0031): redacted passages of one household's memory with their embeddings.
+// Memory chunks (migration 053): redacted passages of one household's memory with their embeddings.
 //
 //   * Every query is scoped by household_id first. The text is sealed (AAD memory_chunks.chunk_text_enc.<row id>) and is the REDACTED
-//     passage that was embedded. The embedding is plaintext (pgvector cannot index ciphertext; ADR 0031 records the leak).
+//     passage that was embedded. The embedding is plaintext (pgvector cannot index ciphertext).
 //   * `replace` runs in one transaction under the household lock and re-checks, at the moment of the write, the document grant the chunks
 //     were derived from AND the embedding provider's grant (purpose, scope, recipient voyage; rows carry the latter): a revoked, expired or
 //     mismatched grant writes nothing (the privacy invariant "re-check consent before commit").

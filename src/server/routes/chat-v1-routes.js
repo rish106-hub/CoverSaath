@@ -1,6 +1,6 @@
 import { readBody } from '../http/request.js';
 
-// Chat v1 routes (ADR 0031). Off unless MEMORY_ENABLED is exactly "true" (503 MEMORY_DISABLED). A thread of another household and a
+// Chat v1 routes. Off unless MEMORY_ENABLED is exactly "true" (503 MEMORY_DISABLED). A thread of another household and a
 // missing thread answer the same 404 CHAT_THREAD_NOT_FOUND. The message is never logged or echoed outside the answer. No UIN, policy
 // number or sealed value is in any body; facts_used carries ids, registry keys and the opened value of confirmed facts only.
 //
@@ -25,7 +25,7 @@ export async function handleChatV1Route({ req, url, principal, services }) {
   if (feedbackPath && req.method === 'PUT') {
     const chat = services.chatV1;
     const result = await chat.setFeedback({ principal, turnId: feedbackPath[1], body: await readBody(req, { limitBytes: 512 }) });
-    // Only a write that changed the row is an analytics event, so a resend never counts twice. Closed values only (ADR 0033); a turn from before S5a has no outcome to send.
+    // Only a write that changed the row is an analytics event, so a resend never counts twice. Closed values only; a turn from before S5a has no outcome to send.
     if (result.changed) {
       void services.analytics?.track({ householdId: result.householdId, event: 'answer_feedback', properties: { value: result.value, ...(result.verdict ? { verdict: result.verdict } : {}), ...(result.fallback ? { fallback: result.fallback } : {}) } });
     }
@@ -47,7 +47,7 @@ export async function handleChatV1Route({ req, url, principal, services }) {
     status: 200,
     sse: async write => {
       const summary = await run.run(write);
-      // Product analytics (ADR 0033): intent, provider id, counts and a duration. Never the message or the answer.
+      // Product analytics: intent, provider id, counts and a duration. Never the message or the answer.
       if (summary) {
         void services.analytics?.track({ householdId: summary.householdId, event: 'chat_turn', properties: { intent: summary.intent, provider: summary.provider, tokens: summary.tokens, ms: summary.ms, facts_used: summary.factsUsed } });
         // S5c: the outcome of the stored turn, closed values only. With the flag off nothing is sent (same gate as nps_due).

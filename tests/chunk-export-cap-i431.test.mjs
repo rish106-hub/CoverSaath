@@ -100,7 +100,7 @@ function memoryCache() {
 }
 async function importWith(pageCount, onEvent) {
   const cache = memoryCache();
-  const file = { format: 'reference-import-v1', data_class: 'owner_approved', rights_reference: 'FSS ADR 0003 public insurer documents', entries: [{ endpoint: 'products.exportByUin', params: { uin: UIN }, response: exportWith(pageCount) }] };
+  const file = { format: 'reference-import-v1', data_class: 'owner_approved', rights_reference: 'FSS public insurer documents', entries: [{ endpoint: 'products.exportByUin', params: { uin: UIN }, response: exportWith(pageCount) }] };
   for (const row of prepareReferenceImport(file, { allowOwnerApproved: true })) await cache.put({ key: row.key, etag: 'import-owner_approved-test', body: row.body, signature: row.signature });
   const service = createHoldingProductService({
     repository: { profileUin: async () => UIN }, policyHoldings: {}, policyProfiles: {}, referenceCache: cache, jobQueue: {}, ocr: {},

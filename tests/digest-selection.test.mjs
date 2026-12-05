@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { selectDigestLines, candidateSections, DIGEST_MAX_SECTIONS, DIGEST_MAX_LINES, DIGEST_MAX_BYTES } from '../src/backend/services/digest-retrieval.js';
 
-// Digest line selection (ADR 0040 addendum #240): one lexicon hit names a section, and a question that names none still gets the best scoring lines.
+// Digest line selection: one lexicon hit names a section, and a question that names none still gets the best scoring lines.
 // Pure functions, synthetic lines, no database.
 
 const lineOf = (section, n, quote, statement = quote) => ({

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { ReviewedTermsRepository } from '../src/backend/repositories/reviewed-terms-repository.js';
 
-// Reviewed product terms (migration 084, ADR 0048): constraints, append-only trigger, lockdown and repository. Synthetic data only: no real policy
+// Reviewed product terms (migration 084): constraints, append-only trigger, lockdown and repository. Synthetic data only: no real policy
 // text, no UIN.
 
 const opts = postgresTestOptions();

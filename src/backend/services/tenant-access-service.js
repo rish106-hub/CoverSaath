@@ -29,7 +29,7 @@ function sameSecret(left, right) {
 export class TenantAccessService {
   constructor(database, { auth, authTokens = null, households, consents, env = {}, ...options }) {
     this.database = database;
-    // Case, run and task rows carry sealed columns (ADR 0013 addendum D2); they are opened here so callers see plain values.
+    // Case, run and task rows carry sealed columns; they are opened here so callers see plain values.
     this.crypto = resolveColumnCrypto(options);
     this.auth = auth;
     this.authTokens = authTokens;
@@ -67,7 +67,7 @@ export class TenantAccessService {
   // pending Promise (truthy) and let the request through. A rejected query
   // rejects the request (fail closed).
   // Two credential kinds: the opaque bearer session (scripts, tests; unchanged) and a JWT access token for a web session
-  // (ADR 0027). A JWT principal is bound to one household; a bearer principal has householdId null and is not.
+  //. A JWT principal is bound to one household; a bearer principal has householdId null and is not.
   async authenticate(authorization) {
     const jwt = jwtBearer(authorization);
     if (jwt) {

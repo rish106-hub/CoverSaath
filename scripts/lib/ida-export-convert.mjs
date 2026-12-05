@@ -1,4 +1,4 @@
-// IDA export v2 -> CoverSaath reference-import-v1 (offline admin tooling, ADR 0021). Pure functions; no I/O, no network.
+// IDA export v2 -> CoverSaath reference-import-v1 (offline admin tooling). Pure functions; no I/O, no network.
 // Input is the JSON written by IDA's `npm run export:product` (docs/contracts/export-v2.md in the IDA repo). Output is the
 // file scripts/reference-import.mjs loads. Fail closed with coded errors; messages never carry a value from the export.
 // Source text in the export is untrusted data: it is copied as inert strings and never interpreted.

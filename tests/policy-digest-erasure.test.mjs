@@ -7,7 +7,7 @@ import { HoldingPipelineRepository } from '../src/backend/repositories/holding-p
 import { PolicyDigestRepository } from '../src/backend/repositories/policy-digest-repository.js';
 import { eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 
-// Policy digest erasure (migration 074, ADR 0040, spec section C): household erasure, document withdrawal, revocation of the chat grant and
+// Policy digest erasure (migration 074, spec section C): household erasure, document withdrawal, revocation of the chat grant and
 // of a document grant, and holding delete each remove the digest and the chat threads that cited its lines, and never touch another household.
 // Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 

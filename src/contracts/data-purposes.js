@@ -1,8 +1,8 @@
 // Purpose registry: every stored column, which purpose it serves, and what the notice, legal basis, retention and consenter are.
-// DPDP Act 2023 s5 (notice), s6 (consent), s8 (storage limitation) and s9 (children) mapped for engineering; ADR 0018.
+// DPDP Act 2023 s5 (notice), s6 (consent), s8 (storage limitation) and s9 (children) mapped for engineering.
 //
 // FOR LEGAL REVIEW: legal bases, retention classes and the guardian rules below are PLACEHOLDERS, not legal advice and not
-// final. No retention period is decided (ADR 0018 Q1). Deterministic code, not this file, decides consent; this file only
+// final. No retention period is decided. Deterministic code, not this file, decides consent; this file only
 // describes the data so that a notice can be shown and a drift test can fail when a column appears without a purpose.
 //
 // Shape: DATA_REGISTRY[table] = { purpose, consenter?, retentionClass?, personal: { category: [columns] }, system: [columns] }.
@@ -31,7 +31,7 @@ export const PERSONAL_DATA_CATEGORIES = Object.freeze({
   behavioural: 'Activity records and fingerprints of a network address.',
 });
 
-// Placeholder retention classes. FOR LEGAL REVIEW. `period` stays pending until the owner records ADR 0018 Q1.
+// Placeholder retention classes. FOR LEGAL REVIEW. `period` stays pending until the owner records.
 export const RETENTION_CLASSES = Object.freeze({
   until_consent_ends: { description: 'Erased when the permission is withdrawn or expires, or after the household closes.', period: 'pending_owner_decision' },
   account_lifetime: { description: 'Kept while the household exists, then erased after it closes.', period: 'pending_owner_decision' },
@@ -57,7 +57,7 @@ export const PURPOSES = Object.freeze({
   coverage_reconstruction: { noticeId: 'notice_coverage_reconstruction', legalBasis: placeholderBasis('consent'), retentionClass: 'until_consent_ends', consenter: 'self_or_guardian' },
   ai_assisted_analysis: { noticeId: 'notice_ai_assisted_analysis', legalBasis: placeholderBasis('consent'), retentionClass: 'until_consent_ends', consenter: 'self_or_guardian' },
   human_review: { noticeId: 'notice_human_review', legalBasis: placeholderBasis('consent'), retentionClass: 'until_consent_ends', consenter: 'self_or_guardian' },
-  // Product analytics (migration 057, ADR 0033): server-side, allowlisted events sent to PostHog only with this consent. FOR LEGAL REVIEW.
+  // Product analytics (migration 057): server-side, allowlisted events sent to PostHog only with this consent. FOR LEGAL REVIEW.
   analytics: { noticeId: 'notice_analytics', legalBasis: placeholderBasis('consent'), retentionClass: 'until_consent_ends', consenter: 'self' },
   consent_and_audit_record: { noticeId: 'notice_consent_and_audit_record', legalBasis: placeholderBasis('legal_obligation_or_legitimate_use'), retentionClass: 'audit_record', consenter: 'self_or_guardian' },
   service_operations: { noticeId: 'notice_service_operations', legalBasis: placeholderBasis('legitimate_use'), retentionClass: 'operational_short', consenter: 'self' },
@@ -78,7 +78,7 @@ export const DATA_REGISTRY = Object.freeze({
   api_sessions: entry('account_access',
     { credential_hash: ['token_sha256'], behavioural: ['user_agent_hash', 'ip_prefix_hash'] },
     ['id', 'adult_user_id', 'issued_at', 'expires_at', 'revoked_at', 'last_seen_at', 'created_at', 'session_kind', 'household_id', 'device_id', 'auth_identity_id', 'amr', 'absolute_expires_at', 'revoked_reason']),
-  // Migration 045 (ADR 0027). Refresh tokens and one-time codes are keyed HMACs; device and passkey labels are sealed.
+  // Migration 045. Refresh tokens and one-time codes are keyed HMACs; device and passkey labels are sealed.
   auth_refresh_tokens: entry('account_access',
     { credential_hash: ['token_hash'] },
     ['id', 'session_id', 'parent_id', 'issued_at', 'expires_at', 'used_at']),
@@ -105,15 +105,15 @@ export const DATA_REGISTRY = Object.freeze({
     { identity: ['display_name', 'aliases'], demographic: ['date_of_birth', 'gender', 'age_band'], relationship: ['relationship', 'relationship_label', 'member_kind', 'lives_with_household', 'dependent_on_member_id', 'guardian_member_id'],
       contact: ['mobile_ciphertext', 'email_ciphertext', 'preferred_channel'], derived_identifier: ['mobile_hash'] },
     ['id', 'household_id', 'adult_user_id', 'created_at', 'updated_at', 'revision', 'deleted_at']),
-  // Long-tail person records (ADR 0026): one sealed payload per record; the type, slot and state columns are closed enums.
+  // Long-tail person records: one sealed payload per record; the type, slot and state columns are closed enums.
   person_records: entry('profile_intake',
     { health_or_policy_content: ['payload_ciphertext'] },
     ['id', 'household_id', 'subject_member_id', 'record_type', 'slot', 'schema_version', 'completeness', 'source', 'state', 'revision', 'created_at', 'updated_at', 'deleted_at']),
-  // Declarations a member made to an insurer or on a proposal form (migration 051, ADR 0032): the label is sealed health data.
+  // Declarations a member made to an insurer or on a proposal form (migration 051): the label is sealed health data.
   member_declarations: entry('profile_intake',
     { health_or_policy_content: ['label_enc'], demographic: ['declared_on'] },
     ['id', 'household_id', 'member_id', 'holding_id', 'kind', 'declared_to_insurer', 'document_id', 'consent_grant_id', 'declared_by_adult_id', 'revision', 'created_at', 'updated_at']),
-  // Replies from an insurer that an owner pastes beside a Depends answer (migration 083, ADR 0047): the question copy and the masked reply text are
+  // Replies from an insurer that an owner pastes beside a Depends answer (migration 083): the question copy and the masked reply text are
   // sealed. The row is the person's own addition under their profile_intake grant; it never changes a verdict. FOR LEGAL REVIEW.
   insurer_replies: entry('profile_intake',
     { health_or_policy_content: ['question_enc', 'reply_text_enc', 'received_on'] },
@@ -184,7 +184,7 @@ export const DATA_REGISTRY = Object.freeze({
     ['id', 'household_id', 'case_id', 'policy_id', 'subject_member_id', 'fact_key', 'epistemic_state', 'evidence_kind', 'provenance_kind', 'source_page_id', 'statement_adult_id', 'calculation_method', 'asserted_by', 'effective_at', 'observed_at', 'retrieved_at', 'confidence_basis_points', 'review_status', 'subject_confirmation_state', 'permitted_viewers_json', 'expires_at', 'supersedes_fact_id', 'created_at', 'redacted_at', 'redaction_reason_code']),
   fact_conflicts: entry('coverage_reconstruction', {},
     ['id', 'fact_key', 'left_fact_id', 'right_fact_id', 'resolution_state', 'resolved_by_review_id', 'created_at', 'resolved_at']),
-  // Holdings and memory (migrations 048-050, ADR 0032). A holding is a thin link of ids and closed enums.
+  // Holdings and memory (migrations 048-050). A holding is a thin link of ids and closed enums.
   // setup_revision (counter) and setup_last_answer_hash (HMAC under the data key of the last setup answer, never a value; cleared when a member is erased) belong to the setup steps (migration 077).
   // reference_outcome (closed code) and reference_checked_at (timestamp) record the last insurer-terms check (migration 066).
   // members_refreshed_at (timestamp) and members_refresh_outcome (closed code) record the last insured-member refresh (migration 079).
@@ -193,7 +193,7 @@ export const DATA_REGISTRY = Object.freeze({
   // Documents linked to a holding (migration 065): ids and a closed enum only.
   holding_documents: entry('document_processing', {},
     ['id', 'household_id', 'holding_id', 'document_id', 'kind', 'created_at']),
-  // FSS handoff (migration 068, ADR 0037): ids, closed enums, a counter and timestamps only.
+  // FSS handoff (migration 068): ids, closed enums, a counter and timestamps only.
   fss_handoffs: entry('document_processing', {},
     ['id', 'household_id', 'holding_id', 'request_id', 'fss_handoff_id', 'fss_version_id', 'state', 'attempts', 'pull_attempts', 'last_outcome', 'created_at', 'updated_at', 'decided_at']),
   holding_fss_links: entry('document_processing', {},
@@ -316,17 +316,17 @@ export const DATA_REGISTRY = Object.freeze({
   // Evidence-question leases (migration 032): hashed claim key, random owner token and timestamps; no household content.
   evidence_claims: entry('service_operations', {},
     ['claim_hash', 'owner', 'claimed_at', 'expires_at']),
-  // Sync change log (migration 046, ADR 0028): ids, revisions and operations only, no values. Trimmed by a maintenance job.
+  // Sync change log (migration 046): ids, revisions and operations only, no values. Trimmed by a maintenance job.
   household_changes: entry('service_operations', {},
     ['seq', 'household_id', 'entity', 'entity_id', 'op', 'revision', 'subject_adult_id', 'actor_adult_id', 'at']),
   household_sync_state: entry('service_operations', {},
     ['household_id', 'min_seq', 'updated_at']),
-  // Memory chunks and chat v1 (migrations 053-054, ADR 0031, ADR 0029). The text columns are sealed. The embedding is plaintext by necessity
+  // Memory chunks and chat v1 (migrations 053-054,). The text columns are sealed. The embedding is plaintext by necessity
   // (pgvector cannot index ciphertext) and leaks some of the content it encodes: own-PDF passages are redacted before embedding.
   memory_chunks: entry('coverage_reconstruction',
     { health_or_policy_content: ['chunk_text_enc', 'embedding'] },
     ['id', 'household_id', 'holding_id', 'scope', 'source_ref', 'content_sha256', 'embedding_model', 'token_count', 'source_document_id', 'source_page', 'consent_grant_id', 'created_at']),
-  // Policy digests (migration 074, ADR 0040): chat answer grounding derived from the household's own document plus public insurer wording. Text and line
+  // Policy digests (migration 074): chat answer grounding derived from the household's own document plus public insurer wording. Text and line
   // index are sealed; every other column is an id, a hash, a closed-vocabulary label or a count.
   policy_digests: entry('coverage_reconstruction',
     { health_or_policy_content: ['digest_md_enc', 'line_index_enc'] },
@@ -345,16 +345,16 @@ export const DATA_REGISTRY = Object.freeze({
     ['adult_id', 'household_id', 'created_at', 'updated_at']),
   retrieval_traces: entry('coverage_reconstruction', {},
     ['id', 'household_id', 'thread_id', 'turn_id', 'mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids', 'created_at']),
-  // Provider call audit (migration 056, ADR 0030): counts, a sha256 of the redacted payload, usage and cost; never a prompt or a response.
+  // Provider call audit (migration 056): counts, a sha256 of the redacted payload, usage and cost; never a prompt or a response.
   provider_calls: entry('service_operations', {},
     ['id', 'household_id', 'purpose', 'provider', 'model', 'redaction_report_json', 'payload_sha256', 'input_tokens', 'output_tokens', 'cost_paise', 'status', 'created_at']),
   // Paid policy slots (migration 067): Razorpay order and payment ids and the amount charged for an extra policy. No payment instrument.
   policy_slot_payments: entry('account_access',
     { financial: ['amount_paise', 'currency', 'status', 'paid_at', 'status_rank', 'attempted_at'], derived_identifier: ['order_id', 'payment_id'] },
     ['id', 'household_id', 'adult_id', 'provider', 'created_at', 'plan_id', 'superseded_at', 'updated_at']),
-  // Payment events (migration 075, ADR 0042): provider ids, amounts and closed vocabularies only. No raw body, no payer detail.
+  // Payment events (migration 075): provider ids, amounts and closed vocabularies only. No raw body, no payer detail.
   payment_events: entry('account_access', { financial: ['amount_paise', 'currency', 'provider_status'], derived_identifier: ['order_id', 'payment_id', 'provider_event_id', 'body_sha256'] }, ['id', 'household_id', 'order_row_id', 'event_type', 'source', 'error_code', 'received_at']),
-  // Analytics outbox (migration 057, ADR 0033): the event name, a keyed hash of the household and closed-vocabulary properties. No free text.
+  // Analytics outbox (migration 057): the event name, a keyed hash of the household and closed-vocabulary properties. No free text.
   analytics_outbox: entry('analytics',
     { derived_identifier: ['distinct_id_hash'], derived_content: ['properties_json'] },
     ['id', 'household_id', 'event', 'created_at', 'sent_at']),
@@ -375,7 +375,7 @@ export const DATA_REGISTRY = Object.freeze({
   reference_cache: entry('reference_data', {}, ['key', 'etag', 'body', 'signature', 'fetched_at', 'stale_after', 'status']),
   reference_cache_leases: entry('reference_data', {}, ['key', 'owner', 'claimed_at', 'expires_at']),
   // Network hospitals (migration 055): the public hospital directory synced from the reference service; no household link.
-  // Owner-reviewed public product terms (migration 084, ADR 0048): global, no person data, so nothing is sealed. FOR LEGAL REVIEW.
+  // Owner-reviewed public product terms (migration 084): global, no person data, so nothing is sealed. FOR LEGAL REVIEW.
   reviewed_product_terms: entry('reference_data', {}, ['id', 'fss_version_id', 'document_sha256', 'fact_key', 'value_json', 'headline', 'conditions', 'exceptions', 'scope_note', 'page_number', 'page_sha256', 'quote', 'quote2', 'review_hash', 'reviewed_by', 'reviewed_at', 'import_batch', 'superseded_at', 'created_at']),
   network_hospitals: entry('reference_data', {}, ['id', 'insurer_id', 'tpa_id', 'name', 'address', 'city', 'pincode', 'lat', 'lng', 'cashless', 'source_ref', 'valid_from', 'valid_to', 'synced_at']),
 });

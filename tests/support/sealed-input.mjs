@@ -1,5 +1,5 @@
 // Test helper that builds a coverage-task model input the way production does (through the privacy gate), so tests that
-// call the gateway directly hand over a sealed input (ADR 0017). Synthetic data only.
+// call the gateway directly hand over a sealed input. Synthetic data only.
 import { sanitizeEvidenceForModel } from '../../src/features/ai-analysis/privacy-evidence-gate.js';
 
 const allowAll = () => ({ modelExtraction: true, dataClass: 'INTERNAL' });

@@ -1,4 +1,4 @@
-// Storage layer of the Razorpay payments feature (ADR 0042, migration 075): widened policy_slot_payments, payment_events,
+// Storage layer of the Razorpay payments feature (migration 075): widened policy_slot_payments, payment_events,
 // the repository methods, household erasure and the "no personal field" rule. Raw SQL proves the database
 // constraints without the application. Synthetic ids only (order_TEST..., pay_TEST...). Needs PostgreSQL (TEST_DATABASE_URL).
 import test from 'node:test';

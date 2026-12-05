@@ -1,6 +1,6 @@
 import { PDFDict, PDFDocument, PDFName } from 'pdf-lib';
 
-// Rebuilds an untrusted PDF without active content (ADR 0035). Runs only inside the permission-restricted child
+// Rebuilds an untrusted PDF without active content. Runs only inside the permission-restricted child
 // (pdf-sanitise-child.mjs). The output is a fresh document whose pages are copied from the source, so nothing
 // that is not reachable from a page survives: no catalog actions, name trees, form tree or orphaned objects.
 // Throws Error with `.code` PDF_PASSWORD_REQUIRED or PDF_STRUCTURE_INVALID; the caller re-inspects the output.

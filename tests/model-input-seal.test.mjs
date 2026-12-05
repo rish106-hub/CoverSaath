@@ -1,4 +1,4 @@
-// ADR 0017 D2 / WP2: the model-input allow-list and the seal. Synthetic data only.
+// WP2: the model-input allow-list and the seal. Synthetic data only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { AI_TASKS, GATEWAY_TASKS } from '../src/features/ai-analysis/responsibility-matrix.js';

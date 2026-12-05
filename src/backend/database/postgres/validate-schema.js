@@ -75,7 +75,7 @@ async function foreignKeyErrors(pool) {
 }
 
 // Same shape as the retired SQLite validateSchema (missing*, foreignKeyErrors, migrationCount, valid) plus the
-// PostgreSQL checks: database collation must be C (ADR 0004, D4) and every critical trigger must be
+// PostgreSQL checks: database collation must be C and every critical trigger must be
 // enabled (a disabled trigger would silently stop enforcing its invariant).
 // A migration file on disk with no schema_migrations row means the deploy shipped code ahead of its schema (`fly deploy`
 // does not migrate), so the database is not ready. A row with no file (code rolled back past a migration) is allowed:

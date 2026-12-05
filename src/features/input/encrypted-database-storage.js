@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { DocumentIntakeError } from './contracts.js';
 import { documentEncryptionKey, openDocumentBytes, sealDocumentBytes } from './document-envelope.js';
 
-// Document byte storage in PostgreSQL (migration 020, ADR 0013). Implements the same interface as
+// Document byte storage in PostgreSQL (migration 020). Implements the same interface as
 // createEncryptedLocalByteStorage and writes the same CSD1 envelope, so the bytes are encrypted here, in the application,
 // before they reach the database: PostgreSQL only ever holds ciphertext and never holds the key. The storage key is
 // sha256(document id), exactly as for the filesystem adapter.

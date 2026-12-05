@@ -1,4 +1,4 @@
-// Pure derivation of a payment order's status from stored facts (ADR 0042 D5).
+// Pure derivation of a payment order's status from stored facts.
 //
 // Why it exists: the webhook path and the checkout verify path both add facts
 // about an order and then need its status. Both call this one function, so they
@@ -13,7 +13,7 @@ export const PAYMENT_STATUS_RANK = Object.freeze({
   paid: 1,
 });
 
-// ADR 0042 D5 table. A paid order is terminal; ranks never fall.
+// A paid order is terminal; ranks never fall.
 export const ALLOWED_TRANSITIONS = Object.freeze({
   created: Object.freeze(['attempted', 'failed', 'paid']),
   attempted: Object.freeze(['failed', 'paid']),

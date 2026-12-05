@@ -1,4 +1,4 @@
-// ADR 0017 D1 to D4 / WP4: every builder that feeds a model produces a sealed input, re-gates model-written strings, and
+// WP4: every builder that feeds a model produces a sealed input, re-gates model-written strings, and
 // the real structuring call factory refuses anything unsealed before consent or money. Synthetic data only.
 import assert from 'node:assert/strict';
 import test from 'node:test';

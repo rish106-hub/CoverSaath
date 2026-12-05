@@ -1,4 +1,4 @@
-// ADR 0040: digest-only gateway limits (8192 tokens, 120 s, env clamps), Gemini thinking level for the digest and the chat answer, and settling a failed call at its
+// Digest-only gateway limits (8192 tokens, 120 s, env clamps), Gemini thinking level for the digest and the chat answer, and settling a failed call at its
 // real usage. Pure: a local stub agent, an in-memory budget, no database, no provider call. Synthetic text only.
 import assert from 'node:assert/strict';
 import test from 'node:test';

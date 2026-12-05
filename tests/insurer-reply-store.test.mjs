@@ -6,7 +6,7 @@ import { InsurerReplyRepository, INSURER_REPLY_HOUSEHOLD_LIMIT, normaliseQuestio
 import { maskReplyText, pickTopicKeys, assertSafeToStore, MASK_MARKER } from '../src/features/insurer-reply/index.js';
 import { containsIdentifier } from '../src/features/chat-answer-guard/index.js';
 
-// Insurer reply store (T425a, migration 083, ADR 0047): sealed storage, masking, owner-only access, matching and immutability.
+// Insurer reply store (T425a, migration 083): sealed storage, masking, owner-only access, matching and immutability.
 // Erasure paths are proved in tests/household-memory-erasure.test.mjs and tests/data-erasure-proof.test.mjs. Synthetic data only.
 
 const opts = postgresTestOptions();

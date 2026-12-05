@@ -9,7 +9,7 @@ import { createReferenceDataPort } from '../src/backend/services/reference-data-
 import { assertNoVerifiedFacts, importReferenceData, prepareReferenceImport } from '../src/backend/services/reference-data-import.js';
 import { createInsuranceDataClient } from '../src/integrations/index.js';
 
-// ADR 0021 option d: reference rows imported from a local file into the reference cache, served by the port with no
+// Option d: reference rows imported from a local file into the reference cache, served by the port with no
 // service. Synthetic data only; no network (the client's fetch throws and is counted).
 const fixture = () => JSON.parse(readFileSync(new URL('../scripts/fixtures/reference-import-synthetic.json', import.meta.url), 'utf8'));
 const IMPORT_ENV = { REFERENCE_DATA_ENABLED: 'true' };

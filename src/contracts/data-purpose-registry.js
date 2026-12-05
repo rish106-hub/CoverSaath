@@ -18,7 +18,7 @@ export const CONSENT_PURPOSES = Object.freeze([
 
 const GEMINI = 'google-gemini';
 const ANTHROPIC = 'anthropic';
-// Household chat and fact extraction (ADR 0030, S6). The grant that opens this scope is built with chat v1; FOR LEGAL REVIEW.
+// Household chat and fact extraction (S6). The grant that opens this scope is built with chat v1; FOR LEGAL REVIEW.
 // Chat-model providers in failover order (MODEL_ROUTES chat_answer, intent_classify and fact_extract; a drift test ties the two). Each one is its
 // own recipient: a grant naming one provider never covers another, so a failover never sends to a provider the household did not consent to.
 // deepseek and kimi are cross-border processors; FOR LEGAL REVIEW before they are enabled (MODEL_PROVIDERS).
@@ -32,7 +32,7 @@ export function chatScopeFor(provider) {
   return scope;
 }
 const CHAT_SCOPE = CHAT_PROVIDER_SCOPES[ANTHROPIC];
-// The embedding provider (MODEL_ROUTES routes `embed` to voyage, ADR 0031): its own recipient, so a chat grant never covers it. FOR LEGAL REVIEW.
+// The embedding provider (MODEL_ROUTES routes `embed` to voyage): its own recipient, so a chat grant never covers it. FOR LEGAL REVIEW.
 const EMBED_SCOPE = Object.freeze({ resourceType: 'household', action: 'derive', dataCategory: 'insurance_question', recipient: 'voyage' });
 // The purpose a chat or embed grant must carry (resolved server side, re-checked at commit; src/backend/services/provider-consent.js).
 export const CHAT_CONSENT_PURPOSE = 'coverage_reconstruction';
@@ -106,7 +106,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'insurance_document', purposes: ['document_processing', 'coverage_reconstruction'], recipients: ['none'], retention: 'until_revocation',
     childData: 'possible', sealed: true, erasure: ERASE.clauses, // clause-repository.js seals the text column on write and opens it on read
   }),
-  // Policy profile (migration 043, ADR 0024): the names the owner confirmed. Public product identifiers (UIN, insurer code) are plaintext.
+  // Policy profile (migration 043): the names the owner confirmed. Public product identifiers (UIN, insurer code) are plaintext.
   table('policy_profiles.policy_name_enc', {
     category: 'insurance_document', purposes: ['document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.policyProfiles,
@@ -115,7 +115,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'insurance_document', purposes: ['document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.policyProfiles,
   }),
-  // Policy facts (migration 044, ADR 0025): exact values and quotes are sealed; amount bands, day counts, basis points, enums and
+  // Policy facts (migration 044): exact values and quotes are sealed; amount bands, day counts, basis points, enums and
   // year-months are plaintext. recipients none: a model never receives these rows (modelEligible stays false, the default).
   table('policy_facts.value_enc', {
     category: 'insurance_document', purposes: ['document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
@@ -133,7 +133,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'insurance_document', purposes: ['document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.policyFacts,
   }),
-  // Holdings and memory (migrations 048-052, ADR 0032). Sealed: memory values and references, declaration labels, premium amounts and
+  // Holdings and memory (migrations 048-052). Sealed: memory values and references, declaration labels, premium amounts and
   // agent name and code. recipients none: a model never receives these rows (modelEligible stays false, the default).
   // FOR LEGAL REVIEW (audit F2): the opened value is gated and sent to the chat model (anthropic) as a fact slot, and its redacted
   // passage to the embedding provider (voyage). Recipients name those processors; rows are still sent only under the chat/embed grants.
@@ -145,7 +145,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'insurance_document', purposes: ['coverage_reconstruction'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
-  // Memory chunks and chat v1 (migrations 053-054, ADR 0031 and 0029). chunk_text_enc is the REDACTED passage; the embedding is plaintext
+  // Memory chunks and chat v1 (migrations 053-054). chunk_text_enc is the REDACTED passage; the embedding is plaintext
   // by necessity and is classified, not sealed. recipients (FOR LEGAL REVIEW): voyage receives the redacted passage once, at write time; anthropic receives it as a chat slot at answer time. The embedding vector goes to voyage only.
   table('memory_chunks.chunk_text_enc', {
     category: 'insurance_document', purposes: ['coverage_reconstruction'], recipients: [...CHAT_PROVIDERS, 'voyage'], sealed: true, retention: 'until_revocation',
@@ -155,7 +155,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'insurance_document', purposes: ['coverage_reconstruction'], recipients: ['voyage'], sealed: false, retention: 'until_revocation',
     childData: 'possible', crossBorder: 'possible', erasure: ERASE.memory,
   }),
-  // Policy digests (migration 074, ADR 0040). Chat answer grounding derived from the household's own document plus public insurer wording.
+  // Policy digests (migration 074). Chat answer grounding derived from the household's own document plus public insurer wording.
   // recipients (FOR LEGAL REVIEW): the chat provider receives digest lines as chat slots at answer time.
   table('policy_digests.digest_md_enc', {
     category: 'insurance_document', purposes: ['coverage_reconstruction'], recipients: [...CHAT_PROVIDERS], sealed: true, retention: 'until_revocation',
@@ -189,7 +189,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
-  // Insurer replies (migration 083, ADR 0047): a pasted reply is masked, then sealed with the question it answers; both go with the profile_intake grant,
+  // Insurer replies (migration 083): a pasted reply is masked, then sealed with the question it answers; both go with the profile_intake grant,
   // the holding, a member in member_ids and the household (memory-erasure.js). FOR LEGAL REVIEW: the notice does not name insurer replies yet.
   table('insurer_replies.question_enc', {
     category: 'health_or_policy_content', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
@@ -234,15 +234,15 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     erasure: ERASE.structuring,
   }),
 
-  // Model payload slots (gated text only; ADR 0017 D2). One entry per gated slot of MODEL_INPUT_FIELDS.
-  // Gateway tasks (ADR 0030): gated chat, classification, fact-extraction and embedding text. Recipient is the routed provider
+  // Model payload slots (gated text only). One entry per gated slot of MODEL_INPUT_FIELDS.
+  // Gateway tasks: gated chat, classification, fact-extraction and embedding text. Recipient is the routed provider
   // (the routed chat providers, in failover order; one consent scope per provider). Nothing is stored by this service; provider_calls keeps counts and a digest only.
   ...['chat_answer.payload.question', 'chat_answer.payload.history[].text', 'chat_answer.payload.facts[].label', 'chat_answer.payload.facts[].value',
     'intent_classify.payload.text', 'fact_extract.payload.text', 'policy_doc_prose.payload.lines[].text'].map(slot => entry({
     field: `model:${slot}`, category: 'insurance_question', purposes: ['coverage_reconstruction'], consentScope: CHAT_PROVIDER_SCOPES[CHAT_PROVIDERS[0]], recipients: CHAT_PROVIDERS, modelEligible: true,
     retention: 'not_stored_by_this_service', dataClass: 'CONFIDENTIAL', childData: 'possible', crossBorder: 'possible',
   })),
-  // ADR 0040: the digest build sends gated own-document windows, own facts and insurer pages to the chat provider as a background call under
+  // The digest build sends gated own-document windows, own facts and insurer pages to the chat provider as a background call under
   // the chat grant. FOR LEGAL REVIEW: background use of the chat grant, and the same recipients and cross-border flag as the chat slots.
   ...['policy_digest_build.payload.pages[].text', 'policy_digest_build.payload.own_facts[].value'].map(slot => entry({
     field: `model:${slot}`, category: 'insurance_document', purposes: ['coverage_reconstruction'], consentScope: CHAT_PROVIDER_SCOPES[CHAT_PROVIDERS[0]], recipients: CHAT_PROVIDERS, modelEligible: true,
@@ -317,7 +317,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
   table('tool_scenarios.inputs_ciphertext', {
     category: 'preference', purposes: ['profile_intake'], sealed: true, retention: 'until_household_erased', erasure: ERASE.userData,
   }),
-  // Migration 045 (ADR 0027): labels a person types for a passkey or a device. Removed by foreign-key cascade when the adult row is
+  // Migration 045: labels a person types for a passkey or a device. Removed by foreign-key cascade when the adult row is
   // pruned by household erasure.
   table('webauthn_credentials.label_ciphertext', {
     category: 'identity', purposes: ['profile_intake'], sealed: true, retention: 'until_account_deleted', erasure: ERASE.adultCascade,
@@ -334,7 +334,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'identity', purposes: ['profile_intake'], retention: 'until_member_deleted', childData: 'possible', erasure: ERASE.memberDelete,
   }),
 
-  // Counts-only telemetry (ADR 0017 D5). No personal data by design: counts and the gate version only.
+  // Counts-only telemetry. No personal data by design: counts and the gate version only.
   ...['gateVersion', 'gatedSlots', 'placeholders', 'reasonCodes', 'gatedBytes'].map(key => entry({
     field: `event:provider_call.${key}`, personal: false, dataClass: 'INTERNAL', category: 'telemetry', purposes: [], retention: 'event_ttl_draft',
     erasure: ERASE.appEvents,

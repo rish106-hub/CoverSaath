@@ -8,7 +8,6 @@
 // authorizeModelDispatch. Each method is one atomic unit of work: the adapter owns its
 // transaction, and callers never hold a transaction open across two port calls.
 //
-// ADR: docs/reference/adr/0002-persistence-port.md
 
 export const PORT_CONTRACT_ERROR_CODE = 'PORT_CONTRACT_INVALID';
 

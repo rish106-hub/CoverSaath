@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { authIdentityLock } from '../database/postgres/locks.js';
 
-// Maps a sign-in identity (issuer, subject) to one adult and starts a session for it (ADR 0012 D3).
+// Maps a sign-in identity (issuer, subject) to one adult and starts a session for it.
 // The subject is stored only as sha256(issuer LF subject). Nothing is looked up by e-mail or name, and
 // nothing here logs. The caller (the route) has already checked the server credential and the issuer allow-list.
 
@@ -28,7 +28,7 @@ export class AuthIdentityRepository {
    * adult. A returning identity gets a new session for its oldest active owner household; a revoked identity or an
    * inactive adult is refused (401). A session-cap refusal (429) rolls everything back, including a new adult.
    * Resolves { returning, household: { id }, adultId, memberId, session }.
-   * `web` starts a revocable web session with a refresh token (JWT sign-in, ADR 0027) instead of an opaque bearer session;
+   * `web` starts a revocable web session with a refresh token (JWT sign-in) instead of an opaque bearer session;
    * `amr` is then the recorded authentication method.
    */
   async signIn({ issuer, subject, displayName, contactEmail = null, web = false, amr = 'beta' }) {

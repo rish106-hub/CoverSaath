@@ -5,7 +5,7 @@ import { validateWorkflowGraph, workflowGraphChecksum } from '../../contracts/wo
 
 import { inputSchemaId, outputSchemaId } from './contract-ids.js';
 
-// Workflow version 6 (ADR 0001). The task graph is unchanged from version 5; v6 freezes the
+// Workflow version 6. The task graph is unchanged from version 5; v6 freezes the
 // task contracts, attaches the retry policy to every task, pins the graph checksum and stops
 // output from any other workflow version entering a v6 run (WORKFLOW_VERSION_MISMATCH).
 export const COVERAGE_ANALYSIS_WORKFLOW_NAME = 'coverage-analysis';

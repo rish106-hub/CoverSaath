@@ -12,7 +12,7 @@ export const MAX_MEMBERS_PER_HOUSEHOLD = 20;
 const MAX_POLICIES = 100;
 
 // Members, insurers and policies for the app's Family, Policies and Home screens (app-data plan B-A). Existing tables only.
-// Display names are sealed (ADR 0013) and opened at the edge of this class. So are the relationship label, date of birth and the policy number, version and dates (ADR 0013 addendum D2). Every write and its counts-only audit
+// Display names are sealed and opened at the edge of this class. So are the relationship label, date of birth and the policy number, version and dates. Every write and its counts-only audit
 // event commit in one transaction that holds the household advisory lock.
 export class HouseholdAppRepository {
   constructor(database, { clock = () => new Date(), audit, ...options } = {}) {
@@ -31,7 +31,7 @@ export class HouseholdAppRepository {
   #policy(row) { return this.crypto.openRow('policies', row, ['policy_number_masked', 'policy_version', 'starts_on', 'ends_on']); }
   #adult(row) { return this.crypto.openRow('adult_users', row, ['display_name', 'contact_email', 'contact_phone']); }
 
-  // Detail columns for a member row (ADR 0026). The mobile is sealed (AAD household_members.mobile_ciphertext.<id>) and keyed-hashed for
+  // Detail columns for a member row. The mobile is sealed (AAD household_members.mobile_ciphertext.<id>) and keyed-hashed for
   // per-household uniqueness; plain columns are the closed enums, the bool and the member links. Returns column -> value.
   async #detailColumns(db, householdId, memberId, details, { exceptMemberId = null } = {}) {
     const columns = {};
@@ -172,9 +172,9 @@ export class HouseholdAppRepository {
           + (SELECT count(*) FROM coverage_parameter_records WHERE subject_id = ?) AS count`, [memberId, memberId, memberId])).count);
         if (references > 0) fail('MEMBER_HAS_RECORDS', 'Records still refer to this member. Close those cases or withdraw their permission first.', 409);
         const links = await db.many('DELETE FROM policy_members WHERE household_member_id = ? RETURNING policy_id', [memberId]);
-        // The member's addresses and saved places go with the member (ADR 0015); they are erased, not a reason to refuse.
+        // The member's addresses and saved places go with the member; they are erased, not a reason to refuse.
         const places = await db.run('DELETE FROM household_places WHERE member_id = ? AND household_id = ?', [memberId, householdId]);
-        // Person records about the member (health context, nominees, notes) go with the member (ADR 0026).
+        // Person records about the member (health context, nominees, notes) go with the member.
         const personRecords = await db.run('DELETE FROM person_records WHERE subject_member_id = ? AND household_id = ?', [memberId, householdId]);
         await eraseMemoryForMember(db, { householdId, memberId });
         await db.run('DELETE FROM household_members WHERE id = ? AND household_id = ?', [memberId, householdId]);

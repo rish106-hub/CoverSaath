@@ -5,7 +5,7 @@ import { HOLDING_CREATE_FAILED, HOLDING_CREATE_JOB_KIND, HOLDING_JOB_KIND_LIST, 
 import { ERASED_NAME } from '../../contracts/data-lifecycle.js';
 import { eraseDigestsForHoldings } from './memory-erasure.js';
 
-// Policy holdings (migration 048, ADR 0032): the thin link of a household's policy to its upload and policy profile. It stores no
+// Policy holdings (migration 048): the thin link of a household's policy to its upload and policy profile. It stores no
 // insurer, plan, UIN or number. Every read and write is scoped to a household the acting adult can see (a foreign household, or a
 // holding of another household, is the same 404). A write and its counts-only audit event commit together under the household lock.
 // Status moves forward along STATUS_FLOW only. Callers with no person behind them (jobs) pass adultId null: the household scope still

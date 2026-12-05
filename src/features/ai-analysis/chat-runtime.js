@@ -8,7 +8,7 @@ import { createEmbedRunner } from './embed-runner.js';
 import { AI_CONTRACT_VERSION } from './responsibility-matrix.js';
 import { PROMPT_VERSION } from './prompts.js';
 
-// Provider-routed model calls for chat, intent, fact extraction and embedding (ADR 0030). The one path that builds a gateway
+// Provider-routed model calls for chat, intent, fact extraction and embedding. The one path that builds a gateway
 // for these tasks. Everything here sits behind CHAT_MODEL_ENABLED (off unless exactly "true"): with the flag off, `call`
 // returns the task's typed unknown without touching a provider, a key or the database.
 //
@@ -84,7 +84,7 @@ export function createChatModelGateway({ env = process.env, router, providerCall
   const runnerFor = route => {
     const key = `${route.provider}:${route.model}`;
     if (!runners.has(key) && route.sdk === 'voyage') {
-      // Embeddings (ADR 0031): the client is built by the composition root from the route (key and URL live under src/integrations).
+      // Embeddings: the client is built by the composition root from the route (key and URL live under src/integrations).
       const client = embedClientFor?.(route);
       if (!client) return async () => ({ unavailable: true, provider: route.provider, model: route.model, reason: 'no_embed_client' });
       runners.set(key, createEmbedRunner({ client, provider: route.provider, model: route.model, inputUsdPerMillion: route.inputUsdPerMillion }));

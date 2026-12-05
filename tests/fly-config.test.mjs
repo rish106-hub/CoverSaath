@@ -59,7 +59,7 @@ test('fly.toml keeps the health check and shares limits through the database for
   const env = sec('env');
   assert.equal(env.RATE_LIMIT_BACKEND, 'database');
   assert.equal(env.MODEL_BUDGET_BACKEND, 'database');
-  // The scanner is on and required: a hosted upload is never silently left quarantined (ADR 0005, ADR 0022).
+  // The scanner is on and required: a hosted upload is never silently left quarantined.
   assert.equal(env.DOCUMENT_SCAN_MODE, 'clamd');
   assert.equal(env.CLAMD_HOST, '127.0.0.1');
   assert.equal(env.DOCUMENT_SCAN_REQUIRED, 'true');

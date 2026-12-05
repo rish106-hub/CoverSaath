@@ -1,4 +1,4 @@
-// ADR 0017 D6 / corpus P7: an independent detector (tests/support/second-detector.mjs, written without the gate's
+// corpus P7: an independent detector (tests/support/second-detector.mjs, written without the gate's
 // patterns) must find nothing in what the gate lets through. CI only; never imported by src/. Synthetic data only.
 import assert from 'node:assert/strict';
 import test from 'node:test';

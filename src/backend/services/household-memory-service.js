@@ -4,7 +4,7 @@ import { disputesByMember, isDisputedLabel } from './listed-disputes-join.js';
 import { holdingsEnabled } from './holdings-flag.js';
 import { memoryEnabled } from './memory-service.js';
 
-// Household Cover Memory service (ADR 0041): gathers the rows of every holding of one household and hands them to the pure composer
+// Household Cover Memory service: gathers the rows of every holding of one household and hands them to the pure composer
 // (features/household-memory/compose.js), which writes the 14-section file. It exists so Priya, who holds two policies, gets one file of her
 // family's cover instead of one memory document per policy.
 // All I/O lives here; the composer stays pure. Nothing is written, no table, no stored file, no model call: the file is rendered on demand

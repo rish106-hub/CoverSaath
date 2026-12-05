@@ -1,4 +1,4 @@
-// Holdings pipeline contract (complete.md section 3.2 as amended by section 9; ADR 0023 D3; ADR 0032). Shared by the backend, the
+// Holdings pipeline contract (complete.md section 3.2 as amended by section 9). Shared by the backend, the
 // worker, the BFF and its mock adapter. Identifiers and closed vocabularies only; no personal data.
 //
 // Job kinds run on the existing worker (src/server/worker.js, job_queue 034/037). Every job carries identifiers only:
@@ -7,7 +7,7 @@
 //
 //   holding.parse_own_pdf    own-PDF tier: runs the existing policy_facts.extract work for the holding's document
 //   holding.fetch_reference  IDA tier: only queues collate, never waits for reference data (the import is the reference.import job)
-//   holding.collate          ADR 0023 D3 resolver as a job: writes machine-tier memory rows and memory_conflicts
+//   holding.collate          resolver as a job: writes machine-tier memory rows and memory_conflicts
 //   holding.memorise         settles the status (conflicts or ready), then embeds confirmed facts and own-PDF clauses through the memory service (needs MEMORY_ENABLED and the voyage grant; never blocks the status)
 
 export const HOLDING_JOB_KINDS = Object.freeze({
@@ -37,14 +37,14 @@ export const HOLDING_CREATE_FAILED = 'HOLDING_CREATE_FAILED';
 export const HOLDING_CREATION_STATES = Object.freeze(['retrying', 'failed']);
 
 // policy_holdings.status (migration 048). A holding status, never a fact status: the step after the owner states the insurer and
-// plan is product_reported (written to policy_profiles in state reported, ADR 0024), not "confirmed".
+// plan is product_reported (written to policy_profiles in state reported), not "confirmed".
 export const HOLDING_STATUSES = Object.freeze(['uploaded', 'insurer_pending', 'product_reported', 'parsed', 'conflicts', 'ready']);
 
 // memory_conflicts vocabulary (migration 050).
 export const CONFLICT_REASONS = Object.freeze(['own_vs_insurer', 'two_pages', 'model_disagree', 'own_vs_declaration']);
 export const CONFLICT_RESOLUTIONS = Object.freeze(['pending', 'user_chose', 'insurer_wins', 'own_wins', 'dismissed']);
 
-// Resolved slot statuses a read can return. No bare "confirmed" (AGENTS.md, ADR 0003, ADR 0009).
+// Resolved slot statuses a read can return. No bare "confirmed" (AGENTS.md,).
 export const RESOLVED_STATUSES = Object.freeze(['extracted_unverified', 'conflicting', 'unknown', 'reviewed_reference', 'user_confirmed']);
 
 // `summary` of a holding in GET /api/v1/households/{id}/holdings and /holdings/{holdingId} (deterministic, stored data only):
@@ -59,7 +59,7 @@ export const HOLDING_SUMMARY_HEADLINES = Object.freeze({ sumInsured: 'sum_insure
 
 // HOLDINGS_ENABLED (off unless exactly "true") lives in src/backend/services/holdings-flag.js.
 
-// Insurer wording state of a holding (ADR 0034), derived at read time, never stored: `fss` when a current ida_wording row exists (insurer terms
+// Insurer wording state of a holding, derived at read time, never stored: `fss` when a current ida_wording row exists (insurer terms
 // read from the FSS reference service), else `manual` when the owner linked a wording document, else `missing`.
 // `wordingReason` says why a `missing` holding has no insurer terms: the closed codes of policy_holdings.reference_outcome (migration 066)
 // other than `attached`, `pending` while the FSS handoff for the holding is still open or matched but not yet pulled (the insurer terms are on

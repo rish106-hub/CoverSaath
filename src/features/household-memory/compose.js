@@ -1,4 +1,4 @@
-// Pure composer of the Household Cover Memory (ADR 0041): turns rows already gathered by the caller (all holdings of one household,
+// Pure composer of the Household Cover Memory: turns rows already gathered by the caller (all holdings of one household,
 // their facts, digest lines, members, declarations, payments, dues, hospitals, insurer contacts, health-note conditions) into one
 // markdown file of 14 fixed sections plus the same content as cited lines. It exists so that one curated, code-written view answers
 // household questions without a model call. No I/O, no clock of its own (the caller passes `clock`), no log, no import from backend/.

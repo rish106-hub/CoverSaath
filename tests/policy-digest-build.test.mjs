@@ -9,7 +9,7 @@ import { packCacheKey, signatureFor } from '../src/backend/services/reference-da
 import { buildJobHandlers } from '../src/server/worker.js';
 import { eraseMemoryForConsentGrant } from '../src/backend/repositories/memory-erasure.js';
 
-// Policy digest build job (ADR 0040, W2 spec B1 to B8, slice S6): trigger and fingerprint, lease, consent (before every dispatch and at commit), budget cap,
+// Policy digest build job (W2 spec B1 to B8, slice S6): trigger and fingerprint, lease, consent (before every dispatch and at commit), budget cap,
 // the store rule (9 ready, 5 or more partial, fewer none), overflow, data minimisation and gate/quote handling. The model is a local stub gateway that records
 // every payload it receives; there is no provider, key or network. Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 

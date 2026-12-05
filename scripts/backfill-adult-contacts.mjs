@@ -1,4 +1,4 @@
-// Computes adult_users.contact_email_hash for adults created before migration 029 (ADR 0015). Usage:
+// Computes adult_users.contact_email_hash for adults created before migration 029. Usage:
 //   node --env-file-if-exists=.env.local scripts/backfill-adult-contacts.mjs [--allow-development-key]
 // Needs DATABASE_URL (the table owner) and a real DATA_ENCRYPTION_KEY_BASE64 (the hash key derives from it); --allow-development-key
 // lifts that for a local throwaway database only. Prints counts only. Idempotent. An adult whose e-mail another adult already holds

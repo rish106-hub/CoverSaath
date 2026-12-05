@@ -55,7 +55,7 @@ function codesIn(text) {
   return new Set(patterns.flatMap(pattern => [...text.matchAll(pattern)].map(match => match[1])));
 }
 
-// Privacy-gate and dispatch reason codes are their own family (ADR 0001 scope note).
+// Privacy-gate and dispatch reason codes are their own family.
 // REFERENCE_DATA_NOT_FOUND is an integration-provider code, mapped to HOLDING_PRODUCT_NOT_FOUND at holding-product-service.js:272.
 const OTHER_FAMILIES = new Set(['COMMIT_RECHECK_ERROR', 'DISPATCH_VALIDATION_ERROR', 'DISPATCH_AUDIT_FAILED', 'REFERENCE_DATA_NOT_FOUND']);
 

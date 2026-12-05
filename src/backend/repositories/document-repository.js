@@ -76,7 +76,7 @@ export class DocumentRepository {
     this.database = database;
     this.onUnreadable = typeof onUnreadable === 'function' ? onUnreadable : null;
     this.unreadableFilenames = 0;
-    // The original filename and upload idempotency responses are sealed (ADR 0013 addendum D2).
+    // The original filename and upload idempotency responses are sealed.
     this.crypto = resolveColumnCrypto(options);
     this.clock = clock;
     this.audit = audit;

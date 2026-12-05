@@ -1,4 +1,4 @@
-// Read-time overlay of owner-reviewed insurer terms onto the facts chat serves for one holding (FS1 T4, ADR 0048).
+// Read-time overlay of owner-reviewed insurer terms onto the facts chat serves for one holding (FS1 T4).
 // Why it exists: the owner reviews insurer product terms once (reviewed_product_terms) and chat should serve them as reviewed facts, so code can
 // give a Yes or No. The overlay is pure (no database, no clock) and never invents authority: a reviewed fact never overrides a value the person
 // confirmed, an open conflict, or a differing value read from the person's own schedule (A.3 merge rules).

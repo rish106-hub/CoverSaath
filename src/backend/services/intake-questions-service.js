@@ -9,7 +9,7 @@ import { CATALOGUE_V1, QUESTION_CATALOGUE_VERSION, planNextQuestions, recordAnsw
 // Store: an answer is a user_declaration row in household_memory_facts (capture_method box_confirm, status user_confirmed, value
 // sealed), written by MemoryFactRepository.insertFact under the household's profile_intake consent grant. No new table: erasure is
 // the existing memory erasure (household, member, consent grant, document; memory-erasure.js) and the value is sealed there.
-// "Not sure" writes nothing (the user tier holds only user_confirmed, ADR 0023 D2). Known gap: without a stored log, a "not sure"
+// "Not sure" writes nothing (the user tier holds only user_confirmed). Known gap: without a stored log, a "not sure"
 // slot is asked again on the next plan instead of being held back for 30 days.
 
 const PHASES = new Set(['before_card', 'strip']);

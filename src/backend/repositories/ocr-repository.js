@@ -17,7 +17,7 @@ const SAFE_PRE_DISPATCH_RETRY_CODES = new Set([
   'OCR_SEGMENTATION_UNAVAILABLE',
 ]);
 
-// result_json and the page text columns are sealed (ADR 0013); `crypto` opens them, legacy plaintext passes through.
+// result_json and the page text columns are sealed; `crypto` opens them, legacy plaintext passes through.
 function mapJob(row, crypto) {
   if (!row) return null;
   return {
@@ -53,7 +53,7 @@ export class OcrRepository {
   constructor(database, { audit = null, afterComplete = null, afterCompleteFailed = null, ...options } = {}) {
     this.database = database;
     this.audit = audit;
-    // Optional ({ householdId, documentId, documentKind, consentGrantId }) hook run in a savepoint after a new completion (holdings, ADR 0032).
+    // Optional ({ householdId, documentId, documentKind, consentGrantId }) hook run in a savepoint after a new completion (holdings).
     this.afterComplete = typeof afterComplete === 'function' ? afterComplete : null;
     // Optional, same argument: run (outside the rolled-back savepoint) when afterComplete threw, so the step can be queued for retry.
     this.afterCompleteFailed = typeof afterCompleteFailed === 'function' ? afterCompleteFailed : null;

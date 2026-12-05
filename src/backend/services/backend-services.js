@@ -54,16 +54,16 @@ const HOLDING_DOCUMENT_KINDS = Object.freeze(['policy_wording', 'policy_schedule
 
 export function createBackendServices(database, options = {}) {
   const audit = new AuditRepository(database, options);
-  // One column-encryption instance for every repository (ADR 0013). It fails closed when a production deployment has no key.
+  // One column-encryption instance for every repository. It fails closed when a production deployment has no key.
   const columnCrypto = resolveColumnCrypto(options);
-  // Activity events and shared runtime limits (ADR 0014). Event payloads are sealed with the same column crypto.
+  // Activity events and shared runtime limits. Event payloads are sealed with the same column crypto.
   const appEvents = new AppEventRepository(database, { clock: options.clock, columnCrypto });
   const providerCalls = new ProviderCallRepository(database, { clock: options.clock });
   const runtimeLimits = new RuntimeLimitsRepository(database);
   // Per-adult service limits (sessions, user data, sync, person records) count in the same table as the request limiter, so two
-  // API machines share one limit (ADR 0014 D9). RATE_LIMIT_BACKEND=memory keeps them per process (tests, one local process).
+  // API machines share one limit. RATE_LIMIT_BACKEND=memory keeps them per process (tests, one local process).
   const limitStore = (options.env ?? process.env).RATE_LIMIT_BACKEND === 'memory' ? null : runtimeLimits;
-  // Product analytics outbox (migration 057, ADR 0033): off unless ANALYTICS_ENABLED is exactly "true" and the household consented.
+  // Product analytics outbox (migration 057): off unless ANALYTICS_ENABLED is exactly "true" and the household consented.
   const analytics = createAnalyticsService({ database, env: options.env ?? process.env });
   // Postgres job queue for the worker process group (migration 034). Revocation erases its rows through ConsentRepository.
   const jobQueue = new JobQueueRepository(database, { clock: options.clock });
@@ -72,7 +72,7 @@ export function createBackendServices(database, options = {}) {
   const coverageParameters = new CoverageParameterRepository(database, shared);
   // Consent revocation appends an explicit redaction audit event through the
   // parameter repository, inside the revocation transaction.
-  // Policy facts (ADR 0025): when a structuring run commits, queue the identifiers-only extraction job in the same transaction.
+  // Policy facts: when a structuring run commits, queue the identifiers-only extraction job in the same transaction.
   // Off unless POLICY_FACTS_ENABLED=true. The repository runs this in a savepoint, so a queue failure never undoes a structuring commit.
   const afterStructuringCommit = async ({ householdId, documentId, sourceVersion, consentGrantId }) => {
     if (!policyFactsEnabled(options.env ?? process.env)) return;
@@ -83,7 +83,7 @@ export function createBackendServices(database, options = {}) {
   };
   const policyStructuring = new PolicyStructuringRepository(database, { ...shared, coverageParameters, afterCommit: afterStructuringCommit });
   // Revocation and document erasure also erase structuring proposals and runs (counts-only audit).
-  // Clauses and answers are derived stores (ADR 0008) erased by the same paths.
+  // Clauses and answers are derived stores erased by the same paths.
   const clauses = new ClauseRepository(database, shared);
   const catalogueReviews = new CatalogueReviewRepository(database, shared);
   const curatedProducts = new CuratedProductRepository(database, shared);
@@ -91,7 +91,7 @@ export function createBackendServices(database, options = {}) {
   const cases = new CaseRepository(database, shared);
   const workflows = new WorkflowRepository(database, shared);
   const auth = new AuthRepository(database, shared);
-  // Web sessions and JWT access tokens (ADR 0027). Inert unless KNOWVIA_JWT_ISSUER and a private key are configured;
+  // Web sessions and JWT access tokens. Inert unless KNOWVIA_JWT_ISSUER and a private key are configured;
   // opaque bearer sessions never depend on it. `options.jwt` lets a test inject keys without touching the environment.
   const authTokenRepository = new AuthTokenRepository(database, shared);
   const jwtTokens = createJwtTokens({
@@ -118,7 +118,7 @@ export function createBackendServices(database, options = {}) {
     const ocrGrant = !grant || !consentGrantId ? true : await database.one(`SELECT grant_row.id FROM consent_grants grant_row WHERE grant_row.id = ? AND ${activeGrant}`,
       [consentGrantId, householdId, nowIso]);
     if (!grant || !ocrGrant) {
-      // Code only: no household, document or grant id (ADR 0016).
+      // Code only: no household, document or grant id.
       try { options.onWarn?.({ event: 'holding_consent_inactive', code: 'HOLDING_CONSENT_INACTIVE' }); } catch { /* logging never stops work */ }
       return null;
     }
@@ -153,17 +153,17 @@ export function createBackendServices(database, options = {}) {
   };
   const ocr = new OcrRepository(database, { ...shared, afterComplete: afterOcrComplete, afterCompleteFailed: afterOcrCompleteFailed });
   const profileAnswers = new ProfileAnswerRepository(database, shared);
-  // Policy profile (migration 043, ADR 0024): identity of a policy and its owner confirmation. Off unless POLICY_FACTS_ENABLED=true.
+  // Policy profile (migration 043): identity of a policy and its owner confirmation. Off unless POLICY_FACTS_ENABLED=true.
   const policyProfiles = new PolicyProfileRepository(database, shared);
   const policyProfile = createPolicyProfileService({ repository: policyProfiles, ocr, env: options.env ?? process.env, clock: options.clock });
-  // Policy facts (migration 044, ADR 0025): datapoints read from a document, each with verified evidence. Same switch as the profile.
+  // Policy facts (migration 044): datapoints read from a document, each with verified evidence. Same switch as the profile.
   const policyFactsRepository = new PolicyFactsRepository(database, shared);
   // A stored extraction of a document linked to a holding queues that holding's collate (holdings.documentFactsStored, set below).
   let holdingsHook = null;
   const policyFacts = createPolicyFactsService({ repository: policyFactsRepository, ocr, env: options.env ?? process.env, clock: options.clock, onStored: args => holdingsHook?.documentFactsStored(args) });
   // Holdings pipeline (complete.md 3.2, migrations 048-050): collate, conflicts, status. Off unless HOLDINGS_ENABLED=true. No model call.
   const holdingPipelineRepository = new HoldingPipelineRepository(database, shared);
-  // Memory and chat v1 (migrations 053-054, ADR 0031). Off unless MEMORY_ENABLED=true; the model path is off unless CHAT_MODEL_ENABLED=true.
+  // Memory and chat v1 (migrations 053-054). Off unless MEMORY_ENABLED=true; the model path is off unless CHAT_MODEL_ENABLED=true.
   // The gateway is the existing one (privacy gate, per-household daily budget, provider_calls); `options.modelGateway` lets a test inject a fixture.
   const env = options.env ?? process.env;
   const memoryChunks = new MemoryChunkRepository(database, shared);
@@ -175,7 +175,7 @@ export function createBackendServices(database, options = {}) {
   });
   const providerConsent = createProviderConsent({ database, clock: options.clock });
   const memory = createMemoryService({ holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, ocr, database, gateway: modelGateway, loadKnownIdentifiers, providerConsent, env });
-  // The insurer tier (ADR 0034): the FSS reference reader over the cached reference port. Cache only on reads; the fetch_reference job refreshes it.
+  // The insurer tier: the FSS reference reader over the cached reference port. Cache only on reads; the fetch_reference job refreshes it.
   // `options.referenceFacts` replaces it (tests); `options.referenceClient` replaces the live client (tests use a local stub, never the network).
   const referenceCacheRepository = new ReferenceCacheRepository(database);
   const fssHandoffs = new FssHandoffRepository(database, { clock: options.clock });
@@ -189,7 +189,7 @@ export function createBackendServices(database, options = {}) {
     onPulled: ({ holding }) => holdings.queueCollateFor({ householdId: holding.householdId, holdingId: holding.id }),
     env: options.env ?? process.env, client: options.handoffClient ?? null, reader: options.referenceClient ?? null, clock: options.clock, onEvent: options.onWarn,
   });
-  // Policy digest (ADR 0040): one sealed digest per holding, built by one model after collate. The service is always built; queueIfStale does nothing unless
+  // Policy digest: one sealed digest per holding, built by one model after collate. The service is always built; queueIfStale does nothing unless
   // POLICY_DIGEST_ENABLED is exactly "true" and the chat gateway is on.
   const policyDigestRepository = new PolicyDigestRepository(database, { clock: options.clock, columnCrypto });
   const policyDigest = createPolicyDigestService({
@@ -202,7 +202,7 @@ export function createBackendServices(database, options = {}) {
   holdingsHook = holdings;
   const chatRepository = new ChatRepository(database, { ...shared, households });
   const insurerWording = createInsurerWording({ fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository });
-  // Chat reads the digest through this reader (ADR 0040, S7); it is used only under CHAT_DIGEST_ENABLED exactly "true".
+  // Chat reads the digest through this reader (S7); it is used only under CHAT_DIGEST_ENABLED exactly "true".
   const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });
   const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
@@ -214,7 +214,7 @@ export function createBackendServices(database, options = {}) {
   const app = createHouseholdAppService({ access, appRepository: householdApp, consents, clock: options.clock });
   const userDataRepository = new UserDataRepository(database, { ...shared, households, auth });
   const userData = createUserDataService({ access, repository: userDataRepository, clock: options.clock, limitStore });
-  // Change log, snapshot and batched push (ADR 0028). Writes go through `userData`; reads through the existing readers.
+  // Change log, snapshot and batched push. Writes go through `userData`; reads through the existing readers.
   const syncRepository = new SyncRepository(database, { clock: options.clock, audit });
   const sync = createSyncService({ database, access, userData, userDataRepository, app, repository: syncRepository, audit, columnCrypto, clock: options.clock, limits: options.syncLimits, limitStore });
 
@@ -222,7 +222,7 @@ export function createBackendServices(database, options = {}) {
   const erasure = new ErasureRepository(database, { clock: options.clock, audit, consents, documents, profileAnswers, userData: userDataRepository, appEvents, policyStructuring, clauses });
 
   const personRecordRepository = new PersonRecordRepository(database, { ...shared, households });
-  // Holdings and memory (migrations 048-052, ADR 0032). Behaviour behind them is off unless HOLDINGS_ENABLED is exactly "true".
+  // Holdings and memory (migrations 048-052). Behaviour behind them is off unless HOLDINGS_ENABLED is exactly "true".
   const policyHoldings = new PolicyHoldingRepository(database, { ...shared, households });
   const memoryFacts = new MemoryFactRepository(database, { ...shared, households });
   // Intake questions (question planner, catalogue v1): answers are user_declaration memory facts; no new store.
@@ -253,7 +253,7 @@ export function createBackendServices(database, options = {}) {
   // The owner's cover profile (RM2.5): read only, composed from holdings and setup (services/cover-profile-service.js).
   const coverProfile = createCoverProfileService({ households, policyHoldings, holdings, holdingSetup, env: options.env ?? process.env });
 
-  // The household cover memory (ADR 0041): one file across all holdings, rendered on demand, nothing stored (services/household-memory-service.js).
+  // The household cover memory: one file across all holdings, rendered on demand, nothing stored (services/household-memory-service.js).
   const hospitalRepository = new NetworkHospitalRepository(database);
   const insurerContacts = createInsurerContacts({ referenceCache: referenceCacheRepository, client: options.referenceClient ?? null, env: options.env ?? process.env });
   // Chat's Depends contact card (dep-contact) reads one holding's insurer contacts through this; chatV1 above holds it in a closure, used only under
@@ -264,7 +264,7 @@ export function createBackendServices(database, options = {}) {
     policyDigests, insurerContacts, networkHospitals, hospitalRepository, personRecordRepository, userDataRepository, env: options.env ?? process.env, clock: options.clock,
   });
 
-  // Payments (ADR 0042): one Razorpay client and one apply path shared by checkout verify and the signed webhook. The service ignores
+  // Payments: one Razorpay client and one apply path shared by checkout verify and the signed webhook. The service ignores
   // `applier` until P6 routes verify through it. Service events go out as fixed-shape { event, code, ...ids } lines through onWarn.
   const razorpay = options.razorpayClient ?? createRazorpayClient({ env: options.env ?? process.env });
   const policySlotRepository = new PolicySlotRepository(database, { clock: options.clock });

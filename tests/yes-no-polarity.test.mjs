@@ -87,7 +87,7 @@ test('exceptions text points to the insurer wording', () => {
   assert.match(polarityLine({ question: 'Is maternity covered?', lines: [EX18] }).text, /with exceptions in the insurer's wording \(page 7\)\./);
 });
 
-// ADR 0045 D3: the same coded exclusion in a reason form for a card that leads with the code-owned "Depends - check with your insurer.".
+// The same coded exclusion in a reason form for a card that leads with the code-owned "Depends - check with your insurer.".
 test('reason form: the old text is byte-identical and the new reason field names the exclusion without a Yes or No', () => {
   const plain = polarityLine({ question: 'Is sterility treatment covered?', lines: [STERILITY] });
   assert.equal(plain.text, 'No — the insurer\'s wording lists this as an exclusion (page 12).');

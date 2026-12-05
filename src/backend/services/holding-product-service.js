@@ -14,7 +14,7 @@ import { insurerSlugFor } from '../../contracts/insurer-slugs.js';
 //                     three { candidateId, insurerName, productName, rank }. The text is read through the shared consent gate and
 //                     never leaves this process. The UIN is returned only with `withCardFields` (setup confirm card, RM2.1).
 //   confirmProduct()  the owner picks a candidate. The server resolves the product and its UIN from the registry and writes the
-//                     insurer and plan to policy_profiles as the owner's own statement (state 'reported', ADR 0009/0024), then links
+//                     insurer and plan to policy_profiles as the owner's own statement (state 'reported'), then links
 //                     the holding and queues a reference import. The response carries the holding id, status and profile version.
 //   importRegistry()  job: pages the registry listing into reference_cache ('registry/snapshot-v1').
 //   importReference() job: fetches the export for one confirmed UIN into reference_cache. The job carries identifiers only; the UIN

@@ -1,4 +1,4 @@
-// Holdings routes (ADR 0032). Off unless HOLDINGS_ENABLED is exactly "true" (the same answer as an unknown route while off). A stub
+// Holdings routes. Off unless HOLDINGS_ENABLED is exactly "true" (the same answer as an unknown route while off). A stub
 // slice: read-only lists, enough to prove ownership at the server boundary. Ownership is checked inside the repository: a foreign or
 // missing household is the same 404. Bodies carry ids, closed enums and counts, never a sealed value.
 //

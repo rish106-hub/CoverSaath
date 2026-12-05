@@ -2,7 +2,7 @@ import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { ERASED_NAME } from '../../contracts/data-lifecycle.js';
 
 // Read-only lookups for the rendered memory document (services/memory-document.js). Nothing here writes, so no new table, no new erasure
-// path and no migration: the document is rendered on demand from rows that already have their own erasure paths (ADR 0032, ADR 0013).
+// path and no migration: the document is rendered on demand from rows that already have their own erasure paths.
 // Every query is scoped to the household id the service proved. Sealed columns are opened here for the owning household's own response.
 
 const clean = value => String(value).replace(/[\r\n[\]]+/g, ' ').trim();

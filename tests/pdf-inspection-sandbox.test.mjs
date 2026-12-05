@@ -1,4 +1,4 @@
-// Sandboxed PDF inspection (ADR 0005 amendment): the API process never parses untrusted PDF
+// Sandboxed PDF inspection: the API process never parses untrusted PDF
 // structure. These tests spawn real child processes with the same flag builder as production.
 // Synthetic bytes only.
 import test from 'node:test';

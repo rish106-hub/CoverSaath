@@ -5,7 +5,7 @@ import { seedWorld } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { createFssHandoffService, FSS_HANDOFF_JOB_KIND } from '../src/backend/services/fss-handoff-service.js';
 
-// FSS handoff backfill (ADR 0037): the hourly poll queues a handoff for holdings that never got one (created before FSS_HANDOFF_ENABLED, or whose
+// FSS handoff backfill: the hourly poll queues a handoff for holdings that never got one (created before FSS_HANDOFF_ENABLED, or whose
 // queue step failed). Only holdings with both names confirmed, past insurer_pending, an active clean document and a current processing consent;
 // never one with any handoff row; at most `limit` per window. send re-checks consent before FSS is called. Synthetic data only. Needs PostgreSQL.
 

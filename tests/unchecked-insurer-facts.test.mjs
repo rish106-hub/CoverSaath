@@ -18,7 +18,7 @@ import { guardTurnAnswer } from '../src/backend/services/chat-answer-card.js';
 import { getPolicyFactKey } from '../src/contracts/policy-facts.js';
 import { createFssReferenceFacts } from '../src/backend/services/fss-reference-facts.js';
 
-// ADR 0036: model-extracted insurer facts are shown as "not checked". Synthetic data only. The DB tests need TEST_DATABASE_URL.
+// Model-extracted insurer facts are shown as "not checked". Synthetic data only. The DB tests need TEST_DATABASE_URL.
 
 const opts = postgresTestOptions();
 const SHA = 'a'.repeat(64);

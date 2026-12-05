@@ -10,7 +10,7 @@ import {
   eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold, eraseMemoryForMember,
 } from '../src/backend/repositories/memory-erasure.js';
 
-// Holdings and memory (migrations 048-052, ADR 0032, ADR 0023): ownership at the repository and the route, sealed columns at rest,
+// Holdings and memory (migrations 048-052,): ownership at the repository and the route, sealed columns at rest,
 // status authority, append-only supersession, conflicts, and an erasure test per table (erasure path: memory-erasure.js,
 // eraseMemoryForHousehold and its siblings). Synthetic data only. Needs PostgreSQL (TEST_DATABASE_URL).
 
@@ -132,7 +132,7 @@ test('memory conflicts: one open per key, user choice is a new declaration, rule
   await assert.rejects(services.memoryFacts.openConflict({ householdId: a.household, holdingId: holding.id, factKey: 'sum_insured', candidateFactIds: [own.id, ida.id], reason: 'two_pages' }), code('MEMORY_NOT_FOUND'));
   await assert.rejects(services.memoryFacts.listConflicts({ householdId: a.household, adultId: b.adult }), code('HOUSEHOLD_NOT_FOUND'));
   await assert.rejects(services.memoryFacts.resolveByUser({ householdId: b.household, adultId: b.adult, conflictId: conflict.id, value: { days: 1 }, consentGrantId: b.profileGrant }), code('MEMORY_NOT_FOUND'));
-  // The user resolves a product-term conflict (ADR 0032): a new user_declaration row, machine rows stay.
+  // The user resolves a product-term conflict: a new user_declaration row, machine rows stay.
   const resolved = await services.memoryFacts.resolveByUser({ householdId: a.household, adultId: a.adult, conflictId: conflict.id, value: { days: 1095 }, consentGrantId: a.profileGrant });
   assert.equal(resolved.conflict.resolution, 'user_chose');
   assert.equal(resolved.conflict.resolvedBy, 'user');

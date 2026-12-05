@@ -16,7 +16,7 @@ import { parsePack } from '../src/integrations/insurance-data/schemas.js';
 import { mapFssFacts } from '../src/features/policy-facts/fss-fact-map.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
-// ADR 0039 (plan C5): insurer-tier lines, the "Insurer terms your document doesn't state" block and Open questions in policy.md, the optional prose pass
+// (plan C5): insurer-tier lines, the "Insurer terms your document doesn't state" block and Open questions in policy.md, the optional prose pass
 // behind POLICY_DOC_PROSE_ENABLED and its line guard, and insurer wording in chat v1. Synthetic data only; the model is a local stub, never a live call.
 // Needs PostgreSQL (TEST_DATABASE_URL); REQUIRE_POSTGRES=1 makes a missing database an error instead of a skip.
 
@@ -239,7 +239,7 @@ test('prose pass: a line that fails the guard (a changed number, a new fact, adv
   assert.ok(checkProseLine({ source: 'What is the room rent limit per day? INR 5,000', text: 'The room rent limit per day is INR 5,000 and always paid.' }).includes('no_new_facts'));
   assert.ok(checkProseLine({ source: 'Cosmetic treatment is not covered.', text: 'Cosmetic treatment is covered.' }).includes('no_new_facts'));
   assert.ok(checkProseLine({ source: 'Call the insurer', text: 'Call the insurer on 1800 123 4567' }).includes('contact_trusted'));
-  // Review of ADR 0039: qualifiers and modals are new facts, a dropped number fails, and an unrestored or invented placeholder is markup.
+  // Review ofqualifiers and modals are new facts, a dropped number fails, and an unrestored or invented placeholder is markup.
   const waiting = 'How long is the initial waiting period? 30 days';
   for (const text of ['The initial waiting period is less than 30 days.', 'The initial waiting period is more than 30 days.', 'The initial waiting period is within 30 days.',
     'The initial waiting period is only for 30 days.', 'The initial waiting period is up to 30 days.', 'The initial waiting period may be 30 days.']) {
@@ -369,7 +369,7 @@ test('chat v1: when the own documents lack a term, the card cites the insurer wo
   assert.deepEqual([source.tier, source.status, source.page], ['ida_wording', 'extracted_unverified', 7]);
   assert.ok(source.quote.length <= 160);
   assert.ok(s.body.chunks[0].text.includes(source.quote), 'the quote is exact against the cached pack text');
-  // ADR 0036 D7 addendum: the label is a chip on the source, never in the answer prose.
+  // The label is a chip on the source, never in the answer prose.
   assert.equal(source.label, INSURER_UNCHECKED_LABEL);
   assert.ok(!card.explanation.includes(INSURER_UNCHECKED_LABEL) && !card.answer.includes(INSURER_UNCHECKED_LABEL));
   assert.equal(card.legalReview, 'pending');
@@ -424,7 +424,7 @@ test('chat v1: rules never see insurer facts or passages, a procedure question r
   assert.equal(answer.facts_used.some(item => item.fact_id === insurerId || item.source_tier === 'ida_wording'), false);
   assert.equal(answer.sources.some(item => item.kind === 'insurer_wording'), false);
   assert.equal(answer.card.sources.some(item => item.tier === 'ida_wording'), false);
-  // Control: the same question with a REVIEWED insurer room rent does reach the planner (ADR 0036 allowlist), so the absence above is the filter, not the question.
+  // Control: the same question with a REVIEWED insurer room rent does reach the planner, so the absence above is the filter, not the question.
   const control = await chatWorld(t);
   const reviewedId = (await control.insurer('room_rent_limit', { amountMinor: 500_000, currency: 'INR' }, ROOM_QUOTE, 7, { status: 'reviewed_reference' })).fact.id;
   const withReviewed = answerOf(await ask(control));
@@ -463,7 +463,7 @@ test('revocation empties everything: policy.md, chat insurer lines, the link and
   void at;
 });
 
-// ---- ADR 0039 addendum (2026-11-23): insurer wording as a model input ----------------------------------------------------------------
+// ---- (2026-11-23): insurer wording as a model input ----------------------------------------------------------------
 
 // A chat stub: answers from the first document labelled as insurer wording (copying its text), or cites nothing when `cite` is false.
 const chatAgent = ({ cite = true, mode = 'cite' } = {}) => sent => () => ({
@@ -490,7 +490,7 @@ test('chat v1 + model: a wording-only answer goes to the model with the insurer 
   assert.match(answer.answer, /^The insurer's wording says: "Cataract surgery is covered after a waiting period of 24[^"]*…" \(policy wording, page 7\)\./);
   assert.equal(answer.answer.endsWith(INSURER_SOURCE_LINE), true);
   assert.equal(/don't say|FOR LEGAL REVIEW|Draft wording/i.test(answer.answer), false);
-  assert.ok(answer.card.sources.every(source => source.label === INSURER_UNCHECKED_LABEL), 'the card source still carries the canonical label (ADR 0036 D7 addendum)');
+  assert.ok(answer.card.sources.every(source => source.label === INSURER_UNCHECKED_LABEL), 'the card source still carries the canonical label');
   assert.ok(!answer.card.answer.includes(INSURER_UNCHECKED_LABEL), 'the label is a chip, not answer prose');
   assert.match(answer.answer, /waiting period of 24/);
   const insurerSources = answer.sources.filter(item => item.kind === 'insurer_wording');

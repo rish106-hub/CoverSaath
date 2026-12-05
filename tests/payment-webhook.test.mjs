@@ -1,4 +1,4 @@
-// Signed Razorpay webhook and the shared apply path (ADR 0042 D3 to D5, Amendment A5 and A6), end to end over HTTP against a real
+// Signed Razorpay webhook and the shared apply path, end to end over HTTP against a real
 // PostgreSQL database and the in-memory Razorpay stub. Proves: off by default, signature before parse, dedupe on both keys, any arrival
 // order gives the same order row, no household from the payload, orphans and erasure, and that no personal field is stored or logged.
 // Synthetic data only (order_TEST..., pay_TEST..., secrets containing "not-real"). Needs PostgreSQL (TEST_DATABASE_URL).

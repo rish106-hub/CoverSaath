@@ -269,6 +269,6 @@ test('P1-A policy: model call timeout and retry limits match the live runtime an
   const gateway = readFileSync(new URL('../src/features/ai-analysis/model-gateway.js', import.meta.url), 'utf8');
   assert.match(gateway, /timeoutMs: 30_000, maxRetries: 0/);
   assert.deepEqual(MODEL_CALL_POLICY, { defaultTimeoutMs: 30_000, maxTimeoutMs: 60_000, maxRetries: 0 });
-  // A model call may run as long as one task lease. Recorded as a risk in ADR 0001.
+  // A model call may run as long as one task lease. Recorded as a known risk.
   assert.ok(MODEL_CALL_POLICY.maxTimeoutMs <= TASK_LEASE_DURATION_MS);
 });

@@ -1,6 +1,6 @@
 // Row generator for the privacy gate golden corpus (docs/reference/architecture/privacy-gate-golden-corpus.md).
 // SYNTHETIC DATA ONLY. Every number is drawn from a seeded PRNG (mulberry32) and is never a real identifier.
-// NEVER DIAL OR WRITE TO A VALUE HERE: no fictional Indian mobile range is known (ADR 0017 Q3), so phones are
+// NEVER DIAL OR WRITE TO A VALUE HERE: no fictional Indian mobile range is known, so phones are
 // generated 10-digit values. Aadhaar-shaped values are chosen so they FAIL the Verhoeff checksum, so none can be an
 // issued Aadhaar number. Emails use only example.test and example.invalid.
 

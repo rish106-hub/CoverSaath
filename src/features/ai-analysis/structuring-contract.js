@@ -1,10 +1,10 @@
-// Model tasks of whole-document policy structuring (ADR 0006): instructions and output schemas.
+// Model tasks of whole-document policy structuring: instructions and output schemas.
 // One copy, shared by the model gateway (runtime) and the policy-structuring extractor and reconciler.
 // Chunk text, titles and quotes are evidence and travel in the payload, never in these instructions.
 
 export const STRUCTURING_EXTRACT_TASK = 'policy_structuring_extract';
 export const STRUCTURING_RECONCILE_TASK = 'policy_structuring_reconcile';
-// Evidence-first question tasks (ADR 0008) share the structuring gateway path: same payload rules, same budget.
+// Evidence-first question tasks share the structuring gateway path: same payload rules, same budget.
 export const EVIDENCE_INVESTIGATE_TASK = 'policy_evidence_investigate';
 export const EVIDENCE_SWEEP_TASK = 'policy_evidence_override_sweep';
 

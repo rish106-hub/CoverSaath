@@ -1,4 +1,4 @@
-// ADR 0017 D6 / corpus section 8: seeded mutation fuzzing over the enforced redact rows of the golden corpus.
+// corpus section 8: seeded mutation fuzzing over the enforced redact rows of the golden corpus.
 // Enforced mutators must leak nothing or be refused (fail closed counts as a pass). Confusable mutators are
 // exploratory and report counts only. A failure prints the seed, the iteration, the row id and the mutator names, never
 // a generated value. SYNTHETIC DATA ONLY.

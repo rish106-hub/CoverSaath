@@ -14,7 +14,7 @@ const at = '2026-11-06T10:00:00.000Z';
 const clock = () => new Date(at);
 const SEALED = /^enc2\./;
 
-// D2 (ADR 0013 addendum D2): the repositories seal the remaining user-derived columns and open them at their edge. Synthetic data only.
+// D2: the repositories seal the remaining user-derived columns and open them at their edge. Synthetic data only.
 
 async function world(t) {
   const { db } = await freshDatabase(t);

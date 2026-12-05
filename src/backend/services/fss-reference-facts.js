@@ -3,7 +3,7 @@ import { matchFssVersion, MATCH_OUTCOMES } from '../../features/insurance-rules/
 import { mapFssFacts, fssEvidence } from '../../features/policy-facts/fss-fact-map.js';
 import { cacheKeyFor, packCacheKey } from './reference-data-port.js';
 
-// The FSS reference reader (ADR 0034): the insurer tier of a holding. It plugs into the holdings service as `referenceFacts`.
+// The FSS reference reader: the insurer tier of a holding. It plugs into the holdings service as `referenceFacts`.
 //
 //   refresh({ householdId, holding })     JOB ONLY (holding.fetch_reference). Matches the owner-confirmed product to exactly one FSS version
 //                                         and reads that version's facts through the reference port (cache first, one lease, bounded timeout,
@@ -11,7 +11,7 @@ import { cacheKeyFor, packCacheKey } from './reference-data-port.js';
 //                                         (REFERENCE_OUTCOMES) that the caller stores on the holding. No retry here, no retry storm.
 //   forHolding({ householdId, holding })  READ SIDE (collate, queueCollate). Cache only (port.peek): it never calls FSS. Returns the four mapped
 //                                         families as reference items for collate.js: { factKey, value, origin: 'reference', refId, cacheKey,
-//                                         version, quote, reference: <sealed evidence> }, plus `unchecked: true` for a model-extracted fact FSS has not reviewed (ADR 0036). Nothing is returned until refresh has cached
+//                                         version, quote, reference: <sealed evidence> }, plus `unchecked: true` for a model-extracted fact FSS has not reviewed. Nothing is returned until refresh has cached
 //                                         the match and the facts, and an unusable or withheld family is simply absent.
 //
 // UIN rule: the confirmed UIN is read from policy_profiles inside this process and used only as a search parameter. It is in no return
@@ -69,7 +69,7 @@ export function createFssReferenceFacts({ port, repository, links = null, env = 
   function items({ facts, versionId, version, cacheKey = cacheKeyFor('versions.facts', { versionId }) }) {
     return mapFssFacts(facts).map(({ factKey, value, fact, unchecked }) => {
       const reference = fssEvidence({ fact, versionId, cacheKey });
-      // ADR 0036: `unchecked` items (model-extracted, not reviewed) carry their quote; collate turns them into extracted_unverified rows.
+      // `unchecked` items (model-extracted, not reviewed) carry their quote; collate turns them into extracted_unverified rows.
       return { factKey, value, origin: 'reference', refId: reference.refId, cacheKey, version, quote: reference.quote, reference, ...(unchecked ? { unchecked: true } : {}) };
     });
   }
@@ -133,7 +133,7 @@ async function collectCachedPages({ port, versionId, first }) {
 }
 
 /**
- * ADR 0036 D6: the page and verbatim quote of each unchecked insurer row (ida_wording, extracted_unverified), read from its sealed reference
+ * The page and verbatim quote of each unchecked insurer row (ida_wording, extracted_unverified), read from its sealed reference
  * (already opened by the repository for the owner's own read). Map memory row id -> { documentId: null, page, quote }. A row with no
  * quote has no entry. The quote is the only text; no cache key, version, UIN or reviewer leaves here.
  */

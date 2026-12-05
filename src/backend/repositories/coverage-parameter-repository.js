@@ -162,7 +162,7 @@ export class CoverageParameterRepository {
     this.database = database;
     this.clock = clock;
     this.audit = audit ?? new AuditRepository(database, { clock });
-    // Observation values and resolved values are sealed (ADR 0013 addendum D2) and opened at the edge of this class.
+    // Observation values and resolved values are sealed and opened at the edge of this class.
     this.crypto = resolveColumnCrypto(options);
   }
 

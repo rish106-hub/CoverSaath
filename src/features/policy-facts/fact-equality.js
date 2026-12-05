@@ -1,4 +1,4 @@
-// Typed equality for fact values (ADR 0023 D3: "equality uses a typed normaliser"). Pure: no I/O, never throws.
+// Typed equality for fact values ("equality uses a typed normaliser"). Pure: no I/O, never throws.
 //
 // equalityKey(valueType, value) is the string that decides whether two values of one fact are the same. It builds on comparable()
 // of normalisers.js so a fact read from a PDF and the same fact from the insurer wording meet on one form:

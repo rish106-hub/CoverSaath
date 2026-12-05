@@ -1,4 +1,4 @@
-// Frozen contract of the Household Cover Memory (ADR 0041): the fixed section list, the line classes and statuses, and the rule
+// Frozen contract of the Household Cover Memory: the fixed section list, the line classes and statuses, and the rule
 // for which line classes may ever reach a model. It exists so the pure composer, the later service and route, and the chat step
 // all agree on one vocabulary. This file holds no personal data.
 // Section titles are a draft FOR LEGAL REVIEW.
@@ -25,5 +25,5 @@ export const HOUSEHOLD_MEMORY_SECTIONS = Object.freeze([
 export const LINE_FACT_CLASSES = Object.freeze(['product_term', 'personal_value', 'declaration', 'premium', 'contact', 'location']);
 export const LINE_STATUSES = Object.freeze(['extracted_unverified', 'conflicting', 'unknown', 'user_confirmed', 'reviewed_reference']);
 
-// ADR 0040 D7: only product terms may go to a model. Every other class is answered by code.
+// Only product terms may go to a model. Every other class is answered by code.
 export const MODEL_ELIGIBLE_CLASSES = Object.freeze(['product_term']);

@@ -23,7 +23,7 @@ import { DETECT_INSURER_JOB_KIND, REFERENCE_IMPORT_JOB_KIND } from '../backend/s
 // the Postgres queue (job_queue, migration 034) and runs the handler registered for the job's kind.
 //
 // Handlers are registered one kind at a time. Each receives identifiers only, re-checks household ownership and current consent,
-// and sends nothing to a provider without the privacy gate (AGENTS.md invariants 1 and 2). Today: policy_facts.extract (ADR 0025),
+// and sends nothing to a provider without the privacy gate (AGENTS.md invariants 1 and 2). Today: policy_facts.extract,
 // registered only while POLICY_FACTS_ENABLED is exactly "true"; with nothing registered the worker claims nothing.
 export const jobHandlers = Object.freeze({});
 
@@ -40,7 +40,7 @@ export function buildJobHandlers(services, env = process.env) {
     handlers[DETECT_INSURER_JOB_KIND] = createDetectInsurerHandler({ service: services.holdingProducts });
     handlers[REFERENCE_IMPORT_JOB_KIND] = createReferenceImportHandler({ service: services.holdingProducts, hospitals: services.networkHospitals });
   }
-  // holding.fss_handoff (ADR 0037): sends the insurer lookup to FSS as a task. Needs REFERENCE_DATA_ENABLED and FSS_HANDOFF_ENABLED.
+  // holding.fss_handoff: sends the insurer lookup to FSS as a task. Needs REFERENCE_DATA_ENABLED and FSS_HANDOFF_ENABLED.
   // holding.fss_pull: on matched, pulls the UIN pack into the reference cache and queues collate.
   if (holdingsEnabled(env) && handoffEnabled(env)) {
     handlers[FSS_HANDOFF_JOB_KIND] = createFssHandoffHandler({ service: services.fssHandoff });
@@ -69,7 +69,7 @@ export function readWorkerConfig(env = process.env) {
 }
 
 /**
- * Analytics outbox drain (ADR 0033): every ANALYTICS_DRAIN_MS (default 15 s) sends one batch of allowlisted events through the PostHog adapter.
+ * Analytics outbox drain: every ANALYTICS_DRAIN_MS (default 15 s) sends one batch of allowlisted events through the PostHog adapter.
  * Off unless ANALYTICS_ENABLED is exactly "true", the salt is set and POSTHOG_API_KEY + POSTHOG_HOST are set; otherwise no timer runs and nothing
  * is read. Returns { stop } or null.
  */
@@ -112,7 +112,7 @@ export function startAnalyticsDrain({ services, env = process.env, client = crea
 export const FSS_POLL_START_DELAY_MS = 60_000;
 
 /**
- * FSS handoff poll (ADR 0037): every FSS_POLL_INTERVAL_MS (default 1 h) calls the service's poll(), the fallback for open handoffs that never
+ * FSS handoff poll: every FSS_POLL_INTERVAL_MS (default 1 h) calls the service's poll(), the fallback for open handoffs that never
  * got a signed notice. Off unless handoffEnabled(env) (FSS_HANDOFF_ENABLED and REFERENCE_DATA_ENABLED are exactly "true"); otherwise no timer
  * runs. One tick at a time; a failed tick is logged with a code and the loop keeps going. Logs counts and codes only: no ids, UINs or names.
  * poll() claims its rows with FOR UPDATE SKIP LOCKED and moves their updated_at to now (FssHandoffRepository.claimForPoll), so two worker processes

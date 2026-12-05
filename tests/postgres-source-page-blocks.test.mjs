@@ -8,7 +8,7 @@ import { postgresTestOptions, useTestDatabase } from './support/postgres.mjs';
 import { assertConstraintRejects, hex, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { BLOCKS_DOCUMENT, IMAGE_DESCRIPTION, inMemoryBlockPages, rawSarvamResult, sarvamTransport } from './support/sarvam-blocks-fixture.mjs';
 
-// Stored blocks on PostgreSQL (ADR 0004 parity): the same serialised blocks survive save and read and
+// Stored blocks on PostgreSQL: the same serialised blocks survive save and read and
 // section exactly like the in-memory Sarvam output.
 test('PostgreSQL keeps tables, layout tags, block indices and page references of stored blocks', postgresTestOptions(), async t => {
   const { pool } = await useTestDatabase(t);

@@ -93,9 +93,9 @@ export async function seedErasureWorld(pool, services, key, { columnCrypto = ser
   await q(`INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, event_type, source, order_id, payment_id, amount_paise, currency, received_at)
     VALUES ($1, $2, $3, $4, 'payment.captured', 'webhook', $5, $6, 19900, 'INR', $7)`,
   [`pevt-${key}`, ids.household, `pslot-${key}`, `evt_TEST${key}`, `order_${key}`, `pay_${key}`, '2026-01-01T00:00:00.000Z']);
-  // Memory chunks and chat (migrations 053-054, ADR 0031): every store gets a row; sealed columns hold envelope-shaped values carrying the canary.
+  // Memory chunks and chat (migrations 053-054): every store gets a row; sealed columns hold envelope-shaped values carrying the canary.
   await insert(pool, 'memory_chunks', { id: `mchunk-${key}`, household_id: ids.household, holding_id: ids.holding, consent_grant_id: ids.consent, source_document_id: ids.document, chunk_text_enc: `enc2.k1.${canary('chunk-text')}` });
-  // Policy digest (migration 074, ADR 0040): sealed columns hold envelope-shaped values carrying the canary.
+  // Policy digest (migration 074): sealed columns hold envelope-shaped values carrying the canary.
   await q(`INSERT INTO policy_digests (id, household_id, holding_id, status, digest_md_enc, line_index_enc, source_fingerprint, fss_version_id, pack_signature, own_document_ids, own_consent_grant_ids, model_consent_grant_id, prompt_version, model_id, sections_built, line_ids, built_at, updated_at)
     VALUES ($1, $2, $3, 'ready', $4, $5, $6, 'v-1', $6, $7, $8, $9, 'policy-digest-v1', 'model-x', $10, $11, $12, $12)`,
   [`pdig-${key}`, ids.household, ids.holding, `enc2.k1.${canary('digest-md')}`, `enc2.k1.${canary('line-index')}`, digest('digest-fp'), [ids.document], [ids.consent], ids.consent, ['sum_insured'], [`dl_${digest('line').slice(0, 16)}`], at]);
@@ -152,7 +152,7 @@ export async function seedErasureWorld(pool, services, key, { columnCrypto = ser
   await userData.setScenario({ householdId: ids.household, adultId: ids.adult, tool: 'tax', inputs: { v: canary('scenario') }, ifMatch: null });
   await userData.setPlace({ householdId: ids.household, adultId: ids.adult, memberId: ids.dependent, place: { kind: 'registered_address', slot: null, label: canary('place-label'), source: 'user_typed', precision: 'exact', payload: { line: canary('address') } }, ifMatch: null }).catch(error => { throw new Error(`setPlace: ${error.code ?? error.message}`); });
 
-  // A sealed person record about the dependent (ADR 0026); the household sweep and member erasure must reach it.
+  // A sealed person record about the dependent; the household sweep and member erasure must reach it.
   await services.personRecordRepository.set({ householdId: ids.household, adultId: ids.adult, type: 'member_note', slot: 'main', memberId: ids.dependent,
     parsed: parseRecordBody('member_note', { data: { note: canary('person-record') } }) });
 

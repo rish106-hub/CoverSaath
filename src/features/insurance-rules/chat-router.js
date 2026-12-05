@@ -1,4 +1,4 @@
-// Chat router helpers (ADR 0038). Pure code: when the router runs, how its output is checked, and the fixed answers for the sources that
+// Chat router helpers. Pure code: when the router runs, how its output is checked, and the fixed answers for the sources that
 // need no model. The model only proposes { canonical_question, sources }; it never states a fact and code decides what to call.
 // Wording is DRAFT and FOR LEGAL REVIEW.
 

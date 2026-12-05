@@ -10,7 +10,7 @@ import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.
 import { INSURER_UNCHECKED_LABEL } from '../src/features/insurance-rules/fact-source-label.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
-// ADR 0036 in a chat turn: an unchecked insurer fact (ida_wording, extracted_unverified) is served only with a quote, cited with the
+// In a chat turn: an unchecked insurer fact (ida_wording, extracted_unverified) is served only with a quote, cited with the
 // insurer's page and quote, labelled by tier and status in the model slot, and the card always carries the canonical label whatever the
 // model wrote. Synthetic data only; the model is a local stub. Needs PostgreSQL (TEST_DATABASE_URL).
 
@@ -84,7 +84,7 @@ test('chat turn (model path): a fact without a quote is not served; the insurer 
   assert.equal(card.status, 'evidence_found');
   assert.equal(card.verdict, 'unknown');
   assert.deepEqual([card.sources[0].tier, card.sources[0].status, card.sources[0].page, card.sources[0].quote], ['ida_wording', 'extracted_unverified', 7, QUOTE]);
-  assert.equal(card.sources[0].label, INSURER_UNCHECKED_LABEL, 'the source carries the canonical label (ADR 0036 D7 addendum)');
+  assert.equal(card.sources[0].label, INSURER_UNCHECKED_LABEL, 'the source carries the canonical label');
   assert.ok(card.explanation.length <= 280);
   assert.ok(!card.explanation.includes(INSURER_UNCHECKED_LABEL) && !card.answer.includes(INSURER_UNCHECKED_LABEL), 'the label is a chip, not prose');
 });

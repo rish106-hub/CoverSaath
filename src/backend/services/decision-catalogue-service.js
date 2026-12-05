@@ -4,7 +4,7 @@ import { openCaseRecord } from '../security/sealed-records.js';
 import { CONTRACTUAL_SOURCES, isIsoDate } from '../../features/decision-catalogue/contracts.js';
 import { CURATED_OFFICIAL_SOURCES, CURATED_PRODUCT_RECORDS, loadCuratedProducts, answerToCandidates, associateDocuments, buildDecisionCatalogue, typedTwins } from '../../features/decision-catalogue/index.js';
 
-// Builds the Block 3 decision catalogue from one stored policy answer (ADR 0008) and, since ADR 0009 part 2, the
+// Builds the Block 3 decision catalogue from one stored policy answer and, since part 2, the
 // authenticated reviews recorded against its facts. Read paths are derived on every call: revoking consent or erasing a
 // document removes the facts, and the reviews that cite it, from the next response. Model facts stay `extracted_unverified`.
 // Authority never comes from a request body: a reviewer's strength is read from catalogue_reviewer_grants.
@@ -30,7 +30,7 @@ export function createDecisionCatalogueService({ services, evidence, env = {} } 
   }
   const reviews = services.catalogueReviews ?? null;
   // The independent-reviewer path reads a household's facts without a household role or the subject's source-pack
-  // consent (ADR 0009 item 7, review P1). Off until a consent purpose and a staff access model exist.
+  // consent. Off until a consent purpose and a staff access model exist.
   const independentEnabled = env.CATALOGUE_INDEPENDENT_REVIEW_ENABLED === 'true';
   // Logical policy ids are keyed so a client cannot recover a policy number by hashing guesses (association.js). The key
   // is derived from the server's document key, as the answer request digest is; without one (development) it is random
@@ -148,7 +148,7 @@ export function createDecisionCatalogueService({ services, evidence, env = {} } 
   }
 
   const activeHousehold = async householdId => (await services.households?.getHousehold(householdId))?.status === 'active';
-  // The stated estimate is sealed (ADR 0013 addendum D2): the row is opened here, so callers never see the ciphertext.
+  // The stated estimate is sealed: the row is opened here, so callers never see the ciphertext.
   // A case erased through the deletion ledger is not readable (S3).
   const caseCrypto = services.columnCrypto ?? resolveColumnCrypto({});
   const readCase = async caseId => (typeof caseId === 'string' ? openCaseRecord(caseCrypto, await services.access.database.one(`SELECT * FROM service_cases WHERE id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [caseId])) ?? null : null);

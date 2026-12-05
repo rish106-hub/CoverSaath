@@ -12,7 +12,7 @@ import { parsePack } from '../src/integrations/insurance-data/schemas.js';
 import { createServiceEventLogger } from '../src/server/worker.js';
 import { createLogger } from '../src/shared/logging/logger.js';
 
-// FSS handoff redrive (ADR 0037): a non-matched final state is retried after a backoff with a NEW handoff; the send job is enqueued in the same
+// FSS handoff redrive: a non-matched final state is retried after a backoff with a NEW handoff; the send job is enqueued in the same
 // transaction as the row; a send no job will retry is decided at once (never a jobless queued row); counts by state are emitted. Synthetic data only.
 // Needs PostgreSQL (TEST_DATABASE_URL).
 

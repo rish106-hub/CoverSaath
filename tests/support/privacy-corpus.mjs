@@ -1,6 +1,6 @@
-// Privacy gate golden corpus and brand probes (ADR 0017 D6; docs/reference/architecture/privacy-gate-golden-corpus.md).
+// Privacy gate golden corpus and brand probes (docs/reference/architecture/privacy-gate-golden-corpus.md).
 // SYNTHETIC DATA ONLY. Every number, name and address below is generated or invented. NEVER DIAL OR WRITE TO A VALUE
-// IN THIS FILE: no fictional Indian mobile range is known (ADR 0017 Q3), so phones are seeded generated values.
+// IN THIS FILE: no fictional Indian mobile range is known, so phones are seeded generated values.
 import { gateText } from '../../src/features/ai-analysis/privacy-evidence-gate.js';
 import { CORPUS_ROWS, CORPUS_SEED, ROW_COUNTS } from './corpus-rows.mjs';
 
@@ -8,7 +8,7 @@ export { CORPUS_SEED, ROW_COUNTS };
 export const CORPUS = CORPUS_ROWS;
 
 // P4: the number of known_gap rows may only fall. Gate v9 started at 61 (49 designed in advance, 12 found by the corpus);
-// gate v10 (ADR 0017 Phase 4) closed 28 of them, leaving 33.
+// gate v10 closed 28 of them, leaving 33.
 export const KNOWN_GAP_CEILING = 33;
 export const CATEGORY_COUNTS = Object.freeze({
   AAD: 40, PAN: 24, ABH: 24, PHN: 36, EML: 12, NML: 20, NDV: 24, NTR: 24, MBR: 30, DOA: 20, OCR: 30, RST: 12, PRS: 44,
@@ -85,7 +85,7 @@ export function containerPaths(draft, isGated, path = [], out = { objects: [], a
   return out;
 }
 
-/** Values that look like a GatedText and are not (ADR 0017 T7). Built fresh so none is shared between tests. */
+/** Values that look like a GatedText and are not. Built fresh so none is shared between tests. */
 export function forgedGatedTexts() {
   const real = gated('Sum insured: 500000');
   const symbols = Object.getOwnPropertySymbols(real);

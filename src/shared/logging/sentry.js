@@ -2,7 +2,7 @@ import { relativePath, safeStackFrames } from './frames.js';
 import { describeError, isApplicationCode, safeCode } from './logger.js';
 import { isSensitiveKey, scrubText, scrubValue } from './redact.js';
 
-// Error reporting (ADR 0016). Off unless SENTRY_DSN is set. The SDK is loaded only when it is on. Defence in depth:
+// Error reporting. Off unless SENTRY_DSN is set. The SDK is loaded only when it is on. Defence in depth:
 // (1) only a sanitised stand-in for the error is ever handed to the SDK (class, code, top frames; no message),
 // (2) the SDK runs with sendDefaultPii:false, no breadcrumbs, no tracing and no local variables,
 // (3) beforeSend rebuilds the event from an allowlist and scrubs what it keeps.

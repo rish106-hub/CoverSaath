@@ -2,7 +2,7 @@ import { createRazorpayClient } from '../../integrations/index.js';
 import { DEFAULT_PAYMENT_PLAN_ID, PAYMENT_PLANS, findPaymentPlan } from '../../contracts/payment-plans.js';
 import { newOrderRowId } from '../repositories/policy-slot-repository.js';
 
-// Paid policy slots (owner decision 2026-11-15, ADR 0042). Off unless PAYMENTS_ENABLED is exactly "true": then no gate and the routes answer 503.
+// Paid policy slots (owner decision 2026-11-15). Off unless PAYMENTS_ENABLED is exactly "true": then no gate and the routes answer 503.
 // Deterministic rule: a household may hold 1 + (paid slots) active policy schedules. Adding one more needs a Razorpay test-mode payment of the
 // policy_slot plan price (PAYMENT_PLANS, 19900 paise = Rs 199; no environment override). A slot is paid only after the checkout signature passes
 // on the server and the fact goes through the shared apply path, the same one the webhook uses; the client's word never counts.

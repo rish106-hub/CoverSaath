@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-// Shared runtime limits in PostgreSQL (migrations 023 and 032, ADR 0014): a fixed-window request counter and a model spend ledger
+// Shared runtime limits in PostgreSQL (migrations 023 and 032): a fixed-window request counter and a model spend ledger
 // that several API machines (and restarts) share. Both are small atomic statements; neither stores a client address or
 // any household data.
 

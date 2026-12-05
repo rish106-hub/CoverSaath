@@ -30,7 +30,7 @@ import {
 import { TASK_RETRY_POLICY } from '../src/contracts/execution-policy.js';
 
 // Pinned. Changing any task key, kind, owner, model task, dependency or schema id changes it,
-// and must come with a new workflow version and ADR 0001 update.
+// and must come with a new workflow version and update.
 const PINNED_V6_GRAPH_CHECKSUM = '39384121ec4e1002c1dc9820ffd0ee49143fecf8566307b1e2c421812e0e9fa1';
 
 const copyTasks = () => COVERAGE_ANALYSIS_WORKFLOW.tasks.map(task => ({ ...task, dependsOn: [...task.dependsOn] }));

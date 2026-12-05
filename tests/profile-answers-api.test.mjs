@@ -6,7 +6,7 @@ import { parseProfileAnswers } from '../src/contracts/profile-answers.js';
 
 const pgOptions = postgresTestOptions();
 
-// E1a (ADR 0013): GET/PUT/DELETE /api/v1/cases/{caseId}/profile-answers. User-stated answers, sealed before storage, owned by
+// E1a: GET/PUT/DELETE /api/v1/cases/{caseId}/profile-answers. User-stated answers, sealed before storage, owned by
 // the case, erased by DELETE. Synthetic values only. Not evidence: no evidence state, no confirmation.
 
 const path = caseId => `/api/v1/cases/${caseId}/profile-answers`;

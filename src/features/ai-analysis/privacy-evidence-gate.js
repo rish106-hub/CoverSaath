@@ -84,7 +84,7 @@ export function opaqueSourceId(rawId) {
   return opaqueId('source', boundedText(rawId, 200, 'source id'));
 }
 
-// Opaque aliases for stored clause and document record ids (ADR 0017 Phase 3). A model never sees the raw database id;
+// Opaque aliases for stored clause and document record ids. A model never sees the raw database id;
 // code maps a cited alias back to the clause it names, deterministically and without a lookup table in the payload.
 export function opaqueClauseId(rawId) {
   return opaqueId('clause', boundedText(rawId, 200, 'clause id'));
@@ -1692,7 +1692,7 @@ export function sanitizeEvidenceTextForStorage(text, { maxBytes = 4_000, knownId
 }
 
 // ---------------------------------------------------------------------------
-// Branded gate output and sealed model input (ADR 0017)
+// Branded gate output and sealed model input
 // ---------------------------------------------------------------------------
 
 // The authority for "this text went through the gate" is membership in a module-private WeakSet, not the symbol:
@@ -1738,7 +1738,7 @@ export function gateText(text, { maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, knownId
   return mintGated(gated.text, { reasonCodeCount: gated.reasonCodes.length, inputBytes: Buffer.byteLength(text, 'utf8') });
 }
 
-// Household chat gate (ADR 0030). The household's own names are opened here, server-side, through `loadKnownIdentifiers`
+// Household chat gate. The household's own names are opened here, server-side, through `loadKnownIdentifiers`
 // (a household-scoped loader the composition root supplies); no caller passes names in and no prompt builder ever sees
 // them. Same redaction as every other text, plus: bare known first names, a three-digit pincode prefix, stable
 // {{PERSON_n}}-style tokens, a ciphertext refusal, and a rehydrate() that restores only the PERSON tokens of this call.
@@ -1888,7 +1888,7 @@ export function isSealedModelInput(value, task) {
   return Boolean(entry) && entry.task === task && entry.gateVersion === PRIVACY_EVIDENCE_GATE_VERSION && Object.isFrozen(value);
 }
 
-/** Counts-only gate summary of a sealed input (ADR 0017 D5): no digests, reason codes, placeholder kinds or text. */
+/** Counts-only gate summary of a sealed input: no digests, reason codes, placeholder kinds or text. */
 export function sealedInputCounts(value) {
   const entry = value !== null && typeof value === 'object' ? SEALED.get(value) : undefined;
   if (!entry) notAllowed('input', 'input is not sealed');

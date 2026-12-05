@@ -10,7 +10,7 @@ import {
   getPolicyParameterRegistry,
 } from '../../features/coverage-analysis/policy-parameter-registry.js';
 
-// Storage for policy document structuring (ADR 0006, PostgreSQL migrations 007 and 010) on the async
+// Storage for policy document structuring (PostgreSQL migrations 007 and 010) on the async
 // PostgreSQL interface (S3.2).
 // Models propose, deterministic code decides: this repository only records decisions already
 // made by deterministic code, never above `extracted_unverified` / `conflicting`, and proposals
@@ -151,7 +151,7 @@ function validateDecisions(decisions) {
     if (state === 'conflicting' && observations.length < 2) {
       throw decisionInvalid(`${name}: a conflicting decision needs at least two observations.`);
     }
-    // A model selection among differing readings (owner decision, ADR 0006) stays extracted_unverified and
+    // A model selection among differing readings (owner decision) stays extracted_unverified and
     // must name one of the decision's own quotes; every reading is still stored.
     const { selectedQuote } = decision;
     const selecting = reasonCode === 'model_selected_from_conflict';
@@ -323,7 +323,7 @@ export class PolicyStructuringRepository {
   constructor(database, { clock = () => new Date(), audit = null, coverageParameters = null, afterCommit = null, ...options } = {}) {
     if (!isDatabaseInterface(database)) throw new TypeError('A database is required.');
     this.database = database;
-    // Optional (householdId, documentId, sourceVersion, consentGrantId) hook run in a savepoint at the end of a new commit (ADR 0025).
+    // Optional (householdId, documentId, sourceVersion, consentGrantId) hook run in a savepoint at the end of a new commit.
     this.afterCommit = typeof afterCommit === 'function' ? afterCommit : null;
     this.clock = clock;
     this.audit = audit ?? new AuditRepository(database, { clock });

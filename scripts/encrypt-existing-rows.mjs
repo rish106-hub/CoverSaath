@@ -1,4 +1,4 @@
-// Seals plaintext rows written before column encryption (ADR 0013). Usage:
+// Seals plaintext rows written before column encryption. Usage:
 //   node --env-file-if-exists=.env.local scripts/encrypt-existing-rows.mjs [--dry-run] [--rotate] [--unseal [--include-e1] --i-understand-this-writes-plaintext] [--batch=200] [--allow-development-key]
 // Needs DATABASE_URL (run it as the table owner) and a real DATA_ENCRYPTION_KEY_BASE64: the key is required even outside production,
 // because this script writes durable data and the development key is public. --allow-development-key lifts that for a local

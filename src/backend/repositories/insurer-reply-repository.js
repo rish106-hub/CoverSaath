@@ -5,7 +5,7 @@ import { maskReplyText } from '../../features/insurer-reply/index.js';
 import { SETUP_CONSENT_REQUEST } from '../../contracts/holding-setup.js';
 import { fail, invalid, isDay, requireCollectionGrant, requirePerson, str } from './holdings-common.js';
 
-// Insurer replies (migration 083, ADR 0047): the text an owner pastes from their insurer's e-mail reply to a Depends answer. The question copy and
+// Insurer replies (migration 083): the text an owner pastes from their insurer's e-mail reply to a Depends answer. The question copy and
 // the reply text are health or policy content: sealed (AAD insurer_replies.<column>.<row id>), opened only here, and NEVER searched in SQL.
 // The reply is masked (src/features/insurer-reply/mask.js) before it is sealed. Provenance is always user_pasted and status extracted_unverified:
 // a reply never backs a verdict. Every read and write is the household OWNER's own; anyone else gets the same 404 as a missing reply. A write

@@ -103,7 +103,7 @@ export async function extractChunks({ chunks, registryVersion, call, consentChec
     if (!stop && (usage.inputTokens + estimateTokens(batch) > caps.maxInputTokensPerDocument || usage.outputTokens >= caps.maxOutputTokensPerDocument)) stop = 'token_cap';
     if (stop) { for (const chunk of batch) outcomes[chunk.id] = { status: 'skipped', reason: stop }; continue; }
     await consentCheck();
-    // The model only ever receives a sealed input: chunk text and titles must be GatedText (ADR 0017). A seal refusal is a
+    // The model only ever receives a sealed input: chunk text and titles must be GatedText. A seal refusal is a
     // server defect and propagates; it is never reported as a provider error.
     const input = sealModelInput(STRUCTURING_EXTRACT_TASK, {
       payload: {

@@ -8,7 +8,7 @@ import { VOYAGE_PROVIDER } from '../voyage/index.js';
 const PROVIDERS = Object.freeze(Object.fromEntries([ANTHROPIC_PROVIDER, GEMINI_PROVIDER, DEEPSEEK_PROVIDER, KIMI_PROVIDER, OPENAI_PROVIDER, VOYAGE_PROVIDER].map(p => [p.id, p])));
 
 // Routing by purpose is data, not code: ordered { provider, tier } preferences. `MODEL_PROVIDERS` (comma list, default
-// "anthropic") says which providers are enabled; the first enabled, configured entry wins. `embed` routes to Voyage (ADR 0031);
+// "anthropic") says which providers are enabled; the first enabled, configured entry wins. `embed` routes to Voyage;
 // enable it with MODEL_PROVIDERS=anthropic,voyage. Without VOYAGE_API_KEY it answers a typed unknown and embeddings are skipped.
 //
 // Chat-model order: Gemini first, then anthropic, openai, deepseek, kimi. A caller moves to the next entry only when the earlier one

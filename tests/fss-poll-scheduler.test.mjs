@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { startFssPollScheduler } from '../src/server/worker.js';
 import { readFssPollConfig } from '../src/server/config.js';
 
-// FSS handoff poll scheduler (ADR 0037, plan C2): interval calls, the off flag, error isolation, shutdown, config bounds.
+// FSS handoff poll scheduler (plan C2): interval calls, the off flag, error isolation, shutdown, config bounds.
 // Synthetic data only. No database: a fake service records calls. Timers are mocked, so no real waiting.
 
 const ON = Object.freeze({ REFERENCE_DATA_ENABLED: 'true', FSS_HANDOFF_ENABLED: 'true' });

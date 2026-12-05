@@ -16,7 +16,7 @@ import { OWN_DOCUMENT_CLAIM } from '../src/features/chat-answer-guard/own-docume
 import { OWN_DOCUMENT_CLAIM as VALIDATOR_CLAIM } from '../src/features/policy-digest/line-validator.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
-// Chat read path of the policy digest (ADR 0040, spec D, slice S7): a digest line answers where code has not, with the right framing, sources and
+// Chat read path of the policy digest (spec D, slice S7): a digest line answers where code has not, with the right framing, sources and
 // evidence; every other case falls back to today's path. Synthetic data only; the model is a local stub that records every prompt.
 // Needs PostgreSQL (TEST_DATABASE_URL).
 

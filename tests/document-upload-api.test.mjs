@@ -429,7 +429,7 @@ test('deletion is durably queued while storage is unconfigured and resumes after
   assert.equal(h.storedFiles().length, 0);
 });
 
-test('active PDF content is sanitised before storage and non-insurance text PDFs are rejected (ADR 0035)', postgresTestOptions(), async t => {
+test('active PDF content is sanitised before storage and non-insurance text PDFs are rejected', postgresTestOptions(), async t => {
   const h = await harness(t);
   const database = h.database;
   const app = await start({ database, env: h.env });
