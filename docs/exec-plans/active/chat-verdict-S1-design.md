@@ -1,6 +1,6 @@
 # S1 Verdict: design and task split (2026-12-02)
 
-Status: DRAFT, ready for builders once the owner answers the two open questions at the end (both have a pinned default, so builders do not need to wait). The decision record is ADR 0045 (`docs/reference/adr/0045-verdict-on-as-printed-schedule-facts.md`). Parent plan: `chat-verdict-2026-12-02.md`, S1 row. Red-team: `chat-verdict-2026-12-02-redteam.md`, "S1 Verdict" FILES.
+Status: DRAFT, ready for builders once the owner answers the two open questions at the end (both have a pinned default, so builders do not need to wait). Parent plan: `chat-verdict-2026-12-02.md`, S1 row. Red-team: `chat-verdict-2026-12-02-redteam.md`, "S1 Verdict" FILES.
 
 End user: an Indian family member asking in English or Hinglish, for example "Rs 9,000/day room for 2 days, full paid hoga?". They want: "Yes. Your room rent is covered at actuals, so there is no per-day cap on the room. As printed on your policy schedule, page 6." followed by "The final claim decision is your insurer's."
 
@@ -134,7 +134,7 @@ Worked example, arm B (the owner's case). The text is `Yes. Your room rent is co
 | One text everywhere | right after the guard call `:1328-1332` | `if (verdictAsk && guarded.released) text = guarded.card.answer;` (the drop branch already does this) |
 | Card builder | `chat-answer-card.js:buildTurnCardDraft` `:101`, verdict `:140-150`, card `:145-162` | new params `verdictLead = false`, `claimNote = false`. Headline and explanation are split from `text` as today. When `verdictLead` is set and the backing verdict is not `unknown`: `answer = \`${ANSWER_CARD_VERDICT_LEADS[verdict]} ${text}\``. When `claimNote` is set and the verdict is not `unknown`: `card.claimNote = FINAL_CLAIM_DECISION_LINE` and `answer += \`\n\n${FINAL_CLAIM_DECISION_LINE}\``. A card with neither keeps its exact shape (no `claimNote` key) |
 | `guardTurnAnswer` | `chat-answer-card.js:170-179` | pass the two params through. The headline retry keeps them |
-| Guard C9 | `chat-answer-guard/index.js:downgradeIfUnverified` `:187-203` | ADR 0045 D5 (the predicate is below). On a pass through as-printed, add the "Is this right?" action. On a downgrade, rewrite the lead prefix of `answer` from the old verdict's lead to the `depends` lead |
+| Guard C9 | `chat-answer-guard/index.js:downgradeIfUnverified` `:187-203` | (the predicate is below). On a pass through as-printed, add the "Is this right?" action. On a downgrade, rewrite the lead prefix of `answer` from the old verdict's lead to the `depends` lead |
 | Guard texts | `cardTexts` `:107-114` | push `card.claimNote` when it is a string (C5/C6/C7/C10 cover it) |
 | Contract | `answer-card.js:validateAnswerCardShape` `:43` | optional `claimNote`: when present it must `===` `FINAL_CLAIM_DECISION_LINE`, otherwise the error is `claim_note` |
 | Shared helper | `chat-v1-service.js:quoteHoldsValue` `:390-405` | move it unchanged to `src/features/insurance-rules/quote-holds-value.js`, and import it back in the service |
@@ -166,7 +166,7 @@ S2 only narrows `CLAIM_DECISION` (`chat-intent.js:85-90`) and its four call site
 
 ## Options considered
 
-- **Model-written verdict** (prompt v8 plus a schema field): rejected. It breaks the authority invariant and the exact-key validator; see ADR 0045.
+- **Model-written verdict** (prompt v8 plus a schema field): rejected. It breaks the authority invariant and the exact-key validator.
 - **Lead inside the code text before the card builder** (the service writes "Yes." itself): rejected. A C9 downgrade would leave "Yes." in the streamed text while the card says `depends`. Deriving the lead in the builder from the final verdict, with a guard rewrite on downgrade, keeps one source of truth.
 - **No switch, ship straight on**: rejected. About 60 test files hold verdict-shaped questions (scan of `tests/` on 2026-12-02), and several ban "check with your insurer" outright (`tests/chat-r3-fixes.test.mjs:35`, `tests/chat-family-pipeline.test.mjs:35`, `tests/unchecked-insurer-facts.test.mjs:206-208`, `tests/unchecked-insurer-chat.test.mjs:97`, `tests/chat-wording-sync.test.mjs:283,338`). The switch keeps all of them green unchanged and gives a one-line rollback.
 
@@ -246,7 +246,7 @@ Order: T0 → (T1 ∥ T2) → T3 → T4 ∥ T5 → T6 (optional). T7 runs only i
 
 ### T3 Wire the switch
 
-- FILES (edit): `src/backend/services/chat-v1-service.js` (every row of section 5's plug table that is in the service, plus the `quoteHoldsValue` import swap), `scripts/eval-chat-paths.mjs`, `docs/STATE.md` (flag table row after `:57`: `CHAT_VERDICT_ENABLED` | Code-owned verdict lead on coverage yes/no answers (ADR 0045)).
+- FILES (edit): `src/backend/services/chat-v1-service.js` (every row of section 5's plug table that is in the service, plus the `quoteHoldsValue` import swap), `scripts/eval-chat-paths.mjs`, `docs/STATE.md` (flag table row after `:57`: `CHAT_VERDICT_ENABLED` | Code-owned verdict lead on coverage yes/no answers).
 - `scripts/eval-chat-paths.mjs`:
   - `replayCorpus({ mode, corpus, env = {}, facts = null, clock = null })` merges `env` over `corpus.flags`;
   - CLI `node scripts/eval-chat-paths.mjs [--verdict] [--facts verdict-v1]`, written in the header usage line. With no flags the output is unchanged;
@@ -302,7 +302,7 @@ Order: T0 → (T1 ∥ T2) → T3 → T4 ∥ T5 → T6 (optional). T7 runs only i
 
 1. The as-printed pass needs every condition of the predicate in section 5. Try each one alone and check it is not enough (matrix in T1).
 2. No path other than `fact-verdict.js` can create a `fact_verdict:` rule id or `basis: 'as_printed'`. Grep: the model's output never reaches rule results; the memory and member paths build only `ped_waiting:`.
-3. `ida_wording` never passes, whatever basis or label. ADR 0036 D6 still holds for planning (`procedure-planning.js:13-16`).
+3. `ida_wording` never passes, whatever basis or label. This still holds for planning (`procedure-planning.js:13-16`).
 4. Owner only: non-owner turns have no facts (`chat-v1-service.js:436-440`), so they have no code verdict (T0 pin 9).
 5. Quote holds value: a page without the value in its quote gives `depends` (T0 pin 5).
 6. Lead consistency: the lead comes only from the final card verdict; a downgrade rewrites it; the service streams `guarded.card.answer`. Probe: the streamed `delta` text, the stored assistant text and `card.answer` are equal on every flag-on row.
@@ -314,4 +314,4 @@ Order: T0 → (T1 ∥ T2) → T3 → T4 ∥ T5 → T6 (optional). T7 runs only i
 ## Open questions for the owner (both have a pinned default)
 
 1. **Waiting period wording (D1 vs this design).** D1's example reads "Yes, your policy covers this, after the 3-year pre-existing wait (page 6)". The S1 brief says a waiting period not yet served gives "Depends - check with your insurer". The design follows the brief: a wait never makes something covered by itself, and the reason names the wait and its end date. Keep it that way?
-2. **Insurer coded exclusions (B6).** Today, for an IRDAI-coded exclusion, the text says "No — the insurer's wording lists this as an exclusion (page N)". Under ADR 0045 it becomes a `Depends` lead with that reason (the default). Or keep "No" as a card verdict through T7, which widens C9 to insurer text?
+2. **Insurer coded exclusions (B6).** Today, for an IRDAI-coded exclusion, the text says "No — the insurer's wording lists this as an exclusion (page N)". It becomes a `Depends` lead with that reason (the default). Or keep "No" as a card verdict through T7, which widens C9 to insurer text?

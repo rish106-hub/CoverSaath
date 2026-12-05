@@ -1,5 +1,5 @@
 #!/bin/bash
-# Gives the EC2 trial host its own PostgreSQL 17 with pgvector (migration 053) in a container on the same machine (ADR 0043), so the API runs
+# Gives the EC2 trial host its own PostgreSQL 17 with pgvector (migration 053) in a container on the same machine, so the API runs
 # without any external database secret. Lean MVO choice: no managed database cost, but no automatic backups;
 # use connect-db.sh instead to move to Supabase. Run as root: sudo /opt/coversaath/local-db.sh
 # Safe to run again: it keeps the existing data, password and encryption keys.

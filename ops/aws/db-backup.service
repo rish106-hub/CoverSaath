@@ -1,5 +1,5 @@
 [Unit]
-Description=CoverSaath nightly database backup to S3 (ADR 0043 addendum A6)
+Description=CoverSaath nightly database backup to S3
 After=docker.service
 Requires=docker.service
 

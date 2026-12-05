@@ -1,6 +1,6 @@
 # Payments test mode (Razorpay, Rs 199)
 
-This runbook is for the owner and a future operator. It covers how to set up, run, rotate and roll back test-mode payments for the Rs 199 policy slot. Decision record: [ADR 0042](../adr/0042-razorpay-payments-test-mode.md). Test mode only: no live key is ever used, and the backend refuses a live key.
+This runbook is for the owner and a future operator. It covers how to set up, run, rotate and roll back test-mode payments for the Rs 199 policy slot. Test mode only: no live key is ever used, and the backend refuses a live key.
 
 This file holds names only. Never write a key id, a secret or a webhook secret in this file, in a commit, in a chat message or in a log.
 

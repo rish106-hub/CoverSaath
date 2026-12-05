@@ -131,7 +131,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 **Backend**
 
 - [#302](https://github.com/rish106-hub/CoverSaath/pull/302) ops(aws): host hardening sources and per-host roles in the runbook
-- [#303](https://github.com/rish106-hub/CoverSaath/pull/303) docs: chat-quality plan, ADR 0044 draft, chat prompt v6 draft
+- [#303](https://github.com/rish106-hub/CoverSaath/pull/303) docs: chat-quality plan, chat prompt v6 draft
 - [#304](https://github.com/rish106-hub/CoverSaath/pull/304) test(chat): synthetic family fixtures and family eval set (S0)
 - [#305](https://github.com/rish106-hub/CoverSaath/pull/305) feat(documents): owner PDF view route (stage S4)
 - [#306](https://github.com/rish106-hub/CoverSaath/pull/306) feat(members): insured member extraction and holding_members store (stage S1)
@@ -192,8 +192,8 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 
 **Backend**
 
-- [#281](https://github.com/rish106-hub/CoverSaath/pull/281) docs(payments): ADR 0042 Razorpay test-mode payments and P1-P9 task split
-- [#282](https://github.com/rish106-hub/CoverSaath/pull/282) docs(payments): remove refunds from ADR 0042 and the P1-P9 split
+- [#281](https://github.com/rish106-hub/CoverSaath/pull/281) docs(payments): Razorpay test-mode payments and P1-P9 task split
+- [#282](https://github.com/rish106-hub/CoverSaath/pull/282) docs(payments): remove refunds and the P1-P9 split
 - [#283](https://github.com/rish106-hub/CoverSaath/pull/283) docs(evals): rewrite payments P1-P4 evals for the no-refund design
 - [#284](https://github.com/rish106-hub/CoverSaath/pull/284) feat(chat-eval): offline V08 harness with a stub model and a saved baseline (T6)
 
@@ -225,7 +225,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 
 **Backend**
 
-- [#243](https://github.com/rish106-hub/CoverSaath/pull/243) V08: policy digest (ADR 0040), chat answer quality fixes, eval harness
+- [#243](https://github.com/rish106-hub/CoverSaath/pull/243) V08: policy digest, chat answer quality fixes, eval harness
 - [#244](https://github.com/rish106-hub/CoverSaath/pull/244) Chat: schedule-question pointers (policy dates, nominee, add-ons, payout)
 - [#246](https://github.com/rish106-hub/CoverSaath/pull/246) Chat: strip identifiers from a question and answer the rest (W4b)
 - [#247](https://github.com/rish106-hub/CoverSaath/pull/247) Digest: looser section selection, honest fallback reasons, build failure codes (#240)
@@ -342,10 +342,10 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 
 **Backend**
 
-- [#182](https://github.com/rish106-hub/CoverSaath/pull/182) feat(policy-facts): show unchecked insurer facts (ADR 0036)
+- [#182](https://github.com/rish106-hub/CoverSaath/pull/182) feat(policy-facts): show unchecked insurer facts
 - [#183](https://github.com/rish106-hub/CoverSaath/pull/183) feat(fss): pull UIN pack on matched handoff, hourly poll, link and collate
 - [#184](https://github.com/rish106-hub/CoverSaath/pull/184) feat(passages): insurer wording passages from linked FSS pack (C4)
-- [#185](https://github.com/rish106-hub/CoverSaath/pull/185) feat(policy-md): insurer tier and guarded prose pass (C5, ADR 0039)
+- [#185](https://github.com/rish106-hub/CoverSaath/pull/185) feat(policy-md): insurer tier and guarded prose pass (C5)
 - [#187](https://github.com/rish106-hub/CoverSaath/pull/187) fix(security): resolve code-scanning alerts
 
 **Frontend**
@@ -400,9 +400,9 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 - [#166](https://github.com/rish106-hub/CoverSaath/pull/166) fix(fss): CI: product-name check and test secret literal
 - [#167](https://github.com/rish106-hub/CoverSaath/pull/167) fix(chat): fixed answer for policy number/UIN questions; log failed turns
 - [#168](https://github.com/rish106-hub/CoverSaath/pull/168) fix(chat): what is not covered lists the exclusion clauses
-- [#169](https://github.com/rish106-hub/CoverSaath/pull/169) feat(chat): optional router rewrites typo/Hinglish questions and routes history and scope (ADR 0038)
-- [#170](https://github.com/rish106-hub/CoverSaath/pull/170) feat(fss): fss_handoffs and holding_fss_links tables, repository, erasure (ADR 0037 step 3a)
-- [#171](https://github.com/rish106-hub/CoverSaath/pull/171) feat(fss): holding.fss_handoff job and signed notice receiver (ADR 0037 step 3b)
+- [#169](https://github.com/rish106-hub/CoverSaath/pull/169) feat(chat): optional router rewrites typo/Hinglish questions and routes history and scope
+- [#170](https://github.com/rish106-hub/CoverSaath/pull/170) feat(fss): fss_handoffs and holding_fss_links tables, repository, erasure (step 3a)
+- [#171](https://github.com/rish106-hub/CoverSaath/pull/171) feat(fss): holding.fss_handoff job and signed notice receiver (step 3b)
 - [#172](https://github.com/rish106-hub/CoverSaath/pull/172) Potential fix for code scanning alert no. 110: Server-side request forgery
 - [#173](https://github.com/rish106-hub/CoverSaath/pull/173) chore(ci): allowlist synthetic test secret in fss handoff test history
 - [#174](https://github.com/rish106-hub/CoverSaath/pull/174) Potential fix for code scanning alert no. 76: Uncontrolled data used in path expression
@@ -484,7 +484,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 **FSS**
 
 - [#1](https://github.com/rish106-hub/insurance-data-api/pull/1) B1: unify feature branches into one service
-- [#2](https://github.com/rish106-hub/insurance-data-api/pull/2) B5: ADR 0003 real public insurer data
+- [#2](https://github.com/rish106-hub/insurance-data-api/pull/2) B5: real public insurer data
 - [#3](https://github.com/rish106-hub/insurance-data-api/pull/3) feat(registry): real insurer registry importer (migration 020)
 - [#4](https://github.com/rish106-hub/insurance-data-api/pull/4) Real wordings fetch and ingest (B4)
 - [#5](https://github.com/rish106-hub/insurance-data-api/pull/5) feat(products): real product registry importer (B3)
@@ -532,10 +532,10 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 **Backend**
 
 - [#91](https://github.com/rish106-hub/CoverSaath/pull/91) chore(docs): delete completed and superseded plans
-- [#92](https://github.com/rish106-hub/CoverSaath/pull/92) feat(auth): web sessions, JWT access tokens, rotating refresh tokens (migration 045, ADR 0027)
-- [#93](https://github.com/rish106-hub/CoverSaath/pull/93) feat(sync): household change log, snapshot and batched push (migration 046, ADR 0028)
-- [#94](https://github.com/rish106-hub/CoverSaath/pull/94) feat(capture): person records and member details (migration 047, ADR 0026)
-- [#96](https://github.com/rish106-hub/CoverSaath/pull/96) feat(memory): holdings and household memory schema (migrations 048-052, ADR 0032)
+- [#92](https://github.com/rish106-hub/CoverSaath/pull/92) feat(auth): web sessions, JWT access tokens, rotating refresh tokens (migration 045)
+- [#93](https://github.com/rish106-hub/CoverSaath/pull/93) feat(sync): household change log, snapshot and batched push (migration 046)
+- [#94](https://github.com/rish106-hub/CoverSaath/pull/94) feat(capture): person records and member details (migration 047)
+- [#96](https://github.com/rish106-hub/CoverSaath/pull/96) feat(memory): holdings and household memory schema (migrations 048-052)
 - [#97](https://github.com/rish106-hub/CoverSaath/pull/97) feat(holdings): IDA reference fetch and insurer detection (S-A3)
 - [#98](https://github.com/rish106-hub/CoverSaath/pull/98) feat(model-gateway): provider routing, Anthropic adapter, redaction gate, provider_calls (S-A2)
 - [#99](https://github.com/rish106-hub/CoverSaath/pull/99) feat(holdings): collate, conflicts and pipeline orchestration (O-A4)
@@ -586,10 +586,10 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 
 **Backend**
 
-- [#82](https://github.com/rish106-hub/CoverSaath/pull/82) feat(reference): GET /api/v1/reference/products (import-only) + ADR 0021 accepted
+- [#82](https://github.com/rish106-hub/CoverSaath/pull/82) feat(reference): GET /api/v1/reference/products (import-only)
 - [#83](https://github.com/rish106-hub/CoverSaath/pull/83) feat(chat): deterministic cited chat v0 backend (P7a)
 - [#84](https://github.com/rish106-hub/CoverSaath/pull/84) feat(reference): IDA export v2 to reference-import-v1 converter
-- [#85](https://github.com/rish106-hub/CoverSaath/pull/85) feat(ops): clamd-ready container, required upload scanner, honest scanner errors, scale ADR
+- [#85](https://github.com/rish106-hub/CoverSaath/pull/85) feat(ops): clamd-ready container, required upload scanner, honest scanner errors, scale notes
 
 **Frontend**
 
@@ -609,7 +609,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 - [#77](https://github.com/rish106-hub/CoverSaath/pull/77) feat(queue): Postgres job queue and worker (migration 034)
 - [#78](https://github.com/rish106-hub/CoverSaath/pull/78) fix(db): policy_answers erasure scope, FK indexes, job_queue hardening (035-037)
 - [#79](https://github.com/rish106-hub/CoverSaath/pull/79) fix(auth): sign-in capacity uses live-expiry index, expires_at format check (039)
-- [#80](https://github.com/rish106-hub/CoverSaath/pull/80) feat(reference): import-only reference data and IDA contract test (ADR 0021)
+- [#80](https://github.com/rish106-hub/CoverSaath/pull/80) feat(reference): import-only reference data and IDA contract test
 - [#81](https://github.com/rish106-hub/CoverSaath/pull/81) fix(db): idempotency_keys household/case scope columns for erasure (migration 038)
 
 **Frontend**
@@ -630,7 +630,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 - [#62](https://github.com/rish106-hub/CoverSaath/pull/62) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
 - [#63](https://github.com/rish106-hub/CoverSaath/pull/63) fix(ai): Gemini smoke test dry-run default and live-run runbook (B2 prep)
 - [#64](https://github.com/rish106-hub/CoverSaath/pull/64) patch(ai-safety): branded GatedText, sealed model input, gate v10 (S2)
-- [#65](https://github.com/rish106-hub/CoverSaath/pull/65) docs(security): incident response, processor register, ADR 0018 (S6)
+- [#65](https://github.com/rish106-hub/CoverSaath/pull/65) docs(security): incident response, processor register (S6)
 - [#66](https://github.com/rish106-hub/CoverSaath/pull/66) fix(security): encrypt remaining sensitive columns at rest, migration 030 (D2)
 - [#67](https://github.com/rish106-hub/CoverSaath/pull/67) X1: insurance-data-api audit
 - [#68](https://github.com/rish106-hub/CoverSaath/pull/68) fix(ci): follow-up to Q1 (migration gate and secret scan)
@@ -739,7 +739,7 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 - [#23](https://github.com/rish106-hub/CoverSaath/pull/23) Improve Block 1 document selection and test fixture paths
 - [#24](https://github.com/rish106-hub/CoverSaath/pull/24) Potential fix for code scanning alert no. 11: Improper code sanitization
 - [#25](https://github.com/rish106-hub/CoverSaath/pull/25) Fix Sarvam live page shape, add parse-accuracy eval and Gemini field …
-- [#26](https://github.com/rish106-hub/CoverSaath/pull/26) Whole-document policy structuring (ADR 0006)
+- [#26](https://github.com/rish106-hub/CoverSaath/pull/26) Whole-document policy structuring
 - [#27](https://github.com/rish106-hub/CoverSaath/pull/27) fix: close table PII leaks to Gemini and separate conflicts from variations
 - [#28](https://github.com/rish106-hub/CoverSaath/pull/28) Potential fix for code scanning alert no. 23: Server-side request forgery
 - [#29](https://github.com/rish106-hub/CoverSaath/pull/29) Potential fix for code scanning alert no. 32: Incomplete string escaping or encoding

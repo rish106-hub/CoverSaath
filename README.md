@@ -131,7 +131,7 @@ sequenceDiagram
 
 ### Insurer reference (FSS handoff)
 
-Insurer wording comes from the FSS. The two services talk asynchronously (ADR 0037).
+Insurer wording comes from the FSS. The two services talk asynchronously.
 
 ```mermaid
 sequenceDiagram
@@ -147,19 +147,19 @@ sequenceDiagram
 ```
 
 - A handoff ends `matched`, `no_match`, `needs_review`, `unavailable` or `rights_blocked`; only `matched` yields a pack. An hourly poll re-drives lost notices and re-sends non-matched handoffs after 1, 3, 7, then every 14 days (max 8).
-- Insurer facts are shown labelled "not checked" (ADR 0036).
+- Insurer facts are shown labelled "not checked".
 - Code: `src/backend/services/fss-handoff-service.js`, `fss-reference-facts.js`, `reference-data-port.js`.
 
 ### Security model
 
-- Bearer-token auth: web sessions, JWT access tokens and rotating refresh tokens (ADR 0027); Google identity sessions from an allow-listed issuer.
+- Bearer-token auth: web sessions, JWT access tokens and rotating refresh tokens; Google identity sessions from an allow-listed issuer.
 - The API answers 403 to any `Host` other than loopback or a `PUBLIC_HOSTS` entry, and to any browser `Origin`. No CORS: the app calls the API only through the BFF.
 - Household ownership is checked on every protected read and write; every table has row-level security.
 - Every provider call passes the privacy gate (masks identifiers) and needs the household's current, exact consent for that provider, re-checked before the result is committed.
-- Sensitive columns are sealed (`enc1.`/`enc2.` envelopes, ADR 0013) and never searched in SQL; document bytes are stored encrypted.
+- Sensitive columns are sealed (`enc1.`/`enc2.` envelopes) and never searched in SQL; document bytes are stored encrypted.
 - Revoking consent erases derived data; every derived store has an erasure path and a test. Revoking analytics consent erases chat feedback and NPS state for the whole household.
 - Insurer replies are kept in a sealed `insurer_replies` store (migration 083) with masking (Devanagari and separator digits, dates, member prefixes) and an erasure path (#436).
-- Rate limits, model spend budget and evidence-claim guard are shared through PostgreSQL and fail closed (ADR 0014).
+- Rate limits, model spend budget and evidence-claim guard are shared through PostgreSQL and fail closed.
 - Every model call is recorded in `provider_calls` (counts, payload hash, `prompt_version`). Audit events are append-only and hash-chained.
 
 Details: [security](docs/reference/architecture/security.md), [processor register](docs/reference/architecture/processor-register.md), [data lifecycle](docs/reference/architecture/data-lifecycle.md), [DPDP purpose registry](docs/reference/architecture/dpdp-purpose-registry.md).
@@ -169,10 +169,10 @@ Details: [security](docs/reference/architecture/security.md), [processor registe
 **Chat ladder** (`src/backend/services/chat-v1-service.js`). A turn walks these steps in order and stops at the first that answers:
 
 1. **Declines first**: personal data, registry ids, pure claim-outcome asks, medical advice, other insurers, off-topic. Fixed sentence, no insurer wording.
-2. **Member and contact answers**: who is covered and the insurer's verified helpline from the confirmed member rows and contacts (`CHAT_CONTACT_MEMBERS_ENABLED`, ADR 0046).
-3. **Code answers from stored facts**: question bank, schedule facts, PED waiting rule, with a code-owned **verdict lead** (`CHAT_VERDICT_ENABLED`, ADR 0045).
+2. **Member and contact answers**: who is covered and the insurer's verified helpline from the confirmed member rows and contacts (`CHAT_CONTACT_MEMBERS_ENABLED`).
+3. **Code answers from stored facts**: question bank, schedule facts, PED waiting rule, with a code-owned **verdict lead** (`CHAT_VERDICT_ENABLED`).
 4. **Case questions** ("papa ka diabetic foot ulcer, claim milega?"): the coverage part is answered with verdict + reason + page, then "The final claim decision is your insurer's." Story words are stripped for retrieval and an over-cap bill pulls in sum insured, restoration and bonus facts (`CHAT_CASE_RETRIEVAL_ENABLED`).
-5. **Router + model**: the router rewrites typo and Hinglish questions (`CHAT_ROUTER_ENABLED`, ADR 0038); retrieval ranks own-PDF and insurer lines; the model writes the answer from the grounded prompt.
+5. **Router + model**: the router rewrites typo and Hinglish questions (`CHAT_ROUTER_ENABLED`); retrieval ranks own-PDF and insurer lines; the model writes the answer from the grounded prompt.
 6. **Answer guard**: every quote must be verbatim, every number found in the sources, no identifier echoed. A failing answer is dropped for the code answer or an honest "not in your documents".
 
 Each turn stores its outcome (verdict, fallback reason) on the turn row; thumbs feedback and a once-per-adult NPS prompt sit behind `CHAT_FEEDBACK_ENABLED`. Every feedback and NPS write needs analytics consent, re-checked under the household lock; without it the route answers 403 `CONSENT_REQUIRED` (#437, #444).
@@ -187,8 +187,8 @@ Multi-policy chat labels each model slot with the catalogue plan name; an unsafe
 - **Registry snapshot**: a stale registry snapshot is still served while a deduplicated refresh is queued (TTL 24 h), so new FSS products become visible; the chunk export reports chunks dropped past `MAX_CHUNKS` (3000) instead of dropping them silently (#435, #434).
 - **DeepSeek and Kimi** are China-hosted and stay off until legal review. **FOR LEGAL REVIEW.**
 - **Embeddings** (Voyage) are not configured in production; retrieval is keyword-based.
-- **Household cover memory** (ADR 0041): one owner-only file per household composed by code on demand from every policy's stored rows.
-- **Policy digest** (ADR 0040, off): one model call per holding merges insurer pack and own PDF into a sealed digest.
+- **Household cover memory**: one owner-only file per household composed by code on demand from every policy's stored rows.
+- **Policy digest** (off): one model call per holding merges insurer pack and own PDF into a sealed digest.
 
 ## 4. Feature flags
 
@@ -240,7 +240,7 @@ Legacy `knowvia` names (variables, database values) stay until a compatibility p
 
 ## 6. Deploy
 
-Production is AWS only (ADR 0043). Every deploy needs explicit owner approval and follows [the AWS runbook](docs/reference/runbooks/aws-ec2.md):
+Production is AWS only. Every deploy needs explicit owner approval and follows [the AWS runbook](docs/reference/runbooks/aws-ec2.md):
 
 1. `ssh coversaath-syd 'sudo systemctl start db-backup.service'` (backup first).
 2. `git archive --format=tar.gz origin/main | ssh coversaath-syd 'sudo tar -xzf - -C /opt/coversaath/src'`, then build the `coversaath-api` image on the host.
@@ -334,7 +334,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 | 2026-12-01 | Verdict plan S0 replay (#374), S1 code-owned Yes / No / Depends (#385), S2 case questions with the claim line (#386), S4 helpline and members from memory (#375, #364); setup v2 with declared conditions (#348, #357, #359, #363), cover profile route (#371); medical, off-topic and nominee declines (#365); slow model never times out a turn (#333-#336); failed model calls settle at real usage (#350); CI 8 shards, docs-only skip, pinned review workflows (#366, #376, #377); keep-reference repo cleanup (#370) | Flat redesign on canvas v6 and art-direction tokens (#137-#144); setup v2 and cover-profile BFF (#136); full answer cards in the BFF (#135); guarded helpline under chat answers (#145) | — |
 | 2026-11-30 | Chat quality stage S3: insured members store (#306), mandatory setup and PED waiting rule (#314), family answers and prompt v6 (#315-#326), page links and evidence spans (#319, #321, #330, #331); owner PDF view (#305); AWS host hardening (#302) | — | — |
 | 2026-11-28 / 29 | Production moved to AWS: EC2 API + FSS hosts, local PostgreSQL, nightly S3 backups (#293-#300); Razorpay test-mode payments for the Rs 199 slot (#288, #301); code-only question bank (#292); lay and procedure questions reach insurer lines (#285, #290) | Flat redesign of the signed-in app, phase 1 (#131) | S3 signing with the EC2 instance role (#36) |
-| 2026-11-25 / 27 | V08: policy digest (ADR 0040), answer-quality fixes, eval harness (#243-#259); privacy gate v12-v13 (#248, #251, #260); grounded-v5 prompt (#264); answer guard false drops (#266); health check and alerts (#262, #267); household cover memory and memory-first (#273, #274, #277, #280); payments ADR 0042 (#281-#283); offline V08 harness (#284) | Policy view tiers and citations (#100); token lock (#101); chat per-turn states (#103); loading, empty and error states (#111, #122, #125); a11y and mobile perf (#113-#124, #128); cover memory page (#127) | Room rent "At Actuals" in the pack (#34); lint and CI gates (#32, #35) |
+| 2026-11-25 / 27 | V08: policy digest, answer-quality fixes, eval harness (#243-#259); privacy gate v12-v13 (#248, #251, #260); grounded-v5 prompt (#264); answer guard false drops (#266); health check and alerts (#262, #267); household cover memory and memory-first (#273, #274, #277, #280); payments (#281-#283); offline V08 harness (#284) | Policy view tiers and citations (#100); token lock (#101); chat per-turn states (#103); loading, empty and error states (#111, #122, #125); a11y and mobile perf (#113-#124, #128); cover memory page (#127) | Room rent "At Actuals" in the pack (#34); lint and CI gates (#32, #35) |
 | 2026-11-22 / 23 | Insurer terms attach reliably, wording sent to the model (#231); owner confirms readings (#221, #222); readiness fails on unapplied migration (#225); chat turn deadline (#220); FSS handoff redrive, backfill, pack cache (#189, #191, #213); relationship aliases (#188, #190) | Retry on chat timeout (#90); Confirm action for readings (#91) | UIN pins one version, name aliases (#27) |
 | 2026-11-17 / 21 | Real-policy end to end (#154); chat per-topic answers and honest not-found (#156-#168); chat source router (#169, #179, #180); FSS handoff v1, signed notice, pack pull, insurer passages, unchecked insurer facts, policy.md insurer tier (#165-#185) | Real data on every screen, no sample content (#54, #61-#69); chat timeouts (#60, #74); insurer wording tier and waiting state (#70) | UIN pack route (#18), handoff v1 with signed notice (#20), fact-check sampler (#21), hosting (#25), README (#26) |
 | 2026-11-09 / 15 | Deterministic cited chat v0 (#83); policy profile and facts (#88-#90); auth sessions and JWT (#92); sync (#93); person records (#94); memory schema, Voyage embeddings, chat v1 (#96, #102); model gateway and provider adapters (#98, #119, #120, #123); holdings pipeline, declarations, hospitals, analytics outbox (#97-#106); answer-card contract and guard (#138, #145); intake question catalogue v1 (#139, #142); Gnani voice adapter (#140); Rs 199 payment slot (#153) | Chat with Gnani STT (#21); real upload workflow (#23); app screens and BFF (#33-#39); end-to-end journey (#40-#49); Razorpay second policy (#50) | Real insurer and product registries (#3, #5), wordings ingest (#4), document store (#7), extraction v1 and parsing v2 (#9, #12), golden UINs (#13-#16) |
@@ -348,7 +348,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 - Roadmap: [docs/PLAN.md](docs/PLAN.md)
 - Handoff: [docs/HANDOFF.md](docs/HANDOFF.md)
 - Build specs and evals: [docs/build/](docs/build/)
-- Frozen reference (architecture, runbooks, contracts): [docs/reference/README.md](docs/reference/README.md). ADRs were deleted from the tree on 2026-12-03 except 0047; the "ADR 00NN" references in this file point to git history, and the reference index shows how to read one
+- Frozen reference (architecture, runbooks, contracts): [docs/reference/README.md](docs/reference/README.md).
 - Full changelog: [CHANGELOG.md](CHANGELOG.md)
 
 ## License

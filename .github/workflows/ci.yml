@@ -89,7 +89,7 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    # Throwaway PostgreSQL for tests only (ADR 0004 D1, D9). Trust auth is
+    # Throwaway PostgreSQL for tests only. Trust auth is
     # reachable only from this job's runner; it holds synthetic data only.
     services:
       postgres:
@@ -136,7 +136,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-    # Throwaway PostgreSQL for tests only (ADR 0004 D1, D9). Trust auth is
+    # Throwaway PostgreSQL for tests only. Trust auth is
     # reachable only from this job's runner; it holds synthetic data only.
     services:
       postgres:

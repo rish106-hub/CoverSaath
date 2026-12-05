@@ -1,17 +1,17 @@
 # Runbook: Fly.io deployment (knowvia-api)
 
-> **Retired 2026-11-28.** Production moved to AWS (ADR 0043 addendum). Use `docs/runbooks/aws-ec2.md` for every production task. This file is kept as history only; do not run any step below.
+> **Retired 2026-11-28.** Production moved to AWS. Use `docs/runbooks/aws-ec2.md` for every production task. This file is kept as history only; do not run any step below.
 
-Decision record: ADR 0011 D9 (amended 2026-11-06). Synthetic data only until the residency decision (D8) is made.
+Synthetic data only until the residency decision (D8) is made.
 
 Every step marked **OWNER APPROVAL REQUIRED** deploys, changes a remote system, changes a secret, or can cost money. An agent prepares these steps and does not run them. Steps without the marker are read-only or local.
 
 ## State (2026-11-06, plan P1)
 
 - Prepared, not deployed. `fly.toml` now describes the target: region `sin` (owner decision: Fly has no Mumbai region and Singapore is the nearest), two `shared-cpu-2x` machines with 3 GB each (clamd on, see Real workflow), no volume, no document file path.
-- Document bytes live in PostgreSQL (ADR 0013 D8, `DOCUMENT_STORAGE_BACKEND=database`, which is also the code default). Verified in code: `src/server/create-server.js` builds the database store as the primary and the filesystem store only as a read fallback, and `src/features/input/encrypted-local-storage.js` creates its directory only on a write. With the volume gone, nothing is written to disk.
-- Shared through PostgreSQL, so two machines enforce one limit (ADR 0014 D7 to D9, migrations 023 and 032): the request limit, the per-adult session, user-data, sync and person-record limits, the model spend cap (fails closed when the database is down) and the evidence claim guard.
-- Still per process (duplicate work, never corruption): the evidence in-flight cap in `policy-evidence-service.js` (memory protection, not money) and the document scan worker. The scanner is now on in `fly.toml` (ADR 0022); before that change every upload stayed quarantined.
+- Document bytes live in PostgreSQL (`DOCUMENT_STORAGE_BACKEND=database`, which is also the code default). Verified in code: `src/server/create-server.js` builds the database store as the primary and the filesystem store only as a read fallback, and `src/features/input/encrypted-local-storage.js` creates its directory only on a write. With the volume gone, nothing is written to disk.
+- Shared through PostgreSQL, so two machines enforce one limit (to D9, migrations 023 and 032): the request limit, the per-adult session, user-data, sync and person-record limits, the model spend cap (fails closed when the database is down) and the evidence claim guard.
+- Still per process (duplicate work, never corruption): the evidence in-flight cap in `policy-evidence-service.js` (memory protection, not money) and the document scan worker. The scanner is now on in `fly.toml`; before that change every upload stayed quarantined.
 - App `knowvia-api` and volume `coversaath_data` (1 GB, syd) exist from October; no machine has ever run, so the volume holds nothing. Secrets staged on the app: `DATABASE_URL`, `DOCUMENT_ENCRYPTION_KEY_BASE64`, `KNOWVIA_BOOTSTRAP_TOKEN`. Not yet set: `DATA_ENCRYPTION_KEY_BASE64` (required in production; without it the server stops at startup), `KNOWVIA_IDENTITY_TOKEN`, `IDENTITY_ISSUERS`.
 - The Dockerfile has never been built. Every October `fly deploy` failed with a Fly API 503.
 
@@ -28,9 +28,9 @@ Two different URLs, two different jobs.
 | Job | Connection | Why |
 | --- | --- | --- |
 | API runtime (`DATABASE_URL` Fly secret) | Supabase session pooler, port **5432**, user `postgres.<project_ref>` (as set on prod, checked 2026-11-23; the transaction pooler on 6543 stays an option once the probe below passes) | Two machines with a pool of 10 each (`pool.js` default) is 20 pooler client connections; the Supabase plan limit is not measured. |
-| Migrations (`npm run db:init`) | Direct host, or the session pooler on port **5432** | `migrate.js` takes a session-level `pg_advisory_lock` and runs `set_config(..., false)`; both break on a transaction pooler. The direct host is IPv6-only (ADR 0011 D3), so from an IPv4-only machine use the session pooler. |
+| Migrations (`npm run db:init`) | Direct host, or the session pooler on port **5432** | `migrate.js` takes a session-level `pg_advisory_lock` and runs `set_config(..., false)`; both break on a transaction pooler. The direct host is IPv6-only, so from an IPv4-only machine use the session pooler. |
 
-Why the runtime may use the transaction pooler: every runtime advisory lock is `pg_advisory_xact_lock` inside a transaction (`locks.js`, `db.js`), the pool uses no named prepared statements, no `LISTEN` or `NOTIFY`, and no session state. ADR 0011 D3 required session mode because of earlier lock designs; the migration lock is now the only session lock.
+Why the runtime may use the transaction pooler: every runtime advisory lock is `pg_advisory_xact_lock` inside a transaction (`locks.js`, `db.js`), the pool uses no named prepared statements, no `LISTEN` or `NOTIFY`, and no session state. required session mode because of earlier lock designs; the migration lock is now the only session lock.
 
 One risk is not yet proven: `pool.js` sets `statement_timeout`, `lock_timeout` and `idle_in_transaction_session_timeout` as connection startup options (`-c ...`). A pooler may ignore or reject startup options, which would silently remove those timeouts. The probe checks this:
 
@@ -64,7 +64,7 @@ The URL is typed into the command and not saved to a file; `database.mjs` prints
 Aim: prove the Dockerfile, the two-machine behaviour, the pooler and the k6 script before production. All creation steps need **OWNER APPROVAL REQUIRED** (a new Fly app and a new database can cost money).
 
 1. Separate Fly app `knowvia-api-staging`, region `sin`, a copy of `fly.toml` kept outside git or as `fly.staging.toml` with only these differences: `app`, `PUBLIC_HOSTS = "knowvia-api-staging.fly.dev"`, the health check `Host` header, and `API_RATE_LIMIT_PER_MINUTE = "6000"` so the 50 requests per second k6 run is not answered 429 (default is 600 per client address).
-2. Separate database, never the production one: a second database in the same Supabase project created like `coversaath` (libc `C` collation, ADR 0011 D2), for example `coversaath_staging`, or a separate project. Same project is cheaper but shares pooler and compute with production; separate is safer. Owner chooses.
+2. Separate database, never the production one: a second database in the same Supabase project created like `coversaath` (libc `C` collation), for example `coversaath_staging`, or a separate project. Same project is cheaper but shares pooler and compute with production; separate is safer. Owner chooses.
 3. Separate secrets, generated fresh: `DATABASE_URL`, `DOCUMENT_ENCRYPTION_KEY_BASE64`, `DATA_ENCRYPTION_KEY_BASE64`, `KNOWVIA_BOOTSTRAP_TOKEN`. Never reuse a production secret.
 4. Deploy staging, then run Verify, the pooler probe and the k6 script (`scripts/load/k6-50rps.js`, Q2). Staging deploy command (never the production one below):
 
@@ -112,14 +112,14 @@ Dockerfile build (including clamd, the signature download and `docker/entrypoint
 
 ## Operate
 
-- Two machines is the supported shape. Do not scale past two before the scan worker moves to the database (the request limit, the per-adult service limits, model budget and evidence claim guard are already shared through the database, migrations 023 and 032, ADR 0014 D9).
+- Two machines is the supported shape. Do not scale past two before the scan worker moves to the database (the request limit, the per-adult service limits, model budget and evidence claim guard are already shared through the database, migrations 023 and 032).
 - The scanner is enabled in `fly.toml` (3 GB machines, `DOCUMENT_SCAN_MODE=clamd`, `DOCUMENT_SCAN_REQUIRED=true`). Redeploy at least weekly so the baked-in signatures never age past what the runtime updater (freshclam) can replace; watch `fly logs` for `freshclam_stopped` loops.
 - Rotate the Supabase password (it was pasted into chat twice), update `DATABASE_URL` in `.env.local` and with `fly secrets set` (**OWNER APPROVAL REQUIRED**), then move the runtime to a least-privilege role.
 - Abandon: `fly apps destroy knowvia-api` removes the app, volume and secrets. Destructive; needs explicit owner approval.
 
 ## Real workflow: scan, OCR (Sarvam), structuring (Gemini)
 
-Decision record: [ADR 0022](../adr/0022-production-upload-scan-and-scale-path.md). Load plan: [load-soak.md](load-soak.md). Every command below is **OWNER APPROVAL REQUIRED** (secrets, deploys, paid resources); an agent prepares them and does not run them.
+Load plan: [load-soak.md](load-soak.md). Every command below is **OWNER APPROVAL REQUIRED** (secrets, deploys, paid resources); an agent prepares them and does not run them.
 
 What an upload goes through, in order:
 
@@ -169,11 +169,11 @@ Verify (synthetic documents only):
 
 Rollback of this step: `fly secrets unset SARVAM_OCR_ENABLED POLICY_STRUCTURING_ENABLED -a knowvia-api` turns the paid features off; reverting `fly.toml` to `DOCUMENT_SCAN_MODE=disabled`, removing `DOCUMENT_SCAN_REQUIRED` and redeploying turns the scanner off (pending documents stay quarantined).
 
-## Activity events and shared limits (ADR 0014)
+## Activity events and shared limits
 
 - Production (`NODE_ENV=production` in the Dockerfile) needs the secret `DATA_ENCRYPTION_KEY_BASE64` (32 bytes, base64; name only) because activity events seal their payloads. Without it the server stops at startup. To boot without it, set both `APP_EVENTS_ENABLED=false` and `RATE_LIMIT_BACKEND=memory` (the database rate limiter also needs the key).
 - `APP_EVENTS_RETENTION_DAYS` (default 30) sets how long events live; the server purges expired rows hourly. Retention is a draft for legal review.
-- `RATE_LIMIT_BACKEND`, `MODEL_BUDGET_BACKEND` and `EVIDENCE_CLAIM_BACKEND` default to `database` (migrations 023 and 032, ADR 0014 addendum): the request limit, the model spend cap and the evidence-question claim (an expiring lease) hold across machines and restarts. `RATE_LIMIT_BACKEND` also covers the per-adult service limits (sessions, user data, sync, person records; ADR 0014 D9). If the database errors, these limiters refuse (fail closed, ADR 0014 D11). `memory` turns one off and is for tests only. The scan worker is still per process (duplicate work, not corruption).
+- `RATE_LIMIT_BACKEND`, `MODEL_BUDGET_BACKEND` and `EVIDENCE_CLAIM_BACKEND` default to `database` (migrations 023 and 032): the request limit, the model spend cap and the evidence-question claim (an expiring lease) hold across machines and restarts. `RATE_LIMIT_BACKEND` also covers the per-adult service limits (sessions, user data, sync, person records). If the database errors, these limiters refuse (fail closed). `memory` turns one off and is for tests only. The scan worker is still per process (duplicate work, not corruption).
 - Run `npm run db:init` against the hosted database before the first deploy that includes migrations 022 to 024, then check `GET /api/v1/ready`.
 
 ## Job worker in the same container (2026-11-12)
@@ -197,6 +197,6 @@ Chat answers, intent classification and fact extraction route gemini, then anthr
 
 - Code: list releases with `fly releases -a knowvia-api`, then redeploy the previous image with `fly deploy --image <previous image reference> -a knowvia-api` (**OWNER APPROVAL REQUIRED**), or stop machines with `fly machine stop <id>`.
 - Configuration: revert `fly.toml` with git and redeploy. Reverting to the old file would also need a volume attached to a machine (`[[mounts]]`), which is why the volume is kept until the database store is verified.
-- Documents: an image older than ADR 0013 cannot read blobs stored in the database. Roll back only to an image that has `DOCUMENT_STORAGE_BACKEND`. All data is synthetic.
+- Documents: an image older than cannot read blobs stored in the database. Roll back only to an image that has `DOCUMENT_STORAGE_BACKEND`. All data is synthetic.
 - Pooler: if the probe or the first deploy shows a pooler problem, set `DATABASE_URL` back to the session pooler (port 5432) with `fly secrets set` (**OWNER APPROVAL REQUIRED**); no code change is needed.
 - Data: the database schema is expand-only, so no data rollback is needed; no real data exists.

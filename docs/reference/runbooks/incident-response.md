@@ -1,23 +1,23 @@
 # Runbook: personal data breach and incident response (S6)
 
-Status: DRAFT, prepared 2026-11-07 from the repository at `main` 23ab6d6 and the docs of sibling branches named below. CoverSaath holds synthetic data only today (ADR 0011 D8). This runbook must be in place, reviewed and drilled before any real Indian health data is accepted.
+Status: DRAFT, prepared 2026-11-07 from the repository at `main` 23ab6d6 and the docs of sibling branches named below. CoverSaath holds synthetic data only today. This runbook must be in place, reviewed and drilled before any real Indian health data is accepted.
 
 **FOR LEGAL REVIEW.** Every statement about the Digital Personal Data Protection Act, 2023 (DPDP Act), the DPDP Rules, CERT-In directions or any other law in this file is an engineering reading, not legal advice and not final. Deadlines, thresholds, report contents and who must be told are to be confirmed by counsel, including whether and from when each provision is in force.
 
-Companion documents: [processor register](../architecture/processor-register.md), [ADR 0018](../adr/0018-privacy-risk-acceptance.md), [security model](../architecture/security.md), [data architecture](../architecture/data.md), [Fly deploy runbook](fly-deploy.md).
+Companion documents: [processor register](../architecture/processor-register.md), [security model](../architecture/security.md), [data architecture](../architecture/data.md), [Fly deploy runbook](fly-deploy.md).
 
 Related, on unmerged branches (refer to them by name; they are not in this checkout):
 
 - `docs/runbooks/db-roles.md` (branch `fix/s1-roles`): least-privilege database roles and the Supabase password rotation cutover.
 - `docs/runbooks/secret-hygiene.md` (branch `fix/s1-roles`): secret findings, rotation order, history purge plan.
-- `docs/adr/0016-structured-logging-and-error-reporting.md` and `docs/runbooks/observability.md` (branch `patch/m1-logging`): pino logs and Sentry error reporting.
+- and `docs/runbooks/observability.md` (branch `patch/m1-logging`): pino logs and Sentry error reporting.
 - `docs/architecture/data-lifecycle.md` (branch `patch/s3-erasure`): household erasure, export, tombstones and the retention sweep.
 
 ## 1. Scope and definitions
 
 - **Incident:** any event that threatens the confidentiality, integrity or availability of CoverSaath systems or data, including a near miss.
-- **Personal data breach (DPDP Act s2(u), FOR LEGAL REVIEW):** any unauthorised processing of personal data, or accidental disclosure, acquisition, sharing, use, alteration, destruction or loss of access to personal data, that compromises its confidentiality, integrity or availability. Engineering reading: loss of availability (for example a lost encryption key, ADR 0013 "Cost") can be a breach, not only a leak.
-- **In scope data:** everything listed in the [processor register](../architecture/processor-register.md): household identity (names, dates of birth, contact e-mail and phone), consent records, insurance documents and their OCR text, clauses, answers and evidence facts, profile answers, locations and preferences (ADR 0015), sessions and identities, app events, audit events, and the website waitlist (email, first name; ADR 0011 Consequences).
+- **Personal data breach (DPDP Act s2(u), FOR LEGAL REVIEW):** any unauthorised processing of personal data, or accidental disclosure, acquisition, sharing, use, alteration, destruction or loss of access to personal data, that compromises its confidentiality, integrity or availability. Engineering reading: loss of availability (for example a lost encryption key, "Cost") can be a breach, not only a leak.
+- **In scope data:** everything listed in the [processor register](../architecture/processor-register.md): household identity (names, dates of birth, contact e-mail and phone), consent records, insurance documents and their OCR text, clauses, answers and evidence facts, profile answers, locations and preferences, sessions and identities, app events, audit events, and the website waitlist (email, first name).
 - **Synthetic-only period:** while only synthetic data exists, an exposure of synthetic data is not a personal data breach. Run the full process anyway as a drill, and check first whether any real data is present (the website waitlist is the most likely place; confirm with the owner).
 
 ## 2. Roles
@@ -40,18 +40,18 @@ What exists in `main` today, and what is pending:
 
 | Source | What it shows | State |
 | --- | --- | --- |
-| `app_events` table (ADR 0014) | Per-request metadata: route template, status, error code, provider outcome, latency, cost, household and adult ids; client address as a keyed hash. Look for spikes in 401, 403, 404, 429 and `FIELD_ACCESS_REQUIRED`. | In `main`. Retention `APP_EVENTS_RETENTION_DAYS` (default 30). Purged hourly. |
+| `app_events` table | Per-request metadata: route template, status, error code, provider outcome, latency, cost, household and adult ids; client address as a keyed hash. Look for spikes in 401, 403, 404, 429 and `FIELD_ACCESS_REQUIRED`. | In `main`. Retention `APP_EVENTS_RETENTION_DAYS` (default 30). Purged hourly. |
 | `audit_events` table | Append-only, hash-chained state changes (consent, documents, erasure, user data), counts and ids only. | In `main`. **Gap:** no code verifies the hash chain (security.md Known gaps). |
-| `GET /api/v1/ready` and `npm run db:init` | Schema validator: `tablesWithoutRls`, `apiRoleGrants`, critical triggers. A failure can mean the Data API shield (ADR 0011 D10) was weakened. | In `main`. Detail is loopback only. |
+| `GET /api/v1/ready` and `npm run db:init` | Schema validator: `tablesWithoutRls`, `apiRoleGrants`, critical triggers. A failure can mean the Data API shield was weakened. | In `main`. Detail is loopback only. |
 | Supabase advisors (security and performance) and Supabase logs (Postgres, pooler, API) | RLS off, exposed functions, unusual connections, failed logins. Read through the dashboard or the Supabase MCP (`get_advisors`, `query_logs`). | Available; log window per Supabase plan (UNVERIFIED). |
-| Fly logs (`fly logs -a knowvia-api --no-tail`) and Fly proxy access logs | Process output, crashes, request URLs. Note: `GET .../passages?q=` carries the query in the URL (ADR 0012 D9), so proxy logs may hold passage text taken from a user's own policy. Treat Fly logs as personal data (section 6). | No machine deployed yet. Fly keeps stdout only for a short window (UNVERIFIED length). |
-| pino request logs and Sentry | Request ids, error codes, sanitised stack frames, no personal data by design. | Branch `patch/m1-logging` (ADR 0016), not merged. Sentry off unless `SENTRY_DSN` is set. |
+| Fly logs (`fly logs -a knowvia-api --no-tail`) and Fly proxy access logs | Process output, crashes, request URLs. Note: `GET .../passages?q=` carries the query in the URL, so proxy logs may hold passage text taken from a user's own policy. Treat Fly logs as personal data (section 6). | No machine deployed yet. Fly keeps stdout only for a short window (UNVERIFIED length). |
+| pino request logs and Sentry | Request ids, error codes, sanitised stack frames, no personal data by design. | Branch `patch/m1-logging`, not merged. Sentry off unless `SENTRY_DSN` is set. |
 | Vercel runtime logs and deployment events | BFF errors, sign-in failures, unexpected deployments or environment variable changes. | Website repository; not inspected for this runbook. |
 | GitHub: secret scanning, Dependabot, CodeQL, dependency review; `gitleaks git .` locally | Leaked keys, vulnerable dependencies. | CI in `main`; gitleaks not in CI (secret-hygiene.md). |
 | Provider dashboards and bills (Google Gemini, Sarvam, Supabase, Fly, Vercel) | Spend or usage you did not cause means a leaked key. Model spend is also capped by `ORCHESTRATION_*_BUDGET_USD`. | Manual check. |
 | External reports | Data principals (grievance contact), `SECURITY.md` disclosures, a processor's breach notice, CERT-In. | Grievance contact not yet published. |
 
-Not present (do not assume): no alerting, no metrics dashboard, no Grafana (later task M2), no PostHog in any checked-out code, no intrusion detection, no WAF on the Fly plan (ADR 0011 D9).
+Not present (do not assume): no alerting, no metrics dashboard, no Grafana (later task M2), no PostHog in any checked-out code, no intrusion detection, no WAF on the Fly plan.
 
 ## 4. Triage and severity
 
@@ -71,7 +71,7 @@ Triage questions (answer in the timeline, facts and assumptions kept separate):
 3. Is it still happening? Is the credential still valid?
 4. Confidentiality, integrity or availability, or several?
 5. Which consent grants cover the affected data, and what was the stated purpose?
-6. Is ciphertext alone exposed (database dump without the key, ADR 0013) or plaintext? Note: plain columns still exist (ADR 0013 D3 "not sealed": dates of birth, `relationship_label`, `policy_answers.question`, parameter values, workflow tasks, audit and outbox JSON).
+6. Is ciphertext alone exposed (database dump without the key) or plaintext? Note: plain columns still exist ("not sealed": dates of birth, `relationship_label`, `policy_answers.question`, parameter values, workflow tasks, audit and outbox JSON).
 
 FOR LEGAL REVIEW: the DPDP Act has no harm threshold for notification as read here; a breach of encrypted data may still need notice. Severity guides urgency, not whether to notify.
 
@@ -82,13 +82,13 @@ Do the cheapest reversible action first. Capture evidence (section 6) before any
 ### Global kill switches (backend)
 
 - **Stop public traffic (primary):** `fly scale count 0 -a knowvia-api`, or `fly machine stop <machine-id> -a knowvia-api` (`fly machines list -a knowvia-api` for the id). This works at once and does not depend on app config. `fly.toml` sets `auto_start_machines = false`, so a stopped machine stays stopped until `fly machine start`. UNVERIFIED: whether `fly scale count 0` destroys the machine (the `coversaath_data` volume is kept either way); prefer `fly machine stop` when you want to restart the same machine, and record the machine id first.
-- **Stop public traffic (secondary, softer):** empty `PUBLIC_HOSTS` (`src/server/config.js` then yields no public hosts, so the API answers only loopback and returns 403 to every public `Host`; ADR 0011 D9). Caveats: `fly.toml` health check sends `Host: knowvia-api.fly.dev`, so once `PUBLIC_HOSTS` is empty the check gets 403 and fails; a deploy that waits for healthy checks may fail and leave the old release (still serving public traffic) running. `PUBLIC_HOSTS` is set in `fly.toml` `[env]`; whether a `fly secrets set PUBLIC_HOSTS=...` overrides an `[env]` value, and whether Fly accepts an empty secret, is UNVERIFIED. Confirm with a public `curl` that you now get 403 before trusting this switch.
+- **Stop public traffic (secondary, softer):** empty `PUBLIC_HOSTS` (`src/server/config.js` then yields no public hosts, so the API answers only loopback and returns 403 to every public `Host`). Caveats: `fly.toml` health check sends `Host: knowvia-api.fly.dev`, so once `PUBLIC_HOSTS` is empty the check gets 403 and fails; a deploy that waits for healthy checks may fail and leave the old release (still serving public traffic) running. `PUBLIC_HOSTS` is set in `fly.toml` `[env]`; whether a `fly secrets set PUBLIC_HOSTS=...` overrides an `[env]` value, and whether Fly accepts an empty secret, is UNVERIFIED. Confirm with a public `curl` that you now get 403 before trusting this switch.
 - **Stop provider disclosure:** set `POLICY_EVIDENCE_ENABLED=false`, `POLICY_STRUCTURING_ENABLED=false`, `SARVAM_OCR_ENABLED=false`, `DOCUMENT_READBACK_ENABLED=false`, `CHAT_ENABLED=false` (chat v0, `docs/runbooks/chat-v0.md`). Anything not exactly `true` is off.
-- **End sessions:** in SQL as the table owner, `UPDATE api_sessions SET revoked_at = <now ISO UTC> WHERE revoked_at IS NULL;` (all users must sign in again). An identity can be revoked only in SQL (`auth_identities.revoked_at`); this burns it permanently (ADR 0012 D3 (a)), so use it only for a proven takeover.
+- **End sessions:** in SQL as the table owner, `UPDATE api_sessions SET revoked_at = <now ISO UTC> WHERE revoked_at IS NULL;` (all users must sign in again). An identity can be revoked only in SQL (`auth_identities.revoked_at`); this burns it permanently, so use it only for a proven takeover.
 
 ### Supabase (database `coversaath`, project in `ap-southeast-2`)
 
-1. Rotate the `postgres` password in the Supabase dashboard; update `DATABASE_URL` with `fly secrets set` and in the local untracked env file; restart. Follow `db-roles.md` (branch `fix/s1-roles`) for the runtime role cutover. The current password was already pasted into chat twice and is due for rotation (ADR 0011 D9).
+1. Rotate the `postgres` password in the Supabase dashboard; update `DATABASE_URL` with `fly secrets set` and in the local untracked env file; restart. Follow `db-roles.md` (branch `fix/s1-roles`) for the runtime role cutover. The current password was already pasted into chat twice and is due for rotation.
 2. Check the Data API shield: run the security advisor; confirm `GET /api/v1/ready` (loopback) reports no `tablesWithoutRls` and no `apiRoleGrants`. If either fails, re-apply migration 016's revokes and stop traffic until fixed.
 3. Rotate the Supabase API keys (anon and service role) if any could be exposed, even though the backend does not use them; the website schema `knowvia_web` may.
 4. Restrict network access if the plan offers it (UNVERIFIED for the current plan).
@@ -155,7 +155,7 @@ Not used. Keys are environment variables (security.md: "No managed secrets or KM
    - A Supabase backup or point-in-time marker before any repair, if the plan supports it.
 4. Store captures encrypted, access limited to the incident roles, each file with its sha256 and who collected it (chain of custody). Fly proxy and app logs may carry `?q=` passage text, and Supabase `query_logs` (Postgres log) output may carry statement text and values, so treat both as personal data: save them straight to the encrypted store, never paste them into chat, tickets, e-mail or this repository, and share only counts, ids and codes. The same applies when an AI assistant or a Supabase MCP tool is used to read them.
 5. Minimise: capture ids, codes and counts, not document text, names or contact details. If personal data must be kept as evidence, record why and delete it when the case closes.
-6. Retention of incident records: `[OWNER AND LEGAL TO DECIDE]` (ADR 0018 Q1). FOR LEGAL REVIEW: DPDP Rule 6 is read as requiring logs to be kept for at least one year; confirm.
+6. Retention of incident records: `[OWNER AND LEGAL TO DECIDE]`. FOR LEGAL REVIEW: DPDP Rule 6 is read as requiring logs to be kept for at least one year; confirm.
 
 ## 7. Notification (FOR LEGAL REVIEW, not final)
 
@@ -232,17 +232,17 @@ All templates are DRAFT. Counsel approves the final text and channel. Placeholde
 
 ## 9. Playbook: encryption key compromise
 
-Keys in scope: `DATA_ENCRYPTION_KEY_BASE64` (column envelopes, app-event payloads, contact hashes; ADR 0013, 0014, 0015) and `DOCUMENT_ENCRYPTION_KEY_BASE64` (document bytes, `CSD1` envelope).
+Keys in scope: `DATA_ENCRYPTION_KEY_BASE64` (column envelopes, app-event payloads, contact hashes) and `DOCUMENT_ENCRYPTION_KEY_BASE64` (document bytes, `CSD1` envelope).
 
-1. Declare SEV1. A leaked key plus any database copy reads every sealed value (ADR 0013 D2).
+1. Declare SEV1. A leaked key plus any database copy reads every sealed value.
 2. Stop traffic (`PUBLIC_HOSTS` empty) and provider flags off.
 3. Treat the database as potentially read: rotate the database password too (section 10), because a key alone is useless without the ciphertext.
 4. Generate a new key in a trusted machine; never paste it into chat, tickets or files in the repository.
-5. Column key rotation (ADR 0013 D2): set the new key and a new `DATA_ENCRYPTION_KEY_ID`, move the old key into `DATA_ENCRYPTION_PREVIOUS_KEYS_JSON`, run `scripts/encrypt-existing-rows.mjs --rotate` as the table owner in a quiet period, then remove the old key.
-   - **Blocker:** contact hashes (`contact_email_hash`, `phone_hash`) are keyed from the data key, and no rehash tool exists (ADR 0015 D6a). Rotating now makes `POST /api/v1/access` miss existing adults and create duplicates. ADR 0015 D6a says do not rotate the data key until a rehash tool exists. Override that only by an owner decision recorded in ADR 0018 (Q5), and disable `POST /access` first (for example by stopping public traffic, or blocking that route at the BFF) so no duplicate adults are created, then rotate. Duplicates already created must be merged later by hand (no tool exists). In a proven key compromise with real data, the owner may decide the exposure outweighs this cost; record the decision and the time.
+5. Column key rotation: set the new key and a new `DATA_ENCRYPTION_KEY_ID`, move the old key into `DATA_ENCRYPTION_PREVIOUS_KEYS_JSON`, run `scripts/encrypt-existing-rows.mjs --rotate` as the table owner in a quiet period, then remove the old key.
+   - **Blocker:** contact hashes (`contact_email_hash`, `phone_hash`) are keyed from the data key, and no rehash tool exists. Rotating now makes `POST /api/v1/access` miss existing adults and create duplicates. Do not rotate the data key until a rehash tool exists. Override that only by an owner decision, and disable `POST /access` first (for example by stopping public traffic, or blocking that route at the BFF) so no duplicate adults are created, then rotate. Duplicates already created must be merged later by hand (no tool exists). In a proven key compromise with real data, the owner may decide the exposure outweighs this cost; record the decision and the time.
 6. Document key: no rotation tool exists; re-encrypting every document needs a script that is not built (secret-hygiene.md item 3). With synthetic data, re-create the data. With real data, engineering must build and review the re-encryption before the old key is destroyed.
 7. Never destroy the old key until every row reads under the new key; losing it loses the data (availability breach).
-8. Verify. `npm run verify:user-data` refuses any database that is not on this machine (`scripts/verify-user-data.js` allows only loopback hosts and refuses the `coversaath_dev` database), so it cannot be pointed at the Supabase database. Either run it against a loopback restore or copy of the data, or run a read-only SQL check on the live database that counts `*_ciphertext` values not starting with `enc1.` or `enc2.` (the prefix test the script itself uses; it covers the seven user-data tables in ADR 0015, not every sealed column). Then spot-read sealed columns through the app and confirm `GET /api/v1/ready` passes.
+8. Verify. `npm run verify:user-data` refuses any database that is not on this machine (`scripts/verify-user-data.js` allows only loopback hosts and refuses the `coversaath_dev` database), so it cannot be pointed at the Supabase database. Either run it against a loopback restore or copy of the data, or run a read-only SQL check on the live database that counts `*_ciphertext` values not starting with `enc1.` or `enc2.` (the prefix test the script itself uses; it covers the seven user-data tables in, not every sealed column). Then spot-read sealed columns through the app and confirm `GET /api/v1/ready` passes.
 9. Notify per section 7 if real data was present.
 
 ## 10. Playbook: database password compromise
@@ -264,13 +264,13 @@ Severity: SEV1. `POST /api/v1/identity-sessions` accepts any caller holding this
 3. Generate a new token (32 to 256 characters, different from `KNOWVIA_BOOTSTRAP_TOKEN`; `src/server/config.js` and `tenant-access-service.js` enforce both). Never paste it into chat or tickets.
 4. Rotate in Fly and Vercel together: `fly secrets set KNOWVIA_IDENTITY_TOKEN=...` (restarts the machine) and the same value in the Vercel project environment, then redeploy the website so the BFF reads it. Sign-in fails between the two changes; do them back to back. The old token must be dead in Fly before you rely on the new one.
 5. Revoke every session, because any of them may have been minted by the attacker. As the table owner: `UPDATE api_sessions SET revoked_at = <now ISO UTC> WHERE revoked_at IS NULL;`. All users sign in again.
-6. Review identities and adults created in the window. For a proven takeover only, set `auth_identities.revoked_at` for the attacker-created or hijacked rows (this burns the identity for good, ADR 0012 D3 (a)). Decide with counsel what to do with households created by the attacker.
+6. Review identities and adults created in the window. For a proven takeover only, set `auth_identities.revoked_at` for the attacker-created or hijacked rows (this burns the identity for good). Decide with counsel what to do with households created by the attacker.
 7. Determine which households were read: use section 12 steps 2 to 4 for every session issued in the window.
 8. Notify per section 7 if real data was present. Follow-up: consider per-request proof from the BFF (a signed assertion) so the shared token alone is not enough.
 
 ## 12. Playbook: cross-household read caused by an application bug
 
-Severity: SEV1 once a read of another household's data is proven; SEV2 while suspected. Isolation is application code only (ADR 0018 Q2), so one missing ownership check is enough.
+Severity: SEV1 once a read of another household's data is proven; SEV2 while suspected. Isolation is application code only, so one missing ownership check is enough.
 
 1. Contain: stop public traffic (section 5) or disable the affected feature flag. If the route is known, block it at the BFF as a narrower switch.
 2. Find the route. Query `app_events` for the window: `route` (a template, not a raw URL), `method`, `status`, `household_id`, `adult_user_id`, `request_id`, `client_hash`. Look for 200 responses where the `household_id` on the event differs from the household that the adult owns (join `app_events.adult_user_id` to the household membership tables), and for one `client_hash` or adult touching many household ids. Remember `app_events` holds metadata only and has no foreign keys, so rows can exist for ids that were later erased.
@@ -279,7 +279,7 @@ Severity: SEV1 once a read of another household's data is proven; SEV2 while sus
 5. Hotfix: add the missing ownership check (`requireHousehold`, `requireCase`, `requireRun` in `tenant-access-service.js`) with a test that fails on the old code. Migration, security and consent changes need the independent read-only review (AGENTS.md); do not skip it under pressure. Check sibling routes for the same pattern.
 6. Revoke sessions of any adult who read data they were not entitled to, preserve their `app_events` and `audit_events`, and do not contact them without counsel.
 7. Notify per section 7 if real data was present: each affected household as a data principal, and the Board, with the route, window and fix in the description. Both the household whose data was read and the reader may be data principals.
-8. Add the case to the tenant test suite and review ADR 0018 Q2 (move towards least-privilege role plus per-household RLS).
+8. Add the case to the tenant test suite and review (move towards least-privilege role plus per-household RLS).
 
 ## 13. Recovery
 

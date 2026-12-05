@@ -27,7 +27,7 @@ ALTER TABLE public.service_cases DROP COLUMN IF EXISTS stated_estimate_ciphertex
 
 ## Data loss risks
 
-- Losing `DATA_ENCRYPTION_KEY_BASE64` loses every sealed column (ADR 0013). Keep the previous key in `DATA_ENCRYPTION_PREVIOUS_KEYS_JSON` until `--rotate` has finished.
+- Losing `DATA_ENCRYPTION_KEY_BASE64` loses every sealed column. Keep the previous key in `DATA_ENCRYPTION_PREVIOUS_KEYS_JSON` until `--rotate` has finished.
 - Dropping `stated_estimate_ciphertext` before unsealing loses user-stated estimates.
 - `document_index` is keyed to the current data key. `--rotate` recomputes it together with the re-seal; run it before the old key is retired. Until then erasure matches the index under every key of the ring, so keep the old key in `DATA_ENCRYPTION_PREVIOUS_KEYS_JSON`. A record whose response cannot be decrypted keeps its old index (counted as unreadable).
 

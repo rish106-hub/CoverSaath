@@ -1,6 +1,6 @@
 # Runbook: AWS production (EC2)
 
-Scope: the AWS production deployment from ADR 0043 and its addendum: two EC2 instances in `ap-southeast-2` with Elastic IPs. The API host (`ssh coversaath-syd`) runs the API + ClamAV + job worker + frontend + local PostgreSQL behind Caddy; the FSS host (`ssh coversaath-fss`) runs insurance-data-api + its worker + local PostgreSQL behind Caddy. Production holds real user data from 2026-11-29: never copy rows off the hosts or paste them into a chat. Fly is retired (machines stopped 2026-11-28, apps to be deleted).
+Scope: the AWS production deployment: two EC2 instances in `ap-southeast-2` with Elastic IPs. The API host (`ssh coversaath-syd`) runs the API + ClamAV + job worker + frontend + local PostgreSQL behind Caddy; the FSS host (`ssh coversaath-fss`) runs insurance-data-api + its worker + local PostgreSQL behind Caddy. Production holds real user data from 2026-11-29: never copy rows off the hosts or paste them into a chat. Fly is retired (machines stopped 2026-11-28, apps to be deleted).
 
 ## Sign in
 
@@ -41,7 +41,7 @@ ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-ap
 
 ## Frontend app (same host)
 
-The Knowvia Frontend app (Next.js + BFF) runs next to the API at `https://app.<ip-with-dashes>.sslip.io` (ADR 0043 D7). From the frontend repository:
+The Knowvia Frontend app (Next.js + BFF) runs next to the API at `https://app.<ip-with-dashes>.sslip.io`. From the frontend repository:
 
 ```sh
 git fetch origin && git archive --format=tar.gz origin/main | ssh coversaath-syd 'sudo rm -rf /opt/coversaath/web && sudo mkdir -p /opt/coversaath/web && sudo tar -xzf - -C /opt/coversaath/web'

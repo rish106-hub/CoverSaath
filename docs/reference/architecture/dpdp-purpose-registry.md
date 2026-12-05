@@ -25,7 +25,7 @@ export const LEGAL_REVIEW = 'required';           // the only allowed value unti
  *   consentScope: Readonly<{ resourceType, action, dataCategory, recipient }> | null,  // the scope that authorises the use
  *   recipients: readonly ('none'|'sarvam'|'google-gemini')[],
  *   modelEligible: boolean,        // may appear in a model payload (gated slots only)
- *   sealed: boolean,               // stored with column crypto (ADR 0013), when field is db:*
+ *   sealed: boolean,               // stored with column crypto, when field is db:*
  *   retention: string,             // draft text key, e.g. 'until_revocation', 'event_ttl_90d'; FOR LEGAL REVIEW
  *   erasure: Readonly<{ fn: string, test: string }> | null,  // exported function name + test file proving it
  *   childData: 'possible'|'no',    // dependants under 18 can appear (member tables); FOR LEGAL REVIEW
@@ -50,12 +50,12 @@ export function purposeEntry(field) // -> PurposeEntry | throws PURPOSE_FIELD_UN
 | `model:policy_evidence_investigate.payload.clauses[].text` / `.title` | insurance_document | coverage_reconstruction | google-gemini | yes | n/a |
 | `model:policy_evidence_override_sweep.payload.findings[].subject` / `.quote` | insurance_document | coverage_reconstruction | google-gemini | yes | n/a |
 | `model:<coverage task>.sources[].text` / `.version` / `context.purpose` | insurance_document | coverage_reconstruction | google-gemini | yes | n/a |
-| `db:adult_users.phone_ciphertext`, `phone_hash`, `contact_email_hash` (029) | contact | profile_intake | none | no | adult row deletion (ADR 0015 D5) |
+| `db:adult_users.phone_ciphertext`, `phone_hash`, `contact_email_hash` (029) | contact | profile_intake | none | no | adult row deletion |
 | `db:profile_answers.*_ciphertext` (018) | identity / health | profile_intake | none | no | builder confirms |
 | `db:household_places.*_ciphertext`, `current_location` (026) | location | profile_intake | none | no | `UserDataRepository.eraseForHousehold` |
 | `db:adult_preferences.*`, `onboarding_progress.*`, `tool_scenarios.*` (027/028) | preference | profile_intake | none | no | `UserDataRepository.eraseForHousehold` |
 | `db:household_members.date_of_birth`, names | identity | profile_intake | none | known-identifier redaction only (never sent) | builder confirms |
-| `event:provider_call.gateVersion` / `gatedSlots` / `placeholders` / `reasonCodes` / `gatedBytes` (ADR 0017 D5) | telemetry | (operational; no personal data by design) | none | no | `expires_at` purge; personal: false |
+| `event:provider_call.gateVersion` / `gatedSlots` / `placeholders` / `reasonCodes` / `gatedBytes` | telemetry | (operational; no personal data by design) | none | no | `expires_at` purge; personal: false |
 
 The builder fills in every `*_ciphertext` column found in the migrations (section 4, R2). The rows above are the floor, not the full list. Where this table says "builder confirms", the build agent must find the actual erasure function and test. If none exists, it reports a **gap** and does not invent one.
 
@@ -65,13 +65,13 @@ The builder fills in every `*_ciphertext` column found in the migrations (sectio
 | --- | --- |
 | R1 | `CONSENT_PURPOSES` equals the `consent_grants.purpose` CHECK list, parsed from `001_baseline_schema.sql` (set equality) |
 | R2 | Every column matching `/_ciphertext\b/` in any migration has a `db:` entry with `sealed: true` |
-| R3 | Every `gated` or `gated?` slot in `MODEL_INPUT_FIELDS` (ADR 0017 D2) has a `model:` entry with `modelEligible: true` and `recipients` including `google-gemini`; no other slot has `modelEligible: true` |
+| R3 | Every `gated` or `gated?` slot in `MODEL_INPUT_FIELDS` has a `model:` entry with `modelEligible: true` and `recipients` including `google-gemini`; no other slot has `modelEligible: true` |
 | R4 | Every entry with `personal: true` has a non-empty `purposes` subset of `CONSENT_PURPOSES` |
 | R5 | Every entry with `erasure !== null` names a function that is exported from its module, and a test file that exists and mentions that function name |
 | R6 | Every `db:` entry with `personal: true` has `erasure !== null` **or** is listed in `KNOWN_ERASURE_GAPS` (a frozen list in the test whose length can only fall) |
 | R7 | Every entry has `legalReview === 'required'`; no string anywhere in the file matches `/\bfinal\b/i` |
 | R8 | The scope constants in code equal the registry's `consentScope`: `documentGrantCheck`'s scope for the structuring slots, `QUESTION_CONSENT_SCOPE` for the investigate question, Sarvam `recipient: 'sarvam'` for document bytes |
-| R9 | Every `event:` key that the gateway emits (ADR 0017 D5) has an entry with `personal: false` and `category: 'telemetry'` |
+| R9 | Every `event:` key that the gateway emits has an entry with `personal: false` and `category: 'telemetry'` |
 | R10 | `childData: 'possible'` is set on every entry whose field can carry member-table content (all `model:` text slots, OCR blocks, clauses) |
 | R11 | `crossBorder: 'possible'` is set on every entry with `google-gemini` or `sarvam` in `recipients` (the processing location is unconfirmed) |
 
@@ -88,4 +88,4 @@ The builder fills in every `*_ciphertext` column found in the migrations (sectio
 3. Cross-border processing by Gemini and Sarvam: the section 16 position and any contractual terms.
 4. Whether an ABHA number and ABHA address are treated as health data or as a government identifier for classification and notice.
 5. Whether a masked Aadhaar (last four digits visible) may be sent to a model at all.
-6. Retention of counts-only telemetry, and whether it needs to be tied to a grant for erasure (ADR 0017 Q4).
+6. Retention of counts-only telemetry, and whether it needs to be tied to a grant for erasure.

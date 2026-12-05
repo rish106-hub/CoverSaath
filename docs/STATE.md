@@ -5,13 +5,13 @@ Condensed 2026-12-01 from `docs/iterations/LATEST.md`, README sections 2-4 and t
 ## 1. How to read the docs
 
 - Agents read three files: `AGENTS.md` (rules and orientation), this file (state, ops, flags, gaps) and `docs/PLAN.md` (roadmap).
-- `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it. ADRs were deleted on 2026-12-03; a code comment such as "ADR 0013 D3" points to `git show 95620e90fa9e4fa67479f89ef87dbc2e39517eb7:docs/reference/adr/<file>`. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
+- `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
 - Facts here carry a date. A fact that disagrees with code or a test is stale: trust the code and fix this file.
 
 ## 2. Production (as of 2026-12-05)
 
 - **Live for real users since 2026-11-29.** Production holds real personal data. Everything outside the production database stays synthetic: code, logs, prompts, fixtures, tests, commits, local databases. Never copy production rows to a laptop or into a chat.
-- **Hosting: AWS only**, region `ap-southeast-2`, two EC2 hosts with Elastic IPs and a local PostgreSQL 17 (pgvector) each (ADR 0043 and its addendum). API host `ssh coversaath-syd`: container `coversaath-api` (API process, job worker and ClamAV under one entrypoint that stops all three if one stops), container `coversaath-web` (the app and its BFF, loopback port 3200), Caddy on 80/443, PostgreSQL container `coversaath-db`. FSS host `ssh coversaath-fss`: insurance-data-api plus its worker and PostgreSQL behind Caddy. Fly is retired (machines stopped 2026-11-28); never deploy, migrate or set secrets there. Runbook: `docs/reference/runbooks/aws-ec2.md`.
+- **Hosting: AWS only**, region `ap-southeast-2`, two EC2 hosts with Elastic IPs and a local PostgreSQL 17 (pgvector) each. API host `ssh coversaath-syd`: container `coversaath-api` (API process, job worker and ClamAV under one entrypoint that stops all three if one stops), container `coversaath-web` (the app and its BFF, loopback port 3200), Caddy on 80/443, PostgreSQL container `coversaath-db`. FSS host `ssh coversaath-fss`: insurance-data-api plus its worker and PostgreSQL behind Caddy. Fly is retired (machines stopped 2026-11-28); never deploy, migrate or set secrets there. Runbook: `docs/reference/runbooks/aws-ec2.md`.
 - **Deploys** need an explicit owner "deploy now". Migrations are not run by the start script: after a change that adds one, run `sudo /opt/coversaath/local-db.sh` on the API host (safe to repeat, keeps data and keys). A new migration needs owner approval per environment.
 - **Migrations**: 001 to 084 (083 `insurer_replies`, 084 `reviewed_product_terms`; both applied on prod 2026-12-05). Append-only: CI fails any edit of an existing migration.
 - **Model**: Gemini is active. The prod chat model is `gemini-3.6-flash` (switched from 3.8 on 2026-12-01: 3.8 timed out), an env override of the code default in `src/integrations/gemini/index.js:7`; check `provider_calls.model` before any model fix. Eval budget is a $3 hard cap (held amounts count until RM1.2 releases them). `CHAT_DAILY_BUDGET_USD` (default 0.5) caps production chat per household per day.
@@ -33,13 +33,13 @@ Three repositories plus a landing site:
 
 Modular monolith, one database. Code map: `src/server` (routes, auth, host and origin guard), `src/backend` (services, repositories, migrations, security), `src/features` (input, policy-evidence, policy-structuring, insurance-rules, household-reasoning, household-memory, holding-setup, policy-members, question-bank, chat-answer-guard, ai-analysis), `src/integrations` (provider adapters, import through `src/integrations/index.js` only), `src/contracts` (closed registries and error codes).
 
-**Pipeline.** Upload (consent first) -> ClamAV scan -> Sarvam OCR -> holding created -> insurer detected from the text -> two jobs in parallel (own-PDF parse; FSS handoff and UIN pack pull, async, signed notice, ADR 0037) -> collate facts -> members and declarations -> setup machine (`src/features/holding-setup/`) -> chat.
+**Pipeline.** Upload (consent first) -> ClamAV scan -> Sarvam OCR -> holding created -> insurer detected from the text -> two jobs in parallel (own-PDF parse; FSS handoff and UIN pack pull, async, signed notice) -> collate facts -> members and declarations -> setup machine (`src/features/holding-setup/`) -> chat.
 
-**Chat ladder** (`src/backend/services/chat-v1-service.js`): declines first (personal data, claim decisions, registry ids, medical advice, other insurers, off-topic) -> member answers -> memory-first (owner cover questions by code from the household cover memory, ADR 0041) -> code question bank (`CHAT_QUESTION_BANK_ENABLED`) -> model source router (ADR 0038) -> wording search and the model answer. Every answer passes the answer guard C0-C10 before it is stored or streamed. The model never decides consent, eligibility, money or release.
+**Chat ladder** (`src/backend/services/chat-v1-service.js`): declines first (personal data, claim decisions, registry ids, medical advice, other insurers, off-topic) -> member answers -> memory-first (owner cover questions by code from the household cover memory) -> code question bank (`CHAT_QUESTION_BANK_ENABLED`) -> model source router -> wording search and the model answer. Every answer passes the answer guard C0-C10 before it is stored or streamed. The model never decides consent, eligibility, money or release.
 
 **AI layer.** One provider-neutral XML prompt per purpose (`src/features/ai-analysis/prompt-pack.js`; the chat system prompt v6 is word for word `tests/fixtures/chat-prompt-v6-draft.md`). Routing chain for chat: gemini, anthropic, openai, deepseek, kimi (`src/integrations/model-routing/index.js`); a provider with no key or not in `MODEL_PROVIDERS` answers a typed unavailable and the next is tried. DeepSeek and Kimi are China-hosted processors and stay out of `MODEL_PROVIDERS` until legal review. Every call goes through the privacy gate and current exact consent, is recorded in `provider_calls` (counts, payload hash, `prompt_version`), and its output is only `extracted_unverified`, `conflicting` or `unknown`.
 
-**Security shape.** Household ownership is checked on every protected read and write. Sensitive text columns are sealed (`enc1.`/`enc2.` envelopes through `src/backend/security/column-crypto.js`, ADR 0013) and never searched in SQL. Every table enables RLS and revokes `anon` and `authenticated` in its own migration. Revocation erases derived data; every derived store has an erasure path and a test. Rate limit, model budget and the evidence claim are shared through PostgreSQL and fail closed with 503 if the database errors (ADR 0014). Audit events are append-only and hash-chained. Consent, privacy and legal wording is a draft FOR LEGAL REVIEW; the processor register and purpose registry are in `docs/reference/architecture/`.
+**Security shape.** Household ownership is checked on every protected read and write. Sensitive text columns are sealed (`enc1.`/`enc2.` envelopes through `src/backend/security/column-crypto.js`) and never searched in SQL. Every table enables RLS and revokes `anon` and `authenticated` in its own migration. Revocation erases derived data; every derived store has an erasure path and a test. Rate limit, model budget and the evidence claim are shared through PostgreSQL and fail closed with 503 if the database errors. Audit events are append-only and hash-chained. Consent, privacy and legal wording is a draft FOR LEGAL REVIEW; the processor register and purpose registry are in `docs/reference/architecture/`.
 
 ## 4. Feature flags (all off unless exactly `true`)
 
@@ -55,17 +55,17 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 | `MEMORY_ENABLED` | Memory writes and retrieval, chat v1 threads and turns |
 | `CHAT_ENABLED`, `CHAT_MODEL_ENABLED` | Chat v0; the model wording step (without it chat answers from code and stored facts) |
 | `CHAT_ROUTER_ENABLED`, `CHAT_QUESTION_BANK_ENABLED`, `CHAT_MEMORY_FIRST_ENABLED` | Model source router; code question bank (after every decline, before the router); memory-first answers |
-| `CHAT_VERDICT_ENABLED` | Code-owned verdict lead on coverage yes/no answers: Yes. / No. / Depends - check with your insurer. (ADR 0045); also answers claim-shaped case questions that name a treatment ("papa ka diabetic foot ulcer, claim milega?") with the policy wording plus "The final claim decision is your insurer's." instead of the claim decline (S2); exactly `true`, default off |
+| `CHAT_VERDICT_ENABLED` | Code-owned verdict lead on coverage yes/no answers: Yes. / No. / Depends - check with your insurer. Also answers claim-shaped case questions that name a treatment ("papa ka diabetic foot ulcer, claim milega?") with the policy wording plus "The final claim decision is your insurer's." instead of the claim decline (S2); exactly `true`, default off |
 | `CHAT_ANSWER_REPAIR_ENABLED` | Chat answer with more than 2 sentences: drop trailing sentences that carry no number, condition or negation instead of rejecting it as invalid_schema (S3a); off. The failing schema check is always logged as `schemaField` on `chat_model_failed` |
 | `CHAT_CASE_RETRIEVAL_ENABLED` | Case-question retrieval (S3): a bill above the largest held sum insured adds the sum insured, restoration and no-claim-bonus facts and wording and lets held facts reach the model (after every decline); a story-shaped question retrieves on its topic words only (the model, declines and verdict still read the full question); off |
 | `CHAT_PED_CONTEXT_ENABLED` | PED context on disease and case answers (S7): reads each member's printed and declared conditions after every decline; open or unknown PED wait makes the verdict Depends; off |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3); off |
 | `CHAT_CLAUSE_VERDICT_ENABLED` | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions; on in prod since 2026-12-04 |
 | `CHAT_FEEDBACK_ENABLED` | Thumbs feedback on chat answers (PUT /chat/turns/{id}/feedback), `answer_shown` / `answer_feedback` analytics and the once-per-adult NPS prompt (S5); exactly `true`, default off |
-| `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first (ADR 0046); off |
-| `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding, ADR 0040); chat reads the stored digest first |
-| `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over fact sentences (ADR 0039); never stored |
-| `DOCUMENT_VIEW_ENABLED` | Owner-only PDF view route and quote highlight (ADR 0044) |
+| `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first; off |
+| `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding); chat reads the stored digest first |
+| `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over fact sentences; never stored |
+| `DOCUMENT_VIEW_ENABLED` | Owner-only PDF view route and quote highlight |
 | `ANALYTICS_ENABLED`, `VOICE_AUDIO_RETAIN` | Consent-gated analytics outbox (also needs salt, key, host and an active grant); keep voice-note audio |
 | `PAYMENTS_ENABLED` | Paid policy slot routes (migration 067); off answers 503 |
 | `RATE_LIMIT_BACKEND`, `MODEL_BUDGET_BACKEND`, `EVIDENCE_CLAIM_BACKEND` | PostgreSQL by default; `memory` is the test-only off switch |
@@ -104,10 +104,10 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 | 2026-11-28/29 | #293 to #300 production moved from Fly to AWS; nightly database backups to S3; docs say production is AWS only |
 | 2026-11-28/29 | #292 code-only question bank before the model router (off unless flag) |
 | 2026-11-28/29 | #290 chat T9: insurer line reach for lay and procedure questions; product UINs cut from wording windows |
-| 2026-11-28/29 | #288 Razorpay test-mode payments for the Rs 199 policy slot (ADR 0042, migration 075); sandbox run and BFF counterpart open in #291 |
+| 2026-11-28/29 | #288 Razorpay test-mode payments for the Rs 199 policy slot (migration 075); sandbox run and BFF counterpart open in #291 |
 | 2026-11-27 | Cover Memory sync (#277, #280): digest lines deduped against owner facts, own-PDF lines labelled, age bands, stale insurer contacts served, read-only render script |
-| 2026-11-26 | #273 household cover memory route (ADR 0041) and chat memory-first (flag `CHAT_MEMORY_FIRST_ENABLED`) |
-| 2026-11-12 to 15 | #126 to #148: honest `unknown` chat (#135), PDF sanitising (#136, ADR 0035), answer-card guard C0-C10 (#138, #145), intake planner (#139, #142), Gnani adapter (#140), product name search (#143), stage 5 reference export imported |
+| 2026-11-26 | #273 household cover memory route and chat memory-first (flag `CHAT_MEMORY_FIRST_ENABLED`) |
+| 2026-11-12 to 15 | #126 to #148: honest `unknown` chat (#135), PDF sanitising (#136), answer-card guard C0-C10 (#138, #145), intake planner (#139, #142), Gnani adapter (#140), product name search (#143), stage 5 reference export imported |
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 

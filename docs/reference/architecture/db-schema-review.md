@@ -4,7 +4,7 @@ Status: independent read-only review, 2026-11-07. No code, migration or test was
 
 ## Scope and method
 
-Sources read: migrations `001` to `032` in `src/backend/database/postgres/migrations/`, `schema-expectations.js`, `validate-schema.js`, `migrate.js`, `src/contracts/data-lifecycle.js`, `docs/architecture/data-lifecycle.md`, ADR 0011 and ADR 0013, `tests/column-audit.test.mjs`, and the repositories in `src/backend/repositories/` (query shapes). The planned 033 and 034 were read from their work-in-progress commits (`38cde69` reference cache, `afe7417` job queue) and the reserved 031 from `3b571a5` (branch `feat/sync-log`).
+Sources read: migrations `001` to `032` in `src/backend/database/postgres/migrations/`, `schema-expectations.js`, `validate-schema.js`, `migrate.js`, `src/contracts/data-lifecycle.js`, `docs/architecture/data-lifecycle.md`, `tests/column-audit.test.mjs`, and the repositories in `src/backend/repositories/` (query shapes). The planned 033 and 034 were read from their work-in-progress commits (`38cde69` reference cache, `afe7417` job queue) and the reserved 031 from `3b571a5` (branch `feat/sync-log`).
 
 Catalog facts come from a throwaway local PostgreSQL 17.11 database built from migrations 001 to 032 (C collation, then read-only catalog queries): 65 tables, 2 views, 184 indexes, 115 user triggers, 139 foreign keys (128 `NO ACTION`, 11 `CASCADE`), 0 RLS policies, RLS enabled on every table, 16 `NOT VALID` check constraints.
 
@@ -20,7 +20,7 @@ No P0 found. The schema is unusually defensive (append-only triggers, scope trig
 | P1-2 | P1 | Erasure, indexes | The document-erasure trigger on `policy_answers` scans and parses every household's answers for each erased document |
 | P1-3 | P1 | Hot path | Every sign-in counts all active sessions with a per-row PL/pgSQL `julianday()` under one global lock |
 | P1-4 | P1 | FKs, indexes, erasure | 60 foreign keys have no index on the referencing column; erasure's catalog-driven prune and parent deletes seq-scan those tables, including `workflow_events`; `app_events(case_id)` is the known case |
-| P1-5 | P1 | Tenant isolation, integrity | The runtime connection owns the tables, so every append-only, scope and erasure trigger can be disabled by the application role; the least-privilege role (ADR 0011 D5) is not applied |
+| P1-5 | P1 | Tenant isolation, integrity | The runtime connection owns the tables, so every append-only, scope and erasure trigger can be disabled by the application role; the least-privilege role is not applied |
 | P2-1 | P2 | Tenant isolation | 39 tables have no `household_id`; the 025 to 028 user-data tables do not check that `member_id` or `adult_user_id` belongs to the row's household |
 | P2-2 | P2 | Erasure, concurrency | Insert-guard triggers read the document without a row lock, so a derived row can commit after the erasure triggers ran |
 | P2-3 | P2 | Indexes, erasure | Consent revocation scans every `ocr_jobs` row of every household through `CAST(authorization_json AS jsonb)` |
@@ -101,7 +101,7 @@ SELECT count(*) FROM api_sessions WHERE revoked_at IS NULL AND julianday(expires
 
 runs inside `issueSession`, serialised by `sessionCapacityLock('global')` (`auth-repository.js:8`, `:40`; `locks.js:61`). No index covers it (`api_sessions_token_status_idx` and `api_sessions_adult_status_idx` both lead with another column), and `julianday()` is evaluated for every non-revoked row, expired ones included until the sweep removes them. At the measured 43 microseconds per call, 10,000 live or not-yet-swept sessions cost about 0.4 s per sign-in, with every other sign-in waiting on the same lock. `authenticate` (`:46-51`) is fine: it is driven by the unique `token_sha256`.
 
-Fix: make the predicate sargable and index it. The writer always stores `toISOString()` (fixed width, UTC, `Z`), so with a format CHECK a text comparison is exact under the C collation (ADR 0004 D4).
+Fix: make the predicate sargable and index it. The writer always stores `toISOString()` (fixed width, UTC, `Z`), so with a format CHECK a text comparison is exact under the C collation.
 
 ```sql
 -- 03x_session_capacity_index.sql
@@ -166,11 +166,11 @@ Leave out FKs whose child table is tiny or global (`insurers`, `coverage_paramet
 
 ### P1-5. The runtime role owns the tables, so every trigger guard is bypassable
 
-Evidence: ADR 0011 D5 and D10 ("The connection role owns the tables and bypasses RLS"); ADR 0013 D7 shows the backfill legitimately doing `ALTER TABLE ... DISABLE TRIGGER`; `LATEST.md` lists the least-privilege role as open. `scripts/sql/db-roles.sql` prepares `knowvia_runtime` but it is not applied.
+Evidence: ("The connection role owns the tables and bypasses RLS"); shows the backfill legitimately doing `ALTER TABLE ... DISABLE TRIGGER`; `LATEST.md` lists the least-privilege role as open. `scripts/sql/db-roles.sql` prepares `knowvia_runtime` but it is not applied.
 
 Impact: the append-only ledgers (`audit_events`, `evidence_facts`, observations, structuring runs and jobs), the scope triggers that are the only database-level tenant check for most derived tables, and the erasure safety-net triggers can all be disabled, dropped or truncated by whoever holds the application connection string. A SQL-injection or a compromised process gets DDL. `REVOKE TRUNCATE ... FROM PUBLIC` (003, 007, 010) does not affect the owner.
 
-Fix (no schema change; infrastructure-sensitive, owner approval needed): apply `db-roles.sql` so `knowvia_migrator` owns the schema and `knowvia_runtime` has DML only, no `BYPASSRLS`, no `TRIGGER`, no `TRUNCATE`; point `DATABASE_URL` at the runtime role and `MIGRATION_DATABASE_URL` at the migrator. Once that holds, ADR 0013 D11 can be re-opened: per-household RLS policies become possible (see P2-1). Add a `validatePostgresSchema` check that `current_user` does not own the tables in production.
+Fix (no schema change; infrastructure-sensitive, owner approval needed): apply `db-roles.sql` so `knowvia_migrator` owns the schema and `knowvia_runtime` has DML only, no `BYPASSRLS`, no `TRIGGER`, no `TRUNCATE`; point `DATABASE_URL` at the runtime role and `MIGRATION_DATABASE_URL` at the migrator. Once that holds, can be re-opened: per-household RLS policies become possible (see P2-1). Add a `validatePostgresSchema` check that `current_user` does not own the tables in production.
 
 ## P2 findings
 
@@ -196,7 +196,7 @@ ALTER TABLE public.household_places VALIDATE CONSTRAINT household_places_member_
 ```
 
 2. For the large children (`ocr_jobs`, `source_pages`, `workflow_runs`, `workflow_tasks`, `workflow_events`), add a nullable `household_id`, write it in the application, backfill in batches from the parent, then `CHECK (household_id IS NOT NULL) NOT VALID` plus `VALIDATE`, then a composite FK `(household_id, document_upload_id) REFERENCES document_uploads (household_id, id)`. This also gives erasure a direct index instead of nested `IN (SELECT ...)` scopes (`data-lifecycle.js:52-55`).
-3. After P1-5, per-household RLS policies keyed on a transaction-local setting (`current_setting('app.household_id', true)`) as a second wall. Decision for the owner (ADR 0013 D10 and D11).
+3. After P1-5, per-household RLS policies keyed on a transaction-local setting (`current_setting('app.household_id', true)`) as a second wall. Decision for the owner.
 
 ### P2-2. Insert guards race with erasure
 
@@ -257,7 +257,7 @@ CREATE DOMAIN public.utc_ms_text AS text
 -- for big tables prefer per-column CHECK ... NOT VALID + VALIDATE CONSTRAINT.
 ```
 
-Long term (ADR needed): new tables use `timestamptz` (as 022, 023, 032 and the 033/034 drafts already do); old columns move by expand and contract (add `*_ts timestamptz`, dual-write, backfill, switch reads, drop later).
+Long term: new tables use `timestamptz` (as 022, 023, 032 and the 033/034 drafts already do); old columns move by expand and contract (add `*_ts timestamptz`, dual-write, backfill, switch reads, drop later).
 
 ### P2-6. Sealed text columns have no database-level guarantee
 
@@ -278,17 +278,17 @@ And make `db:init` validate pending `NOT VALID` constraints when the table is sm
 
 ### P2-7. Data API surface beyond tables
 
-Evidence: `016:25-34` revokes table and sequence privileges and default privileges for `anon` and `authenticated`, and `validate-schema.js:111-121` checks tables and views. Functions keep the default `PUBLIC` execute (ADR 0011 D10). The backend lives in `public`, which Supabase exposes through PostgREST, so `julianday` and `coversaath_utc_now` are callable at `/rest/v1/rpc/...`, and 031 adds `attach_household_sync` and `sync_now_text_fn`. The default-privilege revoke applies only to objects created by the role that ran 016, so a migration run by another role is not covered. Views are not `security_invoker` and run as the owner (bypassing RLS); the revoke is what protects them.
+Evidence: `016:25-34` revokes table and sequence privileges and default privileges for `anon` and `authenticated`, and `validate-schema.js:111-121` checks tables and views. Functions keep the default `PUBLIC` execute. The backend lives in `public`, which Supabase exposes through PostgREST, so `julianday` and `coversaath_utc_now` are callable at `/rest/v1/rpc/...`, and 031 adds `attach_household_sync` and `sync_now_text_fn`. The default-privilege revoke applies only to objects created by the role that ran 016, so a migration run by another role is not covered. Views are not `security_invoker` and run as the owner (bypassing RLS); the revoke is what protects them.
 
 Impact today is low (pure helpers, `SECURITY INVOKER`, no `SECURITY DEFINER` anywhere), but the protection depends on every later migration remembering the revoke.
 
-Fix (owner decision): remove `public` from the Supabase "exposed schemas" setting, or move the backend to a dedicated schema that PostgREST does not expose (ADR 0011 already plans per-service schemas). Cheaper interim: `ALTER DEFAULT PRIVILEGES ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` plus explicit grants to the runtime and migrator roles, and extend `validatePostgresSchema` to report functions executable by `anon`.
+Fix (owner decision): remove `public` from the Supabase "exposed schemas" setting, or move the backend to a dedicated schema that PostgREST does not expose (already plans per-service schemas). Cheaper interim: `ALTER DEFAULT PRIVILEGES ... REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` plus explicit grants to the runtime and migrator roles, and extend `validatePostgresSchema` to report functions executable by `anon`.
 
 ### P2-8. Delete behaviour is inconsistent, and audit FKs pin tombstones
 
 Evidence: 128 FKs are `NO ACTION`, 11 are `ON DELETE CASCADE` (`025:9-10`, `026:12-14`, `027:8-9,18-19`, `028:7-8`). Erasure deletes explicitly and reads FKs from the catalog, so the cascades are never the erasure mechanism; they only matter for an ad-hoc `DELETE FROM adult_users`, which the other 120-odd FKs block anyway. `audit_events.household_id` and `case_id` (`001:606-607`) reference `households` and `service_cases`, so those rows can never be deleted (`data-lifecycle.md:12-19`, open owner decision).
 
-Fix: write the rule down in an ADR: "no `CASCADE` on household data; erasure deletes explicitly", and stop adding cascades (or the reverse, consistently). For audit: drop the two `audit_events` FKs and keep the ids as plain references, like `app_events` (022:6-7). That is an append-only audit table, so it needs an independent review, but the DDL is small:
+Fix: write the rule down: "no `CASCADE` on household data; erasure deletes explicitly", and stop adding cascades (or the reverse, consistently). For audit: drop the two `audit_events` FKs and keep the ids as plain references, like `app_events` (022:6-7). That is an append-only audit table, so it needs an independent review, but the DDL is small:
 
 ```sql
 ALTER TABLE public.audit_events DROP CONSTRAINT audit_events_household_id_fkey;
@@ -317,7 +317,7 @@ Both drafts follow house style (expand-only, `IF NOT EXISTS`, RLS on, API roles 
 - Registry and audit: neither commit touches `src/contracts/data-lifecycle.js` or `tests/column-audit.test.mjs`. `tests/data-erasure-proof.test.mjs` fails a build with an unclassified table, and the column audit fails on unlisted columns (`reference_cache.body`, `etag`, `signature`, `status`; `job_queue.kind`, `payload_json`, `dedupe_key`, `status`, `locked_by`, `last_error_code`, `attempts`, `max_attempts`). They probably pass on their own branches only because those branches predate S3 and D2. Rebase on main and classify: `reference_cache` and `reference_cache_leases` as `global`; `job_queue` as `delete` with scope `household_id = ?`.
 - 034 erasure: the header says revocation and document erasure delete jobs (`ConsentRepository`), but household and case erasure (`erasure-repository.js`) are not touched. Add `DELETE FROM job_queue WHERE household_id = ?` to household erasure and a document-id based delete to case erasure, with a proof test. Rows hold identifiers only, so the residue is ids, but invariant 3 requires the path.
 - 034 constraints: `payload_json` is only length-checked; add `payload_json IS JSON OBJECT`. Add `CHECK (attempts <= max_attempts)`. `succeeded` and `dead` rows accumulate: add a retention purge and `CREATE INDEX ... (finished_at) WHERE status IN ('succeeded','dead')`. Consider a `case_id` column so case erasure is direct.
-- 034 boundaries: the schema would then hold four lease-and-retry mechanisms (`workflow_tasks` leases, `ocr_jobs`, `policy_structuring_jobs`, `job_queue`). Record in an ADR which work moves to `job_queue` and which stays, so the next migration does not add a fifth.
+- 034 boundaries: the schema would then hold four lease-and-retry mechanisms (`workflow_tasks` leases, `ocr_jobs`, `policy_structuring_jobs`, `job_queue`). Record which work moves to `job_queue` and which stays, so the next migration does not add a fifth.
 - 033 key shape: the header says the key check "refuses ... anything that looks like a policy number", but `^[a-z0-9][a-z0-9._:/-]*$` accepts `policies/123456789012`. Either reword the comment or enforce the rule in the port with a test; the database cannot tell a public product code from a policy number. Add `CHECK (stale_after > fetched_at)`. `body jsonb` is the first `jsonb` column; fine for public data, keep it out of household tables (sealed columns are text).
 - Numbering: 031 (`feat/sync-log`), 033 and 034 are open on three branches. Agree the order before merging (P2-9), and update the 033 header comment.
 
@@ -332,8 +332,8 @@ Both drafts follow house style (expand-only, `IF NOT EXISTS`, RLS on, API roles 
 - **Polymorphic references** without FK: `consent_scopes.resource_id`, `human_approvals.target_id`, `retention_records.resource_id`, `evidence_facts.permitted_viewers_json` (adult ids in JSON, not cleared when an adult is erased), `policy_answers.document_ids_json` (see P1-2), `catalogue_reviews.clause_ids_json`. Known design; erasure must keep reaching them by id.
 - **Unsalted digests of document content.** `document_uploads.content_sha256`, `source_pages.page_sha256` and `text_sha256`, `policy_clauses.digest` are plain SHA-256. For short or guessable text a digest confirms content without the key. Low risk for whole PDFs; consider an HMAC for clause and page text digests.
 - **Latent erasure gaps in unwritten stores.** `integration_webhook_events` (classified `global`), `coverage_graph_*` and `reviewer_findings` are marked `unwritten` in `column-backfill.js:57-60`. A provider webhook (for example an OCR callback) would carry document-derived data with no household key. Add `household_id` and `document_id` before the first writer ships.
-- **Legacy registry tables.** The seven `coverage_parameter_*` tables and `proposed_parameters` belong to the 138-parameter registry that the evidence-first direction (ADR 0008) replaced. Decide whether they are retired (stop writing, keep for erasure, drop later) so new work does not build on them.
-- **`document_blobs` has no FK** by design (`020:7-11`, ADR 0013 D8). If intake ever writes the bytes and the row in one transaction, a `DEFERRABLE INITIALLY DEFERRED` FK to `document_uploads` would replace the orphan sweep.
+- **Legacy registry tables.** The seven `coverage_parameter_*` tables and `proposed_parameters` belong to the 138-parameter registry that the evidence-first direction replaced. Decide whether they are retired (stop writing, keep for erasure, drop later) so new work does not build on them.
+- **`document_blobs` has no FK** by design (`020:7-11`). If intake ever writes the bytes and the row in one transaction, a `DEFERRABLE INITIALLY DEFERRED` FK to `document_uploads` would replace the orphan sweep.
 - **Normalisation is otherwise sound.** Tables follow clear aggregate boundaries (household, case, document, run), closed vocabularies are enforced with CHECK lists, JSON is used for payloads rather than for queried attributes (except the cases in P1-2 and P2-3), and append-only stores redact in place instead of deleting.
 
 ## Area notes
@@ -343,7 +343,7 @@ Both drafts follow house style (expand-only, `IF NOT EXISTS`, RLS on, API roles 
 3. **Indexes.** P1-3, P1-4, P2-3, P2-4, the P3 redundancies. No duplicate non-unique indexes beyond the two listed.
 4. **Constraints.** Strong closed-vocabulary and state-machine checks; weak on timestamps (P2-5), sealed text (P2-6) and a few free-text vocabularies (P3).
 5. **Tenant isolation.** `household_id` is `NOT NULL` with an FK on every table that has it, except `audit_events` (nullable, by design) and `app_events` (no FK, by design). RLS is deny-by-default against the Data API only. Isolation inside the backend is application code plus insert triggers (P1-5, P2-1, P2-2, P2-7).
-6. **Encryption.** Column coverage matches ADR 0013 and its D2 addendum; the column audit classifies every column. Gaps are enforcement (P2-6), erasure that searches sealed data (P1-1), and unsalted digests (P3).
+6. **Encryption.** Column coverage matches and its D2 addendum; the column audit classifies every column. Gaps are enforcement (P2-6), erasure that searches sealed data (P1-1), and unsalted digests (P3).
 7. **Migration hygiene.** Append-only by checksum, serialised, bounded lock waits, expand-only. Gaps: ordering and duplicate guards, no non-transactional path, `NOT VALID` checks left unvalidated on fresh databases (P2-6, P2-9).
 8. **Readiness for 033 and 034.** P2-10.
 

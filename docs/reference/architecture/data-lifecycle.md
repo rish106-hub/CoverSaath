@@ -16,7 +16,7 @@ Rows that must stay are **content-free tombstones**, for two reasons that exist 
 
 A tombstone holds ids, enumerations, digests and timestamps. The proof test checks the documented residue fields of the remaining rows and that no fixture canary string appears in any column of any table. It is evidence for those fields and canaries, not a proof that every remaining row is content-free.
 
-**Open decision for the owner (ADR needed, not done here):** drop the two audit foreign keys so household and case tombstones can be deleted too. That alone does not make adult tombstones deletable: retained case tombstones still name an adult through `service_cases.opened_by_adult_id`, and other adult references may remain, so the adult-reference decision is separate. Either change touches an audit-adjacent schema and needs an independent review. Until then the residue above is the floor.
+**Open decision for the owner (not done here):** drop the two audit foreign keys so household and case tombstones can be deleted too. That alone does not make adult tombstones deletable: retained case tombstones still name an adult through `service_cases.opened_by_adult_id`, and other adult references may remain, so the adult-reference decision is separate. Either change touches an audit-adjacent schema and needs an independent review. Until then the residue above is the floor.
 
 ## Operations
 
@@ -42,12 +42,12 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `household_members` | scrub_prune | members | Name, label and date of birth cleared; deleted unless an append-only fact or parameter record names the member. |
 | `api_sessions` | delete | - | Reached by adult id. Deleted for adults who belong to no other household. |
 | `auth_identities` | delete | - | Reached by adult id. Deleted for adults who belong to no other household. |
-| `auth_refresh_tokens` | delete | - | Token hashes only. Deleted by cascade from api_sessions (ADR 0027), which go with the household or the adult. |
+| `auth_refresh_tokens` | delete | - | Token hashes only. Deleted by cascade from api_sessions, which go with the household or the adult. |
 | `webauthn_credentials` | delete | - | Reached by adult id; sealed label, public key and counter. Deleted by cascade when the adult row goes. |
 | `devices` | delete | - | Reached by adult id; sealed label. Deleted by cascade when the adult row goes. |
 | `notice_acceptances` | delete | - | Reached by adult id; notice version and time only. Deleted by cascade when the adult row goes. |
-| `auth_challenges` | global | - | Keyed hashes that expire in minutes and name no person (ADR 0027). Purged by the housekeeping sweep. |
-| `auth_signing_keys` | global | - | Public key halves and key ids only (ADR 0027). Not personal data. |
+| `auth_challenges` | global | - | Keyed hashes that expire in minutes and name no person. Purged by the housekeeping sweep. |
+| `auth_signing_keys` | global | - | Public key halves and key ids only. Not personal data. |
 | `consent_grants` | scrub_prune | consents | All grants revoked, then deleted unless an append-only structuring job still names the grant. |
 | `consent_scopes` | scrub_prune | consents | Deleted with the grant. |
 | `consent_revocations` | scrub_prune | consents | Free-text reason cleared; deleted with the grant. |
@@ -74,17 +74,17 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `policy_profiles` | delete | - | Deleted by the document erasure trigger, by case and household erasure, and when processing consent is withdrawn. Names are sealed. |
 | `policy_facts` | delete | - | Deleted by the document erasure trigger, by case and household erasure, and when processing consent is withdrawn. Exact values are sealed. |
 | `fact_evidence` | delete | - | Deleted with its fact. Quotes are sealed. |
-| `memory_chunks` | delete | - | Deleted with its holding or source document, on consent revocation and household erasure (ADR 0031). Text is sealed; the embedding is plaintext by necessity. |
-| `policy_digests` | delete | - | Deleted with its holding, on household erasure, on document withdrawal and on revocation of the chat or document_processing grant it used; chat threads that cited its lines go first (ADR 0040). Digest text and line index are sealed; the rest is ids, hashes and counts. |
+| `memory_chunks` | delete | - | Deleted with its holding or source document, on consent revocation and household erasure. Text is sealed; the embedding is plaintext by necessity. |
+| `policy_digests` | delete | - | Deleted with its holding, on household erasure, on document withdrawal and on revocation of the chat or document_processing grant it used; chat threads that cited its lines go first. Digest text and line index are sealed; the rest is ids, hashes and counts. |
 | `chat_threads` | delete | - | Deleted on household erasure, with its holding, and whenever a retrieval trace names an erased holding, fact or chunk. |
-| `chat_turns` | delete | - | Deleted with its thread. Content and voice transcript are sealed; audio only under VOICE_AUDIO_RETAIN (ADR 0029). |
+| `chat_turns` | delete | - | Deleted with its thread. Content and voice transcript are sealed; audio only under VOICE_AUDIO_RETAIN. |
 | `chat_nps_prompts` | delete | - | Deleted by household erasure and with the adult. A counter, two timestamps and a closed outcome; the NPS score itself is never stored here (it goes only to the consent-gated analytics outbox). |
-| `insurer_replies` | delete | - | Deleted on revocation of the profile_intake grant it was written under, with its holding (memory-erasure.js and cascade), on member removal, on owner delete and on household erasure. The question copy and masked reply text are sealed; provenance is always user_pasted and status extracted_unverified (migration 083, ADR 0047). |
+| `insurer_replies` | delete | - | Deleted on revocation of the profile_intake grant it was written under, with its holding (memory-erasure.js and cascade), on member removal, on owner delete and on household erasure. The question copy and masked reply text are sealed; provenance is always user_pasted and status extracted_unverified (migration 083). |
 | `retrieval_traces` | delete | - | Deleted with its thread. Ids and a retrieval mode only. |
 | `chat_turn_feedback` | delete | - | Deleted with its turn (ON DELETE CASCADE), so with its thread on household erasure, document erasure, consent revocation and member removal. A value and closed reasons only; never free text. |
-| `provider_calls` | delete | - | Deleted by household erasure (ADR 0030). Counts, a payload digest, usage and cost only; never a prompt or a response. |
-| `payment_events` | delete | - | Deleted by household erasure, before orders (ADR 0042, migration 075). One row per accepted provider fact: Razorpay ids, amount, currency, enums and a body hash; never the raw body and no e-mail, phone, VPA or card field. Rows with no household (a signed event for an unknown order) hold ids and amounts only and are purged by age. Consent revocation does not erase them. FOR LEGAL REVIEW: retention of transaction records after erasure. |
-| `analytics_outbox` | delete | - | Deleted by household erasure (ADR 0033). Allowlisted event names, closed-vocabulary properties and a salted hash only; unsent rows are also dropped when analytics consent ends. |
+| `provider_calls` | delete | - | Deleted by household erasure. Counts, a payload digest, usage and cost only; never a prompt or a response. |
+| `payment_events` | delete | - | Deleted by household erasure, before orders (migration 075). One row per accepted provider fact: Razorpay ids, amount, currency, enums and a body hash; never the raw body and no e-mail, phone, VPA or card field. Rows with no household (a signed event for an unknown order) hold ids and amounts only and are purged by age. Consent revocation does not erase them. FOR LEGAL REVIEW: retention of transaction records after erasure. |
+| `analytics_outbox` | delete | - | Deleted by household erasure. Allowlisted event names, closed-vocabulary properties and a salted hash only; unsent rows are also dropped when analytics consent ends. |
 | `catalogue_reviews` | delete | - | Deleted. |
 | `catalogue_reviewer_grants` | delete | - | Deleted. |
 | `policies` | scrub_prune | policies | Insurer, number, dates cleared; deleted unless a fact or parameter record names the policy. |
@@ -132,7 +132,7 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `evidence_claims` | global | - | Short-lived question claims keyed by a hash; no household content, purged at expiry. |
 | `reference_cache` | global | - | Public insurer and product reference data fetched from the reference service; no household, case or consent link. |
 | `reference_cache_leases` | global | - | Expiring refresh lease keyed by reference key; random owner token only. |
-| `reviewed_product_terms` | global | - | Product-level reviewed insurer terms (migration 084, ADR 0048); no household, case or consent link; retire = superseded_at. |
+| `reviewed_product_terms` | global | - | Product-level reviewed insurer terms (migration 084); no household, case or consent link; retire = superseded_at. |
 | `network_hospitals` | global | - | Public hospital directory synced from the reference service (migration 055); no household, case or consent link. |
 | `schema_migrations` | global | - | Migration ledger. |
 | `coverage_parameter_registry_versions` | global | - | Registry reference data. |
