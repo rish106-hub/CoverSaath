@@ -20,6 +20,10 @@ import { buildDifferenceTable } from './differences.js';
 import { isOpdWellnessText } from './benefits-lexicon.js';
 import { matchDigestToFact } from './digest-match.js';
 
+// The shape of the identity line below ("Insurer: X. Product: Y. UIN: Z. ..."). Chat v1 recognises a stored assistant turn by it: the line holds the
+// opened sealed plan name and the UIN, so such a turn is replaced by a stub before it goes to a model (#263).
+export const IDENTITY_LINE_SHAPE = /\bInsurer: [^\n]*\. Product: [^\n]*\. UIN: /;
+
 /** Last 4 characters only; everything before them becomes X. Null or too short: unknown. */
 export function maskPolicyNumber(value) {
   if (typeof value !== 'string') return null;
