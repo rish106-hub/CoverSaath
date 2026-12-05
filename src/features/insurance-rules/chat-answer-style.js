@@ -19,13 +19,15 @@ function shortenQuote(match) {
 
 const contentWords = text => text.replace(LEAD_IN_RE, ' ').split(/[^\p{L}\p{N}]+/u).filter(Boolean).length;
 const NEGATION = /\b(not|no|never|except|excluding|unless|without|neither|nor)\b|shall not|will not|not covered|excluded/i;
+// An abbreviation such as Rs. or e.g. does not end a sentence.
+const SENTENCE_SPLIT_RE = /(?<=[.!?])(?<!\b(?:Rs|INR|i\.e|e\.g)\.)\s+/i;
 export const ANSWER_MAX_CHARS = 280;
 export const ANSWER_MAX_SENTENCES = 2;
 
 export function styleAnswer(text, { pageRef = null } = {}) {
   const original = String(text ?? '');
   const stripped = original.replace(PAGE_REF_RE, '').replace(LONG_QUOTE_RE, shortenQuote).replace(/[ \t]+/g, ' ').replace(/\s+([.,;:!?])/g, '$1').trim();
-  const sentences = stripped.split(/(?<=[.!?])\s+/).filter(Boolean);
+  const sentences = stripped.split(SENTENCE_SPLIT_RE).filter(Boolean);
   // A dropped sentence that negates or excepts would leave a wrong "yes": keep the original text then.
   if (sentences.slice(ANSWER_MAX_SENTENCES).some(sentence => NEGATION.test(sentence))) return original;
   let body = sentences.slice(0, ANSWER_MAX_SENTENCES).join(' ').trim();

@@ -130,3 +130,24 @@ test('unquoteNumbers never joins two figures into a new number', () => {
   assert.equal(unquoteNumbers('("30" days)'), '(30 days)');
   assert.equal(unquoteNumbers('"30" days'), '30 days');
 });
+
+test('P4-1 "Rs." does not end a sentence', () => {
+  assert.equal(styleAnswer('Room rent is capped at Rs. 5,000 per day. Other. Third.', { pageRef: null }), 'Room rent is capped at Rs. 5,000 per day. Other.');
+});
+test('P4-2 lowercase "rs." does not end a sentence', () => {
+  assert.equal(styleAnswer('Cap is rs. 500 a day. Two. Three.', { pageRef: null }), 'Cap is rs. 500 a day. Two.');
+});
+test('P4-3 "INR." does not end a sentence', () => {
+  assert.equal(styleAnswer('Limit is INR. 300 a day. Two. Three.', { pageRef: null }), 'Limit is INR. 300 a day. Two.');
+});
+test('P4-4 "e.g." and "i.e." do not end a sentence', () => {
+  assert.equal(styleAnswer('Covered, e.g. cataract. Two. Three.', { pageRef: null }), 'Covered, e.g. cataract. Two.');
+  assert.equal(styleAnswer('Covered, i.e. in full. Two. Three.', { pageRef: null }), 'Covered, i.e. in full. Two.');
+});
+test('P4-5 "No." and plain sentences still split', () => {
+  assert.equal(styleAnswer('No. It is excluded. Third.', { pageRef: null }), 'No. It is excluded.');
+  assert.equal(styleAnswer('One. Two. Three.', { pageRef: null }), 'One. Two.');
+});
+test('P4-6 amount stays whole with a page reference', () => {
+  assert.equal(styleAnswer('Room rent up to Rs. 5,000 a day. Extra words here.', { pageRef: 12 }), 'Room rent up to Rs. 5,000 a day. Extra words here (policy wording, page 12).');
+});
