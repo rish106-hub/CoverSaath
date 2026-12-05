@@ -185,6 +185,7 @@ test('R11: ordinary assistant history is kept as it was', async () => {
 test('R12: the identity answer still shows the owner the confirmed plan and makes no model call', async () => {
   const { sent, answer } = await runTurn({ confirmedNames: SEALED }, 'Which insurer do I have?');
   assert.ok(JSON.stringify(answer).includes(SEALED_PLAN));
+  assert.equal(sent.length, 0, 'no model call');
   neverSent(sent, 'Quillon');
 });
 
@@ -237,11 +238,34 @@ test('R15 unit: planTagsFor builds letters, rejects unsafe names and squashes wh
   assert.equal(planTagSuffix(new Map([['h1', 'Policy A']]), ['hx']), '');
 });
 
+// Two holdings, each with its own document: a clause slot then rests on one holding, so only the owner check keeps the tag off a non-owner prompt.
+const CLAUSE_DOCUMENTS = { 'hold-a': 'doc-own-a', 'hold-b': 'doc-own-b' };
+
 test('R17: a non-owner turn gets no plan tag', async () => {
-  // Own clauses stay at the harness default: a non-owner reaches the model through the keyword clause search of the holding documents (F16).
-  const { sent } = await runTurn({ mayReadFacts: false, ownClauses: OWN_CLAUSES }, 'What is the room category?');
-  assert.ok(sent.length > 0, 'the turn reaches a model');
-  neverSent(sent, '[plan: ');
+  const { sent } = await runTurn({ mayReadFacts: false, ownClauses: OWN_CLAUSES, clauseDocumentByHolding: CLAUSE_DOCUMENTS }, 'What is the room category?');
+  assert.equal(sent.length, 1, 'the turn reaches a model once');
+  for (const text of sent) assert.ok(!text.includes('[plan: '), 'no plan tag for a non-owner');
+});
+
+test('R17 twin: the same setup for the owner does tag its clause slots', async () => {
+  const { sent } = await runTurn({ mayReadFacts: true, ownClauses: OWN_CLAUSES, clauseDocumentByHolding: CLAUSE_DOCUMENTS }, 'What is the room category?');
+  assert.ok(sent.length >= 1, 'the turn reaches a model');
+  assert.ok(sent.some(text => text.includes('[plan: ')), 'the owner prompt carries a plan tag');
+});
+
+test('R18 unit: a catalogue name that reads like a neutral label never collides with one', async () => {
+  const { planTagsFor } = await import('../src/features/insurance-rules/plan-tag.js');
+  const pass = () => true;
+  const tags = planTagsFor({ holdingIds: ['h1', 'h2'], productNames: new Map([['h1', null], ['h2', 'Policy A']]), gateUnchanged: pass });
+  assert.equal(tags.get('h1'), 'Policy A');
+  assert.equal(tags.get('h2'), 'Policy B');
+  const spaced = planTagsFor({ holdingIds: ['h1', 'h2'], productNames: new Map([['h2', '  policy   b ']]), gateUnchanged: pass });
+  assert.notEqual(spaced.get('h1'), spaced.get('h2'));
+  assert.equal(spaced.get('h2'), 'Policy B');
+  // A real name that merely starts with the word stays as it is.
+  assert.equal(planTagsFor({ holdingIds: ['h1', 'h2'], productNames: new Map([['h1', 'Policy Plus']]), gateUnchanged: pass }).get('h1'), 'Policy Plus');
+  // NEL is a line break the squash does not fold: it must be refused, like the other unsafe characters.
+  assert.equal(planTagsFor({ holdingIds: ['h1', 'h2'], productNames: new Map([['h1', 'Zentiva\u0085Care']]), gateUnchanged: pass }).get('h1'), 'Policy A');
 });
 
 const opts = postgresTestOptions();

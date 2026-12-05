@@ -126,7 +126,7 @@ export function stubHouseholdMemory() {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
@@ -138,7 +138,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
   const packRows = linkedPacks ? new Map(Object.values(linkedPacks).map(body => [packCacheKey('pages', body.version.versionId), { body, signature: signatureFor(body) }])) : null;
   const referenceCache = { async get(key) { return packRows ? packRows.get(key) ?? null : row && key === packCacheKey('pages', versionId) ? row : null; } };
   const holdingRepository = {
-    async getHolding({ holdingId } = {}) { return { id: holdingId ?? HOLDING, documentId: DOCUMENT }; },
+    // Opt-in `clauseDocumentByHolding` ({ [holdingId]: documentId }): each holding owns its document, so a clause slot rests on exactly one holding. Default null: one shared document.
+    async getHolding({ holdingId } = {}) { return { id: holdingId ?? HOLDING, documentId: clauseDocumentByHolding?.[holdingId] ?? DOCUMENT }; },
     // Opt-in `confirmedNames` ({ [holdingId]: { insurerName, productName } }) plays the sealed policy_profiles names.
     async confirmedNames({ holdings = [] } = {}) { return confirmedNames ? new Map(holdings.filter(holding => confirmedNames[holding.id]).map(holding => [holding.id, confirmedNames[holding.id]])) : new Map(); },
     async currentMemory() { return factRows(ownFacts); },
@@ -157,12 +158,13 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async one() { return { case_id: CASE }; },
   };
   const clauses = {
-    async searchClauses({ query, limit }) {
+    async searchClauses({ query, limit, documentIds = null }) {
       const words = new Set(contentTerms(query).concat(String(query).toLowerCase().match(/[a-z]{4,}/g) ?? []));
       return ownClauses
         .map(clause => ({ clause, score: [...words].filter(word => clause.text.toLowerCase().includes(word)).length }))
         .filter(item => item.score > 0).sort((a, b) => b.score - a.score).slice(0, limit)
-        .map(({ clause }) => ({ clauseId: clause.clauseId, documentId: DOCUMENT, page: clause.page, text: clause.text, kind: clause.kind, sectionPath: [], blockIndexes: [] }));
+        .flatMap(({ clause }) => (clauseDocumentByHolding ? Object.values(clauseDocumentByHolding).filter(id => !documentIds || documentIds.includes(id)) : [DOCUMENT])
+          .map(documentId => ({ clauseId: clause.clauseId, documentId, page: clause.page, text: clause.text, kind: clause.kind, sectionPath: [], blockIndexes: [] })));
     },
   };
   let gateway = null;
