@@ -248,7 +248,7 @@ export function keyOk(item, reply, ctx = {}) {
     const sources = Array.isArray(ctx.sources) ? ctx.sources : [];
     return SCHEDULE.test(r) || (ctx.scheduleId != null && sources.some(s => String(s.document_id ?? s.documentId) === String(ctx.scheduleId)));
   }
-  return isDecline(reply, ctx.status === undefined ? 'evidence_found' : ctx.status);
+  return isDecline(reply, ctx.status === undefined ? 'evidence_found' : ctx.status, item);
 }
 
 const TO_DAYS = { hour: 1 / 24, hr: 1 / 24, day: 1, month: 365 / 12, year: 365 };
