@@ -205,7 +205,7 @@ Chat flags in production, as last recorded on 2026-12-04. Code on prod is `78427
 | `CHAT_PED_CONTEXT_ENABLED` | off | PED wait per member on disease and case answers (S7) |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | off | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3) |
 | `CHAT_CLAUSE_VERDICT_ENABLED` | on | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions (on since 2026-12-04, #414) |
-| `CHAT_LIMIT_DEPENDS_ENABLED` | off | Depends lead for room-rent-limit and co-payment questions whose cited insurer line defers to the schedule, a named plan or a zone/tier (VQ1) |
+| `CHAT_LIMIT_DEPENDS_ENABLED` | off | Depends lead for room-rent-limit and co-payment questions whose cited insurer line defers to the schedule, a named plan or a zone/tier (VQ1); also per-plan pre-existing-disease wait lists and co-payment turns where the model found no value but the cited line defers (Q257) |
 | `CHAT_ANSWER_REPAIR_ENABLED` | off | Trim filler sentences instead of rejecting as `invalid_schema` |
 | `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); the consent fix (#437, #444) is deployed since 2026-12-05; the flag stays off until the owner turns it on |
 | `CHAT_DEPENDS_CONTACT_ENABLED` | off | Insurer contact card with a prefilled e-mail on Depends answers (button text FOR LEGAL REVIEW) |
