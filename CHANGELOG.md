@@ -38,10 +38,31 @@ This week established the AWS production path, the family/chat baseline, PDF sou
 | [#281](https://github.com/rish106-hub/CoverSaath/pull/281)–[#301](https://github.com/rish106-hub/CoverSaath/pull/301) | [#204](https://github.com/rish106-hub/CoverSaath/issues/204), [#291](https://github.com/rish106-hub/CoverSaath/issues/291) | Added Razorpay test-mode design and implementation, AWS migration and transaction/idempotency fixes. | AWS API/FSS/DB hosts, PostgreSQL, Razorpay webhook and payment state machine. | Retired Fly production hosting and established AWS-only operations. | Live-key and refund decisions remain owner/legal decisions; no refunds are implemented. |
 | [#302](https://github.com/rish106-hub/CoverSaath/pull/302)–[#332](https://github.com/rish106-hub/CoverSaath/pull/332) | [#307](https://github.com/rish106-hub/CoverSaath/issues/307)–[#313](https://github.com/rish106-hub/CoverSaath/issues/313) | Added synthetic family fixtures, insured-member extraction, setup, PDF view, family chat and production accuracy runs. | S0-S4 chat/setup stages; owner PDF route; evidence spans and source pages. | Reached the S3 AWS gate and moved to real-PDF validation. | Production model accuracy remains below the basic-confidence target; #313 and #400 remain launch blockers. |
 
+## 2026-12-06
+
+**Backend**
+
+- [#507](https://github.com/rish106-hub/CoverSaath/pull/507) fix(chat): fail-safe cosmetic exclusion No (exact Excl08 line, plain ask, quiet context)
+- [#506](https://github.com/rish106-hub/CoverSaath/pull/506) feat(chat): Depends lead for per-plan PED waits and co-payment not-found turns (Q257 T2)
+- [#505](https://github.com/rish106-hub/CoverSaath/pull/505) docs: add claims-expert plan (target 2026-12-20)
+- [#491](https://github.com/rish106-hub/CoverSaath/pull/491) docs: record G3 rerun on 01c5915 (v3 112/210)
+
 ## 2026-12-05
 
 **Backend**
 
+- [#490](https://github.com/rish106-hub/CoverSaath/pull/490) feat(chat): Depends lead with a reason for limit questions that defer to the schedule (VQ1 L1)
+- [#489](https://github.com/rish106-hub/CoverSaath/pull/489) docs: record scorer v3 and cover-verdict fix (2026-12-06)
+- [#488](https://github.com/rish106-hub/CoverSaath/pull/488) fix(chat): code No with a named reason for closed cover exclusions (CV1)
+- [#487](https://github.com/rish106-hub/CoverSaath/pull/487) feat(eval): scorer v3 (verdict + reason rubric, overclaim metric)
+- [#484](https://github.com/rish106-hub/CoverSaath/pull/484) docs: settle G3 at 106/210 and record 2026-12-06 work in progress
+- [#483](https://github.com/rish106-hub/CoverSaath/pull/483) fix(chat): close benefit-Yes holes (narrowing words, continuation lines, two benefits, organ donor ask)
+- [#482](https://github.com/rish106-hub/CoverSaath/pull/482) fix(chat): answer a named listed condition from a held reviewed specific-disease wait
+- [#481](https://github.com/rish106-hub/CoverSaath/pull/481) fix(chat): judge a trailing clarifier with its verdict question
+- [#480](https://github.com/rish106-hub/CoverSaath/pull/480) chore: remove ADR citations from code comments and strings
+- [#479](https://github.com/rish106-hub/CoverSaath/pull/479) docs: remove ADR records and ADR citations outside code
+- [#474](https://github.com/rish106-hub/CoverSaath/pull/474) docs: record G3 prod rerun result (91/210)
+- [#473](https://github.com/rish106-hub/CoverSaath/pull/473) docs: status for the 2026-12-05 FS1 deploy (8c2dda6, migration 084)
 - [#472](https://github.com/rish106-hub/CoverSaath/pull/472) fix(reviewed-terms): skip empty-facts files, robust insert defaults, more refusal tests
 - [#471](https://github.com/rish106-hub/CoverSaath/pull/471) fix(chat): read export page hashes; widen exclusion code guard forms
 - [#470](https://github.com/rish106-hub/CoverSaath/pull/470) feat(reviewed-terms): owner importer for reviewed product terms (FS1 T3)
