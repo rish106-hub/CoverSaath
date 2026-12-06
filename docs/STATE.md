@@ -96,6 +96,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-06 | G3 paid rerun on prod `54ccd8a` (#506, #507, #509 deployed): v3 112/210 (flat), v2 114/210 (flat), 1 wrong verdict (E02-q07: co-pay that applies only from age 61 answered Yes for members aged 34 and 32), 2 overclaims (E06-q07, E13-q07); 4 rows gained, 4 lost (3 model variance, E15-q05 by owner choice); E18-E21 rerun after a Gemini balance refill; prod `MAX_ACTIVE_CASES` raised to 1000 (synthetic households filled the default 100, #511); spend about $0.69 |
 | 2026-12-06 | Prod deployed `54ccd8a` (#509: wording state `fss` when chat can read the linked FSS pack, closes #445); no migration, smoke passed |
 | 2026-12-06 | Prod deployed `f2eb060` (#506: per-plan pre-existing-disease waits and co-payment get a Depends lead with a reason) and `21d3b63` (#507: cosmetic exclusion No only on the exact standard Excl08 line with a plain ask, else Depends); no migration, smoke passed; replay on the saved 210 rows expects v3 113, 0 wrong verdicts (E15-q05 lost by owner choice) |
 | 2026-12-06 | Prod deployed `01c5915` (#483, #488, #490; no migration), `CHAT_LIMIT_DEPENDS_ENABLED` on; G3 paid rerun: v2 114/210 (was 103), v3 112/210 (was 91), 0 wrong verdicts, 0 overclaims, spend about $0.57 |
@@ -105,7 +106,6 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 | 2026-12-05 | Prod deployed (7842712 / f73aec8 / b46e3a6, migration 083); #455 "Rs." split fix; #457 V08 scorer: claim line and exclusion-code fold (offline G3 91 -> 103/210); legal gates closed |
 | 2026-12-04 | #414 chat strict fixes deployed (dba9006); `CHAT_CLAUSE_VERDICT_ENABLED` on; prod strict retest 18/20 (open: gr002, n036; issue #400) |
 | 2026-12-01 | #339 RM0.1 docs sync; #337 roadmap 2026-12 (owner "rec all"); chat reliability continues as RM1 (issue #338) |
-| 2026-12-01 | #333 T3.8e turn deadline; #334 T3.8f; #335 T3.8g router thinking low; #336 T3.9 failure sub-code and router budget 8 s |
 | 2026-11-28/29 | #301 payments review follow-ups: one Razorpay order across a transaction retry; extra captures counted in `payment_extra_captures_total{source}` |
 | 2026-11-28/29 | #293 to #300 production moved from Fly to AWS; nightly database backups to S3; docs say production is AWS only |
 | 2026-11-28/29 | #292 code-only question bank before the model router (off unless flag) |
@@ -123,6 +123,6 @@ Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/it
   - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
   - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).
   - Production text was checked to match the local replay (P-B, `~/fss-ingest/plan/g3-probes/pb-result.md`).
-- **After the rerun (2026-12-06):** #506 and #507 deployed; the replay expects v3 113/210 with 0 wrong verdicts, not yet measured by a paid run (needs an owner go). Open: T2 next-window check and T3 maternity fail-safe (#485); q02 golden page question and doubtful goldens E02-q07, E21-q05 (#486).
+- **After the rerun (2026-12-06):** #506, #507 and #509 deployed; the paid rerun on `54ccd8a` scored v3 112/210 (flat, replay had expected 113) with 1 wrong verdict (E02-q07, age-conditioned co-pay) and 2 overclaims (E06-q07, E13-q07, variant- or room-conditioned co-pay). Next fix candidate: check co-pay lines conditioned on age, plan variant or room against the profile. Open: T2 next-window check and T3 maternity fail-safe (#485); q02 golden page question and doubtful goldens E02-q07, E21-q05 (#486); synthetic household cleanup and case-cap design (#511). Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7457291770).
 - **Owner answer shape:** verdict first, a "why, for you" line from the person's profile, the exact condition for a Depends, and the source last. Code owns the verdict, dates and maths.
 - **Done 2026-12-05:** legal sign-off (#419, #420 closed). **Postponed:** insurer e-mail channel (#425). **Paid steps need an owner go:** the next G3 rerun, schema probe P-A, #446.
