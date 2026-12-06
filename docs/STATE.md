@@ -61,7 +61,7 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 | `CHAT_PED_CONTEXT_ENABLED` | PED context on disease and case answers (S7): reads each member's printed and declared conditions after every decline; open or unknown PED wait makes the verdict Depends; off |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3); off |
 | `CHAT_CLAUSE_VERDICT_ENABLED` | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions; on in prod since 2026-12-04 |
-| `CHAT_LIMIT_DEPENDS_ENABLED` | Depends lead for room-rent-limit and co-payment questions whose cited insurer line defers to the schedule, a named plan or a zone/tier (VQ1); off |
+| `CHAT_LIMIT_DEPENDS_ENABLED` | Depends lead for room-rent-limit and co-payment questions whose cited insurer line defers to the schedule, a named plan or a zone/tier (VQ1); on in prod since 2026-12-06 |
 | `CHAT_FEEDBACK_ENABLED` | Thumbs feedback on chat answers (PUT /chat/turns/{id}/feedback), `answer_shown` / `answer_feedback` analytics and the once-per-adult NPS prompt (S5); exactly `true`, default off |
 | `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first; off |
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding); chat reads the stored digest first |
@@ -96,6 +96,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-06 | Prod deployed `01c5915` (#483, #488, #490; no migration), `CHAT_LIMIT_DEPENDS_ENABLED` on; G3 paid rerun: v2 114/210 (was 103), v3 112/210 (was 91), 0 wrong verdicts, 0 overclaims, spend about $0.57 |
 | 2026-12-06 | #487 scorer v3 merged (frozen baseline 94/210, v2 106; blind check 124/126 agree); #488 cover-verdict fix merged (replay v3 93 -> 109, 0 wrong verdicts); #483 merged; prod still `ecbc2dd`, #483/#488 not deployed; owner go for `CHAT_LIMIT_DEPENDS_ENABLED` after L1 merges and deploys |
 | 2026-12-06 | G3 rerun settled at 106/210 (stale host scorer explained the 91); ADR records and citations removed (#479, #480); #481 trailing clarifier judged with its verdict question; #482 held-wait answer for a named listed condition (replay 107/210); prod redeploy of `ecbc2dd` + paid rerun in progress; #483 benefit-Yes holes in CI |
 | 2026-12-05 | FS1 reviewed insurer terms (#467, #469, #470, #472) and chat fixes (#466, #468, #471) deployed as `8c2dda6` (tag `v2026.12.05`), migration 084; `REVIEWED_TERMS_ENABLED` on; 29 reviewed facts imported; G3 paid rerun 91/210 strict (no gain over the first run) |
@@ -118,7 +119,7 @@ Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/it
 
 - **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop). It lists the state, the WIP designs, the backlog and the rules.
 - **Production** runs backend 8c2dda6 (tag v2026.12.05, migration 084), frontend f73aec8 and FSS b46e3a6 (deployed 2026-12-05, health and ready 200). `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts.
-- **Launch gate G3 (#418), chat accuracy:** settled score 106/210 strict (50.5%) for the 2026-12-05 prod rerun; the reported 91 came from a stale scorer and stale goldens on the host (`~/fss-ingest/plan/p1-design.md`). #482 adds +1 on replay (107/210). The target is 85%. Merged 2026-12-06: scorer v3 (#487, rubric `~/fss-ingest/plan/scorer-v3-rubric.md`; frozen baseline 94/210, 1 wrong verdict, 2 overclaims; blind judge agrees on 124/126 cover rows), cover-verdict fix (#488; replay v3 93 -> 109, 16 gained, 0 lost, 0 wrong verdicts), #483 (10 live wrong-Yes holes). In progress: paid rerun on `ecbc2dd`; L1 value fix for room rent / co-pay (`vq-design.md`, +3 on replay) behind `CHAT_LIMIT_DEPENDS_ENABLED` (owner go to set it after L1 merges and main deploys); then redeploy main and rerun. Open: blind judgment of flip E15-q04. Projection with both fixes about 112/210 on v3.
+- **Launch gate G3 (#418), chat accuracy:** paid rerun on prod `01c5915` (2026-12-06, `CHAT_LIMIT_DEPENDS_ENABLED` on): **v3 112/210** (53.3%), v2 114/210; 0 wrong verdicts, 0 overclaims; previous prod run v3 91 / v2 103. Scorer v3 (#487, rubric `~/fss-ingest/plan/scorer-v3-rubric.md`) is the gate scorer. Target 85% (179/210). Weakest questions (v3 strict of 21): q08 other cover 0, q04 room rent 5, q06 maternity 5, q07 co-pay 5, q03 specific-disease wait 8. Open: blind judgment of flip E15-q04. Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7452136008).
   - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
   - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).
   - Production text was checked to match the local replay (P-B, `~/fss-ingest/plan/g3-probes/pb-result.md`).
