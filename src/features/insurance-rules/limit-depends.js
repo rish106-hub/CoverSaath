@@ -5,8 +5,11 @@
 const ROOM_LIMIT_ASK = /^(?:is|are)\s+there\s+(?:a|any)\s+(?:daily\s+|per[- ]day\s+)?(?:limit|cap|ceiling)\s+(?:on|for)\s+(?:the\s+|my\s+|our\s+)?room\s+rent\s*\?$/i;
 const COPAY_ASK = /^(?:(?:does|do|will|would)\s+(?:a|any|the)\s+co-?\s?pay(?:ment)?\s+apply(?:\s+to\s+(?:our|my|the|us|me)(?:\s+claims?)?)?|(?:is|are)\s+there\s+(?:a|any)\s+co-?\s?pay(?:ment)?(?:\s+(?:on|in|under)\s+(?:our|my|the)\s+(?:claims?|policy|plan))?)\s*\?$/i;
 const FOLLOW_UP = /^(?:how\s+much(?:\s+(?:per|a)\s+day|\s+is\s+it)?|what\s+is\s+(?:it|the\s+(?:limit|amount|percentage)))\s*\?$/i;
-// Returns the topic ('room' | 'copay') of a limit question, or null.
-export function isLimitAsk(question) {
+// Q257 Q2-V: the pre-existing disease wait question, a value question whose answer may differ by named plan variant. Whole-question shape only.
+const PED_WAIT_ASK = /^(?:what\s+is|how\s+long\s+is)\s+the\s+waiting\s+period\s+(?:for|on)\s+(?:a\s+|any\s+)?pre-?\s?existing\s+(?:diseases?|conditions?|illness(?:es)?)\s*\?$/i;
+// Returns the topic ('room' | 'copay', or 'ped' with the Q2-V option) of a limit question, or null.
+export function isLimitAsk(question, { ped = false } = {}) {
+  if (ped && PED_WAIT_ASK.test(String(question ?? '').normalize('NFKC').trim())) return 'ped';
   const parts = String(question ?? '').normalize('NFKC').trim().split(/(?<=\?)\s+/).map(part => part.trim()).filter(Boolean);
   if (parts.length === 0 || parts.length > 2) return null;
   const topic = ROOM_LIMIT_ASK.test(parts[0]) ? 'room' : COPAY_ASK.test(parts[0]) ? 'copay' : null;
@@ -14,7 +17,18 @@ export function isLimitAsk(question) {
   return parts.length === 1 || FOLLOW_UP.test(parts[1]) ? topic : null;
 }
 // A marker counts only on a cited line about the asked topic. WHY: a co-pay line cited next to a firm room-rent line says nothing about the room limit.
-const TOPIC_LINE = { room: /room\s*rent|room\s+(?:and|&)\s+boarding|room\s+category|room\s+type|\broom\b/i, copay: /co-?\s?pay/i };
+const TOPIC_LINE = { room: /room\s*rent|room\s+(?:and|&)\s+boarding|room\s+category|room\s+type|\broom\b/i, copay: /co-?\s?pay/i, ped: /pre-?\s?existing/i };
+// Q257 Q2-V: a PED line that prints two or more different waits, each for a capitalised plan name ("48 months ... for Protect, a 36 months ... for Plus
+// and Accumulate"). WHY two names and two values: one name ("for Gold") may be the person's plan; only a per-plan list says the plan decides.
+const WAIT_VALUE_G = /\b(\d{1,3})\s*(months?|years?)\b/gi;
+// A plan name is a capitalised word (or "X and Y") after "for" that ends at a comma, stop or semicolon or is followed by "plan": "for Protect,", "for Plus
+// and Accumulate plan". WHY a positive shape, not a deny-list: "for Specified Diseases" or "for Initial Waiting" is a wait name, never a plan.
+const PLAN_NAME_G = /\bfor\s+[A-Z][a-z]+(?:\s+(?:and|&)\s+[A-Z][a-z]+)?(?=\s*[,.;]|\s+[Pp]lans?\b)/g;
+const variantLine = sentence => {
+  const waits = new Set([...sentence.matchAll(WAIT_VALUE_G)].map(m => `${Number(m[1]) * (/^y/i.test(m[2]) ? 12 : 1)}`));
+  const names = new Set([...sentence.matchAll(PLAN_NAME_G)].map(m => m[0].toLowerCase()));
+  return waits.size >= 2 && names.size >= 2;
+};
 // WHY: the proportionate-deduction clause ("a room higher than that specified in the Policy Schedule ... pro-rata") names the schedule in every plan,
 // including plans with a fixed printed limit, so it is not a deferral of the limit itself.
 const PRO_RATA = /\bhigher\s+than\b|\bpro-?\s?rat(?:a|ed|ion)\b|\bproportionate\b/i;
@@ -34,6 +48,8 @@ export function limitDependsReason(lines, { topic = null } = {}) {
   // WHY per sentence: one wording line can hold two clauses ("Room Rent: 1% of SI per day. Ambulance cover under the Gold Plan ..."); the marker must sit in
   // the same sentence as the asked topic.
   const onTopic = lines.flatMap(line => String(line ?? '').split(/(?<=[.;])\s+(?=[A-Z(•])/)).filter(sentence => topic === null || TOPIC_LINE[topic].test(sentence));
+  // Q257 Q2-V: for the PED wait only the per-plan list marker counts (a "specified in the schedule" PED line is the standard Excl01 opt-out wording).
+  if (topic === 'ped') return onTopic.some(variantLine) ? { kind: 'plan', reason: REASONS.plan } : null;
   for (const [kind, pattern] of MARKERS) if (onTopic.some(line => pattern.test(line) && !(kind === 'schedule' && PRO_RATA.test(line)))) return { kind, reason: REASONS[kind] };
   return null;
 }
