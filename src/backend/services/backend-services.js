@@ -198,10 +198,10 @@ export function createBackendServices(database, options = {}) {
   });
   const holdingMemberRepository = new HoldingMemberRepository(database, { ...shared, households });
   const holdingMembers = createHoldingMembersService({ holdingRepository: holdingPipelineRepository, memberRepository: holdingMemberRepository, ocr, onEvent: options.onWarn, clock: options.clock });
-  const holdings = createHoldingsService({ repository: holdingPipelineRepository, jobQueue, fssHandoff, policyFacts, referenceFacts, memory, analytics, policyDigest, holdingMembers, onEvent: options.onWarn, env, clock: options.clock });
+  const insurerWording = createInsurerWording({ fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository });
+  const holdings = createHoldingsService({ repository: holdingPipelineRepository, jobQueue, fssHandoff, policyFacts, referenceFacts, memory, analytics, policyDigest, holdingMembers, insurerWording, onEvent: options.onWarn, env, clock: options.clock });
   holdingsHook = holdings;
   const chatRepository = new ChatRepository(database, { ...shared, households });
-  const insurerWording = createInsurerWording({ fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository });
   // Chat reads the digest through this reader (S7); it is used only under CHAT_DIGEST_ENABLED exactly "true".
   const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });

@@ -60,7 +60,8 @@ export const HOLDING_SUMMARY_HEADLINES = Object.freeze({ sumInsured: 'sum_insure
 // HOLDINGS_ENABLED (off unless exactly "true") lives in src/backend/services/holdings-flag.js.
 
 // Insurer wording state of a holding, derived at read time, never stored: `fss` when a current ida_wording row exists (insurer terms
-// read from the FSS reference service), else `manual` when the owner linked a wording document, else `missing`.
+// read from the FSS reference service) or when a current FSS link of the household has a verified cached pack with at least one chunk and a
+// readable holding document (the checks chat makes before it quotes the pack), else `manual` when the owner linked a wording document, else `missing`.
 // `wordingReason` says why a `missing` holding has no insurer terms: the closed codes of policy_holdings.reference_outcome (migration 066)
 // other than `attached`, `pending` while the FSS handoff for the holding is still open or matched but not yet pulled (the insurer terms are on
 // their way; collate re-runs when the pack lands), or `not_checked` when no check has run (or its rows are gone). It is null when the state is

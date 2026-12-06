@@ -34,7 +34,7 @@ const permanent = (code, message) => coded(code, message, 409, { retryable: fals
 /** The reference port: values deterministic code read from the IDA reference for a holding. Default: none (reference agent wires it). */
 export const emptyReferenceFacts = Object.freeze({ async forHolding() { return []; } });
 
-export function createHoldingsService({ repository, jobQueue, fssHandoff = null, policyFacts = null, referenceFacts = emptyReferenceFacts, memory = null, analytics = null, policyDigest = null, holdingMembers = null, onEvent = () => {}, env = process.env, clock = () => new Date() }) {
+export function createHoldingsService({ repository, jobQueue, fssHandoff = null, policyFacts = null, referenceFacts = emptyReferenceFacts, memory = null, analytics = null, policyDigest = null, holdingMembers = null, insurerWording = null, onEvent = () => {}, env = process.env, clock = () => new Date() }) {
   const enabled = () => holdingsEnabled(env);
   const requireEnabled = () => { if (!enabled()) throw coded('HOLDINGS_DISABLED', 'Holdings are disabled.', 503); };
 
@@ -135,9 +135,11 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
     return out;
   }
 
-  // wordingState: fss (a current insurer-tier row), else manual (a linked wording), else missing. wordingReason: why it is missing.
+  // wordingState: fss (a current insurer-tier row, or a readable linked pack), else manual (a linked wording), else missing. wordingReason: why it is missing.
   function wordingView(inputs) {
     if (inputs?.hasInsurerRows) return { wordingState: WORDING_STATES[0], wordingReason: null };
+    // A current FSS link with a readable, verified pack: chat quotes it, so the app must not say the terms are missing (#445).
+    if (inputs?.packReadable) return { wordingState: WORDING_STATES[0], wordingReason: null };
     if (inputs?.hasWordingLink) return { wordingState: WORDING_STATES[1], wordingReason: null };
     // The handoff pack is still on its way: say so, whatever the earlier live check stored (it ran before the pack could land).
     if (inputs?.handoffPending) return { wordingState: WORDING_STATES[2], wordingReason: 'pending' };
@@ -335,7 +337,11 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
           headline[field] = { factKey, value: resolved.value, status: resolved.status };
         }
         const confirmed = names.get(holding.id);
-        const inputs = wording.get(holding.id);
+        const wordingInputs = wording.get(holding.id);
+        // Only a holding with no insurer rows needs the pack check; the check reads the cache, never FSS.
+        const inputs = wordingInputs && !wordingInputs.hasInsurerRows && insurerWording
+          ? { ...wordingInputs, packReadable: await insurerWording.packReadableFor({ householdId, holdingId: holding.id }) }
+          : wordingInputs;
         // A read never calls FSS. It only queues the refresh job when the last check is old enough (a queue failure never fails the read).
         await queueReferenceRefresh(holding, inputs).catch(() => null);
         out.set(holding.id, { insurerName: confirmed?.insurerName ?? null, productName: confirmed?.productName ?? null, ...headline, ...wordingView(inputs) });
