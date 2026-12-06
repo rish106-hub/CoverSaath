@@ -1618,11 +1618,29 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // VQ1: a model answer to a limit question ("Is there a limit on room rent?", "Does a co-payment apply?") that opens with no yes or no of its own and
               // cites an insurer line leaving the answer to the schedule, the plan or the zone/tier gets the code Depends lead and a code-written reason. Code never adds
               // a Yes or No here; a model text that already opens with yes or no keeps today's answer.
+              // Q257 Q7-U: the model said unknown on a co-payment question, but a line sent to it about co-payment defers to the schedule, a named plan or a
+              // zone/tier: code shows that line with the same Depends lead and reason as L1, instead of the not-found text. Never a Yes or No.
+              let limitUnknown = null;
+              // WHY both shapes: with insurer floor lines the unknown turn takes the decline branch above; with none, the not-found text is the
+              // deterministic base (no fact, no shown line). Either way nothing else is shown.
+              const notFound = declinedAfterUnknown || (modelSaidUnknown && insurerLines.length === 0 && usedFacts.length === 0 && !showInsurerDeterministic);
+              if (env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && notFound && answerSource === 'deterministic' && !verdictAsk && !codeVerdict && !caseQuestion
+                && !memberPrefix && holdingLines.length === 0 && memoryAnswer === null && isLimitAsk(asked) === 'copay') {
+                const marked = insurerModelLines.filter(item => !item.excluded && !item.addOn && limitDependsReason([item.line], { topic: 'copay' }) !== null);
+                const hit = marked.length > 0 ? limitDependsReason(marked.map(item => item.line), { topic: 'copay' }) : null;
+                if (hit) {
+                  const shown = marked.filter(item => limitDependsReason([item.line], { topic: 'copay' }).kind === hit.kind).slice(0, 2);
+                  limitUnknown = hit; insurerLines = shown; showInsurerDeterministic = true; declinedAfterUnknown = false; usedFacts = [];
+                  text = `${hit.reason}\n\n${insurerPassageAnswer(shown, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: false })}`;
+                }
+              }
+              // Q257 Q2-V: the PED wait question joins the limit shapes; only a per-plan wait list counts for it (see limit-depends.js).
+              const limitTopic = isLimitAsk(asked, { ped: true });
               const limitCited = answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix && holdingLines.length === 0
                 && memoryAnswer === null && !LEADING_YES_NO.test(String(model?.text ?? '').trim()) && !/^(?:yes|no)\b/i.test(String(model?.text ?? '').trim().replace(/^no\s+(?=co-?\s?pay|room|limit|cap|deductible)/i, ''))
-                && isLimitAsk(asked) !== null ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line?.line ?? '') : [];
-              const limitDepends = limitCited.length > 0 ? limitDependsReason(limitCited, { topic: isLimitAsk(asked) }) : null;
-              if (limitDepends) text = `${limitDepends.reason}\n\n${text}`;
+                && limitTopic !== null ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line?.line ?? '') : [];
+              const limitDepends = limitUnknown ?? (limitCited.length > 0 ? limitDependsReason(limitCited, { topic: limitTopic }) : null);
+              if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
               const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
