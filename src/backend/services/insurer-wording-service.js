@@ -207,6 +207,26 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       return false;
     },
     /**
+     * True when the holding's current FSS link (this household's) has a verified cached pack with at least one chunk and the holding document is
+     * readable now: the same checks chat makes before it quotes the pack. Read by the holdings summary so the app never says "insurer terms
+     * missing" for a holding chat can read. Fail closed: any gap or error is false, never a throw.
+     */
+    async packReadableFor({ householdId, holdingId }) {
+      if (typeof householdId !== 'string' || typeof holdingId !== 'string') return false;
+      try {
+        const link = await fssHandoffs.linkFor(holdingId);
+        if (!link || link.householdId !== householdId || !link.versionId) return false;
+        const holding = await holdingRepository.getHolding({ householdId, holdingId });
+        if (!holding?.documentId) return false;
+        const readable = await holdingRepository.readableDocuments({ householdId, documentIds: [holding.documentId] });
+        if (!readable.has(holding.documentId)) return false;
+        const body = await readInsurerPack({ referenceCache, versionId: link.versionId });
+        return Array.isArray(body?.chunks) && body.chunks.length >= 1;
+      } catch {
+        return false;
+      }
+    },
+    /**
      * T3.8d: an unchecked insurer fact whose stored quote is cut off before its value gets the sentence of the same clause, read from the
      * linked pack, that holds the value. `holds(sentence)` decides. Same link, ownership and readability checks as linesFor; no model, nothing
      * stored. Returns { quote, page } or null (fail closed: a missing link, pack, clause or value is null, never a throw).
