@@ -261,7 +261,7 @@ Production is AWS only. Every deploy needs explicit owner approval and follows [
 
 As of 2026-12-06. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); release board: issue [#372](https://github.com/rish106-hub/CoverSaath/issues/372).
 
-**Production matches main (deployed 2026-12-06).** Backend `21d3b63` (#506, #507; no migration since 084), frontend `f73aec8`, FSS `b46e3a6`. The smoke check passed after each deploy.
+**Production matches main (deployed 2026-12-06).** Backend `54ccd8a` (#506, #507, #509; no migration since 084), frontend `f73aec8`, FSS `b46e3a6`. The smoke check passed after each deploy.
 
 | Area | State |
 | --- | --- |
@@ -315,14 +315,14 @@ The main failure pattern: clear covered clauses are answered "Depends - check wi
 
 **Deployed after the rerun (2026-12-06).** #506 gives per-plan pre-existing-disease waits and co-payment a Depends lead with a reason; #507 answers a cosmetic question No only on the exact standard Excl08 line with a plain cosmetic ask, else Depends. Replay on the saved 210 rows expects 113/210 on v3 with 0 wrong verdicts (E15-q05 lost by owner choice). A paid rerun to confirm needs an owner go.
 
-**FSS coverage.** 15 of 17 target UINs are ingested to prod FSS ([#426](https://github.com/rish106-hub/CoverSaath/issues/426), closed). 8 products still expose 0 shown facts; the paid extraction needs the owner's go ([#446](https://github.com/rish106-hub/CoverSaath/issues/446)). "Wording missing" is shown while a pack is linked ([#445](https://github.com/rish106-hub/CoverSaath/issues/445)).
+**FSS coverage.** 15 of 17 target UINs are ingested to prod FSS ([#426](https://github.com/rish106-hub/CoverSaath/issues/426), closed). 8 products still expose 0 shown facts; the paid extraction needs the owner's go ([#446](https://github.com/rish106-hub/CoverSaath/issues/446)). A holding with a readable linked pack now shows insurer terms attached (#509, deployed 2026-12-06; closes [#445](https://github.com/rish106-hub/CoverSaath/issues/445)).
 
 **Frontend.** Setup screens (RM3, #346) are merged: cover profile read from the real backend shape, job rows with insurer logos and page / age provenance, a "Your cover" section first on Profile, and a conflicting fact shown as "Your documents show different values". On the mock adapter in dev mode the default setup flow takes 12 taps (about 2.6 s) and the optional flow 13 taps (about 3.0-3.6 s). The age band stays hidden until backend [#453](https://github.com/rish106-hub/CoverSaath/issues/453) ships. Frontend tests: vitest about 1819 passing on 153 files; Playwright e2e uses `KV_E2E_PORT` per worktree with `reuseExistingServer` off.
 
 Next:
 
 1. Fix the model-answered wording fails from the G3 rerun (q08 other cover 0/21, q06 maternity 2/21) and prove the fix offline before any further paid run. Three room-rent facts stay unresolved after the tie-break (SBI22138, SHA26044, SHA26048 room rent text).
-2. FSS data for the 8 products with 0 shown facts (#446) and the wording-state contract (#445); both need the owner.
+2. FSS data for the 8 products with 0 shown facts (#446) needs the owner.
 3. Insurer reply store follow-ups T425b and T425c: waiting for the owner.
 4. Turn on `CHAT_FEEDBACK_ENABLED` once the owner agrees (migration 083 is deployed).
 5. PED context flag, age band (#453), account recovery (#382).
@@ -334,7 +334,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS |
 | --- | --- | --- | --- |
-| 2026-12-06 | Chat: trailing clarifier judged with its verdict question (#481); held specific-disease wait for a named listed condition (#482); benefit-Yes holes closed (#483); cosmetic and maternity cover questions get a code No with the named exclusion (#488). Eval: scorer v3 with verdict + reason rubric and overclaim metric (#487). ADR records and citations removed (#479, #480). Room-rent and co-pay Depends with a reason (#490); per-plan pre-existing-disease wait and co-payment Depends (#506); cosmetic exclusion fail-safe (#507). Deployed 2026-12-06 (`01c5915`, `f2eb060`, `21d3b63`) | — | — |
+| 2026-12-06 | Chat: trailing clarifier judged with its verdict question (#481); held specific-disease wait for a named listed condition (#482); benefit-Yes holes closed (#483); cosmetic and maternity cover questions get a code No with the named exclusion (#488). Eval: scorer v3 with verdict + reason rubric and overclaim metric (#487). ADR records and citations removed (#479, #480). Room-rent and co-pay Depends with a reason (#490); per-plan pre-existing-disease wait and co-payment Depends (#506); cosmetic exclusion fail-safe (#507). Wording state shows insurer terms attached when a readable FSS pack is linked (#509). Deployed 2026-12-06 (`01c5915`, `f2eb060`, `21d3b63`, `54ccd8a`) | — | — |
 | 2026-12-05 (pm) | Reviewed insurer terms (FS1): global `reviewed_product_terms` table, migration 084 (#467); owner importer with dry run, apply, retire, preflight and count (#470); chat read-time overlay behind `REVIEWED_TERMS_ENABLED` (#469); importer skips empty-facts files and keeps insert defaults (#472). Chat: printed exclusion codes compared by exact identity (#466); optional-benefit lines marked conditional (#468); FSS export page hashes read, plural and Unicode exclusion codes (#471). V08 scorer fixes (#457, #459); CI graded tests per PR (#463, #464). Deployed 2026-12-05 (`8c2dda6`, tag `v2026.12.05`) | — | — |
 | 2026-12-05 | Multi-policy chat labels each slot with the catalogue plan name (#447, #452; issues #263, #448); model budget: zero-usage calls booked at the ceiling, thinking tokens counted, pre-dispatch release, idempotent memory settle (#449, #451; issues #351, #450); styled answers keep "Rs." amounts whole (#455; G3 P4). Deployed 2026-12-05 (`7842712`) | Setup screens RM3: cover profile from the real backend shape (#153), job rows and insurer logos (#154), "Your cover" first on Profile (#155), setup timings (#157); font longhands (#150) | — |
 | 2026-12-04 / 05 | Sealed `insurer_replies` store with masking and erasure, migration 083 (#436; issue #425); feedback and NPS need analytics consent, withdrawal erases both, 403 `CONSENT_REQUIRED` (#437, #444; issue #391); stale registry snapshot refreshed on read (#435; issue #433); chunk-cap drops reported (#434; issue #431); v08-offline refusals exit with code 2 (#441); minimatch 11.0.10 (#442). Deployed 2026-12-05 (`7842712`) | — | — |
