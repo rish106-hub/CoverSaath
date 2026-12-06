@@ -8,7 +8,7 @@ Condensed 2026-12-01 from `docs/iterations/LATEST.md`, README sections 2-4 and t
 - `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
 - Facts here carry a date. A fact that disagrees with code or a test is stale: trust the code and fix this file.
 
-## 2. Production (as of 2026-12-05)
+## 2. Production (as of 2026-12-06)
 
 - **Live for real users since 2026-11-29.** Production holds real personal data. Everything outside the production database stays synthetic: code, logs, prompts, fixtures, tests, commits, local databases. Never copy production rows to a laptop or into a chat.
 - **Hosting: AWS only**, region `ap-southeast-2`, two EC2 hosts with Elastic IPs and a local PostgreSQL 17 (pgvector) each. API host `ssh coversaath-syd`: container `coversaath-api` (API process, job worker and ClamAV under one entrypoint that stops all three if one stops), container `coversaath-web` (the app and its BFF, loopback port 3200), Caddy on 80/443, PostgreSQL container `coversaath-db`. FSS host `ssh coversaath-fss`: insurance-data-api plus its worker and PostgreSQL behind Caddy. Fly is retired (machines stopped 2026-11-28); never deploy, migrate or set secrets there. Runbook: `docs/reference/runbooks/aws-ec2.md`.
@@ -61,7 +61,7 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 | `CHAT_PED_CONTEXT_ENABLED` | PED context on disease and case answers (S7): reads each member's printed and declared conditions after every decline; open or unknown PED wait makes the verdict Depends; off |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3); off |
 | `CHAT_CLAUSE_VERDICT_ENABLED` | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions; on in prod since 2026-12-04. Cosmetic-exclusion No only for a plain cosmetic ask on the exact standard Excl08 clause where every other same-topic line is that clause or one of 14 known standard lines, else Depends (Q257-R2) |
-| `CHAT_LIMIT_DEPENDS_ENABLED` | Depends lead for room-rent-limit and co-payment questions whose cited insurer line defers to the schedule, a named plan or a zone/tier (VQ1); also per-plan pre-existing-disease wait lists and co-payment turns where the model found no value but the cited line defers (Q257, not yet deployed); on in prod since 2026-12-06 |
+| `CHAT_LIMIT_DEPENDS_ENABLED` | Depends lead for room-rent-limit and co-payment questions whose cited insurer line defers to the schedule, a named plan or a zone/tier (VQ1); also per-plan pre-existing-disease wait lists and co-payment turns where the model found no value but the cited line defers (Q257); on in prod since 2026-12-06 |
 | `CHAT_FEEDBACK_ENABLED` | Thumbs feedback on chat answers (PUT /chat/turns/{id}/feedback), `answer_shown` / `answer_feedback` analytics and the once-per-adult NPS prompt (S5); exactly `true`, default off |
 | `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first; off |
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding); chat reads the stored digest first |
@@ -96,6 +96,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-06 | Prod deployed `f2eb060` (#506: per-plan pre-existing-disease waits and co-payment get a Depends lead with a reason) and `21d3b63` (#507: cosmetic exclusion No only on the exact standard Excl08 line with a plain ask, else Depends); no migration, smoke passed; replay on the saved 210 rows expects v3 113, 0 wrong verdicts (E15-q05 lost by owner choice) |
 | 2026-12-06 | Prod deployed `01c5915` (#483, #488, #490; no migration), `CHAT_LIMIT_DEPENDS_ENABLED` on; G3 paid rerun: v2 114/210 (was 103), v3 112/210 (was 91), 0 wrong verdicts, 0 overclaims, spend about $0.57 |
 | 2026-12-06 | #487 scorer v3 merged (frozen baseline 94/210, v2 106; blind check 124/126 agree); #488 cover-verdict fix merged (replay v3 93 -> 109, 0 wrong verdicts); #483 merged; prod still `ecbc2dd`, #483/#488 not deployed; owner go for `CHAT_LIMIT_DEPENDS_ENABLED` after L1 merges and deploys |
 | 2026-12-06 | G3 rerun settled at 106/210 (stale host scorer explained the 91); ADR records and citations removed (#479, #480); #481 trailing clarifier judged with its verdict question; #482 held-wait answer for a named listed condition (replay 107/210); prod redeploy of `ecbc2dd` + paid rerun in progress; #483 benefit-Yes holes in CI |
@@ -111,17 +112,17 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 | 2026-11-28/29 | #288 Razorpay test-mode payments for the Rs 199 policy slot (migration 075); sandbox run and BFF counterpart open in #291 |
 | 2026-11-27 | Cover Memory sync (#277, #280): digest lines deduped against owner facts, own-PDF lines labelled, age bands, stale insurer contacts served, read-only render script |
 | 2026-11-26 | #273 household cover memory route and chat memory-first (flag `CHAT_MEMORY_FIRST_ENABLED`) |
-| 2026-11-12 to 15 | #126 to #148: honest `unknown` chat (#135), PDF sanitising (#136), answer-card guard C0-C10 (#138, #145), intake planner (#139, #142), Gnani adapter (#140), product name search (#143), stage 5 reference export imported |
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 
 ## 8. In flight 2026-12-06 (handoff; launch target 2026-12-07)
 
 - **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop). It lists the state, the WIP designs, the backlog and the rules.
-- **Production** runs backend 8c2dda6 (tag v2026.12.05, migration 084), frontend f73aec8 and FSS b46e3a6 (deployed 2026-12-05, health and ready 200). `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts.
+- **Production** runs backend `21d3b63` (deployed 2026-12-06, migrations to 084), frontend f73aec8 and FSS b46e3a6. `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts; `CHAT_CLAUSE_VERDICT_ENABLED` and `CHAT_LIMIT_DEPENDS_ENABLED` are on.
 - **Launch gate G3 (#418), chat accuracy:** paid rerun on prod `01c5915` (2026-12-06, `CHAT_LIMIT_DEPENDS_ENABLED` on): **v3 112/210** (53.3%), v2 114/210; 0 wrong verdicts, 0 overclaims; previous prod run v3 91 / v2 103. Scorer v3 (#487, rubric `~/fss-ingest/plan/scorer-v3-rubric.md`) is the gate scorer. Target 85% (179/210). Weakest questions (v3 strict of 21): q08 other cover 0, q04 room rent 5, q06 maternity 5, q07 co-pay 5, q03 specific-disease wait 8. Open: blind judgment of flip E15-q04. Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7452136008).
   - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
   - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).
   - Production text was checked to match the local replay (P-B, `~/fss-ingest/plan/g3-probes/pb-result.md`).
+- **After the rerun (2026-12-06):** #506 and #507 deployed; the replay expects v3 113/210 with 0 wrong verdicts, not yet measured by a paid run (needs an owner go). Open: T2 next-window check and T3 maternity fail-safe (#485); q02 golden page question and doubtful goldens E02-q07, E21-q05 (#486).
 - **Owner answer shape:** verdict first, a "why, for you" line from the person's profile, the exact condition for a Depends, and the source last. Code owns the verdict, dates and maths.
 - **Done 2026-12-05:** legal sign-off (#419, #420 closed). **Postponed:** insurer e-mail channel (#425). **Paid steps need an owner go:** the next G3 rerun, schema probe P-A, #446.
