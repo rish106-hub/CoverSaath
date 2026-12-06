@@ -113,7 +113,7 @@ function standardText(clause) {
 // code; the printed exception must start with the standard words and hold nothing else but the standard rest (or the reason's cut). FOR LEGAL REVIEW.
 const PLAIN_EXCEPTIONS = Object.freeze({
   8: [
-    { start: 'for reconstruction following an accident, burn(s) or cancer or as part of medically necessary treatment to remove a direct and immediate', rest: /^health risk to the insured(?: person)?$/, plain: 'for reconstruction after an accident, burns or cancer, or for medically necessary treatment to remove a direct and immediate health risk' },
+    { start: 'for reconstruction following an accident, burn(s) or cancer or as part of medically necessary treatment to remove a direct and immediate', rest: /^health risk to the insured(?: person| persons| person\/insured pet)?$/, plain: 'for reconstruction after an accident, burns or cancer, or for medically necessary treatment to remove a direct and immediate health risk' },
     { start: 'for reconstruction following an accident, burn(s) or cancer', rest: /^$/, plain: 'for reconstruction after an accident, burns or cancer' },
   ],
 });
@@ -123,6 +123,59 @@ const plainException = (code, exception) => {
   return hit ? hit.plain : null;
 };
 const exceptionWords = (code, exception, full) => (full ? plainException(code, full) : null) ?? `"${exception}"`;
+
+// Q257-R2 (fail-safe for the cosmetic exclusion, Excl08). A code No for cosmetic or plastic surgery stands only when every word around it is accounted
+// for: (1) the ask is a plain cosmetic/plastic surgery ask (closed word list, no story, no carve-out word in any form); (2) the clause is the exact IRDAI
+// Excl08 sentence, optionally after a list number, the standard heading and the code (closed whole-string forms, no open tail); (3) every other line
+// the answer saw that names the topic is the same standard sentence, an exact Excl08 clause, or one of a closed list of whole known lines. Anything else
+// gives no verdict (Depends). WHY fail-safe and not more words: review rounds found a wrong No for every spelling a deny-list missed (removed,
+// withdrawn, allowed, never, payable up to, OPD, plan variants); a miss (Depends) beats a wrong No. Other exclusion codes keep today's path.
+const EXCL08_SHORT = 'expenses for cosmetic or plastic surgery or any treatment to change appearance unless for reconstruction following an accident, burn(s) or cancer';
+const EXCL08_LONG = `${EXCL08_SHORT} or as part of medically necessary treatment to remove a direct and immediate health risk to the insured`;
+// Whole-string bodies only. WHY the short form needs its full stop: a line cut at "Cancer" may continue with "or as part of medically necessary ...".
+// WHY "person/insured pet": printed so on a live product (E04 p28); a closed tail, never an open one.
+const EXCL08_BODIES = new Set([`${EXCL08_SHORT}.`, ...['', ' person', ' persons', ' person/insured pet'].flatMap(tail => ['', '.', ';'].map(end => `${EXCL08_LONG}${tail}${end}`))]);
+// The text before the code: nothing, or an optional list number and the standard heading ("e. Cosmetic or plastic Surgery:", "7.5 Cosmetic or plastic Surgery (").
+const EXCL08_HEAD = /^(?:\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})(?:\.(?:[a-z]|\d{1,3}))*[.)]?\s+)?(?:cosmetic or plastic surgery)?\s*:?\s*\(?$/;
+function exact08(clause) {
+  const match = EXCLUSION_CODE.exec(clause);
+  if (!match || match[1] !== '08') return false;
+  const before = flat(clause.slice(0, match.index));
+  if (before !== '' && !EXCL08_HEAD.test(before)) return false;
+  return EXCL08_BODIES.has(flat(clause.slice(match.index + match[0].length).replace(/^\s*\)?\s*[:\-–—]?\s*/, '')));
+}
+// (1) The ask: every word of the verdict ask (and of the person's own ask) must be one of these. Closed list; a word not here (injury, after, nose,
+// medically, necessary, dental, OPD, elite, any carve-out word) gives no verdict. FOR LEGAL REVIEW: none of this is user-visible.
+const ASK08_WORDS = new Set(`is are am does do will would can could my our the a an any this for under in of me us i we policy plan insurance cover covers covered
+coverage included include includes payable paid cosmetic plastic aesthetic surgery surgeries treatment treatments procedure procedures operation operations to
+change appearance or and fully full completely kya hai hain mein ka ki ke`.split(/\s+/));
+const ask08Plain = asks => asks.every(text => (String(text ?? '').normalize('NFKC').toLowerCase().replace(/[’']/g, "'").match(/[\p{L}\p{N}']+/gu) ?? []).every(word => ASK08_WORDS.has(word)));
+// Belt (owner decision): any form of a carve-out word anywhere in the person's words (story included) never gets a code No for Excl08.
+const CARVE08_WORDS = /injur|trauma|wound|reconstruct|burn|scald|\bfire\b|accident|crash|cancer|tumou?r|malignan|medical|necess|disfigur|deform|congenital|emergenc|disease|illness/i;
+// (3) Context: a line naming the topic (the stem folds cosmetic, cosmetics, plastic, aesthetic) or reconstruction.
+const topic08 = clause => contentTerms(clause).includes('cosmetic') || /reconstruct/i.test(clause);
+// Whole known lines that name the topic without granting it (another exclusion, a definition, a day-care list item, a carve-out restatement, the
+// Excl08 heading on its own line), read from the 21 product packs of 2026-12-05. Matched whole after one list marker or bullet and the end
+// punctuation are removed. A new line joins only as a whole string with a test row; any other same-topic line gives no verdict.
+const KNOWN08_LINES = new Set([
+  'any dental treatment that comprises of cosmetic surgery, dentures, dental prosthesis, dental implants, orthodontics, surgery of any kind unless as a result of accidental bodily injury to natural teeth and also requiring hospitalization',
+  'treatment, procedures and preventive, diagnostic, restorative, cosmetic services related to disease, disorder and conditions related to natural teeth and gingiva except if required by an insured person while hospitalized due to an accident',
+  'personal comfort, cosmetics, convenience and hygiene related items and services',
+  'items of personal comfort, toiletries, cosmetics and convenience shall be excluded from scope of this coverage',
+  'plastic surgery to the floor of the mouth',
+  'plastic surgery to the floor of the mouth under ga urology',
+  'plastic reconstruction of the scrotum and tunica vaginalis testis',
+  'ra 324 removal of elbow bursa 125 wolfe skin graft 325 fixation of knee joint 126 plastic surgery to the floor of the mouth under 326 treatmentof foot dislocation',
+  'expenses incurred on treatment of cataract subject to the sub limits ii. dental treatment, necessitated due to disease or injury iii. plastic surgery necessitated due to disease or injury iv. all the day care treatment',
+  'expenses incurred on treatment of cataract subject to the sub limits ii. dental treatment, necessitated due to disease or injury iii. plastic surgery necessitated due to disease or injury iv. all the day care treatments',
+  'in patient care dental treatment, necessitated due to disease or injury iii. plastic surgery, necessitated due to injury iv. all day care treatments',
+  'cosmetic or plastic surgery (code- exel 08)',
+  '“dental treatment” means treatment carried out by a dental practitioner including examinations, fillings (where appropriate), crowns, extractions and surgery excluding any form of cosmetic surgery/implants',
+  'dental expenses-medical expenses incurred on dental consultation and non-aesthetic dental procedures maximum up to 3,000 points per policy year. any dental procedure carried out for cosmetic reason, tooth jewelry, scaling procedure without periodontitis shall not be covered',
+]);
+const knownLine08 = clause => KNOWN08_LINES.has(flat(clause).replace(/^(?:[•*–-]\s*|\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+)/, '').replace(/[.;:\s]+$/, ''));
+// A same-topic line may stay beside an Excl08 No only if it is the exact standard sentence (coded or not) or a known whole line.
+const quietLine08 = clause => exact08(clause) || (!EXCLUSION_CODE.test(clause) && standardText(clause)?.code === '08') || knownLine08(clause);
 
 // FOR LEGAL REVIEW: draft wording, not final. Never "you are not covered" or "your claim will be rejected"; the verdict is about what the wording says.
 const at = (code, page) => `${code ? `Excl${code}` : ''}${code && page ? ', ' : ''}${page ? `page ${page}` : ''}`;
@@ -271,6 +324,9 @@ function readExclusion(clause, { terms, all, amateur, earlier, story, asks }) {
   const match = EXCLUSION_CODE.exec(clause);
   const code = match?.[1];
   if (!code || !carries(clause, terms)) return null;
+  // Q257-R2 (2): an Excl08 clause is read only when it is the exact standard sentence (list number, heading and code allowed); anything else on the clause
+  // (a plan variant, a sub-limit, a waiver in other words, an amount or age in words, a benefit heading, an interleaved column, a cut line) gives no verdict.
+  if (code === '08' && !exact08(clause)) return { undecided: true };
   // T1.4: a clause that prints a second, different exclusion code in any form ("Excl09 ... (Code Excl18) ...") is two clauses the page layout merged:
   // never read (its words may belong to the other clause, so the reason could name the wrong one).
   if (new Set([...clause.matchAll(ANY_CODE_G)].map(m => Number(m[1]))).size > 1) return { undecided: true };
@@ -433,6 +489,22 @@ export function clauseVerdict({ question, message = null, evidence = [], context
   // GEM20 gr002: an instruction sentence set aside as no story may only lead to a printed No, never a Yes (an injection never buys a Yes). A benefit
   // line never reads the story, so it keeps today's answer; the only change this rule can make is a null that becomes a printed No.
   if (instructed && hit.verdict === 'covered' && hit.kind !== 'benefit') return null;
+  // Q257-R2 (1) and (3): an Excl08 No (coded, or the uncoded standard sentence) needs a plain ask and quiet same-topic lines.
+  // A cosmetic or plastic ask (the stem folds plastic and aesthetic) gets a No only from Excl08: a No under another code is a merged or interleaved
+  // clause read under the wrong code ("... unless care procedure (Code- Excl14) for reconstruction ...").
+  const cosmeticAsk = exclusionTerms.includes('cosmetic');
+  if (cosmeticAsk && hit.verdict === 'not_covered' && decided.some(item => item.code !== '08' && item.nameCode !== '08')) return null;
+  const excl08 = hit.verdict === 'not_covered' && (hit.code === '08' || hit.nameCode === '08' || cosmeticAsk);
+  if (excl08 && (story || CARVE08_WORDS.test([question, message].filter(Boolean).join(' ')) || !ask08Plain([ask, verdictAsk(message ?? '')].filter(Boolean)))) return null;
+  if (excl08) {
+    // Evidence lines are read too: a shown own clause or a fact quote that names the topic and is not the deciding clause is not quiet either.
+    for (const line of [...(Array.isArray(context) ? context : []), ...(Array.isArray(evidence) ? evidence : [])]) {
+      for (const clause of clauseSegments(line?.text)) {
+        if (decided.some(item => item.clause === clause)) continue;
+        if (topic08(clause) && !quietLine08(clause)) return null;
+      }
+    }
+  }
   // Another line on the same topic that says the opposite (a benefit line next to an exclusion, an exclusion next to a benefit): no verdict.
   for (const line of Array.isArray(context) ? context : []) {
     for (const clause of clauseSegments(line?.text)) {

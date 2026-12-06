@@ -84,7 +84,7 @@ test('a joined clarifier ask can only end in a No, never a Yes', () => {
 // The exclusion name is used only when the clause itself carries every content word of it. Keys are the closed EXCLUSION_NAMES codes (8, 17, 18);
 // each is checked with a clause that holds the code but another topic, which must fall back to the neutral "this" wording.
 const EXCLUSION_CODES = [
-  { code: '08', name: 'cosmetic or plastic surgery', own: 'Cosmetic or plastic Surgery: Code – Excl08: Expenses for cosmetic or plastic surgery unless for reconstruction following an Accident.',
+  { code: '08', name: 'cosmetic or plastic surgery', own: 'Cosmetic or plastic Surgery: Code – Excl08: Expenses for cosmetic or plastic surgery or any treatment to change appearance unless for reconstruction following an Accident, Burn(s) or Cancer.',
     other: 'Rest cure: Code – Excl08: Expenses for rest cure and nature cure.', question: 'Is cosmetic or plastic surgery covered?' },
   { code: '18', name: 'maternity expenses', own: 'Maternity Expenses: Code - Excl18: Expenses traceable to childbirth except ectopic pregnancy;',
     other: 'Dental: Code - Excl18: Expenses for dental treatment except following an accident;', question: 'Is maternity covered?' },
