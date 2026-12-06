@@ -96,6 +96,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-06 | Prod deployed `54ccd8a` (#509: wording state `fss` when chat can read the linked FSS pack, closes #445); no migration, smoke passed |
 | 2026-12-06 | Prod deployed `f2eb060` (#506: per-plan pre-existing-disease waits and co-payment get a Depends lead with a reason) and `21d3b63` (#507: cosmetic exclusion No only on the exact standard Excl08 line with a plain ask, else Depends); no migration, smoke passed; replay on the saved 210 rows expects v3 113, 0 wrong verdicts (E15-q05 lost by owner choice) |
 | 2026-12-06 | Prod deployed `01c5915` (#483, #488, #490; no migration), `CHAT_LIMIT_DEPENDS_ENABLED` on; G3 paid rerun: v2 114/210 (was 103), v3 112/210 (was 91), 0 wrong verdicts, 0 overclaims, spend about $0.57 |
 | 2026-12-06 | #487 scorer v3 merged (frozen baseline 94/210, v2 106; blind check 124/126 agree); #488 cover-verdict fix merged (replay v3 93 -> 109, 0 wrong verdicts); #483 merged; prod still `ecbc2dd`, #483/#488 not deployed; owner go for `CHAT_LIMIT_DEPENDS_ENABLED` after L1 merges and deploys |
@@ -111,14 +112,13 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 | 2026-11-28/29 | #290 chat T9: insurer line reach for lay and procedure questions; product UINs cut from wording windows |
 | 2026-11-28/29 | #288 Razorpay test-mode payments for the Rs 199 policy slot (migration 075); sandbox run and BFF counterpart open in #291 |
 | 2026-11-27 | Cover Memory sync (#277, #280): digest lines deduped against owner facts, own-PDF lines labelled, age bands, stale insurer contacts served, read-only render script |
-| 2026-11-26 | #273 household cover memory route and chat memory-first (flag `CHAT_MEMORY_FIRST_ENABLED`) |
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 
 ## 8. In flight 2026-12-06 (handoff; launch target 2026-12-07)
 
 - **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop). It lists the state, the WIP designs, the backlog and the rules.
-- **Production** runs backend `21d3b63` (deployed 2026-12-06, migrations to 084), frontend f73aec8 and FSS b46e3a6. `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts; `CHAT_CLAUSE_VERDICT_ENABLED` and `CHAT_LIMIT_DEPENDS_ENABLED` are on.
+- **Production** runs backend `54ccd8a` (deployed 2026-12-06, migrations to 084), frontend f73aec8 and FSS b46e3a6. `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts; `CHAT_CLAUSE_VERDICT_ENABLED` and `CHAT_LIMIT_DEPENDS_ENABLED` are on.
 - **Launch gate G3 (#418), chat accuracy:** paid rerun on prod `01c5915` (2026-12-06, `CHAT_LIMIT_DEPENDS_ENABLED` on): **v3 112/210** (53.3%), v2 114/210; 0 wrong verdicts, 0 overclaims; previous prod run v3 91 / v2 103. Scorer v3 (#487, rubric `~/fss-ingest/plan/scorer-v3-rubric.md`) is the gate scorer. Target 85% (179/210). Weakest questions (v3 strict of 21): q08 other cover 0, q04 room rent 5, q06 maternity 5, q07 co-pay 5, q03 specific-disease wait 8. Open: blind judgment of flip E15-q04. Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7452136008).
   - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
   - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).
