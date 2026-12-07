@@ -160,6 +160,8 @@ export function limitCapYes({ topic, evidence = [], context = [] } = {}) {
   for (const item of Array.isArray(evidence) ? evidence : []) {
     if (!Number.isInteger(item?.page) || item.page < 1) continue;
     if (item.addOn === true || item.conditional === true) continue;
+    // R28-1b: a cap read from a per-variant table page is one variant's cap, not necessarily the person's: no Yes.
+    if (item.variantPage === true) return null;
     if (item.tier !== 'ida_wording' && item.tier !== 'own_pdf') continue;
     const text = String(item.text ?? '').trim();
     if (text) usable.push({ item, text });
@@ -185,6 +187,8 @@ export function limitCapYes({ topic, evidence = [], context = [] } = {}) {
       if (!TOPIC_LINE[topic].test(sentence) || PRO_RATA.test(sentence) || COPAY_DEF_QUIET.test(sentence) || /\bmeans\b/i.test(sentence)) continue;
       const printsCap = topic === 'room' ? ROOM_CAP.test(sentence) : /\d+(?:\.\d+)?\s?%/.test(sentence);
       if (printsCap && isConditional(sentence)) return null;
+      // R28-1b: an on-topic line that leaves the room or co-payment to the schedule, a plan or a zone (VQ1 markers) means the cited cap may not be this policy's.
+      if (limitDependsReason([sentence], { topic }) !== null) return null;
       const caps = topic === 'room' ? [...sentence.matchAll(new RegExp(ROOM_CAP.source, 'gi'))].map(m => m[0]) : [...sentence.matchAll(/\d+(?:\.\d+)?\s?%/g)].map(m => m[0]);
       if (caps.some(cap => !sameDigits(digitGroups(cap), topic === 'room' ? anchorDigits : digitGroups(hit.anchor.match(/\d+(?:\.\d+)?\s?%/)[0])))) return null;
     }

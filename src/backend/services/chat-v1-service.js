@@ -1864,7 +1864,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 && !declinedAfterUnknown && status === 'evidence_found' && (limitTopic === 'room' || limitTopic === 'copay') && !voluntaryCopayHit && !primaryKeys.some(key => conflictKeys.has(key))) {
                 const capEvidence = [
                   ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
-                    ? { text: item.line.line, page: item.line.page, tier: 'ida_wording', addOn: item.line?.addOn === true, conditional: item.line?.conditional === true }
+                    ? { text: item.line.line, page: item.line.page, tier: 'ida_wording', addOn: item.line?.addOn === true, conditional: item.line?.conditional === true, variantPage: item.line?.variantPage === true }
                     : { text: item.text, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, tier: 'own_pdf' })) : []),
                   ...usedFacts.map(fact => { const place = context.places.get(fact.sourceIds[0]); return { text: place?.quote ?? '', page: place?.page ?? null, tier: fact.sourceTier, factId: fact.sourceIds[0], factKey: fact.factKey, value: formatFactValue(fact.entry.type, fact.value) }; }),
                 ];

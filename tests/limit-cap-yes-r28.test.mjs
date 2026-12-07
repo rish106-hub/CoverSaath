@@ -9,6 +9,8 @@ import { dirname, join } from 'node:path';
 import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { limitCapYes } from '../src/features/insurance-rules/limit-depends.js';
+import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
+import { createInsurerWording } from '../src/backend/services/insurer-wording-service.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const tree = await loadTree(ROOT);
@@ -143,4 +145,63 @@ test('S4 co-payment: flat line gets Yes, age-scoped line does not', async () => 
   const aged = await ask({ q: COPAY_Q, line: N4, answer, pick: /Co-payment/i });
   assert.doesNotMatch(aged.answer, YES_LEAD, aged.answer);
   assert.notEqual(aged.card?.verdict, 'covered');
+});
+
+// R28-1b guard rows: a per-variant table page and a schedule-deferred on-topic line both fail closed.
+test('V1 evidence from a per-variant table page gets no Yes', () => {
+  // R28-1b guard
+  assert.equal(cap('room', Y1, [], { variantPage: true }), null);
+});
+
+test('V2 an on-topic context line that leaves the room limit to the schedule blocks the Yes', () => {
+  // R28-1b guard
+  const context = [{ text: 'Room rent as specified in the Policy Schedule.', page: 6 }];
+  assert.equal(cap('room', Y1, context), null);
+});
+
+test('V3 an off-topic schedule line (co-payment) on a room question does not block the Yes', () => {
+  // R28-1b guard
+  const context = [{ text: 'Co-payment: as specified in the Policy Schedule.', page: 6 }];
+  assert.equal(cap('room', Y1, context)?.verdict, 'covered');
+});
+
+const VARIANT_VERSION = 'ver_variant_1';
+const variantRows = async pages => {
+  const body = {
+    packVersion: 'f'.repeat(64), product: { productId: 'prod_variant' }, version: { versionId: VARIANT_VERSION },
+    documents: [{ documentId: 'doc_v', sha256: 'd'.repeat(64), pages: pages.map((_, i) => ({ pageNumber: i + 1, pageSha256: 'a'.repeat(64) })) }],
+    chunks: pages.map((lines, i) => ({ id: `doc_v:p${i + 1}:c0`, documentId: 'doc_v', pageNumber: i + 1, text: lines.join('\n') })),
+  };
+  const insurerWording = createInsurerWording({
+    fssHandoffs: { linkFor: async () => ({ householdId: 'hh-1', versionId: VARIANT_VERSION }) },
+    referenceCache: { get: async key => (key === packCacheKey('pages', VARIANT_VERSION) ? { body, signature: signatureFor(body) } : null) },
+    holdingRepository: { getHolding: async () => ({ documentId: 'd1' }), readableDocuments: async () => new Set(['d1']) },
+  });
+  return insurerWording.linesFor({ householdId: 'hh-1', holdingIds: ['hold-1'], question: 'Is there a limit on room rent?', mode: 'ranked', limit: 20 });
+};
+
+test('V4 a room line on a page printing two variants of one title is a variant page; a plain page is not', async () => {
+  // R28-1b guard
+  const out = await variantRows([
+    ['Section A. General conditions apply to every claim made under this policy.'],
+    ['Section B. Definitions of terms used in this policy wording.'],
+    ['Section C. Notices and communication under this policy wording.'],
+    ['Section D. Cancellation and renewal conditions of this policy.'],
+    ['ProHealth Select (A) ProHealth Select (B)', 'Room Rent: Covered up to 2% of Sum Insured for a Hospital Room, up to a maximum of Rs 3,000 per day.'],
+    ['Room Rent: Covered up to 1% of Sum Insured per day for every insured person.'],
+  ]);
+  const onVariantPage = out.find(item => item.page === 5 && /2% of Sum Insured/.test(item.line));
+  const onPlainPage = out.find(item => item.page === 6 && /1% of Sum Insured/.test(item.line));
+  assert.ok(onVariantPage, JSON.stringify(out));
+  assert.ok(onPlainPage, JSON.stringify(out));
+  assert.equal(onVariantPage.variantPage, true);
+  assert.equal(onPlainPage.variantPage, undefined);
+});
+
+test('V5 a page with a single option label is not a variant page', async () => {
+  // R28-1b guard
+  const out = await variantRows([['Option 1: Room Rent Actuals up to Sum Insured.']]);
+  const row = out.find(item => /Room Rent Actuals/.test(item.line));
+  assert.ok(row, JSON.stringify(out));
+  assert.equal(row.variantPage, undefined);
 });
