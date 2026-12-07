@@ -39,11 +39,23 @@ const MARKERS = [
   ['plan', /\b(?:for|under|in)\s+(?:the\s+)?[A-Z][\w-]*(?:\s+(?:and|&|or)\s+[A-Z][\w-]*)?\s+[Pp]lans?\b|\ball\s+(?:the\s+)?plans\s+except\b/],
   ['tier', /\b(?:lower|higher)\s+(?:zone|tier)\b|\b(?:zone|tier)\s+(?:[A-D]|[1-4])\b/i],
 ];
+// I513-Q07: three narrow co-payment-only markers. (1) Zonal co-payment / out-of-zone treatment ("Zonal Co-payment", "out of Zone", "outside of the Zone")
+// without a negation/waiver word ("no", "not", "without", "nil", "waived"). (2) A zone-change waiver ("no co-payment shall apply due to change in zone")
+// only waives zone-change co-payment; other co-payments (room category, age, voluntary) may still apply, so a bare model reply must not overclaim "no".
+// (3) Room-category co-payment ("room outside your plan's category ... Copayment (as per Annexure V)" or "Annexure V - Co-payments for Room Category").
+const COPAY_ZONAL = /\bzonal\s+co-?\s?pay(?:ment)?\b|\b(?:out|outside)\s+(?:of\s+)?(?:the\s+)?zone\b/i;
+const COPAY_ZONAL_NEG = /\bno\b|\bnot\b|\bwithout\b|\bnil\b|\bwaive[ds]?\b/i;
+const COPAY_NO_ZONE_CHANGE = /\bno\s+co-?\s?pay(?:ment)?\s+(?:shall\s+|will\s+)?appl(?:y|ies)\s+due\s+to\s+(?:a\s+)?change\s+in\s+zone\b/i;
+const COPAY_ROOM_CATEGORY = /\b(?:room\s+outside\s+your\s+plan[’']?s?\s+category[^.;]{0,60}\bco-?\s?payment(?:\s*\(as\s+per\s+(annexure\s+[ivx\d]+)\))?|annexure\s+([ivx\d]+)\s*[–—-]\s*co-?\s?payments?\s+for\s+room\s+category\b)/i;
 const REASONS = {
   schedule: 'Your policy schedule decides this: the wording leaves it to the schedule.', // FOR LEGAL REVIEW
   plan: 'It depends on which plan you hold: the wording gives a different rule for some plans.', // FOR LEGAL REVIEW
   tier: 'It depends on your zone or tier and where you take treatment.', // FOR LEGAL REVIEW
+  zone_only: 'It depends on your policy terms: the wording waives zone-change co-payment, but other co-payments may still apply.', // FOR LEGAL REVIEW
 };
+const roomCategoryReason = annexure => (annexure
+  ? `It depends on the room category you choose: the wording applies a co-payment as per ${annexure} if you choose a room outside your plan's category.`
+  : "It depends on the room category you choose: the wording applies a co-payment if you choose a room outside your plan's category."); // FOR LEGAL REVIEW
 export function limitDependsReason(lines, { topic = null } = {}) {
   // WHY per sentence: one wording line can hold two clauses ("Room Rent: 1% of SI per day. Ambulance cover under the Gold Plan ..."); the marker must sit in
   // the same sentence as the asked topic.
@@ -51,6 +63,14 @@ export function limitDependsReason(lines, { topic = null } = {}) {
   // Q257 Q2-V: for the PED wait only the per-plan list marker counts (a "specified in the schedule" PED line is the standard Excl01 opt-out wording).
   if (topic === 'ped') return onTopic.some(variantLine) ? { kind: 'plan', reason: REASONS.plan } : null;
   for (const [kind, pattern] of MARKERS) if (onTopic.some(line => pattern.test(line) && !(kind === 'schedule' && PRO_RATA.test(line)))) return { kind, reason: REASONS[kind] };
+  if (topic === 'copay') {
+    for (const line of onTopic) {
+      const m = COPAY_ROOM_CATEGORY.exec(line);
+      if (m) return { kind: 'room_category', reason: roomCategoryReason(m[1] || (m[2] ? `Annexure ${m[2]}` : null)) };
+    }
+    if (onTopic.some(line => COPAY_ZONAL.test(line) && !COPAY_ZONAL_NEG.test(line))) return { kind: 'tier', reason: REASONS.tier };
+    if (onTopic.some(line => COPAY_NO_ZONE_CHANGE.test(line))) return { kind: 'zone_only', reason: REASONS.zone_only };
+  }
   return null;
 }
 
@@ -73,4 +93,50 @@ export function copayEntryAge(lines) {
     }
   }
   return null;
+}
+
+// I513-Q04: a code-owned "No." verdict for a room-rent limit question ("Is there a limit on room rent? How much per day?") when the cited wording line
+// or reviewed room_rent_text fact explicitly states room rent is covered at "Actuals up to Sum Insured" with no printed cap, room-category restriction,
+// plan-scope qualifier or conflicting base-plan room cap in context. Pure and closed; fail closed to null on any ambiguity.
+const ACTUALS_SI = /\b(actuals?\s+(?:up\s?to|upto)\s+(?:the\s+)?sum\s+insured)\b/i;
+const ROOM_ACTUALS = /\broom\s+rent\b[^.;]{0,30}\b(actuals?\s+(?:up\s?to|upto)\s+(?:the\s+)?sum\s+insured)\b/i;
+const ROOM_CAP_BLOCK = /\b(?:\d+(?:\.\d+)?\s?%|(?:rs\.?|inr|₹)\s?\d|single\s+private|twin\s+sharing|shared\s+(?:room|accommodation)|general\s+ward|suite|icu|subject\s+to|sub-?\s?limit|except|unless|option|plan|schedule|variant|applicable\s+for)\b/i;
+const ROOM_CONTEXT_CAP = /\d+(?:\.\d+)?\s?%\s+of\s+(?:the\s+)?(?:base\s+)?(?:sum\s+insured|SI)\b|(?:rs\.?|inr|₹)\s?\d[\d,]*(?:\s+per\s+day)?|\b(?:single\s+private|twin\s+sharing|shared\s+room|general\s+ward)\b|\b(?:for|under)\s+(?:the\s+)?[A-Z][\w-]*\s+[Pp]lans?\b|\bspecified\s+(?:in|on)\s+(?:the|your)\s+(?:policy\s+)?schedule\b/i;
+const ROOM_CONTEXT_QUIET = /\bmeans\b|\boptional\b|\bmay\s+opt\b|\bopted\b/i;
+
+export function roomRentNoLimit({ evidence = [], context = [] } = {}) {
+  let hit = null;
+  for (const item of Array.isArray(evidence) ? evidence : []) {
+    if (!Number.isInteger(item?.page) || item.page < 1) continue;
+    if (item.addOn === true || item.conditional === true) continue;
+    if (item.tier !== 'ida_wording' && item.tier !== 'own_pdf') continue;
+    const text = String(item.text ?? '').trim();
+    if (!text || ROOM_CAP_BLOCK.test(text)) continue;
+    const fromLine = ROOM_ACTUALS.exec(text);
+    const fromFact = item.factKey === 'room_rent_text' && /^actuals?\s+(?:up\s?to|upto)\s+(?:the\s+)?sum\s+insured$/i.test(String(item.value ?? '').trim()) ? ACTUALS_SI.exec(text) : null;
+    const match = fromLine ?? fromFact;
+    if (!match) continue;
+    hit = { item, anchor: match[1], text };
+    break;
+  }
+  if (!hit) return null;
+  for (const line of Array.isArray(context) ? context : []) {
+    if (line?.addOn === true || line?.excluded === true) continue;
+    const text = String(line?.text ?? '').trim();
+    if (!text || text === hit.text) continue;
+    if (!/\broom\b/i.test(text) || ROOM_CONTEXT_QUIET.test(text) || PRO_RATA.test(text)) continue;
+    if (ROOM_CONTEXT_CAP.test(text)) return null;
+  }
+  const whose = hit.item.tier === 'own_pdf' ? 'Your policy wording' : "The insurer's wording";
+  return Object.freeze({
+    verdict: 'not_covered',
+    kind: 'room_actuals',
+    reason: `${whose} covers room rent at actuals up to the sum insured, with no per-day room rent limit (page ${hit.item.page}).`, // FOR LEGAL REVIEW
+    code: null,
+    page: hit.item.page,
+    tier: hit.item.tier,
+    factId: typeof hit.item.factId === 'string' ? hit.item.factId : null,
+    clause: hit.text,
+    anchor: hit.anchor,
+  });
 }
