@@ -5,6 +5,10 @@ name: Dependency Review
 
 on:
   pull_request:
+    # #515: only a change to the dependency manifests can add a dependency.
+    paths:
+      - "package.json"
+      - "package-lock.json"
 
 permissions:
   contents: read

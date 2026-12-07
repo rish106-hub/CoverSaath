@@ -2,12 +2,11 @@ name: Claude Code Review
 
 on:
   pull_request:
-    types: [opened, synchronize, ready_for_review, reopened]
-    # Not a required check, so a trigger path filter is safe: docs-only and README changes skip the review.
-    paths-ignore:
-      - "README.md"
-      - "docs/exec-plans/**"
-      - "docs/build/**"
+    types: [opened, ready_for_review]
+    # #515: review code changes only, once per pull request (not on every push). Not a required check.
+    paths:
+      - "src/**"
+      - "scripts/**"
 
 # A new push to the same pull request cancels the review still running on the old commit.
 concurrency:

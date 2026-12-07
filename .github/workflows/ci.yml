@@ -4,6 +4,7 @@
 # check always reports. Instead, the `changes` job grades the pull request with
 # scripts/ci/select-tests.mjs: docs (no tests), targeted (changed tests plus their importer tests) or
 # full (high-risk paths, pushes, any error). `verify` passes when every job the tier needs passed.
+# #515: a push to main whose commit changes docs only is graded docs too; any other push stays full.
 # No secrets, no cloud credentials, read-only token.
 name: CI
 
@@ -20,7 +21,7 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  # Grades the change. Fails closed: any error, a push, or an unexpected checkout gives tier=full.
+  # Grades the change. Fails closed: any error, a code push, or an unexpected checkout gives tier=full.
   changes:
     name: changes
     runs-on: ubuntu-latest
@@ -63,6 +64,14 @@ jobs:
             fi
             if [ "$tier" = docs ]; then
               # Docs tier runs no tests, so whitespace is checked here (pr-quality is the second check).
+              git diff --check HEAD^1 HEAD
+            fi
+          elif [ "$EVENT" = push ] && git rev-parse -q --verify HEAD^1 >/dev/null; then
+            # #515: a push to main runs the full suite unless the pushed commit changes docs only. Never the targeted tier on a push.
+            mapfile -t changed_files < <(git diff --name-only HEAD^1 HEAD)
+            if selection=$(node scripts/ci/select-tests.mjs "${changed_files[@]}") \
+              && [ "$(printf '%s' "$selection" | node -p "JSON.parse(require('fs').readFileSync(0, 'utf8')).tier")" = docs ]; then
+              tier=docs
               git diff --check HEAD^1 HEAD
             fi
           fi
@@ -245,8 +254,11 @@ jobs:
               ;;
           esac
 
+  # #515: hygiene and node25-permissions skip the docs tier (the changes job runs git diff --check for docs).
   hygiene:
     name: hygiene
+    needs: changes
+    if: needs.changes.outputs.tier != 'docs'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -333,6 +345,8 @@ jobs:
 
   node25-permissions:
     name: node25-permissions
+    needs: changes
+    if: needs.changes.outputs.tier != 'docs'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
