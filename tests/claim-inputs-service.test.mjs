@@ -268,3 +268,53 @@ test('with REVIEWED_TERMS_ENABLED on and a matching link a reviewed waiting_ped 
     if (flag === 'true') assert.equal(out.scenario.covers[0].terms.some(term => term.topic === 'ped_wait'), true);
   }
 });
+
+// #501/#503 R19c: chatAnswersFor, the read the chat claim-route port uses. Same owner check and rows as scenarioFor; synthetic data only.
+const chatAnswers = (w, extra = {}) => w.services.claimInputs.chatAnswersFor({ householdId: w.a.household, principal: w.principal, asOf: '2026-12-07', ...extra });
+
+test('chatAnswersFor: a viewer and another household\'s adult get the same 404; a bad asOf is a 400', opts, async t => {
+  const w = await world(t);
+  const b = await seedWorld(w.handle.pool, 'b');
+  await insert(w.handle.pool, 'adult_users', { id: 'adult-viewer' });
+  await insert(w.handle.pool, 'household_roles', { id: 'role-viewer', household_id: w.a.household, adult_user_id: 'adult-viewer', role: 'viewer' });
+  await assert.rejects(chatAnswers(w, { principal: { adultId: 'adult-viewer' } }), error => error.statusCode === 404 && error.code === 'HOLDING_NOT_FOUND');
+  await assert.rejects(chatAnswers(w, { principal: { adultId: b.adult } }), error => error.statusCode === 404 && error.code === 'HOLDING_NOT_FOUND');
+  await assert.rejects(chatAnswers(w, { asOf: 'tomorrow' }), error => error.statusCode === 400);
+});
+
+test('chatAnswersFor: a household with no holdings gives empty answers', opts, async t => {
+  const w = await world(t);
+  const b = await seedWorld(w.handle.pool, 'b');
+  const out = await w.services.claimInputs.chatAnswersFor({ householdId: b.household, principal: { adultId: b.adult }, asOf: '2026-12-07' });
+  assert.deepEqual(out.covers, {});
+  assert.equal(out.hospitalRef, null);
+  assert.equal(out.hospitalName, null);
+});
+
+test('chatAnswersFor: one stored nh: ref is named from the directory; with no directory row it falls back to no cashless answer', opts, async t => {
+  const w = await world(t);
+  await w.tap('claim.used_this_year', ['no']);
+  await w.tap('claim.priority', ['hassle']);
+  await w.record(true);
+  const unnamed = await chatAnswers(w);
+  assert.equal(unnamed.hospitalRef, null, 'nh:hosp-1 has no directory row, so no name');
+  assert.equal(unnamed.hospitalName, null);
+  assert.equal(unnamed.covers[w.holding.id].kind, 'group');
+  assert.equal('cashlessHere' in unnamed.covers[w.holding.id], false, 'withoutCashless drops the unnamed answer');
+  await new NetworkHospitalRepository(w.db).upsertMany([w.hospitalRow()]);
+  const named = await chatAnswers(w);
+  assert.equal(named.hospitalRef, 'nh:hosp-1');
+  assert.equal(named.hospitalName, 'City General Hospital');
+  assert.equal(named.covers[w.holding.id].cashlessHere, true);
+  assert.equal(named.household.priority, 'hassle');
+});
+
+test('chatAnswersFor: the owner with one stored name: ref gets that ref and its name', opts, async t => {
+  const w = await world(t);
+  await w.tap('claim.used_this_year', ['no']);
+  await w.record(false, { name: 'City Care Hospital' });
+  const out = await chatAnswers(w);
+  assert.equal(out.hospitalRef, 'name:city care hospital');
+  assert.equal(out.hospitalName, 'city care hospital');
+  assert.equal(out.covers[w.holding.id].cashlessHere, false);
+});

@@ -269,12 +269,13 @@ const r19Holding = cashlessList => ({
   answers: { claim_used_this_year: { value: false, createdAt: '2026-11-01T10:00:00.000Z' } },
   cashlessList, directoryCashless: null,
 });
-const r19Port = cashlessList => {
+const r19Port = (cashlessList, { extraHoldings = [], fail = null } = {}) => {
   const reads = [];
   const claimInputs = {
     async chatAnswersFor({ asOf }) {
       reads.push(asOf);
-      const answers = chatAnswersOf({ asOf, holdings: [r19Holding(cashlessList)], household: { answers: { claim_priority: 'money', claim_cash_comfort: 'inr_50000' } } });
+      if (fail) throw fail;
+      const answers = chatAnswersOf({ asOf, holdings: [r19Holding(cashlessList), ...extraHoldings], household: { answers: { claim_priority: 'money', claim_cash_comfort: 'inr_50000' } } });
       return { ...answers, hospitalName: answers.hospitalRef?.startsWith('name:') ? answers.hospitalRef.slice(5) : null };
     },
   };
@@ -308,5 +309,39 @@ test('16 (R19): TWO stored hospitals -> the needs-answers card asks only the cas
   // Kind, SI left and the household taps came from the stored answers, so the one question left is cashless-here.
   assert.deepEqual(answer.answer.split('\n'), [NEEDS_LEAD, '- Is this hospital cashless on your personal policy?']);
   assert.equal(answer.answer.includes('For '), false);
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+});
+
+test('17 (R19c F1): a failed stored-answers read gives the needs-answers card, never the model path', async () => {
+  const { reads, port } = r19Port([], { fail: Object.assign(new Error('decrypt failed'), { code: 'COLUMN_DECRYPT_FAILED' }) });
+  const { chat, routeEvents, sent } = chatWith({ env: ENV_ON, family: true, port });
+  const { answer, error } = await chat.ask(R19_ASK);
+  assert.equal(error, null);
+  assert.deepEqual(reads, [R19_TODAY], 'the read was tried');
+  assert.ok(answer.answer.startsWith(NEEDS_LEAD), answer.answer);
+  assert.notEqual(answer.answer_source, 'model');
+  assert.equal(sent.length, 0, 'no router or model call');
+  assert.equal(routeEvents().length, 1);
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+});
+
+test('18 (R19c F3): a hospital named in the question never shows the stored hospital; the answer equals flag off', async () => {
+  const ask = 'can I go cashless at Fortis hospital for my knee surgery';
+  const { port } = r19Port([{ ref: 'name:city care hospital', cashless: true }]);
+  const on = chatWith({ env: ENV_ON, family: true, port });
+  const off = chatWith({ env: ENV_UNSET, family: true });
+  const onReply = await on.chat.ask(ask);
+  assert.equal(String(onReply.answer?.answer ?? '').toLowerCase().includes('city care'), false, onReply.answer?.answer);
+  assert.deepEqual(shape(onReply), shape(await off.chat.ask(ask)));
+});
+
+test('19 (R19c F3): a second cover without the stored hospital keeps the cashless question', async () => {
+  const other = { ...r19Holding([]), id: 'h-other-r19c' };
+  const { port } = r19Port([{ ref: 'name:city care hospital', cashless: true }], { extraHoldings: [other] });
+  const { chat, routeEvents } = chatWith({ env: ENV_ON, family: true, port });
+  const { answer, error } = await chat.ask(R19_ASK);
+  assert.equal(error, null);
+  assert.ok(answer.answer.includes('- Is this hospital cashless on your personal policy?'), answer.answer);
+  assert.equal(answer.answer.includes('For city care hospital.'), false);
   assert.equal(routeEvents()[0].outcome, 'needs_answers');
 });

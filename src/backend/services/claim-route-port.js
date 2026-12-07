@@ -12,13 +12,20 @@ import { buildClaimRouteScenario } from '../../features/insurance-rules/claim-ro
 export function createClaimRoutePort({ claimInputs, holdingMemberRepository, getDeclarations, clock = () => new Date() }) {
   async function load({ householdId, adultId, message, resolved, members, context }) {
     const today = clock().toISOString().slice(0, 10);
-    const stored = await claimInputs.chatAnswersFor({ householdId, principal: { adultId }, asOf: today });
+    // A failed read (decrypt, database, or the owner check for a viewer) must not drop the turn to the paid model path: it falls back to
+    // no stored answers, which is the card's built-in behaviour (it then asks for what is missing).
+    let stored = { covers: {}, household: {}, hospitalName: null, unread: true };
+    try {
+      stored = await claimInputs.chatAnswersFor({ householdId, principal: { adultId }, asOf: today });
+    } catch {
+      // fall back to no stored answers
+    }
     const memberRows = [];
     for (const holdingId of context.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId, holdingId })).members) memberRows.push(row);
     const { declarations } = await getDeclarations().list({ householdId, adultId });
     const loaded = buildClaimRouteScenario({
       holdingIds: context.holdingIds, facts: context.facts, places: context.places, conflicts: context.conflicts, memberRows, declarations, members, resolved,
-      message, answers: { covers: stored.covers, household: stored.household }, today,
+      message, answers: stored.unread ? {} : { covers: stored.covers, household: stored.household }, today,
     });
     return loaded.kind === 'scenario' && stored.hospitalName ? { ...loaded, hospital: stored.hospitalName } : loaded;
   }
