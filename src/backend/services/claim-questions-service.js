@@ -131,6 +131,8 @@ export function createClaimQuestionsService({ database, memoryFacts, policyHoldi
       const item = CLAIM_CATALOGUE_V1.find(entry => entry.id === recorded.questionId);
       if (!isOffered(item, await context({ holding, adultId }))) throw invalid('This question is not available for this cover.');
     }
+    // Mirrors questions(): the claim-first question is offered on a government scheme only, so any answer on another cover is refused here.
+    if (recorded.questionId === 'claim.govt_primary' && (await context({ holding, adultId })).engineKind !== 'govt') throw invalid('This question is not available for this cover.');
     const stores = isHoldingQuestion ? recorded.value !== null : recorded.writeMemoryRow;
     const status = stores ? 'user_confirmed' : 'unknown';
     if (!stores) return { questionId: body.questionId, status, stored: false, followupsActivated: [] };
