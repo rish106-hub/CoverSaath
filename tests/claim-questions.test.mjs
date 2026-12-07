@@ -257,7 +257,10 @@ test('no profile_intake grant: 403 CONSENT_REQUIRED for a memory item and for a 
   await assert.rejects(w.tap('claim.group.copay', ['yes']), { code: 'CONSENT_REQUIRED', statusCode: 403 });
   await assert.rejects(w.tap('claim.cash_comfort', ['inr_50000']), { code: 'CONSENT_REQUIRED', statusCode: 403 });
   await assert.rejects(w.tap('claim.cover_kind', ['top_up']), { code: 'CONSENT_REQUIRED', statusCode: 403 });
-  await assert.rejects(w.tap('claim.govt_primary', ['yes']), { code: 'CONSENT_REQUIRED', statusCode: 403 });
+  // govt_primary is offered on a government scheme only (R21 D3), so its consent check runs on one.
+  const govt = harness({ grant: null, kind: 'govt_scheme', kindSource: 'owner' });
+  await assert.rejects(govt.tap('claim.govt_primary', ['yes']), { code: 'CONSENT_REQUIRED', statusCode: 403 });
+  assert.equal(govt.state.primaryCalls.length, 0);
   assert.equal(w.state.inserted.length + w.state.kindCalls.length + w.state.primaryCalls.length, 0);
   assert.equal(w.state.kindSource, 'default');
   // The lookup is the setup-scope grant of the acting adult, as for the intake taps.
@@ -268,10 +271,15 @@ test('no profile_intake grant: 403 CONSENT_REQUIRED for a memory item and for a 
 
 test('"not sure" stores nothing and needs no grant, for a memory item and a holding item', async () => {
   const w = harness({ grant: null });
-  for (const questionId of ['claim.group.copay', 'claim.cash_comfort', 'claim.cover_kind', 'claim.govt_primary']) {
+  for (const questionId of ['claim.group.copay', 'claim.cash_comfort', 'claim.cover_kind']) {
     const result = await w.tap(questionId, ['not_sure']);
     assert.deepEqual([result.stored, result.status, result.followupsActivated], [false, 'unknown', []], questionId);
   }
+  // govt_primary is offered on a government scheme only (R21 D3); there "not sure" stores nothing either.
+  const govt = harness({ grant: null, kind: 'govt_scheme', kindSource: 'owner' });
+  const unsure = await govt.tap('claim.govt_primary', ['not_sure']);
+  assert.deepEqual([unsure.stored, unsure.status, unsure.followupsActivated], [false, 'unknown', []]);
+  assert.equal(govt.state.primaryCalls.length + govt.grantLookups.length, 0);
   assert.equal(w.state.inserted.length + w.state.kindCalls.length + w.state.primaryCalls.length, 0);
   assert.equal(w.grantLookups.length, 0);
   assert.equal(w.state.kindSource, 'default', 'an unsure answer leaves the kind unconfirmed');
@@ -437,4 +445,18 @@ test('(5) with the grant lookup empty a holding question is 403 with no setKind 
   await govt.tap('claim.govt_primary', ['yes']);
   await govt.tap('claim.cover_kind', ['govt_scheme']);
   assert.deepEqual([govt.state.primaryGrants, govt.state.kindGrants], [['grant-9'], ['grant-9']]);
+});
+
+test('R21 D3: govt_primary on a non-government cover is refused with 400 before any grant lookup or write; on a government scheme not_sure is still accepted', async () => {
+  for (const kind of ['retail_health', 'group_health', 'top_up']) {
+    const w = harness({ kind, kindSource: 'owner' });
+    for (const optionIds of [['not_sure'], ['yes'], ['no']]) {
+      await assert.rejects(w.tap('claim.govt_primary', optionIds), { code: 'QUESTION_ANSWER_INVALID', statusCode: 400 }, `${kind} ${optionIds}`);
+    }
+    assert.equal(w.state.primaryCalls.length + w.state.inserted.length + w.grantLookups.length, 0, kind);
+  }
+  const govt = harness({ kind: 'govt_scheme', kindSource: 'owner' });
+  const unsure = await govt.tap('claim.govt_primary', ['not_sure']);
+  assert.equal(unsure.stored, false);
+  assert.equal(unsure.status, 'unknown');
 });

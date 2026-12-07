@@ -6,6 +6,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { assertConstraintRejects, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { migrationDirectory } from './support/postgres.mjs';
 import { createBackendServices } from '../src/backend/services/backend-services.js';
+import { SETUP_CONSENT_REQUEST } from '../src/contracts/holding-setup.js';
 
 // Cover kind of a holding (migration 085, #501 T1): the government scheme kind, where the kind came from, and the govt-only claim
 // primary flag. Proves the CHECKs and the unique index, the owner writes (setKind, setPrimary) with their audit events, ownership
@@ -16,6 +17,7 @@ const opts = postgresTestOptions();
 const CHECK_VIOLATION = '23514';
 const UNIQUE_VIOLATION = '23505';
 const migrationSql = readFileSync(join(migrationDirectory(), '085_holding_claim_kind.sql'), 'utf8');
+const SETUP_SCOPE = SETUP_CONSENT_REQUEST.scopes[0];
 const code = expected => error => { assert.equal(error.code, expected, `${error.code}: ${error.message}`); return true; };
 
 async function world(t) {
@@ -30,6 +32,8 @@ async function world(t) {
   for (const w of [a, b]) {
     w.grant = `pi-${w.household.split('-')[1]}`;
     await insert(pool, 'consent_grants', { id: w.grant, household_id: w.household, subject_adult_id: w.adult, purpose: 'profile_intake' });
+    // R21 D2: the write needs the exact setup scope (no recipient), as the intake taps do.
+    await insert(pool, 'consent_scopes', { id: `scope-${w.grant}`, consent_grant_id: w.grant, resource_type: SETUP_SCOPE.resourceType, action: SETUP_SCOPE.action, data_category: SETUP_SCOPE.dataCategory, recipient: null });
     w.holding = (await services.policyHoldings.create({ householdId: w.household, adultId: w.adult, documentId: w.document, kind: 'retail_health', policyId: w.policy })).id;
   }
   const second = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: 'document-a2', kind: 'retail_health' });
@@ -164,4 +168,37 @@ test('(k) document erasure still deletes the holding row', opts, async t => {
   const { pool, a } = await world(t);
   await pool.query(`UPDATE document_uploads SET lifecycle_state = 'deletion_requested' WHERE id = $1`, [a.document]);
   assert.equal((await pool.query('SELECT 1 FROM policy_holdings WHERE id = $1', [a.holding])).rowCount, 0);
+});
+
+// R21 (#501): owner-only role and the exact setup-scope grant on setKind and setPrimary.
+test('R21 D1: a write-role member of the same household gets 403 HOUSEHOLD_WRITE_FORBIDDEN on setKind and setPrimary; the owner still writes', opts, async t => {
+  const { services, pool, a, row } = await world(t);
+  await insert(pool, 'adult_users', { id: 'adult-member' });
+  await insert(pool, 'household_roles', { id: 'role-member', household_id: a.household, adult_user_id: 'adult-member', role: 'member' });
+  // The member holds an exact setup grant of their own, so only the role can refuse the write.
+  await insert(pool, 'consent_grants', { id: 'pi-member', household_id: a.household, subject_adult_id: 'adult-member', purpose: 'profile_intake' });
+  await insert(pool, 'consent_scopes', { id: 'scope-pi-member', consent_grant_id: 'pi-member', resource_type: SETUP_SCOPE.resourceType, action: SETUP_SCOPE.action, data_category: SETUP_SCOPE.dataCategory, recipient: null });
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: 'pi-member', adultId: 'adult-member', holdingId: a.holding, kind: 'govt_scheme' }), code('HOUSEHOLD_WRITE_FORBIDDEN'));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: 'pi-member', adultId: 'adult-member', holdingId: a.holding, primary: true }), code('HOUSEHOLD_WRITE_FORBIDDEN'));
+  assert.deepEqual(await row(a.holding), { kind: 'retail_health', kind_source: 'default', claim_primary: null }, 'nothing written');
+  await services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, kind: 'govt_scheme' });
+  await services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, primary: true });
+  assert.deepEqual(await row(a.holding), { kind: 'govt_scheme', kind_source: 'owner', claim_primary: true });
+});
+
+test('R21 D2: a grant without the setup scope, or one whose scope names a recipient, gets 403 CONSENT_REQUIRED; the exact setup grant writes', opts, async t => {
+  const { services, pool, a, row } = await world(t);
+  await insert(pool, 'consent_grants', { id: 'pi-noscope', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await insert(pool, 'consent_grants', { id: 'pi-recipient', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await insert(pool, 'consent_scopes', { id: 'scope-pi-recipient', consent_grant_id: 'pi-recipient', resource_type: SETUP_SCOPE.resourceType, action: SETUP_SCOPE.action, data_category: SETUP_SCOPE.dataCategory, recipient: 'gemini' });
+  for (const grant of ['pi-noscope', 'pi-recipient']) {
+    await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: grant, adultId: a.adult, holdingId: a.holding, kind: 'govt_scheme' }), code('CONSENT_REQUIRED'), grant);
+  }
+  await services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, kind: 'govt_scheme' });
+  for (const grant of ['pi-noscope', 'pi-recipient']) {
+    await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: grant, adultId: a.adult, holdingId: a.holding, primary: true }), code('CONSENT_REQUIRED'), grant);
+  }
+  assert.deepEqual(await row(a.holding), { kind: 'govt_scheme', kind_source: 'owner', claim_primary: null }, 'only the exact grant wrote');
+  await services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, primary: true });
+  assert.equal((await row(a.holding)).claim_primary, true);
 });

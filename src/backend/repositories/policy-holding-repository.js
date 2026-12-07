@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
-import { LIST_LIMIT, fail, invalid, requireGrant, requirePerson, str } from './holdings-common.js';
+import { LIST_LIMIT, fail, invalid, requireCollectionGrant, requirePerson, str } from './holdings-common.js';
+import { SETUP_CONSENT_REQUEST } from '../../contracts/holding-setup.js';
 import { HOLDING_CREATE_FAILED, HOLDING_CREATE_JOB_KIND, HOLDING_JOB_KIND_LIST, HOLDING_STATUSES } from '../../contracts/holdings.js';
 import { ERASED_NAME } from '../../contracts/data-lifecycle.js';
 import { eraseDigestsForHoldings } from './memory-erasure.js';
@@ -225,9 +226,11 @@ export class PolicyHoldingRepository {
     if (!HOLDING_KINDS.includes(kind)) invalid('kind is invalid.');
     const db = this.database;
     return db.transaction(async () => {
-      await this.#access(householdId, adultId, true);
+      str(householdId, 'householdId');
+      const role = await requirePerson(this.households, householdId, adultId, { write: true });
+      if (role.role !== 'owner') fail('HOUSEHOLD_WRITE_FORBIDDEN', 'Only the household owner can change this.', 403);
       // An owner-set cover kind hints at employment, so it is written only under a current profile_intake grant of this adult.
-      await requireGrant(db, { householdId, grantId: consentGrantId, purpose: 'profile_intake', subjectAdultId: adultId, now: this.clock().toISOString() });
+      await requireCollectionGrant(db, { householdId, grantId: consentGrantId, purpose: 'profile_intake', subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: this.clock().toISOString(), lock: true });
       const row = await db.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ? FOR UPDATE', [str(holdingId, 'holdingId'), householdId]);
       if (!row) notFound();
       await db.run(`UPDATE policy_holdings SET kind = ?, kind_source = 'owner', claim_primary = CASE WHEN ? = 'govt_scheme' THEN claim_primary ELSE NULL END, updated_at = ?
@@ -250,8 +253,10 @@ export class PolicyHoldingRepository {
     if (typeof primary !== 'boolean') invalid('primary must be true or false.');
     const db = this.database;
     return db.transaction(async () => {
-      await this.#access(householdId, adultId, true);
-      await requireGrant(db, { householdId, grantId: consentGrantId, purpose: 'profile_intake', subjectAdultId: adultId, now: this.clock().toISOString() });
+      str(householdId, 'householdId');
+      const role = await requirePerson(this.households, householdId, adultId, { write: true });
+      if (role.role !== 'owner') fail('HOUSEHOLD_WRITE_FORBIDDEN', 'Only the household owner can change this.', 403);
+      await requireCollectionGrant(db, { householdId, grantId: consentGrantId, purpose: 'profile_intake', subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: this.clock().toISOString(), lock: true });
       const row = await db.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ? FOR UPDATE', [str(holdingId, 'holdingId'), householdId]);
       if (!row) notFound();
       if (row.kind !== 'govt_scheme') fail('HOLDING_INPUT_INVALID', 'primary needs a government scheme.', 400);

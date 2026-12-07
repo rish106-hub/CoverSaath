@@ -158,6 +158,22 @@ test('(6) a revoked grant passed to setKind is 403 and the kind is unchanged', o
   assert.deepEqual([row.kind, row.kind_source !== 'owner', row.claim_primary], ['group_health', true, null]);
 });
 
+// #555 review (R21b): pi-a-old above has no setup scope, so since R21 D2 it is refused for the scope too. This grant has the exact setup
+// scope (no recipient), so only revoked_at can refuse it.
+test('(6b) a revoked grant with the exact setup scope is 403 for setKind and for a cover kind answer; the kind is unchanged', opts, async t => {
+  const { a, db, services, handle, tap } = await world(t);
+  await insert(handle.pool, 'consent_grants', { id: 'pi-a-scoped', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await insert(handle.pool, 'consent_scopes', { id: 'scope-pi-a-scoped', consent_grant_id: 'pi-a-scoped', resource_type: scope.resourceType, action: scope.action, data_category: scope.dataCategory, recipient: null });
+  await services.consents.revoke({ grantId: 'pi-a-scoped', revokedByAdultId: a.adult, reason: 'synthetic' });
+  assert.notEqual((await db.one('SELECT revoked_at FROM consent_grants WHERE id = ?', ['pi-a-scoped'])).revoked_at, null);
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: a.holding.id, kind: 'govt_scheme', consentGrantId: 'pi-a-scoped' }), { code: 'CONSENT_REQUIRED', statusCode: 403 });
+  // The answer path looks up the adult's current setup grant; with the world's own exact grant revoked too, none is left.
+  await services.consents.revoke({ grantId: a.grant, revokedByAdultId: a.adult, reason: 'synthetic' });
+  await assert.rejects(tap('claim.cover_kind', ['govt_scheme']), { code: 'CONSENT_REQUIRED', statusCode: 403 });
+  const row = await db.one('SELECT kind, kind_source FROM policy_holdings WHERE id = ?', [a.holding.id]);
+  assert.deepEqual([row.kind, row.kind_source !== 'owner'], ['group_health', true]);
+});
+
 test('(7) revoking the profile_intake grant through the consent path erases the claim rows and resets an owner-set kind', opts, async t => {
   const { a, db, services, tap, count } = await world(t);
   await tap('claim.cover_kind', ['govt_scheme']);
