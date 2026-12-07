@@ -83,6 +83,14 @@ const COVER_VERB = /\b(?:shall|will|we)\s+(?:indemnify|pay|cover|reimburse)\b|\b
 // Anything here on a benefit line means the line does not say a plain "covered".
 const BENEFIT_BLOCK = /\bnot\b|\bno\b|\bexclu|\bnor\b|\bexcept\b|\bunless\b|\bwaiting\b|\bsubject\s+to\b|\bprovided\b|\bonly\s+if\b|\bconditions?\b|\bco-?pay|\bdeductible\b/i;
 const INPATIENT_ONLY = /\bonly\s+for\s+in-?\s?patient(?:\s+care|\s+treatment)?\b/i;
+// I513-Q08: closed whole phrases a plain AYUSH benefit line prints besides the benefit (Arogya Sanjeevani standard text, IRDAI 2020): the whole sum
+// insured as the cap, the policy-year frame, "system(s) of medicines" (the AYUSH systems, not take-home medicines) and the IRDAI place "in any AYUSH
+// Hospital". Each is removed only as the whole phrase; any other limit, schedule sub-limit, place or condition still leaves words and stays undecided.
+const SUM_INSURED_CAP_G = /\b(?:up\s?to|upto)\s+the\s+limit\s+of\s+(?:the\s+)?sum\s+insured(?:\s+as\s+specified\s+in\s+the\s+policy\s+schedule)?(?=[\s.,;]|$)/gi;
+const SUM_INSURED_CAP = new RegExp(SUM_INSURED_CAP_G.source, 'i');
+const POLICY_YEAR_G = /\bduring\s+each\s+policy\s+year\b/gi;
+const MEDICINE_SYSTEM_G = /\bsystems?\s+of\s+medicines?\b/gi;
+const AYUSH_PLACE_G = /\bin\s+any\s+ayush\s+hospital\b/gi;
 const EXCEPTION_MAX = 140;
 
 // CV1: the IRDAI standard name of an exclusion code, so the reason says what is excluded in the chat's own words (not only inside the quote). Closed
@@ -392,7 +400,7 @@ function readExclusion(clause, { terms, all, amateur, earlier, story, asks }) {
   return { verdict: 'not_covered', kind: 'exclusion', code };
 }
 
-function readBenefit(clause, { ask, terms, ownAsk }) {
+function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
   if (EXCLUSION_CODE.test(clause) || !carries(clause, terms)) return null;
   // A "fully covered" ask needs the whole bill: a benefit line never says that (the schedule may hold a sub-limit or co-payment).
   if (FULL_ASK.test(ask)) return { undecided: true };
@@ -406,17 +414,27 @@ function readBenefit(clause, { ask, terms, ownAsk }) {
   // REV404 F2: allow-list. Remove one printed amount with its limit words, the cover verb, in-patient phrases, the benefit words and a heading; every
   // content word left must be in BENEFIT_ALLOWED, and no number may be left (a sub-limit with no amount, "limit of Rs", "bear 20%" all fail here).
   const amount = AMOUNT_PHRASE.exec(clause);
-  const leftover = clause.replace(AMOUNT_PHRASE, ' ').replace(COVER_VERB_G, ' ').replace(INPATIENT_G, ' ').replace(BENEFIT_WORDS_G, ' ');
+  // I513-Q08: one cap only. A line with a printed amount and the whole-sum-insured phrase names two limits, so no verdict.
+  // WHY not on flagged lines: an add-on row or another plan's text keeps today's reading; this path only widens plain base-plan lines.
+  const ayushPlain = benefit.label === 'AYUSH treatment' && !flagged;
+  const siCap = (ayushPlain && SUM_INSURED_CAP.test(clause)) ? SUM_INSURED_CAP.exec(clause) : null;
+  if (siCap && amount) return { undecided: true };
+  // #526 review: the frame phrases are removed only on the whole-sum-insured path, so a line with no printed cap reads exactly as before.
+  const framed = siCap ? clause.replace(SUM_INSURED_CAP_G, ' ').replace(POLICY_YEAR_G, ' ').replace(MEDICINE_SYSTEM_G, ' ').replace(AYUSH_PLACE_G, ' ') : clause;
+  const leftover = framed.replace(AMOUNT_PHRASE, ' ').replace(COVER_VERB_G, ' ').replace(INPATIENT_G, ' ').replace(BENEFIT_WORDS_G, ' ');
   if (/\d/.test(leftover) || contentTerms(leftover).some(term => !BENEFIT_ALLOWED.has(term))) return { undecided: true };
   for (const word of leftover.toLowerCase().match(/\p{L}+/gu) ?? []) {
     if (FUNCTION_WORDS.has(word)) continue;
     const stems = contentTerms(word);
     if (stems.length === 0 || !stems.every(term => BENEFIT_ALLOWED.has(term))) return { undecided: true };
   }
-  const limit = amount ? `, up to ${amount[1]}` : '';
-  const inpatient = INPATIENT_ONLY.test(clause) ? ', for in-patient care only' : '';
+  const limit = amount ? `, up to ${amount[1]}` : siCap ? ', up to the sum insured' : '';
+  // #526 review: the printed place stays in the reason, so the Yes never reads wider than the line.
+  const place = siCap && new RegExp(AYUSH_PLACE_G.source, 'i').test(clause) ? ', in an AYUSH hospital' : '';
+  // I513-Q08: on the whole-sum-insured path the reason keeps a printed in-patient scope ("inpatient care treatment"), so a Yes never reads wider than the line.
+  const inpatient = INPATIENT_ONLY.test(clause) ? ', for in-patient care only' : siCap && new RegExp(INPATIENT_G.source, 'i').test(clause) ? ', for in-patient care' : '';
   const anchor = benefit.line.exec(clause)[0];
-  return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: `${inpatient}${limit}`, anchor };
+  return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: `${inpatient}${place}${limit}`, anchor };
 }
 
 /**
@@ -452,7 +470,7 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       const standard = EXCLUSION_CODE.test(clause) || item?.addOn === true || item?.conditional === true ? null : standardText(clause);
       let read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur, earlier, story, asks })
         : standard ? readExclusion(`(Code - Excl${standard.code}) ${clause}`, { terms: exclusionTerms, all, amateur, earlier, story, asks })
-          : readBenefit(clause, { ask, terms, ownAsk: String(message ?? '') });
+          : readBenefit(clause, { ask, terms, ownAsk: String(message ?? ''), flagged: item?.addOn === true || item?.conditional === true });
       // CV1: the two new ways to read a clause (an uncoded standard sentence, a heading-colon code) may only give a printed No; a Yes from them
       // (a carve-out the ask names) stays undecided.
       const viaHeading = EXCLUSION_CODE.test(clause) && codeLayout(clause, EXCLUSION_CODE.exec(clause)) === 'loose';
