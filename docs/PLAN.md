@@ -85,12 +85,12 @@ Question bank: an entry is a canonical question plus an answer recipe, never an 
 | RM2 | Setup backend for the new flow | `GET setup` returns `holding-setup/v2`: confirm card with UIN and logo key, two job rows, member ages, optional step, profile in one DTO | Q2 done; migrations 079 and 080 per environment; Opus review | $0 |
 | RM3 | App setup screens | Screens 0-7 by taps, on mock then real local | logos; deploy | $0 |
 | RM4 | App chat UI | Source chips, PDF panel with highlight, paced answers, answerable chips, Gnani mic behind its OFF flag | deploy; `DOCUMENT_VIEW_ENABLED` on prod | $0 |
-| RM5 | Question bank v2, cheap matcher | About 150 entries; precision 100% on paraphrases; fewer router calls | flag on in prod | $0.20 |
+| RM5 | Question bank v2, cheap matcher | Cut (2026-12-05): not built for launch; #347 stays in the backlog | none | $0 |
 | RM6 | Owner's real policy on production | Owner walks setup and chat on their own policy; counts-only checks (#313) | every step | $0.20 |
-| RM7 | Multi-policy memory | Second synthetic policy in one household; "which policy covers X" answered (#263, #240) | digest spend; migration if snapshot | $0.82 if digest, else $0.05 |
+| RM7 | Claims-expert engine (multi-cover route advice, epic #492) | Route advice across a family's covers: answer key S1-S12, family file data, route engine, expert answer card behind a flag, then the owner's real family on prod (#493-#504); target 2026-12-20 | owner reading check of the key; legal review of the decline flip; prod flag for the owner's household | per stage |
 | P | Payments side track | Razorpay sandbox run end to end; live vs test key settled (#291) | keys, webhook, decision | $0 |
 
-Reserve $0.57 (provider retries, one rerun, logged by the main thread); $0.50 stays untouched. The launch date in the README (5 Dec 2026) is the owner's to move; no build rate has been measured.
+Reserve $0.57 (provider retries, one rerun, logged by the main thread); $0.50 stays untouched. Launch moved to 2026-12-07 (owner); the claims-expert engine targets 2026-12-20. No build rate has been measured.
 
 ## 6. Steps
 
@@ -106,11 +106,11 @@ Each backend step ships with its BFF zod schema and mock adapter in the app repo
 
 **RM4 ($0).** RM4.1 stage events and `elapsedMs` on chat SSE (`chat-v1-service.js` emits only stage ids that ran; `src/contracts/chat.js`; BFF allow-list and mock adapter in the same milestone). RM4.2 source chips, PDF panel and highlight (`pdfjs-dist`, no CDN or iframe), highlight rate at least 90% on own-PDF quotes read by real OCR. RM4.3 paced answers and stage labels in `ChatView.tsx` (fake-timer tests). RM4.4 answerable suggestion chips from bank entries with data for the household; test: every chip asked back is answered without a false decline.
 
-**RM5 ($0.20).** RM5.1 paraphrase eval set first, synthetic, English and Hinglish with must-not-match rows (`tests/fixtures/chat-quality/bank-paraphrase-v1.json`), committed before the builder; Opus. RM5.2 about 150 entries in `src/features/question-bank/`; precision 100%; every decline keeps its answer; no entry targets a memory-first intent. RM5.3 `bank_id` on the cheap call (closed enum in `schemas.js`, `gateway-contract.js`, `chat-v1-service.js`), only after RM1.3 passes, accepted only if every content word of the question is covered by the entry's phrasings or anchors. RM5.4 paid check on 30 paraphrase items, cap $0.15, then the owner turns `CHAT_QUESTION_BANK_ENABLED` on.
+**RM5 (cut 2026-12-05).** Not built for launch. The question bank v1 stays behind `CHAT_QUESTION_BANK_ENABLED`; v2 (about 150 entries, cheap matcher) is backlog #347.
 
 **RM6 ($0.20, owner gated, #313).** PRs merged with real CI `verify` green; deploy per the AWS runbook with migrations 079 and 080; flags `DOCUMENT_VIEW_ENABLED` (and the bank only if RM5 passed); the owner uploads and walks the flow in the production app; read-only counts (setup step reached, age column filled); the owner reports. Any miss becomes a synthetic reproduction; the real document is never read or copied outside production.
 
-**RM7.** RM7.1 public plan-name label from the FSS link or UIN pack, never a user-typed sealed name. RM7.2 cross-policy questions on a 2-holding synthetic household; differences are never ranked. RM7.3 snapshot only if RM0.5 compose p95 is over 300 ms (RLS, revoke, erasure on every source change, raw-column test). RM7.4 digest decision (Q4): if go, the paid rebuild and smoke per #240 (about $0.27 plus up to $0.55), else close #240 as superseded.
+**RM7: claims-expert engine (epic #492, target 2026-12-20).** Stages, each ending in something visible: (1) answer key S1-S12 as synthetic families, owner reading check plus a blind model cross-check; (2) family file data: real cover kind (group, govt), confirmed taps, CB/NCB terms, cash-comfort, employment-horizon and priority answers, sealed with RLS and erasure tests (#501); (3) a pure route engine in `src/features/insurance-rules/` reusing `pedWaitingFor` and `differences.js`, 12/12 scenario routes; (4) expert answer card and chat wiring after every existing decline, numbers checked against the engine, the decline flip behind a flag marked for legal review (#503); (5) the owner's real family on prod, flag on for the owner's household first (#504). Multi-policy memory (#263, #240) folds into stage 2.
 
 **P.** Run the Razorpay sandbox checks written in `docs/reference/runbooks/payments-test-mode.md` (sections "Sandbox run on the hosted backend" and "Reconcile and purge"); results on #291. Test keys only until the owner decides; no refunds by any path.
 
@@ -126,7 +126,7 @@ Each backend step ships with its BFF zod schema and mock adapter in the app repo
 | F | Age extraction reads a nominee or agent row | RM2.3: any party-guard corpus row changes | do not ship age |
 | G | Pacing feels slow | RM4: consented analytics show more repeat-asks | pacing off by the app setting |
 | H | Insurer logos without permission | any `insurer-*.svg` added without owner approval | name tile only |
-| I | The 5 Dec launch forces shortcuts | at RM2 end, over 2 days of RM3 work left | ship RM3 first; RM4 behind its own deploy |
+| I | The 7 Dec launch forces shortcuts | at RM2 end, over 2 days of RM3 work left | ship RM3 first; RM4 behind its own deploy |
 | J | Memory compose slow on many policies | RM0.5: compose p95 over 300 ms | RM7.3 snapshot |
 | K | Optional "not told" step reads as encouraging non-disclosure | legal review before RM6 | ship RM6 without step 5 |
 | L | Stale docs mislead builders | docs disagree with code | builders stop on any fact not matching code |
