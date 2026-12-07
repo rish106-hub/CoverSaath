@@ -107,7 +107,7 @@ export const DATA_STORES = Object.freeze([
   store('profile_answers', 'delete', 'household_id = ?', 'profileAnswers', 'Deleted.'),
   store('person_records', 'delete', 'household_id = ?', 'userData', 'Deleted by household and member erasure, and when the consent that gated the record type is withdrawn. Payloads are sealed.'),
   // Holdings and memory (migrations 048-052). Erased by src/backend/repositories/memory-erasure.js.
-  store('policy_holdings', 'delete', 'household_id = ?', null, 'Deleted by the document erasure trigger, by household erasure and when the document consent is withdrawn. Ids and closed enums only.'),
+  store('policy_holdings', 'delete', 'household_id = ?', null, 'Deleted by the document erasure trigger, by household erasure and when the document consent is withdrawn. Ids, closed enums and one nullable flag only (kind, kind source, claim primary; migration 085).'),
   store('holding_documents', 'delete', 'household_id = ?', null, 'Deleted with its holding or document (cascade and the document erasure trigger), by document and household erasure. Ids and a closed enum only.'),
   store('policy_digests', 'delete', 'household_id = ?', null, 'Deleted with its holding (cascade), on household erasure, on document withdrawal and on revocation of the chat or the document_processing grant it used (done in memory-erasure.js). Digest text and line index are sealed; the rest is ids, hashes and counts (migration 074).'),
   store('fss_handoffs', 'delete', 'household_id = ?', null, 'Deleted with its holding (cascade), so with the document, the document consent and the household. Ids, closed enums, a counter and times only (migration 068).'),

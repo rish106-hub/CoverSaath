@@ -123,7 +123,14 @@ export function createBackendServices(database, options = {}) {
       return null;
     }
     // A document already linked to a policy's holding (its wording) never gets a holding of its own: one policy, one holding.
-    const holding = await policyHoldings.create({ householdId, adultId: null, documentId, kind: 'retail_health', unlessLinked: true });
+    // The case tag set at upload time seeds the cover kind (#501). It is a guess the owner can correct, so only group_health and
+    // personal_health count as a tag; anything else stays the retail default with kind_source 'default', which the claim engine treats as unknown.
+    const tagged = await database.one(`SELECT sc.policy_type FROM document_uploads d LEFT JOIN service_cases sc ON sc.id = d.case_id AND sc.household_id = d.household_id
+      WHERE d.id = ? AND d.household_id = ?`, [documentId, householdId]);
+    const seed = tagged?.policy_type === 'group_health' ? { kind: 'group_health', kindSource: 'upload_tag' }
+      : tagged?.policy_type === 'personal_health' ? { kind: 'retail_health', kindSource: 'upload_tag' }
+        : { kind: 'retail_health', kindSource: 'default' };
+    const holding = await policyHoldings.create({ householdId, adultId: null, documentId, ...seed, unlessLinked: true });
     if (!holding) return null;
     await jobQueue.enqueue({
       kind: DETECT_INSURER_JOB_KIND, householdId, documentId, consentGrantId, payload: { holdingId: holding.id },

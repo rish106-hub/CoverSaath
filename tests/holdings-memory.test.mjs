@@ -42,7 +42,7 @@ async function holdingOf(services, w) {
 test('holdings: thin link, idempotent per document, forward-only status, owned by its household', opts, async t => {
   const { handle, services, a, b, count } = await world(t);
   const holding = await holdingOf(services, a);
-  assert.deepEqual(Object.keys(holding).sort(), ['createdAt', 'documentId', 'householdId', 'id', 'kind', 'policyId', 'policyProfileId', 'status', 'updatedAt']);
+  assert.deepEqual(Object.keys(holding).sort(), ['claimPrimary', 'createdAt', 'documentId', 'householdId', 'id', 'kind', 'kindSource', 'policyId', 'policyProfileId', 'status', 'updatedAt']);
   assert.equal(holding.status, 'uploaded');
   assert.equal((await holdingOf(services, a)).id, holding.id, 'a second create for the same document returns the same holding');
   assert.equal(await count('policy_holdings'), 1);
