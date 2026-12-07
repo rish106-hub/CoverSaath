@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { FULL_ASK, isClaimShaped, isVerdictQuestion } from '../src/features/insurance-rules/verdict-question.js';
+import { FULL_ASK, isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../src/features/insurance-rules/verdict-question.js';
 
 // S1: the closed question shape that earns a code-owned verdict lead. Synthetic questions only.
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-corpus-v1.json', import.meta.url), 'utf8'));
@@ -51,4 +51,9 @@ test('FULL_ASK matches a "fully paid" ask only', () => {
 test('a trailing clarifier is judged with its question', () => {
   for (const question of ['Is maternity covered? I mean childbirth and delivery expenses.', 'Is AYUSH treatment covered? Matlab ayurvedic ilaj.', 'Is cataract surgery covered? Specifically the lens implant.']) assert.equal(isVerdictQuestion(question), true, question);
   for (const question of ['Is maternity covered? I mean the waiting period.', 'Is maternity covered? I mean is it excluded.', 'Is maternity covered? I mean how much will they pay?', 'What is covered? I mean maternity.', 'I mean maternity.', 'Is maternity covered? My wife is pregnant.', 'Is maternity covered? I mean the co-pay on delivery.', 'Is maternity covered? I mean delivery. Also what is the limit?']) assert.equal(isVerdictQuestion(question), false, question);
+});
+
+test('R28 S9: a limitation yes/no ask is a limit yes/no question; value, cover and exclusion asks are not', () => {
+  for (const question of ['Is there a co-payment?', 'Does a waiting period apply?']) assert.equal(isLimitYesNoQuestion(question), true, question);
+  for (const question of ['What is the co-payment?', 'Is maternity covered?', 'Is cataract excluded?']) assert.equal(isLimitYesNoQuestion(question), false, question);
 });
