@@ -218,7 +218,7 @@ export const CLAUSE_REASONS = Object.freeze({
   exception: ({ code, page, exception, source, name, nameCode, full }) => `${whose(source)} lists ${name ?? 'this'} as a standard exclusion${paren(code, page)}, except ${exceptionWords(nameCode ?? code, exception, full)}.`, // FOR LEGAL REVIEW
   exception_hit: ({ code, page, exception, source }) => `${whose(source)} excludes this kind of treatment${paren(code, page)}, but not "${exception}", which matches your question.`, // FOR LEGAL REVIEW
   professional: ({ code, page, source }) => `${whose(source)} excludes this only when it is done as a professional${paren(code, page)}; amateur participation is not excluded by this clause.`, // FOR LEGAL REVIEW
-  buy_back: ({ code, page, cover, exception, source, name, nameCode, full }) => `${whose(source)} lists ${name ?? 'this'} as a standard exclusion${paren(code, page)}${exception ? `, except ${exceptionWords(nameCode ?? code, exception, full)}` : ''}. It is covered only if your plan includes ${cover}.`, // FOR LEGAL REVIEW
+  buy_back: ({ code, page, cover, exception, source, name, nameCode, full }) => `${whose(source)} lists ${name ?? 'this'} as a standard exclusion${paren(code, page)}${exception ? `, except ${exceptionWords(nameCode ?? code, exception, full)}` : ''}. It is excluded unless your plan includes ${cover}.`, // FOR LEGAL REVIEW
   benefit: ({ page, label, limit, source }) => `${whose(source)} covers ${label}${limit}${page ? ` (page ${page})` : ''}.`, // FOR LEGAL REVIEW
 });
 
@@ -568,7 +568,7 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       const sameCode = hit.code && codeRef(hit.code).test(clause);
       if (WAIVER_LINE.test(clause) && (sameCode || carries(clause, terms))) return null;
       // FIX-GR002: a buy-back exclusion (Excl17, Excl18) next to an add-on's cover line ("8. Parenthood: Covers Maternity Expenses ..." in the "Add on
-      // Covers" list) is the optional cover the reason already names ("covered only if your plan includes an optional maternity cover"), not a conflict.
+      // Covers" list) is the optional cover the reason already names ("excluded unless your plan includes an optional maternity cover"), not a conflict.
       // WHY only add-on lines: a base-plan or another plan's cover line ("We will cover Maternity Expenses", "Gold and Platinum Plan only") may be the
       // person's own plan, so it still gives no verdict. WHY after the waiver check: an add-on line that waives the exclusion (any WAIVER_LINE form, or
       // the same code in any printed form) still gives no verdict; this skips only the cover-verb conflict below.

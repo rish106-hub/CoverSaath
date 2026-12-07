@@ -17,6 +17,7 @@ test('K1 standard item under the plain coded heading line gives the Excl18 No wi
   assert.equal(h.anchor, 'childbirth');
   assert.equal(h.clause, ITEM);
   assert.match(h.reason, /maternity expenses as a standard exclusion \(Excl18, page 23\), except "ectopic pregnancy"/);
+  assert.match(h.reason, /It is excluded unless your plan includes an optional maternity cover\.$/);
 });
 
 const HEADINGS = ['r. Maternity Expenses (Code – Excl18):', 'o. Maternity: Code – Excl18:', '2.15. Maternity Expenses (Code - Excl 18):', '6.18. Maternity Expenses (Code-Excl18)', 'xii. Maternity (Code - Excl18):'];
