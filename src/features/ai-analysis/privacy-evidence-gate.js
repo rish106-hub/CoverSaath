@@ -703,7 +703,10 @@ const PASSPORT_VALUE = '([A-Za-z0-9](?:[ -]?[A-Za-z0-9]){5,9})(?![A-Za-z0-9])';
 const LICENCE_VALUE = '([A-Za-z]{2}(?:[ -]?[A-Za-z0-9]){8,16})(?![A-Za-z0-9])';
 const NAME_SPACE_SEP = '([^\\S\\n]+)';
 const BARE_NAME_LABEL = '(?<!(?:plan|product|insurer|insurance|hospital|company|tpa|scheme|network|rider|policy|file|document|cover|benefit|doctor|branch|bank|agent|intermediary)\\s)name';
-const BARE_PERSON_LABEL = '(?<!sum\\s)insured|(?<!(?:in|out|day)[- ]?)patient';
+// "In-patient", "In- patient", "Out -patient", "Day patient" name a kind of treatment, never a person: the
+// lookbehind allows up to two hyphens or spaces (a line break too) after a whole word in/out/day. The inner
+// lookbehind keeps it to whole words, so "Main patient Ravi Kumar" or "Holiday patient ..." still mask.
+const BARE_PERSON_LABEL = '(?<!sum\\s)insured|(?<!(?<![\\p{L}\\p{M}\\p{N}_])(?:in|out|day)[-\\s]{0,2})patient';
 
 // Each rule: [pattern, kind, reason, refine]. `refine` receives the trimmed
 // captured value and returns the prefix to minimise, or null to keep it.
