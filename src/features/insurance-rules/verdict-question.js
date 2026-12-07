@@ -31,6 +31,12 @@ export const isVerdictQuestion = question => {
   return (EN_OPENER.test(ask) || HI_MARKER.test(ask)) && !VALUE.test(ask) && COVER.test(ask) && !INVERT.test(ask) && !LIMIT.test(ask);
 };
 
+// A limitation yes/no ask ("Is there a co-payment?") gets no code verdict lead, so the model's own Yes/No opener is removed instead (R28-1).
+export const isLimitYesNoQuestion = question => {
+  const ask = verdictAsk(question);
+  return (EN_OPENER.test(ask) || HI_MARKER.test(ask)) && !VALUE.test(ask) && LIMIT.test(ask);
+};
+
 // D6 claim line: a verdict question that also names a claim, payment or reimbursement (the whole question, not only its last sentence).
 const CLAIM_SHAPE = /\b(?:claims?|paid|pays?|payable|reimburs\w*|settle\w*|approv\w*|mil(?:ega|egi|enge)|de(?:ga|gi))\b/i;
 export const isClaimShaped = question => CLAIM_SHAPE.test(String(question ?? '').normalize('NFKC'));

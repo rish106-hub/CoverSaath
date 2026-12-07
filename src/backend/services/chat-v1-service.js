@@ -35,7 +35,7 @@ import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js'
 import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js';
 import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
-import { isClaimShaped, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
+import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
@@ -1259,6 +1259,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const retrievalAsked = caseRetrievalOn() ? (storyFocus(asked) ?? asked) : asked;
             // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
             const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
+            // R28-1: code owns the lead on limit questions, so a model-written Yes/No opener is removed. isLimitAsk also covers "...room rent? How much per day?", whose last sentence is a value question.
+            const limitYesNoAsk = verdictOn() && !verdictAsk && (isLimitYesNoQuestion(asked) || isLimitYesNoQuestion(declineAsked) || isLimitAsk(asked, { ped: true }) !== null);
             // S2: the answer to a case question always carries the claim line (appended by code after the guard); a decline reply never does.
             const caseQuestion = verdictOn() && (isClaimDecisionQuestion(declineAsked) ? !claimDecisionDeclines(declineAsked) : !claimDecisionDeclines(declineMessage)) && (isCaseQuestion(declineAsked) || isCaseQuestion(declineMessage));
             const context = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
@@ -1609,12 +1611,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const citesInsurer = model && !model.failed && insurerPassages.some(item => model.usedChunks.includes(item.id));
               const citesOwn = model && !model.failed && (model.usedFacts.length > 0 || ownPassages.some(item => model.usedChunks.includes(item.id)));
               // A model text that is only a yes/no word has no body to show after the code lead: it counts as resting on nothing, so the deterministic text stands.
-              const modelVerdictWordOnly = verdictAsk && model && !model.failed && VERDICT_WORD_ONLY.test(String(model.text ?? '').trim());
+              const modelVerdictWordOnly = (verdictAsk || limitYesNoAsk) && model && !model.failed && VERDICT_WORD_ONLY.test(String(model.text ?? '').trim());
               const modelRestsOnNothing = modelVerdictWordOnly || model && !model.failed && insurerPassages.length > 0 && restsOnNothing({ citesInsurer, citesOwn, text: model.text });
               if (model && !model.failed && !modelRestsOnNothing) {
                 text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
-                // The model never leads with a verdict: a leading yes or no word is removed, and the code lead (always Depends for a model answer) is added by the card builder.
-                if (verdictAsk) text = stripLeadingYesNo(text);
+                // The model never leads with a verdict: a leading yes or no word is removed, and the code lead (always Depends for a model answer) is added by the card builder. Limit questions are stripped too (R28-1).
+                if (verdictAsk || limitYesNoAsk) text = stripLeadingYesNo(text);
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
                 if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
@@ -1905,7 +1907,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
               const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
-              const guardTurn = { status, text, headline: verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk || Boolean(limitDepends) || Boolean(clauseRule), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
+              const guardTurn = { status, text, headline: verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: verdictAsk || Boolean(limitDepends) || Boolean(clauseRule), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
               guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
               // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
               if (!guarded.released && pointerLines.length > 0) {

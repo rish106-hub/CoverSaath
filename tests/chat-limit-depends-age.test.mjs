@@ -27,7 +27,7 @@ const rows = [
   { id: 'A2-split-lines', expect: 'fire', age: 61, q: COPAY_Q, pages: [FILLER, A2_PAGE], answer: YES_ANSWER, picks: [/Co-payment/, /61 years/] },
   { id: 'A3-two-bands', expect: 'fire', age: 60, q: COPAY_Q, pages: [FILLER, page(6, 'Co-payment: a co-payment of 20% applies to each claim for Insured Persons aged 60 years and above at entry.')], answer: 'Yes, a 20% co-payment applies to each claim for insured persons aged 60 years and above.', picks: [/Co-payment/] },
   { id: 'K1-no-lead', mark: 'A 10% co-payment applies', expect: 'keep', q: COPAY_Q, pages: [FILLER, A1_PAGE], answer: 'A 10% co-payment applies to insured persons aged 61 years and above at entry.', picks: [/Co-payment/] },
-  { id: 'K2-no-lead-no', mark: 'a co-payment applies only', expect: 'keep', q: COPAY_Q, pages: [FILLER, A1_PAGE], answer: 'No, a co-payment applies only to insured persons aged 61 years and above at entry.', picks: [/Co-payment/] },
+  { id: 'K2-no-lead-no', mark: 'co-payment applies only', expect: 'keep', q: COPAY_Q, pages: [FILLER, A1_PAGE], answer: 'No, a co-payment applies only to insured persons aged 61 years and above at entry.', picks: [/Co-payment/] },
   { id: 'K3-flat', mark: 'applies to every claim', expect: 'keep', q: COPAY_Q, pages: [FILLER, FLAT_PAGE], answer: FLAT_ANSWER, picks: [/Co-payment/] },
   { id: 'K4-eligibility', mark: 'applies to every claim', expect: 'keep', q: COPAY_Q, pages: [FILLER, page(6, 'Co-payment: a co-payment of 10% applies to each and every claim.\nMinimum entry age 18 years and above for Insured Persons.')], answer: FLAT_ANSWER, picks: [/Co-payment/, /entry age/] },
   { id: 'K5-age-no-copay-cited', mark: 'applies to every claim', expect: 'keep', q: COPAY_Q, pages: [FILLER, FLAT_PAGE, page(8, 'Health check-up is available for Insured Persons aged 45 years and above.')], answer: FLAT_ANSWER, picks: [/Co-payment/] },
@@ -55,7 +55,8 @@ for (const row of rows) {
     const base = await ask(row, false);
     const on = await ask(row, !row.flagOff);
     if (row.expect === 'fire') {
-      assert.equal(lead(base.answer), 'yes');
+      // R28-1: code strips the model's own Yes/No on a limit question, so the base reply has no lead.
+      assert.equal(lead(base.answer), null);
       assert.equal(lead(on.answer), 'depends');
       assert.ok(on.answer.includes(String(row.age)), on.answer);
       assert.doesNotMatch(on.answer, /^\s*yes\b/i);

@@ -100,7 +100,9 @@ test('VQ1 R28: a model "No, no co-payment applies." citing a tier line keeps the
   const row = { ...byId('F3-tier'), answer: 'No, no co-payment applies.' };
   const base = await ask(row, false);
   const on = await ask(row, true);
-  assert.equal(lead(base.answer), 'no');
+  // R28-1: code strips the model's 'No,' opener; the served sentence starts 'No co-payment'.
+  assert.match(base.answer, /^No co-payment applies/);
+  assert.doesNotMatch(base.answer, /^No,/);
   assert.equal(on.answer, base.answer);
 });
 
