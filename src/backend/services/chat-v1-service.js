@@ -42,7 +42,7 @@ import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-ru
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
 import { askedListedCondition, conditionListRow, listedConditionWait, listedWaitLead, waitTierLine } from '../../features/insurance-rules/listed-wait.js';
-import { isLimitAsk, limitDependsReason } from '../../features/insurance-rules/limit-depends.js';
+import { copayEntryAge, isLimitAsk, limitDependsReason } from '../../features/insurance-rules/limit-depends.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -1639,8 +1639,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const limitCited = answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix && holdingLines.length === 0
                 && memoryAnswer === null && !LEADING_YES_NO.test(String(model?.text ?? '').trim()) && !/^(?:yes|no)\b/i.test(String(model?.text ?? '').trim().replace(/^no\s+(?=co-?\s?pay|room|limit|cap|deductible)/i, ''))
                 && limitTopic !== null ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line?.line ?? '') : [];
-              const limitDepends = limitUnknown ?? (limitCited.length > 0 ? limitDependsReason(limitCited, { topic: limitTopic }) : null);
-              if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
+              // G3 E02-q07: a model "Yes" on a co-payment the cited wording prints only from an entry age becomes Depends with the age named (limit-depends.js).
+              const copayAge = !limitUnknown && answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix
+                && holdingLines.length === 0 && memoryAnswer === null && limitTopic === 'copay' && /^yes\b/i.test(String(model?.text ?? '').trim())
+                ? copayEntryAge(insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line?.line ?? '')) : null;
+              const limitDepends = limitUnknown ?? copayAge ?? (limitCited.length > 0 ? limitDependsReason(limitCited, { topic: limitTopic }) : null);
+              if (copayAge) {
+                const rest = String(text).trim().replace(/^yes\b[\s,.:;!-]*/i, '');
+                text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
+              } else if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
               const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
