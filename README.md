@@ -275,13 +275,14 @@ Deploys are graded too: a merge that changes only docs, tests or CI never deploy
 
 As of 2026-12-07. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); release board: issue [#372](https://github.com/rish106-hub/CoverSaath/issues/372).
 
-**Production matches main (deployed 2026-12-07).** Backend `cd5e0d7` (#517; no migration since 084), frontend `f73aec8`, FSS `b46e3a6`. Backup, rollback tag `coversaath-api:pre-2026-12-07` and the smoke check (12/12) passed.
+**Production matches main (deployed 2026-12-07).** Backend `eb11a0c` (#564), migrations to 086, FSS `5bfa429`, frontend `f73aec8`. Rollback tags: `coversaath-api:pre-2026-12-07g` (migration 086 deploy), `coversaath-api:pre-2026-12-07i` (#564), `fss-api:pre-pr55-2026-12-07` and `fss-ingest:pre-pr55-2026-12-07`.
 
 | Area | State |
 | --- | --- |
 | Upload to holding | Works on prod: scan, OCR, UIN match, FSS handoff in about 10 s |
 | Schedule fact answers | 0.1-3 s with page citations and a verdict lead |
 | Case and model answers | One HDFC ERGO test policy, 20 synthetic questions, prod strict retest 2026-12-04: 18/20 on answer, verdict and source. Several insurers: see G3 below |
+| Chat accuracy (G3 210) | 126/210 strict v3, 0 wrong verdicts (dr6, 2026-12-07). G3 is frozen; held-out set H1 in progress ([#566](https://github.com/rish106-hub/CoverSaath/issues/566)) |
 | Helpline | Served from verified insurer contacts (S4) |
 | Reviewed insurer terms (FS1) | On in prod (`REVIEWED_TERMS_ENABLED`): 29 owner-reviewed facts (waiting periods, room rent) served over FSS facts. A fact ships only when two independent reads agree (a third read breaks ties) and the owner approves it |
 | Feedback and NPS | Built (migrations 080-082); consent gate merged on main; flag off |
@@ -352,7 +353,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS |
 | --- | --- | --- | --- |
-| 2026-12-07 | Chat: a model Yes on a co-payment printed only from an entry age leads Depends with the age named (#517, closes the last G3 wrong verdict). CI: docs-only pushes skip the suite, side jobs skip docs PRs, review bot once per code PR, dependency review only on manifest changes, hourly health check with an early secret gate (#516). Docs: prod flag list recorded (#514). Deployed 2026-12-07 (`cd5e0d7`) | — | — |
+| 2026-12-07 | Chat: G3 accuracy fixes (#537-#549, #552, #553, #564), claims-expert stages behind a flag (#500-#503), cashless answers (#501), member age band (#453, migrations 085-086), claim-inputs fixes (#534). Earlier today: #517 (last G3 wrong verdict), CI grading (#516), prod flag list (#514). Deployed 2026-12-07 (`cd5e0d7`, `4fa2f1c`, `eb11a0c`) | Docs and a dev dependency only (#160, #156); no deploy | Text layer v2 (#50-#55); deployed `5bfa429` |
 | 2026-12-06 | Chat: trailing clarifier judged with its verdict question (#481); held specific-disease wait for a named listed condition (#482); benefit-Yes holes closed (#483); cosmetic and maternity cover questions get a code No with the named exclusion (#488). Eval: scorer v3 with verdict + reason rubric and overclaim metric (#487). ADR records and citations removed (#479, #480). Room-rent and co-pay Depends with a reason (#490); per-plan pre-existing-disease wait and co-payment Depends (#506); cosmetic exclusion fail-safe (#507). Wording state shows insurer terms attached when a readable FSS pack is linked (#509). Deployed 2026-12-06 (`01c5915`, `f2eb060`, `21d3b63`, `54ccd8a`) | — | — |
 | 2026-12-05 (pm) | Reviewed insurer terms (FS1): global `reviewed_product_terms` table, migration 084 (#467); owner importer with dry run, apply, retire, preflight and count (#470); chat read-time overlay behind `REVIEWED_TERMS_ENABLED` (#469); importer skips empty-facts files and keeps insert defaults (#472). Chat: printed exclusion codes compared by exact identity (#466); optional-benefit lines marked conditional (#468); FSS export page hashes read, plural and Unicode exclusion codes (#471). V08 scorer fixes (#457, #459); CI graded tests per PR (#463, #464). Deployed 2026-12-05 (`8c2dda6`, tag `v2026.12.05`) | — | — |
 | 2026-12-05 | Multi-policy chat labels each slot with the catalogue plan name (#447, #452; issues #263, #448); model budget: zero-usage calls booked at the ceiling, thinking tokens counted, pre-dispatch release, idempotent memory settle (#449, #451; issues #351, #450); styled answers keep "Rs." amounts whole (#455; G3 P4). Deployed 2026-12-05 (`7842712`) | Setup screens RM3: cover profile from the real backend shape (#153), job rows and insurer logos (#154), "Your cover" first on Profile (#155), setup timings (#157); font longhands (#150) | — |
