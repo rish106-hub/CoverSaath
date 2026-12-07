@@ -299,7 +299,7 @@ test('chatAnswersFor: one stored nh: ref is named from the directory; with no di
   const unnamed = await chatAnswers(w);
   assert.equal(unnamed.hospitalRef, null, 'nh:hosp-1 has no directory row, so no name');
   assert.equal(unnamed.hospitalName, null);
-  assert.equal(unnamed.covers[w.holding.id].kind, 'group');
+  assert.equal(unnamed.covers[w.holding.id].kind, 'group_health', 'the stored holding kind; claim-route-inputs resolveKind maps it');
   assert.equal('cashlessHere' in unnamed.covers[w.holding.id], false, 'withoutCashless drops the unnamed answer');
   await new NetworkHospitalRepository(w.db).upsertMany([w.hospitalRow()]);
   const named = await chatAnswers(w);
