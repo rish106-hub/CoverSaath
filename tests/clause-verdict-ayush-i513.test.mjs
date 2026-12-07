@@ -28,3 +28,63 @@ const stays = [
 for (const [name, q, ev] of stays) {
   test(`${name} stays undecided (no verdict)`, () => assert.equal(run(q, ev), null));
 }
+
+// #513 q08 umbrella: a plain line that prints only the umbrella word AYUSH covers a named-system ask, unless any line seen narrows it.
+const TAT = 'We will cover Medical Expenses incurred for treatment as In-Patient or Day Care Treatment in an AYUSH Hospital/ AYUSH day care centre.';
+const runCtx = (question, ev, context) => clauseVerdict({ question, evidence: [{ page: 13, tier: 'ida_wording', ...ev }], context: context.map(text => ({ text })) });
+
+test('K2 umbrella AYUSH line (TATA wording) answers a named-system ask with covered and keeps the printed place', () => {
+  const h = runCtx(Q, { text: TAT }, ['B5. AYUSH Benefit', 'AYUSH Hospital means a healthcare facility wherein treatment is carried out by AYUSH Medical Practitioner(s).']);
+  assert.equal(h?.verdict, 'covered');
+  assert.equal(h.kind, 'benefit');
+  assert.equal(h.page, 13);
+  assert.match(h.reason, /AYUSH treatment, as in-patient or day care treatment in an AYUSH hospital or AYUSH day care centre \(page 13\)/);
+});
+test('K3 plain umbrella line, single named system ask', () => {
+  assert.equal(runCtx('Is Homeopathic treatment in hospital covered?', { text: 'We will cover AYUSH in-patient treatment.' }, [])?.verdict, 'covered');
+});
+test('K4 plain AYUSH ask on the umbrella line keeps the base reading (no system named, no umbrella path)', () => {
+  assert.equal(runCtx('Is AYUSH treatment covered?', { text: 'We will cover AYUSH in-patient treatment.' }, [])?.verdict, 'covered');
+});
+
+const umbrellaStays = [
+  ['U1 (N14) next line says Ayurveda only', Q, { text: TAT }, ['This benefit is available for Ayurveda treatment only.']],
+  ['U2 (N14) narrowing line is evidence on another page', 'Is Homeopathic treatment in hospital covered?', { text: TAT }, ['Homoeopathy treatment is not covered under this policy.']],
+  ['U3 except Unani', Q, { text: TAT }, ['AYUSH treatment is covered except Unani and Siddha.']],
+  ['U4 sub-limit for AYUSH', Q, { text: TAT }, ['A sub-limit of Rs. 20,000 applies to AYUSH treatment.']],
+  ['U5 percent cap for Ayurveda', Q, { text: TAT }, ['Ayurvedic treatment is payable at 25% of the sum insured.']],
+  ['U6 government hospital only', Q, { text: TAT }, ['AYUSH treatment is payable only in a Government AYUSH Hospital.']],
+  ['U7 India only', Q, { text: TAT }, ['AYUSH treatment taken in India only is covered.']],
+  ['U8 limited to Homeopathy', Q, { text: TAT }, ['The AYUSH benefit is limited to Homeopathy.']],
+  ['U9 add-on flag on the umbrella line (N6c)', Q, { text: TAT, addOn: true }, ['5. Optional Add-on Covers']],
+  ['U10 conditional flag on the umbrella line', Q, { text: TAT, conditional: true }, []],
+  ['U11 plan-scoped umbrella line', Q, { text: 'We will cover AYUSH in-patient treatment (Gold plan only).' }, []],
+  ['U12 OPD umbrella line', Q, { text: 'We will cover AYUSH OPD treatment.' }, []],
+  ['U13 out-patient umbrella line', Q, { text: 'We will cover AYUSH out-patient treatment.' }, []],
+  ['U14 optional cover umbrella line', Q, { text: 'We will cover AYUSH treatment as an optional cover.' }, []],
+  ['U15 exclusion of the system on the same topic', Q, { text: TAT }, ['Code - Excl25 Ayurvedic and Homeopathic treatment in any AYUSH Hospital is excluded.']],
+  ['U16 umbrella line with a government place', Q, { text: 'We will cover AYUSH in-patient treatment in a Government hospital.' }, []],
+  ['U17 umbrella line with an India place', Q, { text: 'We will cover AYUSH in-patient treatment in India.' }, []],
+  ['U18 same-page condition line', Q, { text: `${TAT}\nProvided that the treatment lasts more than 24 hours.` }, []],
+  ['U19 line printing some systems still needs every named one', Q, { text: 'We will cover AYUSH in-patient treatment under Ayurveda.' }, []],
+];
+for (const [name, q, ev, ctx] of umbrellaStays) {
+  test(`${name} stays undecided (no verdict)`, () => assert.equal(runCtx(q, ev, ctx), null));
+}
+test('U20 the umbrella path never gives a No', () => {
+  assert.notEqual(runCtx(Q, { text: TAT }, ['Ayurveda treatment is not covered.'])?.verdict, 'not_covered');
+});
+
+const CARVE = 'x. Any form of Non-Allopathic treatment (except AYUSH Benefit), Hydrotherapy, Acupuncture, Reflexology, Chiropractic treatment or any other form of indigenous system of medicine.';
+test('K5 the whole known carve-out line (AYUSH excepted from the non-allopathic exclusion) does not veto the umbrella Yes', () => {
+  assert.equal(runCtx(Q, { text: TAT }, [CARVE])?.verdict, 'covered');
+});
+const carveStays = [
+  ['U21 carve-out line with a cap added', [CARVE.replace('(except AYUSH Benefit)', '(except AYUSH Benefit up to Rs. 20,000)')]],
+  ['U22 carve-out line naming one system', [CARVE.replace('(except AYUSH Benefit)', '(except Ayurveda)')]],
+  ['U23 India-only admissibility line (TATA wording)', ['ii. Medical Expenses incurred for AYUSH treatment shall be assessed only under benefit B8 of this policy and shall be admissible only if incurred within India.']],
+  ['U24 known carve-out line plus a narrowing line', [CARVE, 'This benefit is available for Ayurveda treatment only.']],
+];
+for (const [name, ctx] of carveStays) {
+  test(`${name} stays undecided (no verdict)`, () => assert.equal(runCtx(Q, { text: TAT }, ctx), null));
+}
