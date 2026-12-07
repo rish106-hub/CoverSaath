@@ -18,7 +18,7 @@ const ids = items => items.map(item => item.id);
 const GROUP_FIRST_FOUR = ['claim.group.ped_day_one', 'claim.group.maternity_day_one', 'claim.group.room_limit', 'claim.group.copay'];
 
 // A holding row plus a memory-fact list. listCurrent mirrors the real filters (holding, key list, tier); insertFact replaces the slot.
-function harness({ kind = 'group_health', kindSource = 'default', claimPrimary = null, grant = 'grant-1', otherKinds = [], facts = [] } = {}) {
+function harness({ kind = 'group_health', kindSource = 'default', claimPrimary = null, grant = 'grant-1', otherKinds = [], facts = [], listLimit = Infinity } = {}) {
   const state = { kind, kindSource, claimPrimary, facts: [...facts], inserted: [], kindCalls: [], primaryCalls: [], kindGrants: [], primaryGrants: [] };
   const holding = { id: 'holding-1', householdId: 'household-1' };
   const database = {
@@ -33,7 +33,10 @@ function harness({ kind = 'group_health', kindSource = 'default', claimPrimary =
   };
   const memoryFacts = {
     async listCurrent({ holdingId = null, factKeys = null, tier = null }) {
-      return { facts: state.facts.filter(f => (holdingId === null || f.holdingId === holdingId) && (factKeys === null || factKeys.includes(f.factKey)) && (tier === null || f.tier === tier)), truncated: false };
+      // Same filters and order as the repository (fact_key first), cut at listLimit like its LIST_LIMIT.
+      const hits = state.facts.filter(f => (holdingId === null || f.holdingId === holdingId) && (factKeys === null || factKeys.includes(f.factKey)) && (tier === null || f.tier === tier))
+        .sort((x, y) => (x.factKey < y.factKey ? -1 : x.factKey > y.factKey ? 1 : 0));
+      return { facts: hits.slice(0, listLimit), truncated: hits.length > listLimit };
     },
     async insertFact(input) {
       state.inserted.push(input);
@@ -173,6 +176,24 @@ test('a household answer is written with no holding id and counts as answered fo
   // A bool key stores a boolean.
   await w.tap('claim.used_this_year', ['no']);
   assert.equal(w.state.inserted[2].value, false);
+});
+
+// #534 m2: a household with many holdings has more per-cover answers than the list limit; its household answers must still be read.
+const perCoverRows = n => Array.from({ length: n }, (_, i) => ({ holdingId: `holding-other-${i}`, factKey: 'claim_ped_day_one', scopeKey: 'claim', tier: 'user_declaration', status: 'user_confirmed', value: 'yes' }));
+const householdRow = (factKey, value) => ({ holdingId: null, factKey, scopeKey: 'claim', tier: 'user_declaration', status: 'user_confirmed', value });
+
+test('#534 m2: 201 per-cover answers on other holdings do not hide an answered household question', async () => {
+  const w = harness({ kind: 'retail_health', kindSource: 'owner', listLimit: 200, facts: [...perCoverRows(201), householdRow('claim_priority', 'cashless_first')] });
+  const offered = await w.ask();
+  assert.equal(offered.includes('claim.priority'), false, 'answered household question is re-offered');
+  assert.ok(offered.includes('claim.cash_comfort'), 'an unanswered household question must still be offered');
+});
+
+test('#534 m2: a cut-short household answer list fails closed (household questions not offered)', async () => {
+  const w = harness({ kind: 'retail_health', kindSource: 'owner', listLimit: 1, facts: [householdRow('claim_cash_comfort', 'inr_200000'), householdRow('claim_priority', 'cashless_first')] });
+  const offered = await w.ask();
+  assert.equal(offered.includes('claim.priority'), false);
+  assert.equal(offered.includes('claim.cash_comfort'), false);
 });
 
 // (e)
