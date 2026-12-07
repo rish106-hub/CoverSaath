@@ -12,7 +12,7 @@
 import { findCollectionGrant } from '../repositories/holdings-common.js';
 import { SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST } from '../../contracts/holding-setup.js';
 import { CLAIM_INPUT_FACT_KEYS, getPolicyFactKey } from '../../contracts/policy-facts.js';
-import { CLAIM_SCOPE_KEY } from '../../features/question-planner/index.js';
+import { CLAIM_CATALOGUE_V1, CLAIM_SCOPE_KEY } from '../../features/question-planner/index.js';
 import { buildScenario } from '../../features/insurance-rules/index.js';
 import { chatAnswersOf } from '../../features/insurance-rules/claim-inputs.js';
 import { overlayReviewedTerms } from '../../features/insurance-rules/reviewed-overlay.js';
@@ -32,6 +32,10 @@ const USABLE_FACT_STATUSES = new Set(['extracted_unverified', 'user_confirmed', 
 // Engine kinds whose cashless network is the public directory's. A group or government network is the TPA's or the scheme's.
 const DIRECTORY_KINDS = new Set(['retail_health', 'top_up']);
 
+// Household answers (priority, cash comfort, job exit) have their own keys, so the household read asks only for them and every per-cover
+// read is one holding's: per-cover rows of many holdings cannot push a household answer past the repository's list limit (#534 m2, as #550).
+const HOUSEHOLD_KEYS = [...new Set(CLAIM_CATALOGUE_V1.filter(item => item.slot.memberScope === 'household').map(item => item.slot.factKey))];
+const COVER_KEYS = CLAIM_INPUT_FACT_KEYS.filter(key => !HOUSEHOLD_KEYS.includes(key));
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 // Same 404 for a missing household, another household and a non-owner member, as the cover profile does.
 const notFound = () => coded('HOLDING_NOT_FOUND', 'The household was not found.', 404);
@@ -111,10 +115,16 @@ export function createClaimInputsService({
       .map(fact => ({ factKey: fact.factKey, status: fact.status, sourceTier: fact.sourceTier, value: fact.value, quote: places.get(fact.sourceIds?.[0])?.quote ?? null }));
   }
 
-  // The owner's claim rows: per-cover answers by key, and the household's (holding_id NULL).
-  async function claimRows({ householdId, adultId }) {
-    const { facts } = await memoryFacts.listCurrent({ householdId, adultId, tier: 'user_declaration', factKeys: [...CLAIM_INPUT_FACT_KEYS] });
-    return facts.filter(fact => fact.scopeKey === CLAIM_SCOPE_KEY && fact.status === 'user_confirmed');
+  // The owner's claim rows: the household's (holding_id NULL) and each holding's per-cover answers by key. A cut-short list could drop a stated
+  // answer and let the engine fall back to its default (money first), so any truncated read fails closed: no scenario is built from it.
+  async function claimRows({ householdId, adultId, holdingRows }) {
+    const reads = [memoryFacts.listCurrent({ householdId, adultId, tier: 'user_declaration', factKeys: HOUSEHOLD_KEYS })];
+    for (const row of holdingRows) reads.push(memoryFacts.listCurrent({ householdId, adultId, holdingId: row.id, tier: 'user_declaration', factKeys: COVER_KEYS }));
+    const lists = await Promise.all(reads);
+    if (lists.some(list => list.truncated)) throw coded('CLAIM_INPUTS_TRUNCATED', 'The stored claim answers could not be read in full.', 503);
+    const [household, ...covers] = lists;
+    return [...household.facts.filter(fact => fact.holdingId === null), ...covers.flatMap(list => list.facts)]
+      .filter(fact => fact.scopeKey === CLAIM_SCOPE_KEY && fact.status === 'user_confirmed');
   }
 
   async function directoryCashless({ holding, hospital, asOf }) {
@@ -169,7 +179,7 @@ export function createClaimInputsService({
     if (!member) throw coded('MEMBER_NOT_FOUND', 'Member not found.', 404);
 
     const holdingRows = await holdingRowsOf(householdId);
-    const answerRows = await claimRows({ householdId, adultId });
+    const answerRows = await claimRows({ householdId, adultId, holdingRows });
     const { declarations: allDeclarations } = await declarations.list({ householdId, adultId });
     const { facts: disputeFacts } = await memoryFacts.listCurrent({ householdId, adultId, factKeys: ['listed_condition_disputed'], tier: 'user_declaration' });
     const hospitalRefs = hospitalRefsOf(hospital);
@@ -238,7 +248,7 @@ export function createClaimInputsService({
     await requireOwner({ householdId, adultId });
     if (typeof asOf !== 'string' || !ISO_DAY.test(asOf)) throw coded('HOLDING_INPUT_INVALID', 'asOf must be an ISO date.', 400);
     const holdingRows = await holdingRowsOf(householdId);
-    const answerRows = await claimRows({ householdId, adultId });
+    const answerRows = await claimRows({ householdId, adultId, holdingRows });
     const { holdings } = await holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital: {}, asOf });
     const household = { answers: Object.fromEntries(answerRows.filter(item => item.holdingId === null).map(item => [item.factKey, item.value])) };
     const answers = chatAnswersOf({ asOf, holdings, household });

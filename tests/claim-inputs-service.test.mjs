@@ -318,3 +318,38 @@ test('chatAnswersFor: the owner with one stored name: ref gets that ref and its 
   assert.equal(out.hospitalName, 'city care hospital');
   assert.equal(out.covers[w.holding.id].cashlessHere, false);
 });
+
+// #534 m2 for the claim inputs (R24, as #550 did for the claim questions): the household answers are read by their own keys and each cover's
+// answers per holding, and a cut-short read fails closed (no scenario, no stored answers for chat) instead of letting the engine default.
+test('a truncated claim-answer read fails closed for scenarioFor and chatAnswersFor; the household and per-cover reads are separate', opts, async t => {
+  const w = await world(t);
+  await w.tap('claim.used_this_year', ['no']);
+  await w.tap('claim.priority', ['hassle']);
+  await w.record(true);
+  const calls = [];
+  const serviceWith = truncate => createClaimInputsService({
+    database: w.db, households: w.services.households, holdingRepository: w.services.holdingPipelineRepository, holdingMemberRepository: w.store,
+    declarations: w.services.declarations, hospitalRepository: new NetworkHospitalRepository(w.db), insurerOf: async () => null, clock: () => new Date(NOW),
+    memoryFacts: {
+      insertFact: input => w.services.memoryFacts.insertFact(input),
+      listCurrent: async query => {
+        const result = await w.services.memoryFacts.listCurrent(query);
+        const claimRead = query.factKeys?.includes('claim_priority') || query.factKeys?.includes('claim_used_this_year');
+        if (claimRead) calls.push({ holdingId: query.holdingId ?? null, household: query.factKeys.includes('claim_priority') });
+        return claimRead && truncate(query) ? { ...result, truncated: true } : result;
+      },
+    },
+  });
+  const truncated = { code: 'CLAIM_INPUTS_TRUNCATED', statusCode: 503 };
+  // The real read: one household read (no holding) and one read for the holding, never both kinds of key in one list.
+  const whole = await w.scenarioFor({}, serviceWith(() => false));
+  assert.equal(whole.ready, true, JSON.stringify(whole.missing));
+  assert.equal(whole.scenario.household.priority, 'hassle');
+  assert.deepEqual(calls, [{ holdingId: null, household: true }, { holdingId: w.holding.id, household: false }]);
+  // A cut-short household read, or a cut-short per-cover read: no scenario and no chat answers are built from it.
+  for (const truncate of [query => query.factKeys.includes('claim_priority'), query => query.holdingId === w.holding.id]) {
+    const service = serviceWith(truncate);
+    await assert.rejects(w.scenarioFor({}, service), truncated);
+    await assert.rejects(service.chatAnswersFor({ householdId: w.a.household, principal: w.principal, asOf: '2026-12-07' }), truncated);
+  }
+});
