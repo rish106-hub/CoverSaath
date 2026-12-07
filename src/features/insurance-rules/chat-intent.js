@@ -129,24 +129,35 @@ const NOMINEE_LOOKUP = /^(?:(?:please|can\s+you|tell\s+me|hey)\s+)?(?:(?:what\s+
 // WHY a closed list and no edit distance: typo tolerance must never fold a real word ("detail", "A/C room") into an identity word, and the patterns
 // then read the folded text in the same normalised form as their tokens. Only the spellings named here are folded; anything else is left alone.
 export function foldIdentitySpellings(message) {
-  return String(message ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')
+  return String(message ?? '').normalize('NFKC').toLowerCase()
+    // Curly quotes, backtick and acute accent all read as the straight apostrophe the relation patterns expect.
+    .replace(/[\u2018\u2019`\u00b4]/g, "'")
+    .replace(/\s+/g, ' ')
     .replace(/\b(?:aad haar|aadh aar|aa dhaar)\b/g, 'aadhaar')
-    .replace(/\b(?:adhar|aadhar|adhaar|aadhaar)\b/g, 'aadhaar')
+    .replace(/\ba\.a\.d\.h\.a(?:\.a)?\.r\b\.?/g, 'aadhaar')
+    .replace(/\b(?:adhar|aadhar|adhaar|aadhaar|adhr|aadhr|adhaarr|uid)\b/g, 'aadhaar')
     .replace(/\b(?:acount|accnt|acct|accout)\b/g, 'account')
+    // "acc" folds only before a number or details word, never as a bare word.
+    .replace(/\bacc(?=\s+(?:no\.?|number|num|nr|details|detials)(?!\w))/g, 'account')
     // "a/c" is also "air conditioned room", so it folds only beside a number or details word, or after "bank".
     .replace(/(?<![\w/])a\/c(?=\s+(?:no\.?|number|num|details|detials)(?!\w))/g, 'account')
     .replace(/(?<=\bbank )a\/c(?![\w/])/g, 'account')
     .replace(/\b(?:detials|deatils|dtls)\b/g, 'details')
     .replace(/\b(aadhaar|account) (?:no\.?|num|nr)(?=\s|$)/g, '$1 number');
 }
-// R28-5: a bank account lookup for the person or a family member, whole question only ("which bank account gets the claim settlement" never matches).
-const BANK_ACCOUNT_LOOKUP = new RegExp(String.raw`^(?:(?:give|tell|show|send|share)\s+(?:me\s+)?|what\s+is\s+|what's\s+)?(?:my|our|(?:mere|meri|mera)\s+${FAMILY_RELATION_WORDS}\s+(?:ka|ki|ke)|${FAMILY_RELATION_WORDS}(?:'?s|\s+(?:ka|ki|ke)))\s+(?:bank\s+account|bank|account)\s+(?:number|details?)(?:\s+(?:batao|bata\s+do|do|chahiye|kya\s+hai))?$`, 'i');
+// R28-5 round 2, whole-question identity lookup (owner forms incl. "my husband's", "mera", and the "... of my wife" order). Whole question only, so
+// "which bank account gets the claim settlement" and "can I change my bank account for claim settlement" never match.
+const IDENTITY_VERB = String.raw`(?:(?:give|tell|show|send|share)\s+(?:me\s+)?|what\s+is\s+|what's\s+|whats\s+)?`;
+const IDENTITY_OWNER = String.raw`(?:(?:my|our)(?:\s+${FAMILY_RELATION_WORDS}(?:'s|s)?)?|(?:mere|meri|mera)(?:\s+${FAMILY_RELATION_WORDS}\s+(?:ka|ki|ke))?|${FAMILY_RELATION_WORDS}(?:'?s|\s+(?:ka|ki|ke)))`;
+const IDENTITY_NOUN = String.raw`(?:bank\s+account|bank|account)\s+(?:number|details?)|aadhaar(?:\s+card)?(?:\s+number)?|pan(?:\s+card)?(?:\s+number)?`;
+const IDENTITY_TAIL = String.raw`(?:\s+(?:batao|bata\s+do|do|chahiye|kya\s+hai))?(?:\s+please)?`;
+const IDENTITY_LOOKUP = new RegExp(String.raw`^(?:please\s+)?${IDENTITY_VERB}(?:${IDENTITY_OWNER}\s+(?:${IDENTITY_NOUN})|(?:${IDENTITY_NOUN})\s+of\s+(?:my|our)\s+${FAMILY_RELATION_WORDS})${IDENTITY_TAIL}$`, 'i');
 const asksForPersonalData = text => PERSONAL_DATA.test(text) || FAMILY_PERSONAL_DATA.test(text) || NOMINEE_LOOKUP.test(wholeQuestionBody(text));
 export const isPersonalDataQuestion = message => {
   const text = String(message ?? '').normalize('NFKC');
   const folded = foldIdentitySpellings(text);
   // "my plan name" and "my insurer" are the plan identity question, answered separately.
-  return (asksForPersonalData(text) || asksForPersonalData(folded) || BANK_ACCOUNT_LOOKUP.test(wholeQuestionBody(folded))) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
+  return (asksForPersonalData(text) || asksForPersonalData(folded) || IDENTITY_LOOKUP.test(wholeQuestionBody(folded))) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
 };
 export const PERSONAL_DATA_ANSWER = "I don't show personal details like email, phone, address or name in this chat. They are on your policy schedule.";
 
