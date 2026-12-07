@@ -104,6 +104,20 @@ test('(g) a non-owner and a foreign household both get 404, for setKind and setP
   await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: b.holding, primary: false }), code('HOLDING_NOT_FOUND'));
 });
 
+test('(g2) a read-only member of the same household gets 403 HOUSEHOLD_WRITE_FORBIDDEN', opts, async t => {
+  const { services, pool, a } = await world(t);
+  await insert(pool, 'adult_users', { id: 'adult-viewer' });
+  await insert(pool, 'household_roles', { id: 'role-viewer', household_id: a.household, adult_user_id: 'adult-viewer', role: 'viewer' });
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, kind: 'govt_scheme' }), code('HOUSEHOLD_WRITE_FORBIDDEN'));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, primary: false }), code('HOUSEHOLD_WRITE_FORBIDDEN'));
+});
+
+test('(l) setKind and setPrimary with a null adult throw INVALID_REQUEST', opts, async t => {
+  const { services, a } = await world(t);
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: null, holdingId: a.holding, kind: 'govt_scheme' }), code('INVALID_REQUEST'));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: null, holdingId: a.holding, primary: false }), code('INVALID_REQUEST'));
+});
+
 test('(h) seed: a group_health case tag gives group_health/upload_tag; personal_health keeps retail with upload_tag; an untagged upload gives retail_health/default', opts, async t => {
   const fresh = await freshDatabase(t);
   const services = createBackendServices(fresh.db, { env: { HOLDINGS_ENABLED: 'true' } });

@@ -220,6 +220,8 @@ export class PolicyHoldingRepository {
    * sense on a government scheme, so any other kind clears it to NULL (not asked); a government scheme keeps it.
    */
   async setKind({ householdId, adultId, holdingId, kind }) {
+    // Owner write only: a null adult (a job) is refused here, because #access skips the role check for it.
+    if (!adultId) throw invalid('adultId is required.');
     if (!HOLDING_KINDS.includes(kind)) invalid('kind is invalid.');
     const db = this.database;
     return db.transaction(async () => {
@@ -241,6 +243,8 @@ export class PolicyHoldingRepository {
    * Setting true clears the previous true of the household in the same transaction, because the unique index allows only one.
    */
   async setPrimary({ householdId, adultId, holdingId, primary }) {
+    // Owner write only: a null adult (a job) is refused here, because #access skips the role check for it.
+    if (!adultId) throw invalid('adultId is required.');
     if (typeof primary !== 'boolean') invalid('primary must be true or false.');
     const db = this.database;
     return db.transaction(async () => {

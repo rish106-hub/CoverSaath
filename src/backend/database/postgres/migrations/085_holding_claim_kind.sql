@@ -11,7 +11,7 @@
 -- Backfill: a holding still at kind_source 'default' takes the policy type of its upload's case (group_health -> kind group_health,
 -- personal_health -> kind retail_health, source upload_tag). Rows already set by the owner are never touched.
 -- Rollback: expand-only; revert the code. To undo by hand, in this order:
---   DOWN 1: UPDATE public.policy_holdings SET kind = 'retail_health' WHERE kind = 'govt_scheme';
+--   DOWN 1: UPDATE public.policy_holdings SET kind = 'retail_health', claim_primary = NULL WHERE kind = 'govt_scheme';
 --   DOWN 2: DROP INDEX IF EXISTS public.policy_holdings_one_claim_primary;
 --   DOWN 3: ALTER TABLE public.policy_holdings DROP CONSTRAINT IF EXISTS policy_holdings_claim_primary_check, DROP COLUMN IF EXISTS claim_primary, DROP COLUMN IF EXISTS kind_source;
 --   DOWN 4: drop the kind CHECK found in pg_constraint and re-add the 048 one:
