@@ -49,4 +49,14 @@ export class NetworkHospitalRepository {
          AND (valid_from IS NULL OR valid_from <= current_date) AND (valid_to IS NULL OR valid_to >= current_date)`, [insurerId]);
     return Number(row?.total ?? 0);
   }
+
+  /** One listed hospital by id, with the insurer and the listing window, for the claim-input adapter. Null when the id is unknown. */
+  async byId({ id }) {
+    if (typeof id !== 'string' || id.length < 1 || id.length > 100) throw invalid();
+    const row = await this.database.one(
+      `SELECT id, name, insurer_id, cashless, valid_from, valid_to FROM network_hospitals WHERE id = ?`, [id]);
+    if (!row) return null;
+    const day = value => (value instanceof Date ? value.toISOString().slice(0, 10) : value == null ? null : String(value).slice(0, 10));
+    return { id: row.id, name: row.name, insurerId: row.insurer_id ?? null, cashless: row.cashless === true, validFrom: day(row.valid_from), validTo: day(row.valid_to) };
+  }
 }

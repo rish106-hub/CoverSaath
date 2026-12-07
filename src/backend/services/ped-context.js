@@ -50,9 +50,10 @@ function policyTermsOf(facts, holdingId, conflictKeys) {
   };
 }
 
+// Exported for the claim-input service (#501 T3), which reads the same join; no behaviour change.
 // The conditions of one member, keyed by setup condition id (or "other:<label>"). Printed wins over declared: a condition on the schedule is
 // `listedRow`; a declaration for the same condition adds the insurer check.
-function conditionsOfMember(memberId, { rows, declarations, disputeFacts }) {
+export function conditionsOfMember(memberId, { rows, declarations, disputeFacts }) {
   const byKey = new Map();
   const entry = (id, label) => {
     const key = id === 'other' ? `other:${words(label).join(' ')}` : id;

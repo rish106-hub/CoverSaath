@@ -1,6 +1,7 @@
 import { holdingsEnabled } from './holdings-flag.js';
 import { createIntakeQuestionsService } from './intake-questions-service.js';
 import { createClaimQuestionsService } from './claim-questions-service.js';
+import { createClaimInputsService } from './claim-inputs-service.js';
 import { JobQueueRepository, ErasureRepository, AppEventRepository, RuntimeLimitsRepository, AuthIdentityRepository, AuthRepository, AuthTokenRepository, AuditRepository, CaseRepository, ConsentRepository, CoverageParameterRepository, DocumentRepository, ClauseRepository, CatalogueReviewRepository, CuratedProductRepository, HouseholdRepository, HouseholdAppRepository, UserDataRepository, SyncRepository, ProfileAnswerRepository, PolicyProfileRepository, PolicyFactsRepository, OcrRepository, PolicyStructuringRepository, WorkflowRepository, PersonRecordRepository, HoldingProductRepository, ReferenceCacheRepository, PolicyHoldingRepository, MemoryFactRepository, DeclarationRepository, PremiumRepository, ProviderCallRepository, MemoryChunkRepository, ChatRepository, FssHandoffRepository, ReviewedTermsRepository } from '../repositories/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../../features/ai-analysis/index.js';
 import { createModelRouter, createVoyageEmbedClient, createInsuranceDataClient, createRazorpayClient } from '../../integrations/index.js';
@@ -265,6 +266,11 @@ export function createBackendServices(database, options = {}) {
 
   // The household cover memory: one file across all holdings, rendered on demand, nothing stored (services/household-memory-service.js).
   const hospitalRepository = new NetworkHospitalRepository(database);
+  // Claim-route engine inputs (#501 T3): an in-process read API, no route. It reads facts the way chat does and writes only the owner's cashless answer.
+  const claimInputs = createClaimInputsService({
+    database, households, holdingRepository: holdingPipelineRepository, memoryFacts, holdingMemberRepository, declarations, hospitalRepository,
+    insurerOf: holding => networkHospitals.insurerOf(holding), reviewedTerms, fssLinks: fssHandoffs, env: options.env ?? process.env, clock: options.clock,
+  });
   const insurerContacts = createInsurerContacts({ referenceCache: referenceCacheRepository, client: options.referenceClient ?? null, env: options.env ?? process.env });
   // Chat's Depends contact card (dep-contact) reads one holding's insurer contacts through this; chatV1 above holds it in a closure, used only under
   // CHAT_DEPENDS_CONTACT_ENABLED exactly "true".
@@ -287,7 +293,7 @@ export function createBackendServices(database, options = {}) {
   });
 
   return {
-    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, coverProfile, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, claimQuestions, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
+    ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, coverProfile, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, claimQuestions, claimInputs, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
     holdings, holdingMembers, holdingSetup, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,

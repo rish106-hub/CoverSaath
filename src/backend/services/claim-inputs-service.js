@@ -1,0 +1,218 @@
+// Claim-input service (#501 T3): the in-process read API that builds the claim-route engine's scenario for one household, one event member and
+// one hospital, and the write of the owner's stated "cashless here" answer. It exists so the chat card (#503) never reads stored data itself:
+// every value reaches the engine through one pipeline (the one chat uses for facts), and what is unknown comes back as missing or as a caveat.
+// Deterministic: no model call, no text produced here. Owner only; another household, a non-owner and a missing household all answer the same 404.
+//
+// Facts: current memory rows, resolved the way chat does (own PDF, insurer wording, owner declaration), then the reviewed-terms overlay under the
+// same flag rule as chat, then only the usable statuses; a key with an open conflict counts as absent.
+// Stored answer: the owner's cashless answers for one cover are ONE sealed user_declaration row (key claim_cashless_here, scope 'claim'), a list of
+// at most 10 { ref, cashless, at } entries, newest first. The hospital ref lives only inside that sealed value, never in a plain column.
+// Erasure: the row is a household memory fact of the holding, so revoking the profile_intake grant or erasing the holding or household removes it.
+
+import { findCollectionGrant } from '../repositories/holdings-common.js';
+import { SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST } from '../../contracts/holding-setup.js';
+import { CLAIM_INPUT_FACT_KEYS, getPolicyFactKey } from '../../contracts/policy-facts.js';
+import { CLAIM_SCOPE_KEY } from '../../features/question-planner/index.js';
+import { buildScenario } from '../../features/insurance-rules/index.js';
+import { overlayReviewedTerms } from '../../features/insurance-rules/reviewed-overlay.js';
+import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
+import { resolvedConfirmedFacts } from './memory-service.js';
+import { insurerFactPlaces } from './fss-reference-facts.js';
+import { conditionsOfMember } from './ped-context.js';
+
+const ID = /^[A-Za-z0-9_.:-]{1,100}$/;
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+const CASHLESS_KEY = 'claim_cashless_here';
+const MAX_CASHLESS_ITEMS = 10;
+const MAX_NAME_CHARS = 80;
+const MAX_HOLDINGS = 20;
+// Same usable statuses as the PED context: a fact the model only suggested or a conflicting one never feeds the engine.
+const USABLE_FACT_STATUSES = new Set(['extracted_unverified', 'user_confirmed', 'reviewed_reference']);
+// Engine kinds whose cashless network is the public directory's. A group or government network is the TPA's or the scheme's.
+const DIRECTORY_KINDS = new Set(['retail_health', 'top_up']);
+
+const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
+// Same 404 for a missing household, another household and a non-owner member, as the cover profile does.
+const notFound = () => coded('HOLDING_NOT_FOUND', 'The household was not found.', 404);
+const invalidHospital = () => coded('HOSPITAL_REQUEST_INVALID', 'Hospital request was invalid.', 400);
+
+/** `nh:<id>` for a directory hospital, else `name:<lowercase, whitespace collapsed, at most 80 characters>`. Null when neither is usable. */
+export function hospitalRefsOf(hospital) {
+  const refs = [];
+  if (typeof hospital?.networkHospitalId === 'string' && ID.test(hospital.networkHospitalId)) refs.push(`nh:${hospital.networkHospitalId}`);
+  if (typeof hospital?.name === 'string') {
+    const name = hospital.name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_CHARS).trim();
+    if (name !== '') refs.push(`name:${name}`);
+  }
+  return refs;
+}
+
+function cashlessListOf(fact) {
+  try {
+    const list = JSON.parse(fact?.value?.text ?? '[]');
+    return Array.isArray(list)
+      ? list.filter(item => typeof item?.ref === 'string' && typeof item.cashless === 'boolean').slice(0, MAX_CASHLESS_ITEMS)
+      : [];
+  } catch { return []; }
+}
+
+export function createClaimInputsService({
+  database, households, holdingRepository, memoryFacts, holdingMemberRepository, declarations, hospitalRepository, insurerOf,
+  reviewedTerms = null, fssLinks = null, env = process.env, clock = () => new Date(), findGrant = findCollectionGrant,
+}) {
+  for (const [name, dependency] of Object.entries({ database, households, holdingRepository, memoryFacts, holdingMemberRepository, declarations, hospitalRepository, insurerOf })) {
+    if (!dependency) throw new TypeError(`${name} is required.`);
+  }
+  // Same flag rule as chat-v1-service.js: exactly "true" and both ports present.
+  const reviewedTermsOn = () => env.REVIEWED_TERMS_ENABLED === 'true' && Boolean(reviewedTerms) && Boolean(fssLinks);
+
+  async function requireOwner({ householdId, adultId }) {
+    if (typeof householdId !== 'string' || !ID.test(householdId) || typeof adultId !== 'string') throw notFound();
+    const roles = await households.listActiveRoles(householdId, adultId);
+    if (!roles.some(item => item.role === 'owner')) throw notFound();
+  }
+
+  // The facts of one holding the way chat reads them (design decision 7). Each fact carries its printed quote when one exists, for the engine's terms.
+  async function factsOf({ householdId, holdingId }) {
+    const rows = await holdingRepository.currentMemory({ householdId, holdingId });
+    const insurerPlaces = insurerFactPlaces(rows);
+    const places = new Map(await holdingRepository.ownFactSources({ householdId, rows }));
+    for (const [id, place] of insurerPlaces) places.set(id, place);
+    let facts = [];
+    for (const fact of resolvedConfirmedFacts(rows, { includeUnverified: true })) {
+      // An unchecked insurer reading counts only with its printed quote that holds the value (chat's rule, without the repair step).
+      if (fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified') {
+        const quote = insurerPlaces.get(fact.sourceIds[0])?.quote;
+        if (!quote || !quoteHoldsValue(getPolicyFactKey(fact.factKey)?.type, fact.value, quote)) continue;
+      }
+      facts.push({ ...fact, holdingId });
+    }
+    const pendingConflicts = await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true });
+    const conflictKeys = new Set(pendingConflicts.map(conflict => conflict.factKey));
+    if (reviewedTermsOn()) {
+      // A failing link or terms read skips the overlay for this holding; the base facts stand.
+      try {
+        const link = await fssLinks.linkFor(holdingId);
+        const versionId = link && link.householdId === householdId && link.versionId ? link.versionId : null;
+        if (versionId) {
+          const reviewed = await reviewedTerms.listCurrent({ versionId });
+          const overlaid = overlayReviewedTerms({ facts, reviewed, holdingId, conflictKeys });
+          facts = overlaid.facts;
+          for (const [id, place] of overlaid.places) places.set(id, place);
+        }
+      } catch { /* base facts stay as they are */ }
+    }
+    return facts
+      .filter(fact => USABLE_FACT_STATUSES.has(fact.status) && !conflictKeys.has(fact.factKey))
+      .map(fact => ({ factKey: fact.factKey, status: fact.status, sourceTier: fact.sourceTier, value: fact.value, quote: places.get(fact.sourceIds?.[0])?.quote ?? null }));
+  }
+
+  // The owner's claim rows: per-cover answers by key, and the household's (holding_id NULL).
+  async function claimRows({ householdId, adultId }) {
+    const { facts } = await memoryFacts.listCurrent({ householdId, adultId, tier: 'user_declaration', factKeys: [...CLAIM_INPUT_FACT_KEYS] });
+    return facts.filter(fact => fact.scopeKey === CLAIM_SCOPE_KEY && fact.status === 'user_confirmed');
+  }
+
+  async function directoryCashless({ holding, hospital, asOf }) {
+    if (!DIRECTORY_KINDS.has(holding.kind) || typeof hospital?.networkHospitalId !== 'string' || !ID.test(hospital.networkHospitalId)) return null;
+    const insurerId = await insurerOf({ id: holding.id, householdId: holding.householdId, policyProfileId: holding.policyProfileId });
+    if (!insurerId) return null;
+    const row = await hospitalRepository.byId({ id: hospital.networkHospitalId });
+    if (!row || (row.insurerId !== null && row.insurerId !== insurerId)) return null;
+    if ((row.validFrom && row.validFrom > asOf) || (row.validTo && row.validTo < asOf)) return null;
+    return row.cashless;
+  }
+
+  /**
+   * @param {{ householdId: string, principal: { adultId: string }, eventMemberId: string, eventCategory?: string|null,
+   *   hospital: { networkHospitalId?: string, name?: string }, asOf: string }} input
+   * @returns {Promise<{ ready: boolean, scenario: object|null, missing: object[], unknown: object[], assumptions: object[], provenance: object }>}
+   */
+  async function scenarioFor({ householdId, principal, eventMemberId, eventCategory = null, hospital = {}, asOf }) {
+    const adultId = principal?.adultId;
+    await requireOwner({ householdId, adultId });
+    if (typeof asOf !== 'string' || !ISO_DAY.test(asOf)) throw coded('HOLDING_INPUT_INVALID', 'asOf must be an ISO date.', 400);
+    const member = typeof eventMemberId === 'string' && ID.test(eventMemberId)
+      ? await database.one('SELECT id FROM household_members WHERE id = ? AND household_id = ?', [eventMemberId, householdId]) : null;
+    if (!member) throw coded('MEMBER_NOT_FOUND', 'Member not found.', 404);
+
+    const holdingRows = await database.many(
+      `SELECT id, household_id, policy_profile_id, kind, kind_source, claim_primary FROM policy_holdings
+       WHERE household_id = ? AND status IN ('parsed', 'conflicts', 'ready') ORDER BY created_at, id LIMIT ?`, [householdId, MAX_HOLDINGS]);
+    const answerRows = await claimRows({ householdId, adultId });
+    const { declarations: allDeclarations } = await declarations.list({ householdId, adultId });
+    const { facts: disputeFacts } = await memoryFacts.listCurrent({ householdId, adultId, factKeys: ['listed_condition_disputed'], tier: 'user_declaration' });
+    const hospitalRefs = hospitalRefsOf(hospital);
+
+    const holdings = [];
+    const memberRowsByHolding = new Map();
+    for (const row of holdingRows) {
+      const holding = { id: row.id, householdId: row.household_id, policyProfileId: row.policy_profile_id, kind: row.kind };
+      const stored = (await holdingMemberRepository.list({ householdId, adultId, holdingId: row.id })).members;
+      memberRowsByHolding.set(row.id, stored);
+      const answers = {};
+      for (const fact of answerRows.filter(item => item.holdingId === row.id)) answers[fact.factKey] = { value: fact.value, createdAt: fact.createdAt };
+      holdings.push({
+        id: row.id, kind: row.kind, kindSource: row.kind_source, claimPrimary: row.claim_primary ?? null,
+        memberRows: stored.filter(item => item.state === 'confirmed' && typeof item.memberId === 'string').map(item => ({ memberId: item.memberId, insuredSince: typeof item.insuredSince === 'string' ? item.insuredSince : null })),
+        facts: await factsOf({ householdId, holdingId: row.id }),
+        answers,
+        cashlessList: cashlessListOf(answerRows.find(item => item.holdingId === row.id && item.factKey === CASHLESS_KEY)),
+        directoryCashless: await directoryCashless({ holding, hospital, asOf }),
+      });
+    }
+
+    // The people the engine needs: the patient and everyone on a cover. Conditions come from the PED-context join, one observation per cover.
+    const memberIds = new Set([eventMemberId, ...holdings.flatMap(holding => holding.memberRows.map(item => item.memberId))]);
+    const members = [...memberIds].map(id => {
+      const observations = [];
+      for (const holding of holdings) {
+        const covers = holding.memberRows.some(item => item.memberId === id);
+        if (!covers) continue;
+        const own = allDeclarations.filter(item => item.holdingId === null || item.holdingId === holding.id);
+        for (const entry of conditionsOfMember(id, { rows: memberRowsByHolding.get(holding.id), declarations: own, disputeFacts })) {
+          observations.push({
+            conditionId: entry.id,
+            listed: entry.listedRow !== null && entry.disputedFactId === null,
+            declaredToInsurer: typeof entry.declaration?.declaredToInsurer === 'boolean' ? entry.declaration.declaredToInsurer : null,
+          });
+        }
+      }
+      return { id, observations };
+    });
+
+    const household = { answers: Object.fromEntries(answerRows.filter(item => item.holdingId === null).map(item => [item.factKey, item.value])) };
+    return buildScenario({ asOf, eventMemberId, eventCategory, hospitalRef: hospitalRefs, household, members, holdings });
+  }
+
+  /**
+   * Stores the owner's answer for one hospital on one cover. Needs the acting adult's profile_intake grant (403 CONSENT_REQUIRED without it).
+   * The list keeps at most 10 entries, newest first, and an entry with the same ref replaces the old one.
+   */
+  async function recordCashlessHere({ householdId, adultId, holdingId, hospital, cashless }) {
+    await requireOwner({ householdId, adultId });
+    const [ref] = hospitalRefsOf(hospital);
+    if (!ref) throw invalidHospital();
+    if (typeof cashless !== 'boolean') throw coded('QUESTION_ANSWER_INVALID', 'cashless must be true or false.', 400);
+    if (typeof holdingId !== 'string' || !ID.test(holdingId)) throw coded('HOLDING_NOT_FOUND', 'Holding not found.', 404);
+    const holding = await database.one('SELECT id FROM policy_holdings WHERE id = ? AND household_id = ?', [holdingId, householdId]);
+    if (!holding) throw coded('HOLDING_NOT_FOUND', 'Holding not found.', 404);
+
+    const at = clock().toISOString();
+    const consentGrantId = await findGrant(database, {
+      householdId, purpose: SETUP_CONSENT_PURPOSE, subjectAdultId: adultId, scope: SETUP_CONSENT_REQUEST.scopes[0], now: at,
+    });
+    if (!consentGrantId) throw coded('CONSENT_REQUIRED', 'Consent is required before this answer can be stored.', 403);
+
+    const { facts } = await memoryFacts.listCurrent({ householdId, adultId, holdingId, tier: 'user_declaration', factKeys: [CASHLESS_KEY] });
+    const current = cashlessListOf(facts.find(fact => fact.scopeKey === CLAIM_SCOPE_KEY && fact.status === 'user_confirmed'));
+    const next = [{ ref, cashless, at }, ...current.filter(item => item.ref !== ref)].slice(0, MAX_CASHLESS_ITEMS);
+    const result = await memoryFacts.insertFact({
+      householdId, adultId, holdingId, memberId: null, memberScope: 'policy', factKey: CASHLESS_KEY, scopeKey: CLAIM_SCOPE_KEY,
+      tier: 'user_declaration', status: 'user_confirmed', value: { text: JSON.stringify(next) }, consentGrantId, captureMethod: 'box_confirm',
+    });
+    return { stored: result.written, count: next.length };
+  }
+
+  return Object.freeze({ scenarioFor, recordCashlessHere });
+}
