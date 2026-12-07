@@ -1,5 +1,5 @@
 {
- "note": "Flag-off identity snapshot of the 44 corpus rows (stub model ok, harness defaults, task-aware router). Captured on base before any S1 src edit.",
+ "note": "Flag-off identity snapshot of the 44 corpus rows (stub model ok, harness defaults, task-aware router). Captured on base before any S1 src edit. R28-2 (2026-12-07): row \"I was admitted for 2 days in a private room costing Rs 9,000 per day. Will the full room rent be paid?\" re-captured: the room-rent question now cites the Room Rent definition instead of the ambulance line (the ambulance line was a wrong passage, not an intended answer).",
  "rows": [
   {
    "question": "What is my sum insured?",
@@ -389,25 +389,25 @@
   },
   {
    "question": "I was admitted for 2 days in a private room costing Rs 9,000 per day. Will the full room rent be paid?",
-   "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+   "answer": "It says: \"Room Rent means the amount charged by a Hospital towards…\" (policy wording, page 2).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
    "card": {
     "contract": "answer-card/v1",
     "status": "evidence_found",
     "verdict": "unknown",
     "ruleResultId": null,
-    "headline": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy...",
-    "explanation": "It says: \"Road ambulance charges are paid up to INR 3,000 for each...\" (policy wording, page 5). Source: the insurer's general wording for your plan, not your uploaded documents.",
+    "headline": "It says: \"Room Rent means the amount charged by a Hospital towards...\" (policy...",
+    "explanation": "It says: \"Room Rent means the amount charged by a Hospital towards...\" (policy wording, page 2). Source: the insurer's general wording for your plan, not your uploaded documents.",
     "conditions": [],
     "sources": [
      {
-      "id": "w-e5f207221aa26baf",
+      "id": "w-5bd372fd96f140dc",
       "factIds": [],
       "tier": "ida_wording",
       "status": "extracted_unverified",
       "view": null,
-      "page": 5,
+      "page": 2,
       "clause": null,
-      "quote": "Road ambulance charges are paid up to INR 3,000 for each hospitalisation for emergency transport to the hospital.",
+      "quote": "Room Rent means the amount charged by a Hospital towards room and boarding expenses, including nursing and monitoring charges.",
       "label": "From the insurer's wording, not checked",
       "holdingId": "hold-quality"
      }
@@ -416,7 +416,7 @@
     "actions": [],
     "followups": [],
     "speech": null,
-    "answer": "It says: \"Road ambulance charges are paid up to INR 3,000 for each…\" (policy wording, page 5).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
+    "answer": "It says: \"Room Rent means the amount charged by a Hospital towards…\" (policy wording, page 2).\n\nSource: the insurer's general wording for your plan, not your uploaded documents.",
     "legalReview": "pending"
    }
   },

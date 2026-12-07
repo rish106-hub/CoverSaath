@@ -20,6 +20,9 @@ const PLAN_NAME_HOLDINGS = 20;
 const LINE_MAX = 600;
 // Lines that clear the floor are collected (up to this many per pack) and ranked, so the best lines win, not the first ones printed.
 const CANDIDATES_MAX = 60;
+// R28-2: a query word added by the lay expansion (not in the question itself) scores at this share of its idf, so a line holding only lay words never
+// outranks a line holding the question's own words.
+const LAY_TERM_WEIGHT = 0.5;
 // T9: heading-only residue of the IRDAI standard exclusion list ("c. 30-day waiting period: Code – Excl03"): the Excl code token and at most five
 // other words. It is joined to the rule sentence that follows it (insurerPackWindows carry), so it never takes a ranked slot alone.
 const EXCL_CODE = /\bCode\s*[–-]\s*Excl\s*\d+\s*:?/giu;
@@ -411,11 +414,12 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       return names;
     },
     /** [{ chunkId, versionId, holdingId, page, line }] for the question, at most `limit`, best effort. Never throws for a missing link, pack or line. */
-    async linesFor({ householdId, holdingIds, question, limit = 2, mode = 'floor' }) {
+    async linesFor({ householdId, holdingIds, question, limit = 2, mode = 'floor', topicQuestion = null }) {
       const found = [];
       const candidates = [];
       const ranked = mode === 'ranked';
       const queryTerms = ranked ? [...new Set(contentTerms(typeof question === 'string' ? question : ''))] : [];
+      const ownTerms = ranked && typeof topicQuestion === 'string' ? [...new Set(contentTerms(topicQuestion))] : [];
       if (typeof householdId !== 'string' || !Array.isArray(holdingIds) || typeof question !== 'string' || !(limit > 0)) return found;
       for (const holdingId of holdingIds.slice(0, MAX_HOLDINGS)) {
         const link = await fssHandoffs.linkFor(holdingId);
@@ -429,11 +433,14 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
         if (ranked) {
           const pack = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
           // T9: a line joined to a heading-only exclusion line is ranked as the better of its own score and its heading's (it takes the heading's slot).
-          const bm25 = terms => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
-          const ctxScore = (terms, ctx) => { let sum = 0; for (const term of queryTerms) if (!terms.has(term) && ctx.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
-          const bm25For = (terms, size) => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * size / pack.avg); };
+          const ownSet = new Set(ownTerms);
+          const layWeight = term => (ownSet.size > 0 && !ownSet.has(term) ? LAY_TERM_WEIGHT : 1);
+          const bm25 = terms => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += layWeight(term) * Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
+          const ctxScore = (terms, ctx) => { let sum = 0; for (const term of queryTerms) if (!terms.has(term) && ctx.has(term)) { const df = pack.df.get(term) ?? 0; sum += layWeight(term) * Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
+          const bm25For = (terms, size) => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += layWeight(term) * Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * size / pack.avg); };
           const idf = term => { const df = pack.df.get(term) ?? 0; return Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); };
-          const topic = queryTerms.filter(term => pack.df.has(term)).sort((a, b) => idf(b) - idf(a) || a.localeCompare(b))[0];
+          const rarest = terms => terms.filter(term => pack.df.has(term)).sort((a, b) => idf(b) - idf(a) || a.localeCompare(b))[0];
+          const topic = rarest(ownTerms) ?? rarest(queryTerms);
           const topicBoost = topic === undefined || queryTerms.length < 2 ? 0 : HEADING_TOPIC_WEIGHT * idf(topic);
           for (const { hit, terms, headTerms, ctx, head, conditional, addOn, block, leadSize } of pack.windows) {
             // C: a conditional window stays a candidate and is sent; it is marked so chat labels it as another plan's or an add-on's text.

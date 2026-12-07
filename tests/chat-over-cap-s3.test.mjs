@@ -10,6 +10,7 @@ import { createOfflineChat, stubAgent } from '../scripts/lib/chat-quality-harnes
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-corpus-v1.json', import.meta.url), 'utf8'));
+// R28-2: one row (the room-rent question) re-captured: it now cites the Room Rent definition instead of the ambulance line; every other row unchanged.
 const snapshot = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-flag-off-v1.json', import.meta.url), 'utf8'));
 const FLAGS = { ...corpus.flags, CHAT_STAGE_EVENTS_ENABLED: 'true' };
 const HELD = [{ factKey: 'sum_insured', value: { amountMinor: 100_000_000 } }];

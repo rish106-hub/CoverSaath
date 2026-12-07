@@ -16,6 +16,8 @@ export const LAY_TO_POLICY = Object.freeze([
   // T3.10 (D): the same IRDAI Co-payment definition ("the policyholder/insured will bear a specified percentage of the admissible claims amount") in
   // the other lay orders: "share the cost", "pay/bear a part (portion, share, percentage) of the claim/bill".
   [/\bshar\w*\s+(?:the\s+|a\s+)?costs?\b|\b(?:pay|bear)\w*\s+(?:a\s+|any\s+)?(?:part|portion|share|percentage)\s+of\s+(?:the\s+|my\s+|a\s+|each\s+)?(?:claims?|bills?)\b/i, 'copayment deductible bear'],
+  // R28-2: IRDAI standard in-patient wording "Room, boarding and nursing expenses": a room rent question also asks about the room, boarding and nursing line.
+  [/\broom\s*rent\b|\broom\s+(?:charges?|tariff|categor(?:y|ies)|type)\b|\b(?:what|which)\s+(?:type\s+of\s+|kind\s+of\s+)?rooms?\b/i, 'roomrent boarding nursing'],
   // Master Circular portability clause (port to another insurer).
   [/\bswitch\s+(?:insurer|company|insurance)\b|\bchange\s+(?:my\s+)?insurer\b/i, 'port portability'],
   // Master Circular migration clause (move to another plan of the same insurer).
