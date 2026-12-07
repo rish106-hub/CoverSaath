@@ -1,5 +1,6 @@
 import { readBody } from '../http/request.js';
 import { requireOwnedHolding } from './holding-facts-routes.js';
+import { HOSPITAL_ID_PATTERN, MAX_HOSPITAL_NAME_CHARS } from '../../backend/services/claim-inputs-service.js';
 
 // Claim questions and cashless answers for a holding (#501 T2): the write paths that feed the claim-route engine. Off unless
 // HOLDINGS_ENABLED is exactly "true" (503 HOLDINGS_DISABLED). Owner adult only, with the same 404 HOLDING_NOT_FOUND for a missing
@@ -25,18 +26,29 @@ function invalidAnswer(message) {
 }
 
 // Validate the cashless request body at the route boundary so unknown top-level keys (such as consentGrantId), non-object
-// hospitals or extra hospital fields are rejected before calling the service. Never echo hospital names or values in errors.
+// hospitals, extra/empty hospital fields, over-long names or malformed network ids are rejected before calling the service.
+// Never echo hospital names or values in errors.
 function parseCashlessBody(body) {
   if (!Object.keys(body).every(key => CASHLESS_BODY_KEYS.has(key))) throw invalidAnswer('Unexpected field in cashless answer.');
   if (typeof body.cashless !== 'boolean') throw invalidAnswer('cashless must be true or false.');
   const raw = body.hospital;
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw invalidAnswer('hospital must be an object.');
   if (!Object.keys(raw).every(key => HOSPITAL_KEYS.has(key))) throw invalidAnswer('hospital accepts only networkHospitalId and name.');
-  if (raw.networkHospitalId !== undefined && typeof raw.networkHospitalId !== 'string') throw invalidAnswer('networkHospitalId must be a string.');
-  if (raw.name !== undefined && typeof raw.name !== 'string') throw invalidAnswer('name must be a string.');
+  if (raw.networkHospitalId !== undefined) {
+    if (typeof raw.networkHospitalId !== 'string' || !HOSPITAL_ID_PATTERN.test(raw.networkHospitalId)) {
+      throw invalidAnswer('networkHospitalId must be a valid identifier.');
+    }
+  }
+  let trimmedName = '';
+  if (raw.name !== undefined) {
+    if (typeof raw.name !== 'string') throw invalidAnswer('name must be a string.');
+    trimmedName = raw.name.trim();
+    if (trimmedName.length > MAX_HOSPITAL_NAME_CHARS) throw invalidAnswer(`name must be at most ${MAX_HOSPITAL_NAME_CHARS} characters.`);
+  }
   const hospital = {};
   if (raw.networkHospitalId !== undefined) hospital.networkHospitalId = raw.networkHospitalId;
-  if (raw.name !== undefined) hospital.name = raw.name;
+  if (trimmedName !== '') hospital.name = trimmedName;
+  if (!hospital.networkHospitalId && !hospital.name) throw invalidAnswer('hospital must include networkHospitalId or name.');
   return { hospital, cashless: body.cashless };
 }
 
@@ -55,7 +67,7 @@ export async function handleHoldingClaimRoute({ req, url, principal, services })
     return {
       status: 200,
       body: await services.claimInputs.recordCashlessHere({
-        householdId: principal.householdId ?? holding.householdId,
+        householdId: holding.householdId,
         adultId: principal.adultId,
         holdingId: holding.id,
         hospital: parsed.hospital,
