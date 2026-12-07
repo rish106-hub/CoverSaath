@@ -86,7 +86,9 @@ const INPATIENT_ONLY = /\bonly\s+for\s+in-?\s?patient(?:\s+care|\s+treatment)?\b
 // I513-Q08: closed whole phrases a plain AYUSH benefit line prints besides the benefit (Arogya Sanjeevani standard text, IRDAI 2020): the whole sum
 // insured as the cap, the policy-year frame, "system(s) of medicines" (the AYUSH systems, not take-home medicines) and the IRDAI place "in any AYUSH
 // Hospital". Each is removed only as the whole phrase; any other limit, schedule sub-limit, place or condition still leaves words and stays undecided.
-const SUM_INSURED_CAP_G = /\b(?:up\s?to|upto)\s+the\s+limit\s+of\s+(?:the\s+)?sum\s+insured(?:\s+as\s+specified\s+in\s+the\s+policy\s+schedule)?(?=[\s.,;]|$)/gi;
+const SUM_INSURED_CAP_G = /\b(?:up\s?to|upto)\s+the\s+limit\s+of\s+(?:the\s+)?sum\s+insured(?:\s+during\s+each\s+policy\s+year)?(?:\s+as\s+specified\s+in\s+the\s+policy\s+schedule)?(?=[\s.,;]|$)/gi;
+// I513-R25: on a plain AYUSH line "up to 100% of Sum Insured" is the whole sum insured (read as the whole-sum-insured cap, not a second amount).
+const SI_100_G = /\b(?:up\s?to|upto)\s+100\s?%\s+of\s+(?:the\s+)?sum\s+insured,?/gi;
 const SUM_INSURED_CAP = new RegExp(SUM_INSURED_CAP_G.source, 'i');
 const POLICY_YEAR_G = /\bduring\s+each\s+policy\s+year\b/gi;
 const MEDICINE_SYSTEM_G = /\bsystems?\s+of\s+medicines?\b/gi;
@@ -102,9 +104,11 @@ const AYUSH_NARROW = /\bonly\b|\blimited\s+to\b|\brestricted\s+to\b|\bexcept\b|\
 const ayushNamed = text => AYUSH_SYSTEMS.some(system => system.test(text)) || /\bayush\b/i.test(text);
 // Whole known lines (list marker and end stop removed) that name AYUSH with "except" but carve AYUSH OUT of an exclusion, so they never narrow the
 // umbrella line (TATA AIG non-allopathic exclusion). Exact lines only, stored in the flat() form the check compares.
+// I513-R25: Aditya Birla Activ Health AYUSH row that points to its own AYUSH section (carves nothing out).
 const KNOWN_AYUSH_LINES = new Set([
   'any form of non-allopathic treatment (except ayush benefit), hydrotherapy, acupuncture, reflexology, chiropractic treatment or any other form of indigenous system of medicine',
   'any form of non-allopathic treatment (except ayush treatment under section b8), hydrotherapy, acupuncture, reflexology, chiropractic treatment or any other form of indigenous system of medicine',
+  'ayush treatment any form of ayush treatments, except as mentioned under section ayush treatment in appendix a',
 ]);
 const EXCEPTION_MAX = 140;
 
@@ -462,6 +466,7 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
   const coverRow = benefit?.label === 'AYUSH treatment' && !flagged ? ayushCoverRow(clause) : null;
   if (coverRow) return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: coverRow.limit, anchor: benefit.line.exec(clause)[0], umbrella: true };
   if (!benefit || !COVER_VERB.test(clause)) return null;
+  if (benefit.label === 'AYUSH treatment' && !flagged) clause = clause.replace(SI_100_G, 'up to the limit of sum insured');
   // WHY flags and scope first: an add-on row, a conditional line or a plan-scoped line keeps today's named-system reading.
   const umbrella = benefit.label === 'AYUSH treatment' && !flagged && /\bayush\b/i.test(clause) && !AYUSH_SYSTEMS.some(system => system.test(clause))
     && AYUSH_SYSTEMS.some(system => system.test(`${ask} ${ownAsk}`)) && !UMBRELLA_SCOPE.test(clause);
