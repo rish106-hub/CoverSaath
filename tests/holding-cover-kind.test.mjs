@@ -104,12 +104,12 @@ test('(g) a non-owner and a foreign household both get 404, for setKind and setP
   await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: b.holding, primary: false }), code('HOLDING_NOT_FOUND'));
 });
 
-test('(g2) a read-only member of the same household gets 403 HOUSEHOLD_WRITE_FORBIDDEN', opts, async t => {
+test('(g2) a viewer of the same household cannot write: 404 HOUSEHOLD_NOT_FOUND, as household-repository requireAccess answers', opts, async t => {
   const { services, pool, a } = await world(t);
   await insert(pool, 'adult_users', { id: 'adult-viewer' });
   await insert(pool, 'household_roles', { id: 'role-viewer', household_id: a.household, adult_user_id: 'adult-viewer', role: 'viewer' });
-  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, kind: 'govt_scheme' }), code('HOUSEHOLD_WRITE_FORBIDDEN'));
-  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, primary: false }), code('HOUSEHOLD_WRITE_FORBIDDEN'));
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, kind: 'govt_scheme' }), code('HOUSEHOLD_NOT_FOUND'));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, primary: false }), code('HOUSEHOLD_NOT_FOUND'));
 });
 
 test('(l) setKind and setPrimary with a null adult throw INVALID_REQUEST', opts, async t => {
