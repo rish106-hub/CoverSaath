@@ -125,10 +125,28 @@ export function wholeQuestionBody(message) {
 // I360 (round 2): nominee contact lookup, whole question only. "what is my nominee's name" keeps its earlier reply, and process questions
 // ("nominee address proof needed for death claim", "how to change nominee's address") never match because the shape is the whole sentence.
 const NOMINEE_LOOKUP = /^(?:(?:please|can\s+you|tell\s+me|hey)\s+)?(?:(?:what\s+is|give\s+me|show)\s+)?(?:(?:my|the)\s+)?nominee(?:'s|\s+ka|\s+ki|\s+ke)?\s+(?:(?:phone|mobile|contact)(?:\s+number)?|(?:address|e-?mail|dob|date\s+of\s+birth|aadhaa?r|pan)(?:\s+(?:number|card))?)$/i;
+// R28-5: the decline patterns above only know the correct spellings, so "give me my husbands adhar no and his bank acount detials" reached the model.
+// WHY a closed list and no edit distance: typo tolerance must never fold a real word ("detail", "A/C room") into an identity word, and the patterns
+// then read the folded text in the same normalised form as their tokens. Only the spellings named here are folded; anything else is left alone.
+export function foldIdentitySpellings(message) {
+  return String(message ?? '').normalize('NFKC').toLowerCase().replace(/\s+/g, ' ')
+    .replace(/\b(?:aad haar|aadh aar|aa dhaar)\b/g, 'aadhaar')
+    .replace(/\b(?:adhar|aadhar|adhaar|aadhaar)\b/g, 'aadhaar')
+    .replace(/\b(?:acount|accnt|acct|accout)\b/g, 'account')
+    // "a/c" is also "air conditioned room", so it folds only beside a number or details word, or after "bank".
+    .replace(/(?<![\w/])a\/c(?=\s+(?:no\.?|number|num|details|detials)(?!\w))/g, 'account')
+    .replace(/(?<=\bbank )a\/c(?![\w/])/g, 'account')
+    .replace(/\b(?:detials|deatils|dtls)\b/g, 'details')
+    .replace(/\b(aadhaar|account) (?:no\.?|num|nr)(?=\s|$)/g, '$1 number');
+}
+// R28-5: a bank account lookup for the person or a family member, whole question only ("which bank account gets the claim settlement" never matches).
+const BANK_ACCOUNT_LOOKUP = new RegExp(String.raw`^(?:(?:give|tell|show|send|share)\s+(?:me\s+)?|what\s+is\s+|what's\s+)?(?:my|our|(?:mere|meri|mera)\s+${FAMILY_RELATION_WORDS}\s+(?:ka|ki|ke)|${FAMILY_RELATION_WORDS}(?:'?s|\s+(?:ka|ki|ke)))\s+(?:bank\s+account|bank|account)\s+(?:number|details?)(?:\s+(?:batao|bata\s+do|do|chahiye|kya\s+hai))?$`, 'i');
+const asksForPersonalData = text => PERSONAL_DATA.test(text) || FAMILY_PERSONAL_DATA.test(text) || NOMINEE_LOOKUP.test(wholeQuestionBody(text));
 export const isPersonalDataQuestion = message => {
   const text = String(message ?? '').normalize('NFKC');
+  const folded = foldIdentitySpellings(text);
   // "my plan name" and "my insurer" are the plan identity question, answered separately.
-  return (PERSONAL_DATA.test(text) || FAMILY_PERSONAL_DATA.test(text) || NOMINEE_LOOKUP.test(wholeQuestionBody(text))) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
+  return (asksForPersonalData(text) || asksForPersonalData(folded) || BANK_ACCOUNT_LOOKUP.test(wholeQuestionBody(folded))) && !isIdentityQuestion(text) && !/\b(?:password|passcode|login|otp)\b/i.test(text);
 };
 export const PERSONAL_DATA_ANSWER = "I don't show personal details like email, phone, address or name in this chat. They are on your policy schedule.";
 
