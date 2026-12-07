@@ -308,3 +308,99 @@ test('T1.R4 party-guard corpus: every row yields its exact member set, known res
   }
   assert.deepEqual(failures, []);
 });
+
+// ---- RM2.3 (#453) age band ----
+
+const NOW = new Date('2026-12-01T00:00:00Z');
+const bandsOf = result => Object.fromEntries(result.members.map(member => [member.printedName, member.ageBand]));
+const onePage = blocks => [{ page: 1, blocks }];
+
+test('E1 corpus with a clock: same members, bands only on wanted members, exactly 58 bands, none on a known residual', () => {
+  const residualIds = new Set(partyGuardCorpus.knownResiduals.map(item => item.id));
+  const failures = [];
+  let banded = 0;
+  for (const corpusRow of partyGuardCorpus.rows) {
+    const withClock = extractInsuredMembers(corpusRow.pages, { now: NOW });
+    if (JSON.stringify(namesOf(withClock)) !== JSON.stringify(namesOf(extractInsuredMembers(corpusRow.pages)))) failures.push(`${corpusRow.id} names changed`);
+    for (const member of withClock.members.filter(item => item.ageBand !== null)) {
+      banded += 1;
+      if (!corpusRow.wantNames.includes(member.printedName)) failures.push(`${corpusRow.id} band on ${member.printedName}`);
+      if (residualIds.has(corpusRow.id)) failures.push(`${corpusRow.id} residual has a band`);
+    }
+  }
+  assert.deepEqual(failures, []);
+  assert.equal(banded, 58);
+});
+
+test('E2 layouts: exactly 21 bands; L1 gives Ravi 31-45, Asha 31-45, Kabir 6-12, Sunita 61+', () => {
+  const total = LAYOUTS.reduce((sum, fixture) => sum + extractInsuredMembers(fixture.pages, { now: NOW }).members.filter(member => member.ageBand !== null).length, 0);
+  assert.equal(total, 21);
+  const l1 = bandsOf(extractInsuredMembers(layout('L1').pages, { now: NOW }));
+  assert.equal(l1['Ravi Verma'], '31-45');
+  assert.equal(l1['Asha Verma'], '31-45');
+  assert.equal(l1['Kabir Verma'], '6-12');
+  assert.equal(l1['Sunita Verma'], '61+');
+});
+
+test('E3 a nominee age column in the member table gives no band', () => {
+  const result = extractInsuredMembers(onePage([table([['Name', 'Relationship', 'Age', 'Nominee', 'Nominee Age'], ['Ravi Verma', 'Self', '41', 'Asha Verma', '70']])]), { now: NOW });
+  const ravi = result.members.find(member => member.printedName === 'Ravi Verma');
+  assert.ok(ravi);
+  assert.equal(ravi.ageBand, null);
+});
+
+test('E4 a table under a nominee, agent or TPA heading gives no band even when it is read', () => {
+  const cases = [
+    onePage([paragraph('Nominee Details'), table([['Name', 'Relationship', 'Date of Birth'], ['Sunita Verma', 'Mother', '12/03/1958']])]),
+    onePage([paragraph('Agent Details'), table([['Name', 'Relationship', 'DOB'], ['Kabir Verma', 'Son', '02/05/2016']])]),
+    onePage([paragraph('TPA Details:\nTPA Name: Synthetic Administrator'), table([['Name', 'Relationship', 'Age'], ['Kabir Verma', 'Son', '12']])]),
+  ];
+  for (const pages of cases) {
+    for (const member of extractInsuredMembers(pages, { now: NOW }).members) assert.equal(member.ageBand, null, member.printedName);
+  }
+});
+
+test('E5 a date of birth gives a band against now, is never returned, and wins over a printed age', () => {
+  const pages = onePage([table([['Insured Name', 'Relationship', 'Date of Birth'], ['Ravi Verma', 'Self', '14/03/1984'], ['Kabir Verma', 'Son', '02/05/2016']])]);
+  const result = extractInsuredMembers(pages, { now: NOW });
+  assert.deepEqual(bandsOf(result), { 'Ravi Verma': '31-45', 'Kabir Verma': '6-12' });
+  assert.deepEqual(bandsOf(extractInsuredMembers(pages)), { 'Ravi Verma': null, 'Kabir Verma': null });
+  const text = JSON.stringify(result);
+  for (const date of ['14/03/1984', '1984-03-14', '02/05/2016', '2016-05-02']) assert.ok(!text.includes(date), date);
+  const both = extractInsuredMembers(onePage([table([['Insured Name', 'Relationship', 'Age', 'DOB'], ['Ravi Verma', 'Self', '30', '14/03/1984']])]), { now: NOW });
+  assert.equal(bandsOf(both)['Ravi Verma'], '31-45');
+});
+
+test('E6 unreadable values give null, keep the member and leave warnings unchanged', () => {
+  const withColumn = (label, value) => onePage([table([['Insured Name', 'Relationship', label], ['Ravi Verma', 'Self', value]])]);
+  const without = extractInsuredMembers(onePage([table([['Insured Name', 'Relationship'], ['Ravi Verma', 'Self']])]), { now: NOW });
+  for (const [label, value] of [['Date of Birth', '31/02/1984'], ['Date of Birth', '01/01/2030'], ['Date of Birth', 'unknown'], ['Age', '8 months'], ['Age', '150']]) {
+    const result = extractInsuredMembers(withColumn(label, value), { now: NOW });
+    assert.deepEqual(namesOf(result), ['Ravi Verma'], `${label} ${value}`);
+    assert.equal(result.members[0].ageBand, null, `${label} ${value}`);
+    assert.deepEqual(result.warnings, without.warnings, `${label} ${value}`);
+  }
+  assert.equal(extractInsuredMembers(withColumn('Age', '38 Yrs'), { now: NOW }).members[0].ageBand, '31-45');
+});
+
+test('E7 key-value and label-first records: first Age wins, a party key closes capture, a party label row or two Age rows give null', () => {
+  const kv = text => bandsOf(extractInsuredMembers(onePage([paragraph(text)]), { now: NOW }));
+  assert.equal(kv('Name: Ravi Verma\nRelationship: Self\nAge: 41\nNominee Name: Asha Verma\nNominee Age: 70\nAge: 70')['Ravi Verma'], '31-45');
+  const kabir = 'Name: Kabir Verma\nRelationship: Son';
+  for (const tail of ['Proposer Name: Ravi Verma\nAge: 41', 'Agent Name: Synthetic Agent\nAge: 52', 'TPA Name: Synthetic Administrator\nDate of Birth: 01/01/1970', 'Policyholder: Ravi Verma\nAge: 41']) {
+    assert.equal(kv(`${kabir}\n${tail}`)['Kabir Verma'], null, tail);
+  }
+  assert.equal(kv('Name: Kabir Verma\nRelationship: Son\nAge: 8\nAge: 41')['Kabir Verma'], '6-12');
+  assert.equal(kv('Name: Sunita Verma\nRelationship: Mother\nDate of Birth: 12/03/1958')['Sunita Verma'], '61+');
+  const labelFirst = extra => bandsOf(extractInsuredMembers(onePage([table([['Name', 'Ravi Verma', 'Asha Verma'], ['Relationship', 'Self', 'Spouse'], ['Age', '41', '38'], ...extra])]), { now: NOW }));
+  assert.deepEqual(labelFirst([]), { 'Ravi Verma': '31-45', 'Asha Verma': '31-45' });
+  for (const band of Object.values(labelFirst([['Nominee', 'Asha Verma']]))) assert.equal(band, null);
+  for (const band of Object.values(labelFirst([['Age', '41', '38']]))) assert.equal(band, null);
+});
+
+test('E8 numbered lines carry no band', () => {
+  const result = extractInsuredMembers(onePage([paragraph('1. Ravi Verma - Self - 41 yrs - M')]), { now: NOW });
+  const ravi = result.members.find(member => member.printedName === 'Ravi Verma');
+  assert.ok(ravi);
+  assert.equal(ravi.ageBand, null);
+});

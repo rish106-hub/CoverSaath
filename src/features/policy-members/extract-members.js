@@ -24,10 +24,16 @@
 // - A table without a header continues the previous member table only on the same or next page, with the same column
 //   count, and only when the relation cell is a known relation word.
 // - Key-value and numbered-line members need a relation, because a bare "Name: X" line is too common to trust.
+// - Age band (RM2.3, #453): after a table or record is read, an Age or Date of birth column, label row or key gives the member a
+//   coarse band (0-5, 6-12, 13-17, 18-30, 31-45, 46-60, 61+). A date of birth wins over a printed age and needs the caller's
+//   `now`; it becomes a band and is dropped, never returned. A table under a party heading or title, a table whose labels also
+//   name a nominee, appointee or proposer, two age or two DOB columns, a key-value age after a party key, and numbered lines
+//   give no band. Unreadable, future or over-120 values give null; the member is kept and warnings do not change.
 // Pure: no I/O, no logging, input is never mutated. Warnings are codes only, never a printed name.
 import { tableRows } from '../ai-analysis/eval-extractor.js';
 import { isKnownRelationWord, mapPrintedRelation } from './relation-map.js';
 import { parseListedConditions } from './condition-lexicon.js';
+import { ageBandForYears, ageInYears } from '../../contracts/capture-registry.js';
 
 const SKIPPED_TAGS = new Set(['image', 'image-caption']);
 const MAX_MEMBERS = 40;
@@ -161,6 +167,44 @@ const sectionGuards = sec => Boolean(sec);
 // relation, so it needs name and relation; other parties have none, so a printed name is enough.
 const sectionSpent = sec => (sec.party === 'nominee' ? sec.ownNames.size > 0 && sec.ownRelation : sec.ownNames.size > 0);
 
+// RM2.3: age and date-of-birth columns are found by their own detector, applied only after a table was already read, so the
+// read/skip decision (and the party guard) cannot change. A label that names any party never counts.
+const AGE_EXCLUDED_WORDS = new Set(['nominee', 'appointee', 'agent', 'tpa', 'broker', 'advisor', 'intermediary', 'hospital', 'employer', 'proposer', 'policyholder', 'entry', 'proof']);
+function ageKindOf(text) {
+  const normalized = normalizeLabel(text);
+  const words = wordsOf(normalized).map(foldPartyWord);
+  if (!words.length || words.length > 6 || normalized.includes('policy holder') || words.some(word => AGE_EXCLUDED_WORDS.has(word))) return null;
+  if (normalized.includes('date of birth') || normalized.includes('birth date') || words.includes('dob') || normalized.includes('d o b')) return 'dob';
+  return words.includes('age') ? 'age' : null;
+}
+const NO_AGE_COLUMNS = Object.freeze({ age: null, dob: null });
+const PARTY_ATTRIBUTE_WORDS = new Set(['nominee', 'appointee', 'proposer', 'policyholder']);
+// Fail safe: a table that also names a nominee, appointee or proposer anywhere in its labels, or prints two age or two DOB
+// columns, gives no band at all (whose age it is cannot be told).
+function ageColumnsOf(cells, skip = []) {
+  const found = { age: [], dob: [] };
+  let party = false;
+  cells.forEach((cell, index) => {
+    const normalized = normalizeLabel(cell);
+    if (wordsOf(normalized).map(foldPartyWord).some(word => PARTY_ATTRIBUTE_WORDS.has(word)) || normalized.includes('policy holder')) party = true;
+    if (skip.includes(index)) return;
+    const kind = ageKindOf(cell);
+    if (kind) found[kind].push(index);
+  });
+  if (party || found.age.length > 1 || found.dob.length > 1) return NO_AGE_COLUMNS;
+  return { age: found.age[0] ?? null, dob: found.dob[0] ?? null };
+}
+const AGE_CELL = /^(\d{1,3})\s*(?:y|yr|yrs|year|years)?\.?$/i;
+// A date of birth becomes a band against `now` and is then dropped; it is never returned, stored or logged.
+function ageBandOf(ageText, dobText, now) {
+  const born = now instanceof Date && !Number.isNaN(now.getTime()) ? parseScheduleDate(dobText) : null;
+  const fromBirth = born ? ageBandForYears(ageInYears(born, now)) : null;
+  if (fromBirth) return fromBirth;
+  const match = AGE_CELL.exec(String(ageText ?? '').trim());
+  const years = match ? Number(match[1]) : null;
+  return years !== null && years <= 120 ? ageBandForYears(years) : null;
+}
+
 const NOT_A_NAME = new Set(['total', 'grand total', 'sub total', 'subtotal', 'name', 'none', 'nil', 'na', 'n a', 'not applicable']);
 
 function looksLikeName(text) {
@@ -228,7 +272,7 @@ function* blocksOf(pages) {
 
 // Reads every layout in one pass over the blocks in page order. `state` is the member table that a headerless table on the
 // next page may continue; `section` is the party heading that guards the next table and the lines after it.
-export function extractInsuredMembers(pages) {
+export function extractInsuredMembers(pages, { now = null } = {}) {
   const found = [];
   const medical = [];
   const warnings = new Set();
@@ -243,8 +287,8 @@ export function extractInsuredMembers(pages) {
     if (!proposer && looksLikeName(printedName)) proposer = { printedName: printedName.trim(), page, blockIndex };
   };
 
-  const acceptRow = ({ rowKey, printedName, relationPrinted, pedText = '', sinceText = '', memberNumber = null, page, blockIndex }) => {
-    found.push({ rowKey, printedName: printedName.trim(), relationPrinted: String(relationPrinted ?? '').trim(), pedText, sinceText, memberNumber, page, blockIndex });
+  const acceptRow = ({ rowKey, printedName, relationPrinted, pedText = '', sinceText = '', memberNumber = null, page, blockIndex, ageText = '', dobText = '' }) => {
+    found.push({ rowKey, printedName: printedName.trim(), relationPrinted: String(relationPrinted ?? '').trim(), pedText, sinceText, memberNumber, page, blockIndex, ageText, dobText });
   };
 
   function readMemberRows(rows, firstRow, state, page, blockIndex, { strict, skipNames = null }) {
@@ -256,6 +300,7 @@ export function extractInsuredMembers(pages) {
       if (again.name !== null && again.relation !== null) {
         state.spec = again;
         state.columns = cells.length;
+        state.ages = state.agesAllowed ? ageColumnsOf(cells, [again.name, again.relation]) : NO_AGE_COLUMNS;
         continue;
       }
       const { spec } = state;
@@ -272,10 +317,12 @@ export function extractInsuredMembers(pages) {
       if (!relationPrinted.trim()) warnings.add('relation_missing');
       const numberCell = spec.number === null ? '' : (cells[spec.number] ?? '').trim();
       state.count += 1;
+      const ages = state.ages ?? NO_AGE_COLUMNS;
       acceptRow({
         rowKey: `${page}:${blockIndex}:${rowIndex}`, printedName, relationPrinted,
         pedText: spec.ped === null ? '' : (cells[spec.ped] ?? ''), sinceText: spec.since === null ? '' : (cells[spec.since] ?? ''),
         memberNumber: /^\d{1,3}$/.test(numberCell) ? String(Number(numberCell)) : String(state.count), page, blockIndex,
+        ageText: ages.age === null ? '' : (cells[ages.age] ?? ''), dobText: ages.dob === null ? '' : (cells[ages.dob] ?? ''),
       });
       accepted += 1;
     }
@@ -309,6 +356,7 @@ export function extractInsuredMembers(pages) {
       }
       return true;
     }
+    const ageRows = guardSection ? NO_AGE_COLUMNS : ageColumnsOf(rows.map(cells => cells[0] ?? ''));
     const columns = Math.max(...rows.map(cells => cells.length));
     for (let column = 1; column < columns; column += 1) {
       let record = null;
@@ -316,9 +364,13 @@ export function extractInsuredMembers(pages) {
       rows.forEach((cells, rowIndex) => {
         const label = kinds[rowIndex];
         const value = (cells[column] ?? '').trim();
-        if (!label) return;
+        if (!label) {
+          if (record && rowIndex === ageRows.age) record.ageText = value;
+          else if (record && rowIndex === ageRows.dob) record.dobText = value;
+          return;
+        }
         if (label.kind === 'name') {
-          record = { printedName: value, relationPrinted: '', pedText: '', sinceText: '', rowKey: `${page}:${blockIndex}:c${column}r${rowIndex}` };
+          record = { printedName: value, relationPrinted: '', pedText: '', sinceText: '', ageText: '', dobText: '', rowKey: `${page}:${blockIndex}:c${column}r${rowIndex}` };
           records.push(record);
         } else if (record && label.kind === 'relation') record.relationPrinted = value;
         else if (record && label.kind === 'ped') record.pedText = value;
@@ -389,7 +441,8 @@ export function extractInsuredMembers(pages) {
         return;
       }
       // A header that yields nobody (an empty or junk table) must not replace the header a later page continues from.
-      const next = { spec, columns: rows[headerIndex].length, page, count: 0 };
+      const agesAllowed = !guardSection && !titleParty;
+      const next = { spec, columns: rows[headerIndex].length, page, count: 0, agesAllowed, ages: agesAllowed ? ageColumnsOf(header, [spec.name, spec.relation]) : NO_AGE_COLUMNS };
       if (readMemberRows(rows, headerIndex + 1, next, page, blockIndex, { strict: false, skipNames }) > 0) tableState = next;
       return;
     }
@@ -420,6 +473,8 @@ export function extractInsuredMembers(pages) {
     const label = classifyLabel(key);
     const keyWords = wordsOf(normalizeLabel(key)).map(foldPartyWord);
     const namesParty = keyWords.some(word => BLOCKED_WORDS.has(word) || word === 'proposer' || word === 'policyholder');
+    // A filled key that names a party (Proposer Name, Agent Name, TPA Name, Policyholder) ends age capture for the open member record, so a later Age line is never pinned on the member above it.
+    if (kvRecord && value.trim() && (namesParty || label?.kind === 'party')) kvRecord.ageClosed = true;
     // G1 kept: a bare "TPA:" or "Agent:" label followed by a filled field that names no party was a blank form field, not a heading.
     if (section?.bareFormLabel && value.trim() && !namesParty) section = null;
     // An insured-labelled name key starts a member record: any party section is over.
@@ -430,7 +485,13 @@ export function extractInsuredMembers(pages) {
       if (isOwnNameKey(key) && looksLikeName(value)) section.ownNames.add(nameKey(value));
       else if (keyWords.some(word => RELATION_KEY_WORDS.includes(word)) && value.trim()) section.ownRelation = true;
     }
-    if (!label) return;
+    if (!label) {
+      const kind = section ? null : ageKindOf(key);
+      const field = kind === 'age' ? 'ageText' : 'dobText';
+      // First wins: a second Age or Date of birth line never overwrites the first for the same record.
+      if (kind && kvRecord && !kvRecord.ageClosed && !kvRecord[field]) kvRecord[field] = value;
+      return;
+    }
     if (label.kind === 'party') { setProposer(value, page, blockIndex); return; }
     if (section && !(label.kind === 'name' && label.insured)) {
       if (section.party === 'proposer' && label.kind === 'name') setProposer(value, page, blockIndex);
@@ -438,7 +499,7 @@ export function extractInsuredMembers(pages) {
     }
     if (label.kind === 'name') {
       kvRecord = looksLikeName(value)
-        ? { printedName: value, relationPrinted: null, pedText: '', sinceText: '', rowKey: `${page}:${blockIndex}:${lineIndex}`, page, blockIndex }
+        ? { printedName: value, relationPrinted: null, pedText: '', sinceText: '', ageText: '', dobText: '', ageClosed: false, rowKey: `${page}:${blockIndex}:${lineIndex}`, page, blockIndex }
         : null;
       if (kvRecord) kvRecords.push(kvRecord);
     } else if (kvRecord && label.kind === 'relation' && kvRecord.relationPrinted === null) kvRecord.relationPrinted = value.trim();
@@ -484,6 +545,8 @@ export function extractInsuredMembers(pages) {
     else {
       existing.pedText ||= row.pedText;
       existing.sinceText ||= row.sinceText;
+      existing.ageText ||= row.ageText;
+      existing.dobText ||= row.dobText;
     }
   }
   let rows = [...merged.values()];
@@ -507,6 +570,7 @@ export function extractInsuredMembers(pages) {
       listedConditions: ids,
       listedConditionsRaw: raw,
       insuredSince: parseScheduleDate(row.sinceText),
+      ageBand: ageBandOf(row.ageText, row.dobText, now),
       page: row.page,
       blockIndex: row.blockIndex,
     };
