@@ -541,9 +541,9 @@ test('chat v1 + model: an answer citing nothing, or calling insurer text "your p
   for (const mode of ['none', 'own']) {
     const s = await chatWorld(t, { consent: true, agent: chatAgent({ mode }) });
     const answer = answerOf(await s.turn(s.a, QUESTION));
-    assert.equal(s.sent.length, 1, mode);
+    assert.equal(s.sent.length, mode === 'none' ? 2 : 1, mode);
     assert.equal(answer.answer_source, 'deterministic', mode);
-    // 'none' fails the gateway's own schema check (extracted_unverified needs factsUsed): same fail-closed fallback.
+    // 'none' fails the gateway's own schema check (extracted_unverified needs factsUsed) on both attempts (one retry): same fail-closed fallback.
     assert.equal(answer.model_status, mode === 'none' ? 'provider_failure' : 'no_citation', mode);
     assert.equal(answer.sources.filter(item => item.kind === 'insurer_wording').length, 1, mode);
     assert.equal(/your policy/i.test(answer.answer), false, mode);

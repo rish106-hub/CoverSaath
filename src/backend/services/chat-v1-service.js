@@ -789,8 +789,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     if (hasDeadline && callDeadlineAt - Date.now() <= 0) return { failed: 'provider_failure', errorClass: 'timeout', calls: 0 };
     const budgetSignal = hasDeadline ? AbortSignal.timeout(Math.max(0, callDeadlineAt - Date.now())) : null;
     const callSignal = budgetSignal ? (signal ? AbortSignal.any([signal, budgetSignal]) : budgetSignal) : signal;
+    const onAttemptError = ({ attempt, errorClass, errorCode, schemaField, willRetry }) => {
+      if (!willRetry) return;
+      try { onEvent?.({ event: 'chat_model_failed', code: errorCode ?? errorClass, ...(schemaField ? { schemaField } : {}), attempt, retried: true, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+    };
     try {
-      if (gateway.callRouted) result = await gateway.callRouted({ task: 'chat_answer', input, householdId, signal: callSignal, authorize, retryTransient: true, deadlineAt: callDeadlineAt });
+      if (gateway.callRouted) result = await gateway.callRouted({ task: 'chat_answer', input, householdId, signal: callSignal, authorize, retryTransient: true, retrySchema: true, deadlineAt: callDeadlineAt, onAttemptError });
       else {
         // A gateway without a failover chain (a test fixture): one call, still under the anthropic grant.
         const authorization = await authorize('anthropic');
@@ -1616,7 +1620,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
               } else if (model?.failed) {
                 assistantMeta = { modelStatus: model.failed, ...(model.errorClass ? { modelErrorClass: model.errorClass } : {}) };
-                try { onEvent?.({ event: 'chat_model_failed', code: model.errorCode ?? model.errorClass ?? model.failed, ...(model.schemaField ? { schemaField: model.schemaField } : {}), latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+                try { onEvent?.({ event: 'chat_model_failed', code: model.errorCode ?? model.errorClass ?? model.failed, ...(model.schemaField ? { schemaField: model.schemaField } : {}), ...(Number.isInteger(model.calls) && model.calls >= 1 ? { attempt: model.calls } : {}), latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
               }
               // A paid call still ran: its usage and cost are kept on the stored turn.
               else if (modelRestsOnNothing) assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash, modelStatus: 'no_citation' };

@@ -72,7 +72,7 @@ test('T3.9 1c: callRouted carries the closed failure code beside the class and n
   assert.doesNotMatch(JSON.stringify({ ...failure, message: failure.message }), /Ravi|sk-secret/);
 });
 
-test('T3.9 1d: a rejected model answer logs one chat_model_failed with the closed code and the code answer is still served', async () => {
+test('T3.9 1d: a rejected model answer logs chat_model_failed with the closed code per attempt and the code answer is still served', async () => {
   const events = [];
   const agent = () => ({ generate: async () => { throw Object.assign(new Error('provider text with Ravi Bearer sk-secret'), { code: 'missing_citation' }); } });
   const chat = createOfflineChat({ mode: 'cite', agent, onEvent: event => events.push(event) });
@@ -81,9 +81,15 @@ test('T3.9 1d: a rejected model answer logs one chat_model_failed with the close
   assert.ok(answer, 'a turn answered');
   assert.equal(answer.answer_source, 'deterministic');
   const failed = events.filter(event => event.event === 'chat_model_failed');
-  assert.equal(failed.length, 1);
+  assert.equal(failed.length, 2);
   assert.equal(failed[0].code, 'missing_citation');
+  assert.equal(failed[0].attempt, 1);
+  assert.equal(failed[0].retried, true);
   assert.ok(Number.isInteger(failed[0].latencyMs) && failed[0].latencyMs >= 0);
+  assert.equal(failed[1].code, 'missing_citation');
+  assert.equal(failed[1].attempt, 2);
+  assert.equal('retried' in failed[1], false);
+  assert.ok(Number.isInteger(failed[1].latencyMs) && failed[1].latencyMs >= 0);
   assert.doesNotMatch(JSON.stringify(events), /Ravi|sk-secret|provider text/);
 });
 
