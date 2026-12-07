@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 
-// #496 Q2 baseline: a household with two linked policies through the chat v1 service (stub model, synthetic packs). Rows marked todo state the
-// behaviour the claims-expert work (#501-#503) needs; they report, never fail CI. Measured 2026-12-07 on 216f3c7.
+// #496 Q2 baseline: a household with two linked policies through the chat v1 service (stub model, synthetic packs). D1-D5 are regression rows
+// (D5 fixed by #502 slice 1, the multiple-policies lay entry); D6 is still todo for the claims-expert work (#501-#503). Measured 2026-12-07 on 216f3c7.
 
 const NAME_A = 'Zentiva Care Shield';
 const NAME_B = 'Morvane Health Plus';
@@ -68,34 +68,34 @@ test('P0 harness: a two-holding turn runs and sends reference slots to the model
   assert.ok(slotsOf(sent).length > 0);
 });
 
-test('D1 cataract: lines of both policies reach the model', GAP, async (t) => {
+test('D1 cataract: lines of both policies reach the model', async (t) => {
   const { sent } = await runTurn('Is cataract surgery covered?');
   report(t, 'D1', sent);
   assert.ok(inSlots(sent, A_CAT), 'A_CAT missing');
   assert.ok(inSlots(sent, B_CAT), 'B_CAT missing');
 });
 
-test('D2 knee: the other policy knee line is not crowded out by five long lines', GAP, async (t) => {
+test('D2 knee: the other policy knee line is not crowded out by five long lines', async (t) => {
   const { sent } = await runTurn('Which policy covers knee replacement?');
   report(t, 'D2', sent);
   assert.ok(inSlots(sent, B_KNEE), 'B_KNEE missing');
 });
 
-test('D3 maternity: lines of both policies reach the model', GAP, async (t) => {
+test('D3 maternity: lines of both policies reach the model', async (t) => {
   const { sent } = await runTurn('Is maternity covered under either policy?');
   report(t, 'D3', sent);
   assert.ok(inSlots(sent, A_MAT), 'A_MAT missing');
   assert.ok(inSlots(sent, B_MAT), 'B_MAT missing');
 });
 
-test('D4 room rent: lines of both policies reach the model', GAP, async (t) => {
+test('D4 room rent: lines of both policies reach the model', async (t) => {
   const { sent } = await runTurn('What is the room rent limit on each policy?');
   report(t, 'D4', sent);
   assert.ok(inSlots(sent, A_ROOM), 'A_ROOM missing');
   assert.ok(inSlots(sent, B_ROOM), 'B_ROOM missing');
 });
 
-test('D5 multiple policies: claim-settlement lines of both policies reach the model', GAP, async (t) => {
+test('D5 multiple policies: claim-settlement lines of both policies reach the model', async (t) => {
   const { sent } = await runTurn('Can I claim the same hospital bill on both policies?');
   report(t, 'D5', sent);
   assert.ok(inSlots(sent, A_MULTI), 'A_MULTI missing');

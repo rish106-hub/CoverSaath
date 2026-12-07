@@ -37,6 +37,9 @@ export const LAY_TO_POLICY = Object.freeze([
   [/\b(?:settle|pay)\w*\s+(?:directly\s+)?with\s+the\s+hospital\b|\bwithout\s+pay\w*\s+(?:upfront|first)\b|\bpay\s+upfront\b/i, 'cashless pre-authorization network provider'],
   // Master Circular cancellation clause (refund of premium on cancellation). "Money back" alone is a reimbursement question, so it needs a stop or cancel word.
   [/\bmoney\s+back\b[^.?!]{0,40}\b(?:stop\w*|cancel\w*|quit\w*|surrender\w*)\b|\b(?:stop\w*|cancel\w*)\b[^.?!]{0,40}\bmoney\s+back\b|\bstop\s+the\s+policy\b/i, 'cancellation refund premium'],
+  // Master Circular General Terms "Multiple Policies": with more than one policy the insured may choose the policy for settlement and claim the
+  // balance under the other. "Claim" and "policy" are ranking stopwords, so without this a both-policies question matches neither clause.
+  [/\b(?:both|two|2|multiple|several)\s+(?:health\s+|insurance\s+)?polic(?:y|ies)\b|\bmore\s+than\s+one\s+(?:health\s+|insurance\s+)?polic(?:y|ies)\b|\banother\s+(?:health\s+|insurance\s+)?policy\b(?!\s+year)/i, 'multiple policies settlement choose balance'],
 ]);
 
 /** Extra query words for a question, or an empty string. The question's own terms are the caller's to keep. */
