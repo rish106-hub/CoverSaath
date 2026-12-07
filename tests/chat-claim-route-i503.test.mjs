@@ -8,6 +8,8 @@ import { buildClaimRouteCard, NEEDS_LEAD } from '../src/features/insurance-rules
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, REGISTRY_ID_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { PRODUCT_ADVICE_ANSWER } from '../src/features/insurance-rules/chat-router.js';
 import { serviceEventLevel } from '../src/shared/logging/logger.js';
+import { chatAnswersOf } from '../src/features/insurance-rules/claim-inputs.js';
+import { createClaimRoutePort } from '../src/backend/services/claim-route-port.js';
 
 // #503 T3: the claim-route card wired into chat v1 behind CHAT_CLAIM_ROUTE_ENABLED, through the real chat service and the offline harness.
 // Why it exists: proves flag-off is byte-identical, flag-on serves only matched questions after every decline (product advice excepted), the card is
@@ -253,4 +255,58 @@ test('14: a bill above every sum insured still gets the route card, not the over
   assert.equal(error, null);
   assert.equal(answer.card.ruleResultId, 'claim_route');
   assert.equal(sent.length, 0);
+});
+
+// #501/#503 R19: the composed port (claim-route-port.js) with the owner's stored answers, through the real chat service. The stored rows are read by
+// claim-inputs.js chatAnswersOf (the same rules buildScenario uses); only the database read of claimInputs.chatAnswersFor is stood in for (no database
+// here; it reads the same rows as scenarioFor through the shared holdingsOf helper). Family household of the harness. Synthetic data only.
+const R19_TODAY = '2026-11-30';
+const r19Members = ['m-ravi', 'm-asha', 'm-kabir', 'm-sunita'];
+const r19Holding = cashlessList => ({
+  id: HOLDING, kind: 'retail_health', kindSource: 'owner', claimPrimary: null,
+  memberRows: r19Members.map(memberId => ({ memberId, insuredSince: null })),
+  facts: [{ factKey: 'sum_insured', status: 'extracted_unverified', sourceTier: 'own_pdf', value: { amountMinor: 100_000_000 }, quote: null }, { factKey: 'start_date', status: 'extracted_unverified', sourceTier: 'own_pdf', value: { iso: '2025-04-01' }, quote: null }],
+  answers: { claim_used_this_year: { value: false, createdAt: '2026-11-01T10:00:00.000Z' } },
+  cashlessList, directoryCashless: null,
+});
+const r19Port = cashlessList => {
+  const reads = [];
+  const claimInputs = {
+    async chatAnswersFor({ asOf }) {
+      reads.push(asOf);
+      const answers = chatAnswersOf({ asOf, holdings: [r19Holding(cashlessList)], household: { answers: { claim_priority: 'money', claim_cash_comfort: 'inr_50000' } } });
+      return { ...answers, hospitalName: answers.hospitalRef?.startsWith('name:') ? answers.hospitalRef.slice(5) : null };
+    },
+  };
+  const holdingMemberRepository = { async list({ holdingId }) { return { truncated: false, members: r19Members.map((memberId, index) => ({ id: `hmem-${index}`, holdingId, memberId, state: 'confirmed', page: 2, insuredSince: null, listedConditions: null })) }; } };
+  const getDeclarations = () => ({ async list() { return { truncated: false, declarations: [] }; } });
+  return { reads, port: createClaimRoutePort({ claimInputs, holdingMemberRepository, getDeclarations, clock: () => new Date(`${R19_TODAY}T10:00:00.000Z`) }) };
+};
+const R19_ASK = 'Which policy should I claim from for mum\'s cataract surgery, bill 2 lakh?';
+
+test('15 (R19): stored kind + taps + ONE stored cashless hospital -> a route card that names the hospital', async () => {
+  const { reads, port } = r19Port([{ ref: 'name:city care hospital', cashless: true }]);
+  const { chat, routeEvents, sent } = chatWith({ env: ENV_ON, family: true, port });
+  const { answer, error } = await chat.ask(R19_ASK);
+  assert.equal(error, null);
+  assert.deepEqual(reads, [R19_TODAY]);
+  assert.equal(answer.answer.startsWith(NEEDS_LEAD), false, answer.answer);
+  assert.equal(answer.answer.split('\n')[1], 'For city care hospital.', answer.answer);
+  assert.equal(answer.answer.split('\n')[0], 'Claim this on your personal policy.', 'the stored cashless yes routes the claim');
+  assert.equal(answer.answer_source, 'deterministic');
+  assert.equal(answer.card.answer, answer.answer, 'released with the same text');
+  assert.equal(sent.length, 0);
+  assert.equal(routeEvents().length, 1);
+  assert.equal(routeEvents()[0].outcome, 'route');
+});
+
+test('16 (R19): TWO stored hospitals -> the needs-answers card asks only the cashless question', async () => {
+  const { port } = r19Port([{ ref: 'name:city care hospital', cashless: true }, { ref: 'name:other hospital', cashless: false }]);
+  const { chat, routeEvents } = chatWith({ env: ENV_ON, family: true, port });
+  const { answer, error } = await chat.ask(R19_ASK);
+  assert.equal(error, null);
+  // Kind, SI left and the household taps came from the stored answers, so the one question left is cashless-here.
+  assert.deepEqual(answer.answer.split('\n'), [NEEDS_LEAD, '- Is this hospital cashless on your personal policy?']);
+  assert.equal(answer.answer.includes('For '), false);
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
 });

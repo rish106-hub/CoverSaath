@@ -65,6 +65,9 @@ export const SHOW_VALUE_PHRASES = Object.freeze({
 });
 
 // FOR LEGAL REVIEW: fixed condition line shown while exclusions are not read (#503 does not read them).
+// FOR LEGAL REVIEW: the hospital line of a route that used a stored cashless answer (#501/#503 R19). {H} is the owner's stored hospital name.
+export const HOSPITAL_LINE = 'For {H}.';
+
 export const EXCLUSIONS_NOT_CHECKED = 'I have not checked exclusions for this treatment.';
 
 // FOR LEGAL REVIEW: the lead of the questions card, and one question per missing key. {L} is a cover label; the card never carries a numeral.
@@ -149,10 +152,11 @@ function ruleResultOf(showValues) {
 }
 
 /**
- * @param {{result:object, labels:Map<string,string>|object, wording:object[], exclusionsRead:boolean}} input
+ * @param {{result:object, labels:Map<string,string>|object, wording:object[], exclusionsRead:boolean, hospital?:string|null}} input
+ *   hospital: the one hospital the cashless answers were taken for (#501/#503 R19, stored by the owner); the card names it under the route line.
  * @returns {{lines:{id:string,text:string}[], ruleResult:object, wording:object[], codeRuleId:'claim_route', memberIds:string[]}}
  */
-export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRead = false }) {
+export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRead = false, hospital = null }) {
   const { route, runnerUp, reasons, showValues } = result;
   const reasonCodes = reasons.map((reason) => reason.code);
   // A forced cash route is the only cash route with no comfort-limit reason and no runner-up.
@@ -163,6 +167,8 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   const memberIds = [...new Set(reasons.flatMap((reason) => reason.refs).map((ref) => /^members\.([^.]+)\./.exec(ref)?.[1]).filter(Boolean))];
 
   const lines = [{ id: 'route', text: routeLine(route, labels, { forced }) }];
+  // FOR LEGAL REVIEW: names the hospital the stored cashless answers are for, so the user can see which hospital the route assumed.
+  if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()) });
   // With no cited wording the card has no source for the numbers, so it shows none.
   const money = shownWording.length > 0 ? moneyLine(showValues) : null;
   if (money) lines.push({ id: 'money', text: money });

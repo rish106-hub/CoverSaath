@@ -352,3 +352,44 @@ export function buildScenario({ asOf, eventMemberId, eventCategory = null, hospi
   const scenario = ready ? { household: { priority, cashComfortInr, groupExitWithinMonths }, members: scenarioMembers, covers } : null;
   return { ready, scenario, missing: sink.missing, unknown: sink.unknown, assumptions: sink.assumptions, provenance: sink.provenance };
 }
+
+/**
+ * #501/#503 R19: the stored claim answers in the shape the chat card's input adapter takes (buildClaimRouteScenario `answers`), read with the same
+ * rules buildScenario applies (one copy of the SI-left staleness rule, the bands and the bonus rule). It never decides a route: a value that
+ * buildCover would block or leave unread is simply left out, so the chat adapter keeps asking for it.
+ * Hospital: chat reads no hospital from the message. When the stored cashless answers of the household hold exactly ONE hospital ref and every
+ * cover the route can use has an answer for that ref, that ref is the turn's hospital and each cover's cashless answer for it is passed on.
+ * With 0 refs, 2+ refs or a cover missing the ref, no cover gets a cashless answer and `hospitalRef` is null.
+ * Same input shapes as buildScenario. Pure.
+ * @returns {{ covers: Object<string, { kind?: string, cashlessHere?: boolean, siLeftInr?: number, cbOnClaim?: string }>,
+ *   household: { cashComfortInr?: number, priority?: string, groupExitWithinMonths?: number }, hospitalRef: string|null }}
+ */
+export function chatAnswersOf({ asOf, holdings = [], household = {} } = {}) {
+  const usable = holdings.filter(holding => holding.kindSource !== 'default' && (ENGINE_KIND_OF[holding.kind] ?? null) !== null);
+  const refs = new Set(holdings.flatMap(holding => (holding.cashlessList ?? []).map(item => item.ref)));
+  const [onlyRef] = refs;
+  const hospitalRef = refs.size === 1 && usable.length > 0 && usable.every(holding => (holding.cashlessList ?? []).some(item => item.ref === onlyRef)) ? onlyRef : null;
+
+  const covers = {};
+  for (const holding of holdings) {
+    const cover = {};
+    if (usable.includes(holding)) {
+      cover.kind = holding.kind;
+      const sink = { missing: [], unknown: [], assumptions: [], provenance: {} };
+      const built = buildCover({ holding, engineKind: ENGINE_KIND_OF[holding.kind], asOf, eventMemberId: null, eventCategory: null, hospitalRefs: hospitalRef ? [hospitalRef] : [], sink });
+      if (Number.isInteger(built.siLeftInr)) cover.siLeftInr = built.siLeftInr;
+      if (built.cbOnClaim !== null) cover.cbOnClaim = built.cbOnClaim;
+      if (hospitalRef && sink.provenance[`${holding.id}.cashlessHere`] === 'user_stated') cover.cashlessHere = built.cashlessHere;
+    }
+    covers[holding.id] = cover;
+  }
+
+  const answers = household.answers ?? {};
+  const out = {};
+  const cashComfortInr = bandToInr(answers.claim_cash_comfort);
+  if (cashComfortInr !== null) out.cashComfortInr = cashComfortInr;
+  if (CLAIM_PRIORITIES.includes(answers.claim_priority)) out.priority = answers.claim_priority;
+  const exit = monthsOfBand(answers.claim_group_exit);
+  if (exit !== null && usable.some(holding => ENGINE_KIND_OF[holding.kind] === 'group')) out.groupExitWithinMonths = exit;
+  return { covers, household: out, hospitalRef };
+}

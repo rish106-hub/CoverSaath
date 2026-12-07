@@ -5,7 +5,7 @@ import { CLAIM_REASON_CODES, routeClaim } from '../src/features/insurance-rules/
 import { CLAIM_ROUTE_KINDS } from '../src/features/insurance-rules/claim-route.js';
 import { MISSING_KEYS } from '../src/features/insurance-rules/claim-route-inputs.js';
 import {
-  EXCLUSIONS_NOT_CHECKED, NEEDS_LEAD, NEEDS_QUESTIONS, REASON_SENTENCES, ROUTE_LINES, SHOW_VALUE_PHRASES,
+  EXCLUSIONS_NOT_CHECKED, HOSPITAL_LINE, NEEDS_LEAD, NEEDS_QUESTIONS, REASON_SENTENCES, ROUTE_LINES, SHOW_VALUE_PHRASES,
   buildClaimRouteCard, buildNeedsAnswersCard,
 } from '../src/features/insurance-rules/claim-route-card.js';
 import { buildTurnCardDraft } from '../src/backend/services/chat-answer-card.js';
@@ -190,4 +190,26 @@ test('r1: doc_conflict renders its question with the cover label and no numeral'
   const { lines } = buildNeedsAnswersCard({ missing: [{ key: 'doc_conflict', coverId: 'h-1' }], labels: new Map([['h-1', 'Policy A']]) });
   assert.equal(lines[1].text, '- Your documents show two different readings of a limit on Policy A (co-payment, room rent, deductible or no-claim bonus). Please check it with your insurer.');
   assert.ok(!/\d/.test(lines[1].text));
+});
+
+// #501/#503 R19: the hospital line. The port passes `hospital` only when the household's stored cashless answers hold exactly one hospital ref
+// answered on every cover (claim-inputs.js chatAnswersOf); with 0 or 2+ refs it passes none, and the card has no hospital line.
+test('R19 hospital line: one stored ref -> "For <hospital>." right under the route line, and the card still releases', () => {
+  const result = routeClaim(inputOf(row('S1')), { asOf: AS_OF });
+  const card = buildClaimRouteCard({ result, labels: labelsOf(row('S1')), wording: wordingOf(row('S1')), exclusionsRead: false, hospital: 'city care hospital' });
+  assert.equal(HOSPITAL_LINE, 'For {H}.');
+  assert.deepEqual(card.lines.slice(0, 2).map((line) => line.id), ['route', 'hospital']);
+  assert.equal(card.lines[1].text, 'For city care hospital.');
+  const { verdict } = releaseOf(card);
+  assert.equal(verdict.released, true, JSON.stringify(verdict.failedChecks));
+});
+
+test('R19 hospital line: no hospital (0 or 2+ stored refs) -> no hospital line, and the card is byte-equal to today', () => {
+  const result = routeClaim(inputOf(row('S1')), { asOf: AS_OF });
+  const base = buildClaimRouteCard({ result, labels: labelsOf(row('S1')), wording: wordingOf(row('S1')), exclusionsRead: false });
+  for (const hospital of [null, undefined, '', '   ']) {
+    const card = buildClaimRouteCard({ result, labels: labelsOf(row('S1')), wording: wordingOf(row('S1')), exclusionsRead: false, hospital });
+    assert.deepEqual(card, base, String(hospital));
+    assert.equal(card.lines.some((line) => line.id === 'hospital'), false);
+  }
 });
