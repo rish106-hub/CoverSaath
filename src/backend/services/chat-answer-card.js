@@ -102,7 +102,7 @@ function usableHeadline(candidate, answer, evidence) {
  *   headline:    optional model headline. Used as the card headline only when every number in it is in the answer or in the evidence
  *                (N10, same number rules as guard C3, through number-normaliser.js); otherwise it is dropped and the first sentence stands.
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null, verdictLead = false, claimNote = false, caseQuestion = false }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null, verdictLead = false, claimNote = false, caseQuestion = false, codeRuleId = null }) {
   const evidence = {};
   const sources = [];
   const sourceIdByRef = new Map();
@@ -157,7 +157,8 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     status: found ? 'evidence_found' : 'unknown',
     // Without a backing rule result the card never claims covered / not covered: the wording is shown with its sources.
     verdict: finalVerdict,
-    ruleResultId: backing ? backing[0] : null,
+    // A code-computed rule (claim route) may be named by the caller, but only as a rule that decides no verdict: the card stays 'unknown' and the guard grounds its numbers on the rule's values.
+    ruleResultId: backing ? backing[0] : (found && codeRuleId && rules[codeRuleId]?.verdict === 'unknown' ? codeRuleId : null),
     headline,
     explanation,
     conditions: found ? citedConditions(conditions, sourceIdByRef) : [],
