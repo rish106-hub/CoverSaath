@@ -88,12 +88,22 @@ const path = household => `/api/v1/households/${household}/cover-memory`;
 const noLeaks = text => {
   assert.equal(text.includes(POLICY_NUMBER), false);
   assert.equal(text.includes('SYNTH-0000'), false);
-  assert.equal(text.includes('5678'), false);
+  // #536: the middle digits are checked as 8-digit runs with separators removed, never as a bare '5678', since a random UUID or timestamp in the
+  // response holds '5678' about once in a thousand runs; an 8-digit run matches by chance about once in a billion.
+  const digits = text.replace(/[\s.\-_/]/g, '');
+  assert.equal(digits.includes('00005678'), false);
+  assert.equal(digits.includes('56789012'), false);
   assert.equal(text.includes(PINCODE), false);
   assert.equal(text.includes(PHONE), false);
   assert.equal(text.includes(EMAIL), false);
   assert.equal(text.includes(NOTE), false);
 };
+
+test('#536: the leak check ignores a chance 5678 but still catches the policy number in any spacing', () => {
+  noLeaks('id 1b2c5678-aaaa-4bbb-8ccc-0123456789ab at 2026-12-07T05:56:78Z; Policy number: XXXXXXXXXXXX9012');
+  for (const leak of ['SYNTH-0000-5678-9012', '0000 5678 9012', '5678-9012', '5678 9012', '56789012', '0000.5678', 'ref 0000/5678'])
+    assert.throws(() => noLeaks(leak), undefined, leak);
+});
 
 test('cover memory: owner gets markdown with 14 sections and JSON in the contract shape, both no-store, nothing sensitive leaks', opts, async t => {
   const s = await world(t);
