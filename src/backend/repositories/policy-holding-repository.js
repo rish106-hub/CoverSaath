@@ -11,7 +11,8 @@ import { eraseDigestsForHoldings } from './memory-erasure.js';
 // Status moves forward along STATUS_FLOW only. Callers with no person behind them (jobs) pass adultId null: the household scope still
 // applies, the role check does not.
 
-export const HOLDING_KINDS = Object.freeze(['retail_health', 'group_health', 'top_up', 'critical_illness', 'other']);
+export const HOLDING_KINDS = Object.freeze(['retail_health', 'group_health', 'top_up', 'critical_illness', 'other', 'govt_scheme']);
+export const HOLDING_KIND_SOURCES = Object.freeze(['default', 'upload_tag', 'owner']);
 const STATUS_FLOW = Object.freeze({
   uploaded: ['insurer_pending', 'product_reported', 'parsed'],
   insurer_pending: ['product_reported', 'parsed'],
@@ -34,7 +35,7 @@ export class PolicyHoldingRepository {
   #dto(row) {
     return {
       id: row.id, householdId: row.household_id, policyId: row.policy_id, documentId: row.document_id, policyProfileId: row.policy_profile_id,
-      kind: row.kind, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at,
+      kind: row.kind, kindSource: row.kind_source, claimPrimary: row.claim_primary ?? null, status: row.status, createdAt: row.created_at, updatedAt: row.updated_at,
     };
   }
 
@@ -48,9 +49,10 @@ export class PolicyHoldingRepository {
    * that is already linked to another holding (its policy's holding, migration 065) gets no holding of its own: resolves null. The check runs
    * inside the same household-locked transaction as linkDocument, so link-then-create and create-then-link both end with one holding.
    */
-  async create({ householdId, adultId, documentId, kind, policyId = null, policyProfileId = null, unlessLinked = false }) {
+  async create({ householdId, adultId, documentId, kind, policyId = null, policyProfileId = null, unlessLinked = false, kindSource = 'default' }) {
     str(documentId, 'documentId');
     if (!HOLDING_KINDS.includes(kind)) invalid('kind is invalid.');
+    if (!HOLDING_KIND_SOURCES.includes(kindSource)) invalid('kindSource is invalid.');
     const db = this.database;
     const at = this.clock().toISOString();
     return db.transaction(async () => {
@@ -62,8 +64,8 @@ export class PolicyHoldingRepository {
       if (unlessLinked && await db.one('SELECT 1 AS linked FROM holding_documents WHERE household_id = ? AND document_id = ? LIMIT 1', [householdId, documentId])) return null;
       const holdingId = `hold-${randomUUID()}`;
       try {
-        await db.run(`INSERT INTO policy_holdings (id, household_id, policy_id, document_id, policy_profile_id, kind, status, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'uploaded', ?, ?)`, [holdingId, householdId, policyId, documentId, policyProfileId, kind, at, at]);
+        await db.run(`INSERT INTO policy_holdings (id, household_id, policy_id, document_id, policy_profile_id, kind, kind_source, status, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, 'uploaded', ?, ?)`, [holdingId, householdId, policyId, documentId, policyProfileId, kind, kindSource, at, at]);
       } catch (error) {
         if (/policy holding must match/.test(String(error?.message))) notFound();
         throw error;
@@ -208,6 +210,50 @@ export class PolicyHoldingRepository {
       await this.audit?.append({
         householdId, actorType: adultId ? 'adult_user' : 'system', actorId: adultId ?? 'policy-holding-repository', action: 'holding.status_changed',
         resourceType: 'policy_holding', resourceId: holdingId, payload: { from: row.status, to: status },
+      });
+      return this.#dto(await db.one('SELECT * FROM policy_holdings WHERE id = ?', [holdingId]));
+    }, { locks: [householdLock(householdId)] });
+  }
+
+  /**
+   * The owner sets the cover kind of a holding (#501). The kind becomes owner-confirmed (kind_source 'owner'). A claim-primary flag only makes
+   * sense on a government scheme, so any other kind clears it to NULL (not asked); a government scheme keeps it.
+   */
+  async setKind({ householdId, adultId, holdingId, kind }) {
+    if (!HOLDING_KINDS.includes(kind)) invalid('kind is invalid.');
+    const db = this.database;
+    return db.transaction(async () => {
+      await this.#access(householdId, adultId, true);
+      const row = await db.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ? FOR UPDATE', [str(holdingId, 'holdingId'), householdId]);
+      if (!row) notFound();
+      await db.run(`UPDATE policy_holdings SET kind = ?, kind_source = 'owner', claim_primary = CASE WHEN ? = 'govt_scheme' THEN claim_primary ELSE NULL END, updated_at = ?
+        WHERE id = ? AND household_id = ?`, [kind, kind, this.clock().toISOString(), holdingId, householdId]);
+      await this.audit?.append({
+        householdId, actorType: 'adult_user', actorId: adultId, action: 'holding.kind_set',
+        resourceType: 'policy_holding', resourceId: holdingId, payload: { kind },
+      });
+      return this.#dto(await db.one('SELECT * FROM policy_holdings WHERE id = ?', [holdingId]));
+    }, { locks: [householdLock(householdId)] });
+  }
+
+  /**
+   * The owner marks a government scheme as the one the family claims first (true) or not (false). Only a government scheme can carry the flag.
+   * Setting true clears the previous true of the household in the same transaction, because the unique index allows only one.
+   */
+  async setPrimary({ householdId, adultId, holdingId, primary }) {
+    if (typeof primary !== 'boolean') invalid('primary must be true or false.');
+    const db = this.database;
+    return db.transaction(async () => {
+      await this.#access(householdId, adultId, true);
+      const row = await db.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ? FOR UPDATE', [str(holdingId, 'holdingId'), householdId]);
+      if (!row) notFound();
+      if (row.kind !== 'govt_scheme') fail('HOLDING_INPUT_INVALID', 'primary needs a government scheme.', 400);
+      const at = this.clock().toISOString();
+      if (primary) await db.run('UPDATE policy_holdings SET claim_primary = false, updated_at = ? WHERE household_id = ? AND id <> ? AND claim_primary IS TRUE', [at, householdId, holdingId]);
+      await db.run('UPDATE policy_holdings SET claim_primary = ?, updated_at = ? WHERE id = ? AND household_id = ?', [primary, at, holdingId, householdId]);
+      await this.audit?.append({
+        householdId, actorType: 'adult_user', actorId: adultId, action: 'holding.primary_set',
+        resourceType: 'policy_holding', resourceId: holdingId, payload: { primary },
       });
       return this.#dto(await db.one('SELECT * FROM policy_holdings WHERE id = ?', [holdingId]));
     }, { locks: [householdLock(householdId)] });

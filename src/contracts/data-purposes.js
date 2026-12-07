@@ -188,8 +188,9 @@ export const DATA_REGISTRY = Object.freeze({
   // setup_revision (counter) and setup_last_answer_hash (HMAC under the data key of the last setup answer, never a value; cleared when a member is erased) belong to the setup steps (migration 077).
   // reference_outcome (closed code) and reference_checked_at (timestamp) record the last insurer-terms check (migration 066).
   // members_refreshed_at (timestamp) and members_refresh_outcome (closed code) record the last insured-member refresh (migration 079).
+  // kind_source (closed code: default, upload_tag, owner) and claim_primary (nullable flag, government scheme only) feed the claim-route engine (migration 085); no content.
   policy_holdings: entry('document_processing', {},
-    ['id', 'household_id', 'policy_id', 'document_id', 'policy_profile_id', 'kind', 'status', 'reference_outcome', 'reference_checked_at', 'setup_revision', 'setup_last_answer_hash', 'members_refreshed_at', 'members_refresh_outcome', 'created_at', 'updated_at']),
+    ['id', 'household_id', 'policy_id', 'document_id', 'policy_profile_id', 'kind', 'status', 'reference_outcome', 'reference_checked_at', 'setup_revision', 'setup_last_answer_hash', 'members_refreshed_at', 'members_refresh_outcome', 'kind_source', 'claim_primary', 'created_at', 'updated_at']),
   // Documents linked to a holding (migration 065): ids and a closed enum only.
   holding_documents: entry('document_processing', {},
     ['id', 'household_id', 'holding_id', 'document_id', 'kind', 'created_at']),

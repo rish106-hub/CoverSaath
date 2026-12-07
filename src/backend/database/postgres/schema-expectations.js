@@ -132,7 +132,7 @@ export const criticalIndexes = Object.freeze([
   'policy_holdings_household_status_idx', 'household_memory_facts_current_slot', 'household_memory_facts_read_idx', 'memory_conflicts_household_idx',
   'memory_conflicts_one_pending', 'member_declarations_household_idx', 'holding_members_household_idx', 'holding_members_document_idx', 'holding_members_consent_idx', 'holding_members_member_idx', 'premium_payments_household_idx', 'policy_slot_payments_household_idx', 'policy_slot_payments_one_open_order', 'payment_events_order_id_idx', 'payment_events_household_idx', 'payment_events_order_row_idx', 'payment_events_payment_id_idx', 'payment_events_received_at_idx', 'premium_dues_household_idx',
   'policy_digests_holding_uq', 'policy_digests_docs_idx', 'policy_digests_grants_idx', 'policy_digests_model_grant_idx', 'fss_handoffs_household_idx', 'fss_handoffs_one_open_per_holding', 'fss_handoffs_open_poll_idx', 'fss_handoffs_matched_poll_idx', 'fss_handoffs_holding_latest_idx', 'fss_handoffs_queued_stale_idx', 'holding_fss_links_household_idx', 'memory_chunks_household_idx', 'memory_chunks_source_slot', 'memory_chunks_embedding_hnsw', 'chat_threads_household_idx', 'chat_turns_thread_order', 'retrieval_traces_turn_idx', 'chat_turn_feedback_household_idx',
-  'insurer_replies_holding_idx', 'insurer_replies_one_per_turn', 'reviewed_product_terms_one_current',
+  'insurer_replies_holding_idx', 'insurer_replies_one_per_turn', 'reviewed_product_terms_one_current', 'policy_holdings_one_claim_primary',
 ]);
 
 export const requiredColumns = Object.freeze({
@@ -181,7 +181,7 @@ export const requiredColumns = Object.freeze({
   fss_handoffs: ['household_id', 'holding_id', 'request_id', 'fss_handoff_id', 'fss_version_id', 'state', 'attempts', 'pull_attempts', 'last_outcome', 'decided_at'],
   policy_digests: ['household_id', 'holding_id', 'status', 'digest_md_enc', 'line_index_enc', 'source_fingerprint', 'fss_version_id', 'pack_signature', 'own_document_ids', 'own_consent_grant_ids', 'model_consent_grant_id', 'prompt_version', 'model_id', 'sections_built', 'line_ids', 'build_stats_json', 'built_at', 'updated_at'],
   holding_fss_links: ['household_id', 'fss_product_id', 'fss_version_id', 'matched_by', 'confidence', 'matched_at'],
-  policy_holdings: ['household_id', 'policy_id', 'document_id', 'policy_profile_id', 'kind', 'status', 'setup_revision', 'members_refreshed_at', 'members_refresh_outcome'],
+  policy_holdings: ['household_id', 'policy_id', 'document_id', 'policy_profile_id', 'kind', 'status', 'setup_revision', 'members_refreshed_at', 'members_refresh_outcome', 'kind_source', 'claim_primary'],
   household_memory_facts: ['household_id', 'holding_id', 'fact_key', 'source_tier', 'status', 'value_enc', 'consent_grant_id', 'reference_ref_enc', 'superseded_at'],
   memory_conflicts: ['household_id', 'holding_id', 'fact_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by', 'resolved_at'],
   member_declarations: ['household_id', 'member_id', 'kind', 'label_enc', 'declared_on', 'declared_to_insurer'],
