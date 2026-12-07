@@ -1,0 +1,204 @@
+// Claim-route answer card builder (#503 T2): turns routeClaim() output into the lines of a chat answer ("claim this cover first") and the
+// code rule result the answer guard grounds its numbers on. It also builds the questions card shown when inputs are missing.
+// It exists so every number, cover name and reason on the card comes from the engine output through closed templates, never from a model.
+// Pure: no I/O, no clock, no model call. All user-facing wording below is a draft (design.md D4 of #503).
+
+import { FINAL_CLAIM_DECISION_LINE } from '../../contracts/answer-card.js';
+import { MISSING_KEYS } from './claim-route-inputs.js';
+
+export const CLAIM_ROUTE_RULE_ID = 'claim_route';
+const MAX_QUESTIONS = 5;
+
+// FOR LEGAL REVIEW: route lines. {A} and {B} are cover labels. `cash_forced` is used when no cover pays and the bill is above the comfort limit.
+export const ROUTE_LINES = Object.freeze({
+  cover: 'Claim this on {A}.',
+  cover_then_balance: 'Claim on {A} first, then the balance on {B}.',
+  cash: 'Pay this bill yourself and keep your covers unclaimed.',
+  cash_forced: 'None of your covers pays for this treatment, so the bill is yours to pay.',
+  ask_first: 'Before I suggest a route: could you pay this bill yourself without strain?',
+});
+
+// FOR LEGAL REVIEW: one sentence per engine reason code. {X} is the label of the cover the reason is about.
+export const REASON_SENTENCES = Object.freeze({
+  PED_WAIT_NOT_SERVED: '{X} cannot pay yet: the pre-existing disease waiting period is not over.',
+  WAIT_NOT_SERVED: '{X} cannot pay yet: the waiting period for this treatment is not over.',
+  EXCLUDED_ALL: 'Every cover you hold excludes this treatment.',
+  EXCLUDED_ON_COVER: '{X} excludes this treatment.',
+  MEMBER_NOT_COVERED: '{X} does not cover this family member.',
+  CASHLESS_HERE: '{X} is cashless at this hospital.',
+  NOT_CASHLESS_HERE: '{X} is not cashless at this hospital, so it pays back after you file the bills.',
+  SI_EXHAUSTED: '{X} has no sum insured left this policy year.',
+  SI_LEFT_LOW: '{X} has less sum insured left than the bill.',
+  BALANCE_ON_OTHER: '{X} can pay the part the first cover does not.',
+  ROOM_CAP_DEDUCTION: 'The room rent limit on {X} cuts what it pays at this room rent.',
+  CB_LOSS_AVOIDED: 'Not claiming on {X} keeps its no-claim bonus.',
+  PROTECT_FAMILY_FLOATER: 'Not claiming on {X} keeps the bonus for everyone else on that family floater.',
+  GROUP_ENDS_SOON: '{X} ends when you leave your job, so using it now costs nothing later.',
+  GROUP_FIRST_DAY_ONE: '{X} has no waiting period for this treatment.',
+  PRIORITY_MONEY: 'This keeps the most money in your hand, as you prefer.',
+  PRIORITY_HASSLE: 'This is the least paperwork, as you prefer.',
+  PRIORITY_FUTURE: 'This protects your no-claim bonus for later, as you prefer.',
+  DEFAULT_PRIORITY_MONEY: 'I compared the routes on money, as no priority is set yet.',
+  UNDER_CASH_COMFORT: 'The bill is within what you said you can pay yourself.',
+  NO_CASH_COMFORT_ANSWER: 'Paying yourself may work out better; tell me how much you can pay without strain.',
+  EMERGENCY_CASHLESS_FIRST: 'This is an emergency and {X} is cashless at this hospital, so it goes first.',
+  FUTURE_HIGH_COST_RISK: '{X} also covers a family member with a declared long-term condition, so its bonus is worth keeping.',
+  GOVT_SCHEME_RULES: "The government scheme's rules put it first at this hospital.",
+  COPAY_COST: '{X} asks you to pay a share of the bill as co-pay.',
+});
+
+// FOR LEGAL REVIEW: phrases of the Money line, one per showValues key the engine can emit (claim-route.js, the `show` block). {V} is the value.
+const COVER_KIND_PREFIXES = Object.freeze(['group', 'retail', 'topUp', 'govt']);
+const PAYS_WORDS = Object.freeze({ group: 'the group cover', retail: 'the personal policy', topUp: 'the top-up', govt: 'the scheme' });
+const SI_LEFT_WORDS = Object.freeze({ group: 'group cover', retail: 'personal policy', topUp: 'top-up', govt: 'scheme' });
+export const SHOW_VALUE_PHRASES = Object.freeze({
+  ...Object.fromEntries(COVER_KIND_PREFIXES.map((prefix) => [`${prefix}PaysInr`, `${PAYS_WORDS[prefix]} pays {V}`])),
+  balanceInr: 'the balance claim is {V}',
+  outOfPocketInr: 'you pay {V} yourself',
+  cashCostInr: 'paying yourself costs {V}',
+  roomDeductionInr: 'the room rent cut is {V}',
+  copayInr: 'your co-pay share is {V}',
+  ...Object.fromEntries(COVER_KIND_PREFIXES.map((prefix) => [`${prefix}SiLeftInr`, `${SI_LEFT_WORDS[prefix]} sum insured left: {V}`])),
+  cbAtRiskInr: 'bonus at stake: {V}',
+  cbKeptInr: 'bonus kept: {V}',
+  waitEndsOn: 'the waiting period ends on {V}',
+});
+
+// FOR LEGAL REVIEW: fixed condition line shown while exclusions are not read (#503 does not read them).
+export const EXCLUSIONS_NOT_CHECKED = 'I have not checked exclusions for this treatment.';
+
+// FOR LEGAL REVIEW: the lead of the questions card, and one question per missing key. {L} is a cover label; the card never carries a numeral.
+export const NEEDS_LEAD = 'I need a few answers before I suggest which cover to claim:';
+const DOC_TOPICS = Object.freeze({
+  doc_sum_insured: 'sum insured',
+  doc_ped_wait: 'waiting period for pre-existing diseases',
+  doc_deductible: 'deductible',
+});
+export const NEEDS_QUESTIONS = Object.freeze({
+  member: 'Who is the treatment for?',
+  treatment: 'What treatment is it for?',
+  bill: 'Roughly how much is the bill?',
+  cover_kind: 'Is {L} from your employer, your own policy, a top-up or a government scheme?',
+  cashless_here: 'Is this hospital cashless on {L}?',
+  si_left: 'Has anyone claimed on {L} this policy year? If yes, roughly how much?',
+  member_on_cover: 'Is the patient on {L}?',
+  cover_start: 'When did {L} first start without a break?',
+  doc_sum_insured: `Your documents do not show the ${DOC_TOPICS.doc_sum_insured} for {L} yet.`,
+  doc_ped_wait: `Your documents do not show the ${DOC_TOPICS.doc_ped_wait} for {L} yet.`,
+  doc_deductible: `Your documents do not show the ${DOC_TOPICS.doc_deductible} for {L} yet.`,
+  doc_conflict: 'Your documents show two different readings of a limit on {L} (co-payment, room rent, deductible or no-claim bonus). Please check it with your insurer.',
+  ped_declared: 'Was this condition told to the insurer when the policy was bought?',
+  cb_rule: "Does {L}'s no-claim bonus drop after a claim?",
+  cash_comfort: 'Could you pay a bill this size yourself without strain?',
+  priority: 'What matters most: keeping money in hand, less paperwork, or keeping your bonus for later?',
+});
+const UNKNOWN_COVER_LABEL = 'any of your covers';
+
+const MONTHS = Object.freeze(['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']);
+const rupees = (amount) => `Rs ${amount.toLocaleString('en-IN')}`;
+function longDate(iso) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(iso));
+  return match ? `${Number(match[3])} ${MONTHS[Number(match[2]) - 1]} ${match[1]}` : null;
+}
+const upperFirst = (text) => (text ? text[0].toUpperCase() + text.slice(1) : text);
+const lowerFirst = (text) => (text ? text[0].toLowerCase() + text.slice(1) : text);
+const labelOf = (labels, coverId, fallback) => (labels instanceof Map ? labels.get(coverId) : labels?.[coverId]) ?? fallback;
+
+function routeLine(route, labels, { forced = false } = {}) {
+  if (route.kind === 'cash') return forced ? ROUTE_LINES.cash_forced : ROUTE_LINES.cash;
+  const template = ROUTE_LINES[route.kind];
+  if (!template) return null;
+  const [first, second] = route.coverIds;
+  return template.replace('{A}', labelOf(labels, first, UNKNOWN_COVER_LABEL)).replace('{B}', labelOf(labels, second, UNKNOWN_COVER_LABEL));
+}
+
+// A reason names its cover only through its refs (engine output has no `about` field): `covers.<id>.<field>` or `<id>.t<n>`.
+function coverOfReason(reason) {
+  for (const ref of reason.refs) {
+    const match = /^covers\.([^.]+)\./.exec(ref) ?? /^([^.]+)\.t\d+$/.exec(ref);
+    if (match) return match[1];
+  }
+  return null;
+}
+
+function moneyLine(showValues) {
+  const phrases = [];
+  // Object order is the engine's insertion order (the key order of the `show` block in claim-route.js).
+  for (const [key, value] of Object.entries(showValues ?? {})) {
+    const phrase = SHOW_VALUE_PHRASES[key];
+    if (!phrase) continue;
+    if (key === 'waitEndsOn') {
+      const date = longDate(value);
+      if (date) phrases.push(phrase.replace('{V}', date));
+    } else if (Number.isInteger(value) && value >= 0) {
+      phrases.push(phrase.replace('{V}', rupees(value)));
+    }
+  }
+  return phrases.length ? `Money: ${phrases.join('; ')}.` : null;
+}
+
+// The values the answer guard may ground the Money line on: money in paise, the wait end date. Nothing else carries a number.
+function ruleResultOf(showValues) {
+  const values = [];
+  for (const [key, value] of Object.entries(showValues ?? {})) {
+    if (key === 'waitEndsOn') values.push({ kind: 'date', iso: value });
+    else if (Number.isInteger(value) && value >= 0) values.push({ kind: 'money', amountMinor: value * 100 });
+  }
+  // The verdict stays `unknown`: a route is a suggestion, not a covered / not covered decision, and the card contract has no route verdict.
+  return { ruleResultId: CLAIM_ROUTE_RULE_ID, verdict: 'unknown', values, inputs: [] };
+}
+
+/**
+ * @param {{result:object, labels:Map<string,string>|object, wording:object[], exclusionsRead:boolean}} input
+ * @returns {{lines:{id:string,text:string}[], ruleResult:object, wording:object[], codeRuleId:'claim_route', memberIds:string[]}}
+ */
+export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRead = false }) {
+  const { route, runnerUp, reasons, showValues } = result;
+  const reasonCodes = reasons.map((reason) => reason.code);
+  // A forced cash route is the only cash route with no comfort-limit reason and no runner-up.
+  const forced = route.kind === 'cash' && runnerUp === null && !reasonCodes.includes('UNDER_CASH_COMFORT');
+
+  const citedRefs = new Set(reasons.flatMap((reason) => reason.refs));
+  const shownWording = wording.filter((item) => citedRefs.has(item.ref));
+  const memberIds = [...new Set(reasons.flatMap((reason) => reason.refs).map((ref) => /^members\.([^.]+)\./.exec(ref)?.[1]).filter(Boolean))];
+
+  const lines = [{ id: 'route', text: routeLine(route, labels, { forced }) }];
+  // With no cited wording the card has no source for the numbers, so it shows none.
+  const money = shownWording.length > 0 ? moneyLine(showValues) : null;
+  if (money) lines.push({ id: 'money', text: money });
+  const sentences = reasons.map((reason) => {
+    const template = REASON_SENTENCES[reason.code];
+    if (!template) return null;
+    const label = labelOf(labels, coverOfReason(reason), UNKNOWN_COVER_LABEL);
+    // The label may open the sentence ("your personal policy ..."), so the first character is upper-cased after it is filled in.
+    return upperFirst(template.replace('{X}', label));
+  }).filter(Boolean);
+  if (sentences.length) lines.push({ id: 'why', text: `Why, for you: ${sentences.join(' ')}` });
+  if (runnerUp) {
+    const other = routeLine(runnerUp, labels);
+    if (other) lines.push({ id: 'other_option', text: `Other option: ${lowerFirst(other)}` });
+  }
+  if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED });
+  lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE });
+
+  return { lines, ruleResult: ruleResultOf(showValues), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
+}
+
+/**
+ * @param {{missing:{key:string, coverId:string|null}[], labels:Map<string,string>|object}} input
+ * @returns {{lines:{id:string,text:string}[]}}
+ */
+export function buildNeedsAnswersCard({ missing, labels }) {
+  const ordered = missing
+    .filter((item) => MISSING_KEYS.includes(item.key))
+    .map((item, index) => ({ item, index }))
+    .sort((a, b) => (MISSING_KEYS.indexOf(a.item.key) - MISSING_KEYS.indexOf(b.item.key)) || (a.index - b.index))
+    .map(({ item }) => item);
+  const questions = [];
+  for (const { key, coverId } of ordered) {
+    const text = NEEDS_QUESTIONS[key].replace('{L}', labelOf(labels, coverId, UNKNOWN_COVER_LABEL));
+    if (!questions.includes(text)) questions.push(text);
+    if (questions.length === MAX_QUESTIONS) break;
+  }
+  return { lines: [{ id: 'lead', text: NEEDS_LEAD }, ...questions.map((text, index) => ({ id: `question_${index + 1}`, text: `- ${text}` }))] };
+}

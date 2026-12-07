@@ -1,0 +1,350 @@
+// Claim-route input adapter (#503 T2): turns what chat already holds about a household (holding facts, member rows, declarations, the
+// question text and any answers the user gave) into the scenario that routeClaim() takes, or into the ordered list of answers still missing.
+// It exists so the route card is built only from complete inputs: a missing or conflicting value is listed, never defaulted or guessed.
+// Pure: no I/O, no clock, no model call. The mapping table is design.md D3 of #503.
+
+import { extractNumbers } from '../chat-answer-guard/number-normaliser.js';
+import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
+import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES } from './claim-route.js';
+
+// Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
+export const MISSING_KEYS = Object.freeze([
+  'member', 'treatment', 'bill', 'cover_kind', 'cashless_here', 'si_left', 'member_on_cover', 'cover_start',
+  'doc_sum_insured', 'doc_ped_wait', 'doc_deductible', 'doc_conflict', 'ped_declared', 'cb_rule', 'cash_comfort', 'priority',
+]);
+// Listed in the questions card but never block a route: the engine has a rule for each (D1 money first, D2 no cash route without a comfort limit).
+const NON_BLOCKING_KEYS = Object.freeze(['cash_comfort', 'priority']);
+
+// Holding kind (policy-holding-repository.js HOLDING_KINDS) to engine cover kind. `null` leaves the cover out: a critical-illness or other
+// holding pays a fixed sum or something else, not an indemnity claim, so routing a bill over it would be wrong.
+// `govt_scheme` is a holding kind that a parallel change adds; the key is pinned here so the adapter needs no edit when it lands.
+export const HOLDING_KIND_TO_COVER_KIND = Object.freeze({
+  retail_health: 'retail',
+  group_health: 'group',
+  top_up: 'top_up',
+  govt_scheme: 'govt',
+  critical_illness: null,
+  other: null,
+});
+
+// PROVISIONAL, for claims-expert review (same status as engine rule R14). Words in the question per treatment category (design.md D3).
+export const TREATMENT_CATEGORY = Object.freeze({
+  cardiac: Object.freeze(['heart attack', 'heart', 'cardiac', 'bypass', 'angioplasty', 'stent']),
+  joint_replacement: Object.freeze(['knee replacement', 'hip replacement', 'joint replacement']),
+  orthopaedic: Object.freeze(['fracture', 'ligament']),
+  maternity: Object.freeze(['delivery', 'maternity', 'pregnancy', 'caesarean']),
+  endocrine: Object.freeze(['diabetes', 'diabetic', 'thyroid']),
+  cancer: Object.freeze(['cancer', 'chemotherapy', 'chemo']),
+  renal: Object.freeze(['dialysis']),
+  ophthalmic: Object.freeze(['cataract']),
+  digestive: Object.freeze(['gallbladder', 'hernia', 'appendix']),
+  infectious_disease: Object.freeze(['dengue', 'malaria', 'typhoid', 'covid']),
+  dermatology: Object.freeze(['skin']),
+  cosmetic: Object.freeze(['cosmetic']),
+  neurology: Object.freeze(['stroke']),
+});
+
+// PROVISIONAL, same claims-expert review. Condition ids come from src/contracts/holding-setup.js; `other` has no category and is skipped.
+export const CONDITION_CATEGORY = Object.freeze({
+  diabetes: 'endocrine',
+  thyroid: 'endocrine',
+  heart_disease: 'cardiac',
+  hypertension: 'cardiac',
+  kidney: 'renal',
+  cancer_history: 'cancer',
+  asthma: 'respiratory',
+  mental_health: 'mental_health',
+  other: null,
+});
+
+const EMERGENCY_WORDS = /\b(?:emergency|urgent|accident|turant)\b/i;
+const CONDITION_DECLARATION_KINDS = Object.freeze(['pre_existing_disease', 'prior_condition']);
+// Fact key to the engine term topic it can quote. One term per fact with a stored quote; the ref is `${holdingId}.t${n}`.
+const TERM_TOPIC_BY_FACT_KEY = Object.freeze([
+  ['sum_insured', 'sum_insured'],
+  ['waiting_ped', 'ped_wait'],
+  ['waiting_maternity', 'category_wait'],
+  ['ncb_current', 'cumulative_bonus'],
+  ['room_rent_limit', 'room_cap'],
+  ['cashless_non_network', 'cashless'],
+]);
+const TERM_TEXT_MAX = 2000;
+
+const escapeRegExp = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const WORD_PATTERNS = Object.freeze(Object.entries(TREATMENT_CATEGORY).map(([category, words]) => [
+  category,
+  new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.map(escapeRegExp).join('|')})(?:s|es)?(?![\\p{L}\\p{N}])`, 'iu'),
+]));
+const LABEL_TO_CONDITION_ID = Object.freeze(Object.fromEntries(Object.entries(CONDITION_LABELS).map(([id, label]) => [label.toLowerCase(), id])));
+
+const toRupees = (paise) => (Number.isFinite(paise) && paise >= 0 ? Math.floor(paise / 100) : null);
+
+// Days to calendar months only when the conversion is exact (design.md D3): whole years first, then whole 30-day months.
+function daysToMonths(days) {
+  if (!Number.isInteger(days) || days < 0) return null;
+  if (days === 0) return 0;
+  if (days % 365 === 0) return (days / 365) * 12;
+  if (days % 30 === 0) return days / 30;
+  return null;
+}
+
+function categoriesInQuestion(message) {
+  const text = String(message ?? '').normalize('NFKC');
+  return WORD_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([category]) => category);
+}
+
+function categoryOfConditionLabel(label) {
+  const clean = String(label ?? '').normalize('NFKC').trim().toLowerCase();
+  if (!clean) return null;
+  const id = LABEL_TO_CONDITION_ID[clean];
+  if (id) return CONDITION_CATEGORY[id] ?? null;
+  const hits = categoriesInQuestion(clean);
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// Holding member rows arrive as a Map or object keyed by holding id (rows or { members }), or as one flat list of rows that carry `holdingId`.
+function rowsOf(memberRows, holdingId) {
+  const raw = memberRows instanceof Map ? memberRows.get(holdingId)
+    : Array.isArray(memberRows) ? memberRows.filter((row) => row?.holdingId === holdingId)
+      : memberRows?.[holdingId];
+  const list = Array.isArray(raw) ? raw : Array.isArray(raw?.members) ? raw.members : [];
+  return list.filter((row) => row && typeof row === 'object');
+}
+
+// A usable fact: present and not under an open conflict. A conflicting fact counts as missing (never picked between).
+function factReader({ facts, conflicts }) {
+  const list = Array.isArray(facts) ? facts : [];
+  const open = Array.isArray(conflicts) ? conflicts : [];
+  return (holdingId, factKey) => {
+    const conflicted = open.some((c) => c?.factKey === factKey && (c.holdingId == null || c.holdingId === holdingId));
+    const fact = list.find((f) => f?.factKey === factKey && (f.holdingId == null || f.holdingId === holdingId));
+    if (!fact) return { fact: null, usable: false };
+    return { fact, usable: !conflicted && fact.status !== 'conflicting' && fact.value != null };
+  };
+}
+
+function letterLabel(index) {
+  return `Policy ${index < 26 ? String.fromCharCode(65 + index) : index + 1}`;
+}
+
+const KIND_LABEL = Object.freeze({
+  group: 'your group cover',
+  retail: 'your personal policy',
+  top_up: 'your top-up',
+  govt: 'the govt scheme',
+});
+
+// FOR LEGAL REVIEW: cover labels. Plan names are never read, so no sealed name reaches chat. A neutral letter stands in until the kind is known.
+function buildLabels(holdingIds, kindByHolding, includedIds) {
+  const kindCount = new Map();
+  for (const id of includedIds) {
+    const kind = kindByHolding.get(id);
+    if (kind) kindCount.set(kind, (kindCount.get(kind) ?? 0) + 1);
+  }
+  const labels = new Map();
+  holdingIds.forEach((id, index) => {
+    if (!includedIds.includes(id)) return;
+    const kind = kindByHolding.get(id);
+    if (!kind) labels.set(id, letterLabel(index));
+    else labels.set(id, kindCount.get(kind) > 1 ? `${KIND_LABEL[kind]} (${letterLabel(index)})` : KIND_LABEL[kind]);
+  });
+  return labels;
+}
+
+// The kind comes from the answers only while the holding row's kind is a hard-coded default (#501 replaces that). Either an engine cover
+// kind or a holding kind is accepted so #501 can store the holding kind unchanged.
+function resolveKind(raw) {
+  if (CLAIM_COVER_KINDS.includes(raw)) return { kind: raw };
+  if (typeof raw === 'string' && Object.hasOwn(HOLDING_KIND_TO_COVER_KIND, raw)) {
+    const mapped = HOLDING_KIND_TO_COVER_KIND[raw];
+    return mapped ? { kind: mapped } : { leftOut: true };
+  }
+  return { unknown: true };
+}
+
+function patientIdOf({ resolved, members }) {
+  const hits = Array.isArray(resolved?.hits) ? resolved.hits : [];
+  const ids = [...new Set(hits.map((hit) => hit?.memberId).filter((id) => typeof id === 'string'))];
+  const unresolvedHit = hits.some((hit) => hit?.memberId == null) || resolved?.ambiguous === true;
+  if (ids.length === 1 && !unresolvedHit) return members.some((m) => m.id === ids[0]) ? ids[0] : null;
+  if (hits.length === 0 && members.length === 1) return members[0].id;
+  return null;
+}
+
+function conditionsOf({ memberId, holdingIds, memberRows, declarations }) {
+  const out = [];
+  const seen = new Set();
+  // A condition listed on the policy schedule is known to the insurer, so it counts as declared; it wins over a declaration of the same category.
+  for (const holdingId of holdingIds) {
+    for (const row of rowsOf(memberRows, holdingId)) {
+      if (row.memberId !== memberId || row.state === 'not_on_policy') continue;
+      for (const id of Array.isArray(row.listedConditions?.ids) ? row.listedConditions.ids : []) {
+        const category = CONDITION_CATEGORY[id] ?? null;
+        if (category && !seen.has(category)) { seen.add(category); out.push({ category, declaredToInsurer: true }); }
+      }
+    }
+  }
+  for (const declaration of Array.isArray(declarations) ? declarations : []) {
+    if (declaration?.memberId !== memberId || !CONDITION_DECLARATION_KINDS.includes(declaration.kind)) continue;
+    const category = categoryOfConditionLabel(declaration.label);
+    if (!category || seen.has(category)) continue;
+    seen.add(category);
+    out.push({ category, declaredToInsurer: typeof declaration.declaredToInsurer === 'boolean' ? declaration.declaredToInsurer : null });
+  }
+  return out;
+}
+
+/**
+ * @returns {{kind:'scenario', scenario:object, asOf:string, wording:object[], labels:Map<string,string>, exclusionsRead:false}
+ *   | {kind:'needs_answers', missing:{key:string, coverId:string|null}[], labels:Map<string,string>}}
+ */
+export function buildClaimRouteScenario({
+  holdingIds = [], facts = [], places = new Map(), conflicts = [], memberRows = null, declarations = [],
+  members = [], resolved = null, message = '', answers = {}, today,
+}) {
+  const answered = answers && typeof answers === 'object' ? answers : {};
+  const read = factReader({ facts, conflicts });
+  const missing = [];
+  const need = (key, coverId = null) => missing.push({ key, coverId });
+
+  // ---- the event: who, what, how much ----
+  const patientId = patientIdOf({ resolved, members });
+  if (patientId === null) need('member');
+  const categories = categoriesInQuestion(message);
+  const category = categories.length === 1 ? categories[0] : null;
+  if (category === null) need('treatment');
+  const billValues = [...new Set(extractNumbers(message).filter((n) => n.kind === 'money').map((n) => n.value))];
+  const billInr = billValues.length === 1 ? toRupees(billValues[0]) : null;
+  if (!(billInr > 0)) need('bill');
+
+  // ---- who is insured on what, and their conditions ----
+  const memberIds = members.map((m) => m.id);
+  const engineMembers = members.map((m) => ({ id: m.id, conditions: conditionsOf({ memberId: m.id, holdingIds, memberRows, declarations }) }));
+  const patient = engineMembers.find((m) => m.id === patientId) ?? null;
+  const patientConditions = patient && category ? patient.conditions.filter((c) => c.category === category) : [];
+
+  // ---- covers ----
+  const kindByHolding = new Map();
+  const includedIds = [];
+  const covers = [];
+  const wording = [];
+  for (const holdingId of holdingIds) {
+    const cover = answered.covers?.[holdingId] ?? {};
+    const resolvedKind = resolveKind(cover.kind);
+    if (resolvedKind.leftOut) continue;
+    includedIds.push(holdingId);
+    const kind = resolvedKind.kind ?? null;
+    kindByHolding.set(holdingId, kind);
+    if (kind === null) need('cover_kind', holdingId);
+    if (typeof cover.cashlessHere !== 'boolean') need('cashless_here', holdingId);
+  }
+
+  // Keys below are asked per cover, in holdingIds order inside each key (the final sort is stable).
+  for (const holdingId of includedIds) {
+    const cover = answered.covers?.[holdingId] ?? {};
+    const kind = kindByHolding.get(holdingId);
+    const sumInsured = read(holdingId, 'sum_insured');
+    const sumInsuredInr = sumInsured.usable ? toRupees(sumInsured.fact.value.amountMinor) : null;
+    if (sumInsuredInr === null) need('doc_sum_insured', holdingId);
+    // Sum insured left this policy year is not on any document; it must be told. Above the sum insured it cannot be right, so it is asked again.
+    const siLeftInr = Number.isInteger(cover.siLeftInr) && cover.siLeftInr >= 0 && (sumInsuredInr === null || cover.siLeftInr <= sumInsuredInr) ? cover.siLeftInr : null;
+    if (siLeftInr === null) need('si_left', holdingId);
+
+    const continuous = read(holdingId, 'continuous_coverage_since');
+    const started = read(holdingId, 'start_date');
+    // A present-but-conflicting continuous date is not replaced by the start date: that would be picking a reading for the user.
+    const startFact = continuous.fact ? continuous : started;
+    const coverStart = startFact.usable && /^\d{4}-\d{2}-\d{2}$/.test(startFact.fact.value.iso ?? '') ? startFact.fact.value.iso : null;
+    if (coverStart === null) need('cover_start', holdingId);
+
+    const ped = read(holdingId, 'waiting_ped');
+    const pedMonths = ped.usable ? daysToMonths(ped.fact.value.days) : null;
+    const pedRelevant = patientConditions.length > 0;
+    if (pedRelevant && pedMonths === null) need('doc_ped_wait', holdingId);
+
+    const deductible = read(holdingId, 'deductible');
+    const deductibleInr = deductible.usable ? toRupees(deductible.fact.value.amountMinor) : null;
+    if (kind === 'top_up' && deductibleInr === null) need('doc_deductible', holdingId);
+
+    const ncb = read(holdingId, 'ncb_current');
+    const bonusBp = ncb.usable && Number.isFinite(ncb.fact.value.bp) ? ncb.fact.value.bp : 0;
+    const cumulativeBonusInr = sumInsuredInr === null ? 0 : Math.floor((sumInsuredInr * bonusBp) / 10000);
+    const cbOnClaim = CB_ON_CLAIM.includes(cover.cbOnClaim) ? cover.cbOnClaim : null;
+    if (cumulativeBonusInr > 0 && cbOnClaim === null) need('cb_rule', holdingId);
+
+    const copay = read(holdingId, 'copay_percent');
+    const roomCap = read(holdingId, 'room_rent_limit');
+    // A present-but-conflicting limit must not fall back to the favourable default (no co-pay, no cap, no bonus loss): ask once per cover.
+    // An absent limit keeps today's default.
+    if ([deductible, ncb, copay, roomCap].some((reading) => reading.fact != null && !reading.usable)) need('doc_conflict', holdingId);
+    const maternity = read(holdingId, 'waiting_maternity');
+    const maternityMonths = maternity.usable ? daysToMonths(maternity.fact.value.days) : null;
+
+    const rows = rowsOf(memberRows, holdingId);
+    const onCover = [...new Set(rows.filter((row) => row.state === 'confirmed' && typeof row.memberId === 'string' && memberIds.includes(row.memberId)).map((row) => row.memberId))];
+
+    const terms = [];
+    for (const [factKey, topic] of TERM_TOPIC_BY_FACT_KEY) {
+      const { fact, usable } = read(holdingId, factKey);
+      const place = usable ? places?.get?.(fact.sourceIds?.[0]) : null;
+      const quote = typeof place?.quote === 'string' ? place.quote.trim() : '';
+      if (!quote) continue;
+      const ref = `${holdingId}.t${terms.length + 1}`;
+      const text = quote.slice(0, TERM_TEXT_MAX);
+      terms.push({ ref, topic, text });
+      wording.push({ ref, documentId: place.documentId ?? null, page: place.page ?? null, text, tier: fact.sourceTier ?? 'own_pdf', holdingId });
+    }
+
+    covers.push({
+      id: holdingId,
+      kind,
+      memberIds: onCover,
+      sumInsuredInr,
+      siLeftInr,
+      cumulativeBonusInr,
+      cbOnClaim,
+      copayPct: copay.usable && Number.isFinite(copay.fact.value.bp) ? copay.fact.value.bp / 100 : 0,
+      roomCapInrPerDay: roomCap.usable ? toRupees(roomCap.fact.value.amountMinor) : null,
+      proportionalDeduction: false,
+      coverStart,
+      pedWaitMonths: pedMonths ?? 0,
+      waits: maternityMonths === null ? [] : [{ category: 'maternity', months: maternityMonths }],
+      exclusions: [],
+      cashlessHere: cover.cashlessHere,
+      deductibleInr: deductibleInr ?? 0,
+      terms,
+    });
+  }
+
+  if (includedIds.length === 0) need('cover_kind');
+  if (patientId !== null && includedIds.length > 0 && !covers.some((c) => c.memberIds.includes(patientId))) need('member_on_cover');
+  if (patientConditions.some((c) => c.declaredToInsurer == null)) need('ped_declared');
+
+  const household = answered.household ?? {};
+  const cashComfortInr = Number.isInteger(household.cashComfortInr) && household.cashComfortInr >= 0 ? household.cashComfortInr : null;
+  const priority = CLAIM_PRIORITIES.includes(household.priority) ? household.priority : null;
+  const groupExitWithinMonths = Number.isInteger(household.groupExitWithinMonths) && household.groupExitWithinMonths >= 0 ? household.groupExitWithinMonths : null;
+  if (cashComfortInr === null) need('cash_comfort');
+  if (priority === null) need('priority');
+
+  const labels = buildLabels(holdingIds, kindByHolding, includedIds);
+  const order = (key) => MISSING_KEYS.indexOf(key);
+  // Array.prototype.sort is stable, so the cover order inside a key is kept.
+  const ordered = missing.map((item, index) => ({ item, index })).sort((a, b) => (order(a.item.key) - order(b.item.key)) || (a.index - b.index)).map(({ item }) => item);
+  if (ordered.some((item) => !NON_BLOCKING_KEYS.includes(item.key))) return { kind: 'needs_answers', missing: ordered, labels };
+
+  return {
+    kind: 'scenario',
+    scenario: {
+      household: { priority, cashComfortInr, groupExitWithinMonths },
+      members: engineMembers,
+      covers,
+      event: { memberId: patientId, category, billInr, roomRentInrPerDay: null, emergency: EMERGENCY_WORDS.test(String(message ?? '')) },
+    },
+    asOf: today,
+    wording,
+    labels,
+    // Exclusions are not read in #503: the card adds a fixed "not checked" line instead of an empty exclusion list that would read as "none".
+    exclusionsRead: false,
+  };
+}
