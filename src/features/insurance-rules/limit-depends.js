@@ -143,13 +143,12 @@ export function roomRentNoLimit({ evidence = [], context = [] } = {}) {
 
 // I513-Q07-R2: a code-owned "No." verdict for a co-payment question ("Does a co-payment apply to our claims?") when EVERY co-payment line
 // the answer saw is voluntary/opted/optional (whole phrases; IRDAI definition lines with no percentage are quiet), AND the household's own
-// schedule facts (own_pdf) are present and show no co-payment (either a 0%/none/nil copay fact, or no copay fact on a schedule that lists
-// other cover fields). Any mandatory, zone, age, non-network, room-category, conflicting or unrecognised co-pay line, or an absent/unclear
+// schedule facts (own_pdf) hold a co-payment fact that reads 0%/none/nil. A schedule with no co-payment field proves nothing (the reader may
+// have missed it), so it fails closed like an absent schedule (#513 #542 check). Any mandatory, zone, age, non-network, room-category, conflicting or unrecognised co-pay line, or an absent/unclear
 // schedule, fails closed to null so today's Depends stands.
 const COPAY_VOLUNTARY = /\bvoluntary\s+co-?\s?pay(?:ment)?\b|\bif\s+opted\s+voluntarily\b|\bco-?\s?pay(?:ment)?\s+(?:option\s+(?:is\s+)?opted|if\s+opted(?:\s+voluntarily)?)\b|\boptional\s+co-?\s?pay(?:ment)?\b|\bco-?\s?pay(?:ment)?\s+applies\s+only\s+if\s+(?:you\s+)?opted\b/i;
 const COPAY_NON_VOLUNTARY = /\bmandatory\b|\bcompulsory\b|\bzone\b|\bzonal\b|\btier\b|\baged?\s+\d{2}\b|\bentry\s+age\b|\bnon-?\s?network\b|\bout(?:side)?\s+(?:the\s+)?(?:network|ppn)\b|\broom\s+(?:category|outside)\b/i;
 const COPAY_DEF_QUIET = /\bco-?\s?pay(?:ment)?\s+(?:means|is\s+a\s+cost-?\s?sharing\s+requirement)\b|\ba\s+co-?\s?pay(?:ment)?\s+does\s+not\s+reduce\s+the\s+sum\s+insured\b/i;
-const SCHEDULE_COVER_KEYS = new Set(['sum_insured', 'room_rent_limit', 'room_rent_text', 'deductible', 'policy_period', 'start_date', 'end_date', 'waiting_ped', 'waiting_initial', 'premium_total']);
 const ZERO_COPAY_TEXT = /^(?:0(?:\.0+)?\s*%|none|nil|not\s+applicable|n\/a)$/i;
 
 function isZeroCopayValue(value) {
@@ -166,12 +165,7 @@ export function voluntaryCopayNo({ lines = [], ownFacts = [], conflictKeys = new
   const own = (Array.isArray(ownFacts) ? ownFacts : []).filter(fact => (fact?.sourceTier ?? fact?.tier) === 'own_pdf');
   if (own.length === 0) return null;
   const ownCopay = own.filter(fact => /^copay/i.test(String(fact?.factKey ?? '')));
-  const explicitNone = ownCopay.length > 0;
-  if (explicitNone) {
-    if (!ownCopay.every(fact => isZeroCopayValue(fact?.value))) return null;
-  } else if (!own.some(fact => SCHEDULE_COVER_KEYS.has(fact?.factKey))) {
-    return null;
-  }
+  if (ownCopay.length === 0 || !ownCopay.every(fact => isZeroCopayValue(fact?.value))) return null;
 
   let firstVoluntary = null;
   for (const item of Array.isArray(lines) ? lines : []) {
@@ -193,9 +187,7 @@ export function voluntaryCopayNo({ lines = [], ownFacts = [], conflictKeys = new
     }
   }
   if (!firstVoluntary) return null;
-  const reason = explicitNone
-    ? `The wording's co-payment (page ${firstVoluntary.page}) applies only if you opted for it, and your policy schedule shows none.` // FOR LEGAL REVIEW
-    : `The wording's co-payment (page ${firstVoluntary.page}) applies only if you opted for it, and we found no co-payment on your policy schedule.`; // FOR LEGAL REVIEW
+  const reason = `The wording's co-payment (page ${firstVoluntary.page}) applies only if you opted for it, and your policy schedule shows none.`; // FOR LEGAL REVIEW
   return Object.freeze({
     verdict: 'not_covered',
     kind: 'voluntary_copay_none',

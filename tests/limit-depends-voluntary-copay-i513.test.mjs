@@ -1,6 +1,6 @@
 // I513-Q07-R2 voluntary co-payment + own schedule "No." verdict through the real chat v1 service and direct unit checks (synthetic pages/facts, offline).
 // Why: when every co-payment line the answer saw is voluntary/opted/optional AND the household's own schedule facts (own_pdf) show no co-payment
-// (0%/none/nil or absent on a schedule listing other cover fields), code leads "No." instead of Depends. Schedule absent/10%/conflicting, or any
+// (a co-payment fact reading 0%/none/nil), code leads "No." instead of Depends. Schedule absent, schedule with no co-payment field, 10%, conflicting, or any
 // mandatory/zone/age/non-network co-payment line, must stay Depends/unchanged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -37,20 +37,30 @@ async function ask({ pages, ownFacts = [], answer = null, pick = /x^/, verdictFl
   return { res, answer: res.answer?.answer ?? '', card: res.answer?.card ?? null };
 }
 
-test('I513-Q07-R2 service: voluntary co-pay + own schedule with sum_insured (no copay field) gives No.', async () => {
+test('I513-Q07-R2 service MUST-STAY (#542 check): voluntary co-pay + schedule with no co-payment field never gives No.', async () => {
   const out = await ask({
     pages: [FILLER, page(20, 'If opted voluntarily by You, You shall bear 10% co-payment on each claim.')],
     ownFacts: OWN_SI,
   });
+  assert.notEqual(lead(out.answer), 'no', out.answer);
+  assert.notEqual(out.card?.verdict, 'not_covered');
+  assert.ok(!/found no co-payment|shows none/i.test(out.answer), out.answer);
+});
+
+test('I513-Q07-R2 service: voluntary co-pay + own schedule copay 0% gives No.', async () => {
+  const out = await ask({
+    pages: [FILLER, page(20, 'If opted voluntarily by You, You shall bear 10% co-payment on each claim.')],
+    ownFacts: OWN_COPAY_ZERO,
+  });
   assert.equal(lead(out.answer), 'no');
   assert.equal(out.card?.verdict, 'not_covered');
-  assert.ok(out.answer.includes("The wording's co-payment (page 20) applies only if you opted for it, and we found no co-payment on your policy schedule."), out.answer);
+  assert.ok(out.answer.includes("The wording's co-payment (page 20) applies only if you opted for it, and your policy schedule shows none."), out.answer);
 });
 
 test('I513-Q07-R2 service: voluntary co-pay with schedule deferral + own schedule overrides Q7-U Depends to No.', async () => {
   const out = await ask({
     pages: [FILLER, page(20, 'a. If opted voluntarily and mentioned on the Policy Schedule that a Co-payment is effective, You shall bear 10% co-payment.')],
-    ownFacts: OWN_SI,
+    ownFacts: OWN_COPAY_ZERO,
   });
   assert.equal(lead(out.answer), 'no');
   assert.equal(out.card?.verdict, 'not_covered');
@@ -74,7 +84,7 @@ test('I513-Q07-R2 service: voluntary co-pay + definition + own schedule copay 0%
 test('I513-Q07-R2 service: model cites voluntary co-pay + own schedule gives No.', async () => {
   const out = await ask({
     pages: [FILLER, page(10, 'Optional Co-payment: co-payment applies only if opted by the insured person.')],
-    ownFacts: OWN_SI,
+    ownFacts: OWN_COPAY_ZERO,
     answer: 'A voluntary co-payment applies only if you opted for it.',
     pick: /Optional Co-payment/,
   });
@@ -107,20 +117,20 @@ test('I513-Q07-R2 service MUST-STAY: zone co-pay beside voluntary co-pay stays D
       page(20, 'If opted voluntarily by You, You shall bear 10% co-payment on each claim.'),
       page(21, 'Those who pay Zone C premium rates and avail treatment in Zone B city will have to pay 5% co-payment on admissible claim amount.'),
     ],
-    ownFacts: OWN_SI,
+    ownFacts: OWN_COPAY_ZERO,
   });
-  assert.equal(lead(out.answer), 'depends');
+  assert.notEqual(lead(out.answer), 'no', out.answer);
   assert.notEqual(out.card?.verdict, 'not_covered');
 });
 
 test('I513-Q07-R2 service MUST-STAY: age co-pay never gives No.', async () => {
   const out = await ask({
     pages: [FILLER, page(39, 'A co-payment of 10% applies to each and every claim for insured persons aged 61 years and above at the time of entry.')],
-    ownFacts: OWN_SI,
+    ownFacts: OWN_COPAY_ZERO,
     answer: 'Yes, a 10% co-payment applies for insured persons aged 61 years and above.',
     pick: /aged 61/,
   });
-  assert.equal(lead(out.answer), 'depends');
+  assert.notEqual(lead(out.answer), 'no', out.answer);
   assert.notEqual(out.card?.verdict, 'not_covered');
 });
 
@@ -131,7 +141,7 @@ test('I513-Q07-R2 service MUST-STAY: mandatory co-pay beside voluntary co-pay ne
       page(10, 'Voluntary Co-payment: if opted, 10% co-payment applies.'),
       page(15, 'A compulsory Co-payment of 20% is applicable on all claims in non-network hospitals.'),
     ],
-    ownFacts: OWN_SI,
+    ownFacts: OWN_COPAY_ZERO,
   });
   assert.notEqual(lead(out.answer), 'no');
   assert.notEqual(out.card?.verdict, 'not_covered');
@@ -140,7 +150,7 @@ test('I513-Q07-R2 service MUST-STAY: mandatory co-pay beside voluntary co-pay ne
 test('I513-Q07-R2 service MUST-STAY: flag off never gives No.', async () => {
   const out = await ask({
     pages: [FILLER, page(20, 'If opted voluntarily by You, You shall bear 10% co-payment on each claim.')],
-    ownFacts: OWN_SI,
+    ownFacts: OWN_COPAY_ZERO,
     verdictFlag: false,
   });
   assert.notEqual(lead(out.answer), 'no');
@@ -149,10 +159,9 @@ test('I513-Q07-R2 service MUST-STAY: flag off never gives No.', async () => {
 
 test('I513-Q07-R2 direct voluntaryCopayNo: all boundary conditions', () => {
   const volLine = [{ line: 'Voluntary Co-payment: if opted, You shall bear 10% co-payment.', page: 20, tier: 'ida_wording' }];
-  // Positive: sum_insured schedule (absent copay -> "we found no co-payment"), 0%/none/nil copay (explicit -> "shows none")
-  const absent = voluntaryCopayNo({ lines: volLine, ownFacts: OWN_SI });
-  assert.equal(absent?.verdict, 'not_covered');
-  assert.equal(absent?.reason, "The wording's co-payment (page 20) applies only if you opted for it, and we found no co-payment on your policy schedule.");
+  // #542 check: a schedule with cover fields but no co-payment field proves nothing -> null (fails closed).
+  assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: OWN_SI }), null);
+  // Positive: 0%/none/nil copay fact -> "shows none"
   const explicitZero = voluntaryCopayNo({ lines: volLine, ownFacts: OWN_COPAY_ZERO });
   assert.equal(explicitZero?.verdict, 'not_covered');
   assert.equal(explicitZero?.reason, "The wording's co-payment (page 20) applies only if you opted for it, and your policy schedule shows none.");
@@ -162,9 +171,9 @@ test('I513-Q07-R2 direct voluntaryCopayNo: all boundary conditions', () => {
   assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: [] }), null);
   assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: [{ factKey: 'seller_name', tier: 'own_pdf', value: 'Agent' }] }), null);
   assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: OWN_COPAY_10 }), null);
-  assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: OWN_SI, conflictKeys: new Set(['copay_percent']) }), null);
-  assert.equal(voluntaryCopayNo({ lines: [{ line: 'Co-payment means a cost-sharing requirement.', page: 3, tier: 'ida_wording' }], ownFacts: OWN_SI }), null);
-  assert.equal(voluntaryCopayNo({ lines: [...volLine, { line: 'A 10% co-payment applies for non-network hospitals.', page: 16, tier: 'ida_wording' }], ownFacts: OWN_SI }), null);
-  assert.equal(voluntaryCopayNo({ lines: [...volLine, { line: 'Zonal Co-payment applies outside Zone A.', page: 10, tier: 'ida_wording' }], ownFacts: OWN_SI }), null);
-  assert.equal(voluntaryCopayNo({ lines: [...volLine, { line: 'Co-payment of 10% applies for insured persons aged 61 years and above.', page: 39, tier: 'ida_wording' }], ownFacts: OWN_SI }), null);
+  assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: OWN_COPAY_ZERO, conflictKeys: new Set(['copay_percent']) }), null);
+  assert.equal(voluntaryCopayNo({ lines: [{ line: 'Co-payment means a cost-sharing requirement.', page: 3, tier: 'ida_wording' }], ownFacts: OWN_COPAY_ZERO }), null);
+  assert.equal(voluntaryCopayNo({ lines: [...volLine, { line: 'A 10% co-payment applies for non-network hospitals.', page: 16, tier: 'ida_wording' }], ownFacts: OWN_COPAY_ZERO }), null);
+  assert.equal(voluntaryCopayNo({ lines: [...volLine, { line: 'Zonal Co-payment applies outside Zone A.', page: 10, tier: 'ida_wording' }], ownFacts: OWN_COPAY_ZERO }), null);
+  assert.equal(voluntaryCopayNo({ lines: [...volLine, { line: 'Co-payment of 10% applies for insured persons aged 61 years and above.', page: 39, tier: 'ida_wording' }], ownFacts: OWN_COPAY_ZERO }), null);
 });
