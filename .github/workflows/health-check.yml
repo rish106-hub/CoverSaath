@@ -7,7 +7,7 @@ name: Health check
 
 on:
   schedule:
-    - cron: '*/15 * * * *'
+    - cron: '7 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -26,21 +26,38 @@ jobs:
     permissions:
       contents: read
     steps:
+      # #515: decide before checkout and npm ci, so an unconfigured repository spends seconds, not a full install, every hour.
+      - name: Gate on the health secret
+        id: gate
+        env:
+          DATABASE_URL: ${{ secrets.HEALTH_DATABASE_URL }}
+        run: |
+          if [ -z "${DATABASE_URL:-}" ]; then
+            echo "::notice::HEALTH_DATABASE_URL secret is not set. Health check skipped. See docs/reference/runbooks/monitoring.md, Alert delivery."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check out repository
+        if: steps.gate.outputs.ready == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
       - name: Set up Node.js 26
+        if: steps.gate.outputs.ready == 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
           cache: npm
 
       - name: Install dependencies from lockfile
+        if: steps.gate.outputs.ready == 'true'
         run: npm ci
 
       - name: Run health check
+        if: steps.gate.outputs.ready == 'true'
         env:
           # The secret is mapped to env because `secrets` cannot be read in a step `if:`. It is never echoed.
           DATABASE_URL: ${{ secrets.HEALTH_DATABASE_URL }}
@@ -51,10 +68,6 @@ jobs:
           ORCHESTRATION_PROJECT_BUDGET_USD: ${{ vars.ORCHESTRATION_PROJECT_BUDGET_USD }}
         run: |
           set -eu
-          if [ -z "${DATABASE_URL:-}" ]; then
-            echo "::notice::HEALTH_DATABASE_URL secret is not set. Health check skipped. See docs/reference/runbooks/monitoring.md, Alert delivery."
-            exit 0
-          fi
           # Secret set but a variable missing is a misconfiguration: fail closed so the owner hears about it, never skip.
           if [ -z "${HEALTH_API_BASE:-}" ]; then
             echo "::error::HEALTH_API_BASE repository variable is not set."
