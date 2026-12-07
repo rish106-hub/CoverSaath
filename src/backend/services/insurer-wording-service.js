@@ -70,6 +70,13 @@ const ADD_ON = /\badd[-\s]?ons?\b|\briders?\b/i;
 const ADD_ON_LIST = /\badd[-\s]?on\s+(?:covers?|benefits?)\b|\b(?:optional\s+)?riders?\s+(?:available|offered)\b/i;
 const PLAN_NAME = /\b((?:[A-Z][\w+]*\s+){0,3}[A-Z][\w+]*)\s+plan\b/g;
 const CTX_WEIGHT = 0.5;
+// #513 R4-A: a window whose clause heading names the question's topic term (the query term rarest in the pack, "ayush" in "Is Ayurvedic
+// treatment covered?") and that holds the term itself gets HEADING_TOPIC_WEIGHT x that term's idf, not length-normalised, so a long benefit
+// sentence under "1.8 AYUSH Treatment" can outrank short rows elsewhere. WHY the window must hold the term too: a heading's scope runs to the next
+// heading, so its later rows (claim steps, limits) are not about the topic. WHY two or more query terms: with one term ("room rent") every candidate
+// holds it, so the boost only sorts by section title and lifted an optional "Modification of Room Rent" cover over the base-plan room rent row.
+// Rejected: a penalty on definition lines, which reads wording style.
+const HEADING_TOPIC_WEIGHT = 1;
 // P7: an optional-benefit section title ("5. Optional Benefits", "D. OPTIONAL COVERS", "Optional Benefit:"), as the whole window or an all-caps lead.
 const OPTIONAL_TITLE = line => /^\W*(?:(?:\d+(?:\.\d+)*|[A-Z])[.)]?\s+)?optional\s+(?:benefits?|covers?|add[-\s]?ons?)\s*[:–-]?\s*$/i.test(line)
   || /^\W*(?:(?:\d+(?:\.\d+)*|[A-Z])[.)]?\s+)?OPTIONAL\s+(?:BENEFITS?|COVERS?)\b/u.test(line);
@@ -223,7 +230,8 @@ function rankedPack(key, body) {
     const addOn = inList && list.addOn === true && rowKind !== null && rowKind === kind;
     if (!short) {
       const ctx = (seen.get(line) ?? 0) >= 3 ? new Set() : new Set([...(heading?.terms ?? []), ...(inList ? list.terms : [])]);
-      windows.push({ hit, terms: new Set(contentTerms(line)), ctx, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
+      const head = (seen.get(line) ?? 0) >= 3 || !heading ? null : new Set(heading.terms);
+      windows.push({ hit, terms: new Set(contentTerms(line)), ctx, head, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
     }
     const listOf = listOfLead(line);
     if (!inList && (!short || listOf) && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf, waitLead: listOf ? waitLead : null };
@@ -232,6 +240,7 @@ function rankedPack(key, body) {
   flushBlock();
   for (const window of windows) if (window.block) { window.terms = new Set(contentTerms(window.hit.line)); window.ctx = new Set(); }
   for (const window of windows) for (const term of [...window.terms]) for (const [pattern, alias] of WORDING_ALIASES) if (pattern.test(term)) window.terms.add(alias);
+  for (const window of windows) if (window.head) for (const term of [...window.head]) for (const [pattern, alias] of WORDING_ALIASES) if (pattern.test(term)) window.head.add(alias);
   const df = new Map();
   let total = 0;
   for (const { terms } of windows) { total += terms.size; for (const term of terms) df.set(term, (df.get(term) ?? 0) + 1); }
@@ -412,12 +421,15 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
           const bm25 = terms => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
           const ctxScore = (terms, ctx) => { let sum = 0; for (const term of queryTerms) if (!terms.has(term) && ctx.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * terms.size / pack.avg); };
           const bm25For = (terms, size) => { let sum = 0; for (const term of queryTerms) if (terms.has(term)) { const df = pack.df.get(term) ?? 0; sum += Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); } return sum / (0.25 + 0.75 * size / pack.avg); };
-          for (const { hit, terms, headTerms, ctx, conditional, addOn, block, leadSize } of pack.windows) {
+          const idf = term => { const df = pack.df.get(term) ?? 0; return Math.log(1 + (pack.N - df + 0.5) / (df + 0.5)); };
+          const topic = queryTerms.filter(term => pack.df.has(term)).sort((a, b) => idf(b) - idf(a) || a.localeCompare(b))[0];
+          const topicBoost = topic === undefined || queryTerms.length < 2 ? 0 : HEADING_TOPIC_WEIGHT * idf(topic);
+          for (const { hit, terms, headTerms, ctx, head, conditional, addOn, block, leadSize } of pack.windows) {
             // C: a conditional window stays a candidate and is sent; it is marked so chat labels it as another plan's or an add-on's text.
             // Rejected alternative: dropping it dropped the evidence of rows that need the add-on or Select text (g19, dg19, x091, x092, x096).
             // A block is scored with its lead-in's length, so its short rows (mostly numbers and labels) do not dilute the lead-in's terms.
             const own = block ? bm25For(terms, leadSize) : headTerms ? Math.max(bm25(terms), bm25(headTerms)) : bm25(terms);
-            const score = own + (ctx ? CTX_WEIGHT * ctxScore(terms, ctx) : 0);
+            const score = own + (ctx ? CTX_WEIGHT * ctxScore(terms, ctx) : 0) + (head?.has(topic) && terms.has(topic) ? topicBoost : 0);
             if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true, addOn: addOn === true });
           }
           continue;
