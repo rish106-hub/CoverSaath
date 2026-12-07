@@ -194,8 +194,8 @@ export function voluntaryCopayNo({ lines = [], ownFacts = [], conflictKeys = new
   }
   if (!firstVoluntary) return null;
   const reason = explicitNone
-    ? `The wording's co-payment applies only if you opted for it, and your policy schedule shows none (page ${firstVoluntary.page}).` // FOR LEGAL REVIEW
-    : `The wording's co-payment applies only if you opted for it, and we found no co-payment on your policy schedule (page ${firstVoluntary.page}).`; // FOR LEGAL REVIEW
+    ? `The wording's co-payment (page ${firstVoluntary.page}) applies only if you opted for it, and your policy schedule shows none.` // FOR LEGAL REVIEW
+    : `The wording's co-payment (page ${firstVoluntary.page}) applies only if you opted for it, and we found no co-payment on your policy schedule.`; // FOR LEGAL REVIEW
   return Object.freeze({
     verdict: 'not_covered',
     kind: 'voluntary_copay_none',

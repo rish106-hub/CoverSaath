@@ -44,7 +44,7 @@ test('I513-Q07-R2 service: voluntary co-pay + own schedule with sum_insured (no 
   });
   assert.equal(lead(out.answer), 'no');
   assert.equal(out.card?.verdict, 'not_covered');
-  assert.ok(out.answer.includes("The wording's co-payment applies only if you opted for it, and we found no co-payment on your policy schedule (page 20)."), out.answer);
+  assert.ok(out.answer.includes("The wording's co-payment (page 20) applies only if you opted for it, and we found no co-payment on your policy schedule."), out.answer);
 });
 
 test('I513-Q07-R2 service: voluntary co-pay with schedule deferral + own schedule overrides Q7-U Depends to No.', async () => {
@@ -68,7 +68,7 @@ test('I513-Q07-R2 service: voluntary co-pay + definition + own schedule copay 0%
   });
   assert.equal(lead(out.answer), 'no');
   assert.equal(out.card?.verdict, 'not_covered');
-  assert.ok(out.answer.includes("The wording's co-payment applies only if you opted for it, and your policy schedule shows none (page 39)."), out.answer);
+  assert.ok(out.answer.includes("The wording's co-payment (page 39) applies only if you opted for it, and your policy schedule shows none."), out.answer);
 });
 
 test('I513-Q07-R2 service: model cites voluntary co-pay + own schedule gives No.', async () => {
@@ -152,11 +152,11 @@ test('I513-Q07-R2 direct voluntaryCopayNo: all boundary conditions', () => {
   // Positive: sum_insured schedule (absent copay -> "we found no co-payment"), 0%/none/nil copay (explicit -> "shows none")
   const absent = voluntaryCopayNo({ lines: volLine, ownFacts: OWN_SI });
   assert.equal(absent?.verdict, 'not_covered');
-  assert.equal(absent?.reason, "The wording's co-payment applies only if you opted for it, and we found no co-payment on your policy schedule (page 20).");
+  assert.equal(absent?.reason, "The wording's co-payment (page 20) applies only if you opted for it, and we found no co-payment on your policy schedule.");
   const explicitZero = voluntaryCopayNo({ lines: volLine, ownFacts: OWN_COPAY_ZERO });
   assert.equal(explicitZero?.verdict, 'not_covered');
-  assert.equal(explicitZero?.reason, "The wording's co-payment applies only if you opted for it, and your policy schedule shows none (page 20).");
-  assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: [{ factKey: 'copay_text', tier: 'own_pdf', value: 'None' }] })?.reason, "The wording's co-payment applies only if you opted for it, and your policy schedule shows none (page 20).");
+  assert.equal(explicitZero?.reason, "The wording's co-payment (page 20) applies only if you opted for it, and your policy schedule shows none.");
+  assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: [{ factKey: 'copay_text', tier: 'own_pdf', value: 'None' }] })?.reason, "The wording's co-payment (page 20) applies only if you opted for it, and your policy schedule shows none.");
   assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: [{ factKey: 'copay_text', tier: 'own_pdf', value: { text: 'Nil' } }] })?.verdict, 'not_covered');
   // Must stay null: no schedule, non-cover schedule only, 10% schedule, conflict, definition only, mandatory/zone/age/non-network line
   assert.equal(voluntaryCopayNo({ lines: volLine, ownFacts: [] }), null);
