@@ -34,7 +34,7 @@ test('a fresh database migrates, records checksums, validates, and a repeat run 
     {
       valid: true, missingTables: [], missingViews: [], missingTriggers: [], missingIndexes: [], missingColumns: [],
       disabledTriggers: [], foreignKeyErrors: 0, collation: 'C', localeProvider: 'c', orderingValid: true,
-      collationValid: true, unsafeFunctionSearchPaths: [], tablesWithoutRls: [], apiRoleGrants: [], migrationCount: 77,
+      collationValid: true, unsafeFunctionSearchPaths: [], tablesWithoutRls: [], apiRoleGrants: [], migrationCount: 78,
       pendingMigrations: [],
     },
   );

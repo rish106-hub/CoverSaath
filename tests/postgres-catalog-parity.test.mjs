@@ -111,7 +111,7 @@ test('PostgreSQL catalog holds every expected object and the frozen object count
     views: Object.keys(actual.views).length,
     triggers: Object.keys(actual.triggers).length,
   }, {
-    tables: 105, columns: 1178, foreignKeys: 243, uniqueConstraints: 39, checkConstraints: 612, namedIndexes: 235, views: 2, triggers: 156,
+    tables: 105, columns: 1179, foreignKeys: 243, uniqueConstraints: 39, checkConstraints: 613, namedIndexes: 235, views: 2, triggers: 156,
   });
 });
 

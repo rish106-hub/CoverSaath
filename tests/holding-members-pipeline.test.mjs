@@ -329,7 +329,7 @@ test('P1 L1 pages store the printed age bands, a second refresh changes nothing,
 });
 
 test('P2 a printed date of birth becomes a band against the injected service clock and is never stored', opts, async t => {
-  const w = await world(t, { pages: [[{ tag: 'table', text: table([['Insured Name', 'Relationship', 'Date of Birth'], ['Ravi Verma', 'Self', '02/12/1985'], ['Kabir Verma', 'Son', '02/12/2013']]) }]] });
+  const w = await world(t, { pages: [[{ tag: 'table', text: table([['Insured Name', 'Relationship', 'Date of Birth'], ['Ravi Verma', 'Self', '02/12/1985'], ['Kabir Verma', 'Son', '02/12/2013']]) }], [{ tag: 'paragraph', text: 'Synthetic' }]] });
   let CLOCK = new Date('2026-12-01T00:00:00Z');
   const service = createHoldingMembersService({
     holdingRepository: w.services.holdingPipelineRepository, memberRepository: w.store, ocr: readOnlyOcr(w.services.ocr), onEvent: event => w.events.push(event), clock: () => CLOCK,

@@ -446,6 +446,7 @@ test('S5 confirm copies the band into an empty household age band only, under th
   await insert(pool, 'household_members', { id: 'm-banded', household_id: a.household, adult_user_id: null, member_kind: 'dependent', age_band: '46-60' });
   await insert(pool, 'household_members', { id: 'm-dob', household_id: a.household, adult_user_id: null, member_kind: 'dependent', date_of_birth: ENV });
   await insert(pool, 'household_members', { id: 'm-contact', household_id: a.household, adult_user_id: null, member_kind: 'dependent', mobile_ciphertext: ENV });
+  await insert(pool, 'household_members', { id: 'm-email', household_id: a.household, adult_user_id: null, member_kind: 'dependent', email_ciphertext: ENV });
   await insert(pool, 'household_members', { id: 'm-other-adult', household_id: a.household, adult_user_id: 'adult-x', member_kind: 'adult' });
   const hm = async id => (await pool.query('SELECT age_band, revision FROM household_members WHERE id = $1', [id])).rows[0];
   const members = [];
@@ -455,6 +456,7 @@ test('S5 confirm copies the band into an empty household age band only, under th
     ['m-dob', '31-45', null, 0],
     ['m-contact', '13-17', null, 0],
     ['m-contact', '18-30', '18-30', 1],
+    ['m-email', '13-17', null, 0],
     ['m-other-adult', '31-45', null, 0],
     [a.member, '6-12', null, 0],
     [a.member, '31-45', '31-45', 1],
@@ -478,5 +480,22 @@ test('S5 confirm copies the band into an empty household age band only, under th
   await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: read.rows.at(-2).id, state: 'not_on_policy' });
   const none = await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: read.rows.at(-1).id, memberId: 'm-empty-2', relationToOwner: 'son', state: 'confirmed' });
   assert.equal(none.ageBand, null);
+  // An owner-added row never copies.
+  await pool.query(`INSERT INTO holding_members (id, household_id, holding_id, source, consent_grant_id, row_key, member_id, state, created_at, updated_at)
+    VALUES ($1, $2, $3, 'owner_added', $4, $5, $6, 'not_on_policy', $7, $7)`, ['hm-owner-s5', a.household, a.holding, a.consent, 'owner-s5', 'm-empty-2', at]);
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: 'hm-owner-s5', memberId: 'm-empty-2', relationToOwner: 'son', state: 'confirmed' });
   assert.deepEqual(await snapshot(), before);
+});
+
+test('S6 a re-confirm never refills a band the owner cleared', opts, async t => {
+  const { store, a, pool } = await world(t);
+  await insert(pool, 'household_members', { id: 'm-cleared', household_id: a.household, adult_user_id: null, member_kind: 'dependent' });
+  const read = await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('c1', NAME_A, { ageBand: '6-12' })] });
+  const confirm = () => store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: read.rows[0].id, memberId: 'm-cleared', relationToOwner: 'son', state: 'confirmed' });
+  const band = async () => (await pool.query('SELECT age_band FROM household_members WHERE id = $1', ['m-cleared'])).rows[0].age_band;
+  await confirm();
+  assert.equal(await band(), '6-12');
+  await pool.query("UPDATE household_members SET age_band = NULL WHERE id = 'm-cleared'");
+  await confirm();
+  assert.equal(await band(), null);
 });

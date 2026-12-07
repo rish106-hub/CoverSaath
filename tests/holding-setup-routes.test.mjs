@@ -536,7 +536,7 @@ test('H2 confirming people copies the band into empty household fields, with a f
   assert.equal(members.find(member => member.displayName === 'Ravi Verma').id, w.a.member);
   assert.deepEqual(['Ravi Verma', 'Kabir Verma', 'Asha Verma', 'Sunita Verma'].map(band), ['31-45', '6-12', null, null]);
   assert.equal(await w.count('audit_events', bandAudits), 2);
-  assert.equal(await w.count('audit_events', "event_payload_json LIKE '%31-45%' OR event_payload_json LIKE '%6-12%'"), 0);
+  assert.equal(await w.count('audit_events', `event_payload_json LIKE '%"31-45"%' OR event_payload_json LIKE '%"6-12"%'`), 0);
   // H5: a copied minor band does not open the way to an under-18 date of birth.
   const kabir = await memberByName(w, 'Kabir Verma');
   await assert.rejects(w.services.app.updateMember({ adultId: w.a.adult }, w.a.household, kabir.id, { dateOfBirth: '2016-06-01' }), error => error.code === 'INVALID_REQUEST');

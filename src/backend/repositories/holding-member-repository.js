@@ -215,8 +215,12 @@ export class HoldingMemberRepository {
       // to a row that holds contact details (owner decision D5). Only the band moves; a date of birth was never stored.
       // FOR LEGAL REVIEW: the copied band is the owner's confirmed household data under profile_intake. It is erased with the member
       // and the household, not when the reading grant or the document is withdrawn (as a dependent created from a printed name).
+      // Also for legal review: (a) the band lands in the plaintext household_members.age_band column (as a band the person sets);
+      // (b) the household row keeps no mark that the band came from a document; (c) a child's band keeps flowing to household
+      // memory after the reading grant is withdrawn.
+      // Only a row that moves into 'confirmed' copies: a re-confirm never refills a band the owner cleared.
       let ageBandCopied = false;
-      if (state === 'confirmed' && row.source === 'document') {
+      if (state === 'confirmed' && row.state !== 'confirmed' && row.source === 'document') {
         const ageBand = this.crypto.openJson(TABLE, 'age_band_enc', row.id, row.age_band_enc);
         if (AGE_BANDS.includes(ageBand)) {
           const member = await db.one('SELECT member_kind, adult_user_id, date_of_birth, mobile_ciphertext, email_ciphertext FROM household_members WHERE id = ? AND household_id = ?', [memberId, householdId]);
