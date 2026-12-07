@@ -14,6 +14,7 @@ import { SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST } from '../../contracts/ho
 import { CLAIM_INPUT_FACT_KEYS, getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { CLAIM_SCOPE_KEY } from '../../features/question-planner/index.js';
 import { buildScenario } from '../../features/insurance-rules/index.js';
+import { chatAnswersOf } from '../../features/insurance-rules/claim-inputs.js';
 import { overlayReviewedTerms } from '../../features/insurance-rules/reviewed-overlay.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { resolvedConfirmedFacts } from './memory-service.js';
@@ -46,6 +47,9 @@ export function hospitalRefsOf(hospital) {
   }
   return refs;
 }
+
+// A hospital the card cannot name is not used: every cover goes back to asking cashless-here.
+const withoutCashless = covers => Object.fromEntries(Object.entries(covers).map(([id, { cashlessHere, ...rest }]) => [id, rest]));
 
 function cashlessListOf(fact) {
   try {
@@ -123,27 +127,13 @@ export function createClaimInputsService({
     return row.cashless;
   }
 
-  /**
-   * @param {{ householdId: string, principal: { adultId: string }, eventMemberId: string, eventCategory?: string|null,
-   *   hospital: { networkHospitalId?: string, name?: string }, asOf: string }} input
-   * @returns {Promise<{ ready: boolean, scenario: object|null, missing: object[], unknown: object[], assumptions: object[], provenance: object }>}
-   */
-  async function scenarioFor({ householdId, principal, eventMemberId, eventCategory = null, hospital = {}, asOf }) {
-    const adultId = principal?.adultId;
-    await requireOwner({ householdId, adultId });
-    if (typeof asOf !== 'string' || !ISO_DAY.test(asOf)) throw coded('HOLDING_INPUT_INVALID', 'asOf must be an ISO date.', 400);
-    const member = typeof eventMemberId === 'string' && ID.test(eventMemberId)
-      ? await database.one('SELECT id FROM household_members WHERE id = ? AND household_id = ?', [eventMemberId, householdId]) : null;
-    if (!member) throw coded('MEMBER_NOT_FOUND', 'Member not found.', 404);
+  // The holding rows of the household, in the order buildScenario reads them. Read only.
+  const holdingRowsOf = householdId => database.many(
+    `SELECT id, household_id, policy_profile_id, kind, kind_source, claim_primary FROM policy_holdings
+     WHERE household_id = ? AND status IN ('parsed', 'conflicts', 'ready') ORDER BY created_at, id LIMIT ?`, [householdId, MAX_HOLDINGS]);
 
-    const holdingRows = await database.many(
-      `SELECT id, household_id, policy_profile_id, kind, kind_source, claim_primary FROM policy_holdings
-       WHERE household_id = ? AND status IN ('parsed', 'conflicts', 'ready') ORDER BY created_at, id LIMIT ?`, [householdId, MAX_HOLDINGS]);
-    const answerRows = await claimRows({ householdId, adultId });
-    const { declarations: allDeclarations } = await declarations.list({ householdId, adultId });
-    const { facts: disputeFacts } = await memoryFacts.listCurrent({ householdId, adultId, factKeys: ['listed_condition_disputed'], tier: 'user_declaration' });
-    const hospitalRefs = hospitalRefsOf(hospital);
-
+  // Those holdings as buildScenario and chatAnswersOf take them, plus each holding's stored member rows. Read only.
+  async function holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital, asOf }) {
     const holdings = [];
     const memberRowsByHolding = new Map();
     for (const row of holdingRows) {
@@ -161,6 +151,29 @@ export function createClaimInputsService({
         directoryCashless: await directoryCashless({ holding, hospital, asOf }),
       });
     }
+
+    return { holdings, memberRowsByHolding };
+  }
+
+  /**
+   * @param {{ householdId: string, principal: { adultId: string }, eventMemberId: string, eventCategory?: string|null,
+   *   hospital: { networkHospitalId?: string, name?: string }, asOf: string }} input
+   * @returns {Promise<{ ready: boolean, scenario: object|null, missing: object[], unknown: object[], assumptions: object[], provenance: object }>}
+   */
+  async function scenarioFor({ householdId, principal, eventMemberId, eventCategory = null, hospital = {}, asOf }) {
+    const adultId = principal?.adultId;
+    await requireOwner({ householdId, adultId });
+    if (typeof asOf !== 'string' || !ISO_DAY.test(asOf)) throw coded('HOLDING_INPUT_INVALID', 'asOf must be an ISO date.', 400);
+    const member = typeof eventMemberId === 'string' && ID.test(eventMemberId)
+      ? await database.one('SELECT id FROM household_members WHERE id = ? AND household_id = ?', [eventMemberId, householdId]) : null;
+    if (!member) throw coded('MEMBER_NOT_FOUND', 'Member not found.', 404);
+
+    const holdingRows = await holdingRowsOf(householdId);
+    const answerRows = await claimRows({ householdId, adultId });
+    const { declarations: allDeclarations } = await declarations.list({ householdId, adultId });
+    const { facts: disputeFacts } = await memoryFacts.listCurrent({ householdId, adultId, factKeys: ['listed_condition_disputed'], tier: 'user_declaration' });
+    const hospitalRefs = hospitalRefsOf(hospital);
+    const { holdings, memberRowsByHolding } = await holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital, asOf });
 
     // The people the engine needs: the patient and everyone on a cover. Conditions come from the PED-context join, one observation per cover.
     const memberIds = new Set([eventMemberId, ...holdings.flatMap(holding => holding.memberRows.map(item => item.memberId))]);
@@ -214,5 +227,27 @@ export function createClaimInputsService({
     return { stored: result.written, count: next.length };
   }
 
-  return Object.freeze({ scenarioFor, recordCashlessHere });
+  /**
+   * #501/#503 R19: the owner's stored claim answers in the chat card's input shape (chatAnswersOf), for the chat claim-route port. Same owner check
+   * and the same rows as scenarioFor, with no hospital (chat reads none from the message). Read only: no write, no new store, no event.
+   * hospitalName: the one stored hospital chatAnswersOf picked, named from the directory row for an nh: ref or from the owner's own stored name.
+   * @returns {Promise<{ covers: object, household: object, hospitalRef: string|null, hospitalName: string|null }>}
+   */
+  async function chatAnswersFor({ householdId, principal, asOf }) {
+    const adultId = principal?.adultId;
+    await requireOwner({ householdId, adultId });
+    if (typeof asOf !== 'string' || !ISO_DAY.test(asOf)) throw coded('HOLDING_INPUT_INVALID', 'asOf must be an ISO date.', 400);
+    const holdingRows = await holdingRowsOf(householdId);
+    const answerRows = await claimRows({ householdId, adultId });
+    const { holdings } = await holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital: {}, asOf });
+    const household = { answers: Object.fromEntries(answerRows.filter(item => item.holdingId === null).map(item => [item.factKey, item.value])) };
+    const answers = chatAnswersOf({ asOf, holdings, household });
+    let hospitalName = null;
+    if (answers.hospitalRef?.startsWith('nh:')) hospitalName = (await hospitalRepository.byId({ id: answers.hospitalRef.slice(3) }))?.name ?? null;
+    else if (answers.hospitalRef?.startsWith('name:')) hospitalName = answers.hospitalRef.slice(5);
+    if (typeof hospitalName !== 'string' || hospitalName.trim() === '') return { ...answers, hospitalRef: null, hospitalName: null, covers: withoutCashless(answers.covers) };
+    return { ...answers, hospitalName: hospitalName.trim().slice(0, MAX_NAME_CHARS) };
+  }
+
+  return Object.freeze({ scenarioFor, recordCashlessHere, chatAnswersFor });
 }

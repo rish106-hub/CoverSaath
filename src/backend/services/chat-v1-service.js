@@ -1160,8 +1160,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               stage('member');
               try {
                 earlyContext = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
-                // Until #501 replaces the retail_health hard-code (backend-services.js:126) and stores these answers, every holding's kind and cashless-here are unknown,
-                // so the built-in loader always passes no answers and the result is the needs-answers card.
+                // The composed service passes the claim-route port (claim-route-port.js), which feeds the owner's stored claim answers in. The built-in loader
+                // below (no port) passes no answers, so it always gives the needs-answers card.
                 // No holdings: nothing to route between, so the turn falls through to today's chain.
                 const loaded = earlyContext.holdingIds.length === 0 ? null : claimRouteInputs
                   ? await claimRouteInputs.load({ householdId, adultId: principal.adultId, message: declineMessage, resolved, members, context: earlyContext })
@@ -1182,7 +1182,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                     outcome = 'needs_answers'; routeCount = loaded.missing.length;
                   } else {
                     const result = routeClaim(loaded.scenario, { asOf: loaded.asOf });
-                    routeCard = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead });
+                    routeCard = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead, hospital: loaded.hospital ?? null });
                     outcome = result.route.kind === 'ask_first' ? 'ask_first' : 'route'; routeState = result.route.kind; routeCount = result.reasons.length;
                     patientId = loaded.scenario.event?.memberId ?? null;
                   }

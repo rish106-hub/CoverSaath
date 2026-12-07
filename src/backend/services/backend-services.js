@@ -2,6 +2,7 @@ import { holdingsEnabled } from './holdings-flag.js';
 import { createIntakeQuestionsService } from './intake-questions-service.js';
 import { createClaimQuestionsService } from './claim-questions-service.js';
 import { createClaimInputsService } from './claim-inputs-service.js';
+import { createClaimRoutePort } from './claim-route-port.js';
 import { JobQueueRepository, ErasureRepository, AppEventRepository, RuntimeLimitsRepository, AuthIdentityRepository, AuthRepository, AuthTokenRepository, AuditRepository, CaseRepository, ConsentRepository, CoverageParameterRepository, DocumentRepository, ClauseRepository, CatalogueReviewRepository, CuratedProductRepository, HouseholdRepository, HouseholdAppRepository, UserDataRepository, SyncRepository, ProfileAnswerRepository, PolicyProfileRepository, PolicyFactsRepository, OcrRepository, PolicyStructuringRepository, WorkflowRepository, PersonRecordRepository, HoldingProductRepository, ReferenceCacheRepository, PolicyHoldingRepository, MemoryFactRepository, DeclarationRepository, PremiumRepository, ProviderCallRepository, MemoryChunkRepository, ChatRepository, FssHandoffRepository, ReviewedTermsRepository } from '../repositories/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../../features/ai-analysis/index.js';
 import { createModelRouter, createVoyageEmbedClient, createInsuranceDataClient, createRazorpayClient } from '../../integrations/index.js';
@@ -217,7 +218,10 @@ export function createBackendServices(database, options = {}) {
   const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
   // FS1 T4: the owner-reviewed insurer terms (global table) and the holding's FSS link, read by chat only when REVIEWED_TERMS_ENABLED is exactly "true".
   const reviewedTerms = new ReviewedTermsRepository(database, { clock: options.clock });
-  const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, reviewedTerms, fssLinks: fssHandoffs, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, insurerContactLookup: { forHolding: args => holdingContactLookup.forHolding(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock, limitStore, analytics });
+  const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, reviewedTerms, fssLinks: fssHandoffs, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, insurerContactLookup: { forHolding: args => holdingContactLookup.forHolding(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock, limitStore, analytics,
+    // #501/#503 R19: the claim-route card reads the owner's stored claim answers through this port; built below, after its stores (same late-binding
+    // closure as householdMemory). Used only under CHAT_CLAIM_ROUTE_ENABLED exactly "true".
+    claimRouteInputs: { load: args => claimRoutePort.load(args) } });
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
   const householdApp = new HouseholdAppRepository(database, shared);
   const app = createHouseholdAppService({ access, appRepository: householdApp, consents, clock: options.clock });
@@ -271,6 +275,7 @@ export function createBackendServices(database, options = {}) {
     database, households, holdingRepository: holdingPipelineRepository, memoryFacts, holdingMemberRepository, declarations, hospitalRepository,
     insurerOf: holding => networkHospitals.insurerOf(holding), reviewedTerms, fssLinks: fssHandoffs, env: options.env ?? process.env, clock: options.clock,
   });
+  const claimRoutePort = createClaimRoutePort({ claimInputs, holdingMemberRepository, getDeclarations: () => declarations, clock: options.clock });
   const insurerContacts = createInsurerContacts({ referenceCache: referenceCacheRepository, client: options.referenceClient ?? null, env: options.env ?? process.env });
   // Chat's Depends contact card (dep-contact) reads one holding's insurer contacts through this; chatV1 above holds it in a closure, used only under
   // CHAT_DEPENDS_CONTACT_ENABLED exactly "true".

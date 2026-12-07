@@ -4,7 +4,7 @@ import { AS_OF, SCENARIOS } from './fixtures/claims-expert/scenarios.mjs';
 import { CONDITIONS } from '../src/contracts/holding-setup.js';
 import { routeClaim } from '../src/features/insurance-rules/index.js';
 import {
-  CLAIM_EVENT_CATEGORIES, CONDITION_CATEGORY, FACT_TERM_TOPICS, bandToInr, bandToPct, buildScenario, daysToMonths, rupeesOf,
+  CLAIM_EVENT_CATEGORIES, CONDITION_CATEGORY, FACT_TERM_TOPICS, bandToInr, bandToPct, buildScenario, chatAnswersOf, daysToMonths, rupeesOf,
 } from '../src/features/insurance-rules/claim-inputs.js';
 
 // The claim-input adapter (#501 T3), pure rows: every design.md field-map rule both ways (known, then unknown as a caveat or blocking), the
@@ -434,4 +434,53 @@ test('a synthetic S1-shaped household passes routeClaim validation and gives the
   assert.equal(out.scenario.members.find(member => member.id === 'm1').conditions[0].category, 'cardiac');
   // The SI band cannot reproduce 400000 exactly; the lower bound is used.
   assert.equal(out.scenario.covers[0].siLeftInr, 375000);
+});
+
+// #501/#503 R19: chatAnswersOf, the stored answers in the chat card's input shape. One stored hospital ref answered on every usable cover is
+// the turn's hospital; 0 refs, 2+ refs or a cover missing the ref leave every cover without a cashless answer. Never a route.
+const chat = (holdings, household = { answers: {} }) => chatAnswersOf({ asOf: ASOF, holdings, household });
+const second = (overrides = {}) => holding({ id: 'h2', kind: 'group_health', answers: { claim_used_this_year: answer(false) }, ...overrides });
+
+test('R19 chatAnswersOf: ONE stored ref answered on every cover -> each cover gets its cashless answer and the ref is the hospital', () => {
+  const out = chat([holding(), second({ cashlessList: [{ ref: 'name:hospital h1', cashless: false }] })], { answers: { claim_priority: 'money', claim_cash_comfort: 'inr_50000', claim_group_exit: 'months_6' } });
+  assert.equal(out.hospitalRef, 'name:hospital h1');
+  assert.deepEqual(out.covers.h1, { kind: 'retail_health', siLeftInr: 500000, cashlessHere: true });
+  assert.deepEqual(out.covers.h2, { kind: 'group_health', siLeftInr: 500000, cashlessHere: false });
+  assert.deepEqual(out.household, { cashComfortInr: 50000, priority: 'money', groupExitWithinMonths: 6 });
+});
+
+test('R19 chatAnswersOf: 0 refs -> no hospital and no cashless answer; kind and SI left still pass', () => {
+  const out = chat([holding({ cashlessList: [] })]);
+  assert.equal(out.hospitalRef, null);
+  assert.deepEqual(out.covers.h1, { kind: 'retail_health', siLeftInr: 500000 });
+});
+
+test('R19 chatAnswersOf: 2 refs -> no hospital and no cover gets a cashless answer', () => {
+  const two = [holding({ cashlessList: [{ ref: 'name:hospital h1', cashless: true }, { ref: 'name:other', cashless: true }] }), second({ cashlessList: [{ ref: 'name:hospital h1', cashless: true }] })];
+  const out = chat(two);
+  assert.equal(out.hospitalRef, null);
+  for (const id of ['h1', 'h2']) assert.equal('cashlessHere' in out.covers[id], false, id);
+  assert.equal(out.covers.h1.kind, 'retail_health');
+});
+
+test('R19 chatAnswersOf: a usable cover missing the one ref -> no hospital; a cover left out of the route (default kind) does not count', () => {
+  const missing = chat([holding(), second({ cashlessList: [] })]);
+  assert.equal(missing.hospitalRef, null);
+  assert.equal('cashlessHere' in missing.covers.h1, false);
+  // A default-kind holding is not usable (its kind is still asked), so it neither needs the ref nor gets a kind.
+  const defaultKind = chat([holding(), second({ kindSource: 'default', cashlessList: [] })]);
+  assert.equal(defaultKind.hospitalRef, 'name:hospital h1');
+  assert.deepEqual(defaultKind.covers.h2, {});
+});
+
+test('R19 chatAnswersOf: a stale SI-left answer (before the policy year started) gives no siLeftInr, with buildScenario\'s own rule', () => {
+  const stale = holding({ facts: [fact('sum_insured', money(500000)), fact('start_date', { iso: '2026-11-01' })], answers: { claim_used_this_year: answer(false, '2026-06-01T10:00:00.000Z') } });
+  assert.equal('siLeftInr' in chat([stale]).covers.h1, false);
+  assert.equal(hasMissing(run(stale), 'siLeftInr', 'claim.used_this_year'), true);
+  const used = holding({ answers: { claim_used_this_year: answer(true), claim_si_left_band: answer('half') } });
+  assert.equal(chat([used]).covers.h1.siLeftInr, 250000);
+});
+
+test('R19 chatAnswersOf: the group exit is passed only with a group cover; an unknown band or priority is left out', () => {
+  assert.deepEqual(chat([holding()], { answers: { claim_group_exit: 'months_6', claim_priority: 'cheapest', claim_cash_comfort: 'lots' } }).household, {});
 });
