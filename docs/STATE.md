@@ -8,16 +8,17 @@ Condensed 2026-12-01 from `docs/iterations/LATEST.md`, README sections 2-4 and t
 - `docs/reference/` is frozen reference. Open a file there only when a task or a code comment cites it. Its index is `docs/reference/README.md`. Paths written inside those files are as of the tag; they may name files that no longer exist.
 - Facts here carry a date. A fact that disagrees with code or a test is stale: trust the code and fix this file.
 
-## 2. Production (as of 2026-12-06)
+## 2. Production (as of 2026-12-07)
 
 - **Live for real users since 2026-11-29.** Production holds real personal data. Everything outside the production database stays synthetic: code, logs, prompts, fixtures, tests, commits, local databases. Never copy production rows to a laptop or into a chat.
 - **Hosting: AWS only**, region `ap-southeast-2`, two EC2 hosts with Elastic IPs and a local PostgreSQL 17 (pgvector) each. API host `ssh coversaath-syd`: container `coversaath-api` (API process, job worker and ClamAV under one entrypoint that stops all three if one stops), container `coversaath-web` (the app and its BFF, loopback port 3200), Caddy on 80/443, PostgreSQL container `coversaath-db`. FSS host `ssh coversaath-fss`: insurance-data-api plus its worker and PostgreSQL behind Caddy. Fly is retired (machines stopped 2026-11-28); never deploy, migrate or set secrets there. Runbook: `docs/reference/runbooks/aws-ec2.md`.
 - **Deploys** need an explicit owner "deploy now". Migrations are not run by the start script: after a change that adds one, run `sudo /opt/coversaath/local-db.sh` on the API host (safe to repeat, keeps data and keys). A new migration needs owner approval per environment.
 - **Migrations**: 001 to 084 (083 `insurer_replies`, 084 `reviewed_product_terms`; both applied on prod 2026-12-05). Append-only: CI fails any edit of an existing migration.
 - **Model**: Gemini is active. The prod chat model is `gemini-3.6-flash` (switched from 3.8 on 2026-12-01: 3.8 timed out), an env override of the code default in `src/integrations/gemini/index.js:7`; check `provider_calls.model` before any model fix. Eval budget is a $3 hard cap (held amounts count until RM1.2 releases them). `CHAT_DAILY_BUDGET_USD` (default 0.5) caps production chat per household per day.
-- **Flags**: every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). The names that were on in production at the 2026-11-15 import: `HOLDINGS_ENABLED`, `MEMORY_ENABLED`, `CHAT_ENABLED`, `CHAT_MODEL_ENABLED`, `SARVAM_OCR_ENABLED`, `POLICY_FACTS_ENABLED`, `REFERENCE_DATA_ENABLED`, `DOCUMENT_READBACK_ENABLED`. Later changes (router, memory-first, payments, view route, question bank) are not recorded here: RM0.2 reads the real list from the host (names and on/off only).
+- **Flags**: every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). On in production (read from the host 2026-12-07, #432): `CHAT_ADMISSION_FOCUS_ENABLED`, `CHAT_CASE_RETRIEVAL_ENABLED`, `CHAT_CLAUSE_VERDICT_ENABLED`, `CHAT_CONTACT_MEMBERS_ENABLED`, `CHAT_DEPENDS_CONTACT_ENABLED`, `CHAT_ENABLED`, `CHAT_LIMIT_DEPENDS_ENABLED`, `CHAT_MODEL_ENABLED`, `CHAT_PED_CONTEXT_ENABLED`, `CHAT_ROUTER_ENABLED`, `CHAT_VERDICT_ENABLED`, `DOCUMENT_READBACK_ENABLED`, `FSS_HANDOFF_ENABLED`, `HOLDINGS_ENABLED`, `MEMORY_ENABLED`, `PAYMENTS_ENABLED`, `POLICY_FACTS_ENABLED`, `REFERENCE_DATA_ENABLED`, `REVIEWED_TERMS_ENABLED`, `SARVAM_OCR_ENABLED`. Every other flag is not set, so off.
 - **Reference data on prod** (2026-11-15 import, owner approved): 61 insurers, 1,935 products, 274 UIN exports in the registry snapshot.
-- **Payments**: Razorpay, off unless `PAYMENTS_ENABLED=true`; the runbook says payments are on in production with live keys, and the live-versus-test question is still open in #291. No refunds by any path. Price and no-refund wording are FOR LEGAL REVIEW.
+- **Payments**: Razorpay, `PAYMENTS_ENABLED` on in production with live keys (read 2026-12-07, #432). No refunds by any path. Price and no-refund wording are FOR LEGAL REVIEW.
+- **Case cap**: `MAX_ACTIVE_CASES=1000` (raised 2026-12-06 after synthetic households filled the cap, #511).
 - **Not yet done**: the owner's real PDF walked end to end on production (RM6); a timed restore drill (RM0.3).
 
 ## 3. Architecture
@@ -43,6 +44,8 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 
 ## 4. Feature flags (all off unless exactly `true`)
 
+Production on/off as of 2026-12-07 is in §2; an "off" in a row below is the default.
+
 | Flag | Gates |
 |---|---|
 | `SARVAM_OCR_ENABLED` | OCR jobs through Sarvam |
@@ -64,6 +67,7 @@ Modular monolith, one database. Code map: `src/server` (routes, auth, host and o
 | `CHAT_LIMIT_DEPENDS_ENABLED` | Depends lead for room-rent-limit and co-payment questions whose cited insurer line defers to the schedule, a named plan or a zone/tier (VQ1); also per-plan pre-existing-disease wait lists and co-payment turns where the model found no value but the cited line defers (Q257); on in prod since 2026-12-06 |
 | `CHAT_FEEDBACK_ENABLED` | Thumbs feedback on chat answers (PUT /chat/turns/{id}/feedback), `answer_shown` / `answer_feedback` analytics and the once-per-adult NPS prompt (S5); exactly `true`, default off |
 | `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first; off |
+| `CHAT_DEPENDS_CONTACT_ENABLED` | Depends contact card: a Depends answer carries the holding's insurer contacts; off |
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding); chat reads the stored digest first |
 | `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over fact sentences; never stored |
 | `DOCUMENT_VIEW_ENABLED` | Owner-only PDF view route and quote highlight |
@@ -96,6 +100,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-07 | Prod flag list read from the host and recorded in §2 (#432): 20 flags on, Razorpay live, `MAX_ACTIVE_CASES=1000` |
 | 2026-12-06 | G3 paid rerun on prod `54ccd8a` (#506, #507, #509 deployed): v3 112/210 (flat), v2 114/210 (flat), 1 wrong verdict (E02-q07: co-pay that applies only from age 61 answered Yes for members aged 34 and 32), 2 overclaims (E06-q07, E13-q07); 4 rows gained, 4 lost (3 model variance, E15-q05 by owner choice); E18-E21 rerun after a Gemini balance refill; prod `MAX_ACTIVE_CASES` raised to 1000 (synthetic households filled the default 100, #511); spend about $0.69 |
 | 2026-12-06 | Prod deployed `54ccd8a` (#509: wording state `fss` when chat can read the linked FSS pack, closes #445); no migration, smoke passed |
 | 2026-12-06 | Prod deployed `f2eb060` (#506: per-plan pre-existing-disease waits and co-payment get a Depends lead with a reason) and `21d3b63` (#507: cosmetic exclusion No only on the exact standard Excl08 line with a plain ask, else Depends); no migration, smoke passed; replay on the saved 210 rows expects v3 113, 0 wrong verdicts (E15-q05 lost by owner choice) |
@@ -111,7 +116,6 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 | 2026-11-28/29 | #292 code-only question bank before the model router (off unless flag) |
 | 2026-11-28/29 | #290 chat T9: insurer line reach for lay and procedure questions; product UINs cut from wording windows |
 | 2026-11-28/29 | #288 Razorpay test-mode payments for the Rs 199 policy slot (migration 075); sandbox run and BFF counterpart open in #291 |
-| 2026-11-27 | Cover Memory sync (#277, #280): digest lines deduped against owner facts, own-PDF lines labelled, age bands, stale insurer contacts served, read-only render script |
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 
