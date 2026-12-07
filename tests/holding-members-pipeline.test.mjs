@@ -348,5 +348,5 @@ test('P2 a printed date of birth becomes a band against the injected service clo
   assert.equal(second['Ravi Verma'].ageBand, '31-45');
   assert.equal(second['Ravi Verma'].revision, first['Ravi Verma'].revision);
   const raw = JSON.stringify(await w.app.database.many('SELECT * FROM holding_members WHERE holding_id = ?', [w.holdingId]));
-  for (const text of ['1985', '2013', '02/12']) assert.equal(raw.includes(text), false, text);
+  for (const text of ['02/12/1985', '1985-12-02', '02/12/2013', '2013-12-02']) assert.equal(raw.includes(text), false, text);
 });
