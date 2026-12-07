@@ -42,7 +42,7 @@ import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-ru
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
 import { askedListedCondition, conditionListRow, listedConditionWait, listedWaitLead, waitTierLine } from '../../features/insurance-rules/listed-wait.js';
-import { copayEntryAge, isLimitAsk, limitDependsReason, roomRentNoLimit } from '../../features/insurance-rules/limit-depends.js';
+import { copayEntryAge, isLimitAsk, limitDependsReason, roomRentNoLimit, voluntaryCopayNo } from '../../features/insurance-rules/limit-depends.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -1707,16 +1707,50 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   text = `${hit.reason}\n\n${insurerPassageAnswer(shown, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: false })}`;
                 }
               }
+              // I513-Q07-R2: when every co-payment line the answer saw is voluntary/opted/optional AND the household's own schedule facts show no co-payment,
+              // code leads "No." with the printed voluntary clause as its C9 evidence, instead of Depends or not-found.
+              let voluntaryCopayHit = null;
+              if (clauseVerdictOn() && !verdictAsk && !codeVerdict && memoryAnswer === null && holdingLines.length === 0 && intent !== 'procedure_planning'
+                && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
+                && isLimitAsk(asked) === 'copay') {
+                const seenLines = [];
+                const seenText = new Set();
+                const copayPool = [...insurerModelLines, ...insurerLines];
+                if (copayPool.length === 0 && insurerWording && mayReadFacts && context.holdingIds.length > 0
+                  && context.facts.some(f => f.sourceTier === 'own_pdf' && /^copay/i.test(f.factKey))
+                  && await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds })) {
+                  const fetched = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: retrievalAsked, rawQuestion: message, limit: 10, mode: 'ranked' });
+                  copayPool.push(...fetched);
+                }
+                for (const item of copayPool) {
+                  if (!item?.line || seenText.has(item.line)) continue;
+                  seenText.add(item.line);
+                  seenLines.push({ ...item, tier: 'ida_wording' });
+                }
+                voluntaryCopayHit = voluntaryCopayNo({ lines: seenLines, ownFacts: context.facts, conflictKeys });
+                if (voluntaryCopayHit) {
+                  limitUnknown = null;
+                  if (answerSource !== 'model') {
+                    insurerLines = [voluntaryCopayHit.lineObj];
+                    showInsurerDeterministic = true;
+                    declinedAfterUnknown = false;
+                    usedFacts = [];
+                  } else if (!insurerPassages.some(item => usedChunks.includes(item.id) && item.line?.line === voluntaryCopayHit.clause)) {
+                    const matchedPassage = insurerPassages.find(item => item.line?.line === voluntaryCopayHit.clause);
+                    if (matchedPassage) usedChunks = [...usedChunks, matchedPassage.id];
+                  }
+                }
+              }
               // Q257 Q2-V: the PED wait question joins the limit shapes; only a per-plan wait list counts for it (see limit-depends.js).
               const limitTopic = isLimitAsk(asked, { ped: true });
-              const limitCited = answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix && holdingLines.length === 0
+              const limitCited = !voluntaryCopayHit && answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix && holdingLines.length === 0
                 && memoryAnswer === null && !LEADING_YES_NO.test(String(model?.text ?? '').trim()) && !/^(?:yes|no)\b/i.test(String(model?.text ?? '').trim().replace(/^no\s+(?=co-?\s?pay|room|limit|cap|deductible)/i, ''))
                 && limitTopic !== null ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line?.line ?? '') : [];
               // G3 E02-q07: a model "Yes" on a co-payment the cited wording prints only from an entry age becomes Depends with the age named (limit-depends.js).
-              const copayAge = !limitUnknown && answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix
+              const copayAge = !voluntaryCopayHit && !limitUnknown && answerSource === 'model' && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && !verdictAsk && !codeVerdict && !caseQuestion && !memberPrefix
                 && holdingLines.length === 0 && memoryAnswer === null && limitTopic === 'copay' && /^yes\b/i.test(String(model?.text ?? '').trim())
                 ? copayEntryAge(insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line?.line ?? '')) : null;
-              const limitDepends = limitUnknown ?? copayAge ?? (limitCited.length > 0 ? limitDependsReason(limitCited, { topic: limitTopic }) : null);
+              const limitDepends = voluntaryCopayHit ? null : (limitUnknown ?? copayAge ?? (limitCited.length > 0 ? limitDependsReason(limitCited, { topic: limitTopic }) : null));
               if (copayAge) {
                 const rest = String(text).trim().replace(/^yes\b[\s,.:;!-]*/i, '');
                 text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
@@ -1816,6 +1850,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true, addOn: item.addOn === true })),
                 ];
                 clauseHit = roomRentNoLimit({ evidence: roomEvidence, context: roomContext });
+              }
+              if (!clauseHit && voluntaryCopayHit && status === 'evidence_found') {
+                clauseHit = voluntaryCopayHit;
               }
               if (clauseHit) {
                 // REV404 F3: on the model path the body is always code's: the reason, then the printed clause the verdict was read from. Model text never sits
