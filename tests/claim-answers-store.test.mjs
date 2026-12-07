@@ -145,3 +145,30 @@ test('a cover kind answer sets kind_source to owner; govt primary needs a govern
   assert.equal((await db.one('SELECT claim_primary FROM policy_holdings WHERE id = ?', [a.holding.id])).claim_primary, false);
   assert.equal(await count(), 0, 'holding answers are columns, not memory facts');
 });
+
+// Review round 1 (#532), D2 and D4.
+test('(6) a revoked grant passed to setKind is 403 and the kind is unchanged', opts, async t => {
+  const { a, db, services, handle } = await world(t);
+  await insert(handle.pool, 'consent_grants', { id: 'pi-a-old', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
+  await services.consents.revoke({ grantId: 'pi-a-old', revokedByAdultId: a.adult, reason: 'synthetic' });
+  const call = grantId => services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: a.holding.id, kind: 'govt_scheme', consentGrantId: grantId });
+  for (const grantId of ['pi-a-old', undefined, 'consent-a', 'no-such-grant']) await assert.rejects(call(grantId), { code: 'CONSENT_REQUIRED', statusCode: 403 }, String(grantId));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: a.holding.id, primary: false, consentGrantId: 'pi-a-old' }), { code: 'CONSENT_REQUIRED', statusCode: 403 });
+  const row = await db.one('SELECT kind, kind_source, claim_primary FROM policy_holdings WHERE id = ?', [a.holding.id]);
+  assert.deepEqual([row.kind, row.kind_source !== 'owner', row.claim_primary], ['group_health', true, null]);
+});
+
+test('(7) revoking the profile_intake grant through the consent path erases the claim rows and resets an owner-set kind', opts, async t => {
+  const { a, db, services, tap, count } = await world(t);
+  await tap('claim.cover_kind', ['govt_scheme']);
+  await tap('claim.govt_primary', ['yes']);
+  await tap('claim.priority', ['money']);
+  await tap('claim.used_this_year', ['no']);
+  const before = await db.one('SELECT kind, kind_source, claim_primary FROM policy_holdings WHERE id = ?', [a.holding.id]);
+  assert.deepEqual([before.kind, before.kind_source, before.claim_primary], ['govt_scheme', 'owner', true]);
+  assert.equal(await count(`scope_key = 'claim'`), 2);
+  await services.consents.revoke({ grantId: a.grant, revokedByAdultId: a.adult, reason: 'synthetic' });
+  assert.equal(await count(`scope_key = 'claim'`), 0);
+  const after = await db.one('SELECT kind, kind_source, claim_primary FROM policy_holdings WHERE id = ?', [a.holding.id]);
+  assert.deepEqual([after.kind, after.kind_source, after.claim_primary], ['retail_health', 'default', null]);
+});

@@ -58,7 +58,8 @@ export function createClaimQuestionsService({ database, memoryFacts, policyHoldi
     return { kind: row.kind, kindSource: row.kind_source, claimPrimary: row.claim_primary ?? null };
   }
 
-  async function questions({ holding, adultId }) {
+  // The reads that decide what is offered, shared by questions() and answer() so a question that is not offered cannot be answered.
+  async function context({ holding, adultId }) {
     const state = await holdingState(holding);
     const engineKind = ENGINE_KIND_OF[state.kind] ?? null;
     const householdKinds = new Set((await database.many('SELECT kind FROM policy_holdings WHERE household_id = ?', [holding.householdId])).map(row => ENGINE_KIND_OF[row.kind]).filter(Boolean));
@@ -74,18 +75,27 @@ export function createClaimQuestionsService({ database, memoryFacts, policyHoldi
         .find(f => f.tier === 'user_declaration' && f.factKey === item.slot.factKey && f.scopeKey === CLAIM_SCOPE_KEY && f.status === 'user_confirmed');
       if (fact) answers.set(item.id, optionIdsOf(fact.value));
     }
+    return { state, engineKind, householdKinds, answers, own };
+  }
+
+  // True when the item is for this holding's kind (per-cover) or for a kind the household holds (household), and a band's parent holds its trigger.
+  function isOffered(item, { engineKind, householdKinds, answers }) {
+    const household = item.slot.memberScope === 'household';
+    if (household ? !item.kinds.some(kind => householdKinds.has(kind)) : !(engineKind && item.kinds.includes(engineKind))) return false;
+    const links = PARENTS.get(item.id);
+    return !links || links.some(({ parent, trigger }) => answers.get(parent)?.includes(trigger));
+  }
+
+  async function questions({ holding, adultId }) {
+    const ctx = await context({ holding, adultId });
+    const { state, engineKind, answers, own } = ctx;
     const hasReading = keys => own.facts.some(f => keys.includes(f.factKey) && f.scopeKey === '' && USABLE_STATUSES.has(f.status));
 
     const ids = [];
     if (state.kindSource !== 'owner') ids.push('claim.cover_kind');
     if (engineKind === 'govt' && state.claimPrimary === null) ids.push('claim.govt_primary');
     for (const item of CLAIM_CATALOGUE_V1) {
-      const household = item.slot.memberScope === 'household';
-      if (household ? !item.kinds.some(kind => householdKinds.has(kind)) : !(engineKind && item.kinds.includes(engineKind))) continue;
-      if (answers.has(item.id)) continue;
-      const links = PARENTS.get(item.id);
-      // A band is offered only after its parent was answered with the trigger option.
-      if (links && !links.some(({ parent, trigger }) => answers.get(parent)?.includes(trigger))) continue;
+      if (!isOffered(item, ctx) || answers.has(item.id)) continue;
       const readingKeys = READING_KEYS_OF[item.slot.factKey];
       if (readingKeys && hasReading(readingKeys)) continue;
       ids.push(item.id);
@@ -99,6 +109,8 @@ export function createClaimQuestionsService({ database, memoryFacts, policyHoldi
 
   async function answer({ holding, adultId, body }) {
     if (body === null || typeof body !== 'object' || Array.isArray(body)) throw invalid('The body must be an object.', 'INTAKE_REQUEST_INVALID');
+    // The grant is always the acting adult's own setup grant; a client-named one is refused so the consent card and the write cannot disagree.
+    if (body.consentGrantId !== undefined) throw invalid('consentGrantId is not accepted here.');
     // No claim question is per member; a falsy-but-present memberId (0, '') must not slip past the recorders' truthiness test.
     if (body.memberId !== undefined && body.memberId !== null) throw invalid('This question is not per member.');
     const isHoldingQuestion = CLAIM_HOLDING_QUESTIONS.some(item => item.id === body.questionId);
@@ -108,6 +120,11 @@ export function createClaimQuestionsService({ database, memoryFacts, policyHoldi
         questionId: body.questionId, memberId: null, optionIds: body.optionIds, catalogueVersion: body.catalogueVersion,
         catalogue: CLAIM_CATALOGUE_V1, expectedVersion: CLAIM_CATALOGUE_VERSION,
       });
+    // A question that questions() would not offer is refused before any consent lookup or write: wrong cover kind, a household kind not held, or a band without its trigger.
+    if (!isHoldingQuestion) {
+      const item = CLAIM_CATALOGUE_V1.find(entry => entry.id === recorded.questionId);
+      if (!isOffered(item, await context({ holding, adultId }))) throw invalid('This question is not available for this cover.');
+    }
     const stores = isHoldingQuestion ? recorded.value !== null : recorded.writeMemoryRow;
     const status = stores ? 'user_confirmed' : 'unknown';
     if (!stores) return { questionId: body.questionId, status, stored: false, followupsActivated: [] };
@@ -120,8 +137,8 @@ export function createClaimQuestionsService({ database, memoryFacts, policyHoldi
     if (!consentGrantId) throw Object.assign(new Error('Consent is required before this answer can be stored.'), { code: 'CONSENT_REQUIRED', statusCode: 403 });
 
     if (isHoldingQuestion) {
-      if (recorded.questionId === 'claim.cover_kind') await policyHoldings.setKind({ householdId: holding.householdId, adultId, holdingId: holding.id, kind: recorded.value });
-      else await policyHoldings.setPrimary({ householdId: holding.householdId, adultId, holdingId: holding.id, primary: recorded.value });
+      if (recorded.questionId === 'claim.cover_kind') await policyHoldings.setKind({ householdId: holding.householdId, adultId, holdingId: holding.id, kind: recorded.value, consentGrantId });
+      else await policyHoldings.setPrimary({ householdId: holding.householdId, adultId, holdingId: holding.id, primary: recorded.value, consentGrantId });
       return { questionId: recorded.questionId, status, stored: true, followupsActivated: [] };
     }
     const result = await memoryFacts.insertFact({

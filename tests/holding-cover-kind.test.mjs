@@ -26,7 +26,10 @@ async function world(t) {
   const b = await seedWorld(pool, 'b');
   // A second document and a third holding in household a, for the one-primary-per-household proofs.
   await insert(pool, 'document_uploads', { id: 'document-a2', household_id: a.household, case_id: a.case, uploaded_by_adult_id: a.adult, consent_grant_id: a.consent });
+  // The owner writes setKind and setPrimary need the household's profile_intake grant (D2 of the #532 review).
   for (const w of [a, b]) {
+    w.grant = `pi-${w.household.split('-')[1]}`;
+    await insert(pool, 'consent_grants', { id: w.grant, household_id: w.household, subject_adult_id: w.adult, purpose: 'profile_intake' });
     w.holding = (await services.policyHoldings.create({ householdId: w.household, adultId: w.adult, documentId: w.document, kind: 'retail_health', policyId: w.policy })).id;
   }
   const second = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: 'document-a2', kind: 'retail_health' });
@@ -36,16 +39,16 @@ async function world(t) {
 
 test('(a) govt_scheme is accepted as a kind and govt is rejected', opts, async t => {
   const { services, pool, a, row } = await world(t);
-  const held = await services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: a.holding, kind: 'govt_scheme' });
+  const held = await services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, kind: 'govt_scheme' });
   assert.equal(held.kind, 'govt_scheme');
   assert.equal((await row(a.holding)).kind, 'govt_scheme');
   await assertConstraintRejects(pool.query(`UPDATE policy_holdings SET kind = 'govt' WHERE id = $1`, [a.holding]), CHECK_VIOLATION);
-  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: a.holding, kind: 'govt' }), code('INVALID_REQUEST'));
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, kind: 'govt' }), code('INVALID_REQUEST'));
 });
 
 test('(b) claim_primary true on a group_health row fails the CHECK; false and NULL pass', opts, async t => {
   const { services, pool, a } = await world(t);
-  await services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: a.holding, kind: 'group_health' });
+  await services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, kind: 'group_health' });
   await assertConstraintRejects(pool.query('UPDATE policy_holdings SET claim_primary = true WHERE id = $1', [a.holding]), CHECK_VIOLATION);
   await pool.query('UPDATE policy_holdings SET claim_primary = false WHERE id = $1', [a.holding]);
   await pool.query('UPDATE policy_holdings SET claim_primary = NULL WHERE id = $1', [a.holding]);
@@ -54,7 +57,7 @@ test('(b) claim_primary true on a group_health row fails the CHECK; false and NU
 test('(c) a second TRUE in one household fails the unique index; a TRUE in another household passes', opts, async t => {
   const { services, pool, a, b, second } = await world(t);
   for (const [w, id] of [[a, a.holding], [a, second], [b, b.holding]]) {
-    await services.policyHoldings.setKind({ householdId: w.household, adultId: w.adult, holdingId: id, kind: 'govt_scheme' });
+    await services.policyHoldings.setKind({ householdId: w.household, consentGrantId: w.grant, adultId: w.adult, holdingId: id, kind: 'govt_scheme' });
   }
   await pool.query('UPDATE policy_holdings SET claim_primary = true WHERE id = $1', [a.holding]);
   await assertConstraintRejects(pool.query('UPDATE policy_holdings SET claim_primary = true WHERE id = $1', [second]), UNIQUE_VIOLATION);
@@ -63,10 +66,10 @@ test('(c) a second TRUE in one household fails the unique index; a TRUE in anoth
 
 test('(d) setPrimary(true) clears the previous TRUE of the household and writes an audit event', opts, async t => {
   const { services, pool, a, second, row } = await world(t);
-  for (const id of [a.holding, second]) await services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: id, kind: 'govt_scheme' });
-  await services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: a.holding, primary: true });
+  for (const id of [a.holding, second]) await services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: id, kind: 'govt_scheme' });
+  await services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, primary: true });
   assert.equal((await row(a.holding)).claim_primary, true);
-  const moved = await services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: second, primary: true });
+  const moved = await services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: second, primary: true });
   assert.equal(moved.claimPrimary, true);
   assert.equal((await row(a.holding)).claim_primary, false);
   assert.equal((await row(second)).claim_primary, true);
@@ -76,9 +79,9 @@ test('(d) setPrimary(true) clears the previous TRUE of the household and writes 
 
 test('(e) setKind away from govt_scheme nulls the primary; setKind to govt_scheme keeps it', opts, async t => {
   const { services, a, row } = await world(t);
-  const call = kind => services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: a.holding, kind });
+  const call = kind => services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, kind });
   await call('govt_scheme');
-  await services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: a.holding, primary: true });
+  await services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, primary: true });
   const kept = await call('govt_scheme');
   assert.equal(kept.claimPrimary, true);
   assert.equal((await row(a.holding)).kind_source, 'owner');
@@ -89,7 +92,7 @@ test('(e) setKind away from govt_scheme nulls the primary; setKind to govt_schem
 
 test('(f) setPrimary on a retail row gives 400 HOLDING_INPUT_INVALID', opts, async t => {
   const { services, a } = await world(t);
-  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: a.holding, primary: true }),
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, primary: true }),
     error => { assert.equal(error.code, 'HOLDING_INPUT_INVALID'); assert.equal(error.statusCode, 400); return true; });
 });
 
@@ -97,25 +100,25 @@ test('(g) a non-owner and a foreign household both get 404, for setKind and setP
   const { services, a, b } = await world(t);
   const notFound = error => { assert.equal(error.statusCode, 404); return true; };
   // Adult b has no access to household a.
-  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: b.adult, holdingId: a.holding, kind: 'govt_scheme' }), notFound);
-  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: b.adult, holdingId: a.holding, primary: false }), notFound);
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: b.adult, holdingId: a.holding, kind: 'govt_scheme' }), notFound);
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: b.adult, holdingId: a.holding, primary: false }), notFound);
   // Adult a with a holding of household b: same 404 as a missing holding.
-  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: b.holding, kind: 'govt_scheme' }), code('HOLDING_NOT_FOUND'));
-  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: a.adult, holdingId: b.holding, primary: false }), code('HOLDING_NOT_FOUND'));
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: b.holding, kind: 'govt_scheme' }), code('HOLDING_NOT_FOUND'));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: b.holding, primary: false }), code('HOLDING_NOT_FOUND'));
 });
 
 test('(g2) a viewer of the same household cannot write: 404 HOUSEHOLD_NOT_FOUND, as household-repository requireAccess answers', opts, async t => {
   const { services, pool, a } = await world(t);
   await insert(pool, 'adult_users', { id: 'adult-viewer' });
   await insert(pool, 'household_roles', { id: 'role-viewer', household_id: a.household, adult_user_id: 'adult-viewer', role: 'viewer' });
-  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, kind: 'govt_scheme' }), code('HOUSEHOLD_NOT_FOUND'));
-  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: 'adult-viewer', holdingId: a.holding, primary: false }), code('HOUSEHOLD_NOT_FOUND'));
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: 'adult-viewer', holdingId: a.holding, kind: 'govt_scheme' }), code('HOUSEHOLD_NOT_FOUND'));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: 'adult-viewer', holdingId: a.holding, primary: false }), code('HOUSEHOLD_NOT_FOUND'));
 });
 
 test('(l) setKind and setPrimary with a null adult throw INVALID_REQUEST', opts, async t => {
   const { services, a } = await world(t);
-  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, adultId: null, holdingId: a.holding, kind: 'govt_scheme' }), code('INVALID_REQUEST'));
-  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, adultId: null, holdingId: a.holding, primary: false }), code('INVALID_REQUEST'));
+  await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: null, holdingId: a.holding, kind: 'govt_scheme' }), code('INVALID_REQUEST'));
+  await assert.rejects(services.policyHoldings.setPrimary({ householdId: a.household, consentGrantId: a.grant, adultId: null, holdingId: a.holding, primary: false }), code('INVALID_REQUEST'));
 });
 
 test('(h) seed: a group_health case tag gives group_health/upload_tag; personal_health keeps retail with upload_tag; an untagged upload gives retail_health/default', opts, async t => {
@@ -150,7 +153,7 @@ test('(j) the backfill touches only rows still at kind_source default', opts, as
   const { services, pool, a, b, second, row } = await world(t);
   await pool.query(`UPDATE service_cases SET policy_type = 'group_health' WHERE id IN ($1, $2)`, [a.case, b.case]);
   // a.holding: owner-set retail stays retail. second: default, same case as a.holding. b.holding: default.
-  await services.policyHoldings.setKind({ householdId: a.household, adultId: a.adult, holdingId: a.holding, kind: 'retail_health' });
+  await services.policyHoldings.setKind({ householdId: a.household, consentGrantId: a.grant, adultId: a.adult, holdingId: a.holding, kind: 'retail_health' });
   await pool.query(migrationSql);
   assert.deepEqual(await row(a.holding), { kind: 'retail_health', kind_source: 'owner', claim_primary: null });
   assert.deepEqual(await row(second), { kind: 'group_health', kind_source: 'upload_tag', claim_primary: null });

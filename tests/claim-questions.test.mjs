@@ -19,7 +19,7 @@ const GROUP_FIRST_FOUR = ['claim.group.ped_day_one', 'claim.group.maternity_day_
 
 // A holding row plus a memory-fact list. listCurrent mirrors the real filters (holding, key list, tier); insertFact replaces the slot.
 function harness({ kind = 'group_health', kindSource = 'default', claimPrimary = null, grant = 'grant-1', otherKinds = [], facts = [] } = {}) {
-  const state = { kind, kindSource, claimPrimary, facts: [...facts], inserted: [], kindCalls: [], primaryCalls: [] };
+  const state = { kind, kindSource, claimPrimary, facts: [...facts], inserted: [], kindCalls: [], primaryCalls: [], kindGrants: [], primaryGrants: [] };
   const holding = { id: 'holding-1', householdId: 'household-1' };
   const database = {
     async one(sql) {
@@ -43,8 +43,8 @@ function harness({ kind = 'group_health', kindSource = 'default', claimPrimary =
     },
   };
   const policyHoldings = {
-    async setKind({ kind: next }) { state.kindCalls.push(next); state.kind = next; state.kindSource = 'owner'; if (next !== 'govt_scheme') state.claimPrimary = null; },
-    async setPrimary({ primary }) { state.primaryCalls.push(primary); state.claimPrimary = primary; },
+    async setKind({ kind: next, consentGrantId }) { state.kindGrants.push(consentGrantId); state.kindCalls.push(next); state.kind = next; state.kindSource = 'owner'; if (next !== 'govt_scheme') state.claimPrimary = null; },
+    async setPrimary({ primary, consentGrantId }) { state.primaryGrants.push(consentGrantId); state.primaryCalls.push(primary); state.claimPrimary = primary; },
   };
   const grantLookups = [];
   const service = createClaimQuestionsService({ database, memoryFacts, policyHoldings, clock: () => new Date('2026-12-07T00:00:00Z'), findGrant: async (_db, query) => { grantLookups.push(query); return grant; } });
@@ -352,4 +352,68 @@ test('claim routes: no grant is 403 for a memory item and a holding item; not su
   assert.ok(listed.body.questions.some(entry => entry.questionId === 'claim.group.copay'));
   const stored = await granted.post('/api/v1/holdings/holding-1/claim-answers', bodyOf('claim.group.copay', ['yes']));
   assert.deepEqual([stored.status, stored.body.stored], [200, true]);
+});
+
+// Review round 1 (#532): D1 offered-only answers, D3 no client-named grant, D2 grant passed on to the holding writes.
+const nothingWritten = w => w.state.inserted.length + w.state.kindCalls.length + w.state.primaryCalls.length;
+
+test('(1) a retail holding refuses every group-only item with 400, before the grant lookup and with no write', async () => {
+  const w = harness({ kind: 'retail_health', kindSource: 'owner' });
+  const groupOnly = CLAIM_CATALOGUE_V1.filter(item => item.slot.memberScope !== 'household' && item.kinds.length === 1 && item.kinds[0] === 'group');
+  assert.ok(groupOnly.length >= 8);
+  for (const item of groupOnly) {
+    const optionId = item.input.options.find(option => option.id !== 'not_sure').id;
+    await assert.rejects(w.tap(item.id, [optionId]), { code: 'QUESTION_ANSWER_INVALID', statusCode: 400 }, item.id);
+  }
+  // not sure is refused the same way: the question is not offered.
+  await assert.rejects(w.tap('claim.group.copay', ['not_sure']), { code: 'QUESTION_ANSWER_INVALID' });
+  assert.equal(nothingWritten(w), 0);
+  assert.equal(w.grantLookups.length, 0);
+  // A top-up only item on a retail holding, and a retail-or-top-up item on a govt holding.
+  await assert.rejects(w.tap('claim.top_up_deductible', ['inr_300000']), { code: 'QUESTION_ANSWER_INVALID' });
+  await assert.rejects(harness({ kind: 'govt_scheme', kindSource: 'owner' }).tap('claim.cb_amount', ['inr_0']), { code: 'QUESTION_ANSWER_INVALID' });
+});
+
+test('(2) a band with no trigger answer, or the wrong trigger answer, is 400; with the trigger it is stored', async () => {
+  const w = harness({ kind: 'group_health' });
+  for (const [band, bandOption] of [['claim.group.ped_wait_band', 'months_12'], ['claim.group.maternity_wait_band', 'months_9'], ['claim.group.room_cap_band', 'inr_3000'], ['claim.group.copay_band', 'pct_10'], ['claim.si_left_band', 'half']]) {
+    await assert.rejects(w.tap(band, [bandOption]), { code: 'QUESTION_ANSWER_INVALID', statusCode: 400 }, band);
+  }
+  await w.tap('claim.group.ped_day_one', ['yes']);
+  await assert.rejects(w.tap('claim.group.ped_wait_band', ['months_12']), { code: 'QUESTION_ANSWER_INVALID' }, 'yes does not open the band');
+  assert.equal(w.state.inserted.length, 1);
+  await w.tap('claim.group.ped_day_one', ['no']);
+  assert.equal((await w.tap('claim.group.ped_wait_band', ['months_12'])).stored, true);
+});
+
+test('(3) a household group.exit answer with no group holding is 400; with a group holding elsewhere it is stored', async () => {
+  const retail = harness({ kind: 'retail_health', kindSource: 'owner' });
+  await assert.rejects(retail.tap('claim.group.exit', ['months_3']), { code: 'QUESTION_ANSWER_INVALID', statusCode: 400 });
+  assert.equal(nothingWritten(retail), 0);
+  const withGroup = harness({ kind: 'retail_health', kindSource: 'owner', otherKinds: ['group_health'] });
+  assert.equal((await withGroup.tap('claim.group.exit', ['months_3'])).stored, true);
+  // A critical-illness-only household has no engine kind at all: even priority is refused.
+  await assert.rejects(harness({ kind: 'critical_illness' }).tap('claim.priority', ['money']), { code: 'QUESTION_ANSWER_INVALID' });
+});
+
+test('(4) a consentGrantId in the body is 400 for a memory item and a holding item, even when null', async () => {
+  const w = harness();
+  for (const questionId of ['claim.group.copay', 'claim.cover_kind']) {
+    for (const consentGrantId of ['grant-1', null, '']) {
+      await assert.rejects(w.service.answer({ holding: w.holding, adultId: 'adult-1', body: { questionId, optionIds: ['yes'], catalogueVersion: CLAIM_CATALOGUE_VERSION, consentGrantId } }),
+        { code: 'QUESTION_ANSWER_INVALID', statusCode: 400, message: 'consentGrantId is not accepted here.' });
+    }
+  }
+  assert.equal(nothingWritten(w), 0);
+  assert.equal(w.grantLookups.length, 0);
+});
+
+test('(5) with the grant lookup empty a holding question is 403 with no setKind or setPrimary call; with a grant it is passed on', async () => {
+  const none = harness({ grant: null });
+  await assert.rejects(none.tap('claim.cover_kind', ['top_up']), { code: 'CONSENT_REQUIRED', statusCode: 403 });
+  assert.deepEqual(none.state.kindCalls, []);
+  const govt = harness({ kind: 'govt_scheme', kindSource: 'owner', grant: 'grant-9' });
+  await govt.tap('claim.govt_primary', ['yes']);
+  await govt.tap('claim.cover_kind', ['govt_scheme']);
+  assert.deepEqual([govt.state.primaryGrants, govt.state.kindGrants], [['grant-9'], ['grant-9']]);
 });

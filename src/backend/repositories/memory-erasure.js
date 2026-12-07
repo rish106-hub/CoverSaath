@@ -137,6 +137,10 @@ export async function eraseMemoryForConsentGrant(db, { householdId, consentGrant
   counts.chunks = count(await db.run('DELETE FROM memory_chunks WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
   counts.dues = count(await db.run('DELETE FROM premium_dues WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
   counts.payments = count(await db.run('DELETE FROM premium_payments WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
+  // WHY: an owner-set cover kind hints at employment and was written under a profile grant; revoking any grant of the household resets it, so it is asked
+  // again (conservative; no grant column on policy_holdings).
+  await db.run(`UPDATE policy_holdings SET kind = 'retail_health', kind_source = 'default', claim_primary = NULL, updated_at = ?
+    WHERE household_id = ? AND kind_source = 'owner'`, [new Date().toISOString(), householdId]);
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
   if (linkedIds.length > 0) counts.facts += count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND id = ANY(CAST(? AS text[]))', [householdId, linkedIds]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId]));
