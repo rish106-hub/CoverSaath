@@ -130,9 +130,41 @@ export const POLICY_FACT_KEYS = Object.freeze([
   // it sits under the fixed scope key 'listed' and is read only by holding setup and the member answer (src/features/holding-setup/listed-disputes.js).
   // FOR LEGAL REVIEW: the label.
   memory('listed_condition_disputed', 'text', 'none', 'declarations', 'Which conditions printed on the schedule does this person say do not apply?', 'household_declaration'),
+  // ---- Claim-route keys (#501 T2). FOR LEGAL REVIEW: every label.
+  // Product terms read from the wording, never asked of the household (a household cannot declare a product term).
+  memory('ncb_on_claim', 'enum', 'none', 'bonus', 'What happens to the no-claim bonus after a claim?', 'product_term'),
+  memory('ncb_reduction_percent', 'percent', 'basis_points', 'bonus', 'By how much is the no-claim bonus reduced after a claim?', 'product_term'),
+  memory('room_rent_proportional', 'bool', 'none', 'limits', 'Is the bill cut in proportion when the room costs more than the limit?', 'product_term'),
+  // Household answers, stored as user_declaration rows under the fixed scope key 'claim' (they stay out of fact lists and chat).
+  // Where a reading of the same term exists, the reading wins; these only fill a gap.
+  memory('claim_priority', 'enum', 'none', 'claims', 'In a claim, what matters most to you?', 'household_declaration'),
+  memory('claim_cash_comfort', 'enum', 'none', 'claims', 'How much could you pay from your own pocket for a hospital stay and claim back later?', 'household_declaration'),
+  memory('claim_group_exit', 'enum', 'none', 'claims', 'Are you likely to leave your employer within the next year?', 'household_declaration'),
+  memory('claim_ped_day_one', 'bool', 'none', 'claims', 'Does this cover pay for existing illnesses from day one?', 'household_declaration'),
+  memory('claim_ped_wait_band', 'enum', 'none', 'claims', 'How long is the wait for existing illnesses on this cover?', 'household_declaration'),
+  memory('claim_maternity_day_one', 'bool', 'none', 'claims', 'Does this cover pay for maternity from day one?', 'household_declaration'),
+  memory('claim_maternity_wait_band', 'enum', 'none', 'claims', 'How long is the wait for maternity on this cover?', 'household_declaration'),
+  memory('claim_room_limit_applies', 'bool', 'none', 'claims', 'Does this cover limit the room rent?', 'household_declaration'),
+  memory('claim_room_cap_band', 'enum', 'none', 'claims', 'What is the room rent limit on this cover?', 'household_declaration'),
+  memory('claim_copay_applies', 'bool', 'none', 'claims', 'Do you pay a share of every claim on this cover?', 'household_declaration'),
+  memory('claim_copay_band', 'enum', 'none', 'claims', 'What share of every claim do you pay on this cover?', 'household_declaration'),
+  memory('claim_used_this_year', 'bool', 'none', 'claims', 'Have you made a claim on this cover this policy year?', 'household_declaration'),
+  memory('claim_si_left_band', 'enum', 'none', 'claims', 'How much of the sum insured is left this year?', 'household_declaration'),
+  memory('claim_cb_amount_band', 'enum', 'none', 'claims', 'How much bonus has this cover built up?', 'household_declaration'),
+  memory('claim_top_up_deductible', 'enum', 'none', 'claims', 'What is the deductible on this top-up cover?', 'household_declaration'),
+  // A sealed list of the owner's cashless answers per hospital, written by the claim-input service (T3), never by a tap.
+  memory('claim_cashless_here', 'text', 'none', 'claims', 'Is cashless available at this hospital on this cover?', 'household_declaration'),
 ]);
 
 export const POLICY_FACT_KEY_NAMES = Object.freeze(POLICY_FACT_KEYS.map(entry => entry.key));
+
+// The household's claim answers. They sit under the fixed scope key 'claim' and are read only by the claim-input adapter, so the fact
+// lists and the "not yet known" key list leave them out.
+export const CLAIM_INPUT_FACT_KEYS = Object.freeze([
+  'claim_priority', 'claim_cash_comfort', 'claim_group_exit', 'claim_ped_day_one', 'claim_ped_wait_band', 'claim_maternity_day_one',
+  'claim_maternity_wait_band', 'claim_room_limit_applies', 'claim_room_cap_band', 'claim_copay_applies', 'claim_copay_band', 'claim_used_this_year',
+  'claim_si_left_band', 'claim_cb_amount_band', 'claim_top_up_deductible', 'claim_cashless_here',
+]);
 const BY_KEY = new Map(POLICY_FACT_KEYS.map(entry => [entry.key, entry]));
 
 export const isPolicyFactKey = name => typeof name === 'string' && BY_KEY.has(name);

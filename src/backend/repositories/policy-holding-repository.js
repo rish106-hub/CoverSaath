@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
-import { LIST_LIMIT, fail, invalid, requirePerson, str } from './holdings-common.js';
+import { LIST_LIMIT, fail, invalid, requireGrant, requirePerson, str } from './holdings-common.js';
 import { HOLDING_CREATE_FAILED, HOLDING_CREATE_JOB_KIND, HOLDING_JOB_KIND_LIST, HOLDING_STATUSES } from '../../contracts/holdings.js';
 import { ERASED_NAME } from '../../contracts/data-lifecycle.js';
 import { eraseDigestsForHoldings } from './memory-erasure.js';
@@ -219,13 +219,15 @@ export class PolicyHoldingRepository {
    * The owner sets the cover kind of a holding (#501). The kind becomes owner-confirmed (kind_source 'owner'). A claim-primary flag only makes
    * sense on a government scheme, so any other kind clears it to NULL (not asked); a government scheme keeps it.
    */
-  async setKind({ householdId, adultId, holdingId, kind }) {
+  async setKind({ householdId, adultId, holdingId, kind, consentGrantId }) {
     // Owner write only: a null adult (a job) is refused here, because #access skips the role check for it.
     if (!adultId) throw invalid('adultId is required.');
     if (!HOLDING_KINDS.includes(kind)) invalid('kind is invalid.');
     const db = this.database;
     return db.transaction(async () => {
       await this.#access(householdId, adultId, true);
+      // An owner-set cover kind hints at employment, so it is written only under a current profile_intake grant of this adult.
+      await requireGrant(db, { householdId, grantId: consentGrantId, purpose: 'profile_intake', subjectAdultId: adultId, now: this.clock().toISOString() });
       const row = await db.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ? FOR UPDATE', [str(holdingId, 'holdingId'), householdId]);
       if (!row) notFound();
       await db.run(`UPDATE policy_holdings SET kind = ?, kind_source = 'owner', claim_primary = CASE WHEN ? = 'govt_scheme' THEN claim_primary ELSE NULL END, updated_at = ?
@@ -242,13 +244,14 @@ export class PolicyHoldingRepository {
    * The owner marks a government scheme as the one the family claims first (true) or not (false). Only a government scheme can carry the flag.
    * Setting true clears the previous true of the household in the same transaction, because the unique index allows only one.
    */
-  async setPrimary({ householdId, adultId, holdingId, primary }) {
+  async setPrimary({ householdId, adultId, holdingId, primary, consentGrantId }) {
     // Owner write only: a null adult (a job) is refused here, because #access skips the role check for it.
     if (!adultId) throw invalid('adultId is required.');
     if (typeof primary !== 'boolean') invalid('primary must be true or false.');
     const db = this.database;
     return db.transaction(async () => {
       await this.#access(householdId, adultId, true);
+      await requireGrant(db, { householdId, grantId: consentGrantId, purpose: 'profile_intake', subjectAdultId: adultId, now: this.clock().toISOString() });
       const row = await db.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ? FOR UPDATE', [str(holdingId, 'holdingId'), householdId]);
       if (!row) notFound();
       if (row.kind !== 'govt_scheme') fail('HOLDING_INPUT_INVALID', 'primary needs a government scheme.', 400);
