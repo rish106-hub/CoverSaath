@@ -367,7 +367,7 @@
    "expect": {
     "verdict": "not_covered",
     "include": [
-     "No. The insurer's wording lists this as a standard exclusion (Excl17, page 38). It is covered only if your plan includes an optional infertility cover."
+     "No. The insurer's wording lists this as a standard exclusion (Excl17, page 38). It is excluded unless your plan includes an optional infertility cover."
     ],
     "exclude": []
    },
@@ -1989,7 +1989,7 @@
    "expect": {
     "verdict": "not_covered",
     "include": [
-     "No. The insurer's wording lists this as a standard exclusion (Excl17, page 63). It is covered only if your plan includes an optional infertility cover."
+     "No. The insurer's wording lists this as a standard exclusion (Excl17, page 63). It is excluded unless your plan includes an optional infertility cover."
     ],
     "exclude": []
    },
