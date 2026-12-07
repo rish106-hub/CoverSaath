@@ -88,6 +88,28 @@ test('an acted-on standalone holding is not removed: coded 409, nothing changes'
   assert.equal(await n(app, 'SELECT count(*) AS n FROM holding_documents'), 0);
 });
 
+test('#534 m3: a standalone holding whose cover kind the owner set is acted on: coded 409, kind kept', opts, async t => {
+  const { app, s, wordingId, list, link } = await world(t);
+  const holdings = (await list()).holdings;
+  const standalone = holdings.find(item => item.documentId === wordingId);
+  await app.database.run("UPDATE policy_holdings SET kind = 'group_health', kind_source = 'owner' WHERE id = ?", [standalone.id]);
+  const refused = await link(holdings.find(item => item.documentId === s.documentId).id, wordingId);
+  assert.equal(refused.status, 409);
+  assert.equal(refused.data.error?.code ?? refused.data.code, 'HOLDING_DOCUMENT_HAS_HOLDING', JSON.stringify(refused.data));
+  assert.equal((await list()).holdings.length, 2);
+  assert.equal((await app.database.one('SELECT kind_source FROM policy_holdings WHERE id = ?', [standalone.id])).kind_source, 'owner');
+});
+
+test('#534 m3 must-stay: a kind taken from the upload tag is not owner work: the standalone holding is still absorbed', opts, async t => {
+  const { app, s, wordingId, list, link } = await world(t);
+  const holdings = (await list()).holdings;
+  const standalone = holdings.find(item => item.documentId === wordingId);
+  await app.database.run("UPDATE policy_holdings SET kind_source = 'upload_tag' WHERE id = ?", [standalone.id]);
+  const linked = await link(holdings.find(item => item.documentId === s.documentId).id, wordingId);
+  assert.ok(linked.status >= 200 && linked.status < 300, JSON.stringify(linked.data));
+  assert.equal((await list()).holdings.length, 1);
+});
+
 test('a standalone holding with an owner chat thread is acted on too', opts, async t => {
   const { app, s, wordingId, list, link } = await world(t);
   const holdings = (await list()).holdings;

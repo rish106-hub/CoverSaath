@@ -200,6 +200,18 @@ const KNOWN08_LINES = new Set([
   '4.2.1. we will pay the expenses incurred by you on treatment (naturally this excludes expenses not linked to treatment like food, beverage, toiletries and cosmetics)',
 ]);
 const knownLine08 = clause => KNOWN08_LINES.has(flat(clause).replace(/^(?:[•*–-]\s*|\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+)/, '').replace(/[.;:\s]+$/, ''));
+// I513-R9: whole AYUSH cover rows that print no cover verb (benefit-table rows "AYUSH Cover | Covered up to full Sum Insured", "AYUSH Treatment |
+// Actuals up to Sum Insured") or name AYUSH inside a whole-policy cover line. Closed whole-line forms only (list marker and end stop removed, nothing
+// else): a row with a sub-limit, a percent, "not covered", a waiting period or a second treatment never matches, so it keeps today's reading. Each
+// reads as an umbrella Yes, so the umbrella veto below still runs over every other AYUSH line the answer saw. FOR LEGAL REVIEW: the limit is user-visible.
+const AYUSH_COVER_ROWS = Object.freeze([
+  { form: /^ayush (?:cover|treatment|benefit) (?:covered up ?to (?:the )?full sum insured|actuals up ?to (?:the )?sum insured)$/, limit: ', up to the sum insured' },
+  { form: /^this policy covers allopathic and ayush treatments taken in india only$/, limit: ', for treatment taken in India' },
+]);
+const ayushCoverRow = clause => {
+  const line = flat(clause).replace(/^(?:[•*–-]\s*|\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+)/, '').replace(/[.;:\s]+$/, '');
+  return AYUSH_COVER_ROWS.find(row => row.form.test(line)) ?? null;
+};
 const knownLineAyush = text => KNOWN_AYUSH_LINES.has(flat(text).replace(/^(?:[•*–-]\s*|\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+)/, '').replace(/[.;:\s]+$/, ''));
 // A same-topic line may stay beside an Excl08 No only if it is the exact standard sentence (coded or not) or a known whole line.
 const quietLine08 = clause => exact08(clause) || (!EXCLUSION_CODE.test(clause) && standardText(clause)?.code === '08') || knownLine08(clause);
@@ -446,6 +458,9 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
   // WHY: an ask for two benefits ("AYUSH domiciliary") cannot be answered by a line that names one or both with one shared verb.
   if (NAMED_BENEFITS.filter(item => item.ask.test(`${ask} ${ownAsk}`)).length > 1) return { undecided: true };
   const benefit = NAMED_BENEFITS.find(item => item.ask.test(ask) && item.line.test(clause));
+  // I513-R9: a whole AYUSH cover row (closed forms above) on a plain base-plan line is an umbrella Yes; flagged lines keep today's reading.
+  const coverRow = benefit?.label === 'AYUSH treatment' && !flagged ? ayushCoverRow(clause) : null;
+  if (coverRow) return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: coverRow.limit, anchor: benefit.line.exec(clause)[0], umbrella: true };
   if (!benefit || !COVER_VERB.test(clause)) return null;
   // WHY flags and scope first: an add-on row, a conditional line or a plan-scoped line keeps today's named-system reading.
   const umbrella = benefit.label === 'AYUSH treatment' && !flagged && /\bayush\b/i.test(clause) && !AYUSH_SYSTEMS.some(system => system.test(clause))
