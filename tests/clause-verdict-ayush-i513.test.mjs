@@ -88,3 +88,30 @@ const carveStays = [
 for (const [name, ctx] of carveStays) {
   test(`${name} stays undecided (no verdict)`, () => assert.equal(runCtx(Q, { text: TAT }, ctx), null));
 }
+
+// R25 levers (#513): Aditya Birla AYUSH row (A-min) and "100% of Sum Insured" on a plain AYUSH line (D).
+const ABC_ROW = 'AYUSH Treatment Any form of AYUSH Treatments, except as mentioned under Section AYUSH Treatment in Appendix A';
+const SI100 = 'Expenses incurred for inpatient care treatment under Ayurveda, Yoga and Naturopathy, Unani, Siddha and Homeopathy systems of medicines is covered up to 100% of Sum Insured, during each policy year as specified in the policy schedule.';
+test('R25-A E21 row line does not veto the umbrella Yes', () => {
+  assert.equal(runCtx(Q, { text: TAT }, [ABC_ROW])?.verdict, 'covered');
+});
+test('R25-A near variant still vetoes', () => {
+  assert.equal(runCtx(Q, { text: TAT }, [`${ABC_ROW}, only in a Government hospital`]), null);
+});
+test('R25-D 100% of SI on a plain AYUSH line is the whole sum insured', () => {
+  const h = run(Q, { text: SI100 });
+  assert.equal(h?.verdict, 'covered');
+  assert.match(h.reason, /up to the sum insured/);
+});
+test('R25-D 15% stays undecided', () => {
+  assert.notEqual(run(Q, { text: SI100.replace('100%', '15%') })?.verdict, 'covered');
+});
+test('R25-D 100% plus a printed amount stays undecided', () => {
+  assert.notEqual(run(Q, { text: SI100.replace(/\.$/, ' subject to a maximum of Rs. 50,000.') })?.verdict, 'covered');
+});
+// Result recorded on origin/main before the change.
+const BASE_ORGAN = {"verdict":"covered","kind":"benefit","reason":"The insurer's wording covers an organ donor's treatment, up to 100% of Sum Insured (page 8).","code":null,"page":8,"tier":"ida_wording","factId":null,"clause":"Organ donor expenses are covered up to 100% of Sum Insured.","anchor":"Organ donor"};
+test('R25-D non-AYUSH line unchanged', () => {
+  const h = run('Are organ donor expenses covered?', { text: 'Organ donor expenses are covered up to 100% of Sum Insured.' });
+  assert.deepEqual(h, BASE_ORGAN);
+});
