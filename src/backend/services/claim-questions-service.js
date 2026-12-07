@@ -1,10 +1,3 @@
-import { findCollectionGrant } from '../repositories/holdings-common.js';
-import { SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST } from '../../contracts/holding-setup.js';
-import {
-  CLAIM_CATALOGUE_V1, CLAIM_CATALOGUE_VERSION, CLAIM_HOLDING_QUESTIONS, CLAIM_SCOPE_KEY, recordAnswer, recordHoldingAnswer,
-} from '../../features/question-planner/index.js';
-import { optionIdsOf, storedValueOf } from './intake-questions-service.js';
-
 // Claim questions for one holding (#501 T2): the write path that feeds the claim-route engine. Deterministic: no model call and no text is
 // produced here; the client renders the reviewed claim catalogue (FOR LEGAL REVIEW).
 //
@@ -16,6 +9,14 @@ import { optionIdsOf, storedValueOf } from './intake-questions-service.js';
 //   * Holding items (cover kind, government-scheme primary) are columns of the holding, written through PolicyHoldingRepository.
 // Every stored answer, holding items included, needs the same profile_intake grant as an intake tap and fails closed with 403 CONSENT_REQUIRED.
 // "Not sure" stores nothing. A group tap only fills a gap: a usable reading of the same term hides the question.
+
+import { findCollectionGrant } from '../repositories/holdings-common.js';
+import { SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST } from '../../contracts/holding-setup.js';
+import {
+  CLAIM_CATALOGUE_V1, CLAIM_CATALOGUE_VERSION, CLAIM_HOLDING_QUESTIONS, CLAIM_SCOPE_KEY, recordAnswer, recordHoldingAnswer,
+} from '../../features/question-planner/index.js';
+import { optionIdsOf, storedValueOf } from './intake-questions-service.js';
+
 
 const ENGINE_KIND_OF = Object.freeze({ retail_health: 'retail', group_health: 'group', top_up: 'top_up', govt_scheme: 'govt' });
 // The readings that make a group tap pointless: a printed or reviewed value of the same term. Keyed by the memory item that would ask it.
