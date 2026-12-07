@@ -10,7 +10,7 @@ import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES } from './claim-route.
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
 export const MISSING_KEYS = Object.freeze([
   'member', 'treatment', 'bill', 'cover_kind', 'cashless_here', 'si_left', 'member_on_cover', 'cover_start',
-  'doc_sum_insured', 'doc_ped_wait', 'doc_deductible', 'ped_declared', 'cb_rule', 'cash_comfort', 'priority',
+  'doc_sum_insured', 'doc_ped_wait', 'doc_deductible', 'doc_conflict', 'ped_declared', 'cb_rule', 'cash_comfort', 'priority',
 ]);
 // Listed in the questions card but never block a route: the engine has a rule for each (D1 money first, D2 no cash route without a comfort limit).
 const NON_BLOCKING_KEYS = Object.freeze(['cash_comfort', 'priority']);
@@ -274,6 +274,9 @@ export function buildClaimRouteScenario({
 
     const copay = read(holdingId, 'copay_percent');
     const roomCap = read(holdingId, 'room_rent_limit');
+    // A present-but-conflicting limit must not fall back to the favourable default (no co-pay, no cap, no bonus loss): ask once per cover.
+    // An absent limit keeps today's default.
+    if ([deductible, ncb, copay, roomCap].some((reading) => reading.fact != null && !reading.usable)) need('doc_conflict', holdingId);
     const maternity = read(holdingId, 'waiting_maternity');
     const maternityMonths = maternity.usable ? daysToMonths(maternity.fact.value.days) : null;
 

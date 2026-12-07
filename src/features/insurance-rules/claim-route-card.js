@@ -86,6 +86,7 @@ export const NEEDS_QUESTIONS = Object.freeze({
   doc_sum_insured: `Your documents do not show the ${DOC_TOPICS.doc_sum_insured} for {L} yet.`,
   doc_ped_wait: `Your documents do not show the ${DOC_TOPICS.doc_ped_wait} for {L} yet.`,
   doc_deductible: `Your documents do not show the ${DOC_TOPICS.doc_deductible} for {L} yet.`,
+  doc_conflict: 'Your documents show two different readings of a limit on {L} (co-payment, room rent, deductible or no-claim bonus). Please check it with your insurer.',
   ped_declared: 'Was this condition told to the insurer when the policy was bought?',
   cb_rule: "Does {L}'s no-claim bonus drop after a claim?",
   cash_comfort: 'Could you pay a bill this size yourself without strain?',

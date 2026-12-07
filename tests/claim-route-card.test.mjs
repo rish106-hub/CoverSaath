@@ -185,3 +185,9 @@ test('memberIds hold every member of a shown reason ref, for the erasure trace',
   assert.deepEqual(cardOf(row('S1')).card.memberIds, ['m1']);
   assert.deepEqual(cardOf(row('S2')).card.memberIds, []);
 });
+
+test('r1: doc_conflict renders its question with the cover label and no numeral', () => {
+  const { lines } = buildNeedsAnswersCard({ missing: [{ key: 'doc_conflict', coverId: 'h-1' }], labels: new Map([['h-1', 'Policy A']]) });
+  assert.equal(lines[1].text, '- Your documents show two different readings of a limit on Policy A (co-payment, room rent, deductible or no-claim bonus). Please check it with your insurer.');
+  assert.ok(!/\d/.test(lines[1].text));
+});

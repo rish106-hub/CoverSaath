@@ -110,6 +110,7 @@ const REMOVALS = {
   doc_sum_insured: (input) => { input.facts = input.facts.filter((f) => !(f.holdingId === 'h-retail' && f.factKey === 'sum_insured')); },
   doc_ped_wait: (input) => { input.facts = input.facts.filter((f) => !(f.holdingId === 'h-retail' && f.factKey === 'waiting_ped')); },
   doc_deductible: (input) => { input.answers.covers['h-retail'].kind = 'top_up'; },
+  doc_conflict: (input) => { input.conflicts = [{ factKey: 'copay_percent', holdingId: 'h-retail' }]; },
   ped_declared: (input) => { input.declarations = [{ memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension' }]; input.memberRows['h-retail'][1].listedConditions = null; },
   cb_rule: (input) => { delete input.answers.covers['h-retail'].cbOnClaim; },
 };
@@ -256,4 +257,28 @@ test('emergency words set the event flag; copay and members map through', () => 
   assert.equal(out.scenario.event.memberId, 'm-asha');
   assert.equal(out.scenario.covers[0].copayPct, 10);
   assert.deepEqual(out.scenario.covers[0].memberIds, ['m-ravi', 'm-asha']);
+});
+
+test('r1: a conflicting copay_percent on one cover gives exactly one doc_conflict item for that cover', () => {
+  const input = baseInput();
+  input.conflicts = [{ factKey: 'copay_percent', holdingId: 'h-retail' }];
+  const out = run(input);
+  assert.equal(out.kind, 'needs_answers');
+  assert.deepEqual(out.missing.filter((item) => item.key === 'doc_conflict'), [{ key: 'doc_conflict', coverId: 'h-retail' }]);
+});
+
+test('r1: a conflicting ncb_current and room_rent_limit on one cover give one doc_conflict item', () => {
+  const input = baseInput();
+  input.facts.push({ factKey: 'room_rent_limit', value: { amountMinor: 500000 }, sourceIds: ['r-room'], holdingId: 'h-retail', status: 'extracted_unverified', sourceTier: 'own_pdf' });
+  input.conflicts = [{ factKey: 'ncb_current', holdingId: 'h-retail' }, { factKey: 'room_rent_limit', holdingId: 'h-retail' }];
+  const out = run(input);
+  assert.deepEqual(out.missing.filter((item) => item.key === 'doc_conflict'), [{ key: 'doc_conflict', coverId: 'h-retail' }]);
+});
+
+test('r1: an absent copay_percent keeps the default and builds a scenario', () => {
+  const input = baseInput();
+  input.facts = input.facts.filter((f) => f.factKey !== 'copay_percent');
+  const out = run(input);
+  assert.equal(out.kind, 'scenario');
+  assert.equal(out.scenario.covers[0].copayPct, 0);
 });
