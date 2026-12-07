@@ -116,23 +116,25 @@ test('R3: window text and its chunkId|line id are stable across runs and the quo
 // ---- R2
 const IRDAI_STANDARD_TERMS = new Set(contentTerms(
   'any illness within 30 days from the first policy commencement date is excluded. specified disease or procedure listed conditions waiting period. '
-  + 'co-payment deductible: the part of an admissible claim the insured bears. portability: port to another insurer. migration: migrate to another plan.'));
+  + 'co-payment deductible: the part of an admissible claim the insured bears. portability: port to another insurer. migration: migrate to another plan.'
+  + ' multiple policies: the insured person may choose the policy for settlement of the claim and claim the balance amount.'));
 
 test('R2: each clean entry expands and cites only terms found in IRDAI standard text', () => {
   const asks = ['What is the initial waiting period?', 'Is there a 30-day waiting period?', 'Which specific diseases wait longer?', 'Is there cost sharing?',
-    'Can I switch insurer?', 'Can I switch plan?'];
+    'Can I switch insurer?', 'Can I switch plan?', 'Can I claim the same bill on both policies?'];
   for (const ask of asks) {
     const extra = expandLay(ask);
     assert.ok(extra.length > 0, ask);
     for (const term of contentTerms(extra)) assert.ok(IRDAI_STANDARD_TERMS.has(term), `${term} (${ask}) is not IRDAI standard wording`);
   }
-  // 5 R2 entries plus the 8 T9 IRDAI lay entries (covered by tests/insurer-wording-recall.test.mjs) plus the T3.10 co-payment lay orders. A new entry must update this count on purpose.
-  assert.equal(LAY_TO_POLICY.length, 14);
+  // 5 R2 entries plus the 8 T9 IRDAI lay entries (covered by tests/insurer-wording-recall.test.mjs) plus the T3.10 co-payment lay orders plus the #502 multiple-policies entry. A new entry must update this count on purpose.
+  assert.equal(LAY_TO_POLICY.length, 15);
 });
 
 test('R2: out-of-scope questions gain no terms, and fitted triggers are not shipped', () => {
   for (const ask of ['What premium will I pay next year?', 'Should I take this medicine for my cough?', 'Hello there',
-    'Is a bigger room covered?', 'What is the deadline to claim?', 'Is fraud covered?', 'Can I move to another plan?', 'part of the claim kitna katega']) {
+    'Is a bigger room covered?', 'What is the deadline to claim?', 'Is fraud covered?', 'Can I move to another plan?', 'part of the claim kitna katega',
+    'Is this policy good?', 'What are the other policy conditions?', 'Is it covered in another policy year?', 'Compare both plans']) {
     assert.equal(expandLay(ask), '', ask);
   }
   assert.equal(expandLay(undefined), '');
@@ -143,6 +145,17 @@ test('R2: the question keeps its own terms when the expansion is appended', () =
   const widened = contentTerms(`${ask} ${expandLay(ask)}`);
   for (const term of contentTerms(ask)) assert.ok(widened.includes(term), term);
   assert.ok(widened.length > contentTerms(ask).length);
+});
+
+test('R2 #502: both-policies questions expand to the IRDAI multiple-policies terms; single-policy and plan questions do not', () => {
+  for (const ask of ['Can I claim the same hospital bill on both policies?', 'I have two policies, which pays first?',
+    'Can I use more than one policy for one bill?', 'I already have another policy, can I claim the balance?', 'Can I claim under multiple health policies?']) {
+    assert.equal(expandLay(ask), 'multiple policies settlement choose balance', ask);
+  }
+  for (const ask of ['Is this policy good?', 'Can I move to another plan?', 'What does the policy cover?', 'Compare both plans',
+    'What are the other policy conditions?', 'Is it covered in another policy year?']) {
+    assert.ok(!expandLay(ask).includes('multiple'), ask);
+  }
 });
 
 // ---- R3 safety: the identity/schedule/contact filters still see the joined window
