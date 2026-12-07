@@ -96,6 +96,13 @@ const listOfLead = line => {
   const words = body.split(/\s+/).filter(word => /\p{L}{2,}/u.test(word));
   return words.length >= LIST_OF_LEAD_WORDS.min && words.length <= LIST_OF_LEAD_WORDS.max;
 };
+// I513-Q03b: the lead-in that gives a "List of" list its wait ("a. Expenses related to the treatment of the listed conditions ... shall be excluded until
+// the expiry of 24 months of continuous coverage ..."). It is printed a few lines above the list, so the block window that holds the list rows never
+// held the duration. A block of a "List of" list now starts with that line when it is on the same page, after the same heading (no heading between),
+// names listed or specified conditions, prints a duration after "excluded until the expiry of" or "waiting period of", and is not the pre-existing
+// disease wait; and only when the lead, the list lead-in and every row fit in one window (LINE_MAX). Otherwise the block is as before.
+const LIST_WAIT_DURATION = /\b(?:excluded\s+until\s+the\s+expiry\s+of|waiting\s+period\s+of)\s+\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:months?|years?)\b/i;
+const listWaitLead = line => LIST_WAIT_DURATION.test(line) && /\blisted\b|\bspecified\b|\bspecific\b/i.test(line) && !/\bpre-?\s?existing\b/i.test(line);
 const isHeadingWindow = line => HEADING.test(line) && line.split(/\s+/).length <= 9 && !/[.;]\s*$/.test(line);
 function otherPlanNames(line, productWords) {
   const names = [];
@@ -121,11 +128,16 @@ function rankedPack(key, body) {
   let heading = null;
   let list = null;
   let optional = null;
+  let waitLead = null;
   const flushBlock = () => {
     if (list && list.rows.some(row => !match(row.line)) && list.rows.length > 0) {
       let text = list.lead.line;
       const joined = [];
       for (const row of list.rows) { if (row.page !== list.lead.page || `${text} ${row.line}`.length > LINE_MAX) break; text = `${text} ${row.line}`; joined.push(row); }
+      // I513-Q03b: the list's wait lead-in goes first only when every row still fits; the text stays the printed lines in page order.
+      // WHY two labelled rows: a lead-in that only opens a table printed elsewhere ("List ... is provided below: Illnesses") holds no condition to tie.
+      const withWait = list.waitLead && joined.length === list.rows.length && joined.filter(row => labelKind(row.line) !== null).length >= 2 ? `${list.waitLead.line} ${text}` : null;
+      if (withWait && withWait.length <= LINE_MAX) text = withWait;
       // FIX-GR002: a joined add-on block is add-on text only when every labelled row it joins has the list's row label kind and every other row is
       // short ("Notes:"); an "a. We will cover ..." line after the add-on rows keeps the block a plain conditional one.
       const addOn = list.addOn === true && joined.every(row => { const rowKind = labelKind(row.line); return rowKind === null ? !match(row.line) : rowKind === list.rowKind; });
@@ -158,7 +170,8 @@ function rankedPack(key, body) {
     // (the next standard exclusion, "3. 30-day waiting period - Code- Excl03 ...").
     const continues = list?.listOf === true ? inSequence : numberedRow && (list.lastNumber === undefined || Number(rowNumber[1]) > list.lastNumber);
     const outOfSequence = numberedRow && (!continues || HAS_EXCL_CODE.test(line));
-    if (isHeadingWindow(line) && !listRow) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; continue; }
+    if (waitLead !== null && hit.page !== waitLead.page) waitLead = null;
+    if (isHeadingWindow(line) && !listRow) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; waitLead = null; continue; }
     const short = !match(line);
     // A row of the open list: labelled (but not a sibling of a labelled lead-in, "b." after "a. ... table below"), short, or the first window after a
     // table lead-in (its header row). A row that is itself a lead-in starts a new list.
@@ -185,7 +198,8 @@ function rankedPack(key, body) {
       windows.push({ hit, terms: new Set(contentTerms(line)), ctx, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
     }
     const listOf = listOfLead(line);
-    if (!inList && (!short || listOf) && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf };
+    if (!inList && (!short || listOf) && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf, waitLead: listOf ? waitLead : null };
+    if (!short && listWaitLead(line)) waitLead = hit;
   }
   flushBlock();
   for (const window of windows) if (window.block) { window.terms = new Set(contentTerms(window.hit.line)); window.ctx = new Set(); }
