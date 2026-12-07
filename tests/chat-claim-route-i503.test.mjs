@@ -207,3 +207,50 @@ test('11: medicine asks joined to a route question keep today\'s answer (no rout
   assert.equal(on.routeEvents().length, 0);
   assert.equal(guarded.calls.length, 0);
 });
+
+// Numbered 12-14: tests 1-11 already exist in this file (the review-round contract called these 8-10).
+test('12: a treatment decision joined to a route question keeps today\'s answer; every must-match row still gets the card', async () => {
+  const asks = [
+    'Should papa go for the bypass surgery or is it worth claiming?',
+    'Should mum go for surgery or pay cash than claim?',
+    'Is it worth claiming or should papa do the surgery in emergency?',
+    'Should I claim or pay cash for papa\'s chemo or should we go for dialysis?',
+    'Should papa do chemo or pay cash than claim?',
+    'Should I claim or pay cash, or should mum go to hospital for the surgery?',
+    'Should we keep papa in hospital or pay cash than claim?',
+    'Is it worth claiming or save money, should papa go for cataract operation?',
+    'Which policy should I use for mum\'s cancer treatment, chemo or surgery?',
+    'Which hospital should I go to for papa\'s bypass, claim or pay cash?',
+    'Which plan should I use for papa\'s stroke, do we go hospital first?',
+  ];
+  assert.equal(asks.length, 11);
+  const on = chatWith({ env: ENV_ON, family: true });
+  const off = chatWith({ env: ENV_UNSET, family: true });
+  for (const ask of asks) assert.deepEqual(shape(await on.chat.ask(ask)), shape(await off.chat.ask(ask)), ask);
+  assert.equal(on.routeEvents().length, 0);
+  for (const row of MUST_MATCH) {
+    const matched = chatWith({ env: ENV_ON, family: true });
+    const { answer, error } = await matched.chat.ask(row);
+    assert.equal(error, null, row);
+    assert.ok(answer.answer.startsWith(NEEDS_LEAD), row);
+    assert.equal(matched.routeEvents().length, 1, row);
+  }
+});
+
+test('13: a household with no holdings gets today\'s answer and no route event', async () => {
+  const on = chatWith({ env: ENV_ON, family: true, holdingIds: [] });
+  const off = chatWith({ env: ENV_UNSET, family: true, holdingIds: [] });
+  for (const question of MUST_MATCH.slice(0, 6)) assert.deepEqual(shape(await on.chat.ask(question)), shape(await off.chat.ask(question)), question);
+  assert.equal(on.routeEvents().length, 0);
+});
+
+test('14: a bill above every sum insured still gets the route card, not the over-cap answer', async () => {
+  const row = SCENARIOS.find(scenario => scenario.event.billInr > Math.max(...scenario.covers.map(cover => cover.sumInsuredInr)));
+  assert.ok(row, 'fixture has a scenario above every sum insured');
+  const { port } = portFor(row);
+  const { chat, sent } = chatWith({ env: ENV_ON, port });
+  const { answer, error } = await chat.ask('Which policy should I claim from for papa\'s bypass?');
+  assert.equal(error, null);
+  assert.equal(answer.card.ruleResultId, 'claim_route');
+  assert.equal(sent.length, 0);
+});

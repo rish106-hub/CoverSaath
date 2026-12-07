@@ -174,6 +174,13 @@ const ROUTE_MEDICINE_ASK = new RegExp([
   String.raw`\b(?:band|bandh)\s+kar`, String.raw`\ble\s+sakt[eai]`, String.raw`\blen[ai]\s+chahiye`, String.raw`\bkhan[ai]\s+chahiye`,
   String.raw`(?=[^]*\b(?:dose|dosage|tablet|tablets|medicine|medicines|insulin|painkiller|antibiotic)s?\b)[^]*\b(?:take|stop|start|band|le|lena|khana|skip|increase|reduce|use|continue)\b`,
 ].join('|'), 'i');
+// WHY: #531 review: a second clause deciding a treatment must not ride on a route question; the card answers only the route half.
+const ROUTE_TREATMENT_WORDS = 'surgery|surgeries|bypass|chemo|chemotherapy|dialysis|operation|transplant|hospital|treatment|cataract|radiation|angioplasty';
+const ROUTE_CHOICE_WORDS = 'chemo|chemotherapy|surgery|dialysis|operation|radiation|medicine|medicines|ayurveda|homeopathy';
+const ROUTE_TREATMENT_DECISION = new RegExp([
+  String.raw`\b(?:should|shall|do)\s+(?:\w+(?:'s)?\s+){0,2}(?:go|do|keep|undergo|admit)\b[^?.;]*?\b(?:${ROUTE_TREATMENT_WORDS})\b`,
+  String.raw`\b(?:${ROUTE_CHOICE_WORDS})\s+or\s+(?:${ROUTE_CHOICE_WORDS})\b`,
+].join('|'), 'i');
 // Lay words a question uses for the clause the policy prints under another name (S2 relevance floor): pregnancy is printed as maternity, bp as hypertension.
 const CASE_WORD_SYNONYMS = Object.freeze([
   [/^pregnan/, ['maternity', 'delivery', 'pregnan']], [/^(?:bp|hypertension|blood pressure)$/, ['hypertension', 'blood pressure']],
@@ -1141,17 +1148,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // WHY routeSmuggled and not medicalSmuggled: medicalSmuggled also returns true for the product-advice decline, and "Which insurance is better to claim
             // from, office or personal?" is a route question that product advice would otherwise refuse. Every other decline must still be clear (same rule as
             // memberEligible). The raw claim-decision predicate is used, never the S2 lift: an insurer-outcome ask keeps its decline.
-            const routeSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); const kind = scopeDecline(stripped); return (kind !== null && kind !== 'product_advice') || SAFE_TO_STOP_ASK.test(stripped) || ROUTE_MEDICINE_ASK.test(stripped); };
+            const routeSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); const kind = scopeDecline(stripped); return (kind !== null && kind !== 'product_advice') || SAFE_TO_STOP_ASK.test(stripped) || ROUTE_MEDICINE_ASK.test(stripped) || ROUTE_TREATMENT_DECISION.test(stripped); };
             const claimRouteEligible = text => claimRouteOn() && mayReadFacts && membersLoaded && procedure === null && isClaimRouteQuestion(text) && !routeSmuggled(text)
               && !isRegistryIdQuestion(text) && !isClaimDecisionQuestion(text) && !isPersonalDataQuestion(text)
               && (scopeDecline(text) === null || scopeDecline(text) === 'product_advice') && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text);
-            if (memoryAnswer === null && claimRouteEligible(declineMessage)) {
+            if (memoryAnswer === null && (claimRouteInputs || (holdingMemberRepository && getDeclarations)) && claimRouteEligible(declineMessage)) {
               stage('member');
               try {
                 earlyContext = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
                 // Until #501 replaces the retail_health hard-code (backend-services.js:126) and stores these answers, every holding's kind and cashless-here are unknown,
                 // so the built-in loader always passes no answers and the result is the needs-answers card.
-                const loaded = claimRouteInputs
+                // No holdings: nothing to route between, so the turn falls through to today's chain.
+                const loaded = earlyContext.holdingIds.length === 0 ? null : claimRouteInputs
                   ? await claimRouteInputs.load({ householdId, adultId: principal.adultId, message: declineMessage, resolved, members, context: earlyContext })
                   : holdingMemberRepository && getDeclarations ? await (async () => {
                     const memberRows = [];
