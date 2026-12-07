@@ -1,6 +1,6 @@
 // Holding members (migration 076, chat-quality plan T1.2): who is insured under one holding and the conditions its schedule lists for them.
 // This module exists so chat and the setup steps read one owner-scoped, sealed store instead of re-reading documents.
-// The printed name, the listed conditions and "insured since" are personal data of family members: sealed on write (AAD
+// The printed name, the listed conditions, "insured since" and the age band (migration 086, a band only, never a date of birth) are personal data of family members: sealed on write (AAD
 // holding_members.<column>.<row id>), opened only in list(), never searched in SQL, never logged. Audit payloads carry counts only.
 // FOR LEGAL REVIEW: holding family members' names and listed conditions, children included.
 //
@@ -11,6 +11,7 @@ import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { nameKey } from '../../features/policy-members/match.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
+import { AGE_BANDS, UNDER_18_BANDS } from '../../contracts/capture-registry.js';
 import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
 
 const TABLE = 'holding_members';
@@ -26,15 +27,16 @@ const isTextList = value => Array.isArray(value) && value.length <= MAX_CONDITIO
 // One printed row as the reading proposes it. Validated here because the reading is untrusted extraction output (invariant 4).
 function checkReadMember(member) {
   if (!member || typeof member !== 'object') invalid('member is invalid.');
-  const { rowKey, printedName, relationPrinted = null, listedConditions = null, insuredSince = null, page, blockIndex = null } = member;
+  const { rowKey, printedName, relationPrinted = null, listedConditions = null, insuredSince = null, ageBand = null, page, blockIndex = null } = member;
   str(rowKey, 'rowKey', 100);
   str(printedName, 'printedName', MAX_TEXT);
   if (relationPrinted !== null && !MEMBER_RELATIONSHIPS.includes(relationPrinted)) invalid('relationPrinted is invalid.');
   if (listedConditions !== null && !(typeof listedConditions === 'object' && isTextList(listedConditions.ids) && isTextList(listedConditions.raw))) invalid('listedConditions is invalid.');
   if (insuredSince !== null && !isDay(insuredSince)) invalid('insuredSince is invalid.');
+  if (ageBand !== null && !AGE_BANDS.includes(ageBand)) invalid('ageBand is invalid.');
   if (!Number.isInteger(page) || page < 1 || page > 5000) invalid('page is invalid.');
   if (blockIndex !== null && (!Number.isInteger(blockIndex) || blockIndex < 0)) invalid('blockIndex is invalid.');
-  return { rowKey, printedName, relationPrinted, listedConditions: listedConditions && { ids: [...listedConditions.ids], raw: [...listedConditions.raw] }, insuredSince, page, blockIndex };
+  return { rowKey, printedName, relationPrinted, listedConditions: listedConditions && { ids: [...listedConditions.ids], raw: [...listedConditions.raw] }, insuredSince, ageBand, page, blockIndex };
 }
 
 // The owner's decision is about one person, not one spelling: "TARA RAO" and "Tara Rao" are the same person, so the compare uses the matcher's
@@ -62,6 +64,7 @@ export class HoldingMemberRepository {
       relationPrinted: row.relation_printed,
       listedConditions: this.crypto.openJson(TABLE, 'listed_conditions_enc', row.id, row.listed_conditions_enc),
       insuredSince: this.crypto.openJson(TABLE, 'insured_since_enc', row.id, row.insured_since_enc),
+      ageBand: this.crypto.openJson(TABLE, 'age_band_enc', row.id, row.age_band_enc),
       page: row.page, blockIndex: row.block_index, memberId: row.member_id, relationToOwner: row.relation_to_owner, state: row.state,
       conditionsAnsweredAt: row.conditions_answered_at, insurerCheckAnsweredAt: row.insurer_check_answered_at,
       revision: row.revision, createdAt: row.created_at, updatedAt: row.updated_at,
@@ -74,7 +77,7 @@ export class HoldingMemberRepository {
     const stored = this.#dto(row);
     return stored.documentId === documentId && row.consent_grant_id === consentGrantId && stored.printedName === member.printedName
       && stored.relationPrinted === member.relationPrinted && stored.insuredSince === member.insuredSince && stored.page === member.page
-      && stored.blockIndex === member.blockIndex && JSON.stringify(stored.listedConditions) === JSON.stringify(member.listedConditions);
+      && stored.blockIndex === member.blockIndex && JSON.stringify(stored.listedConditions) === JSON.stringify(member.listedConditions) && stored.ageBand === member.ageBand;
   }
 
   /**
@@ -144,17 +147,18 @@ export class HoldingMemberRepository {
           this.crypto.sealJson(TABLE, 'printed_name_enc', rowId, member.printedName),
           this.crypto.sealJson(TABLE, 'listed_conditions_enc', rowId, member.listedConditions),
           this.crypto.sealJson(TABLE, 'insured_since_enc', rowId, member.insuredSince),
+          this.crypto.sealJson(TABLE, 'age_band_enc', rowId, member.ageBand),
         ];
         if (existing) {
           // A row of the same holding and key read again from another document (or under a newer grant) follows the newest reading.
           await db.run(`UPDATE ${TABLE} SET document_id = ?, consent_grant_id = ?, printed_name_enc = ?, relation_printed = ?, listed_conditions_enc = ?, insured_since_enc = ?,
-            page = ?, block_index = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
-          [documentId, consentGrantId, sealed[0], member.relationPrinted, sealed[1], sealed[2], member.page, member.blockIndex, at, rowId]);
+            age_band_enc = ?, page = ?, block_index = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
+          [documentId, consentGrantId, sealed[0], member.relationPrinted, sealed[1], sealed[2], sealed[3], member.page, member.blockIndex, at, rowId]);
         } else {
           await db.run(`INSERT INTO ${TABLE} (id, household_id, holding_id, source, document_id, consent_grant_id, row_key, printed_name_enc, relation_printed, listed_conditions_enc,
-              insured_since_enc, page, block_index, state, revision, created_at, updated_at)
-            VALUES (?, ?, ?, 'document', ?, ?, ?, ?, ?, ?, ?, ?, ?, 'read', 1, ?, ?)`,
-          [rowId, householdId, holdingId, documentId, consentGrantId, rowKey, sealed[0], member.relationPrinted, sealed[1], sealed[2], member.page, member.blockIndex, at, at]);
+              insured_since_enc, age_band_enc, page, block_index, state, revision, created_at, updated_at)
+            VALUES (?, ?, ?, 'document', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'read', 1, ?, ?)`,
+          [rowId, householdId, holdingId, documentId, consentGrantId, rowKey, sealed[0], member.relationPrinted, sealed[1], sealed[2], sealed[3], member.page, member.blockIndex, at, at]);
         }
         const written = await db.one(`SELECT id, row_key, state, revision FROM ${TABLE} WHERE id = ?`, [rowId]);
         rows.push({ id: written.id, rowKey: written.row_key, state: written.state, revision: written.revision });
@@ -203,9 +207,34 @@ export class HoldingMemberRepository {
         if (!member) memberNotFound();
       }
       if (ifMatch !== null && ifMatch !== row.revision) fail('REVISION_CONFLICT', 'This was changed elsewhere. Reload and try again.', 409);
+      const at = this.clock().toISOString();
       await db.run(`UPDATE ${TABLE} SET state = ?, member_id = COALESCE(CAST(? AS text), member_id), relation_to_owner = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
-        [state, memberId, relationToOwner, this.clock().toISOString(), row.id]);
+        [state, memberId, relationToOwner, at, row.id]);
+      // RM2.3: the band read from the document fills the linked member's empty age band on confirm. It never overwrites a band
+      // or a date of birth the person set, never writes another adult's own row, and never gives a minor band to an adult row or
+      // to a row that holds contact details (owner decision D5). Only the band moves; a date of birth was never stored.
+      // FOR LEGAL REVIEW: the copied band is the owner's confirmed household data under profile_intake. It is erased with the member
+      // and the household, not when the reading grant or the document is withdrawn (as a dependent created from a printed name).
+      // Also for legal review: (a) the band lands in the plaintext household_members.age_band column (as a band the person sets);
+      // (b) the household row keeps no mark that the band came from a document; (c) a child's band keeps flowing to household
+      // memory after the reading grant is withdrawn.
+      // Only a row that moves into 'confirmed' copies: a re-confirm never refills a band the owner cleared.
+      let ageBandCopied = false;
+      if (state === 'confirmed' && row.state !== 'confirmed' && row.source === 'document') {
+        const ageBand = this.crypto.openJson(TABLE, 'age_band_enc', row.id, row.age_band_enc);
+        if (AGE_BANDS.includes(ageBand)) {
+          const member = await db.one('SELECT member_kind, adult_user_id, date_of_birth, mobile_ciphertext, email_ciphertext FROM household_members WHERE id = ? AND household_id = ?', [memberId, householdId]);
+          const minor = UNDER_18_BANDS.includes(ageBand);
+          const allowed = member && member.date_of_birth === null && (member.adult_user_id === null || member.adult_user_id === adultId)
+            && !(minor && (member.member_kind === 'adult' || member.mobile_ciphertext !== null || member.email_ciphertext !== null));
+          if (allowed) {
+            ageBandCopied = (await db.run('UPDATE household_members SET age_band = ?, revision = revision + 1, updated_at = ? WHERE id = ? AND household_id = ? AND age_band IS NULL',
+              [ageBand, at, memberId, householdId])).changes === 1;
+          }
+        }
+      }
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'holding_member.decided', resourceType: 'holding_member', resourceId: row.id, payload: { state } });
+      if (ageBandCopied) await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'household_member.updated', resourceType: 'household_member', resourceId: memberId, payload: { fields: ['ageBand'] } });
       return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
     }, { locks: [householdLock(householdId)] });
   }

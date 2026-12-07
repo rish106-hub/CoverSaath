@@ -72,7 +72,7 @@
         ],
         "page": 1,
         "suggestedRelation": "self",
-        "ageBand": null,
+        "ageBand": "31-45",
         "selfQuestion": "Is Ravi Verma you?"
       },
       {
@@ -206,7 +206,7 @@
         ],
         "page": 1,
         "suggestedRelation": "son",
-        "ageBand": null,
+        "ageBand": "6-12",
         "selfQuestion": null
       },
       {
@@ -273,7 +273,7 @@
         ],
         "page": 1,
         "suggestedRelation": "mother",
-        "ageBand": null,
+        "ageBand": "61+",
         "selfQuestion": null
       }
     ],

@@ -28,10 +28,10 @@ const reading = (rowKey, printedName, relationPrinted, extra = {}) => ({
   rowKey, printedName, relationPrinted, listedConditions: null, insuredSince: null, page: 1, blockIndex: Number(rowKey.slice(1)), ...extra,
 });
 const SCHEDULE = [
-  reading('r1', 'Ravi Verma', 'self'),
+  reading('r1', 'Ravi Verma', 'self', { ageBand: '31-45' }),
   reading('r2', 'Asha Verma', 'spouse'),
-  reading('r3', 'Kabir Verma', 'son'),
-  reading('r4', 'Sunita Verma', 'mother', { listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] } }),
+  reading('r3', 'Kabir Verma', 'son', { ageBand: '6-12' }),
+  reading('r4', 'Sunita Verma', 'mother', { listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] }, ageBand: '61+' }),
 ];
 
 // Fixtures are compared as parsed JSON with ids replaced by placeholders, so a run never differs by a random id or a timestamp.

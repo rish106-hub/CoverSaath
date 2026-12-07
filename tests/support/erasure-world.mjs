@@ -80,9 +80,9 @@ export async function seedErasureWorld(pool, services, key, { columnCrypto = ser
   await insert(pool, 'memory_conflicts', { id: `mconf-${key}`, household_id: ids.household, holding_id: ids.holding, candidate_fact_ids: [`mfact-a-${key}`, `mfact-c-${key}`] });
   await insert(pool, 'member_declarations', { id: `decl-${key}`, household_id: ids.household, member_id: ids.dependent, consent_grant_id: ids.consent, declared_by_adult_id: ids.adult, label_enc: `enc2.k1.${canary('declaration')}` });
   // Holding members (migration 076): one row read from the document and one the owner added; sealed columns hold envelope-shaped canaries.
-  await q(`INSERT INTO holding_members (id, household_id, holding_id, source, document_id, consent_grant_id, row_key, printed_name_enc, relation_printed, listed_conditions_enc, insured_since_enc, page, block_index, state, created_at, updated_at)
-    VALUES ($1, $2, $3, 'document', $4, $5, $6, $7, 'son', $8, $9, 1, 0, 'read', $10, $10)`,
-  [`hmem-a-${key}`, ids.household, ids.holding, ids.document, ids.consent, digest('hmem-a').slice(0, 32), `enc2.k1.${canary('holding-member-name')}`, `enc2.k1.${canary('holding-member-conditions')}`, `enc2.k1.${canary('holding-member-since')}`, at]);
+  await q(`INSERT INTO holding_members (id, household_id, holding_id, source, document_id, consent_grant_id, row_key, printed_name_enc, relation_printed, listed_conditions_enc, insured_since_enc, age_band_enc, page, block_index, state, created_at, updated_at)
+    VALUES ($1, $2, $3, 'document', $4, $5, $6, $7, 'son', $8, $9, $11, 1, 0, 'read', $10, $10)`,
+  [`hmem-a-${key}`, ids.household, ids.holding, ids.document, ids.consent, digest('hmem-a').slice(0, 32), `enc2.k1.${canary('holding-member-name')}`, `enc2.k1.${canary('holding-member-conditions')}`, `enc2.k1.${canary('holding-member-since')}`, at, `enc2.k1.${canary('holding-member-age-band')}`]);
   await q(`INSERT INTO holding_members (id, household_id, holding_id, source, consent_grant_id, row_key, member_id, relation_to_owner, state, created_at, updated_at)
     VALUES ($1, $2, $3, 'owner_added', $4, $5, $6, 'son', 'confirmed', $7, $7)`,
   [`hmem-b-${key}`, ids.household, ids.holding, ids.consent, ids.dependent, ids.dependent, at]);

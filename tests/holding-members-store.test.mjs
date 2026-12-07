@@ -47,13 +47,13 @@ async function world(t) {
 
 test('holding members: values are sealed on write, raw columns hold only enc2 envelopes, plaintext is refused', opts, async t => {
   const { store, a, pool, rawRow, count } = await world(t);
-  await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('r1', NAME_A), readMember('r2', NAME_B, { relationPrinted: 'spouse', page: 2 })] });
-  const raw = await pool.query('SELECT printed_name_enc, listed_conditions_enc, insured_since_enc FROM holding_members');
+  await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('r1', NAME_A, { ageBand: '31-45' }), readMember('r2', NAME_B, { relationPrinted: 'spouse', page: 2, ageBand: '31-45' })] });
+  const raw = await pool.query('SELECT printed_name_enc, listed_conditions_enc, insured_since_enc, age_band_enc FROM holding_members');
   assert.equal(raw.rows.length, 2);
   for (const row of raw.rows) {
     for (const value of Object.values(row)) {
       assert.match(value, /^enc2[.]/);
-      for (const text of [NAME_A, NAME_B, 'Quillberry', 'Marlowe', CONDITION, '2020-04-01']) assert.equal(value.includes(text), false);
+      for (const text of [NAME_A, NAME_B, 'Quillberry', 'Marlowe', CONDITION, '2020-04-01', '31-45']) assert.equal(value.includes(text), false);
     }
   }
   // The values open to what was written, through the repository only.
@@ -61,8 +61,9 @@ test('holding members: values are sealed on write, raw columns hold only enc2 en
   assert.deepEqual(members.map(member => member.printedName), [NAME_A, NAME_B]);
   assert.deepEqual(members[0].listedConditions, { ids: ['diabetes'], raw: [CONDITION] });
   assert.equal(members[0].insuredSince, '2020-04-01');
+  assert.equal(members[0].ageBand, '31-45');
   // A plaintext value in any sealed column is refused by the CHECK, on INSERT and on UPDATE.
-  for (const column of ['printed_name_enc', 'listed_conditions_enc', 'insured_since_enc']) {
+  for (const column of ['printed_name_enc', 'listed_conditions_enc', 'insured_since_enc', 'age_band_enc']) {
     await assert.rejects(rawRow(`plain-${column}`, { [column]: 'plain text value' }), /check constraint/);
     await assert.rejects(pool.query(`UPDATE holding_members SET ${column} = 'plain text value' WHERE row_key = 'r1'`), /check constraint/);
     await assert.rejects(pool.query(`UPDATE holding_members SET ${column} = 'enc1.k1.AAAA.BBBB.CCCC' WHERE row_key = 'r1'`), /check constraint/);
@@ -214,8 +215,8 @@ async function erasureWorld(t) {
   await insert(pool, 'consent_grants', { id: a.consent2, household_id: a.household, subject_adult_id: a.adult });
   await insert(pool, 'document_uploads', { id: a.wording, household_id: a.household, case_id: a.case, uploaded_by_adult_id: a.adult, consent_grant_id: a.consent2, document_kind: 'policy_wording' });
   await insert(pool, 'household_members', { id: a.dependent, household_id: a.household, adult_user_id: null, member_kind: 'dependent', display_name: 'Synthetic Dependent' });
-  await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('own-1', NAME_A)] });
-  await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.wording, consentGrantId: a.consent2, members: [readMember('wording-1', NAME_B, { page: 2 })] });
+  await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('own-1', NAME_A, { ageBand: '31-45' })] });
+  await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.wording, consentGrantId: a.consent2, members: [readMember('wording-1', NAME_B, { page: 2, ageBand: '31-45' })] });
   const owner = (id, memberId) => pool.query(`INSERT INTO holding_members (id, household_id, holding_id, source, consent_grant_id, row_key, member_id, state, created_at, updated_at)
     VALUES ($1, $2, $3, 'owner_added', $4, $5, $6, 'confirmed', $7, $7)`, [id, a.household, a.holding, a.consent, `owner-${id}`, memberId, at]);
   await owner('hm-owner', a.member);
@@ -359,4 +360,142 @@ test('F8 replaceRead needs a document_processing grant: a grant for another purp
   await insert(pool, 'consent_grants', { id: 'consent-intake-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
   await assert.rejects(store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: 'consent-intake-a', members: [readMember('r1', NAME_A)] }), code('CONSENT_REQUIRED'));
   assert.equal(await count(), 0);
+});
+
+// ---- RM2.3 (#453) age band ----
+
+const banded = "age_band_enc IS NOT NULL";
+
+test('S2 replaceRead validates the age band, stores null when omitted, updates a read row and never touches a decided one', opts, async t => {
+  const { store, a, pool } = await world(t);
+  const call = members => store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members });
+  await assert.rejects(call([readMember('r1', NAME_A, { ageBand: '30-40' })]), code('INVALID_REQUEST'));
+  await assert.rejects(call([readMember('r1', NAME_A, { ageBand: 31 })]), code('INVALID_REQUEST'));
+  const first = await call([readMember('r1', NAME_A), readMember('r2', NAME_B, { page: 2 })]);
+  const raw = async id => (await pool.query('SELECT age_band_enc, revision FROM holding_members WHERE id = $1', [id])).rows[0];
+  assert.equal((await raw(first.rows[0].id)).age_band_enc, null, 'an omitted band stores null');
+  const bandOf = async id => (await store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding })).members.find(member => member.id === id).ageBand;
+  // A re-read that adds a band to a read row updates it.
+  const second = await call([readMember('r1', NAME_A, { ageBand: '31-45' }), readMember('r2', NAME_B, { page: 2 })]);
+  assert.equal(second.rows[0].revision, first.rows[0].revision + 1);
+  assert.equal(await bandOf(first.rows[0].id), '31-45');
+  // The same band again is idempotent.
+  const third = await call([readMember('r1', NAME_A, { ageBand: '31-45' }), readMember('r2', NAME_B, { page: 2 })]);
+  assert.equal(third.rows[0].revision, second.rows[0].revision);
+  // A decided row is never touched by a re-read with a band.
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: first.rows[1].id, state: 'not_on_policy' });
+  const before = await raw(first.rows[1].id);
+  await call([readMember('r1', NAME_A, { ageBand: '31-45' }), readMember('r2', NAME_B, { page: 2, ageBand: '61+' })]);
+  assert.deepEqual(await raw(first.rows[1].id), before);
+  assert.equal(await bandOf(first.rows[1].id), null);
+});
+
+test('S3 an age band ciphertext copied to another row does not open (AAD binds the row id)', opts, async t => {
+  const { store, a, pool } = await world(t);
+  await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('r1', NAME_A, { ageBand: '31-45' }), readMember('r2', NAME_B, { page: 2, ageBand: '6-12' })] });
+  const ids = (await pool.query('SELECT id FROM holding_members ORDER BY page')).rows.map(row => row.id);
+  const original = (await pool.query('SELECT age_band_enc FROM holding_members WHERE id = $1', [ids[1]])).rows[0].age_band_enc;
+  await pool.query('UPDATE holding_members SET age_band_enc = (SELECT age_band_enc FROM holding_members WHERE id = $1) WHERE id = $2', [ids[0], ids[1]]);
+  await assert.rejects(store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding }), code('COLUMN_DECRYPTION_FAILED'));
+  await pool.query('UPDATE holding_members SET age_band_enc = $1 WHERE id = $2', [original, ids[1]]);
+  const { members } = await store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding });
+  assert.deepEqual(members.map(member => member.ageBand), ['31-45', '6-12']);
+});
+
+test('S4 the age band is erased on every path: member, document, consent grant, holding and household', opts, async t => {
+  {
+    const { db, store, a, count } = await erasureWorld(t);
+    assert.equal(await count(banded), 2);
+    const wordingRow = (await store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding })).members.find(member => member.documentId === a.wording);
+    await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: wordingRow.id, memberId: a.dependent, relationToOwner: 'son', state: 'confirmed' });
+    await db.transaction(() => eraseMemoryForMember(db, { householdId: a.household, memberId: a.dependent }));
+    assert.equal(await count(`${banded} AND member_id = $1`, [a.dependent]), 0);
+    assert.equal(await count(`${banded} AND document_id = $1`, [a.document]), 1, 'the other member\'s row keeps its band');
+  }
+  {
+    const { db, a, count } = await erasureWorld(t);
+    await db.transaction(() => eraseMemoryForDocuments(db, { householdId: a.household, documentIds: [a.wording] }));
+    assert.equal(await count(`${banded} AND document_id = $1`, [a.wording]), 0);
+    assert.equal(await count(`${banded} AND document_id = $1`, [a.document]), 1);
+  }
+  {
+    const { db, a, count } = await erasureWorld(t);
+    await db.transaction(() => eraseMemoryForConsentGrant(db, { householdId: a.household, consentGrantId: a.consent2 }));
+    assert.equal(await count(`${banded} AND consent_grant_id = $1`, [a.consent2]), 0);
+    assert.equal(await count(`${banded} AND consent_grant_id = $1`, [a.consent]), 1);
+  }
+  {
+    const { pool, a, count } = await erasureWorld(t);
+    await pool.query('DELETE FROM policy_holdings WHERE id = $1', [a.holding]);
+    assert.equal(await count(`${banded} AND holding_id = $1`, [a.holding]), 0);
+  }
+  {
+    const { db, store, a, b, count } = await erasureWorld(t);
+    await store.replaceRead({ householdId: b.household, holdingId: b.holding, documentId: b.document, consentGrantId: b.consent, members: [readMember('b-1', NAME_B, { ageBand: '18-30' })] });
+    await db.transaction(() => eraseMemoryForHousehold(db, { householdId: a.household }));
+    assert.equal(await count(`${banded} AND household_id = $1`, [a.household]), 0);
+    assert.equal(await count(`${banded} AND household_id = $1`, [b.household]), 1);
+  }
+});
+
+test('S5 confirm copies the band into an empty household age band only, under the D5 skip rules', opts, async t => {
+  const { store, a, pool } = await world(t);
+  const ENV = 'enc2.k1.AAAA.BBBB.CCCC';
+  await insert(pool, 'adult_users', { id: 'adult-x' });
+  await insert(pool, 'household_members', { id: 'm-empty', household_id: a.household, adult_user_id: null, member_kind: 'dependent' });
+  await insert(pool, 'household_members', { id: 'm-banded', household_id: a.household, adult_user_id: null, member_kind: 'dependent', age_band: '46-60' });
+  await insert(pool, 'household_members', { id: 'm-dob', household_id: a.household, adult_user_id: null, member_kind: 'dependent', date_of_birth: ENV });
+  await insert(pool, 'household_members', { id: 'm-contact', household_id: a.household, adult_user_id: null, member_kind: 'dependent', mobile_ciphertext: ENV });
+  await insert(pool, 'household_members', { id: 'm-email', household_id: a.household, adult_user_id: null, member_kind: 'dependent', email_ciphertext: ENV });
+  await insert(pool, 'household_members', { id: 'm-other-adult', household_id: a.household, adult_user_id: 'adult-x', member_kind: 'adult' });
+  const hm = async id => (await pool.query('SELECT age_band, revision FROM household_members WHERE id = $1', [id])).rows[0];
+  const members = [];
+  const cases = [
+    ['m-empty', '31-45', '31-45', 1],
+    ['m-banded', '31-45', '46-60', 0],
+    ['m-dob', '31-45', null, 0],
+    ['m-contact', '13-17', null, 0],
+    ['m-contact', '18-30', '18-30', 1],
+    ['m-email', '13-17', null, 0],
+    ['m-other-adult', '31-45', null, 0],
+    [a.member, '6-12', null, 0],
+    [a.member, '31-45', '31-45', 1],
+  ];
+  for (const [index, [memberId, band, expected, bump]] of cases.entries()) {
+    members.push(readMember(`s5-${index}`, `${NAME_A} ${String.fromCharCode(65 + index)}`, { ageBand: band }));
+    const read = await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members });
+    const before = await hm(memberId);
+    const done = await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: read.rows.at(-1).id, memberId, relationToOwner: 'son', state: 'confirmed' });
+    assert.equal(done.ageBand, band, `${memberId} ${band}: the confirm return carries the band`);
+    const after = await hm(memberId);
+    assert.equal(after.age_band, expected, `${memberId} ${band}`);
+    assert.equal(after.revision, before.revision + bump, `${memberId} ${band} revision`);
+  }
+  // not_on_policy and a row without a band write nothing to household_members.
+  await insert(pool, 'household_members', { id: 'm-empty-2', household_id: a.household, adult_user_id: null, member_kind: 'dependent' });
+  const snapshot = async () => (await pool.query('SELECT id, age_band, revision FROM household_members WHERE household_id = $1 ORDER BY id', [a.household])).rows;
+  members.push(readMember('s5-nop', 'Zephyr Placeholder', { ageBand: '31-45' }), readMember('s5-none', 'Yarrow Placeholder'));
+  const read = await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members });
+  const before = await snapshot();
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: read.rows.at(-2).id, state: 'not_on_policy' });
+  const none = await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: read.rows.at(-1).id, memberId: 'm-empty-2', relationToOwner: 'son', state: 'confirmed' });
+  assert.equal(none.ageBand, null);
+  // An owner-added row never copies.
+  await pool.query(`INSERT INTO holding_members (id, household_id, holding_id, source, consent_grant_id, row_key, member_id, state, created_at, updated_at)
+    VALUES ($1, $2, $3, 'owner_added', $4, $5, $6, 'not_on_policy', $7, $7)`, ['hm-owner-s5', a.household, a.holding, a.consent, 'owner-s5', 'm-empty-2', at]);
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: 'hm-owner-s5', memberId: 'm-empty-2', relationToOwner: 'son', state: 'confirmed' });
+  assert.deepEqual(await snapshot(), before);
+});
+
+test('S6 a re-confirm never refills a band the owner cleared', opts, async t => {
+  const { store, a, pool } = await world(t);
+  await insert(pool, 'household_members', { id: 'm-cleared', household_id: a.household, adult_user_id: null, member_kind: 'dependent' });
+  const read = await store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('c1', NAME_A, { ageBand: '6-12' })] });
+  const confirm = () => store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: read.rows[0].id, memberId: 'm-cleared', relationToOwner: 'son', state: 'confirmed' });
+  const band = async () => (await pool.query('SELECT age_band FROM household_members WHERE id = $1', ['m-cleared'])).rows[0].age_band;
+  await confirm();
+  assert.equal(await band(), '6-12');
+  await pool.query("UPDATE household_members SET age_band = NULL WHERE id = 'm-cleared'");
+  await confirm();
+  assert.equal(await band(), null);
 });
