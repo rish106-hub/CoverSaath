@@ -113,6 +113,40 @@ const listOfLead = line => {
 // disease wait; and only when the lead, the list lead-in and every row fit in one window (LINE_MAX). Otherwise the block is as before.
 const LIST_WAIT_DURATION = /\b(?:excluded\s+until\s+the\s+expiry\s+of|waiting\s+period\s+of)\s+\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:months?|years?)\b/i;
 const listWaitLead = line => LIST_WAIT_DURATION.test(line) && /\blisted\b|\bspecified\b|\bspecific\b/i.test(line) && !/\bpre-?\s?existing\b/i.test(line);
+// R28-3: a list whose own lead states the wait. Two printed shapes:
+// - a lead-in that prints a duration and introduces rows ("A waiting period of 24 months shall apply to the treatment of the following ...:");
+// - a short labelled sub-heading that is only a duration ("i. 24 Months waiting period") with numbered rows under it.
+// Its rows are joined after the lead into block windows of whole rows (each at most LINE_MAX, the lead repeated), so every row read keeps the wait.
+// Never the pre-existing disease wait. A lead without a duration (an unrelated "The following are covered:") carries no wait.
+const NOT_PED = line => !/\bpre-?\s?existing\b|\bPED\b/i.test(line);
+const DURATION_WAIT = /\b\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:months?|years?)\s+waiting\s+period\b/i;
+const WAIT_SUBHEAD = /^\s*(?:\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s*\d{1,2}\s*(?:months?|years?)\s+waiting\s+period\s*:?|\d{1,2}\s*(?:months?|years?)\s+waiting\s+period\s*:)\s*$/i;
+const ownWaitLead = (line, short) => NOT_PED(line) && (WAIT_SUBHEAD.test(line) || (!short && LEAD_IN.test(line) && /[:;]\s*$/.test(line) && (LIST_WAIT_DURATION.test(line) || DURATION_WAIT.test(line))));
+// The line reader can join the last row of one wait list and the next sub-heading ("20. Internal Congenital Anomalies ii. 36 Months waiting
+// period"). For the structure pass only, such a labelled row is read as the row and the sub-heading (two exact pieces of the window).
+const WAIT_SUBHEAD_TAIL = /\s(\(?(?:[a-z]|[ivx]{1,4})[.)]\s*\d{1,2}\s*(?:months?|years?)\s+waiting\s+period\s*:?)\s*$/i;
+function splitWaitTail(hit) {
+  const tail = WAIT_SUBHEAD_TAIL.exec(hit.line);
+  if (!tail) return [hit];
+  const head = hit.line.slice(0, tail.index).trim();
+  return labelKind(head) !== null ? [{ ...hit, line: head }, { ...hit, line: tail[1].trim() }] : [hit];
+}
+// Fail-safe: the block ends before the first row that is unlabelled (column text or a note the reader put between rows) or that itself prints a
+// wait or a duration ("... ii.2 Years Waiting Period", "after 36 months", which may start another wait group the reader did not split off); that
+// row and every later row keep today's reading (no wait joined).
+const OTHER_WAIT = /\bwaiting\s+period\b|\b\d{1,2}\s*(?:months?|years?)\b/i;
+function ownWaitChunks(lead, rows) {
+  const chunks = [];
+  let text = lead;
+  for (const row of rows) {
+    if (labelKind(row.line) === null || OTHER_WAIT.test(row.line)) break;
+    if (`${lead} ${row.line}`.length > LINE_MAX) continue;
+    if (`${text} ${row.line}`.length > LINE_MAX) { chunks.push(text); text = lead; }
+    text = `${text} ${row.line}`;
+  }
+  if (text !== lead) chunks.push(text);
+  return chunks;
+}
 // I513-Q03c: the line reader joins short list rows printed one under another into one line ("i. Pancreatitis ... ii. Cataract, glaucoma ...
 // iii. ..."), so a "List of" block can hold one row with many items, and the lead-in, list lead and rows can pass LINE_MAX (E06: 602 characters).
 // The joined rows are split back into their printed items only at roman labels that count up from "i." with no gap; any other text keeps today's
@@ -154,15 +188,26 @@ function rankedPack(key, body) {
   const productWords = new Set(wordsOf(body?.product?.productName));
   // Structure pass: every unblocked window, short rows too (min length 1), so a list's "b. Base Sum Insured" row is seen.
   const all = packWindows(body, () => true, 10000, 1, true);
+  // R28-3: the structure pass reads a row joined to the next wait sub-heading as two pieces (splitWaitTail); `all` itself is unchanged.
+  const flow = all.flatMap(splitWaitTail);
   // Page boilerplate (a line printed on three or more pages: header, footer) never takes a heading's or lead-in's context.
   const seen = new Map();
-  for (const { line } of all) seen.set(line, (seen.get(line) ?? 0) + 1);
+  for (const { line } of flow) seen.set(line, (seen.get(line) ?? 0) + 1);
   const windows = [];
   let heading = null;
   let list = null;
   let optional = null;
   let waitLead = null;
   const flushBlock = () => {
+    if (list && list.waitOwn && list.rows.length > 0) {
+      for (const chunk of ownWaitChunks(list.lead.line, list.rows)) {
+        if (!BLOCK_VALUE.test(chunk) && !containsContactValue(chunk) && !containsIdentifier(chunk) && !insurerWindowBlocked(chunk, { scheduleRefs: true })) {
+          windows.push({ hit: { ...list.lead, line: chunk }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn: false });
+        }
+      }
+      list = null;
+      return;
+    }
     // I513-Q03c: a "List of" list with a wait lead-in whose rows the line reader joined into long lines ("i. ... ii. ...") also makes a block.
     if (list && list.rows.length > 0 && (list.rows.some(row => !match(row.line)) || (list.waitLead && romanItems(list.rows) !== null))) {
       let text = list.lead.line;
@@ -186,7 +231,7 @@ function rankedPack(key, body) {
     }
     list = null;
   };
-  for (const hit of all) {
+  for (const hit of flow) {
     const line = hit.line;
     if (optional !== null && (hit.page !== optional || OPTIONAL_CLOSE(line))) optional = null;
     if (OPTIONAL_TITLE(line)) optional = hit.page;
@@ -212,6 +257,9 @@ function rankedPack(key, body) {
     if (waitLead !== null && hit.page !== waitLead.page) waitLead = null;
     if (isHeadingWindow(line) && !listRow) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; waitLead = null; continue; }
     const short = !match(line);
+    // R28-3: a wait sub-heading is never a row of the list above it; it closes that list and opens its own below.
+    const waitHead = WAIT_SUBHEAD.test(line) && NOT_PED(line);
+    if (waitHead) flushBlock();
     // A row of the open list: labelled (but not a sibling of a labelled lead-in, "b." after "a. ... table below"), short, or the first window after a
     // table lead-in (its header row). A row that is itself a lead-in starts a new list.
     const kind = labelKind(line);
@@ -238,7 +286,8 @@ function rankedPack(key, body) {
       windows.push({ hit, terms: new Set(contentTerms(line)), ctx, head, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
     }
     const listOf = listOfLead(line);
-    if (!inList && (!short || listOf) && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf, waitLead: listOf ? waitLead : null };
+    const waitOwn = !inList && ownWaitLead(line, short);
+    if (!inList && (!short || listOf || waitOwn) && (LEAD_IN.test(line) || waitOwn)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf: listOf || waitOwn, waitOwn, waitLead: listOf ? waitLead : null };
     if (!short && listWaitLead(line)) waitLead = hit;
   }
   flushBlock();

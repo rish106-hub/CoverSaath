@@ -219,8 +219,9 @@ export function isNoisyWindow(text) {
   if (letters.length > 0 && clean.replace(/[^\p{Lu}]/gu, '').length / letters.length > 0.6) return true;
   const numeric = words.filter(word => /^[\d,.%]+$/.test(word));
   if (numeric.length / words.length > 0.3) return true;
+  // R28-3: a percent is not the same number as a count or label ("1." and "1%" are not a repeat), so "%" stays in the key.
   const counts = new Map();
-  for (const number of numeric.map(word => word.replace(/[,.%]+$/, '')).filter(Boolean)) counts.set(number, (counts.get(number) ?? 0) + 1);
+  for (const number of numeric.map(word => word.replace(/[,.]+$/, '')).filter(Boolean)) counts.set(number, (counts.get(number) ?? 0) + 1);
   if ([...counts.values()].some(count => count >= 2) ) return true;
   const lower = words.map(word => word.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''));
   for (let at = 0; at + 3 < lower.length; at += 1) {
