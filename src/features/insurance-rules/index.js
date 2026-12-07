@@ -5,3 +5,4 @@ export { SOURCE_PRIORITY, compareVersions, selectControllingObservations, valida
 export { propagateEvidenceState, resolveEvidence } from './evidence-state.js';
 export { RULE_FIELDS } from './policy-rules.js';
 export { pedWaitingFor } from './ped-waiting.js';
+export { routeClaim, CLAIM_REASON_CODES, CLAIM_COVER_KINDS, TERM_TOPICS } from './claim-route.js';

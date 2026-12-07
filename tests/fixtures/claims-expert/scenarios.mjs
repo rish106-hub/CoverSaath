@@ -1,4 +1,4 @@
-// Claims-expert answer key (#500). Stage 3 route-engine (#502) spec as pure data.
+// Claims-expert answer key (#500), v2 (#502 round 2: term topics, primary flag, S1 reason order). Stage 3 route-engine (#502) spec as pure data.
 // Synthetic only: invented insurers, 'Hospital Hn' strings, no real people, plans or policy text.
 //
 // Conventions the expected routes rely on (stated once, used in every row):
@@ -20,16 +20,33 @@
 // - Future cost = rupees of cumulative bonus lost on every cover claimed.
 // - Ranking: the household priority axis (null -> money, D1) first, then money cost, then claim the
 //   employer group cover first, then fewer claims.
-// - Overrides: a govt scheme whose terms make it primary is an eligibility rule (every route starts with it).
+// - Overrides: a cover with `primary: true` (only a govt scheme whose terms make it primary; default false, at most one
+//   per row) is an eligibility rule when it is eligible and cashless here: every route starts with it.
 //   D4 emergency picks the route (cashless-here cover first, balance on another cover); runnerUp is then
 //   the best other route under the normal ranking.
 // - Priority reasons: PRIORITY_* is emitted only when the priority axis chose between two or more eligible
 //   routes and no override decided; DEFAULT_PRIORITY_MONEY is always emitted when priority is null (D1).
-// - Reasons list only the facts that decided the route or the runnerUp, at most 5 per row. Cashless status is a reason only
-//   when it decided between routes (or, as NOT_CASHLESS_HERE, when the chosen first cover pays by reimbursement or D4 put
-//   another cover first). A balance leg is always a reimbursement, so it adds no cashless reason. Checked blind 2026-12-07:
-//   an independent derivation matched route and runnerUp on 12/12 rows; it differed only by extra cashless codes (S2, S7,
-//   S8, S11, S12) and CB_LOSS_AVOIDED on S4, which this rule leaves out.
+// - Reasons list only the facts that decided the route or the runnerUp, at most 5 per row. Cashless status: the route's
+//   first cover gets CASHLESS_HERE (cashless here) or NOT_CASHLESS_HERE (pays by reimbursement) unless a tier-1 reason
+//   (GOVT_SCHEME_RULES, EMERGENCY_CASHLESS_FIRST, GROUP_ENDS_SOON, GROUP_FIRST_DAY_ONE) already explains that cover; and,
+//   when D4 put another cover first, NOT_CASHLESS_HERE on the cover the normal ranking would have put first. A balance leg
+//   is always a reimbursement, so it adds no cashless reason. Checked blind 2026-12-07: an independent derivation matched
+//   route and runnerUp on 12/12 rows.
+// - Reason order: tier 1 overrides and group facts; tier 2 what each cover can pay (gate failures in cover order, room
+//   cap, copay); tier 3 the route's own legs (first-cover cashless, cash comfort, SI_LEFT_LOW, BALANCE_ON_OTHER); tier 4
+//   bonus kept on covers not claimed (CB_LOSS_AVOIDED or PROTECT_FAMILY_FLOATER, then FUTURE_HIGH_COST_RISK); tier 5 priority.
+// - Term topics (closed list): every terms item carries one `topic`:
+//   cashless, membership, ped_wait, category_wait, exclusion, sum_insured, balance, cumulative_bonus, floater, room_cap,
+//   group_exit, govt_primary.
+// - A reason about a cover cites only that cover's terms whose topic maps to the reason code (code -> topics):
+//   CASHLESS_HERE, NOT_CASHLESS_HERE, EMERGENCY_CASHLESS_FIRST -> cashless; MEMBER_NOT_COVERED -> membership;
+//   PED_WAIT_NOT_SERVED -> ped_wait; WAIT_NOT_SERVED -> category_wait; EXCLUDED_ON_COVER, EXCLUDED_ALL -> exclusion;
+//   SI_EXHAUSTED, SI_LEFT_LOW -> sum_insured; BALANCE_ON_OTHER -> balance, ped_wait, category_wait (a wait clause only
+//   when that wait applied to this event); ROOM_CAP_DEDUCTION -> room_cap; CB_LOSS_AVOIDED -> cumulative_bonus;
+//   PROTECT_FAMILY_FLOATER -> floater, cumulative_bonus; GROUP_ENDS_SOON -> group_exit; GROUP_FIRST_DAY_ONE ->
+//   category_wait, ped_wait; GOVT_SCHEME_RULES -> govt_primary; every other code cites no terms.
+// - Future lens: FUTURE_HIGH_COST_RISK uses a high-cost category table (cardiac, cancer, oncology, renal, dialysis,
+//   neurology, transplant, joint_replacement). PROVISIONAL, claims-expert review.
 
 export const AS_OF = '2026-12-07';
 
@@ -55,16 +72,16 @@ export const SCENARIOS = Object.freeze([
         conditions: [{ name: 'healed leg fracture', category: 'orthopaedic', diagnosedYear: 2014, declaredToInsurer: true }] },
     ],
     covers: [
-      { id: 'c1', kind: 'group', insurer: 'Zentiva General', memberIds: ['m1', 'm2', 'm3'],
+      { id: 'c1', kind: 'group', primary: false, insurer: 'Zentiva General', memberIds: ['m1', 'm2', 'm3'],
         sumInsuredInr: 500000, siLeftInr: 400000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2010-04-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: false, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Where treatment is taken at a hospital outside the network of this policy, admissible expenses shall be paid by reimbursement on submission of the claim documents.' }] },
-      { id: 'c2', kind: 'retail', insurer: 'Morvane Health', memberIds: ['m1', 'm2', 'm3'],
+        terms: [{ ref: 'c1.t1', topic: 'cashless', text: 'Where treatment is taken at a hospital outside the network of this policy, admissible expenses shall be paid by reimbursement on submission of the claim documents.' }] },
+      { id: 'c2', kind: 'retail', primary: false, insurer: 'Morvane Health', memberIds: ['m1', 'm2', 'm3'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 150000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2015-06-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
+        terms: [{ ref: 'c2.t1', topic: 'cumulative_bonus', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
     ],
     event: { memberId: 'm2', category: 'dermatology', hospital: 'Hospital H1', billInr: 90000, roomRentInrPerDay: null,
       planned: true, emergency: false },
@@ -72,10 +89,10 @@ export const SCENARIOS = Object.freeze([
       route: { kind: 'cover', coverIds: ['c1'] },
       runnerUp: { kind: 'cash', coverIds: [] },
       reasons: [
-        { code: 'PRIORITY_MONEY', refs: ['household.priority'] },
         { code: 'NOT_CASHLESS_HERE', refs: ['covers.c1.cashlessHere', 'c1.t1'] },
         { code: 'CB_LOSS_AVOIDED', refs: ['c2.t1', 'covers.c2.cumulativeBonusInr'] },
         { code: 'FUTURE_HIGH_COST_RISK', refs: ['members.m1.conditions.0', 'covers.c2.memberIds'] },
+        { code: 'PRIORITY_MONEY', refs: ['household.priority'] },
       ],
       askFirst: [],
       showValues: {
@@ -97,18 +114,18 @@ export const SCENARIOS = Object.freeze([
         conditions: [{ name: 'heart disease', category: 'cardiac', diagnosedYear: 2018, declaredToInsurer: true }] },
     ],
     covers: [
-      { id: 'c1', kind: 'group', insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2'],
+      { id: 'c1', kind: 'group', primary: false, insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 300000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2022-04-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
         terms: [] },
-      { id: 'c2', kind: 'retail', insurer: 'Orrin Health', memberIds: ['m2'],
+      { id: 'c2', kind: 'retail', primary: false, insurer: 'Orrin Health', memberIds: ['m2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 25000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2019-06-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: false, deductibleInr: 0,
         terms: [
-          { ref: 'c2.t1', text: 'Where the insured person holds more than one indemnity policy, a claim may be made under this policy for the amount not paid under another policy, and this policy shall settle it on its own terms.' },
-          { ref: 'c2.t2', text: 'Expenses related to a pre-existing disease declared in the proposal are covered after 36 months of continuous coverage from the first policy start date.' },
+          { ref: 'c2.t1', topic: 'balance', text: 'Where the insured person holds more than one indemnity policy, a claim may be made under this policy for the amount not paid under another policy, and this policy shall settle it on its own terms.' },
+          { ref: 'c2.t2', topic: 'ped_wait', text: 'Expenses related to a pre-existing disease declared in the proposal are covered after 36 months of continuous coverage from the first policy start date.' },
         ] },
     ],
     event: { memberId: 'm2', category: 'cardiac', hospital: 'Hospital H2', billInr: 450000, roomRentInrPerDay: null,
@@ -142,16 +159,16 @@ export const SCENARIOS = Object.freeze([
         conditions: [{ name: 'diabetes', category: 'endocrine', diagnosedYear: 2023, declaredToInsurer: true }] },
     ],
     covers: [
-      { id: 'c1', kind: 'group', insurer: 'Zentiva General', memberIds: ['m1'],
+      { id: 'c1', kind: 'group', primary: false, insurer: 'Zentiva General', memberIds: ['m1'],
         sumInsuredInr: 300000, siLeftInr: 300000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2023-07-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Insured persons under this group policy are the employee, the employee\'s spouse and up to two dependent children; parents of the employee are not insured persons.' }] },
-      { id: 'c2', kind: 'retail', insurer: 'Talvo Insurance', memberIds: ['m2'],
+        terms: [{ ref: 'c1.t1', topic: 'membership', text: 'Insured persons under this group policy are the employee, the employee\'s spouse and up to two dependent children; parents of the employee are not insured persons.' }] },
+      { id: 'c2', kind: 'retail', primary: false, insurer: 'Talvo Insurance', memberIds: ['m2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 0, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2025-02-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'Expenses related to a pre-existing disease declared in the proposal are not payable until 36 months of continuous coverage have elapsed from the first policy start date.' }] },
+        terms: [{ ref: 'c2.t1', topic: 'ped_wait', text: 'Expenses related to a pre-existing disease declared in the proposal are not payable until 36 months of continuous coverage have elapsed from the first policy start date.' }] },
     ],
     event: { memberId: 'm2', category: 'endocrine', hospital: 'Hospital H3', billInr: 80000, roomRentInrPerDay: null,
       planned: true, emergency: false },
@@ -181,21 +198,21 @@ export const SCENARIOS = Object.freeze([
       { id: 'm3', relation: 'mother', age: 52, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'retail', insurer: 'Talvo Insurance', memberIds: ['m1', 'm2', 'm3'],
+      { id: 'c1', kind: 'retail', primary: false, insurer: 'Talvo Insurance', memberIds: ['m1', 'm2', 'm3'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 150000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2012-05-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'The sum insured and cumulative bonus under this floater policy are shared by all insured persons, and a claim by any one insured person withdraws the accrued cumulative bonus for all at the next renewal.' }] },
-      { id: 'c2', kind: 'group', insurer: 'Kestrel Assurance', memberIds: ['m1'],
+        terms: [{ ref: 'c1.t1', topic: 'floater', text: 'The sum insured and cumulative bonus under this floater policy are shared by all insured persons, and a claim by any one insured person withdraws the accrued cumulative bonus for all at the next renewal.' }] },
+      { id: 'c2', kind: 'group', primary: false, insurer: 'Kestrel Assurance', memberIds: ['m1'],
         sumInsuredInr: 300000, siLeftInr: 300000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2025-08-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
         terms: [] },
-      { id: 'c3', kind: 'retail', insurer: 'Morvane Health', memberIds: ['m1'],
+      { id: 'c3', kind: 'retail', primary: false, insurer: 'Morvane Health', memberIds: ['m1'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 10000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2024-01-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c3.t1', text: 'Where the insured person holds more than one indemnity policy, a claim may be made under this policy for the amount not paid under another policy, and this policy shall settle it on its own terms.' }] },
+        terms: [{ ref: 'c3.t1', topic: 'balance', text: 'Where the insured person holds more than one indemnity policy, a claim may be made under this policy for the amount not paid under another policy, and this policy shall settle it on its own terms.' }] },
     ],
     event: { memberId: 'm1', category: 'orthopaedic', hospital: 'Hospital H4', billInr: 350000, roomRentInrPerDay: null,
       planned: true, emergency: false },
@@ -229,12 +246,12 @@ export const SCENARIOS = Object.freeze([
       { id: 'm2', relation: 'spouse', age: 38, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'group', insurer: 'Zentiva General', memberIds: ['m1', 'm2'],
+      { id: 'c1', kind: 'group', primary: false, insurer: 'Zentiva General', memberIds: ['m1', 'm2'],
         sumInsuredInr: 300000, siLeftInr: 0, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2021-04-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'The sum insured is the insurer\'s maximum liability for all claims by all insured persons together during the policy period on a floater basis.' }] },
-      { id: 'c2', kind: 'retail', insurer: 'Morvane Health', memberIds: ['m1'],
+        terms: [{ ref: 'c1.t1', topic: 'sum_insured', text: 'The sum insured is the insurer\'s maximum liability for all claims by all insured persons together during the policy period on a floater basis.' }] },
+      { id: 'c2', kind: 'retail', primary: false, insurer: 'Morvane Health', memberIds: ['m1'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 50000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2020-03-01', pedWaitMonths: 36, waits: [{ category: 'digestive', months: 24 }], exclusions: [],
@@ -270,16 +287,16 @@ export const SCENARIOS = Object.freeze([
       { id: 'm3', relation: 'son', age: 12, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'group', insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2', 'm3'],
+      { id: 'c1', kind: 'group', primary: false, insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2', 'm3'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: 6000, proportionalDeduction: true,
         coverStart: '2019-01-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Room rent is payable up to Rs 6,000 per day; if a room above this limit is chosen, the associated medical expenses are paid in the same proportion as the room rent limit bears to the room rent charged.' }] },
-      { id: 'c2', kind: 'retail', insurer: 'Orrin Health', memberIds: ['m1'],
+        terms: [{ ref: 'c1.t1', topic: 'room_cap', text: 'Room rent is payable up to Rs 6,000 per day; if a room above this limit is chosen, the associated medical expenses are paid in the same proportion as the room rent limit bears to the room rent charged.' }] },
+      { id: 'c2', kind: 'retail', primary: false, insurer: 'Orrin Health', memberIds: ['m1'],
         sumInsuredInr: 1000000, siLeftInr: 1000000, cumulativeBonusInr: 30000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2018-09-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'Room rent for any room category is payable up to the sum insured, and no proportional deduction applies to other expenses.' }] },
+        terms: [{ ref: 'c2.t1', topic: 'room_cap', text: 'Room rent for any room category is payable up to the sum insured, and no proportional deduction applies to other expenses.' }] },
     ],
     event: { memberId: 'm1', category: 'orthopaedic', hospital: 'Hospital H6', billInr: 240000, roomRentInrPerDay: 10000,
       planned: true, emergency: false },
@@ -312,17 +329,17 @@ export const SCENARIOS = Object.freeze([
       { id: 'm2', relation: 'spouse', age: 50, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'group', insurer: 'Zentiva General', memberIds: ['m1', 'm2'],
+      { id: 'c1', kind: 'group', primary: false, insurer: 'Zentiva General', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 400000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2022-08-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Cover for an employee and the employee\'s dependants ends on the date the employee leaves the service of the policyholder.' }] },
-      { id: 'c2', kind: 'retail', insurer: 'Talvo Insurance', memberIds: ['m1', 'm2'],
+        terms: [{ ref: 'c1.t1', topic: 'group_exit', text: 'Cover for an employee and the employee\'s dependants ends on the date the employee leaves the service of the policyholder.' }] },
+      { id: 'c2', kind: 'retail', primary: false, insurer: 'Talvo Insurance', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 100000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2021-03-01', pedWaitMonths: 36, waits: [{ category: 'joint_replacement', months: 24 }], exclusions: [],
         cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
+        terms: [{ ref: 'c2.t1', topic: 'cumulative_bonus', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
     ],
     event: { memberId: 'm1', category: 'joint_replacement', hospital: 'Hospital H7', billInr: 250000, roomRentInrPerDay: null,
       planned: true, emergency: false },
@@ -352,17 +369,17 @@ export const SCENARIOS = Object.freeze([
       { id: 'm2', relation: 'spouse', age: 29, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'group', insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2'],
+      { id: 'c1', kind: 'group', primary: false, insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2'],
         sumInsuredInr: 300000, siLeftInr: 300000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2026-01-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Maternity expenses of the employee or the employee\'s spouse are covered from the first day of this group policy; no maternity waiting period applies.' }] },
-      { id: 'c2', kind: 'retail', insurer: 'Orrin Health', memberIds: ['m1', 'm2'],
+        terms: [{ ref: 'c1.t1', topic: 'category_wait', text: 'Maternity expenses of the employee or the employee\'s spouse are covered from the first day of this group policy; no maternity waiting period applies.' }] },
+      { id: 'c2', kind: 'retail', primary: false, insurer: 'Orrin Health', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 0, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2025-04-01', pedWaitMonths: 36, waits: [{ category: 'maternity', months: 24 }], exclusions: [],
         cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'Maternity expenses are covered only after 24 months of continuous coverage of the insured female from the first policy start date.' }] },
+        terms: [{ ref: 'c2.t1', topic: 'category_wait', text: 'Maternity expenses are covered only after 24 months of continuous coverage of the insured female from the first policy start date.' }] },
     ],
     event: { memberId: 'm2', category: 'maternity', hospital: 'Hospital H8', billInr: 80000, roomRentInrPerDay: null,
       planned: true, emergency: false },
@@ -393,12 +410,12 @@ export const SCENARIOS = Object.freeze([
       { id: 'm2', relation: 'spouse', age: 34, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'retail', insurer: 'Morvane Health', memberIds: ['m1', 'm2'],
+      { id: 'c1', kind: 'retail', primary: false, insurer: 'Morvane Health', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 100000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2018-02-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
-      { id: 'c2', kind: 'top_up', insurer: 'Talvo Insurance', memberIds: ['m1', 'm2'],
+        terms: [{ ref: 'c1.t1', topic: 'cumulative_bonus', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
+      { id: 'c2', kind: 'top_up', primary: false, insurer: 'Talvo Insurance', memberIds: ['m1', 'm2'],
         sumInsuredInr: 1000000, siLeftInr: 1000000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2022-02-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: false, deductibleInr: 300000,
@@ -432,16 +449,16 @@ export const SCENARIOS = Object.freeze([
       { id: 'm1', relation: 'self', age: 29, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'retail', insurer: 'Zentiva General', memberIds: ['m1'],
+      { id: 'c1', kind: 'retail', primary: false, insurer: 'Zentiva General', memberIds: ['m1'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 25000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2021-10-01', pedWaitMonths: 36, waits: [], exclusions: ['cosmetic'], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Treatment undertaken to change appearance is not covered, unless it is reconstruction needed after an accident, a burn or cancer treatment.' }] },
-      { id: 'c2', kind: 'group', insurer: 'Orrin Health', memberIds: ['m1'],
+        terms: [{ ref: 'c1.t1', topic: 'exclusion', text: 'Treatment undertaken to change appearance is not covered, unless it is reconstruction needed after an accident, a burn or cancer treatment.' }] },
+      { id: 'c2', kind: 'group', primary: false, insurer: 'Orrin Health', memberIds: ['m1'],
         sumInsuredInr: 300000, siLeftInr: 300000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2024-04-01', pedWaitMonths: 0, waits: [], exclusions: ['cosmetic'], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'Cosmetic or aesthetic procedures are excluded, except reconstructive surgery that is medically necessary following an injury or illness.' }] },
+        terms: [{ ref: 'c2.t1', topic: 'exclusion', text: 'Cosmetic or aesthetic procedures are excluded, except reconstructive surgery that is medically necessary following an injury or illness.' }] },
     ],
     event: { memberId: 'm1', category: 'cosmetic', hospital: 'Hospital H10', billInr: 60000, roomRentInrPerDay: null,
       planned: true, emergency: false },
@@ -469,21 +486,21 @@ export const SCENARIOS = Object.freeze([
       { id: 'm2', relation: 'spouse', age: 49, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'govt', insurer: 'Brisk Govt Scheme', memberIds: ['m1', 'm2'],
+      { id: 'c1', kind: 'govt', primary: true, insurer: 'Brisk Govt Scheme', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2016-07-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Beneficiaries shall first use this Scheme at an empanelled hospital; any other health cover shall pay only the expenses this Scheme does not pay.' }] },
-      { id: 'c2', kind: 'group', insurer: 'Zentiva General', memberIds: ['m1', 'm2'],
+        terms: [{ ref: 'c1.t1', topic: 'govt_primary', text: 'Beneficiaries shall first use this Scheme at an empanelled hospital; any other health cover shall pay only the expenses this Scheme does not pay.' }] },
+      { id: 'c2', kind: 'group', primary: false, insurer: 'Zentiva General', memberIds: ['m1', 'm2'],
         sumInsuredInr: 400000, siLeftInr: 400000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2016-07-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'Where the insured person holds more than one health cover, a claim may be made under this policy for the amount not paid under another cover, and this policy shall settle it on its own terms.' }] },
-      { id: 'c3', kind: 'retail', insurer: 'Morvane Health', memberIds: ['m1', 'm2'],
+        terms: [{ ref: 'c2.t1', topic: 'balance', text: 'Where the insured person holds more than one health cover, a claim may be made under this policy for the amount not paid under another cover, and this policy shall settle it on its own terms.' }] },
+      { id: 'c3', kind: 'retail', primary: false, insurer: 'Morvane Health', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 100000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2017-01-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c3.t1', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
+        terms: [{ ref: 'c3.t1', topic: 'cumulative_bonus', text: 'A cumulative bonus is added for each claim-free policy year; if a claim is paid in a policy year, the accrued cumulative bonus is withdrawn at the next renewal.' }] },
     ],
     event: { memberId: 'm1', category: 'cardiac', hospital: 'Hospital H11', billInr: 700000, roomRentInrPerDay: null,
       planned: true, emergency: false },
@@ -517,16 +534,16 @@ export const SCENARIOS = Object.freeze([
       { id: 'm2', relation: 'spouse', age: 45, conditions: [] },
     ],
     covers: [
-      { id: 'c1', kind: 'retail', insurer: 'Talvo Insurance', memberIds: ['m1', 'm2'],
+      { id: 'c1', kind: 'retail', primary: false, insurer: 'Talvo Insurance', memberIds: ['m1', 'm2'],
         sumInsuredInr: 300000, siLeftInr: 300000, cumulativeBonusInr: 20000, cbOnClaim: 'lost',
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2020-05-01', pedWaitMonths: 36, waits: [], exclusions: [], cashlessHere: true, deductibleInr: 0,
-        terms: [{ ref: 'c1.t1', text: 'Cashless treatment is available at network hospitals on approval of the pre-authorisation request; in an emergency the request may be made within 24 hours of admission.' }] },
-      { id: 'c2', kind: 'group', insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2'],
+        terms: [{ ref: 'c1.t1', topic: 'cashless', text: 'Cashless treatment is available at network hospitals on approval of the pre-authorisation request; in an emergency the request may be made within 24 hours of admission.' }] },
+      { id: 'c2', kind: 'group', primary: false, insurer: 'Kestrel Assurance', memberIds: ['m1', 'm2'],
         sumInsuredInr: 500000, siLeftInr: 500000, cumulativeBonusInr: 0, cbOnClaim: null,
         copayPct: 0, roomCapInrPerDay: null, proportionalDeduction: false,
         coverStart: '2023-07-01', pedWaitMonths: 0, waits: [], exclusions: [], cashlessHere: false, deductibleInr: 0,
-        terms: [{ ref: 'c2.t1', text: 'Where the insured person holds more than one indemnity policy, a claim may be made under this policy for the amount not paid under another policy, and this policy shall settle it by reimbursement on its own terms.' }] },
+        terms: [{ ref: 'c2.t1', topic: 'balance', text: 'Where the insured person holds more than one indemnity policy, a claim may be made under this policy for the amount not paid under another policy, and this policy shall settle it by reimbursement on its own terms.' }] },
     ],
     event: { memberId: 'm1', category: 'cardiac', hospital: 'Hospital H12', billInr: 400000, roomRentInrPerDay: null,
       planned: false, emergency: true },
