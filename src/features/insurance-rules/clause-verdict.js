@@ -419,7 +419,8 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
   const ayushPlain = benefit.label === 'AYUSH treatment' && !flagged;
   const siCap = (ayushPlain && SUM_INSURED_CAP.test(clause)) ? SUM_INSURED_CAP.exec(clause) : null;
   if (siCap && amount) return { undecided: true };
-  const framed = ayushPlain ? clause.replace(SUM_INSURED_CAP_G, ' ').replace(POLICY_YEAR_G, ' ').replace(MEDICINE_SYSTEM_G, ' ').replace(AYUSH_PLACE_G, ' ') : clause;
+  // #526 review: the frame phrases are removed only on the whole-sum-insured path, so a line with no printed cap reads exactly as before.
+  const framed = siCap ? clause.replace(SUM_INSURED_CAP_G, ' ').replace(POLICY_YEAR_G, ' ').replace(MEDICINE_SYSTEM_G, ' ').replace(AYUSH_PLACE_G, ' ') : clause;
   const leftover = framed.replace(AMOUNT_PHRASE, ' ').replace(COVER_VERB_G, ' ').replace(INPATIENT_G, ' ').replace(BENEFIT_WORDS_G, ' ');
   if (/\d/.test(leftover) || contentTerms(leftover).some(term => !BENEFIT_ALLOWED.has(term))) return { undecided: true };
   for (const word of leftover.toLowerCase().match(/\p{L}+/gu) ?? []) {
@@ -428,10 +429,12 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
     if (stems.length === 0 || !stems.every(term => BENEFIT_ALLOWED.has(term))) return { undecided: true };
   }
   const limit = amount ? `, up to ${amount[1]}` : siCap ? ', up to the sum insured' : '';
+  // #526 review: the printed place stays in the reason, so the Yes never reads wider than the line.
+  const place = siCap && new RegExp(AYUSH_PLACE_G.source, 'i').test(clause) ? ', in an AYUSH hospital' : '';
   // I513-Q08: on the whole-sum-insured path the reason keeps a printed in-patient scope ("inpatient care treatment"), so a Yes never reads wider than the line.
   const inpatient = INPATIENT_ONLY.test(clause) ? ', for in-patient care only' : siCap && new RegExp(INPATIENT_G.source, 'i').test(clause) ? ', for in-patient care' : '';
   const anchor = benefit.line.exec(clause)[0];
-  return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: `${inpatient}${limit}`, anchor };
+  return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: `${inpatient}${place}${limit}`, anchor };
 }
 
 /**
