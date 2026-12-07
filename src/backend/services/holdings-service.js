@@ -1,7 +1,7 @@
 import { HOLDING_SUMMARY_HEADLINES as HEADLINE_KEYS, HOLDING_JOB_KINDS, HOLDING_JOB_MAX_ATTEMPTS, HOLDING_JOB_STEPS, REFERENCE_REFRESH_MS, REFERENCE_RETRY_MS, REFERENCE_TRANSIENT_OUTCOMES } from '../../contracts/holdings.js';
 import { LINKED_DOCUMENT_FACTS_STATES, WORDING_STATES } from '../../contracts/holdings.js';
 import { holdingsEnabled } from './holdings-flag.js';
-import { POLICY_FACT_KEY_NAMES, getPolicyFactKey } from '../../contracts/policy-facts.js';
+import { CLAIM_INPUT_FACT_KEYS, POLICY_FACT_KEY_NAMES, getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { collateSlot, resolveSlot } from '../../features/insurance-rules/collate.js';
 import { nextHoldingStatus } from '../../features/insurance-rules/holding-status.js';
 import { holdingInputSha, holdingJobDedupeKey } from './holding-pipeline.js';
@@ -28,6 +28,8 @@ import { holdingInputSha, holdingJobDedupeKey } from './holding-pipeline.js';
 // re-run is a no-op: unchanged readings write nothing and status steps already taken do not move.
 // No model or provider call happens in this file: embedding is delegated to the memory service.
 
+// Claim answers sit under scope 'claim' and are read only by the claim-input adapter, so they are never reported as an unknown fact of a holding.
+const CLAIM_INPUT_KEY_SET = new Set(CLAIM_INPUT_FACT_KEYS);
 const coded = (code, message, statusCode, extra = {}) => Object.assign(new Error(message), { code, statusCode, ...extra });
 const permanent = (code, message) => coded(code, message, 409, { retryable: false });
 
@@ -313,7 +315,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
           sources: [...Object.values(tiers).map(row => sourceView(row, quotes, kinds)), ...(contributing.get(factKey) ?? [])],
         });
       }
-      return { holdingId: holding.id, status: holding.status, facts, unknownKeys: POLICY_FACT_KEY_NAMES.filter(key => !bySlot.has(key)) };
+      return { holdingId: holding.id, status: holding.status, facts, unknownKeys: POLICY_FACT_KEY_NAMES.filter(key => !bySlot.has(key) && !CLAIM_INPUT_KEY_SET.has(key)) };
     },
 
     /**

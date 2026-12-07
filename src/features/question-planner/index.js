@@ -5,6 +5,7 @@ import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { CATALOGUE_V1 } from './catalogue-v1.js';
 
 export { QUESTION_CATALOGUE_VERSION, CATALOGUE_V1 };
+export { CLAIM_CATALOGUE_V1, CLAIM_CATALOGUE_VERSION, CLAIM_HOLDING_QUESTIONS, CLAIM_SCOPE_KEY, CLAIM_ENGINE_KINDS, recordHoldingAnswer } from './claim-catalogue-v1.js';
 export const MAX_QUESTIONS_BEFORE_CARD = 2;
 export const NOT_SURE_SUPPRESSION_DAYS = 30;
 export { SUPPORTED_LOCALES } from '../../contracts/question-catalogue.js';
@@ -101,9 +102,9 @@ export function planNextQuestions({
  * Turns a tap into a user_declaration DTO (no DB write). "Not sure" is status unknown and writes no memory row (the user tier
  * stores only user_confirmed); the caller logs it so the planner can suppress the slot for 30 days.
  */
-export function recordAnswer({ questionId, memberId = null, optionIds, catalogueVersion, catalogue = CATALOGUE_V1, conflictResolution = false }) {
+export function recordAnswer({ questionId, memberId = null, optionIds, catalogueVersion, catalogue = CATALOGUE_V1, conflictResolution = false, expectedVersion = QUESTION_CATALOGUE_VERSION }) {
   const bad = message => Object.assign(new Error(message), { code: 'QUESTION_ANSWER_INVALID', statusCode: 400 });
-  if (catalogueVersion !== QUESTION_CATALOGUE_VERSION) throw bad('Catalogue version does not match.');
+  if (catalogueVersion !== expectedVersion) throw bad('Catalogue version does not match.');
   const item = catalogue.find(i => i.id === questionId);
   if (!item) throw bad('Unknown question.');
   if (!Array.isArray(optionIds) || optionIds.length === 0 || new Set(optionIds).size !== optionIds.length) throw bad('Pick at least one option.');

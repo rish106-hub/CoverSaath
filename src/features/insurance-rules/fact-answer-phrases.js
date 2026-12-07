@@ -40,6 +40,16 @@ const STATEMENT_STEM = Object.freeze({
   room_rent_text: 'Room rent', icu_limit_text: 'ICU charge limit',
   // FOR LEGAL REVIEW: the stem. The key is memory-only and never reaches chat as a fact line.
   listed_condition_disputed: 'Conditions on the schedule that this person says do not apply',
+  // FOR LEGAL REVIEW: the stems below. The claim_* household answers are memory-only (scope 'claim') and never reach chat as a fact line; the stems keep
+  // the "every registry key has a phrase" rule true.
+  ncb_on_claim: 'No-claim bonus after a claim', ncb_reduction_percent: 'No-claim bonus reduction after a claim', room_rent_proportional: 'Bill cut in proportion to the room limit',
+  claim_priority: 'What matters most in a claim', claim_cash_comfort: 'Amount the household can pay and claim back', claim_group_exit: 'Likely to leave the employer',
+  claim_ped_day_one: 'Existing illnesses covered from day one', claim_ped_wait_band: 'Stated wait for existing illnesses',
+  claim_maternity_day_one: 'Maternity covered from day one', claim_maternity_wait_band: 'Stated wait for maternity',
+  claim_room_limit_applies: 'Room rent limited on this cover', claim_room_cap_band: 'Stated room rent limit',
+  claim_copay_applies: 'Share of every claim paid by the household', claim_copay_band: 'Stated share of every claim paid by the household',
+  claim_used_this_year: 'Claim made this policy year', claim_si_left_band: 'Stated sum insured left this year',
+  claim_cb_amount_band: 'Stated bonus built up', claim_top_up_deductible: 'Stated top-up deductible', claim_cashless_here: 'Stated cashless answers by hospital',
 });
 
 // Keys the plan names that are not registry keys: the same statements under the names the plan and the evals use.

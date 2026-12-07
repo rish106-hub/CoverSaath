@@ -68,7 +68,7 @@ export const KNOWN_ROUTE_SEGMENTS = new Set([
   'payments', 'razorpay', 'webhook',
   'changes', 'snapshot', 'sync', 'push',
   'turns', 'feedback', 'nps',
-  'holdings', 'facts', 'conflicts', 'resolve', 'confirm-product', 'product-candidates', 'product-search', 'intake-questions', 'intake-answers',
+  'holdings', 'facts', 'conflicts', 'resolve', 'confirm-product', 'product-candidates', 'product-search', 'intake-questions', 'intake-answers', 'claim-questions', 'claim-answers',
 ]);
 
 export function knownRouteTemplate(pathname) {
