@@ -198,6 +198,7 @@ export function createHoldingSetupService({
       insurerCheckAnsweredAt: row.insurerCheckAnsweredAt,
       insuredSince: row.insuredSince,
       listedConditions: row.listedConditions,
+      ageBand: row.ageBand ?? null,
     }));
 
     const machineDeclarations = [];

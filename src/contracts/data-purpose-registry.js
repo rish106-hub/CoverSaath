@@ -213,6 +213,8 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'demographic', purposes: ['profile_intake', 'document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,
   }),
+  // Migration 086: a coarse age band read from the schedule, never a date of birth. FOR LEGAL REVIEW: children's age bands.
+  table('holding_members.age_band_enc', { category: 'demographic', purposes: ['profile_intake', 'document_processing'], recipients: ['none'], sealed: true, retention: 'until_revocation', childData: 'possible', erasure: ERASE.memory }),
   table('premium_payments.amount_enc', {
     category: 'financial', purposes: ['profile_intake'], recipients: ['none'], sealed: true, retention: 'until_revocation',
     childData: 'possible', erasure: ERASE.memory,

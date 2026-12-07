@@ -311,3 +311,42 @@ test('F3 a document whose members the store refuses is counted as skipped and th
   assert.deepEqual(written, [['doc-good', 1]]);
   assert.equal(JSON.stringify(events).includes('printed text'), false, 'no error message in the event');
 });
+
+// ---- RM2.3 (#453) age band ----
+
+test('P1 L1 pages store the printed age bands, a second refresh changes nothing, and no event carries a band or a date', opts, async t => {
+  const w = await world(t);
+  await w.refresh();
+  const bands = members => Object.fromEntries(members.map(member => [member.printedName, member.ageBand]));
+  const first = await w.list();
+  assert.deepEqual(bands(first), { 'Ravi Verma': '31-45', 'Asha Verma': '31-45', 'Kabir Verma': '6-12', 'Sunita Verma': '61+' });
+  await w.refresh();
+  const second = await w.list();
+  assert.deepEqual(second.map(member => [member.id, member.revision]), first.map(member => [member.id, member.revision]));
+  const payloads = JSON.stringify(w.events.filter(event => String(event?.type ?? '').startsWith('holding_members')));
+  for (const band of ['31-45', '6-12', '61+']) assert.equal(payloads.includes(band), false, band);
+  assert.doesNotMatch(payloads, /\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4}/);
+});
+
+test('P2 a printed date of birth becomes a band against the injected service clock and is never stored', opts, async t => {
+  const w = await world(t, { pages: [[{ tag: 'table', text: table([['Insured Name', 'Relationship', 'Date of Birth'], ['Ravi Verma', 'Self', '02/12/1985'], ['Kabir Verma', 'Son', '02/12/2013']]) }]] });
+  let CLOCK = new Date('2026-12-01T00:00:00Z');
+  const service = createHoldingMembersService({
+    holdingRepository: w.services.holdingPipelineRepository, memberRepository: w.store, ocr: readOnlyOcr(w.services.ocr), onEvent: event => w.events.push(event), clock: () => CLOCK,
+  });
+  const refresh = () => service.refresh({ householdId: w.s.householdId, holdingId: w.holdingId });
+  const byName = members => Object.fromEntries(members.map(member => [member.printedName, member]));
+  await refresh();
+  const first = byName(await w.list());
+  assert.equal(first['Ravi Verma'].ageBand, '31-45');
+  assert.equal(first['Kabir Verma'].ageBand, '6-12');
+  CLOCK = new Date('2026-12-02T00:00:00Z');
+  await refresh();
+  const second = byName(await w.list());
+  assert.equal(second['Kabir Verma'].ageBand, '13-17');
+  assert.equal(second['Kabir Verma'].revision, first['Kabir Verma'].revision + 1);
+  assert.equal(second['Ravi Verma'].ageBand, '31-45');
+  assert.equal(second['Ravi Verma'].revision, first['Ravi Verma'].revision);
+  const raw = JSON.stringify(await w.app.database.many('SELECT * FROM holding_members WHERE holding_id = ?', [w.holdingId]));
+  for (const text of ['1985', '2013', '02/12']) assert.equal(raw.includes(text), false, text);
+});

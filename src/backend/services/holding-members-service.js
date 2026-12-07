@@ -60,6 +60,7 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
       let removed = 0;
       let skipped = 0;
       let documents = 0;
+      const now = clock();
       for (const documentId of documentIds) {
         if (!readable.has(documentId)) { skipped += 1; continue; }
         const stored = await readStoredPages({ id: documentId, householdId });
@@ -67,13 +68,14 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
         if (!stored?.complete) { skipped += 1; continue; }
         const consentGrantId = await readingGrantOf(documentId);
         if (!consentGrantId) { skipped += 1; continue; }
-        const found = extractInsuredMembers(stored.pages.map(page => ({ page: page.page, blocks: page.blocks })));
+        const found = extractInsuredMembers(stored.pages.map(page => ({ page: page.page, blocks: page.blocks })), { now });
         const members = capReadMembers(found.members.map(member => ({
           rowKey: documentRowKey(documentId, member.rowKey),
           printedName: member.printedName,
           relationPrinted: member.relation,
           listedConditions: member.listedConditions.length || member.listedConditionsRaw.length ? { ids: cappedItems(member.listedConditions), raw: cappedItems(member.listedConditionsRaw) } : null,
           insuredSince: member.insuredSince,
+          ageBand: member.ageBand ?? null,
           page: member.page,
           blockIndex: member.blockIndex,
         })));

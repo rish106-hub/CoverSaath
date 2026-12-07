@@ -118,12 +118,12 @@ export const DATA_REGISTRY = Object.freeze({
   insurer_replies: entry('profile_intake',
     { health_or_policy_content: ['question_enc', 'reply_text_enc', 'received_on'] },
     ['id', 'household_id', 'holding_id', 'source_turn_id', 'member_ids', 'topic_keys', 'provenance', 'status', 'masked_count', 'consent_grant_id', 'created_by_adult_id', 'created_at']),
-  // Who is insured under a holding and the conditions its schedule lists for them (migration 076): the printed name, listed conditions and
-  // insured-since are sealed. FOR LEGAL REVIEW: family members' names and conditions, children included.
+  // Who is insured under a holding and the conditions its schedule lists for them (migration 076): the printed name, listed conditions,
+  // insured-since and the age band (migration 086, a coarse band, never a date of birth) are sealed. FOR LEGAL REVIEW: family members' names and conditions, children included.
   // Two purposes: rows read from a document rest on the document_processing (reading) grant and the store re-checks it on write; owner-added
   // rows rest on profile_intake. The table entry names profile_intake (the owner-facing purpose); the column registry lists both.
   holding_members: entry('profile_intake',
-    { identity: ['printed_name_enc'], health_or_policy_content: ['listed_conditions_enc'], demographic: ['insured_since_enc'] },
+    { identity: ['printed_name_enc'], health_or_policy_content: ['listed_conditions_enc'], demographic: ['insured_since_enc', 'age_band_enc'] },
     ['id', 'household_id', 'holding_id', 'source', 'document_id', 'consent_grant_id', 'row_key', 'relation_printed', 'page', 'block_index', 'member_id', 'relation_to_owner', 'state', 'conditions_answered_at', 'insurer_check_answered_at', 'revision', 'created_at', 'updated_at']),
   // Premiums paid and due (migration 052): exact amounts, agent name and agent code are sealed; the band, dates and enums are plain.
   premium_payments: entry('profile_intake',

@@ -96,8 +96,7 @@ function peopleView(state) {
         edgeOptions: [{ value: 'fix_name', label: wording.fixNameLabel, typedInput: 'member_name_fix' }],
         page: Number.isInteger(member.page) ? member.page : null,
         suggestedRelation,
-        // Age band arrives with RM2.3; null until then.
-        ageBand: null,
+        ageBand: member.ageBand ?? null,
         selfQuestion: suggestedRelation === 'self' ? wording.selfQuestion(member.displayName) : null,
       };
     }),

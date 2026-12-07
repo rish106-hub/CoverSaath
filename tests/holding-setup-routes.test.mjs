@@ -513,3 +513,70 @@ test('declared step: an added "other" is written once per label; a repeated labe
   const rows = (await w.pool.query('SELECT declared_to_insurer FROM member_declarations')).rows;
   assert.deepEqual(rows.map(row => row.declared_to_insurer), [true]);
 });
+
+// ---- RM2.3 (#453) age band ----
+
+const bandedSchedule = bands => SCHEDULE.map(item => (bands[item.printedName] ? { ...item, ageBand: bands[item.printedName] } : item));
+const bandAudits = "action = 'household_member.updated' AND event_payload_json LIKE '%ageBand%'";
+const memberByName = async (w, name) => (await w.services.app.listMembers({ adultId: w.a.adult }, w.a.household)).members.find(member => member.displayName === name);
+
+test('H1 the people step shows the band read from the schedule', opts, async t => {
+  const w = await world(t, { schedule: bandedSchedule({ 'Ravi Verma': '31-45', 'Kabir Verma': '6-12' }) });
+  let view = (await w.get()).data;
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
+  assert.equal(view.step, 'confirm_people');
+  assert.deepEqual(['Ravi Verma', 'Kabir Verma', 'Asha Verma', 'Sunita Verma'].map(name => rowOf(view, name).ageBand), ['31-45', '6-12', null, null]);
+});
+
+test('H2 confirming people copies the band into empty household fields, with a field-name-only audit', opts, async t => {
+  const w = await world(t, { schedule: bandedSchedule({ 'Ravi Verma': '31-45', 'Kabir Verma': '6-12' }) });
+  await toConditions(w);
+  const { members } = await w.services.app.listMembers({ adultId: w.a.adult }, w.a.household);
+  const band = name => members.find(member => member.displayName === name)?.ageBand ?? null;
+  assert.equal(members.find(member => member.displayName === 'Ravi Verma').id, w.a.member);
+  assert.deepEqual(['Ravi Verma', 'Kabir Verma', 'Asha Verma', 'Sunita Verma'].map(band), ['31-45', '6-12', null, null]);
+  assert.equal(await w.count('audit_events', bandAudits), 2);
+  assert.equal(await w.count('audit_events', "event_payload_json LIKE '%31-45%' OR event_payload_json LIKE '%6-12%'"), 0);
+  // H5: a copied minor band does not open the way to an under-18 date of birth.
+  const kabir = await memberByName(w, 'Kabir Verma');
+  await assert.rejects(w.services.app.updateMember({ adultId: w.a.adult }, w.a.household, kabir.id, { dateOfBirth: '2016-06-01' }), error => error.code === 'INVALID_REQUEST');
+  const after = await memberByName(w, 'Kabir Verma');
+  assert.deepEqual([after.ageBand, after.dateOfBirth], ['6-12', null]);
+});
+
+test('H3 a band the person set is never overwritten by the schedule', opts, async t => {
+  const w = await world(t, { schedule: bandedSchedule({ 'Asha Verma': '31-45' }) });
+  const asha = await w.services.app.addMember({ adultId: w.a.adult }, w.a.household, { memberKind: 'dependent', displayName: 'Asha Verma', relationship: 'spouse', ageBand: '46-60' });
+  const revision = async () => (await w.pool.query('SELECT revision FROM household_members WHERE id = $1', [asha.id])).rows[0].revision;
+  const before = await revision();
+  await toConditions(w);
+  assert.equal(await w.count('holding_members', "member_id = $1 AND state = 'confirmed'", [asha.id]), 1);
+  assert.equal((await memberByName(w, 'Asha Verma')).ageBand, '46-60');
+  assert.equal(await revision(), before);
+});
+
+test('H4 a member with a stored date of birth gets no band and the people step still answers', opts, async t => {
+  const w = await world(t, { schedule: bandedSchedule({ 'Kabir Verma': '6-12' }) });
+  const kabir = await w.services.app.addMember({ adultId: w.a.adult }, w.a.household, { memberKind: 'dependent', displayName: 'Kabir Verma', relationship: 'son', dateOfBirth: '1990-01-01' });
+  const view = await toConditions(w);
+  assert.equal(view.step, 'declared_conditions');
+  assert.equal(await w.count('holding_members', "member_id = $1 AND state = 'confirmed'", [kabir.id]), 1);
+  const after = await memberByName(w, 'Kabir Verma');
+  assert.deepEqual([after.ageBand, after.dateOfBirth], [null, '1990-01-01']);
+});
+
+test('H6 a schedule with no band writes nothing extra to household members', opts, async t => {
+  const w = await world(t);
+  const snapshot = async () => (await w.pool.query('SELECT id, age_band, revision FROM household_members WHERE household_id = $1 ORDER BY id', [w.a.household])).rows;
+  let view = (await w.get()).data;
+  view = await advance(w, view, tap('confirm_policy', confirmPolicy(view), view));
+  const before = await snapshot();
+  const people = ['Ravi Verma:self', 'Asha Verma:spouse', 'Kabir Verma:son', 'Sunita Verma:mother'].map(entry => {
+    const [name, relationToOwner] = entry.split(':');
+    return { rowId: rowOf(view, name).rowId, action: 'confirm', relationToOwner };
+  });
+  await advance(w, view, tap('confirm_people', { members: people }, view));
+  const after = new Map((await snapshot()).map(row => [row.id, row]));
+  for (const row of before) assert.deepEqual(after.get(row.id), row, row.id);
+  assert.equal(await w.count('audit_events', bandAudits), 0);
+});
