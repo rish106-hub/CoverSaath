@@ -42,7 +42,7 @@ import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-ru
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
 import { askedListedCondition, conditionListRow, listedConditionWait, listedWaitLead, waitTierLine } from '../../features/insurance-rules/listed-wait.js';
-import { copayEntryAge, isLimitAsk, limitDependsReason } from '../../features/insurance-rules/limit-depends.js';
+import { copayEntryAge, isLimitAsk, limitDependsReason, roomRentNoLimit } from '../../features/insurance-rules/limit-depends.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -1696,7 +1696,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY both shapes: with insurer floor lines the unknown turn takes the decline branch above; with none, the not-found text is the
               // deterministic base (no fact, no shown line). Either way nothing else is shown.
               const notFound = declinedAfterUnknown || (modelSaidUnknown && insurerLines.length === 0 && usedFacts.length === 0 && !showInsurerDeterministic);
-              if (env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && notFound && answerSource === 'deterministic' && !verdictAsk && !codeVerdict && !caseQuestion
+              const copayFallback = notFound || (answerSource === 'deterministic' && showInsurerDeterministic && !declinedAfterUnknown && usedFacts.length === 0);
+              if (env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && copayFallback && answerSource === 'deterministic' && !verdictAsk && !codeVerdict && !caseQuestion
                 && !memberPrefix && holdingLines.length === 0 && memoryAnswer === null && isLimitAsk(asked) === 'copay') {
                 const marked = insurerModelLines.filter(item => !item.excluded && !item.addOn && limitDependsReason([item.line], { topic: 'copay' }) !== null);
                 const hit = marked.length > 0 ? limitDependsReason(marked.map(item => item.line), { topic: 'copay' }) : null;
@@ -1800,6 +1801,22 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 ];
                 clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext });
               }
+              // I513-Q04: a room-rent limit question answered from a printed "Actuals up to Sum Insured" line or reviewed room_rent_text fact gets a code "No." verdict.
+              if (!clauseHit && clauseVerdictOn() && !verdictAsk && !codeVerdict && !limitDepends && memoryAnswer === null && holdingLines.length === 0
+                && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
+                && !declinedAfterUnknown && status === 'evidence_found' && limitTopic === 'room' && !primaryKeys.some(key => conflictKeys.has(key))) {
+                const roomEvidence = [
+                  ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
+                    ? { text: item.line.line, page: item.line.page, tier: 'ida_wording', addOn: item.line?.addOn === true, conditional: item.line?.conditional === true }
+                    : { text: item.text, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, tier: 'own_pdf' })) : []),
+                  ...usedFacts.map(fact => { const place = context.places.get(fact.sourceIds[0]); return { text: place?.quote ?? '', page: place?.page ?? null, tier: fact.sourceTier, factId: fact.sourceIds[0], factKey: fact.factKey, value: formatFactValue(fact.entry.type, fact.value) }; }),
+                ];
+                const roomContext = [
+                  ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true, addOn: item.line?.addOn === true })),
+                  ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true, addOn: item.addOn === true })),
+                ];
+                clauseHit = roomRentNoLimit({ evidence: roomEvidence, context: roomContext });
+              }
               if (clauseHit) {
                 // REV404 F3: on the model path the body is always code's: the reason, then the printed clause the verdict was read from. Model text never sits
                 // under a code verdict (an obeyed injection in any wording cannot reach the card).
@@ -1847,7 +1864,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
               const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
-              const guardTurn = { status, text, headline: verdictAsk || limitDepends ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk || Boolean(limitDepends), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
+              const guardTurn = { status, text, headline: verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk || Boolean(limitDepends) || Boolean(clauseRule), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
               guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
               // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
               if (!guarded.released && pointerLines.length > 0) {
@@ -1861,7 +1878,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (withContact) guarded = withContact;
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if ((verdictAsk || caseAnswer || limitDepends) && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer || limitDepends || clauseRule) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
