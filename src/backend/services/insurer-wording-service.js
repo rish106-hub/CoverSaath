@@ -82,6 +82,20 @@ const labelKind = line => { const m = /^\s*(?:(\(?[ivx]{1,4}[.)])|(\(?[a-z][.)])
 // A3 (ranked only): wording words that say the same as a plain question word. Added to a window's ranking terms, never to its text.
 const WORDING_ALIASES = [[/^sequenc/, 'order'], [/^utili[sz]/, 'used']];
 const wordsOf = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}\s]+/gu, ' ').split(/\s+/).filter(Boolean);
+// I513-Q03: a "List of ...:" lead-in ("f. List of specific diseases/procedures:") whose numbered rows are short ("9. Cataracts,"). Today a lead this
+// short is not a window, so it never opens a list, and its numbered rows read as headings, so the rows are never read. A "List of" lead (label
+// removed, ends with a colon, no number, at most 12 words) now opens a list even when short (3 words or more); its rows are joined into one block
+// window (same page, LINE_MAX), exactly as a long lead-in's are. WHY "List of" only: other short colon lines ("The following are excluded:", footers
+// ending "UIN:", "Districts of ...:") opened junk blocks across two-column pages. Topic-neutral: no scoring change.
+const LIST_OF_LEAD_WORDS = { min: 3, max: 12 };
+const listOfLead = line => {
+  const text = String(line ?? '').trim();
+  if (!/:\s*$/.test(text) || text.length > 120) return false;
+  const body = text.replace(/^\s*\(?(?:[a-z]|[ivx]{1,4}|\d{1,2}(?:\.\d{1,2})*)[.)]\s+/i, '');
+  if (/\d/.test(body) || !/^list\s+of\s/i.test(body)) return false;
+  const words = body.split(/\s+/).filter(word => /\p{L}{2,}/u.test(word));
+  return words.length >= LIST_OF_LEAD_WORDS.min && words.length <= LIST_OF_LEAD_WORDS.max;
+};
 const isHeadingWindow = line => HEADING.test(line) && line.split(/\s+/).length <= 9 && !/[.;]\s*$/.test(line);
 function otherPlanNames(line, productWords) {
   const names = [];
@@ -125,14 +139,37 @@ function rankedPack(key, body) {
     const line = hit.line;
     if (optional !== null && (hit.page !== optional || OPTIONAL_CLOSE(line))) optional = null;
     if (OPTIONAL_TITLE(line)) optional = hit.page;
-    if (isHeadingWindow(line)) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; continue; }
+    // I513-Q03 / E11-q06: inside an open list, a numbered row that continues the list's own numbering ("1." first, then the next number) is a row,
+    // not a heading ("9. Cataracts,", "4. Unlimited Restore (Add on):" read like numbered headings and closed the list). A number out of sequence
+    // ("3. 30-day waiting period" after "10.") is a heading again.
+    const rowNumber = /^\s*(\d{1,2})\.(?!\d)\s/.exec(line);
+    // WHY only a "List of" lead or an add-on list: on every list this rule moved the context of ~770 windows across 21 packs.
+    const numberedList = list !== null && (list.listOf === true || list.addOn === true);
+    // A sibling of a numbered lead-in ("1." after "23. ... Add on covers:") is not its row, so it keeps today's heading reading. A "List of" list starts
+    // at 1; an add-on list may start anywhere ("7. Hospital Cash ..."), as its long rows always could.
+    const nextNumber = list?.lastNumber !== undefined ? list.lastNumber + 1 : list?.listOf === true ? 1 : null;
+    const numberedRow = numberedList && hit.page === list.lead.page && rowNumber !== null && labelKind(line) !== list.kind;
+    const inSequence = numberedRow && (nextNumber === null || Number(rowNumber[1]) === nextNumber);
+    // Only a row that cannot be a section title is kept from the heading reading: never an exclusion-code line, and in an add-on list only a title
+    // row that ends with a colon ("4. Unlimited Restore (Add on):"), so a base section after the add-on rows ("3. Basic Covers") stays a heading.
+    const listRow = inSequence && !HAS_EXCL_CODE.test(line) && (list.listOf === true || /:\s*$/.test(line));
+    // What ends the list: in a "List of" list a number out of sequence ("5. Thirty day waiting period ..." after "2."); in an add-on list a number
+    // that restarts ("1. In-patient Treatment" after "3."; a skip forward, "8." after "1.", stays a row as before); in both, an exclusion-code line
+    // (the next standard exclusion, "3. 30-day waiting period - Code- Excl03 ...").
+    const continues = list?.listOf === true ? inSequence : numberedRow && (list.lastNumber === undefined || Number(rowNumber[1]) > list.lastNumber);
+    const outOfSequence = numberedRow && (!continues || HAS_EXCL_CODE.test(line));
+    if (isHeadingWindow(line) && !listRow) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; continue; }
     const short = !match(line);
     // A row of the open list: labelled (but not a sibling of a labelled lead-in, "b." after "a. ... table below"), short, or the first window after a
     // table lead-in (its header row). A row that is itself a lead-in starts a new list.
     const kind = labelKind(line);
     const sibling = kind !== null && list !== null && kind === list.kind;
-    const isRow = list !== null && hit.page === list.lead.page && !sibling && (kind !== null || short || (list.rows.length === 0 && /\btable\b/i.test(list.lead.line)));
-    if (isRow && !(kind !== null && !short && LEAD_IN.test(line))) list.rows.push(hit);
+    // E11-q06: a row printed as a short title line ending with a colon ("4. Unlimited Restore (Add on):") wraps its text to the next, unlabelled line
+    // ("Provides unlimited restoration in a Policy Year."); that line is the row's own text, so the list stays open.
+    const lastRow = list?.rows.at(-1);
+    const wrapped = numberedList && lastRow !== undefined && kind === null && !match(lastRow.line) && labelKind(lastRow.line) !== null && /:\s*$/.test(lastRow.line) && !LEAD_IN.test(line.replace(/:\s*$/, ''));
+    const isRow = list !== null && hit.page === list.lead.page && !sibling && !outOfSequence && (kind !== null || short || wrapped || (list.rows.length === 0 && /\btable\b/i.test(list.lead.line)));
+    if (isRow && !(kind !== null && !short && LEAD_IN.test(line))) { list.rows.push(hit); if (rowNumber !== null) list.lastNumber = Number(rowNumber[1]); }
     else flushBlock();
     const inList = list !== null;
     const planNames = otherPlanNames(line, productWords);
@@ -147,7 +184,8 @@ function rankedPack(key, body) {
       const ctx = (seen.get(line) ?? 0) >= 3 ? new Set() : new Set([...(heading?.terms ?? []), ...(inList ? list.terms : [])]);
       windows.push({ hit, terms: new Set(contentTerms(line)), ctx, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
     }
-    if (!inList && !short && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line) };
+    const listOf = listOfLead(line);
+    if (!inList && (!short || listOf) && LEAD_IN.test(line)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf };
   }
   flushBlock();
   for (const window of windows) if (window.block) { window.terms = new Set(contentTerms(window.hit.line)); window.ctx = new Set(); }
