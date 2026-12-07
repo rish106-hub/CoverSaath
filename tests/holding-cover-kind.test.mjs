@@ -190,7 +190,10 @@ test('R21 D2: a grant without the setup scope, or one whose scope names a recipi
   const { services, pool, a, row } = await world(t);
   await insert(pool, 'consent_grants', { id: 'pi-noscope', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
   await insert(pool, 'consent_grants', { id: 'pi-recipient', household_id: a.household, subject_adult_id: a.adult, purpose: 'profile_intake' });
-  await insert(pool, 'consent_scopes', { id: 'scope-pi-recipient', consent_grant_id: 'pi-recipient', resource_type: SETUP_SCOPE.resourceType, action: SETUP_SCOPE.action, data_category: SETUP_SCOPE.dataCategory, recipient: 'gemini' });
+  // A profile scope may only name an active household viewer as recipient (trigger consent_scopes_profile_viewer_fn), so the recipient is one.
+  await insert(pool, 'adult_users', { id: 'adult-viewer' });
+  await insert(pool, 'household_roles', { id: 'role-viewer', household_id: a.household, adult_user_id: 'adult-viewer', role: 'viewer', status: 'active' });
+  await insert(pool, 'consent_scopes', { id: 'scope-pi-recipient', consent_grant_id: 'pi-recipient', resource_type: SETUP_SCOPE.resourceType, action: SETUP_SCOPE.action, data_category: SETUP_SCOPE.dataCategory, recipient: 'adult-viewer' });
   for (const grant of ['pi-noscope', 'pi-recipient']) {
     await assert.rejects(services.policyHoldings.setKind({ householdId: a.household, consentGrantId: grant, adultId: a.adult, holdingId: a.holding, kind: 'govt_scheme' }), code('CONSENT_REQUIRED'), grant);
   }
