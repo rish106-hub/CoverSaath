@@ -100,6 +100,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 | When | What |
 |---|---|
+| 2026-12-07 | Prod deployed `cd5e0d7` (#517 co-pay entry-age Depends; #516 CI grading is CI-only); no migration, backup ok, smoke 12/12, rollback tag `coversaath-api:pre-2026-12-07`; 1-call paid probe E02-q07: HTTP 200, no wrong verdict; G3 (#418) closed on the 0-wrong-verdict bar, accuracy work in #513 |
 | 2026-12-07 | Prod flag list read from the host and recorded in §2 (#432): 20 flags on, Razorpay live, `MAX_ACTIVE_CASES=1000` |
 | 2026-12-06 | G3 paid rerun on prod `54ccd8a` (#506, #507, #509 deployed): v3 112/210 (flat), v2 114/210 (flat), 1 wrong verdict (E02-q07: co-pay that applies only from age 61 answered Yes for members aged 34 and 32), 2 overclaims (E06-q07, E13-q07); 4 rows gained, 4 lost (3 model variance, E15-q05 by owner choice); E18-E21 rerun after a Gemini balance refill; prod `MAX_ACTIVE_CASES` raised to 1000 (synthetic households filled the default 100, #511); spend about $0.69 |
 | 2026-12-06 | Prod deployed `54ccd8a` (#509: wording state `fss` when chat can read the linked FSS pack, closes #445); no migration, smoke passed |
@@ -109,24 +110,18 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 | 2026-12-06 | G3 rerun settled at 106/210 (stale host scorer explained the 91); ADR records and citations removed (#479, #480); #481 trailing clarifier judged with its verdict question; #482 held-wait answer for a named listed condition (replay 107/210); prod redeploy of `ecbc2dd` + paid rerun in progress; #483 benefit-Yes holes in CI |
 | 2026-12-05 | FS1 reviewed insurer terms (#467, #469, #470, #472) and chat fixes (#466, #468, #471) deployed as `8c2dda6` (tag `v2026.12.05`), migration 084; `REVIEWED_TERMS_ENABLED` on; 29 reviewed facts imported; G3 paid rerun 91/210 strict (no gain over the first run) |
 | 2026-12-05 | Prod deployed (7842712 / f73aec8 / b46e3a6, migration 083); #455 "Rs." split fix; #457 V08 scorer: claim line and exclusion-code fold (offline G3 91 -> 103/210); legal gates closed |
-| 2026-12-04 | #414 chat strict fixes deployed (dba9006); `CHAT_CLAUSE_VERDICT_ENABLED` on; prod strict retest 18/20 (open: gr002, n036; issue #400) |
-| 2026-12-01 | #339 RM0.1 docs sync; #337 roadmap 2026-12 (owner "rec all"); chat reliability continues as RM1 (issue #338) |
-| 2026-11-28/29 | #301 payments review follow-ups: one Razorpay order across a transaction retry; extra captures counted in `payment_extra_captures_total{source}` |
-| 2026-11-28/29 | #293 to #300 production moved from Fly to AWS; nightly database backups to S3; docs say production is AWS only |
-| 2026-11-28/29 | #292 code-only question bank before the model router (off unless flag) |
-| 2026-11-28/29 | #290 chat T9: insurer line reach for lay and procedure questions; product UINs cut from wording windows |
-| 2026-11-28/29 | #288 Razorpay test-mode payments for the Rs 199 policy slot (migration 075); sandbox run and BFF counterpart open in #291 |
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 
-## 8. In flight 2026-12-06 (handoff; launch target 2026-12-07)
+## 8. In flight 2026-12-07 (handoff)
 
-- **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop). It lists the state, the WIP designs, the backlog and the rules.
-- **Production** runs backend `54ccd8a` (deployed 2026-12-06, migrations to 084), frontend f73aec8 and FSS b46e3a6. `REVIEWED_TERMS_ENABLED` is on with 29 owner-reviewed facts; `CHAT_CLAUSE_VERDICT_ENABLED` and `CHAT_LIMIT_DEPENDS_ENABLED` are on.
-- **Launch gate G3 (#418), chat accuracy:** paid rerun on prod `01c5915` (2026-12-06, `CHAT_LIMIT_DEPENDS_ENABLED` on): **v3 112/210** (53.3%), v2 114/210; 0 wrong verdicts, 0 overclaims; previous prod run v3 91 / v2 103. Scorer v3 (#487, rubric `~/fss-ingest/plan/scorer-v3-rubric.md`) is the gate scorer. Target 85% (179/210). Weakest questions (v3 strict of 21): q08 other cover 0, q04 room rent 5, q06 maternity 5, q07 co-pay 5, q03 specific-disease wait 8. Open: blind judgment of flip E15-q04. Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7452136008).
-  - The largest lever is model-input line windowing (P5, `insurer-wording-service.js`, `policy-evidence-service.js`).
-  - Then the Q06 clarifier ask (P3) with the printed exclusion-code anchor (P2b).
-  - Production text was checked to match the local replay (P-B, `~/fss-ingest/plan/g3-probes/pb-result.md`).
-- **After the rerun (2026-12-06):** #506, #507 and #509 deployed; the paid rerun on `54ccd8a` scored v3 112/210 (flat, replay had expected 113) with 1 wrong verdict (E02-q07, age-conditioned co-pay) and 2 overclaims (E06-q07, E13-q07, variant- or room-conditioned co-pay). Next fix candidate: check co-pay lines conditioned on age, plan variant or room against the profile. Open: T2 next-window check and T3 maternity fail-safe (#485); q02 golden page question and doubtful goldens E02-q07, E21-q05 (#486); synthetic household cleanup and case-cap design (#511). Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7457291770).
-- **Owner answer shape:** verdict first, a "why, for you" line from the person's profile, the exact condition for a Depends, and the source last. Code owns the verdict, dates and maths.
-- **Done 2026-12-05:** legal sign-off (#419, #420 closed). **Postponed:** insurer e-mail channel (#425). **Paid steps need an owner go:** the next G3 rerun, schema probe P-A, #446.
+- **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop).
+- **Production** runs backend `cd5e0d7` (deployed 2026-12-07, migrations to 084), frontend f73aec8 and FSS b46e3a6. The flags are listed in §2.
+- **G3 (#418) closed 2026-12-07** on the launch bar of 0 wrong verdicts. #517 turns a model Yes on an entry-age co-pay line into Depends.
+  - Accuracy is v3 112/210 (53.3%) against the 179/210 target, which is now tracked in #513.
+  - #513 holds T2, T3, q08 AYUSH (0/21), the golden calls, and the co-pay overclaims E06-q07 and E13-q07.
+  - Scorer v3 (#487) is the gate scorer.
+- **Budget:** the owner's AI budget is Rs 200. Prove every fix offline on the recorded 210 rows (`~/fss-ingest/e2e/out.dr3-2026-12-06/`) first. Paid steps are 1-call probes unless the owner approves a rerun.
+- **CI:** graded per change type (README §5, #515). Run only change-touched tests locally.
+- **Owner items:** #313 (real HDFC PDF on prod, post-launch), #511 (synthetic household cleanup and case cap), #446 (paid FSS fix), #453 (age band; needed for a personal co-pay No).
+- **Owner answer shape:** verdict first, then a "why, for you" line from the profile, the exact condition for a Depends, and the source last. Code owns the verdict, dates and maths.

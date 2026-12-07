@@ -4,6 +4,23 @@ Every merged pull request across the three CoverSaath repositories, newest first
 Backend = `CoverSaath`, Frontend = [`CoverSaath-Frontend`](https://github.com/rish106-hub/CoverSaath-Frontend), FSS = [`insurance-data-api`](https://github.com/rish106-hub/insurance-data-api).
 A dated summary is in [README section 8](README.md#8-changelog). Regenerate with `gh pr list --state merged` per repository.
 
+## Daily record: 2026-12-07
+
+### Summary
+
+- **G3 closed** on the launch bar of 0 wrong verdicts ([#418](https://github.com/rish106-hub/CoverSaath/issues/418)). Accuracy stays at 112/210 on scorer v3; the 179/210 target moves to [#513](https://github.com/rish106-hub/CoverSaath/issues/513).
+- **Production** runs backend `cd5e0d7`, deployed 2026-12-07 05:58 UTC, with no migration. A fresh backup, the rollback tag `coversaath-api:pre-2026-12-07` and the smoke check (12/12) passed.
+- **Paid spend:** 1 Gemini call (E02-q07 probe), under Rs 1 of the owner's Rs 200 budget.
+- **Board:** #432, #418, #485, #486 and #515 are closed. #313 (the real HDFC PDF run) and #409 (the status log) moved to Backlog by owner call.
+
+### PR and issue record
+
+| PR | Issue | Resolution | How it is built | Result and evidence | Left / constraint |
+|---|---|---|---|---|---|
+| [#517](https://github.com/rish106-hub/CoverSaath/pull/517) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) | A model "Yes" on a co-payment the wording prints only from an entry age now leads Depends with the age named. | `copayEntryAge()` in `limit-depends.js`, hooked on the model path in `chat-v1-service.js` behind `CHAT_LIMIT_DEPENDS_ENABLED`. It matches across cited lines because PDF columns split the age clause. Eligibility lines and ages under 18 are excluded. | 16 new tests: 3 fire rows through the real service (all failed before the hook), 8 keep rows, 5 unit rows. 405/405 pass across 8 related files. The rule fires on 1 of 21 recorded co-pay rows (E02). Prod probe: no wrong verdict. | The live Yes path was not exercised: the model gave no Yes on the probe. A personal No ("your members are 34 and 32") needs member ages (#453). |
+| [#516](https://github.com/rish106-hub/CoverSaath/pull/516) | [#515](https://github.com/rish106-hub/CoverSaath/issues/515) | CI graded further by change type. | A docs-only push to main is graded docs. `hygiene` and `node25-permissions` skip the docs tier. The review bot runs on PR open or ready, for `src/` and `scripts/` only. Dependency review runs on `package*.json` only. The health check runs hourly with a secret gate before `npm ci`. | PR CI was green on all 8 shards. The push run on main was green. | The docs-push path is first exercised by the next docs merge. |
+| [#514](https://github.com/rish106-hub/CoverSaath/pull/514) | [#432](https://github.com/rish106-hub/CoverSaath/issues/432) | Prod flag list recorded in `docs/STATE.md` §2. | Flag names and on/off were read on the host with an awk one-liner. No secret value was printed. | 20 flags on, Razorpay live, `MAX_ACTIVE_CASES=1000`. G5 and G9 evidence settled. | — |
+
 ## Weekly launch record: 2026-12-01 to 2026-12-03
 
 ### Launch assessment

@@ -233,7 +233,19 @@ Optional: `npm run worker` runs the job worker alone; `npm run seed:demo` loads 
 | `node --test tests/<file>.test.mjs` | One test file |
 | `gitleaks git .` | Secret scan of full history |
 
-CI (`.github/workflows/ci.yml`) runs on every pull request: a `changes` job skips tests on docs-only PRs, then 8 test shards against a pinned pgvector PostgreSQL 17, joined by the required `verify` job. Alongside run `hygiene` (whitespace, append-only migrations), `secret-scan` (gitleaks), `node25-permissions`, `static`, `pr-quality` (PR body sections) and CodeQL. AI review bots do not gate merges.
+CI (`.github/workflows/ci.yml`) grades every pull request and push with `scripts/ci/select-tests.mjs` (#463, #464, #515). The required check is `CI / verify`.
+
+| Change | Jobs that run |
+| --- | --- |
+| Docs only (PR or push to main) | `changes` (whitespace check), `pr-quality`, `secret-scan` |
+| Code PR | adds `static` (architecture, safety evals, offline chat eval), targeted tests (changed tests plus importer tests, one PostgreSQL), `hygiene`, `node25-permissions` |
+| High-risk paths (database, security, AI analysis, HTTP, contracts, CI, dependencies, test helpers) | adds the full suite in 8 shards |
+| Code push to main | full suite in 8 shards (the safety net) |
+| `package.json` or `package-lock.json` change | adds `dependency-review` |
+| Code PR opened or marked ready, touching `src/` or `scripts/` | Claude Code Review, once (not on every push) |
+| Schedule | health check hourly; it stops before checkout when its secret is unset |
+
+AI review bots do not gate merges. Locally, run only the tests the change touches (`npm run test:changed`); the full suite runs in CI.
 
 Tests need `TEST_DATABASE_URL` ([local-postgres runbook](docs/reference/runbooks/local-postgres.md)); set `REQUIRE_POSTGRES=1` to fail instead of skipping. Tests use stubs and synthetic data only.
 
@@ -248,6 +260,8 @@ Production is AWS only. Every deploy needs explicit owner approval and follows [
 3. If the change adds a migration: `sudo /opt/coversaath/local-db.sh` (applies migrations, keeps data, keys and flags). `start.sh` does **not** run migrations, and `/api/v1/ready` reports `database:false` until they are applied.
 4. `sudo /opt/coversaath/start.sh`, then `sudo /opt/coversaath/smoke.sh`.
 
+Deploys are graded too: a merge that changes only docs, tests or CI never deploys; a merge that changes `src/`, `package*.json`, `docker/` or a migration deploys the API host after an owner go, with a fresh backup, a `pre-<date>` rollback tag and the smoke check.
+
 | Item | Value |
 | --- | --- |
 | Region | `ap-southeast-2` (Sydney) |
@@ -259,9 +273,9 @@ Production is AWS only. Every deploy needs explicit owner approval and follows [
 
 ## 7. Status
 
-As of 2026-12-06. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); release board: issue [#372](https://github.com/rish106-hub/CoverSaath/issues/372).
+As of 2026-12-07. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap: [docs/PLAN.md](docs/PLAN.md); release board: issue [#372](https://github.com/rish106-hub/CoverSaath/issues/372).
 
-**Production matches main (deployed 2026-12-06).** Backend `54ccd8a` (#506, #507, #509; no migration since 084), frontend `f73aec8`, FSS `b46e3a6`. The smoke check passed after each deploy.
+**Production matches main (deployed 2026-12-07).** Backend `cd5e0d7` (#517; no migration since 084), frontend `f73aec8`, FSS `b46e3a6`. Backup, rollback tag `coversaath-api:pre-2026-12-07` and the smoke check (12/12) passed.
 
 | Area | State |
 | --- | --- |
@@ -280,7 +294,7 @@ As of 2026-12-06. Detail and open gaps: [docs/STATE.md](docs/STATE.md); roadmap:
 | --- | --- | --- |
 | G1 Backend CI | Done: backend CI runs again since 2026-12-05 (billing restored); PRs merge on green `verify`, `static` and 8 test shards. Frontend CI runs | [#417](https://github.com/rish106-hub/CoverSaath/issues/417) |
 | G2 Chat strict fails | Open, not re-measured on 2026-12-05 | [#400](https://github.com/rish106-hub/CoverSaath/issues/400), [#338](https://github.com/rish106-hub/CoverSaath/issues/338) |
-| G3 Works beyond one insurer | **Not passed.** Paid rerun on prod `01c5915` (2026-12-06, with #483, #488, #490 and `CHAT_LIMIT_DEPENDS_ENABLED` on): **112/210** on scorer v3 (was 91), 114/210 on v2 (was 103), 0 wrong verdicts, 0 overclaims. Weakest: q08 other cover 0/21, q04 room rent, q06 maternity and q07 co-pay 5/21 each. Target 179/210 | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
+| G3 Works beyond one insurer | **Closed 2026-12-07 on the launch bar: 0 wrong verdicts.** Last paid run on prod `54ccd8a`: 112/210 on scorer v3 (53.3%), 114/210 on v2, 1 wrong verdict (E02-q07), fixed by #517 and deployed (`cd5e0d7`); a 1-call prod probe on E02-q07 gave no wrong verdict. The 179/210 accuracy target moves to [#513](https://github.com/rish106-hub/CoverSaath/issues/513) | [#418](https://github.com/rish106-hub/CoverSaath/issues/418) |
 | G4 FSS data provenance, legal | Blocked: owner and legal | [#419](https://github.com/rish106-hub/CoverSaath/issues/419) |
 | G5 PED-aware setup | Open: `CHAT_PED_CONTEXT_ENABLED` off | [#392](https://github.com/rish106-hub/CoverSaath/issues/392) |
 | G6 Real-policy prod run | Open: owner upload | [#313](https://github.com/rish106-hub/CoverSaath/issues/313) |
@@ -317,13 +331,15 @@ The main failure pattern: clear covered clauses are answered "Depends - check wi
 
 **Rerun on `54ccd8a` (2026-12-06 evening).** The paid rerun scored 112/210 on v3 and 114/210 on v2, both flat. It found 1 wrong verdict (E02-q07: a co-pay that applies only from age 61 was answered Yes for members aged 34 and 32) and 2 overclaims on co-pay (E06-q07, E13-q07). The next fix candidate checks co-pay lines conditioned on age, plan variant or room against the profile. Spend was about $0.69. Detail: [#418 comment](https://github.com/rish106-hub/CoverSaath/issues/418#issuecomment-7457291770).
 
+**Fix and close (2026-12-07).** #517 adds a code rule: when the model answers "Yes" to a co-payment question and a cited insurer line prints the co-payment only for insured persons aged N or above at entry, the answer leads "It depends on each member's age" with the age named (code never adds a Yes or No; behind `CHAT_LIMIT_DEPENDS_ENABLED`, on in prod). On the 210 recorded rows it fires on exactly 1 of 21 co-pay rows (E02) and leaves the 4 passing Yes rows untouched. Deployed as `cd5e0d7`; a 1-call paid probe on E02-q07 returned HTTP 200 with no wrong verdict (the model gave no Yes lead that time, so the service tests carry the proof of the new path). G3 is closed on the 0-wrong-verdict bar; the accuracy work (T2, T3, q08 AYUSH, golden calls, overclaims E06-q07 and E13-q07) is in #513. Spend today: under Rs 1 of Gemini.
+
 **FSS coverage.** 15 of 17 target UINs are ingested to prod FSS ([#426](https://github.com/rish106-hub/CoverSaath/issues/426), closed). 8 products still expose 0 shown facts; the paid extraction needs the owner's go ([#446](https://github.com/rish106-hub/CoverSaath/issues/446)). A holding with a readable linked pack now shows insurer terms attached (#509, deployed 2026-12-06; closes [#445](https://github.com/rish106-hub/CoverSaath/issues/445)).
 
 **Frontend.** Setup screens (RM3, #346) are merged: cover profile read from the real backend shape, job rows with insurer logos and page / age provenance, a "Your cover" section first on Profile, and a conflicting fact shown as "Your documents show different values". On the mock adapter in dev mode the default setup flow takes 12 taps (about 2.6 s) and the optional flow 13 taps (about 3.0-3.6 s). The age band stays hidden until backend [#453](https://github.com/rish106-hub/CoverSaath/issues/453) ships. Frontend tests: vitest about 1819 passing on 153 files; Playwright e2e uses `KV_E2E_PORT` per worktree with `reuseExistingServer` off.
 
 Next:
 
-1. Fix the model-answered wording fails from the G3 rerun (q08 other cover 0/21, q06 maternity 2/21) and prove the fix offline before any further paid run. Three room-rent facts stay unresolved after the tie-break (SBI22138, SHA26044, SHA26048 room rent text).
+1. Chat accuracy toward 179/210 (#513): T2 and T3 fail-safes, q08 AYUSH 0/21, the golden calls and the co-pay overclaims; prove each fix offline on the recorded rows before any paid run (owner AI budget Rs 200).
 2. FSS data for the 8 products with 0 shown facts (#446) needs the owner.
 3. Insurer reply store follow-ups T425b and T425c: waiting for the owner.
 4. Turn on `CHAT_FEEDBACK_ENABLED` once the owner agrees (migration 083 is deployed).
@@ -336,6 +352,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 
 | Date | Backend (`CoverSaath`) | Frontend | FSS |
 | --- | --- | --- | --- |
+| 2026-12-07 | Chat: a model Yes on a co-payment printed only from an entry age leads Depends with the age named (#517, closes the last G3 wrong verdict). CI: docs-only pushes skip the suite, side jobs skip docs PRs, review bot once per code PR, dependency review only on manifest changes, hourly health check with an early secret gate (#516). Docs: prod flag list recorded (#514). Deployed 2026-12-07 (`cd5e0d7`) | — | — |
 | 2026-12-06 | Chat: trailing clarifier judged with its verdict question (#481); held specific-disease wait for a named listed condition (#482); benefit-Yes holes closed (#483); cosmetic and maternity cover questions get a code No with the named exclusion (#488). Eval: scorer v3 with verdict + reason rubric and overclaim metric (#487). ADR records and citations removed (#479, #480). Room-rent and co-pay Depends with a reason (#490); per-plan pre-existing-disease wait and co-payment Depends (#506); cosmetic exclusion fail-safe (#507). Wording state shows insurer terms attached when a readable FSS pack is linked (#509). Deployed 2026-12-06 (`01c5915`, `f2eb060`, `21d3b63`, `54ccd8a`) | — | — |
 | 2026-12-05 (pm) | Reviewed insurer terms (FS1): global `reviewed_product_terms` table, migration 084 (#467); owner importer with dry run, apply, retire, preflight and count (#470); chat read-time overlay behind `REVIEWED_TERMS_ENABLED` (#469); importer skips empty-facts files and keeps insert defaults (#472). Chat: printed exclusion codes compared by exact identity (#466); optional-benefit lines marked conditional (#468); FSS export page hashes read, plural and Unicode exclusion codes (#471). V08 scorer fixes (#457, #459); CI graded tests per PR (#463, #464). Deployed 2026-12-05 (`8c2dda6`, tag `v2026.12.05`) | — | — |
 | 2026-12-05 | Multi-policy chat labels each slot with the catalogue plan name (#447, #452; issues #263, #448); model budget: zero-usage calls booked at the ceiling, thinking tokens counted, pre-dispatch release, idempotent memory settle (#449, #451; issues #351, #450); styled answers keep "Rs." amounts whole (#455; G3 P4). Deployed 2026-12-05 (`7842712`) | Setup screens RM3: cover profile from the real backend shape (#153), job rows and insurer logos (#154), "Your cover" first on Profile (#155), setup timings (#157); font longhands (#150) | — |
