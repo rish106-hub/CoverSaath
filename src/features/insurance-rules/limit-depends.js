@@ -53,3 +53,24 @@ export function limitDependsReason(lines, { topic = null } = {}) {
   for (const [kind, pattern] of MARKERS) if (onTopic.some(line => pattern.test(line) && !(kind === 'schedule' && PRO_RATA.test(line)))) return { kind, reason: REASONS[kind] };
   return null;
 }
+
+// G3 E02-q07: a co-payment the wording prints only for insured persons at or above an entry age. Chat holds no member ages, so a model "Yes" on
+// such a line becomes Depends with the age named. Code never adds a Yes or No here. WHY any cited line, not the same sentence: PDF column text
+// splits the co-pay line from its age clause (two insurer lines on one page); the co-pay topic must still be cited.
+const ENTRY_AGE = /\b(?:age|aged)\b[^.;]{0,80}?\b(\d{2})\s*(?:years?|yrs?)?\s*(?:and|&|or)\s+(?:above|over|older)\b/i;
+const PERSON = /\binsured\s+persons?\b|\bmembers?\b|\bentry\b/i;
+// WHY: eligibility lines ("Minimum entry age 18 years and above") state who may join, not who pays a co-payment.
+const NOT_COPAY_AGE = /\b(?:minimum|maximum|min|max)\b|\bentry\s+age\b/i;
+export function copayEntryAge(lines) {
+  const text = lines.map(line => String(line ?? ''));
+  if (!text.some(line => TOPIC_LINE.copay.test(line))) return null;
+  for (const line of text) {
+    for (const sentence of line.split(/(?<=[.;])\s+(?=[A-Z(•])/)) {
+      const match = ENTRY_AGE.exec(sentence);
+      if (!match || !PERSON.test(sentence) || NOT_COPAY_AGE.test(sentence)) continue;
+      const age = Number(match[1]);
+      if (age >= 18 && age <= 99) return { kind: 'age', age, reason: `It depends on each member's age: the wording applies this co-payment only to insured persons aged ${age} or above at entry.` }; // FOR LEGAL REVIEW
+    }
+  }
+  return null;
+}
