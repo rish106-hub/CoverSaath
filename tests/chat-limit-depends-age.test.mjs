@@ -31,7 +31,7 @@ const rows = [
   { id: 'K3-flat', mark: 'applies to every claim', expect: 'keep', q: COPAY_Q, pages: [FILLER, FLAT_PAGE], answer: FLAT_ANSWER, picks: [/Co-payment/] },
   { id: 'K4-eligibility', mark: 'applies to every claim', expect: 'keep', q: COPAY_Q, pages: [FILLER, page(6, 'Co-payment: a co-payment of 10% applies to each and every claim.\nMinimum entry age 18 years and above for Insured Persons.')], answer: FLAT_ANSWER, picks: [/Co-payment/, /entry age/] },
   { id: 'K5-age-no-copay-cited', mark: 'applies to every claim', expect: 'keep', q: COPAY_Q, pages: [FILLER, FLAT_PAGE, page(8, 'Health check-up is available for Insured Persons aged 45 years and above.')], answer: FLAT_ANSWER, picks: [/Co-payment/] },
-  { id: 'K6-room-question', expect: 'keep', q: 'Is there a limit on room rent? How much per day?', pages: [FILLER, A1_PAGE, page(4, 'Room Rent: up to 1% of Sum Insured per day.')], answer: 'Yes, room rent is limited to 1% of the sum insured per day.', picks: [/Room Rent/, /Co-payment/] },
+  { id: 'K6-room-question', expect: 'cap-yes', q: 'Is there a limit on room rent? How much per day?', pages: [FILLER, A1_PAGE, page(4, 'Room Rent: up to 1% of Sum Insured per day.')], answer: 'Yes, room rent is limited to 1% of the sum insured per day.', picks: [/Room Rent/, /Co-payment/] },
   { id: 'K7-flag-off', expect: 'keep', flagOff: true, q: COPAY_Q, pages: [FILLER, A1_PAGE], answer: YES_ANSWER, picks: [/Co-payment/] },
   { id: 'K8-story-question', expect: 'keep', q: 'My father is 62. Does a co-payment apply to our claims?', pages: [FILLER, A1_PAGE], answer: YES_ANSWER, picks: [/Co-payment/] },
 ];
@@ -51,10 +51,15 @@ async function ask(row, flagOn) {
 }
 
 for (const row of rows) {
-  test(`AGE ${row.id}: ${row.expect === 'fire' ? 'Depends lead naming the age' : 'reply unchanged'}`, async () => {
+  test(`AGE ${row.id}: ${row.expect === 'fire' ? 'Depends lead naming the age' : row.expect === 'cap-yes' ? 'code Yes lead' : 'reply unchanged'}`, async () => {
     const base = await ask(row, false);
     const on = await ask(row, !row.flagOff);
-    if (row.expect === 'fire') {
+    if (row.expect === 'cap-yes') {
+      // R28-1b: an unconditional room cap now gets the code Yes. lead (see #570 for a limit class).
+      assert.equal(lead(on.answer), 'yes', on.answer);
+      assert.equal(on.card?.verdict, 'covered');
+      assert.ok(on.answer.includes('1% of Sum Insured'), on.answer);
+    } else if (row.expect === 'fire') {
       // R28-1: code strips the model's own Yes/No on a limit question, so the base reply has no lead.
       assert.equal(lead(base.answer), null);
       assert.equal(lead(on.answer), 'depends');

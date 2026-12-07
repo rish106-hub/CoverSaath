@@ -141,6 +141,70 @@ export function roomRentNoLimit({ evidence = [], context = [] } = {}) {
   });
 }
 
+// R28-1b: a code-owned "Yes." verdict for a room-rent or co-payment limit question when the cited insurer or own wording line prints a cap with no
+// condition on it. WHY code and not the model: R28-1 removed the model's Yes lead on limit questions, so an unconditional printed cap would get no verdict at all.
+// WHY so many condition words (bare "plan", "schedule", "option"): fail closed; a plan-scoped, band-scoped or schedule-deferred cap is a Depends today, and a
+// wrong Yes costs more than a missing one. Pure and closed; any condition, conflicting context line or doubt returns null.
+const ROOM_CAP = /\b\d+(?:\.\d+)?\s?%\s+of\s+(?:the\s+)?(?:base\s+)?(?:sum\s+insured|SI)\b|(?:rs\.?|inr|₹)\s?\d[\d,]*(?:\/-)?\s*,?\s*per\s+day\b/i;
+const COPAY_FLAT = /\b\d+(?:\.\d+)?\s?%\s+(?:co-?\s?pay(?:ment)?\s+)?(?:on|of|for|to)\s+(?:each\s+and\s+every|every|each|all|any)\s+(?:admissible\s+)?claims?\b/i;
+const CAP_CONDITIONAL = /\b(?:for|where|if)\s+(?:a\s+|the\s+)?(?:sum\s+insured|SI)\b|\bsum\s+insured\s+(?:of\s+)?(?:up\s?to|upto|above|below|less\s+than|more\s+than|exceeding|between)\b|\b(?:for|under|in)\s+(?:the\s+)?[A-Z][\w-]*(?:\s+(?:and|&|or)\s+[A-Z][\w-]*)?\s+[Pp]lans?\b|\bplans?\b|\bvariants?\b|\boptions?\b|\bzon(?:e|al)\b|\btiers?\b|\bcity\b|\baged?\b|\bentry\b|\boptional\b|\bopted\b|\bvoluntar\w*|\bhigher\s+(?:room\s+)?(?:category|categories)\b|\bschedule\b|\bexcept\b|\bunless\b|\bnon-?\s?network\b|\bactuals?\b/i;
+const CAP_SENTENCE_SPLIT = /(?<=[.;])\s+(?=[A-Z(•])/;
+const digitGroups = text => new Set(String(text).replace(/(?<=\d),(?=\d)/g, '').match(/\d+(?:\.\d+)?/g) ?? []);
+const sameDigits = (a, b) => a.size === b.size && [...a].every(group => b.has(group));
+
+export function limitCapYes({ topic, evidence = [], context = [] } = {}) {
+  if (topic !== 'room' && topic !== 'copay') return null;
+  const capPattern = topic === 'room' ? ROOM_CAP : COPAY_FLAT;
+  const isConditional = sentence => CAP_CONDITIONAL.test(sentence) || (topic === 'copay' && (COPAY_NON_VOLUNTARY.test(sentence) || COPAY_VOLUNTARY.test(sentence)));
+  const usable = [];
+  for (const item of Array.isArray(evidence) ? evidence : []) {
+    if (!Number.isInteger(item?.page) || item.page < 1) continue;
+    if (item.addOn === true || item.conditional === true) continue;
+    if (item.tier !== 'ida_wording' && item.tier !== 'own_pdf') continue;
+    const text = String(item.text ?? '').trim();
+    if (text) usable.push({ item, text });
+  }
+  let hit = null;
+  for (const { item, text } of usable) {
+    for (const sentence of text.split(CAP_SENTENCE_SPLIT)) {
+      if (!TOPIC_LINE[topic].test(sentence) || PRO_RATA.test(sentence)) continue;
+      // A conditional on-topic sentence in ANY cited line blocks the Yes, not only in the line that prints the cap.
+      if (isConditional(sentence)) return null;
+      const match = capPattern.exec(sentence);
+      if (match && !hit) hit = { item, text, anchor: match[0] };
+    }
+  }
+  if (!hit) return null;
+  if (topic === 'copay' && copayEntryAge(usable.map(entry => entry.text))) return null;
+  const anchorDigits = digitGroups(hit.anchor);
+  for (const line of Array.isArray(context) ? context : []) {
+    if (line?.addOn === true || line?.excluded === true) continue;
+    const text = String(line?.text ?? '').trim();
+    if (!text || text === hit.text) continue;
+    for (const sentence of text.split(CAP_SENTENCE_SPLIT)) {
+      if (!TOPIC_LINE[topic].test(sentence) || PRO_RATA.test(sentence) || COPAY_DEF_QUIET.test(sentence) || /\bmeans\b/i.test(sentence)) continue;
+      const printsCap = topic === 'room' ? ROOM_CAP.test(sentence) : /\d+(?:\.\d+)?\s?%/.test(sentence);
+      if (printsCap && isConditional(sentence)) return null;
+      const caps = topic === 'room' ? [...sentence.matchAll(new RegExp(ROOM_CAP.source, 'gi'))].map(m => m[0]) : [...sentence.matchAll(/\d+(?:\.\d+)?\s?%/g)].map(m => m[0]);
+      if (caps.some(cap => !sameDigits(digitGroups(cap), topic === 'room' ? anchorDigits : digitGroups(hit.anchor.match(/\d+(?:\.\d+)?\s?%/)[0])))) return null;
+    }
+  }
+  const whose = hit.item.tier === 'own_pdf' ? 'Your policy wording' : "The insurer's wording";
+  const reason = topic === 'room' ? `${whose} caps room rent at ${hit.anchor} (page ${hit.item.page}).` : `${whose} applies a co-payment of ${hit.anchor} (page ${hit.item.page}).`; // FOR LEGAL REVIEW
+  // Limit answer reuses covered/not_covered for the lead; see #570 for a limit class.
+  return Object.freeze({
+    verdict: 'covered',
+    kind: topic === 'room' ? 'room_cap' : 'copay_flat',
+    reason,
+    code: null,
+    page: hit.item.page,
+    tier: hit.item.tier,
+    factId: null,
+    clause: hit.text,
+    anchor: hit.anchor,
+  });
+}
+
 // I513-Q07-R2: a code-owned "No." verdict for a co-payment question ("Does a co-payment apply to our claims?") when EVERY co-payment line
 // the answer saw is voluntary/opted/optional (whole phrases; IRDAI definition lines with no percentage are quiet), AND the household's own
 // schedule facts (own_pdf) hold a co-payment fact that reads 0%/none/nil. A schedule with no co-payment field proves nothing (the reader may
