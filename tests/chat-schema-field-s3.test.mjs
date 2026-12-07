@@ -63,9 +63,15 @@ async function schemaStubRun(env) {
 
 test('schema stub: chat_model_failed carries the field and no answer text', async () => {
   const { failed, answer } = await schemaStubRun({});
-  assert.equal(failed.length, 1);
+  assert.equal(failed.length, 2);
   assert.equal(failed[0].code, 'invalid_schema');
   assert.equal(failed[0].schemaField, 'answer_sentences');
+  assert.equal(failed[0].attempt, 1);
+  assert.equal(failed[0].retried, true);
+  assert.equal(failed[1].code, 'invalid_schema');
+  assert.equal(failed[1].schemaField, 'answer_sentences');
+  assert.equal(failed[1].attempt, 2);
+  assert.equal('retried' in failed[1], false);
   assert.doesNotMatch(JSON.stringify(failed), /policy covers|room rent|schedule/i);
   assert.equal(answer.model_error_class, 'schema');
 });

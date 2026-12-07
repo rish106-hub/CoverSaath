@@ -154,11 +154,12 @@ export function createChatModelGateway({ env = process.env, router, providerCall
      * the provider: nothing is sent to it); then the gated input is dispatched to it alone. The chain moves on only when the provider answers
      * a typed unavailable or its call fails; a gate, budget, abort or consent failure stops it. Resolves the first answered call as
      * { output, metadata, authorization } (authorization = what `authorize` returned for the provider that answered), or a typed unknown.
-     * `retryTransient` (G10, chat answers only) allows ONE extra attempt in the whole call after a transient failure (isTransientProviderError), only when
-     * `deadlineAt` (epoch ms) leaves more than RETRY_MIN_REMAINING_MS, after `authorize` has re-checked consent for that provider (a refusal or a throw
-     * ends the chain as it does for a first attempt). The retry is a full call: budget reservation, provider_calls row and cost count like any other.
+     * `retryTransient` (G10, chat answers only) and `retrySchema` (R11, chat answers only) share ONE extra attempt in the whole call after a transient
+     * (isTransientProviderError) or schema (providerErrorClass === 'schema') failure, only when `deadlineAt` (epoch ms) leaves more than RETRY_MIN_REMAINING_MS,
+     * after `authorize` has re-checked consent for that provider (a refusal or a throw ends the chain as it does for a first attempt). The retry is a full
+     * call: budget reservation, provider_calls row and cost count like any other. Optional `onAttemptError` receives closed failure metadata per failed attempt.
      */
-    async callRouted({ task, input, householdId = null, signal, authorize, retryTransient = false, deadlineAt = null } = {}) {
+    async callRouted({ task, input, householdId = null, signal, authorize, retryTransient = false, retrySchema = false, deadlineAt = null, onAttemptError = null } = {}) {
       if (typeof authorize !== 'function') throw new TypeError('authorize is required.');
       if (!GATEWAY_TASK_LIST.includes(task)) throw Object.assign(new Error(`Task ${task} is not a gateway task.`), { code: 'unsupported_ai_task' });
       if (!enabled) return unknownResult(task, 'flag_off');
@@ -168,17 +169,31 @@ export function createChatModelGateway({ env = process.env, router, providerCall
       let consentSkips = 0;
       let lastUnavailable = null;
       let lastError = null;
-      let retriesLeft = retryTransient ? 1 : 0;
+      let retriesLeft = retryTransient || retrySchema ? 1 : 0;
+      let attempt = 0;
       // Real usage that failed calls reported (numbers only, settled by the gateway): returned on the failure or the answer so callers count it.
       const failedUsage = { costUsd: 0, inputTokens: 0, outputTokens: 0 };
       const tally = error => {
         if (Number.isFinite(error?.usageCostUsd) && error.usageCostUsd >= 0) failedUsage.costUsd += error.usageCostUsd;
         for (const key of ['inputTokens', 'outputTokens']) if (Number.isInteger(error?.usageTokens?.[key]) && error.usageTokens[key] >= 0) failedUsage[key] += error.usageTokens[key];
       };
+      const notifyAttemptError = (error, willRetry) => {
+        if (typeof onAttemptError !== 'function') return;
+        const errorCode = providerErrorCode(error);
+        const payload = {
+          attempt,
+          errorClass: providerErrorClass(error),
+          ...(errorCode ? { errorCode } : {}),
+          ...(CHAT_SCHEMA_FIELDS.includes(error?.schemaField) ? { schemaField: error.schemaField } : {}),
+          willRetry,
+        };
+        try { onAttemptError(payload); } catch { /* telemetry must not affect a call */ }
+      };
       for (const route of candidates) {
         let authorization = await authorize(route.provider);
         if (authorization === null || authorization === undefined || authorization === false) { consentSkips += 1; continue; }
         for (;;) {
+          attempt += 1;
           try {
             const result = await api.call({ task, input, householdId, signal, provider: route.provider });
             if (result.metadata.calls === 0) lastUnavailable = result;
@@ -189,10 +204,17 @@ export function createChatModelGateway({ env = process.env, router, providerCall
             if (signal?.aborted || NO_FAILOVER.has(error?.code)) throw Object.assign(error, { failedUsage: { ...failedUsage } });
             lastError = error;
             const timeLeft = deadlineAt === null ? Infinity : deadlineAt - Date.now();
-            if (retriesLeft === 0 || !isTransientProviderError(error) || timeLeft <= RETRY_MIN_REMAINING_MS) break;
+            const retryable = (retryTransient && isTransientProviderError(error)) || (retrySchema && providerErrorClass(error) === 'schema');
+            const canRetry = retriesLeft > 0 && retryable && timeLeft > RETRY_MIN_REMAINING_MS;
+            let again = null;
+            if (canRetry) {
+              try { again = await authorize(route.provider); }
+              catch (authError) { notifyAttemptError(error, false); throw authError; }
+            }
+            const willRetry = canRetry && again !== null && again !== undefined && again !== false;
+            notifyAttemptError(error, willRetry);
+            if (!willRetry) break;
             retriesLeft -= 1;
-            const again = await authorize(route.provider);
-            if (again === null || again === undefined || again === false) break;
             authorization = again;
           }
         }
