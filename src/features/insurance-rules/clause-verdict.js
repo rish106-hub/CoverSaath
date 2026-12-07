@@ -91,6 +91,21 @@ const SUM_INSURED_CAP = new RegExp(SUM_INSURED_CAP_G.source, 'i');
 const POLICY_YEAR_G = /\bduring\s+each\s+policy\s+year\b/gi;
 const MEDICINE_SYSTEM_G = /\bsystems?\s+of\s+medicines?\b/gi;
 const AYUSH_PLACE_G = /\bin\s+any\s+ayush\s+hospital\b/gi;
+// I513-Q08 umbrella: a plain base-plan line that prints the umbrella word AYUSH and no system at all covers every AYUSH system (IRDAI: AYUSH is
+// Ayurveda, Yoga and Naturopathy, Unani, Siddha and Homeopathy), so it answers a named-system ask. Only a Yes, never a No. The line must carry no plan
+// scope, option or out-patient words, and the place phrase below is removed only as the whole phrase (TATA "AYUSH Benefit" wording).
+const UMBRELLA_SCOPE = /\bplans?\s+only\b|\bapplicable\s+(?:for|to|only)\b|\bvariants?\b|\boptional\b|\bout-?\s?patients?\b|\bopd\b/i;
+const UMBRELLA_PLACE_G = /\bas\s+in-?\s?patient\s+or\s+day\s+care\s+treatment\s+in\s+an\s+ayush\s+hospital\s*\/\s*ayush\s+day\s+care\s+centre\b/gi;
+// WHY fail-safe: any other line the answer saw that names a system or AYUSH together with a narrowing word ("for Ayurveda treatment only", "except
+// Unani", "a sub-limit of Rs 20,000 for AYUSH") may narrow the umbrella line, so the umbrella Yes becomes no verdict. Cautious false Depends accepted.
+const AYUSH_NARROW = /\bonly\b|\blimited\s+to\b|\brestricted\s+to\b|\bexcept\b|\bexcluding\b|\bother\s+than\b|\bnot\s+covered\b|\bexclu|\bsub-?\s?limit|\bcapped\b|\b(?:up\s?to|upto)\s+(?:Rs\.?|INR|₹)|%\s*of\b/i;
+const ayushNamed = text => AYUSH_SYSTEMS.some(system => system.test(text)) || /\bayush\b/i.test(text);
+// Whole known lines (list marker and end stop removed) that name AYUSH with "except" but carve AYUSH OUT of an exclusion, so they never narrow the
+// umbrella line (TATA AIG non-allopathic exclusion). Exact lines only, stored in the flat() form the check compares.
+const KNOWN_AYUSH_LINES = new Set([
+  'any form of non-allopathic treatment (except ayush benefit), hydrotherapy, acupuncture, reflexology, chiropractic treatment or any other form of indigenous system of medicine',
+  'any form of non-allopathic treatment (except ayush treatment under section b8), hydrotherapy, acupuncture, reflexology, chiropractic treatment or any other form of indigenous system of medicine',
+]);
 const EXCEPTION_MAX = 140;
 
 // CV1: the IRDAI standard name of an exclusion code, so the reason says what is excluded in the chat's own words (not only inside the quote). Closed
@@ -185,6 +200,7 @@ const KNOWN08_LINES = new Set([
   '4.2.1. we will pay the expenses incurred by you on treatment (naturally this excludes expenses not linked to treatment like food, beverage, toiletries and cosmetics)',
 ]);
 const knownLine08 = clause => KNOWN08_LINES.has(flat(clause).replace(/^(?:[•*–-]\s*|\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+)/, '').replace(/[.;:\s]+$/, ''));
+const knownLineAyush = text => KNOWN_AYUSH_LINES.has(flat(text).replace(/^(?:[•*–-]\s*|\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+)/, '').replace(/[.;:\s]+$/, ''));
 // A same-topic line may stay beside an Excl08 No only if it is the exact standard sentence (coded or not) or a known whole line.
 const quietLine08 = clause => exact08(clause) || (!EXCLUSION_CODE.test(clause) && standardText(clause)?.code === '08') || knownLine08(clause);
 
@@ -431,7 +447,10 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
   if (NAMED_BENEFITS.filter(item => item.ask.test(`${ask} ${ownAsk}`)).length > 1) return { undecided: true };
   const benefit = NAMED_BENEFITS.find(item => item.ask.test(ask) && item.line.test(clause));
   if (!benefit || !COVER_VERB.test(clause)) return null;
-  if (!benefit.printed(`${ask} ${ownAsk}`, clause)) return { undecided: true };
+  // WHY flags and scope first: an add-on row, a conditional line or a plan-scoped line keeps today's named-system reading.
+  const umbrella = benefit.label === 'AYUSH treatment' && !flagged && /\bayush\b/i.test(clause) && !AYUSH_SYSTEMS.some(system => system.test(clause))
+    && AYUSH_SYSTEMS.some(system => system.test(`${ask} ${ownAsk}`)) && !UMBRELLA_SCOPE.test(clause);
+  if (!umbrella && !benefit.printed(`${ask} ${ownAsk}`, clause)) return { undecided: true };
   const rest = clause.replace(INPATIENT_ONLY, ' ');
   if (BENEFIT_BLOCK.test(rest)) return { undecided: true };
   // REV404 F2: allow-list. Remove one printed amount with its limit words, the cover verb, in-patient phrases, the benefit words and a heading; every
@@ -443,7 +462,9 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
   const siCap = (ayushPlain && SUM_INSURED_CAP.test(clause)) ? SUM_INSURED_CAP.exec(clause) : null;
   if (siCap && amount) return { undecided: true };
   // #526 review: the frame phrases are removed only on the whole-sum-insured path, so a line with no printed cap reads exactly as before.
-  const framed = siCap ? clause.replace(SUM_INSURED_CAP_G, ' ').replace(POLICY_YEAR_G, ' ').replace(MEDICINE_SYSTEM_G, ' ').replace(AYUSH_PLACE_G, ' ') : clause;
+  const framedSi = siCap ? clause.replace(SUM_INSURED_CAP_G, ' ').replace(POLICY_YEAR_G, ' ').replace(MEDICINE_SYSTEM_G, ' ').replace(AYUSH_PLACE_G, ' ') : clause;
+  const umbrellaPlace = umbrella && new RegExp(UMBRELLA_PLACE_G.source, 'i').test(clause);
+  const framed = umbrellaPlace ? framedSi.replace(UMBRELLA_PLACE_G, ' ') : framedSi;
   const leftover = framed.replace(AMOUNT_PHRASE, ' ').replace(COVER_VERB_G, ' ').replace(INPATIENT_G, ' ').replace(BENEFIT_WORDS_G, ' ');
   if (/\d/.test(leftover) || contentTerms(leftover).some(term => !BENEFIT_ALLOWED.has(term))) return { undecided: true };
   for (const word of leftover.toLowerCase().match(/\p{L}+/gu) ?? []) {
@@ -453,11 +474,12 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
   }
   const limit = amount ? `, up to ${amount[1]}` : siCap ? ', up to the sum insured' : '';
   // #526 review: the printed place stays in the reason, so the Yes never reads wider than the line.
-  const place = siCap && new RegExp(AYUSH_PLACE_G.source, 'i').test(clause) ? ', in an AYUSH hospital' : '';
+  const place = umbrellaPlace ? ', as in-patient or day care treatment in an AYUSH hospital or AYUSH day care centre'
+    : siCap && new RegExp(AYUSH_PLACE_G.source, 'i').test(clause) ? ', in an AYUSH hospital' : '';
   // I513-Q08: on the whole-sum-insured path the reason keeps a printed in-patient scope ("inpatient care treatment"), so a Yes never reads wider than the line.
   const inpatient = INPATIENT_ONLY.test(clause) ? ', for in-patient care only' : siCap && new RegExp(INPATIENT_G.source, 'i').test(clause) ? ', for in-patient care' : '';
   const anchor = benefit.line.exec(clause)[0];
-  return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: `${inpatient}${place}${limit}`, anchor };
+  return { verdict: 'covered', kind: 'benefit', label: benefit.label, limit: `${inpatient}${place}${limit}`, anchor, ...(umbrella ? { umbrella: true } : {}) };
 }
 
 /**
@@ -550,6 +572,17 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       for (const clause of clauseSegments(line?.text)) {
         if (decided.some(item => item.clause === clause)) continue;
         if (topic08(clause) && !quietLine08(clause)) return null;
+      }
+    }
+  }
+  // I513-Q08 umbrella veto: an umbrella Yes needs every other line the answer saw (evidence and context) that names a system or AYUSH to carry no
+  // narrowing word.
+  if (decided.some(item => item.umbrella)) {
+    for (const line of allLines) {
+      if (knownLineAyush(line)) continue;
+      for (const clause of clauseSegments(line)) {
+        if (decided.some(item => item.clause === clause) || knownLineAyush(clause)) continue;
+        if (ayushNamed(clause) && AYUSH_NARROW.test(clause)) return null;
       }
     }
   }
