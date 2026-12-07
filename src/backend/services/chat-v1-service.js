@@ -52,6 +52,10 @@ import { DEPENDS_CARD_VERDICTS } from '../../features/chat-answer-guard/depends-
 import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
 import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
+import { isClaimRouteQuestion } from '../../features/insurance-rules/claim-route-question.js';
+import { buildClaimRouteScenario } from '../../features/insurance-rules/claim-route-inputs.js';
+import { buildClaimRouteCard, buildNeedsAnswersCard } from '../../features/insurance-rules/claim-route-card.js';
+import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 
 // Chat v1 (complete.md 3.3): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
 //
@@ -163,6 +167,12 @@ const MEDICINE_ASK = new RegExp([
   String.raw`\bwhich\s+\w+\s+should\s+(?:i|he|she|we|they|papa|mummy|mum|dad)\b`,
   String.raw`\bshould\s+(?:i|he|she|we|they|papa|mummy|mum|dad|my\s+\w+)\s+(?:take|stop|start|continue|skip|use)\b`,
   String.raw`(?=[^]*\b(?:dose|dosage|tablet|tablets|medicine|medicines|insulin|painkiller|antibiotic)s?\b)[^]*\b(?:take|stop|start|band|le|lena|khana|skip|increase|reduce)\b`,
+].join('|'), 'i');
+// WHY a route-only copy: MEDICINE_ASK's two generic "which X should I" / "should I use" shapes match every claim-route question once the claim word is
+// removed ("Which policy should I claim from for mum's surgery?"). The route check keeps the Hinglish shapes and the medicine-word shape only.
+const ROUTE_MEDICINE_ASK = new RegExp([
+  String.raw`\b(?:band|bandh)\s+kar`, String.raw`\ble\s+sakt[eai]`, String.raw`\blen[ai]\s+chahiye`, String.raw`\bkhan[ai]\s+chahiye`,
+  String.raw`(?=[^]*\b(?:dose|dosage|tablet|tablets|medicine|medicines|insulin|painkiller|antibiotic)s?\b)[^]*\b(?:take|stop|start|band|le|lena|khana|skip|increase|reduce|use|continue)\b`,
 ].join('|'), 'i');
 // Lay words a question uses for the clause the policy prints under another name (S2 relevance floor): pregnancy is printed as maternity, bp as hypertension.
 const CASE_WORD_SYNONYMS = Object.freeze([
@@ -444,7 +454,7 @@ export function stripLeadingYesNo(text) {
   return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, reviewedTerms = null, fssLinks = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, reviewedTerms = null, fssLinks = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, claimRouteInputs = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -452,6 +462,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const memoryOn = () => env.CHAT_MEMORY_FIRST_ENABLED === 'true' && Boolean(householdMemory);
   // Verdict switch, exactly "true": code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
+  // #503: code-written claim-route card (which cover to claim, or claim versus cash). Off unless exactly 'true'; off is byte-identical to before.
+  const claimRouteOn = () => env.CHAT_CLAIM_ROUTE_ENABLED === 'true';
   // EXCL9: code-read Yes / No from one printed wording clause (clause-verdict.js). Needs the verdict switch too. Off unless exactly 'true'; off is byte-identical.
   const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
   // dep-contact: the insurer contact card on a Depends answer. Off unless exactly "true"; off, every card is byte-identical to before.
@@ -1125,6 +1137,58 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const memberPrefix = memberEligible && memberPlan === null && asksAboutCover(message) && resolved.hits.length === 1 && !resolved.ambiguous && resolved.hits[0].memberId !== null
               ? members.find(member => member.id === resolved.hits[0].memberId) : null;
             let memoryAnswer = memberAnswer;
+            // #503: the claim-route card takes the memory-answer slot, so memory-first, the router, retrieval and the model never run for a matched question.
+            // WHY routeSmuggled and not medicalSmuggled: medicalSmuggled also returns true for the product-advice decline, and "Which insurance is better to claim
+            // from, office or personal?" is a route question that product advice would otherwise refuse. Every other decline must still be clear (same rule as
+            // memberEligible). The raw claim-decision predicate is used, never the S2 lift: an insurer-outcome ask keeps its decline.
+            const routeSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); const kind = scopeDecline(stripped); return (kind !== null && kind !== 'product_advice') || SAFE_TO_STOP_ASK.test(stripped) || ROUTE_MEDICINE_ASK.test(stripped); };
+            const claimRouteEligible = text => claimRouteOn() && mayReadFacts && membersLoaded && procedure === null && isClaimRouteQuestion(text) && !routeSmuggled(text)
+              && !isRegistryIdQuestion(text) && !isClaimDecisionQuestion(text) && !isPersonalDataQuestion(text)
+              && (scopeDecline(text) === null || scopeDecline(text) === 'product_advice') && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text);
+            if (memoryAnswer === null && claimRouteEligible(declineMessage)) {
+              stage('member');
+              try {
+                earlyContext = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
+                // Until #501 replaces the retail_health hard-code (backend-services.js:126) and stores these answers, every holding's kind and cashless-here are unknown,
+                // so the built-in loader always passes no answers and the result is the needs-answers card.
+                const loaded = claimRouteInputs
+                  ? await claimRouteInputs.load({ householdId, adultId: principal.adultId, message: declineMessage, resolved, members, context: earlyContext })
+                  : holdingMemberRepository && getDeclarations ? await (async () => {
+                    const memberRows = [];
+                    for (const holdingId of earlyContext.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) memberRows.push(row);
+                    const { declarations: declared } = await getDeclarations().list({ householdId, adultId: principal.adultId });
+                    return buildClaimRouteScenario({ holdingIds: earlyContext.holdingIds, facts: earlyContext.facts, places: earlyContext.places, conflicts: earlyContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
+                  })() : null;
+                if (loaded) {
+                  let routeCard;
+                  let outcome;
+                  let routeState = 'none';
+                  let routeCount;
+                  let patientId = null;
+                  if (loaded.kind === 'needs_answers') {
+                    routeCard = buildNeedsAnswersCard({ missing: loaded.missing, labels: loaded.labels });
+                    outcome = 'needs_answers'; routeCount = loaded.missing.length;
+                  } else {
+                    const result = routeClaim(loaded.scenario, { asOf: loaded.asOf });
+                    routeCard = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead });
+                    outcome = result.route.kind === 'ask_first' ? 'ask_first' : 'route'; routeState = result.route.kind; routeCount = result.reasons.length;
+                    patientId = loaded.scenario.event?.memberId ?? null;
+                  }
+                  const wordingShown = routeCard.wording ?? [];
+                  // Fact ids whose quote is in the shown wording: a term ref is `<holdingId>.t<n>`, so the fact is found by its quote text on that holding.
+                  const routeFactIds = [...new Set(earlyContext.facts.filter(fact => { const place = earlyContext.places.get(fact.sourceIds[0]); return place?.quote && wordingShown.some(item => item.holdingId === fact.holdingId && item.text === place.quote); }).map(fact => fact.sourceIds[0]))];
+                  memoryAnswer = {
+                    intent: 'claim_route', lines: routeCard.lines, actions: [], contacts: {}, conditions: [],
+                    ruleResults: routeCard.ruleResult ? [routeCard.ruleResult] : [], wording: wordingShown, codeRuleId: routeCard.codeRuleId ?? null,
+                    trace: { holdingIds: earlyContext.holdingIds, factIds: routeFactIds, chunkIds: [...new Set([patientId, ...(routeCard.memberIds ?? [])].filter(id => typeof id === 'string').map(id => `member:${id}`))] },
+                  };
+                  try { onEvent?.({ event: 'chat_claim_route', outcome, state: routeState, count: routeCount }); } catch { /* logging never breaks a turn */ }
+                }
+              } catch {
+                memoryAnswer = null;
+                try { onEvent?.({ event: 'chat_claim_route', outcome: 'load_failed' }); } catch { /* logging never breaks a turn */ }
+              }
+            }
             // S4: CHAT_CONTACT_MEMBERS_ENABLED opens the memory path for the contact and covered intents only, while CHAT_MEMORY_FIRST_ENABLED stays off.
             // Every decline below still runs first; only exactly "true" counts.
             // The flag path needs the strict whole-question matcher to agree with the loose intent: a deny-list veto can never be complete.
@@ -1657,7 +1721,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
               // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
               for (const item of shownInsurer) sources.push({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}`, holding_id: item.holdingId ?? null });
-              status = usedFacts.length > 0 || usedChunks.length > 0 || sources.length > 0 || (plan?.checks.length ?? 0) > 0 || memoryAnswer !== null ? 'evidence_found' : 'unknown';
+              status = usedFacts.length > 0 || usedChunks.length > 0 || sources.length > 0 || (plan?.checks.length ?? 0) > 0 || (memoryAnswer !== null && (memoryAnswer.intent !== 'claim_route' || memoryAnswer.wording.length > 0)) ? 'evidence_found' : 'unknown';
               factIds = [...new Set(usedFacts.map(fact => fact.sourceIds[0]))];
               // Own-document readings the answer rests on, with their verbatim quote, document and page (status stays extracted_unverified).
               for (const fact of usedFacts) {
@@ -1676,7 +1740,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // The memory lines are the evidence of a memory answer: each line's text is what the card's source quotes (tier from the line's origin).
               // S6: a member line is computed from the member table or the owner's own declarations (a PED end date, "not listed"); it is never a printed
               // page, so it is tier user_declaration (no "As printed" chip) and its number check rests on the rule result, not on itself.
-              if (memoryAnswer) {
+              // #503: a claim-route card is code arithmetic, so its lines are never a source (that would label computed text as wording); only the cited term quotes are.
+              if (memoryAnswer?.intent === 'claim_route') {
+                for (const item of memoryAnswer.wording) wordingEvidence.push({ ...item });
+              } else if (memoryAnswer) {
                 // Only a line that names its holding in its own id resolves; any other memory line carries no holdingId on the card (never guessed).
                 const holdingOfMemoryLine = id => id.startsWith('holding:') ? id.slice('holding:'.length).split('.')[0] : id.startsWith('fact:') ? context.facts.find(fact => `fact:${fact.id}` === id || fact.sourceIds.some(sourceId => `fact:${sourceId}` === id))?.holdingId : undefined;
                 for (const line of memoryAnswer.lines) {
@@ -1772,7 +1839,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
               const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
-              const guardTurn = { status, text, headline: verdictAsk || limitDepends ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk || Boolean(limitDepends), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
+              const guardTurn = { status, text, headline: verdictAsk || limitDepends ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? model?.headline : null, verdictLead: verdictAsk || Boolean(limitDepends), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
               guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
               // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
               if (!guarded.released && pointerLines.length > 0) {
@@ -1824,7 +1891,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 verdict: cardVerdict, fallbackKind: outcome.kind, fallbackDetail: outcome.detail,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
-              trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...context.holdingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : context.holdingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(memoryAnswer?.intent === 'member' ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
+              trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...context.holdingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : context.holdingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(['member', 'claim_route'].includes(memoryAnswer?.intent) ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
             });
 
             // S5c: the once-per-adult NPS prompt. Only an owner's answered turn counts (not a decline, a not-found or a failed model turn), and only with the

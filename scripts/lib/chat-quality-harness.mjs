@@ -126,7 +126,7 @@ export function stubHouseholdMemory() {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
@@ -184,13 +184,16 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
       // Opt-in `history`: earlier turns ({ role, text, answerSource }) the model-history path reads back.
       async recentTurns() { return history ? history.map((turn, index) => ({ ...turn, id: `turn-h-${index}`, index })) : []; },
       ...(history ? { async trace() { return { chunkIds: [] }; } } : {}),
-      async appendExchange() { return { assistantTurnId: 'turn-quality' }; },
+      // Opt-in `exchanges` (an array): each stored exchange is pushed into it, so a test can read the stored trace. Default null keeps the stub discarding it.
+      async appendExchange(exchange) { if (Array.isArray(exchanges)) exchanges.push(exchange); return { assistantTurnId: 'turn-quality' }; },
     },
     holdingRepository, chunks: { async search() { return []; } }, clauses, database,
     memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
     providerConsent: providerConsent ?? { async resolve() { return 'grant-quality'; }, async require() {} },
     gateway, insurerWording: createInsurerWording({ fssHandoffs, referenceCache, holdingRepository }),
     loadKnownIdentifiers: async () => [], env: fullEnv, onEvent,
+    // Opt-in (#503): the claim-route inputs port a test injects; absent, the service uses its built-in loader.
+    ...(claimRouteInputs ? { claimRouteInputs } : {}),
     ...(householdMemory ? { householdMemory: householdMemory === true ? stubHouseholdMemory() : householdMemory } : {}),
     // Opt-in (dep-contact): the insurer contact lookup of a Depends answer ({ forHolding }); absent, the service has none, as before.
     ...(insurerContactLookup ? { insurerContactLookup } : {}),
