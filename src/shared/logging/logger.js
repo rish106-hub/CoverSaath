@@ -37,6 +37,7 @@ const EXPECTED_SERVICE_EVENTS = new Set([
 const EXPECTED_SERVICE_OUTCOMES = Object.freeze({
   fss_handoff_send_failed: new Set(['doc_not_ready', 'names_missing']),
   fss_pull_failed: new Set(['pack_not_available', 'version_mismatch']),
+  chat_claim_route: new Set(['route', 'ask_first', 'needs_answers']),
 });
 // Guard checks after which the chat turn retries or falls back to the fixed card (the guard's RETRYABLE set). A drop on any other
 // check (advice, outcome promise, identifier echo, contact, shape) is a model breaking a safety rule and stays at warn. This is a

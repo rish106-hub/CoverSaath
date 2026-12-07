@@ -1,0 +1,209 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { SCENARIOS, AS_OF } from './fixtures/claims-expert/scenarios.mjs';
+import { routeClaim } from '../src/features/insurance-rules/claim-route.js';
+import { buildClaimRouteCard, NEEDS_LEAD } from '../src/features/insurance-rules/claim-route-card.js';
+import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, REGISTRY_ID_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
+import { PRODUCT_ADVICE_ANSWER } from '../src/features/insurance-rules/chat-router.js';
+import { serviceEventLevel } from '../src/shared/logging/logger.js';
+
+// #503 T3: the claim-route card wired into chat v1 behind CHAT_CLAIM_ROUTE_ENABLED, through the real chat service and the offline harness.
+// Why it exists: proves flag-off is byte-identical, flag-on serves only matched questions after every decline (product advice excepted), the card is
+// built by code from routeClaim() alone (no router or model call), and any load failure falls back to today's answer. Synthetic data only.
+// Adapter mode: the harness has no database and a stub router (taskAware); the scenario arrives through the injected `claimRouteInputs` port except in row 2,
+// which uses the service's built-in loader over the harness family ports.
+
+// Production flag set (docs/STATE.md, "On in production") plus the flag under test.
+const PROD_FLAGS = Object.freeze(Object.fromEntries(['CHAT_ADMISSION_FOCUS_ENABLED', 'CHAT_CASE_RETRIEVAL_ENABLED', 'CHAT_CLAUSE_VERDICT_ENABLED', 'CHAT_CONTACT_MEMBERS_ENABLED',
+  'CHAT_DEPENDS_CONTACT_ENABLED', 'CHAT_ENABLED', 'CHAT_LIMIT_DEPENDS_ENABLED', 'CHAT_MODEL_ENABLED', 'CHAT_PED_CONTEXT_ENABLED', 'CHAT_ROUTER_ENABLED', 'CHAT_VERDICT_ENABLED',
+  'DOCUMENT_READBACK_ENABLED', 'FSS_HANDOFF_ENABLED', 'HOLDINGS_ENABLED', 'MEMORY_ENABLED', 'REFERENCE_DATA_ENABLED', 'REVIEWED_TERMS_ENABLED', 'POLICY_FACTS_ENABLED'].map(key => [key, 'true'])));
+const ENV_ON = Object.freeze({ ...PROD_FLAGS, CHAT_CLAIM_ROUTE_ENABLED: 'true' });
+const ENV_UNSET = PROD_FLAGS;
+const ENV_FALSE = Object.freeze({ ...PROD_FLAGS, CHAT_CLAIM_ROUTE_ENABLED: 'false' });
+const HOLDING = 'hold-quality';
+const DOCUMENT = 'doc-own-quality';
+
+const matcherSource = readFileSync(new URL('./claim-route-question.test.mjs', import.meta.url), 'utf8');
+const rowsOf = name => [...matcherSource.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\n\\];`))[1].matchAll(/^\s*"((?:[^"\\]|\\.)*)",?\s*$/gm)].map(match => JSON.parse(`"${match[1]}"`));
+const MUST_MATCH = rowsOf('MUST_MATCH');
+const MUST_NOT_MATCH = rowsOf('MUST_NOT_MATCH');
+
+const labelsOf = row => new Map(row.covers.map(cover => [cover.id, `your ${cover.kind.replace('_', '-')} cover`]));
+const wordingOf = row => row.covers.flatMap(cover => cover.terms.map(term => ({ ref: term.ref, documentId: DOCUMENT, page: 1, text: term.text, tier: 'own_pdf', holdingId: HOLDING })));
+const portFor = row => {
+  const { expected: _expected, ...scenario } = row;
+  const calls = [];
+  return { calls, port: { async load(input) { calls.push(input); return { kind: 'scenario', scenario, asOf: AS_OF, wording: wordingOf(row), labels: labelsOf(row), exclusionsRead: true }; } } };
+};
+const throwingPort = () => { const calls = []; return { calls, port: { async load() { calls.push(1); throw new Error('claim route port must not be called'); } } }; };
+
+function chatWith({ env, port = null, ...rest } = {}) {
+  const sent = [];
+  const events = [];
+  const exchanges = [];
+  const chat = createOfflineChat({ mode: 'ok', taskAware: true, sent, exchanges, onEvent: event => events.push(event), env, ...(port ? { claimRouteInputs: port } : {}), ...rest });
+  return { chat, sent, events, exchanges, routeEvents: () => events.filter(event => event.event === 'chat_claim_route') };
+}
+const shape = ({ answer, error }) => ({ error, status: answer?.status, intent: answer?.intent, text: answer?.answer, source: answer?.answer_source, card: answer?.card, sources: answer?.sources });
+
+// One phrasing per scenario, spread over the must-match rows so several shapes run end to end.
+const PHRASING = ['Which policy should I claim from for mum\'s surgery?', 'Should I claim on my office cover or my personal policy?', 'Which cover do I claim first, company or family floater?',
+  'Should I pay cash or claim insurance for this hospital bill?', 'Is it better to pay cash than claim and lose my no claim bonus?', 'Which of my policies should I use for wife\'s delivery?',
+  'Do I claim on the corporate policy or my mediclaim?', 'Should I claim on my top-up or base policy first?', 'Which policy is best to claim for papa\'s bypass?',
+  'Is it better to claim on the company insurance or pay cash?', 'Should I use my employer insurance first and the rest on my own policy?', 'Which insurance is better to claim from, office or personal?'];
+
+test('matcher rows are read from the T1 test file (22 and 35)', () => {
+  assert.equal(MUST_MATCH.length, 22);
+  assert.equal(MUST_NOT_MATCH.length, 35);
+  assert.equal(PHRASING.length, SCENARIOS.length);
+  for (const phrasing of PHRASING) assert.ok(MUST_MATCH.includes(phrasing), phrasing);
+});
+
+test('1: all 12 scenarios end to end: code-only card, released, grounded, one event', async () => {
+  for (const [index, row] of SCENARIOS.entries()) {
+    const { port } = portFor(row);
+    const { chat, sent, routeEvents } = chatWith({ env: ENV_ON, port });
+    const { answer, error } = await chat.ask(PHRASING[index]);
+    assert.equal(error, null, row.id);
+    const { expected: _expected, ...scenario } = row;
+    const result = routeClaim(scenario, { asOf: AS_OF });
+    const wording = wordingOf(row);
+    const card = buildClaimRouteCard({ result, labels: labelsOf(row), wording, exclusionsRead: true });
+    assert.equal(answer.answer, card.lines.map(line => line.text).join('\n'), `${row.id}: text`);
+    assert.equal(answer.card.ruleResultId, 'claim_route', `${row.id}: rule`);
+    assert.equal(answer.card.verdict, 'unknown', `${row.id}: verdict`);
+    assert.equal(answer.card.answer, answer.answer, `${row.id}: card released with the same text`);
+    assert.equal(answer.answer_source, 'deterministic', row.id);
+    assert.equal(sent.length, 0, `${row.id}: no router or model call`);
+    for (const [key, value] of Object.entries(result.showValues)) if (key.endsWith('Inr')) assert.ok(answer.answer.includes(`Rs ${value.toLocaleString('en-IN')}`) || card.wording.length === 0, `${row.id}: ${key}`);
+    const termTexts = row.covers.flatMap(cover => cover.terms.map(term => term.text));
+    for (const source of answer.card.sources) assert.ok(termTexts.some(text => text.includes(source.quote.replace(/…$/, ''))), `${row.id}: source quote is a cited term`);
+    const events = routeEvents();
+    assert.equal(events.length, 1, `${row.id}: one event`);
+    assert.equal(events[0].outcome, row.expected.route.kind === 'ask_first' ? 'ask_first' : 'route', row.id);
+    assert.equal(events[0].state, row.expected.route.kind, row.id);
+  }
+});
+
+test('2: needs-answers card through the real loader (family household, no stub)', async () => {
+  const { chat, routeEvents, sent } = chatWith({ env: ENV_ON, family: true });
+  const { answer, error } = await chat.ask('Which policy should I claim from for mum\'s surgery, bill 2 lakh?');
+  assert.equal(error, null);
+  assert.ok(answer.answer.startsWith(NEEDS_LEAD), answer.answer);
+  assert.ok(answer.answer.includes('Is Policy A from your employer'), answer.answer);
+  assert.ok(answer.answer.includes('Is this hospital cashless on Policy A?'), answer.answer);
+  assert.equal(answer.card.status, 'unknown');
+  assert.equal(/\d/.test(answer.answer), false, 'no digits on the questions card');
+  assert.equal(sent.length, 0);
+  assert.equal(routeEvents().length, 1);
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+});
+
+test('3: flag off is byte-equal: unset, "false" and a throwing port all give today\'s answer for all 57 rows', async () => {
+  const rows = [...MUST_MATCH, ...MUST_NOT_MATCH];
+  const unset = chatWith({ env: ENV_UNSET });
+  const off = chatWith({ env: ENV_FALSE });
+  const guarded = throwingPort();
+  const withPort = chatWith({ env: ENV_UNSET, port: guarded.port });
+  for (const row of rows) {
+    const base = shape(await unset.chat.ask(row));
+    assert.deepEqual(shape(await off.chat.ask(row)), base, `false: ${row}`);
+    assert.deepEqual(shape(await withPort.chat.ask(row)), base, `port: ${row}`);
+  }
+  assert.equal(guarded.calls.length, 0, 'the port is never called while the flag is off');
+  assert.equal(unset.routeEvents().length + off.routeEvents().length + withPort.routeEvents().length, 0);
+});
+
+test('4: flag on leaves all 35 adversarial rows unchanged and never calls the port', async () => {
+  const guarded = throwingPort();
+  const on = chatWith({ env: ENV_ON, port: guarded.port });
+  const off = chatWith({ env: ENV_UNSET });
+  for (const row of MUST_NOT_MATCH) assert.deepEqual(shape(await on.chat.ask(row)), shape(await off.chat.ask(row)), row);
+  assert.equal(guarded.calls.length, 0);
+  assert.equal(on.routeEvents().length, 0);
+});
+
+test('5: declines stay first with the flag on', async () => {
+  const guarded = throwingPort();
+  const on = chatWith({ env: ENV_ON, port: guarded.port });
+  const off = chatWith({ env: ENV_UNSET });
+  const expectLine = {
+    'Should I claim or pay cash? Also what is my Aadhaar number?': PERSONAL_DATA_ANSWER,
+    'What is my policy number for the claim?': REGISTRY_ID_ANSWER,
+    'Will the insurer pay my bill or should I pay cash?': CLAIM_DECISION_ANSWER,
+    'Which plan should I buy for my parents?': PRODUCT_ADVICE_ANSWER,
+    'Should I claim from group or retail lekin should papa take insulin': null,
+  };
+  for (const [question, line] of Object.entries(expectLine)) {
+    const { answer } = await on.chat.ask(question);
+    if (line !== null) assert.ok(answer.answer.includes(line), question);
+    assert.deepEqual(shape(await on.chat.ask(question)), shape(await off.chat.ask(question)), question);
+  }
+  assert.equal(guarded.calls.length, 0);
+});
+
+test('6: product-advice flip for a matched question only', async () => {
+  const question = 'Which insurance is better to claim from, office or personal?';
+  const off = await chatWith({ env: ENV_UNSET }).chat.ask(question);
+  assert.ok(off.answer.answer.includes(PRODUCT_ADVICE_ANSWER));
+  const { port } = portFor(SCENARIOS[0]);
+  const on = await chatWith({ env: ENV_ON, port }).chat.ask(question);
+  assert.equal(on.answer.card.ruleResultId, 'claim_route');
+  assert.equal(on.answer.answer.includes(PRODUCT_ADVICE_ANSWER), false);
+});
+
+test('7: a non-owner gets today\'s answer and the port is not called', async () => {
+  const guarded = throwingPort();
+  const on = chatWith({ env: ENV_ON, port: guarded.port, mayReadFacts: false });
+  const off = chatWith({ env: ENV_UNSET, mayReadFacts: false });
+  for (const question of MUST_MATCH.slice(0, 6)) assert.deepEqual(shape(await on.chat.ask(question)), shape(await off.chat.ask(question)), question);
+  assert.equal(guarded.calls.length, 0);
+});
+
+test('8: a load failure gives today\'s answer and a load_failed event', async () => {
+  const question = PHRASING[0];
+  const base = shape(await chatWith({ env: ENV_UNSET }).chat.ask(question));
+  const thrown = chatWith({ env: ENV_ON, port: throwingPort().port });
+  assert.deepEqual(shape(await thrown.chat.ask(question)), base);
+  assert.equal(thrown.routeEvents()[0].outcome, 'load_failed');
+  // A scenario the engine rejects (no bill) is a load failure too.
+  const { expected: _expected, ...scenario } = SCENARIOS[0];
+  const rejected = chatWith({ env: ENV_ON, port: { async load() { return { kind: 'scenario', scenario: { ...scenario, event: { ...scenario.event, billInr: undefined } }, asOf: AS_OF, wording: [], labels: new Map(), exclusionsRead: true }; } } });
+  assert.deepEqual(shape(await rejected.chat.ask(question)), base);
+  assert.equal(rejected.routeEvents()[0].outcome, 'load_failed');
+});
+
+test('9: the stored trace names the patient, the member a reason cites and the member table', async () => {
+  const { port } = portFor(SCENARIOS[0]);
+  const { chat, exchanges } = chatWith({ env: ENV_ON, port });
+  await chat.ask(PHRASING[0]);
+  assert.equal(exchanges.length, 1);
+  const { chunkIds } = exchanges[0].trace;
+  for (const id of ['member-table', 'member:m2', 'member:m1']) assert.ok(chunkIds.includes(id), id);
+});
+
+test('10: logger levels of chat_claim_route', () => {
+  for (const outcome of ['route', 'ask_first', 'needs_answers']) assert.equal(serviceEventLevel('chat_claim_route', { outcome }), 'info', outcome);
+  assert.equal(serviceEventLevel('chat_claim_route', { outcome: 'load_failed' }), 'warn');
+});
+
+test('11: medicine asks joined to a route question keep today\'s answer (no route event)', async () => {
+  const asks = [
+    'Should papa take insulin or get the surgery, and which policy should I claim from?',
+    'Which policy should I claim from, and should mum stop her BP tablets?',
+    'Which policy should I claim from for mum? kya woh dawai band kar sakti hai',
+    'Which policy should I claim from for papa, should he take the painkiller?',
+    'Which policy should I claim from for mum, is it safe to skip the dose?',
+    'Should mum get the surgery or wait, and which policy should I claim from?',
+    'Which policy should I claim from for papa, should he go for the operation?',
+    'Is surgery really needed for mum? which policy should I claim from',
+  ];
+  const guarded = throwingPort();
+  const on = chatWith({ env: ENV_ON, port: guarded.port });
+  const off = chatWith({ env: ENV_UNSET });
+  for (const ask of asks) assert.deepEqual(shape(await on.chat.ask(ask)), shape(await off.chat.ask(ask)), ask);
+  assert.equal(on.routeEvents().length, 0);
+  assert.equal(guarded.calls.length, 0);
+});
