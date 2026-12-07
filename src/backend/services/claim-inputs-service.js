@@ -26,6 +26,7 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 const CASHLESS_KEY = 'claim_cashless_here';
 const MAX_CASHLESS_ITEMS = 10;
 const MAX_NAME_CHARS = 80;
+export { ID as HOSPITAL_ID_PATTERN, MAX_NAME_CHARS as MAX_HOSPITAL_NAME_CHARS };
 const MAX_HOLDINGS = 20;
 // Same usable statuses as the PED context: a fact the model only suggested or a conflicting one never feeds the engine.
 const USABLE_FACT_STATUSES = new Set(['extracted_unverified', 'user_confirmed', 'reviewed_reference']);

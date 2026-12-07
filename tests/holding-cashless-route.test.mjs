@@ -106,6 +106,16 @@ test('cashless-answers: bad body shape returns 400 QUESTION_ANSWER_INVALID befor
     { hospital: { id: 'hosp-42' }, cashless: true },
     { hospital: { networkHospitalId: 42 }, cashless: true },
     { hospital: { name: 99 }, cashless: true },
+    { hospital: {}, cashless: true },
+    { hospital: { name: '' }, cashless: true },
+    { hospital: { name: '   \t\n  ' }, cashless: true },
+    { hospital: { name: 'a'.repeat(81) }, cashless: true },
+    { hospital: { name: `  ${'a'.repeat(81)}  ` }, cashless: true },
+    { hospital: { networkHospitalId: '' }, cashless: true },
+    { hospital: { networkHospitalId: '   ' }, cashless: true },
+    { hospital: { networkHospitalId: 'bad id/1' }, cashless: true },
+    { hospital: { networkHospitalId: 'bad id/1', name: 'Synthetic Mercy' }, cashless: true },
+    { hospital: { networkHospitalId: 'h'.repeat(101) }, cashless: true },
     { hospital: HOSPITAL, cashless: 'yes' },
     { hospital: HOSPITAL, cashless: 1 },
     { hospital: HOSPITAL },
@@ -123,22 +133,42 @@ test('cashless-answers: bad body shape returns 400 QUESTION_ANSWER_INVALID befor
   }
 });
 
-test('cashless-answers: valid body forwards principal householdId (or holding householdId) and returns 200', async () => {
-  const bearer = routeHarness({ principal: { adultId: 'adult-1', householdId: null } });
+test('cashless-answers: valid body always forwards holding householdId and accepts boundary name/id lengths', async () => {
+  const bearer = routeHarness({ householdOf: 'household-owned', principal: { adultId: 'adult-1', householdId: null } });
   const r1 = await bearer.request('POST', '/api/v1/holdings/holding-1/cashless-answers', { hospital: { name: 'Synthetic Mercy' }, cashless: false });
   assert.deepEqual(r1, { status: 200, body: { stored: true, count: 1 } });
   assert.deepEqual(bearer.calls, [{
-    householdId: 'household-1',
+    householdId: 'household-owned',
     adultId: 'adult-1',
     holdingId: 'holding-1',
     hospital: { name: 'Synthetic Mercy' },
     cashless: false,
   }]);
 
-  const jwt = routeHarness({ principal: { adultId: 'adult-1', householdId: 'household-jwt' }, result: { stored: true, count: 2 } });
-  const r2 = await jwt.request('POST', '/api/v1/holdings/holding-1/cashless-answers', { hospital: HOSPITAL, cashless: true });
+  // Even when principal carries a different householdId, recordCashlessHere receives the owned holding's householdId.
+  const otherPrincipalHh = routeHarness({
+    householdOf: 'household-owned',
+    principal: { adultId: 'adult-1', householdId: 'household-other' },
+    result: { stored: true, count: 2 },
+  });
+  const r2 = await otherPrincipalHh.request('POST', '/api/v1/holdings/holding-1/cashless-answers', { hospital: HOSPITAL, cashless: true });
   assert.deepEqual(r2, { status: 200, body: { stored: true, count: 2 } });
-  assert.equal(jwt.calls[0].householdId, 'household-jwt');
+  assert.equal(otherPrincipalHh.calls[0].householdId, 'household-owned');
+
+  // Boundary: 80-character trimmed name passes (81-character rejected in bad-body test above).
+  const maxName = 'a'.repeat(80);
+  const wName = routeHarness();
+  const r3 = await wName.request('POST', '/api/v1/holdings/holding-1/cashless-answers', { hospital: { name: `  ${maxName}  ` }, cashless: true });
+  assert.equal(r3.status, 200);
+  assert.deepEqual(wName.calls[0].hospital, { name: maxName });
+
+  // Boundary: valid networkHospitalId matching ID pattern (including 100 chars) passes.
+  const goodId = `hosp_42.a:1-${'z'.repeat(88)}`;
+  assert.equal(goodId.length, 100);
+  const wId = routeHarness();
+  const r4 = await wId.request('POST', '/api/v1/holdings/holding-1/cashless-answers', { hospital: { networkHospitalId: goodId }, cashless: false });
+  assert.equal(r4.status, 200);
+  assert.deepEqual(wId.calls[0].hospital, { networkHospitalId: goodId });
 });
 
 // Full HTTP + PostgreSQL world for end-to-end auth, ownership, consent, sealing, logging and revocation proofs.
@@ -213,7 +243,7 @@ test('PG HTTP: owner 200 stores sealed row, logs leak neither hospital name nor 
   // Wait one tick for response finish logger, then confirm no hospital name or ref reached any log line.
   await new Promise(resolve => setTimeout(resolve, 25));
   const logs = logSink.text().toLowerCase();
-  for (const secret of ['synthetic mercy', 'unique pine', 'hosp-42']) {
+  for (const secret of ['synthetic mercy', 'unique pine', 'hosp-42', 'nh:', 'name:']) {
     assert.equal(logs.includes(secret), false, `log leaked ${secret}`);
   }
 
