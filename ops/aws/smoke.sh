@@ -1,6 +1,6 @@
 #!/bin/bash
 # End-to-end smoke test of the EC2 trial host through its public HTTPS address: health, readiness, a new
-# synthetic household, a case, document-processing consent, a synthetic PDF upload, the ClamAV scan result, and,
+# synthetic household, a case, document-processing consent, a synthetic PDF upload, the ClamAV scan result, closing its own case, and,
 # when the frontend runs, a sign-up through its BFF.
 # Run on the host as root (the bootstrap token never leaves the machine): sudo /opt/coversaath/smoke.sh
 # Synthetic data only. Calls no model; the upload carries only document_processing consent, so it is scanned but not read
@@ -37,6 +37,7 @@ step "create case"
 expect "$(call POST /api/v1/cases "$session" -H 'Content-Type: application/json' \
   -d "{\"householdId\":\"$household\",\"subjectMemberId\":\"$member\",\"triggerType\":\"planned_care\"}")" 201
 case_id=$(field "['id']")
+case_rev=$(field "['revision']")
 
 step "grant consent"
 expect "$(call POST /api/v1/consents "$session" -H 'Content-Type: application/json' \
@@ -77,6 +78,11 @@ for _ in $(seq 1 30); do
   sleep 2
 done
 expect "$state" clean
+
+# #511: close the smoke case so each smoke run leaves the active-case count unchanged (the cap is global).
+step "close case"
+expect "$(call POST "/api/v1/cases/$case_id/transitions" "$session" -H 'Content-Type: application/json' \
+  -d "{\"toStatus\":\"closed\",\"expectedRevision\":\"$case_rev\"}")" 200
 # Frontend app (frontend.sh), when it runs: sign up through the BFF and read the household back from the API.
 if docker ps --format '{{.Names}}' | grep -qx coversaath-web; then
   app="https://app.${base#https://}"
