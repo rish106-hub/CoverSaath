@@ -42,7 +42,7 @@ import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-ru
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
 import { askedListedCondition, conditionListRow, listedConditionWait, listedWaitLead, waitTierLine } from '../../features/insurance-rules/listed-wait.js';
-import { copayEntryAge, isLimitAsk, limitDependsReason, roomRentNoLimit, voluntaryCopayNo } from '../../features/insurance-rules/limit-depends.js';
+import { copayEntryAge, isLimitAsk, limitCapYes, limitDependsReason, roomRentNoLimit, voluntaryCopayNo } from '../../features/insurance-rules/limit-depends.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
@@ -1856,6 +1856,23 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true, addOn: item.addOn === true })),
                 ];
                 clauseHit = roomRentNoLimit({ evidence: roomEvidence, context: roomContext });
+              }
+              // R28-1b: an unconditional printed cap on a room-rent or co-payment limit question gets a code "Yes.". WHY here: R28-1 removed the model's Yes lead,
+              // and the Depends / No rules above and below have already had their turn; limitCapYes fails closed on any condition word or conflicting line.
+              if (!clauseHit && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && clauseVerdictOn() && !verdictAsk && !codeVerdict && !limitDepends && memoryAnswer === null && holdingLines.length === 0
+                && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
+                && !declinedAfterUnknown && status === 'evidence_found' && (limitTopic === 'room' || limitTopic === 'copay') && !voluntaryCopayHit && !primaryKeys.some(key => conflictKeys.has(key))) {
+                const capEvidence = [
+                  ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
+                    ? { text: item.line.line, page: item.line.page, tier: 'ida_wording', addOn: item.line?.addOn === true, conditional: item.line?.conditional === true, variantPage: item.line?.variantPage === true }
+                    : { text: item.text, page: pageOf.get(`${item.sourceDocumentId}|${item.sourceRef}`) ?? null, tier: 'own_pdf' })) : []),
+                  ...usedFacts.map(fact => { const place = context.places.get(fact.sourceIds[0]); return { text: place?.quote ?? '', page: place?.page ?? null, tier: fact.sourceTier, factId: fact.sourceIds[0], factKey: fact.factKey, value: formatFactValue(fact.entry.type, fact.value) }; }),
+                ];
+                const capContext = [
+                  ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, page: item.line?.page ?? item.page ?? null, excluded: item.line?.excluded === true, addOn: item.line?.addOn === true })),
+                  ...insurerLines.map(item => ({ text: item.line, page: item.page ?? null, excluded: item.excluded === true, addOn: item.addOn === true })),
+                ];
+                clauseHit = limitCapYes({ topic: limitTopic, evidence: capEvidence, context: capContext });
               }
               if (!clauseHit && voluntaryCopayHit && status === 'evidence_found') {
                 clauseHit = voluntaryCopayHit;

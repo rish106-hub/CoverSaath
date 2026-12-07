@@ -182,7 +182,6 @@ test('I513-Q04 service: Room Rent Actuals up to Sum Insured gives No. lead; caps
   const mustStayLines = [
     { id: 'plan-table', text: 'Room Rent for Gold Plan is Actuals up to Sum Insured.', pick: /Gold Plan/ },
     { id: 'icu-cap', text: 'Room Rent Actuals up to Sum Insured; ICU capped at 2% of Sum Insured.', pick: /ICU capped/ },
-    { id: 'percent-cap', text: 'Room Rent covered up to 1% of Sum Insured per day.', pick: /1% of Sum Insured/ },
     { id: 'single-private', text: 'Room Rent covered up to Single Private Room Actuals up to Sum Insured.', pick: /Single Private/ },
     { id: 'option-line', text: 'Option 1: Room Rent Actuals up to Sum Insured.', pick: /Option 1/ },
   ];
@@ -194,6 +193,10 @@ test('I513-Q04 service: Room Rent Actuals up to Sum Insured gives No. lead; caps
     assert.equal(on.card?.verdict === 'not_covered', false, `${row.id} must not be not_covered`);
     if (row.id !== 'plan-table') assert.equal(on.answer, off.answer, `${row.id} must stay unchanged`);
   }
+  // R28-1b: an unconditional room cap now gets the code Yes. lead (see #570 for a limit class).
+  const percentCap = await ask({ q: ROOM, pages: [FILLER, page(10, 'Room Rent covered up to 1% of Sum Insured per day.')], answer: 'Room rent terms apply.', pick: /1% of Sum Insured/ }, true);
+  assert.equal(lead(percentCap.answer), 'yes', percentCap.answer);
+  assert.equal(percentCap.card?.verdict, 'covered');
 });
 
 test('I513-Q04 direct roomRentNoLimit: addOn/conditional/context cap all fail closed to null', () => {

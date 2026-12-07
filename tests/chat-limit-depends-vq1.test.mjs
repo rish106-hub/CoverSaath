@@ -40,10 +40,10 @@ const rows = [
   { id: 'K14-age-only-L1', expect: 'keep', q: COPAY_Q, pages: [FILLER, page(6, 'Co-payment of 20% applies to Insured Persons aged 61 years and above.')], answer: 'A 20% co-payment applies to members aged 61 years and above.', pick: /aged 61/ },
   { id: 'K15-yes-no-punct', expect: 'keep', q: COPAY_Q, pages: [FILLER, page(6, 'Co-payment of 10% applies if an Insured Person from Zone 2 takes treatment in a Zone 1 city.')], answer: 'Yes - a 10% co-payment applies for treatment in a higher zone city.', pick: /Zone 2/ },
   { id: 'K16-flag-off', expect: 'keep', flagOff: true, q: ROOM_Q, pages: [FILLER, page(4, 'Room Rent: Room and boarding expenses up to a Single Private room or as specified in the Policy Schedule.')], answer: 'The plan wording covers room and boarding up to a Single Private room or as specified in the Policy Schedule.', pick: /Policy Schedule/ },
-  { id: 'K18-pro-rata', expect: 'keep', q: ROOM_Q, pages: [FILLER, page(4, 'Room Rent up to 1% of Sum Insured per day.\nIf the Insured Person opts for a room higher than that specified in the Policy Schedule, Associated Medical Expenses are paid pro-rata.')], answer: 'Room rent is covered up to 1% of the sum insured per day; a higher room makes other expenses pro-rata.', picks: [/1% of Sum Insured/, /pro-rata/] },
-  { id: 'K19-off-topic-marker', expect: 'keep', q: ROOM_Q, pages: [FILLER, page(4, 'Room Rent up to 1% of Sum Insured per day.'), page(7, 'Co-payment: as specified in the Policy Schedule.')], answer: 'Room rent is covered up to 1% of the sum insured per day.', picks: [/1% of Sum Insured/, /Co-payment: as specified/] },
+  { id: 'K18-pro-rata', expect: 'cap-yes', q: ROOM_Q, pages: [FILLER, page(4, 'Room Rent up to 1% of Sum Insured per day.\nIf the Insured Person opts for a room higher than that specified in the Policy Schedule, Associated Medical Expenses are paid pro-rata.')], answer: 'Room rent is covered up to 1% of the sum insured per day; a higher room makes other expenses pro-rata.', picks: [/1% of Sum Insured/, /pro-rata/] },
+  { id: 'K19-off-topic-marker', expect: 'cap-yes', q: ROOM_Q, pages: [FILLER, page(4, 'Room Rent up to 1% of Sum Insured per day.'), page(7, 'Co-payment: as specified in the Policy Schedule.')], answer: 'Room rent is covered up to 1% of the sum insured per day.', picks: [/1% of Sum Insured/, /Co-payment: as specified/] },
   { id: 'K20-accepted-no-to-depends', expect: 'fire', q: COPAY_Q, pages: [FILLER, page(6, 'No co-payment shall apply if an Insured Person from a lower tier avails treatment in a higher tier city.')], answer: 'No co-payment applies to your claims.', pick: /lower tier/ },
-  { id: 'K21-for-plan-sentence-start', expect: 'keep', q: ROOM_Q, pages: [FILLER, page(4, 'Room Rent: up to 1% of Sum Insured per day. Ambulance cover under the Gold Plan is Rs 2,000.')], answer: 'Room rent is covered up to 1% of the sum insured per day.', pick: /1% of Sum Insured/ },
+  { id: 'K21-for-plan-sentence-start', expect: 'cap-yes', q: ROOM_Q, pages: [FILLER, page(4, 'Room Rent: up to 1% of Sum Insured per day. Ambulance cover under the Gold Plan is Rs 2,000.')], answer: 'Room rent is covered up to 1% of the sum insured per day.', pick: /1% of Sum Insured/ },
   { id: 'K17-sum-insured-q', expect: 'keep', q: 'Is there a limit on the sum insured?', pages: [FILLER, page(3, 'Sum Insured: as specified in the Policy Schedule.')], answer: 'The sum insured is as specified in the Policy Schedule.', pick: /Sum Insured/ },
 ];
 
@@ -63,9 +63,16 @@ async function ask(row, flagOn) {
 }
 
 for (const row of rows) {
-  test(`VQ1 ${row.id}: ${row.expect === 'fire' ? 'Depends lead' : 'reply unchanged'}`, async () => {
+  test(`VQ1 ${row.id}: ${row.expect === 'fire' ? 'Depends lead' : row.expect === 'cap-yes' ? 'code Yes lead' : 'reply unchanged'}`, async () => {
     const base = await ask(row, false);
     const on = await ask(row, !row.flagOff);
+    if (row.expect === 'cap-yes') {
+      // R28-1b: an unconditional room cap now gets the code Yes. lead (see #570 for a limit class).
+      assert.equal(lead(on.answer), 'yes', on.answer);
+      assert.equal(on.card?.verdict, 'covered');
+      assert.ok(on.answer.includes('1% of Sum Insured'), on.answer);
+      return;
+    }
     const newYesNo = ['yes', 'no'].includes(lead(on.answer)) && lead(on.answer) !== lead(base.answer);
     assert.equal(newYesNo, false, 'code never adds a Yes or No lead');
     if (row.expect === 'fire') {

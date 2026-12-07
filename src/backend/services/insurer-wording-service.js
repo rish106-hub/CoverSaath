@@ -143,6 +143,7 @@ function otherPlanNames(line, productWords) {
   }
   return names;
 }
+const VARIANT_LABEL_G = /\b([A-Z][\w-]*(?:\s+[A-Z][\w-]*){0,3})\s*\(([A-Z]|[IVX]{1,3}|\d)\)|\b(Plan|Variant|Option)\s+([A-Z]|[IVX]{1,3}|\d)\b(?!\s*[:.]?\s*\d)/g;
 function rankedPack(key, body) {
   const cached = rankCache.get(key);
   if (cached) return cached;
@@ -246,7 +247,17 @@ function rankedPack(key, body) {
   for (const { terms } of windows) { total += terms.size; for (const term of terms) df.set(term, (df.get(term) ?? 0) + 1); }
   const conditionalLines = new Set(windows.filter(window => window.conditional).map(window => window.hit.line));
   const addOnLines = new Set(windows.filter(window => window.addOn).map(window => window.hit.line));
-  const entry = { windows, df, N: windows.length, avg: windows.length > 0 && total > 0 ? total / windows.length : 1, conditionalLines, addOnLines };
+  // R28-1b: a page that prints two or more variants of one title ("ProHealth Select (A) ProHealth Select (B)", "Plan A ... Plan B") is a
+  // per-variant table: a cap printed on it may not be the person's variant, so code never reads a Yes from it (limitCapYes).
+  const variantPages = new Set();
+  const labelsByPage = new Map();
+  for (const { line, page } of all) {
+    const byTitle = labelsByPage.get(page) ?? new Map();
+    for (const m of String(line).matchAll(VARIANT_LABEL_G)) { const key = (m[1] ?? m[3]).toLowerCase(); byTitle.set(key, new Set([...(byTitle.get(key) ?? []), (m[2] ?? m[4]).toLowerCase()])); }
+    labelsByPage.set(page, byTitle);
+  }
+  for (const [page, byTitle] of labelsByPage) if ([...byTitle.values()].some(labels => labels.size >= 2)) variantPages.add(page);
+  const entry = { windows, df, N: windows.length, avg: windows.length > 0 && total > 0 ? total / windows.length : 1, conditionalLines, addOnLines, variantPages };
   if (rankCache.size >= RANK_CACHE_MAX) rankCache.delete(rankCache.keys().next().value);
   rankCache.set(key, entry);
   return entry;
@@ -430,14 +441,14 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
             // A block is scored with its lead-in's length, so its short rows (mostly numbers and labels) do not dilute the lead-in's terms.
             const own = block ? bm25For(terms, leadSize) : headTerms ? Math.max(bm25(terms), bm25(headTerms)) : bm25(terms);
             const score = own + (ctx ? CTX_WEIGHT * ctxScore(terms, ctx) : 0) + (head?.has(topic) && terms.has(topic) ? topicBoost : 0);
-            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true, addOn: addOn === true });
+            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true, addOn: addOn === true, variantPage: pack.variantPages.has(hit.page) });
           }
           continue;
         }
         // A candidate is a sentence window (hard-wrapped PDF lines re-joined), never table, heading or template residue (G3).
         const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && clearsRelevanceFloor(question, line) && !containsContactValue(line) && !containsIdentifier(line);
-        const { conditionalLines, addOnLines } = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
-        for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit: conditionalLines.has(hit.line) ? { ...hit, conditional: true, ...(addOnLines.has(hit.line) ? { addOn: true } : {}) } : hit, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
+        const { conditionalLines, addOnLines, variantPages } = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
+        for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit: { ...(conditionalLines.has(hit.line) ? { ...hit, conditional: true, ...(addOnLines.has(hit.line) ? { addOn: true } : {}) } : hit), ...(variantPages.has(hit.page) ? { variantPage: true } : {}) }, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
       }
       // Cross-pack dedupe keeps one copy of a sentence printed in several packs; every holding that prints it is remembered here, so the caller can
       // name all their plans on that one line (#263). Rejected: keeping a copy per holding, which spends the shared character budget twice.
@@ -452,12 +463,12 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       if (ranked) {
         candidates.sort((a, b) => b.score - a.score || a.order - b.order);
         const seenRanked = new Set();
-        for (const { hit, versionId, holdingId, score, conditional, addOn } of candidates) {
+        for (const { hit, versionId, holdingId, score, conditional, addOn, variantPage } of candidates) {
           if (found.length >= limit) break;
           const key = lineDedupeKey(hit.line);
           if (seenRanked.has(key)) continue;
           seenRanked.add(key);
-          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}), ...(addOn ? { addOn: true } : {}), ...alsoOf(hit.line, holdingId) });
+          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}), ...(addOn ? { addOn: true } : {}), ...(variantPage ? { variantPage: true } : {}), ...alsoOf(hit.line, holdingId) });
         }
         return found;
       }
@@ -465,7 +476,7 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       candidates.sort((a, b) => b.rank.matched - a.rank.matched || a.rank.firstHit - b.rank.firstHit || a.order - b.order);
       const seen = new Set();
       const unique = candidates.filter(({ hit }) => { const key = lineDedupeKey(hit.line); if (seen.has(key)) return false; seen.add(key); return true; });
-      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), ...(hit.conditional ? { conditional: true } : {}), ...(hit.addOn ? { addOn: true } : {}), ...alsoOf(hit.line, holdingId) });
+      const view = ({ hit, versionId, holdingId }) => ({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), ...(hit.conditional ? { conditional: true } : {}), ...(hit.addOn ? { addOn: true } : {}), ...(hit.variantPage ? { variantPage: true } : {}), ...alsoOf(hit.line, holdingId) });
       for (const candidate of unique) { if (found.length >= limit) break; found.push(view(candidate)); }
       // G9: one benefit line and one exclusion line that carry the question's terms equally say opposite things. Both are kept (the best of each kind),
       // so the answer never silently picks one side; the caller words the conflict.
