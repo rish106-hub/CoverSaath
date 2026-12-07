@@ -345,7 +345,9 @@ test('a truncated claim-answer read fails closed for scenarioFor and chatAnswers
   const whole = await w.scenarioFor({}, serviceWith(() => false));
   assert.equal(whole.ready, true, JSON.stringify(whole.missing));
   assert.equal(whole.scenario.household.priority, 'hassle');
-  assert.deepEqual(calls, [{ holdingId: null, household: true }, { holdingId: w.holding.id, household: false }]);
+  // The reads run in parallel, so compare them in a fixed order.
+  const byKind = (a, b) => Number(b.household) - Number(a.household);
+  assert.deepEqual([...calls].sort(byKind), [{ holdingId: null, household: true }, { holdingId: w.holding.id, household: false }]);
   // A cut-short household read, or a cut-short per-cover read: no scenario and no chat answers are built from it.
   for (const truncate of [query => query.factKeys.includes('claim_priority'), query => query.holdingId === w.holding.id]) {
     const service = serviceWith(truncate);
