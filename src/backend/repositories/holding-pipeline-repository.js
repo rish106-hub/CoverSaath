@@ -116,7 +116,7 @@ export class HoldingPipelineRepository {
   // conflict and change nothing. A document linked to another holding is not a holding of its own, so it is never touched.
   async #absorbStandaloneHolding({ householdId, holdingId, documentId }) {
     const db = this.database;
-    const own = await db.one('SELECT id, status FROM policy_holdings WHERE household_id = ? AND document_id = ? FOR UPDATE', [householdId, documentId]);
+    const own = await db.one('SELECT id, status, kind_source FROM policy_holdings WHERE household_id = ? AND document_id = ? FOR UPDATE', [householdId, documentId]);
     if (!own || own.id === holdingId) return;
     const acted = await db.one(`SELECT (
         ? NOT IN ('uploaded', 'insurer_pending')
@@ -132,7 +132,8 @@ export class HoldingPipelineRepository {
         OR EXISTS (SELECT 1 FROM holding_members person WHERE person.household_id = ? AND person.holding_id = ? AND person.state <> 'read')
       ) AS acted`, [own.status, householdId, documentId, householdId, own.id, householdId, own.id, householdId, own.id, householdId, own.id,
       householdId, own.id, householdId, own.id, householdId, own.id, householdId, own.id]);
-    if (acted.acted) throw coded('HOLDING_DOCUMENT_HAS_HOLDING', 'That document already has its own holding that you have worked on.', 409);
+    // An owner-set cover kind (kind_source 'owner') is the owner's own work too: absorbing would drop it silently (#534 m3).
+    if (acted.acted || own.kind_source === 'owner') throw coded('HOLDING_DOCUMENT_HAS_HOLDING', 'That document already has its own holding that you have worked on.', 409);
     await db.run(`DELETE FROM job_queue WHERE household_id = ? AND document_id = ? AND status = 'queued' AND kind LIKE 'holding.%'`, [householdId, documentId]);
     await eraseDigestsForHoldings(db, { householdId, holdingIds: [own.id] });
     await db.run('DELETE FROM policy_holdings WHERE id = ? AND household_id = ?', [own.id, householdId]);

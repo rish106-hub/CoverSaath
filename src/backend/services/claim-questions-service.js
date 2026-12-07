@@ -30,6 +30,9 @@ const READING_KEYS_OF = Object.freeze({
 const USABLE_STATUSES = new Set(['extracted_unverified', 'user_confirmed', 'reviewed_reference']);
 const READING_KEYS = [...new Set(Object.values(READING_KEYS_OF).flat())];
 const CLAIM_ANSWER_KEYS = CLAIM_CATALOGUE_V1.map(item => item.slot.factKey);
+// Household answers (priority, cash comfort, job exit) have their own keys, so the household-wide read asks only for them and stays far under
+// the repository's list limit however many holdings the household has (#534 m2).
+const HOUSEHOLD_ANSWER_KEYS = [...new Set(CLAIM_CATALOGUE_V1.filter(item => item.slot.memberScope === 'household').map(item => item.slot.factKey))];
 
 const invalid = (message, code = 'QUESTION_ANSWER_INVALID') => Object.assign(new Error(message), { code, statusCode: 400 });
 
@@ -66,12 +69,14 @@ export function createClaimQuestionsService({ database, memoryFacts, policyHoldi
     const householdKinds = new Set((await database.many('SELECT kind FROM policy_holdings WHERE household_id = ?', [holding.householdId])).map(row => ENGINE_KIND_OF[row.kind]).filter(Boolean));
     const [own, everyone] = await Promise.all([
       memoryFacts.listCurrent({ householdId: holding.householdId, adultId, holdingId: holding.id, factKeys: [...CLAIM_ANSWER_KEYS, ...READING_KEYS] }),
-      memoryFacts.listCurrent({ householdId: holding.householdId, adultId, tier: 'user_declaration', factKeys: CLAIM_ANSWER_KEYS }),
+      memoryFacts.listCurrent({ householdId: holding.householdId, adultId, tier: 'user_declaration', factKeys: HOUSEHOLD_ANSWER_KEYS }),
     ]);
     // Answers by question id: per-cover answers of this holding, household answers (holding_id NULL) of the whole household.
     const answers = new Map();
     for (const item of CLAIM_CATALOGUE_V1) {
       const household = item.slot.memberScope === 'household';
+      // A cut-short household list could miss an answer: fail closed (treat the household question as answered, never re-ask it).
+      if (household && everyone.truncated) { answers.set(item.id, []); continue; }
       const fact = (household ? everyone.facts.filter(f => f.holdingId === null) : own.facts)
         .find(f => f.tier === 'user_declaration' && f.factKey === item.slot.factKey && f.scopeKey === CLAIM_SCOPE_KEY && f.status === 'user_confirmed');
       if (fact) answers.set(item.id, optionIdsOf(fact.value));
