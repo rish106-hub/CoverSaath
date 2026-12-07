@@ -251,8 +251,9 @@ test('D: lay orders of the co-payment definition expand to copayment deductible 
   }
 });
 
-test('D: part of the claim kitna katega stays unexpanded, the list has 15 entries, cost sharing is unchanged', () => {
+test('D: part of the claim kitna katega stays unexpanded, the list has 16 entries, cost sharing is unchanged', () => {
   assert.equal(expandLay('part of the claim kitna katega'), '');
-  assert.equal(LAY_TO_POLICY.length, 15);
+  // R28-2: one IRDAI-sourced lay entry (room, boarding and nursing).
+  assert.equal(LAY_TO_POLICY.length, 16);
   for (const ask of ['cost sharing', 'out of pocket']) assert.ok(expandLay(ask).includes('copayment deductible'), ask);
 });

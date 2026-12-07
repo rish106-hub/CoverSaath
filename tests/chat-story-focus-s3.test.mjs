@@ -12,6 +12,7 @@ import { createOfflineChat, stubAgent } from '../scripts/lib/chat-quality-harnes
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-corpus-v1.json', import.meta.url), 'utf8'));
+// R28-2: one row (the room-rent question) re-captured: it now cites the Room Rent definition instead of the ambulance line; every other row unchanged.
 const snapshot = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-flag-off-v1.json', import.meta.url), 'utf8'));
 const FLAGS = { ...corpus.flags, CHAT_STAGE_EVENTS_ENABLED: 'true' };
 const ROOM_STORY = 'I was admitted for 2 days in a private room costing Rs 9,000 per day. Will the full room rent be paid?';
@@ -84,9 +85,12 @@ async function ask(question, env = {}) {
 }
 const insurerValues = payload => payload.facts.filter(fact => /^Insurer wording/.test(fact.label)).map(fact => fact.value);
 
-test('premise, flag off: the room-rent story first insurer passage is the ambulance line', async () => {
+// R28-2: the flag-off first passage was the ambulance line (a wrong passage); the room, boarding and nursing lay entry now ranks the Room Rent definition first.
+test('premise, flag off: the room-rent story first insurer passage is the Room Rent definition, not the ambulance line', async () => {
   const run = await ask(ROOM_STORY);
-  assert.match(insurerValues(run.payloads[0])[0], /ambulance/i);
+  const first = insurerValues(run.payloads[0])[0];
+  assert.match(first, /^Room Rent means/);
+  assert.doesNotMatch(first, /ambulance/i);
 });
 
 test('flag on: the room-rent story sends its own room passage and room-rent lines and no ambulance line', async () => {

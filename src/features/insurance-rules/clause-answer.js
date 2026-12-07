@@ -29,7 +29,7 @@ const CANON = Object.freeze([
   [/\bco[-\s]?pay(?:ment)?s?\b/g, 'copayment'],
   [/\bpre[-\s]?existing(?:\s+(?:diseases?|conditions?|illness(?:es)?))?\b|\bpeds?\b/g, 'preexisting'],
   [/\broom[\s\-/]*(?:,\s*|and\s+)?(?:rent|charges?|tariff|cap|limit|boarding|categor(?:y|ies))s?\b/g, 'roomrent'],
-  [/\b(?:single|private|shared|twin|deluxe|ac|air-conditioned)(?:\s+(?:private|sharing|ac))?\s+rooms?\b/g, 'roomrent'],
+  [/\b(?:single|private|shared|sharing|twin|deluxe|standard|ac|a\/c|air[-\s]?conditioned)(?:\s+(?:single|private|shared|sharing|twin|deluxe|standard|ac|a\/c|air[-\s]?conditioned)){0,2}\s+rooms?\b/g, 'roomrent'],
   [/\bcosmetic\b|\baesthetic\b|\bplastic\b/g, 'cosmetic'],
   [/\bdomiciliary(?:\s+hospitali[sz]ations?)?\b|\b(?:home|house)\s+(?:care\s+)?(?:treatments?|hospitali[sz]ations?|nursing)\b|\btreatments?\s+at\s+home\b/g, 'domiciliary'],
   [/\bhospitali[sz]ations?\b|\bhospitali[sz]ed\b/g, 'hospitalisation'],

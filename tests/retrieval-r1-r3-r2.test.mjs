@@ -117,18 +117,21 @@ test('R3: window text and its chunkId|line id are stable across runs and the quo
 const IRDAI_STANDARD_TERMS = new Set(contentTerms(
   'any illness within 30 days from the first policy commencement date is excluded. specified disease or procedure listed conditions waiting period. '
   + 'co-payment deductible: the part of an admissible claim the insured bears. portability: port to another insurer. migration: migrate to another plan.'
-  + ' multiple policies: the insured person may choose the policy for settlement of the claim and claim the balance amount.'));
+  + ' multiple policies: the insured person may choose the policy for settlement of the claim and claim the balance amount.'
+  // R28-2: IRDAI "Room, Boarding and Nursing Expenses". The bare "boarding and nursing" form is listed too because CANON folds "room, boarding" into roomrent.
+  + ' room, boarding and nursing expenses as provided by the hospital; boarding and nursing expenses.'));
 
 test('R2: each clean entry expands and cites only terms found in IRDAI standard text', () => {
   const asks = ['What is the initial waiting period?', 'Is there a 30-day waiting period?', 'Which specific diseases wait longer?', 'Is there cost sharing?',
-    'Can I switch insurer?', 'Can I switch plan?', 'Can I claim the same bill on both policies?'];
+    'Can I switch insurer?', 'Can I switch plan?', 'Can I claim the same bill on both policies?', 'Is there a limit on room rent?'];
   for (const ask of asks) {
     const extra = expandLay(ask);
     assert.ok(extra.length > 0, ask);
     for (const term of contentTerms(extra)) assert.ok(IRDAI_STANDARD_TERMS.has(term), `${term} (${ask}) is not IRDAI standard wording`);
   }
-  // 5 R2 entries plus the 8 T9 IRDAI lay entries (covered by tests/insurer-wording-recall.test.mjs) plus the T3.10 co-payment lay orders plus the #502 multiple-policies entry. A new entry must update this count on purpose.
-  assert.equal(LAY_TO_POLICY.length, 15);
+  // 5 R2 entries plus the 8 T9 IRDAI lay entries (covered by tests/insurer-wording-recall.test.mjs) plus the T3.10 co-payment lay orders plus the #502 multiple-policies entry plus the R28-2 room entry. A new entry must update this count on purpose.
+  // R28-2: one IRDAI-sourced lay entry (room, boarding and nursing).
+  assert.equal(LAY_TO_POLICY.length, 16);
 });
 
 test('R2: out-of-scope questions gain no terms, and fitted triggers are not shipped', () => {
