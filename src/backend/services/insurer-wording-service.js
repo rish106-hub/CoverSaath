@@ -103,6 +103,28 @@ const listOfLead = line => {
 // disease wait; and only when the lead, the list lead-in and every row fit in one window (LINE_MAX). Otherwise the block is as before.
 const LIST_WAIT_DURATION = /\b(?:excluded\s+until\s+the\s+expiry\s+of|waiting\s+period\s+of)\s+\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:months?|years?)\b/i;
 const listWaitLead = line => LIST_WAIT_DURATION.test(line) && /\blisted\b|\bspecified\b|\bspecific\b/i.test(line) && !/\bpre-?\s?existing\b/i.test(line);
+// I513-Q03c: the line reader joins short list rows printed one under another into one line ("i. Pancreatitis ... ii. Cataract, glaucoma ...
+// iii. ..."), so a "List of" block can hold one row with many items, and the lead-in, list lead and rows can pass LINE_MAX (E06: 602 characters).
+// The joined rows are split back into their printed items only at roman labels that count up from "i." with no gap; any other text keeps today's
+// block. Each packed window then holds the wait lead-in, the list lead and whole items in page order, so every item read keeps its wait.
+const ROMAN = ['i', 'ii', 'iii', 'iv', 'v', 'vi', 'vii', 'viii', 'ix', 'x', 'xi', 'xii', 'xiii', 'xiv', 'xv', 'xvi', 'xvii', 'xviii', 'xix', 'xx'];
+function romanItems(rows) {
+  const items = rows.flatMap(row => row.line.split(/\s+(?=\(?[ivx]{1,5}[.)]\s)/i));
+  const labels = items.map(item => /^\s*\(?([ivx]{1,5})[.)]\s/i.exec(item)?.[1]?.toLowerCase() ?? null);
+  return items.length >= 2 && labels.every((label, i) => label === ROMAN[i]) ? items : null;
+}
+function waitChunks(waitLine, leadLine, items) {
+  const head = `${waitLine} ${leadLine}`;
+  const chunks = [];
+  let text = head;
+  for (const item of items) {
+    if (`${head} ${item}`.length > LINE_MAX) return null;
+    if (`${text} ${item}`.length > LINE_MAX) { chunks.push(text); text = head; }
+    text = `${text} ${item}`;
+  }
+  chunks.push(text);
+  return chunks;
+}
 const isHeadingWindow = line => HEADING.test(line) && line.split(/\s+/).length <= 9 && !/[.;]\s*$/.test(line);
 function otherPlanNames(line, productWords) {
   const names = [];
@@ -130,7 +152,8 @@ function rankedPack(key, body) {
   let optional = null;
   let waitLead = null;
   const flushBlock = () => {
-    if (list && list.rows.some(row => !match(row.line)) && list.rows.length > 0) {
+    // I513-Q03c: a "List of" list with a wait lead-in whose rows the line reader joined into long lines ("i. ... ii. ...") also makes a block.
+    if (list && list.rows.length > 0 && (list.rows.some(row => !match(row.line)) || (list.waitLead && romanItems(list.rows) !== null))) {
       let text = list.lead.line;
       const joined = [];
       for (const row of list.rows) { if (row.page !== list.lead.page || `${text} ${row.line}`.length > LINE_MAX) break; text = `${text} ${row.line}`; joined.push(row); }
@@ -138,12 +161,17 @@ function rankedPack(key, body) {
       // WHY two labelled rows: a lead-in that only opens a table printed elsewhere ("List ... is provided below: Illnesses") holds no condition to tie.
       const withWait = list.waitLead && joined.length === list.rows.length && joined.filter(row => labelKind(row.line) !== null).length >= 2 ? `${list.waitLead.line} ${text}` : null;
       if (withWait && withWait.length <= LINE_MAX) text = withWait;
+      // I513-Q03c: when that rule does not fire, a wait lead-in over joined roman items (every row read) is packed into windows of whole items.
+      const items = list.waitLead && text !== withWait && joined.length === list.rows.length ? romanItems(joined) : null;
+      const chunks = items ? waitChunks(list.waitLead.line, list.lead.line, items) : null;
       // FIX-GR002: a joined add-on block is add-on text only when every labelled row it joins has the list's row label kind and every other row is
       // short ("Notes:"); an "a. We will cover ..." line after the add-on rows keeps the block a plain conditional one.
       const addOn = list.addOn === true && joined.every(row => { const rowKind = labelKind(row.line); return rowKind === null ? !match(row.line) : rowKind === list.rowKind; });
-      if (text !== list.lead.line && !BLOCK_VALUE.test(text) && !containsContactValue(text) && !containsIdentifier(text)
-        // Rows that pass alone can be blocked once joined (a role phrase row and a name row), so the joined text gets the same block test as a window.
-        && !insurerWindowBlocked(text, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: text }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn });
+      for (const chunk of chunks ?? [text]) {
+        if (chunk !== list.lead.line && !BLOCK_VALUE.test(chunk) && !containsContactValue(chunk) && !containsIdentifier(chunk)
+          // Rows that pass alone can be blocked once joined (a role phrase row and a name row), so the joined text gets the same block test as a window.
+          && !insurerWindowBlocked(chunk, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: chunk }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn });
+      }
     }
     list = null;
   };

@@ -216,3 +216,48 @@ test('I513-Q03b stay-out 6: a "List of" lead-in that only opens a table printed 
   const out = await linesOf([[EXCL02_HEAD, WAIT_LEAD, 'vi. List of specific diseases/procedures is provided below:', 'Illnesses']], CATARACT_Q);
   assert.ok(!out.some(item => item.line.includes(WAIT_LEAD) && item.line.includes('provided below')), JSON.stringify(out));
 });
+
+// I513-Q03c: the line reader joins short roman rows printed one under another into one line of at most about 300 characters ("i. ... ii. Cataracts,
+// ... iv. ..."). A "List of" list with a wait lead-in then gets block windows of whole roman items, each holding the wait lead-in and the list lead,
+// at most LINE_MAX (600) characters. Synthetic text only.
+const itemText = (label, word) => `${label}. ${word} of the synthetic organ group`;
+const ROW4 = [itemText('i', 'pancreas stones'), 'ii. Cataracts, glaucoma and retinal detachment', itemText('iii', 'prostate growth'), itemText('iv', 'uterine prolapse')];
+const LONG_WAIT = `a. Expenses related to the treatment of the listed conditions, surgeries or treatments shall be excluded until the expiry of 24 months of continuous coverage after the date of inception of the first policy with us.`;
+const ROW_LONG = [itemText('i', 'pancreas stones and urinary system calculi'), 'ii. Cataracts, glaucoma and retinal detachment', itemText('iii', 'prostate growth, hydrocele and spermatocele'), itemText('iv', 'uterine prolapse, endometriosis, fibroids and ovarian cysts')];
+const windowsWith = (out, wait) => out.filter(item => item.line.includes(wait) && item.line.includes(`${LIST_LEAD} `));
+const itemsOf = line => line.slice(line.indexOf(`${LIST_LEAD} `) + LIST_LEAD.length + 1).split(/\s+(?=[ivx]{1,5}\.\s)/);
+
+test('I513-Q03c row 1: a wait lead-in over one joined row of roman items becomes one block window with every item in page order', async () => {
+  const out = await linesOf([[EXCL02_HEAD, WAIT_LEAD, ...MIDDLE, LIST_LEAD, ...ROW4]], CATARACT_Q);
+  const windows = windowsWith(out, WAIT_LEAD);
+  assert.equal(windows.length, 1, JSON.stringify(out.map(item => item.line)));
+  assert.deepEqual(itemsOf(windows[0].line), ROW4);
+  assert.ok(windows[0].line.length <= 600);
+});
+
+test('I513-Q03c row 2: when the wait lead-in, list lead and items pass LINE_MAX they are packed into windows of whole items, none lost', async () => {
+  assert.ok(ROW_LONG.join(' ').length < 300 && `${EXCL02_HEAD} ${LONG_WAIT}`.length < 300);
+  const out = await linesOf([[EXCL02_HEAD, LONG_WAIT, LIST_LEAD, ...ROW_LONG]], CATARACT_Q);
+  const windows = windowsWith(out, LONG_WAIT);
+  assert.ok(windows.length >= 2, JSON.stringify(out.map(item => item.line.length)));
+  for (const window of windows) assert.ok(window.line.length <= 600, `${window.line.length}`);
+  assert.deepEqual(windows.flatMap(window => itemsOf(window.line)), ROW_LONG);
+});
+
+test('I513-Q03c stay-out 1: roman labels out of sequence keep today\'s reading (no wait window)', async () => {
+  const rows = [ROW4[0], ROW4[2], ROW4[1].replace(/^ii\./, 'iii.')].map((row, i) => i === 1 ? row.replace(/^iii\./, 'ii.').replace(/^ii\./, 'iv.') : row);
+  const out = await linesOf([[EXCL02_HEAD, WAIT_LEAD, LIST_LEAD, ...rows]], CATARACT_Q);
+  assert.equal(windowsWith(out, WAIT_LEAD).length, 0, JSON.stringify(out.map(item => item.line)));
+});
+
+test('I513-Q03c stay-out 2: joined roman rows with no wait lead-in make no new block window', async () => {
+  const out = await linesOf([[EXCL02_HEAD, ...MIDDLE, LIST_LEAD, ...ROW4]], CATARACT_Q);
+  assert.ok(!out.some(item => item.line.startsWith(`${LIST_LEAD} i.`)), JSON.stringify(out.map(item => item.line)));
+});
+
+test('I513-Q03c stay-out 3: an item that cannot fit beside the wait lead-in and list lead keeps today\'s reading (no wait window)', async () => {
+  const longItem = `ii. Cataracts, ${'detail '.repeat(39)}`.trim();
+  assert.ok(`${EXCL02_HEAD} ${LONG_WAIT} ${LIST_LEAD} ${longItem}`.length > 600 && `i. Hernia ${longItem}`.length < 300);
+  const out = await linesOf([[EXCL02_HEAD, LONG_WAIT, LIST_LEAD, 'i. Hernia', longItem]], CATARACT_Q);
+  assert.equal(windowsWith(out, LONG_WAIT).length, 0, JSON.stringify(out.map(item => item.line.slice(0, 60))));
+});
