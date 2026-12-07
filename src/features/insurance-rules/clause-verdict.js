@@ -180,10 +180,33 @@ const KNOWN08_LINES = new Set([
   'cosmetic or plastic surgery (code- exel 08)',
   '“dental treatment” means treatment carried out by a dental practitioner including examinations, fillings (where appropriate), crowns, extractions and surgery excluding any form of cosmetic surgery/implants',
   'dental expenses-medical expenses incurred on dental consultation and non-aesthetic dental procedures maximum up to 3,000 points per policy year. any dental procedure carried out for cosmetic reason, tooth jewelry, scaling procedure without periodontitis shall not be covered',
+  // I513-Q05: an OPD note that excludes cosmetic dental work (cut at the line end) and a room-expense line that excludes toiletries and cosmetics.
+  'any cosmetic dental (like and not limited to dentures- removable (complete/partial), fixed partial dentures, invisible aligners (without retainers), removable retainers, fixed retainers, essix retainer, space maintainers) & ophthalmological (like and not limited to cataract, eye surgery,',
+  '4.2.1. we will pay the expenses incurred by you on treatment (naturally this excludes expenses not linked to treatment like food, beverage, toiletries and cosmetics)',
 ]);
 const knownLine08 = clause => KNOWN08_LINES.has(flat(clause).replace(/^(?:[•*–-]\s*|\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+)/, '').replace(/[.;:\s]+$/, ''));
 // A same-topic line may stay beside an Excl08 No only if it is the exact standard sentence (coded or not) or a known whole line.
 const quietLine08 = clause => exact08(clause) || (!EXCLUSION_CODE.test(clause) && standardText(clause)?.code === '08') || knownLine08(clause);
+
+// I513-Q06 (fail-safe, maternity Excl18). Many wordings print the coded heading ("xii. Maternity (Code - Excl18):") at the end of one line and the
+// standard IRDAI item (a) on the next, so the cited line carries no code. That item reads as the Excl18 No only when all of these hold:
+// (1) the cited line is the exact standard item (one list marker allowed, closed end); (2) a line the answer saw ends with the plain coded heading in a
+// closed form (nothing after it, no plan or add-on words on that line); (3) every line the answer saw that names the topic is the item, that heading line
+// or the standard item (b); (4) no line names a plan scope ("Applicable for Silver Plan only"). Anything else gives no verdict (Depends). It may only
+// give a printed No: a Yes from it (an ectopic-pregnancy ask) stays undecided. WHY fail-safe: the same item is printed under plan-scoped headings
+// ("Maternity (Excl18) (Applicable for Silver Plan only)") and under carve-out headings ("Except to the extent covered under Coverage 15").
+const EXCL18_ITEM = 'medical treatment expenses traceable to childbirth (including complicated deliveries and caesarean sections incurred during hospitalization) except ectopic pregnancy';
+const EXCL18_ITEM_B = 'expenses towards miscarriage (unless due to an accident) and lawful medical termination of pregnancy during the policy period';
+const LIST_MARK = /^\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})[.)]\s+/;
+const excl18Item = clause => { const line = flat(clause).replace(LIST_MARK, ''); return line === EXCL18_ITEM || line === `${EXCL18_ITEM};` || line === `${EXCL18_ITEM}.`; };
+const excl18ItemB = clause => flat(clause).replace(LIST_MARK, '').replace(/[.;]$/, '') === EXCL18_ITEM_B;
+// The plain coded heading at the very end of a line: list number, "Maternity" or "Maternity Expenses", then "(Code - Excl18)" or ": Code - Excl18".
+const EXCL18_HEAD_END = /(?:^|\s)((?:\(?(?:[a-z]|\d{1,3}|[ivx]{1,5})(?:\.(?:[a-z]|\d{1,3}))*[.)]?\s+)?maternity(?:\s+expenses)?\s*(?::\s*code\s*[-–—]\s*excl\s?18\s*:?|\(\s*code\s*[-–—]\s*excl\s?18\s*\)\s*:?))$/;
+const TOPIC18 = /matern|pregnan|child\s*-?\s*birth|deliver|caesar|cesar|newborn|new\s+born|parenthood/i;
+// A qualifier can wrap onto the next line with no topic word ("(Except to the extent covered under Coverage 15)"), so its whole phrases count here.
+const PLAN_SCOPE18 = /\bexcept\s+to\s+the\s+extent\s+covered\b|\bcovered\s+under\b|\bapplicable\s+(?:for|to|only)\b|\bplans?\s+only\b|\bvariants?\b|\badd[-\s]?ons?\b|\briders?\b|\boptional\b/i;
+const head18 = text => { const line = flat(text); const match = EXCL18_HEAD_END.exec(line); return match ? { heading: match[1], before: line.slice(0, match.index) } : null; };
+const quietLine18 = text => { if (excl18Item(text) || excl18ItemB(text)) return true; const head = head18(text); return head !== null && !TOPIC18.test(head.before); };
 
 // FOR LEGAL REVIEW: draft wording, not final. Never "you are not covered" or "your claim will be rejected"; the verdict is about what the wording says.
 const at = (code, page) => `${code ? `Excl${code}` : ''}${code && page ? ', ' : ''}${page ? `page ${page}` : ''}`;
@@ -463,24 +486,31 @@ export function clauseVerdict({ question, message = null, evidence = [], context
   const exclusionTerms = terms.filter(term => !/^(?:full|fully|whole|entire|complete)$/.test(term));
   if (exclusionTerms.length === 0) return null;
   const decided = [];
+  // I513-Q06: every line the answer saw (evidence and context), whole, for the Excl18 heading and its quiet-line check.
+  const allLines = [...(Array.isArray(evidence) ? evidence : []), ...(Array.isArray(context) ? context : [])].map(line => String(line?.text ?? ''));
   for (const item of Array.isArray(evidence) ? evidence : []) {
     // WHY: a verdict is only as good as the page the person can open; a clause with no page never decides.
     if (!Number.isInteger(item?.page) || item.page < 1) continue;
     for (const clause of clauseSegments(item?.text)) {
       const standard = EXCLUSION_CODE.test(clause) || item?.addOn === true || item?.conditional === true ? null : standardText(clause);
+      // I513-Q06 (1)(2): an uncoded standard Excl18 item on an unflagged line, read under the plain coded heading a line the answer saw ends with.
+      const heading18 = !EXCLUSION_CODE.test(clause) && item?.addOn !== true && item?.conditional !== true && excl18Item(clause)
+        ? allLines.map(head18).find(head => head !== null && !PLAN_SCOPE18.test(head.heading)) ?? null : null;
       let read = EXCLUSION_CODE.test(clause) ? readExclusion(clause, { terms: exclusionTerms, all, amateur, earlier, story, asks })
         : standard ? readExclusion(`(Code - Excl${standard.code}) ${clause}`, { terms: exclusionTerms, all, amateur, earlier, story, asks })
-          : readBenefit(clause, { ask, terms, ownAsk: String(message ?? ''), flagged: item?.addOn === true || item?.conditional === true });
+          : heading18 ? readExclusion(`${heading18.heading} ${clause}`, { terms: exclusionTerms, all, amateur, earlier, story, asks })
+            : readBenefit(clause, { ask, terms, ownAsk: String(message ?? ''), flagged: item?.addOn === true || item?.conditional === true });
       // CV1: the two new ways to read a clause (an uncoded standard sentence, a heading-colon code) may only give a printed No; a Yes from them
-      // (a carve-out the ask names) stays undecided.
+      // (a carve-out the ask names) stays undecided. I513-Q06: the same for an Excl18 item read under its heading line.
       const viaHeading = EXCLUSION_CODE.test(clause) && codeLayout(clause, EXCLUSION_CODE.exec(clause)) === 'loose';
-      if ((standard || viaHeading) && read?.verdict === 'covered') read = { undecided: true };
+      if ((standard || viaHeading || heading18) && read?.verdict === 'covered') read = { undecided: true };
       if (!read) continue;
       // A clause on the topic that code cannot read makes the whole answer undecided (fail closed, never pick the readable one).
       if (read.undecided) return null;
       // A stored fact whose own value says the opposite of its quote (an FSS "not covered" next to a benefit line) makes the answer undecided.
       if (typeof item.value === 'string' && (read.verdict === 'covered' ? /\bnot\s+covered\b|\bexclu/i : /\b(?:is|are)\s+covered\b/i).test(item.value)) return null;
-      decided.push({ ...read, ...(standard ? { code: null, nameCode: read.code } : {}), page: item.page, tier: item.tier, factId: typeof item.factId === 'string' ? item.factId : null, clause, anchor: standard && !read.anchor ? standard.anchor : read.anchor ?? /\bExcl\s?\d{2}\b/i.exec(EXCLUSION_CODE.exec(clause)?.[0] ?? '')?.[0] ?? `Excl${read.code}` });
+      // I513-Q06: the item prints no code, so the anchor is the item's own word (the card's quote must hold it); the code comes from the heading line.
+      decided.push({ ...read, ...(standard ? { code: null, nameCode: read.code } : {}), ...(heading18 ? { via18: true } : {}), page: item.page, tier: item.tier, factId: typeof item.factId === 'string' ? item.factId : null, clause, anchor: heading18 ? 'childbirth' : standard && !read.anchor ? standard.anchor : read.anchor ?? /\bExcl\s?\d{2}\b/i.exec(EXCLUSION_CODE.exec(clause)?.[0] ?? '')?.[0] ?? `Excl${read.code}` });
     }
   }
   if (decided.length === 0) return null;
@@ -523,6 +553,11 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       }
     }
   }
+  // I513-Q06 (3)(4): an Excl18 No read under a heading line needs every same-topic line to be the item, the heading line or item (b), and no plan scope.
+  if (decided.some(item => item.via18)) {
+    if (allLines.some(line => PLAN_SCOPE18.test(line))) return null;
+    if (allLines.some(line => TOPIC18.test(line) && !quietLine18(line))) return null;
+  }
   // Another line on the same topic that says the opposite (a benefit line next to an exclusion, an exclusion next to a benefit): no verdict.
   for (const line of Array.isArray(context) ? context : []) {
     for (const clause of clauseSegments(line?.text)) {
@@ -538,6 +573,9 @@ export function clauseVerdict({ question, message = null, evidence = [], context
       // person's own plan, so it still gives no verdict. WHY after the waiver check: an add-on line that waives the exclusion (any WAIVER_LINE form, or
       // the same code in any printed form) still gives no verdict; this skips only the cover-verb conflict below.
       if (hit.kind === 'buy_back' && line?.addOn === true) continue;
+      // I513-Q05: a whole known line beside an Excl08 No (KNOWN08_LINES) names the topic without granting it, even with a cover verb ("We will pay
+      // the expenses ... (Naturally this excludes ... cosmetics)").
+      if (excl08 && knownLine08(clause)) continue;
       if (hit.verdict === 'not_covered' && !coded && !line.excluded && carries(clause, terms) && COVER_VERB.test(clause)) return null;
       if (hit.verdict === 'covered' && hit.kind === 'benefit' && (coded || line.excluded) && carries(clause, terms)) return null;
     }
