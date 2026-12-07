@@ -15,6 +15,13 @@
 - Check for a closer `AGENTS.md` in the directory being changed.
 - Discover commands and runtime facts from `package.json`, its lockfile, CI and code. Do not invent them.
 
+## Context rules (token budget)
+- Entrypoints: routes `src/server/routes/v1-backend-routes.js`; schema `src/backend/database/postgres/migrations/`; contracts and error codes `src/contracts/`; chat answer path `src/backend/services/chat-v1-service.js` (over 2,000 lines) and `src/features/insurance-rules/`.
+- Never read: `node_modules/`, `package-lock.json`, generated or minified files, `.env*`, `.local/`. Grep `tests/fixtures/` and any `*.jsonl` or run log for the rows you need; never open them whole.
+- Find first: `rg -n` the exact symbol, then read only 60-100 lines around the match. Never load a file over 200 lines whole unless the task needs all of it.
+- Tests: run the single test file or the graded set (`npm run test:changed`); the full suite only where the graded rule asks for it. Long or noisy runs go to a subagent or background job that returns only failing test names and stack traces (under 15 lines).
+- 2-strike rule: if two fixes for the same failure fail in a row, stop editing and write a 5-line summary (goal, tried, exact failure, best guess, next step) for a fresh session or a reviewer.
+
 ## Sources of truth
 - Product behaviour, plan and acceptance criteria: `docs/PLAN.md`. The older product answers (the former working and building folders) and the other removed docs are in git history: `git show pre-cleanup-2026-12:<path>` (commit 47cfdfa1b73310f4dfdfecf582577af468fc7bc5; the tag is local until pushed).
 - Architecture and decisions: `docs/STATE.md` (Architecture).
