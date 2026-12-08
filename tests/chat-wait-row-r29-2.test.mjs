@@ -5,6 +5,8 @@ import { createInsurerWording } from '../src/backend/services/insurer-wording-se
 import { keepWaitRow } from '../src/backend/services/chat-v1-service.js';
 import { contentTerms } from '../src/features/insurance-rules/clause-answer.js';
 import { expandLay } from '../src/features/insurance-rules/insurance-synonyms.js';
+import { listedWaitLead } from '../src/features/insurance-rules/listed-wait.js';
+import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 
 // R29-2 (a): a wait-list row (a list item under a "listed conditions ... 24 months" lead-in on the same page) that prints the question's row topic is
 // marked by the ranked insurer lines and kept by chat inside the same limits (keepWaitRow); story words never mark a row.
@@ -99,7 +101,9 @@ for (const [word, q] of [['expect', 'We are expecting next month, what happens?'
 
 test('A5 residual (recorded, not tuned): a story word printed inside a wait-list row marks that row', async () => {
   const page = [...WAIT_PAGE.slice(0, 4), 'xiv. Surgery for a member expecting a hernia repair xv. Varicose veins.'];
-  const out = await ranked([page], 'We are expecting next month, what happens?');
+  // #623 fix round: the row topic is the question's rarest own word, and a word the pack never prints counts as rarest; "we" and "next" are printed
+  // here (as in any real wording), so the story word is the rarest own word and the residual still shows.
+  const out = await ranked([page, ['We will settle the claim next week.', 'We pay the next instalment after we review the bill.']], 'We are expecting next month, what happens?');
   assert.deepEqual(out.filter(item => item.waitRow !== undefined).map(item => item.waitRow), ['expect']);
 });
 
@@ -171,8 +175,9 @@ const NO_MARKS = { conditional: false, addOn: false, variantPage: false };
 const MARK_SHAPES = [
   ['plain page (no marks)', [['17. Specified disease/procedure waiting period', WAIT_LEAD, ...LIST_ROWS]], CATARACT_ROW, NO_MARKS, NO_MARKS],
   ['add-on heading', [['5. Add-on Covers', WAIT_LEAD, ...LIST_ROWS]], CATARACT_ROW, { ...NO_MARKS, conditional: true }, { ...NO_MARKS, conditional: true }],
-  ['optional-cover lead-in', [['Optional Covers', 'a. Under this optional cover, expenses related to the treatment of the below listed Conditions shall be excluded until the expiry of 24 months of continuous coverage.', ...LIST_ROWS]], CATARACT_ROW, { ...NO_MARKS, conditional: true }, NO_MARKS],
-  ['add-on list row', [['17. Specified disease/procedure waiting period', WAIT_LEAD, 'The following add-on covers are available, subject to the waiting period above:', '1. Cataract Plus: lens upgrade for cataract surgery up to the limit in the schedule.', '2. Dental Care: outpatient dental treatment once a year.']], '1. Cataract Plus: lens upgrade for cataract surgery up to the limit in the schedule.', NO_MARKS, { conditional: true, addOn: true, variantPage: false }],
+  ['optional-cover lead-in', [['Optional Covers', 'a. Under this optional cover, expenses related to the treatment of the below listed Conditions, surgeries/treatments shall be excluded until the expiry of 24 months of continuous coverage.', ...LIST_ROWS]], CATARACT_ROW, { ...NO_MARKS, conditional: true }, NO_MARKS],
+  // An add-on list whose own lead-in states the wait (an own-wait list): the row is an add-on row, its lead-in an add-on line.
+  ['add-on list row', [['5. Add-on cover benefits', 'The following add-on covers for the specified surgeries are excluded until the expiry of 24 months of continuous coverage:', '1. Cataract Plus: lens upgrade for cataract surgery up to the limit in the schedule.', '2. Dental Care: outpatient dental treatment once a year.']], '1. Cataract Plus: lens upgrade for cataract surgery up to the limit in the schedule.', { ...NO_MARKS, conditional: true }, { conditional: true, addOn: true, variantPage: false }],
   ['variant page', [['ProHealth Select (A) ProHealth Select (B)', '17. Specified disease/procedure waiting period', WAIT_LEAD, ...LIST_ROWS]], CATARACT_ROW, { ...NO_MARKS, variantPage: true }, { ...NO_MARKS, variantPage: true }],
 ];
 for (const [name, pages, rowLine, leadMarks, rowMarks] of MARK_SHAPES) {
@@ -215,4 +220,63 @@ test('P2 two wait lists on one page (24 and 48 months) that both print the topic
     assert.equal(addedRow.line, best.line);
     assert.equal(addedLead.line, best.line === ROW_24 ? LEAD_24 : LEAD_48);
   }
+});
+
+// #623 fix round, review finding 1 (wrong lead): an open wait lead-in covers only the rows printed under it. Each shape starts with the 24-month
+// lead-in and a hernia row, then a new wait or duration lead, a plain list or a sibling clause; the cataract line after it never carries the 24-month lead.
+const HERNIA_ROW = 'i. Hernia of all types, hydrocele and fistula in anus.';
+const UNLABELLED_LEAD = 'Expenses related to the treatment of the below listed Conditions shall be excluded until the expiry of 24 months of continuous coverage.';
+const WRONG_LEAD_SHAPES = [
+  ['new 48-month lead', [WAIT_LEAD, HERNIA_ROW, 'c. Treatment for the following eye conditions is covered only after 48 months of continuous coverage with us.', 'i. Cataract, glaucoma and diseases of the retina.']],
+  ['pre-existing 36-month list', [WAIT_LEAD, HERNIA_ROW, 'b. Pre-existing diseases declared in the proposal are covered after 36 months of continuous coverage, as follows:', 'i. Cataract, glaucoma and diseases of the retina.']],
+  ['day-one list', [WAIT_LEAD, HERNIA_ROW, 'The following day care procedures are covered from day one of the policy:', '1. Cataract surgery and other eye procedures done as day care.']],
+  ['sibling clause', [UNLABELLED_LEAD, 'a. Hernia of all types, hydrocele and fistula in anus.', 'b. Cataract surgery is payable from day one of the policy as a day care procedure.']],
+];
+for (const [name, lines] of WRONG_LEAD_SHAPES) {
+  test(`W1 stays off (${name}): the cataract line never carries the 24-month lead-in`, async () => {
+    const out = await ranked([['17. Specified disease/procedure waiting period', ...lines]], CATARACT_Q);
+    const cataract = out.filter(item => /cataract/i.test(item.line));
+    assert.ok(cataract.length > 0, JSON.stringify(out.map(item => item.line)));
+    for (const item of cataract) {
+      assert.notEqual(item.lead?.line, WAIT_LEAD, item.line);
+      assert.notEqual(item.lead?.line, UNLABELLED_LEAD, item.line);
+    }
+    // The day-one row and the sibling clause are not wait rows at all.
+    if (name === 'day-one list' || name === 'sibling clause') assert.deepEqual(cataract.filter(item => item.waitRow !== undefined).map(item => item.line), []);
+  });
+}
+
+// #623 fix round, review finding 2 (generic topic): the row topic is the question's own topic word, never a generic fallback ("surgery").
+test('W2 stays off: "Is my knee surgery covered?" marks no hernia or joint-replacement row, since no wait row prints "knee"', async () => {
+  const page = ['17. Specified disease/procedure waiting period', WAIT_LEAD, 'i. Hernia surgery of all types, hydrocele and fistula in anus.', 'ii. Joint replacement surgery unless due to an accident.'];
+  const out = await ranked([page, ['Day care surgery is paid on the bill submitted by the hospital.', 'Any surgery needs a prior approval from the TPA.']], 'Is my knee surgery covered?');
+  assert.deepEqual(out.filter(item => item.waitRow !== undefined).map(item => [item.waitRow, item.line]), []);
+});
+test('W2b stays off: cataract printed only in a sibling clause of the lead-in marks no row', async () => {
+  const page = ['17. Specified disease/procedure waiting period', WAIT_LEAD, 'b. Cataract surgery done as day care is outside this exclusion.', 'i. Hernia of all types, hydrocele and fistula in anus.'];
+  const out = await ranked([page], CATARACT_Q);
+  assert.deepEqual(out.filter(item => item.waitRow !== undefined).map(item => [item.waitRow, item.line]), []);
+});
+
+// #623 fix round, review findings 4 and 6: one row through createChatV1Service. With a 4-line cap and short wait notes that outrank the wait list,
+// the provider stub still receives the lead-in and the cataract row (keepWaitRow); and the listed-condition wait code answer reads the lines from
+// before keepWaitRow, so the kept row (which names cataract, a wait cue and a duration) never turns the reply into that code answer (before this
+// round it did: "Your plan's wording lists cataract under a waiting period: ...").
+const tree = await loadTree(new URL('..', import.meta.url).pathname);
+const SERVICE_ROW = 'Hydrocele, varicocele, rectocele, spermatocele, hernia of all types, fistula in anus, piles xii. Cataract and glaucoma are covered on expiry of 24 months of continuous coverage xiii. Unless malignant, all internal and external tumors, cysts and nodules.';
+test('S1 service path: the provider receives the lead-in and the row, and the listed-wait code answer does not read the kept row', async () => {
+  const log = [];
+  const notes = Array.from({ length: 8 }, (_, i) => ({ pageNumber: 10 + i, text: `Surgery waiting period note ${String.fromCharCode(65 + i)}: waiting period applies to surgery.` }));
+  const pages = [
+    { pageNumber: 1, text: 'Section A. Definitions.\nHospital means an institution with at least ten inpatient beds.' },
+    { pageNumber: 4, text: ['17. Specified disease/procedure waiting period', WAIT_LEAD, SIBLING, 'f. List of specific disease/procedures:', 'i. Deviated nasal septum ii. Stapedectomy iii. Fibroids.', SERVICE_ROW].join('\n') },
+    ...notes,
+  ];
+  const env = { REVIEWED_TERMS_ENABLED: 'true', CHAT_CLAUSE_VERDICT_ENABLED: 'true', CHAT_INSURER_LINES: '4', CHAT_ADMISSION_FOCUS_ENABLED: 'true' };
+  const res = await tree.createChat({ pages, agent: tree.stubAgent({ log }), env }).ask(CATARACT_Q);
+  const sent = log.find(entry => entry.task === 'answer')?.facts.map(fact => fact.value) ?? [];
+  assert.equal(sent.length, 4, JSON.stringify(sent));
+  assert.ok(sent.some(value => value.startsWith(WAIT_LEAD.slice(0, 60))), JSON.stringify(sent));
+  assert.ok(sent.some(value => value.startsWith(SERVICE_ROW.slice(0, 60))), JSON.stringify(sent));
+  assert.ok(!String(res.answer?.answer ?? '').startsWith(listedWaitLead('cataract')), res.answer?.answer);
 });

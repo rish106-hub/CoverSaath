@@ -153,6 +153,8 @@ export function keepWaitRow({ lines, ranked, keep = [], modelCap, charBudget, mi
   // Only a gap is filled: when any sent line already prints the row topic, nothing changes.
   if (!best || keep.length >= modelCap || lines.some(item => contentTerms(item.line).includes(best.waitRow))) return lines;
   const sentKeys = new Set(lines.map(lineKey));
+  // #623 review: the row itself is already sent (its terms carry an alias the sent-line check above does not see), so there is no gap.
+  if (sentKeys.has(lineKey(best))) return lines;
   const lead = best.lead ? (ranked.find(item => lineKey(item) === lineKey(best.lead)) ?? best.lead) : null;
   const adds = [...(lead && !sentKeys.has(lineKey(lead)) ? [lead] : []), best];
   const t9 = ranked.find(item => item.floor === true && item.score > minScore);
@@ -1563,6 +1565,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 insurerModelLines = [...admissionLines.filter(item => !insurerModelLines.some(other => other.line === item.line)), ...insurerModelLines].slice(0, Math.max(modelCap, 1));
               }
             }
+            // #623 review: the code answers that read the sent insurer lines (listed-condition wait, limit-depends co-pay marks, voluntary co-pay pool)
+            // keep reading the lines from before keepWaitRow, so a kept wait row only changes what the model sees, never a code answer.
+            const insurerCodeLines = insurerModelLines;
             // R29-2: after the selection and the admission merge, a wait-list row of the question's row topic and its lead are kept inside the same limits.
             if (insurerRanked.length > 0) {
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
@@ -1711,7 +1716,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
               // The own-and-insurer source line is used because the answer rests on the person's own facts as well as the wording.
               // #393 F3a: listed specific-wait condition.
-              const listed = env.CHAT_ADMISSION_FOCUS_ENABLED === 'true' && (declinedAfterUnknown || (!showInsurerDeterministic && usedFacts.length === 0 && clauseHits.length === 0)) && answerSource === 'deterministic' && !codeVerdict && holdingLines.length === 0 && model && factKeys.every(key => key.startsWith('waiting_')) ? listedConditionWait({ question: declineMessage, lines: insurerModelLines }) : null;
+              const listed = env.CHAT_ADMISSION_FOCUS_ENABLED === 'true' && (declinedAfterUnknown || (!showInsurerDeterministic && usedFacts.length === 0 && clauseHits.length === 0)) && answerSource === 'deterministic' && !codeVerdict && holdingLines.length === 0 && model && factKeys.every(key => key.startsWith('waiting_')) ? listedConditionWait({ question: declineMessage, lines: insurerCodeLines }) : null;
               if (listed) {
                 text = `${listedWaitLead(listed.label)}\n\n${insurerPassageAnswer(listed.lines, { focus: listed.focus, question: asked, verdictLead: verdictAsk })}`; usedFacts = []; declinedAfterUnknown = false;
                 showInsurerDeterministic = true; insurerLines = listed.lines; admissionFallback = true;
@@ -1744,7 +1749,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const copayFallback = notFound || (answerSource === 'deterministic' && showInsurerDeterministic && !declinedAfterUnknown && usedFacts.length === 0);
               if (env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && copayFallback && answerSource === 'deterministic' && !verdictAsk && !codeVerdict && !caseQuestion
                 && !memberPrefix && holdingLines.length === 0 && memoryAnswer === null && isLimitAsk(asked) === 'copay') {
-                const marked = insurerModelLines.filter(item => !item.excluded && !item.addOn && limitDependsReason([item.line], { topic: 'copay' }) !== null);
+                const marked = insurerCodeLines.filter(item => !item.excluded && !item.addOn && limitDependsReason([item.line], { topic: 'copay' }) !== null);
                 const hit = marked.length > 0 ? limitDependsReason(marked.map(item => item.line), { topic: 'copay' }) : null;
                 if (hit) {
                   const shown = marked.filter(item => limitDependsReason([item.line], { topic: 'copay' }).kind === hit.kind).slice(0, 2);
@@ -1760,7 +1765,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 && isLimitAsk(asked) === 'copay') {
                 const seenLines = [];
                 const seenText = new Set();
-                const copayPool = [...insurerModelLines, ...insurerLines];
+                const copayPool = [...insurerCodeLines, ...insurerLines];
                 if (copayPool.length === 0 && insurerWording && mayReadFacts && context.holdingIds.length > 0
                   && context.facts.some(f => f.sourceTier === 'own_pdf' && /^copay/i.test(f.factKey))
                   && await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds })) {
