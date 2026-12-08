@@ -162,7 +162,7 @@ sequenceDiagram
 - Rate limits, model spend budget and evidence-claim guard are shared through PostgreSQL and fail closed.
 - Every model call is recorded in `provider_calls` (counts, payload hash, `prompt_version`). Audit events are append-only and hash-chained.
 
-Details: [security](docs/reference/architecture/security.md), [processor register](docs/reference/architecture/processor-register.md), [data lifecycle](docs/reference/architecture/data-lifecycle.md), [DPDP purpose registry](docs/reference/architecture/dpdp-purpose-registry.md).
+Details: [security](docs/reference/architecture/security.md), [processor register](docs/reference/architecture/processor-register.md) (current operations: [docs/privacy/](docs/privacy/README.md)), [data lifecycle](docs/reference/architecture/data-lifecycle.md), [DPDP purpose registry](docs/reference/architecture/dpdp-purpose-registry.md).
 
 ## 3. AI layer and chat
 
