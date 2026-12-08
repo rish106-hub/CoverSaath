@@ -130,6 +130,8 @@ export function roomRentNoLimit({ evidence = [], context = [] } = {}) {
   const whose = hit.item.tier === 'own_pdf' ? 'Your policy wording' : "The insurer's wording";
   return Object.freeze({
     verdict: 'not_covered',
+    // #570: the card's limit class. The lead stays "No." from the verdict; `limit` says it means "no limit", not "not covered".
+    limit: 'none',
     kind: 'room_actuals',
     reason: `${whose} covers room rent at actuals up to the sum insured, with no per-day room rent limit (page ${hit.item.page}).`, // FOR LEGAL REVIEW
     code: null,
@@ -195,9 +197,10 @@ export function limitCapYes({ topic, evidence = [], context = [] } = {}) {
   }
   const whose = hit.item.tier === 'own_pdf' ? 'Your policy wording' : "The insurer's wording";
   const reason = topic === 'room' ? `${whose} caps room rent at ${hit.anchor} (page ${hit.item.page}).` : `${whose} applies a co-payment of ${hit.anchor} (page ${hit.item.page}).`; // FOR LEGAL REVIEW
-  // Limit answer reuses covered/not_covered for the lead; see #570 for a limit class.
+  // #570: the lead stays "Yes." from the verdict; `limit: 'applies'` tells the card this Yes means a limit applies, not "covered".
   return Object.freeze({
     verdict: 'covered',
+    limit: 'applies',
     kind: topic === 'room' ? 'room_cap' : 'copay_flat',
     reason,
     code: null,
@@ -258,6 +261,8 @@ export function voluntaryCopayNo({ lines = [], ownFacts = [], conflictKeys = new
   const reason = `The wording's co-payment (page ${firstVoluntary.page}) applies only if you opted for it, and your policy schedule shows none.`; // FOR LEGAL REVIEW
   return Object.freeze({
     verdict: 'not_covered',
+    // #570: "No." here means no co-payment applies to you, not "not covered".
+    limit: 'none',
     kind: 'voluntary_copay_none',
     reason,
     code: null,

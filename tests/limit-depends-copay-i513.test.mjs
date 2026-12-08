@@ -166,6 +166,7 @@ test('I513-Q04 service: Room Rent Actuals up to Sum Insured gives No. lead; caps
   }, true);
   assert.equal(lead(actuals.answer), 'no');
   assert.equal(actuals.card?.verdict, 'not_covered');
+  assert.equal(actuals.card.limit, 'none'); // #570: no per-day limit, not "not covered"
   assert.ok(/actuals/i.test(actuals.answer));
   assert.ok(actuals.answer.includes('page 46'));
 
@@ -193,10 +194,11 @@ test('I513-Q04 service: Room Rent Actuals up to Sum Insured gives No. lead; caps
     assert.equal(on.card?.verdict === 'not_covered', false, `${row.id} must not be not_covered`);
     if (row.id !== 'plan-table') assert.equal(on.answer, off.answer, `${row.id} must stay unchanged`);
   }
-  // R28-1b: an unconditional room cap now gets the code Yes. lead (see #570 for a limit class).
+  // R28-1b: an unconditional room cap gets the code Yes. lead; #570 marks it with card.limit 'applies'.
   const percentCap = await ask({ q: ROOM, pages: [FILLER, page(10, 'Room Rent covered up to 1% of Sum Insured per day.')], answer: 'Room rent terms apply.', pick: /1% of Sum Insured/ }, true);
   assert.equal(lead(percentCap.answer), 'yes', percentCap.answer);
   assert.equal(percentCap.card?.verdict, 'covered');
+  assert.equal(percentCap.card.limit, 'applies');
 });
 
 test('I513-Q04 direct roomRentNoLimit: addOn/conditional/context cap all fail closed to null', () => {

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, FINAL_CLAIM_DECISION_LINE, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, FINAL_CLAIM_DECISION_LINE, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from '../../features/chat-answer-guard/number-normaliser.js';
@@ -36,7 +36,9 @@ function ruleResultMap(ruleResults) {
   const map = {};
   for (const rule of Array.isArray(ruleResults) ? ruleResults : []) {
     if (typeof rule?.ruleResultId !== 'string' || !rule.ruleResultId || Object.hasOwn(map, rule.ruleResultId)) continue;
-    map[rule.ruleResultId] = { verdict: rule.verdict, values: Array.isArray(rule.values) ? rule.values : [], inputs: Array.isArray(rule.inputs) ? rule.inputs : [] };
+    // #570: a limit class rides on the rule only when it is a known one; the card copies it from here and guard C4 checks it against the card.
+    map[rule.ruleResultId] = { verdict: rule.verdict, values: Array.isArray(rule.values) ? rule.values : [], inputs: Array.isArray(rule.inputs) ? rule.inputs : [],
+      ...(Object.hasOwn(ANSWER_CARD_LIMIT_VERDICT, rule.limit) ? { limit: rule.limit } : {}) };
   }
   return map;
 }
@@ -171,6 +173,8 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
     answer,
     legalReview: 'pending',
   };
+  // #570: optional limit class, copied only from the backing rule result and only when it pairs with the final verdict, so every other card keeps its exact shape.
+  if (backing && Object.hasOwn(ANSWER_CARD_LIMIT_VERDICT, backing[1].limit) && ANSWER_CARD_LIMIT_VERDICT[backing[1].limit] === finalVerdict) card.limit = backing[1].limit;
   // Optional field: set only when there are choices, so every other card keeps its exact shape.
   const offered = choicesOf(choices);
   if (offered.length >= 2) card.choices = offered;

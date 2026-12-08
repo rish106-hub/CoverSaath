@@ -27,6 +27,7 @@ test('Y1 room cap in percent and rupees is covered', () => {
   const hit = cap('room', Y1);
   assert.equal(hit?.verdict, 'covered');
   assert.equal(hit.kind, 'room_cap');
+  assert.equal(hit.limit, 'applies');
   assert.equal(hit.anchor, '2% of the sum insured');
   assert.equal(hit.page, 4);
   assert.equal(hit.clause, Y1);
@@ -121,6 +122,7 @@ const ROOM_ANSWER = 'Yes, room rent is capped at 2% of the sum insured up to Rs 
 test('S1 flag on: unconditional room cap gets a code Yes with the cap in the quote', async () => {
   const out = await ask({ q: ROOM_Q, line: Y1, answer: ROOM_ANSWER, pick: /Room Rent/i });
   assert.equal(out.card?.verdict, 'covered', out.answer);
+  assert.equal(out.card.limit, 'applies'); // #570: this Yes means a limit applies, not "covered"
   assert.match(out.answer, /^Yes\./, out.answer);
   assert.ok(out.answer.includes('2% of the sum insured'), out.answer);
 });
@@ -129,6 +131,7 @@ test('S2 flag off: no Yes lead', async () => {
   const out = await ask({ q: ROOM_Q, line: Y1, answer: ROOM_ANSWER, pick: /Room Rent/i, flagOn: false });
   assert.doesNotMatch(out.answer, YES_LEAD, out.answer);
   assert.notEqual(out.card?.verdict, 'covered');
+  assert.equal(out.card?.limit, undefined);
 });
 
 test('S3 plan-scoped room line gets no Yes lead', async () => {
