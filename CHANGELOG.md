@@ -4,6 +4,29 @@ Every merged pull request across the three CoverSaath repositories, newest first
 Backend = `CoverSaath`, Frontend = [`CoverSaath-Frontend`](https://github.com/rish106-hub/CoverSaath-Frontend), FSS = [`insurance-data-api`](https://github.com/rish106-hub/insurance-data-api).
 A dated summary is in [README section 8](README.md#8-changelog). Regenerate with `gh pr list --state merged` per repository.
 
+## Daily record: 2026-12-08
+
+### Summary
+
+- **Production:** backend `afddf27` ([#626](https://github.com/rish106-hub/CoverSaath/pull/626), deployed 2026-12-08 10:04 UTC after a fresh S3 backup; rollback `coversaath-api:pre-2026-12-08b`, which is `86cd659`). No migration (still 001 to 086). `/ready` ok, `smoke.sh` passed, gate `knowvia-privacy-evidence-v14` live.
+- **Privacy, F3 ([#581](https://github.com/rish106-hub/CoverSaath/issues/581)), live:**
+  - [#625](https://github.com/rish106-hub/CoverSaath/pull/625) (T1) only tightens the insurer-wording window filter. The removed line is replaced by a superset, so nothing the old filter blocked is shown. Results: 0 regressions on 1,064 + 111 + 135 + 155 attack rows, 0 flips on 66,409 pack units, G3 replay 0 of 210 changed. An earlier joint-role loosening was dropped after a review found 422 ranked-mode leaks.
+  - [#626](https://github.com/rish106-hub/CoverSaath/pull/626) (T2) brings household gate v14 and T2c:
+    - Masking: reference ids, role-noun and honorific names (cut before any label word), and an Aadhaar, phone or ABHA step-aside.
+    - T2c: one token scope per chat turn, and a release check that fails the model answer closed (`placeholder_unresolved`) when a gate token is left after rehydrate.
+    - Two adversarial review rounds took label-swallow leaks from 336 of 612 to 0 and raw tokens shown on the service path from 6 to 0. Golden corpus 340/340. Pack lines flagged by the release check: 0 of 84,009. PG 4,244 tests, 0 fail.
+- **Retrieval, live:** [#623](https://github.com/rish106-hub/CoverSaath/pull/623) ([#580](https://github.com/rish106-hub/CoverSaath/issues/580)) keeps a question's own wait-list row with its wait lead. The lead closes on a new wait lead or a sibling clause, and reopens on "List of specific diseases". This reopen fires in 11 packs from 9 insurers. Gold line in context 6/12/5 to 7/11/5; G3 0 of 210 changed; H1 0 of 88.
+- **Tests:** [#624](https://github.com/rish106-hub/CoverSaath/pull/624) adds service-path rows for the card limit class ([#570](https://github.com/rish106-hub/CoverSaath/issues/570), closed).
+- **Behaviour to watch:**
+  - A model reply that names a third party from the user's own document now falls back to the code answer.
+  - Memory chunks whose masked text changed re-embed on their next sync (small paid embedding call).
+  - The live fail-closed rate is unmeasured until the next paid run.
+- **Open:**
+  - F3 residuals: OCR-split labels, stored-passage token prefix drop, U+2212 Aadhaar, DOB after a member row, own-document quote (R8).
+  - Audit items Q1 to Q6 for legal review ([#581](https://github.com/rish106-hub/CoverSaath/issues/581)).
+  - F1 two-column reading order ([#582](https://github.com/rish106-hub/CoverSaath/issues/582)) is blocked on owner decisions.
+  - Recall ([#579](https://github.com/rish106-hub/CoverSaath/issues/579)) moved to Backlog.
+
 ## Daily record: 2026-12-07
 
 ### Summary
