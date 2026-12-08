@@ -9,7 +9,7 @@ const REGISTER_PATH = new URL('../docs/privacy/processor-register.md', import.me
 const INTEGRATIONS_DIR = new URL('../src/integrations/', import.meta.url);
 // Shared helpers and the routing table call no outside party of their own; the providers they route to have rows.
 const EXEMPT = ['shared', 'model-routing'];
-const REQUIRED_PARTIES = ['Cloudflare', 'Vercel', 'Vercel Blob', 'Gnani', 'Google browser speech', 'PostHog', 'Sarvam', 'AWS'];
+const REQUIRED_PARTIES = ['Cloudflare', 'Vercel', 'Vercel Blob', 'Gnani', 'Google browser speech', 'PostHog', 'Sarvam', 'AWS', 'Google sign-in', 'Sentry', 'GitHub'];
 
 function readRegisterRows() {
   const lines = readFileSync(REGISTER_PATH, 'utf8').split('\n');
