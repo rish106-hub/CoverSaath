@@ -1,4 +1,4 @@
-import { clearsRelevanceFloor, contentTerms, isExclusionText, isNoisyWindow, relevanceRank } from '../../features/insurance-rules/clause-answer.js';
+import { RESIDUAL_FRAME, WEAK, clearsRelevanceFloor, contentTerms, isExclusionText, isNoisyWindow, relevanceRank } from '../../features/insurance-rules/clause-answer.js';
 import { containsContactValue, containsIdentifier } from '../../features/chat-answer-guard/index.js';
 import { insurerPackWindows, insurerWindowBlocked, readInsurerPack } from './policy-evidence-service.js';
 import { signatureFor } from './reference-data-port.js';
@@ -113,6 +113,22 @@ const listOfLead = line => {
 // disease wait; and only when the lead, the list lead-in and every row fit in one window (LINE_MAX). Otherwise the block is as before.
 const LIST_WAIT_DURATION = /\b(?:excluded\s+until\s+the\s+expiry\s+of|waiting\s+period\s+of)\s+\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:months?|years?)\b/i;
 const listWaitLead = line => LIST_WAIT_DURATION.test(line) && /\blisted\b|\bspecified\b|\bspecific\b/i.test(line) && !/\bpre-?\s?existing\b/i.test(line);
+// #623 review: any clause that states its own wait or duration ("covered only after 48 months", "a waiting period of 36 months", "from day one") is a new
+// wait lead: the wait lead-in open above it no longer applies to the rows that follow it.
+// #623 round 2: a short labelled line that names the specific-disease list ("f. List of specific disease/procedures -", "vi. List of specific
+// diseases/procedures is provided below:"), with or without the colon a "List of" list lead needs. Any other list ("List of day care procedures",
+// "List of non-payable items") never reopens a wait lead. The label is optional (a chunk can start after it) and "L ist" is read as "List" (the OCR
+// of some wordings splits a word after its first capital: "E xpenses", "T reatment").
+const NAMES_LIST = line => /^\s*(?:\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s+)?l\s?ist\s+of\s+(?:specific|specified)\s+diseases?\b/i.test(line) && String(line).length <= 160 && !/\d{2}/.test(line);
+// The standard accident carve-out of a wait clause ("This exclusion shall not be applicable for claims arising due to an Accident (covered from day 1)")
+// belongs to the wait lead-in above it: it is never a new wait lead.
+// The label of a wait lead-in: its own, or the item label printed inside it before "Expenses" ("Specified disease/procedure waiting period
+// (Code- Excl02) a. Expenses related to ..."), so "b. In case of enhancement ..." after it is read as its sibling.
+// itemLabelKind reads only the label printed right before "Expenses" (at the start or inside the line), never a heading number joined to the line.
+const itemLabelKind = line => { const m = /(?:^|\s)(\(?(?:[ivx]{1,4}|[a-z])[.)])\s+expenses\b/i.exec(line); return m ? labelKind(`${m[1]} x`) : null; };
+const leadLabelKind = line => labelKind(line) ?? itemLabelKind(line);
+const ACCIDENT_CARVE_OUT = /\bnot\s+be\s+applicable\s+(?:for|to)\s+(?:claims?|treatment)\s+arising\s+(?:due\s+to|out\s+of|from)\s+(?:an?\s+)?accident/i;
+const NEW_WAIT_LEAD = /\b(?:after|until|upon\s+completion\s+of)\s+(?:the\s+(?:expiry|completion|end)\s+of\s+)?\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:months?|years?)\b|\bwaiting\s+period\s+of\s+\d{1,2}\b|\b\d{1,2}\s*(?:months?|years?)\s+waiting\s+period\b|\bfrom\s+(?:day\s+(?:one|1)|the\s+first\s+day)\b|\bday\s+one\b/i;
 // R28-3: a list whose own lead states the wait. Two printed shapes:
 // - a lead-in that prints a duration and introduces rows ("A waiting period of 24 months shall apply to the treatment of the following ...:");
 // - a short labelled sub-heading that is only a duration ("i. 24 Months waiting period") with numbered rows under it.
@@ -181,6 +197,14 @@ function otherPlanNames(line, productWords) {
   return names;
 }
 const VARIANT_LABEL_G = /\b([A-Z][\w-]*(?:\s+[A-Z][\w-]*){0,3})\s*\(([A-Z]|[IVX]{1,3}|\d)\)|\b(Plan|Variant|Option)\s+([A-Z]|[IVX]{1,3}|\d)\b(?!\s*[:.]?\s*\d)/g;
+// R29-2: a wait-list row is a list item printed under a wait lead-in on the same page ("a. ... the below listed Conditions ... shall be excluded until
+// the expiry of 24 months ..." then "xii. Cataract, Glaucoma ..."). A row is a labelled line, a line that prints a roman item label inside it (the
+// line reader joins short rows), or a row of an open list. The row's wait is open from the lead-in until a heading, a page change, a new standard
+// exclusion code or a wait sub-heading. WHY structure, not word rarity: R28-4 kept the rarest question word and story words won ("expecting",
+// "prefers", "bear"); a story word is never an item of a wait list, a disease or procedure name is.
+const INLINE_ITEM = /(?:^|\s)\(?[ivx]{1,5}[.)](?![a-z]\.)\s*\p{L}/iu;
+// R29-2: words that never name a wait-list row's topic: frame words (WEAK) and who/when words of a value question (RESIDUAL_FRAME), with stems.
+const ROW_SKIP = new Set([...WEAK, ...RESIDUAL_FRAME].flatMap(word => [word, ...contentTerms(word)]));
 function rankedPack(key, body) {
   const cached = rankCache.get(key);
   if (cached) return cached;
@@ -198,11 +222,14 @@ function rankedPack(key, body) {
   let list = null;
   let optional = null;
   let waitLead = null;
+  let rowWait = null;
+  // #623 review: the wait lead a "List of" list's rows are marked with. Same as waitLead, but closed by a new wait or duration lead or a non-wait list.
+  let rowListWait = null;
   const flushBlock = () => {
     if (list && list.waitOwn && list.rows.length > 0) {
       for (const chunk of ownWaitChunks(list.lead.line, list.rows)) {
         if (!BLOCK_VALUE.test(chunk) && !containsContactValue(chunk) && !containsIdentifier(chunk) && !insurerWindowBlocked(chunk, { scheduleRefs: true })) {
-          windows.push({ hit: { ...list.lead, line: chunk }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn: false });
+          windows.push({ hit: { ...list.lead, line: chunk }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn: false, waitRow: { lead: null } });
         }
       }
       list = null;
@@ -223,10 +250,12 @@ function rankedPack(key, body) {
       // FIX-GR002: a joined add-on block is add-on text only when every labelled row it joins has the list's row label kind and every other row is
       // short ("Notes:"); an "a. We will cover ..." line after the add-on rows keeps the block a plain conditional one.
       const addOn = list.addOn === true && joined.every(row => { const rowKind = labelKind(row.line); return rowKind === null ? !match(row.line) : rowKind === list.rowKind; });
+      // R29-2: a block that starts with the list's wait lead-in is a wait-list row that carries its own lead.
+      const waitBlock = list.waitLead && list.rowWaitLead === list.waitLead && (chunks !== null || text === withWait) ? { waitRow: { lead: null } } : {};
       for (const chunk of chunks ?? [text]) {
         if (chunk !== list.lead.line && !BLOCK_VALUE.test(chunk) && !containsContactValue(chunk) && !containsIdentifier(chunk)
           // Rows that pass alone can be blocked once joined (a role phrase row and a name row), so the joined text gets the same block test as a window.
-          && !insurerWindowBlocked(chunk, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: chunk }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn });
+          && !insurerWindowBlocked(chunk, { scheduleRefs: true })) windows.push({ hit: { ...list.lead, line: chunk }, block: true, leadSize: new Set(contentTerms(list.lead.line)).size, conditional: list.conditional, addOn, ...waitBlock });
       }
     }
     list = null;
@@ -255,11 +284,14 @@ function rankedPack(key, body) {
     const continues = list?.listOf === true ? inSequence : numberedRow && (list.lastNumber === undefined || Number(rowNumber[1]) > list.lastNumber);
     const outOfSequence = numberedRow && (!continues || HAS_EXCL_CODE.test(line));
     if (waitLead !== null && hit.page !== waitLead.page) waitLead = null;
-    if (isHeadingWindow(line) && !listRow) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; waitLead = null; continue; }
+    if (rowWait !== null && hit.page !== rowWait.page) rowWait = null;
+    if (rowListWait !== null && hit.page !== rowListWait.page) rowListWait = null;
+    if (isHeadingWindow(line) && !listRow) { flushBlock(); heading = { terms: contentTerms(line), addOn: ADD_ON.test(line) }; waitLead = null; rowWait = null; rowListWait = null; continue; }
     const short = !match(line);
     // R28-3: a wait sub-heading is never a row of the list above it; it closes that list and opens its own below.
     const waitHead = WAIT_SUBHEAD.test(line) && NOT_PED(line);
     if (waitHead) flushBlock();
+    if (waitHead || HAS_EXCL_CODE.test(line)) rowWait = null;
     // A row of the open list: labelled (but not a sibling of a labelled lead-in, "b." after "a. ... table below"), short, or the first window after a
     // table lead-in (its header row). A row that is itself a lead-in starts a new list.
     const kind = labelKind(line);
@@ -280,15 +312,39 @@ function rankedPack(key, body) {
     // the add-on rows are not add-ons. Each of these would turn a Depends into a wrong No.
     const rowKind = inList && kind !== null ? (list.rowKind ??= kind) : null;
     const addOn = inList && list.addOn === true && rowKind !== null && rowKind === kind;
+    // #623 review: an open wait lead-in covers only the rows that follow it. A new wait or duration lead and a list that is not a wait list close it for
+    // the page and for a "List of" list opened later; a clause with the lead-in's own label ("b. ..." after "a. ...") closes the page-level one.
+    if (rowWait !== null || rowListWait !== null) {
+      const own = line === rowWait?.line || line === rowListWait?.line;
+      // A row that prints its own duration ("ii. Cataract - 24 months waiting period") is a row, not a new lead: a line labelled with another
+      // label kind than the lead-in's own item label ("ii." under "a. Expenses ...").
+      const leadKind = itemLabelKind((rowWait ?? rowListWait).line);
+      const childRow = kind !== null && leadKind !== null && kind !== leadKind;
+      const newLead = !short && !own && !childRow && NEW_WAIT_LEAD.test(line) && !ACCIDENT_CARVE_OUT.test(line);
+      const plainList = !inList && !short && LEAD_IN.test(line) && !listOfLead(line) && !ownWaitLead(line, short) && !listWaitLead(line) && !NAMES_LIST(line);
+      if (newLead || plainList) { rowWait = null; rowListWait = null; }
+      if (rowWait !== null && !own && kind !== null && kind === leadLabelKind(rowWait.line) && !NAMES_LIST(line)) rowWait = null;
+    }
+    // A clause that names the list ("f. List of specific disease/procedures") names the conditions of the wait lead-in still open for lists (after its
+    // siblings "b. In case of enhancement ...", "c. ..."), so it reopens that lead for the rows printed after it on the page.
+    if (NAMES_LIST(line) && rowListWait !== null) rowWait = rowListWait;
     if (!short) {
       const ctx = (seen.get(line) ?? 0) >= 3 ? new Set() : new Set([...(heading?.terms ?? []), ...(inList ? list.terms : [])]);
       const head = (seen.get(line) ?? 0) >= 3 || !heading ? null : new Set(heading.terms);
-      windows.push({ hit, terms: new Set(contentTerms(line)), ctx, head, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}) });
+      // R29-2: a row under an open wait lead-in on its page (the list's own wait lead, the "List of" list's wait lead, else the page's open one).
+      const rowLead = inList && list.waitOwn ? list.lead : (inList && list.rowWaitLead) || rowWait;
+      // A line with the lead-in's own label kind is its sibling clause ("b. In case of enhancement ..." after "a. Expenses ..."; "ii. ..." after a lead
+      // that prints "i. Expenses ..." inside it), not a row.
+      const sibling = kind !== null && (kind === labelKind(rowLead?.line ?? '') || (kind === 1 && INLINE_ITEM.test(rowLead?.line ?? '')));
+      const waitRow = rowLead !== null && rowLead.page === hit.page && rowLead.line !== line && !sibling && (inList || kind !== null || INLINE_ITEM.test(line))
+        ? { waitRow: { lead: match(rowLead.line) ? { chunkId: rowLead.chunkId, page: rowLead.page, line: rowLead.line } : null } } : {};
+      windows.push({ hit, terms: new Set(contentTerms(line)), ctx, head, conditional, addOn, ...(hit.carried ? { headTerms: new Set(contentTerms(hit.carried)) } : {}), ...waitRow });
     }
     const listOf = listOfLead(line);
     const waitOwn = !inList && ownWaitLead(line, short);
-    if (!inList && (!short || listOf || waitOwn) && (LEAD_IN.test(line) || waitOwn)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf: listOf || waitOwn, waitOwn, waitLead: listOf ? waitLead : null };
+    if (!inList && (!short || listOf || waitOwn) && (LEAD_IN.test(line) || waitOwn)) list = { lead: hit, kind, rows: [], terms: contentTerms(line), conditional: ADD_ON.test(line) || conditional, addOn: ADD_ON_LIST.test(line), listOf: listOf || waitOwn, waitOwn, waitLead: listOf ? waitLead : null, rowWaitLead: listOf ? rowListWait : null };
     if (!short && listWaitLead(line)) waitLead = hit;
+    if (!short && listWaitLead(line)) { rowWait = hit; rowListWait = hit; }
   }
   flushBlock();
   for (const window of windows) if (window.block) { window.terms = new Set(contentTerms(window.hit.line)); window.ctx = new Set(); }
@@ -491,13 +547,22 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
           const rarest = terms => terms.filter(term => pack.df.has(term)).sort((a, b) => idf(b) - idf(a) || a.localeCompare(b))[0];
           const topic = rarest(ownTerms) ?? rarest(queryTerms);
           const topicBoost = topic === undefined || queryTerms.length < 2 ? 0 : HEADING_TOPIC_WEIGHT * idf(topic);
-          for (const { hit, terms, headTerms, ctx, head, conditional, addOn, block, leadSize } of pack.windows) {
+          // R29-2: the row topic is the rarest own question word (no number, no frame or member word) that a wait-list row of this pack prints. Rows
+          // that print it are marked waitRow, with their lead, so chat can keep one when other lines fill the budget (keepWaitRow).
+          // #623 review: the row topic is the question's own topic word, never a fallback to another own word ("surgery" when "knee" is in no wait row).
+          // It is the rarest own word (no number, no frame or member word); a word the pack never prints counts as rarest, so an unprinted topic
+          // marks nothing. If no wait-list row prints it, no row is marked.
+          const ownTopic = ownTerms.filter(term => !/\d/.test(term) && !ROW_SKIP.has(term)).sort((a, b) => idf(b) - idf(a) || a.localeCompare(b))[0];
+          const rowTopic = ownTopic !== undefined && pack.windows.some(window => window.waitRow && window.terms.has(ownTopic)) ? ownTopic : undefined;
+          const leadView = lead => ({ chunkId: lead.chunkId, versionId: link.versionId, holdingId, page: lead.page, line: lead.line, excluded: isExclusionText(lead.line), ...(pack.conditionalLines.has(lead.line) ? { conditional: true } : {}), ...(pack.addOnLines.has(lead.line) ? { addOn: true } : {}), ...(pack.variantPages.has(lead.page) ? { variantPage: true } : {}) });
+          for (const { hit, terms, headTerms, ctx, head, conditional, addOn, block, leadSize, waitRow } of pack.windows) {
             // C: a conditional window stays a candidate and is sent; it is marked so chat labels it as another plan's or an add-on's text.
             // Rejected alternative: dropping it dropped the evidence of rows that need the add-on or Select text (g19, dg19, x091, x092, x096).
             // A block is scored with its lead-in's length, so its short rows (mostly numbers and labels) do not dilute the lead-in's terms.
             const own = block ? bm25For(terms, leadSize) : headTerms ? Math.max(bm25(terms), bm25(headTerms)) : bm25(terms);
             const score = own + (ctx ? CTX_WEIGHT * ctxScore(terms, ctx) : 0) + (head?.has(topic) && terms.has(topic) ? topicBoost : 0);
-            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true, addOn: addOn === true, variantPage: pack.variantPages.has(hit.page) });
+            const row = rowTopic !== undefined && waitRow !== undefined && terms.has(rowTopic) ? { waitRow: rowTopic, ...(waitRow.lead ? { lead: leadView(waitRow.lead) } : {}) } : {};
+            if (score > 0) candidates.push({ hit, versionId: link.versionId, holdingId, order: candidates.length, score, conditional: conditional === true, addOn: addOn === true, variantPage: pack.variantPages.has(hit.page), ...row });
           }
           continue;
         }
@@ -519,12 +584,12 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       if (ranked) {
         candidates.sort((a, b) => b.score - a.score || a.order - b.order);
         const seenRanked = new Set();
-        for (const { hit, versionId, holdingId, score, conditional, addOn, variantPage } of candidates) {
+        for (const { hit, versionId, holdingId, score, conditional, addOn, variantPage, waitRow, lead } of candidates) {
           if (found.length >= limit) break;
           const key = lineDedupeKey(hit.line);
           if (seenRanked.has(key)) continue;
           seenRanked.add(key);
-          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}), ...(addOn ? { addOn: true } : {}), ...(variantPage ? { variantPage: true } : {}), ...alsoOf(hit.line, holdingId) });
+          found.push({ chunkId: hit.chunkId, versionId, holdingId, page: hit.page, line: hit.line, excluded: isExclusionText(hit.line), floor: clearsRelevanceFloor(question, hit.line), score, ...(conditional ? { conditional: true } : {}), ...(addOn ? { addOn: true } : {}), ...(variantPage ? { variantPage: true } : {}), ...alsoOf(hit.line, holdingId), ...(waitRow ? { waitRow } : {}), ...(lead ? { lead: { ...lead, ...alsoOf(lead.line, holdingId) } } : {}) });
         }
         return found;
       }
