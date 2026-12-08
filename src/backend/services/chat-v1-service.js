@@ -1892,7 +1892,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // The lead and the claim line come from the final card verdict. A code verdict carries its own rule result; any other evidence-backed answer to a verdict question
               // is `depends` (a model answer or an insurer quote never backs a Yes or No). The model headline is not used then, so the headline is the first sentence of the body.
               // EXCL9: the clause rule names the printed clause, its page, tier and anchor; guard C9 lets it back Yes / No only when the card shows that clause.
-              const clauseRule = clauseHit ? { ruleResultId: `clause_verdict:${createHash('sha256').update(clauseHit.clause).digest('hex').slice(0, 16)}`, verdict: clauseHit.verdict, values: [],
+              const clauseRule = clauseHit ? { ruleResultId: `clause_verdict:${createHash('sha256').update(clauseHit.clause).digest('hex').slice(0, 16)}`, verdict: clauseHit.verdict, ...(clauseHit.limit ? { limit: clauseHit.limit } : {}), values: [],
                 inputs: [{ ...(clauseHit.factId ? { factId: clauseHit.factId } : {}), tier: clauseHit.tier, status: 'extracted_unverified', basis: 'printed_clause', page: clauseHit.page, anchor: clauseHit.anchor, clause: clauseHit.clause }] } : null;
               const verdictRules = codeVerdict ? [codeVerdict.ruleResult] : clauseRule ? [clauseRule]
                 : (verdictAsk || limitDepends) && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];

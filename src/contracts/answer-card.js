@@ -11,6 +11,12 @@ export const ANSWER_CARD_VERDICT_LEADS = Object.freeze({
   partly_covered: 'Depends - check with your insurer.',
   depends: 'Depends - check with your insurer.',
 });
+// #570: the limit class of a limit answer ("Is there a room rent limit?", "Does a co-payment apply?"). Optional and additive: `verdict` and its
+// lead stay as they are, and a reader that knows `limit` reads it first. 'applies' (a printed cap or co-payment applies) pairs only with `covered`
+// ("Yes."); 'none' (no limit or no co-payment for you) pairs only with `not_covered` ("No."). Absent on every other card. WHY a field and not new
+// verdict classes: chat_turns.verdict is CHECK-constrained to the five classes (migration 080) and guard C9 keys on covered / not_covered.
+export const ANSWER_CARD_LIMIT_CLASSES = Object.freeze(['applies', 'none']);
+export const ANSWER_CARD_LIMIT_VERDICT = Object.freeze({ applies: 'covered', none: 'not_covered' });
 // FOR LEGAL REVIEW: the one fixed line added to a claim-shaped verdict answer. It is the only value `card.claimNote` may hold, so the
 // 280-character explanation cut can never drop it from the card.
 export const FINAL_CLAIM_DECISION_LINE = "The final claim decision is your insurer's.";
@@ -72,6 +78,8 @@ export function validateAnswerCardShape(card) {
   if (!isString(card.explanation)) errors.push('explanation');
   else if (card.explanation.length > L.explanation) errors.push('explanation_too_long');
   if (card.ruleResultId != null && !isString(card.ruleResultId)) errors.push('rule_result_id');
+  // Optional: a limit class only on the verdict it pairs with (#570).
+  if (card.limit !== undefined && (!ANSWER_CARD_LIMIT_CLASSES.includes(card.limit) || ANSWER_CARD_LIMIT_VERDICT[card.limit] !== card.verdict)) errors.push('limit');
   // Optional: present only on a claim-shaped verdict answer, and then exactly the fixed line (no model or caller text can ride in this field).
   if (card.claimNote !== undefined && card.claimNote !== FINAL_CLAIM_DECISION_LINE) errors.push('claim_note');
 

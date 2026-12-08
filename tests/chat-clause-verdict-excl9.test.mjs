@@ -38,6 +38,8 @@ async function run(row, env) {
     r = await chat.ask(row.q, row.body ?? {});
   }
   const a = r.answer ?? {};
+  // #570: no row here is a limit question, so no card carries a limit class.
+  assert.equal(Object.hasOwn(a.card ?? {}, 'limit'), false, `unexpected card.limit ${a.card?.limit}`);
   return { verdict: a.card?.verdict ?? null, rule: a.card?.ruleResultId ?? null, reply: String(a.answer ?? '') };
 }
 
@@ -110,6 +112,8 @@ const askService = async ({ pages, env, question, pick, answer, ownFacts = [] })
   const chat = tree.createChat({ pages, ownFacts, agent, env });
   const r = await chat.ask(question);
   const a = r.answer ?? {};
+  // #570: no row here is a limit question, so no card carries a limit class.
+  assert.equal(Object.hasOwn(a.card ?? {}, 'limit'), false, `unexpected card.limit ${a.card?.limit}`);
   return { verdict: a.card?.verdict ?? null, rule: a.card?.ruleResultId ?? null, reply: String(a.answer ?? '') };
 };
 

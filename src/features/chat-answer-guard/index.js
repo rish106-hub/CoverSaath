@@ -165,6 +165,8 @@ function runChecks(card, evidence, ruleResults, mode, contacts) {
   const rule = card.ruleResultId != null && Object.hasOwn(ruleResults ?? {}, card.ruleResultId) ? ruleResults[card.ruleResultId] : null;
   if (!NO_RULE_VERDICTS.has(card.verdict) && !rule) failed.add(GUARD_CHECK_IDS.verdict);
   if (rule && rule.verdict != null && rule.verdict !== card.verdict) failed.add(GUARD_CHECK_IDS.verdict);
+  // #570: a limit class is code's like the verdict: the card carries one only when its backing rule result names the same one.
+  if (card.limit !== undefined && (!rule || rule.limit !== card.limit)) failed.add(GUARD_CHECK_IDS.verdict);
 
   // C5 / C6 / C7
   const texts = cardTexts(card);
@@ -257,6 +259,8 @@ function downgradeIfUnverified(card, ruleResults, evidence = {}) {
   }
   const downgradedFactIds = [...new Set(unverified.map((i) => i?.factId).filter((id) => typeof id === 'string' && id.length > 0))];
   const next = { ...card, verdict: 'depends' };
+  // #570: a Depends card never carries a limit class.
+  delete next.limit;
   const rewritten = rewriteLead(card.answer, card.verdict, 'depends');
   if (rewritten !== card.answer) next.answer = rewritten;
   if (downgradedFactIds.length > 0) next.actions = withConfirmAction(card, downgradedFactIds[0]);

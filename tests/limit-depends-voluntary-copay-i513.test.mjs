@@ -54,6 +54,7 @@ test('I513-Q07-R2 service: voluntary co-pay + own schedule copay 0% gives No.', 
   });
   assert.equal(lead(out.answer), 'no');
   assert.equal(out.card?.verdict, 'not_covered');
+  assert.equal(out.card.limit, 'none'); // #570: this No means no co-payment for you, not "not covered"
   assert.ok(out.answer.includes("The wording's co-payment (page 20) applies only if you opted for it, and your policy schedule shows none."), out.answer);
 });
 

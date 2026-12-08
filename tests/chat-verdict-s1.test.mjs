@@ -105,6 +105,7 @@ test('pin 4 arm B (verdict facts + clock): the room row is the worked example; m
   assert.equal(card.answer, expected);
   assert.equal(card.verdict, 'covered');
   assert.match(card.ruleResultId, /^fact_verdict:/);
+  assert.equal(Object.hasOwn(card, 'limit'), false); // #570: a fact verdict never carries a limit class
   assert.equal(card.claimNote, CLAIM_LINE);
   assert.equal(card.headline, 'Your room rent is covered at actuals, so there is no per-day cap on the room.');
   assert.deepEqual({ tier: card.sources[0].tier, status: card.sources[0].status, page: card.sources[0].page, quote: card.sources[0].quote, label: card.sources[0].label },
