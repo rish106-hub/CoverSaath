@@ -50,7 +50,7 @@ const FACT_REDACTION = `epistemic_state = 'unknown', value_json = NULL, source_p
 export class ErasureRepository {
   constructor(database, {
     clock = () => new Date(), audit, consents, documents, profileAnswers, userData, appEvents, policyStructuring = null, clauses = null,
-    maxCases = MAX_CASES_PER_ERASURE,
+    maxCases = MAX_CASES_PER_ERASURE, restoreLedger = null,
   } = {}) {
     this.maxCases = maxCases;
     this.database = database;
@@ -63,6 +63,7 @@ export class ErasureRepository {
     this.appEvents = appEvents;
     this.policyStructuring = policyStructuring;
     this.clauses = clauses;
+    this.restoreLedger = restoreLedger;
     this.foreignKeys = new Map();
   }
 
@@ -233,6 +234,8 @@ export class ErasureRepository {
       // 7. The household tombstone, the ledger and the audit event.
       await db.run(`UPDATE households SET display_name = ?, status = 'closed', updated_at = ? WHERE id = ?`, [ERASED_NAME, at, householdId]);
       await this.#ledger(ctx, 'household', householdId);
+      // Same transaction: an erasure never commits without its restore-ledger row when the ledger is on (null = off).
+      await this.restoreLedger?.record({ kind: 'household', resourceId: householdId, reason: ctx.reason, at: ctx.at });
       await this.#auditEvent(ctx, { action: 'household.erased', resourceType: 'household', resourceId: householdId });
 
       // 8. Rows nothing refers to any more.
