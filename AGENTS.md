@@ -26,6 +26,7 @@
 - Product behaviour, plan and acceptance criteria: `docs/PLAN.md`. The older product answers (the former working and building folders) and the other removed docs are in git history: `git show pre-cleanup-2026-12:<path>` (commit 47cfdfa1b73310f4dfdfecf582577af468fc7bc5; the tag is local until pushed).
 - Architecture and decisions: `docs/STATE.md` (Architecture).
 - Operations and recovery: `docs/STATE.md` (Ops essentials) and `docs/reference/runbooks/`.
+- Privacy operations (processor register, incident response, restore ledger, vendor requests): `docs/privacy/`.
 - Active risky work: `docs/PLAN.md`.
 - Executable truth: tests, contracts, migrations, CI and runtime configuration.
 - No capacity numbers exist. Do not make scale claims without measured workload evidence.
