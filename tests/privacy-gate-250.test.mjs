@@ -7,7 +7,7 @@ import { gateText, PRIVACY_EVIDENCE_GATE_VERSION } from '../src/features/ai-anal
 const gate = text => gateText(text, { knownIdentifiers: [] }).text;
 const digitRuns = text => text.replace(/<[A-Z_]+_\d+>/g, '').match(/\d+/g) ?? [];
 
-test('gate version is v13', () => assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v13'));
+test('gate version is v14', () => assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v14'));
 
 test('UHID with spaced hyphens is fully masked', () => {
   assert.deepEqual(digitRuns(gate('UHID 2345 - 6789 - 0123 admitted')), []);

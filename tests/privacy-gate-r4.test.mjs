@@ -37,9 +37,9 @@ function assertNoFragments(label, body, fragments) {
   for (const fragment of fragments) assert.ok(!body.includes(fragment), `${label}: "${fragment}" survived in ${body}`);
 }
 
-test('gate version is v13', () => {
-  assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v13');
-  assert.equal(toModel('Room rent limit is 5000.').audit.gateVersion, 'knowvia-privacy-evidence-v13');
+test('gate version is v14', () => {
+  assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v14');
+  assert.equal(toModel('Room rent limit is 5000.').audit.gateVersion, 'knowvia-privacy-evidence-v14');
 });
 
 test('N1: whitespace runs do not defeat identifier detection (storage and model)', () => {
