@@ -1958,10 +1958,12 @@ export function createChatTokenScope() {
 const PLACEHOLDER_KINDS = ['PERSON', 'NAME', 'IDENTIFIER', 'ID', 'PHONE', 'EMAIL', 'ADDRESS', 'DOB', 'GOV_ID', 'HEALTH_ID', 'HEALTH', 'PAN',
   'PASSPORT', 'BANK', 'UPI', 'NUMBER', 'ENCODED'];
 const LEFTOVER_CHAT_TOKEN = new RegExp(`\\{\\{[^{}]*\\}\\}|(?<![\\p{L}\\p{N}])(?:passage_)?(?:${PLACEHOLDER_KINDS.join('|').toLowerCase()})_\\d+(?![\\p{N}])|<[a-z_]+:[0-9a-f]{16}>`, 'iu');
-// T2 re-review F3: an upper-case token kind with a spaced, hyphen or no separator before its index ("PERSON 2", "PERSON-2", "PERSON2",
-// "[PERSON 2]") is a mangled token, not text. Case-sensitive, so ordinary text ("Person 2 of the policy", "person 2") passes.
-const LEFTOVER_UPPER_TOKEN = new RegExp(`(?<![\\p{L}\\p{N}])(?:PASSAGE_)?(?:${PLACEHOLDER_KINDS.join('|')})[\\s_-]*\\d+(?![\\p{N}])`, 'u');
-const LEFTOVER_BRACKET_TOKEN = new RegExp(`\\[\\s*(?:PASSAGE_)?(?:${PLACEHOLDER_KINDS.join('|')})[\\s_-]*\\d+\\s*\\]`, 'u');
+// T2 re-review F3: an upper-case person or identifier token kind with a spaced, hyphen or no separator before its index ("PERSON 2",
+// "PERSON-2", "PERSON2", "[PERSON 2]") is a mangled token, not text. Case-sensitive, so ordinary text ("Person 2 of the policy",
+// "person 2") passes. Only PERSON, NAME and IDENTIFIER: upper-case insurer lists print other kind words before a number ("14 BED PAN 33").
+const UPPER_TOKEN_KINDS = 'PERSON|NAME|IDENTIFIER';
+const LEFTOVER_UPPER_TOKEN = new RegExp(`(?<![\\p{L}\\p{N}])(?:PASSAGE_)?(?:${UPPER_TOKEN_KINDS})[\\s_-]*\\d+(?![\\p{N}])`, 'u');
+const LEFTOVER_BRACKET_TOKEN = new RegExp(`\\[\\s*(?:PASSAGE_)?(?:${UPPER_TOKEN_KINDS})[\\s_-]*\\d+\\s*\\]`, 'u');
 // T2 re-review F2: no leading zero, so "{{PERSON_02}}" is never read as the exempt {{PERSON_2}} and fails closed.
 const WELL_FORMED_PERSON = /\{\{PERSON_([1-9]\d*)\}\}/g;
 export function hasUnresolvedPlaceholder(text, { tokenScope = null } = {}) {

@@ -893,7 +893,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // Model calls that really ran (modelAnswer counts them; null means the model was never reached). Counts for the meta event only.
   const modelCalls = result => result?.calls ?? 0;
   // The reason a failed digest call gives chat, from the closed set the meta event allows.
-  const DIGEST_FAIL_REASONS = new Map([['numbers_unverified', 'numbers_unverified'], ['budget_refused', 'budget_refused'], ['provider_failure', 'provider_failure'], ['consent_required', 'consent_required'], ['CONSENT_REQUIRED', 'consent_required']]);
+  const DIGEST_FAIL_REASONS = new Map([['numbers_unverified', 'numbers_unverified'], ['placeholder_unresolved', 'placeholder_unresolved'], ['budget_refused', 'budget_refused'], ['provider_failure', 'provider_failure'], ['consent_required', 'consent_required'], ['CONSENT_REQUIRED', 'consent_required']]);
 
   // W2 spec D3 to D6. One model call over the selected digest lines (labelled, gated, numbers re-checked in modelAnswer). Accepted only when the
   // model answered, cited a digest line or fact, did not rest on nothing, and the guard releases the card; the card's evidence is the verbatim quote of

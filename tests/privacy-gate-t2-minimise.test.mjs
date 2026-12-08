@@ -103,26 +103,23 @@ test('AAD-022 shape: a spaced 12-digit run after a reference label stays a GOV_I
   assert.equal(await household('Ref: 2345 6789 0124'), 'Ref: {{GOV_ID_1}}');
 });
 
-// Residuals (design §4), pinned as documented leaks: each asserts today's output. A change here needs the residual table updated.
+// Residuals (design §4): documented leaks, open on #581.
 // B02/B50 lower-case names; B24 label and relation split with a member first name (owner O6); B07 stop word; B09 two-word floor;
 // B16 no separator after "practitioner"; A13 dash plus space; A14 glued label; A18 digits-only id before a digit; A24 6-digit floor.
 const RESIDUALS = [
-  ["B02","treating doctor anil kapoor advised surgery.","none","treating doctor anil kapoor advised surgery."],
-  ["B50","Doctor Anil kapoor","none","Doctor Anil kapoor"],
-  ["B24","patient Anil Kapoor admitted","members","patient {{PERSON_1}} Kapoor admitted"],
-  ["B07","Witness Signature Ravi Kumar","none","Witness Signature Ravi Kumar"],
-  ["B09","Surgeon Kapoor operated on my mother.","none","Surgeon Kapoor operated on my mother."],
-  ["B16","general practitioner Anil Kapoor","none","general practitioner Anil Kapoor"],
-  ["A13","Ref: CLM– 2023–7781","none","Ref: CLM– 2023–7781"],
-  ["A14","Ref.No.CLM20237781","none","Ref.No.CLM20237781"],
-  ["A18","Ref No 44556677 2 pages","none","Ref No 44556677 2 pages"],
-  ["A24","claim reference 778812","none","claim reference 778812"],
+  ["B02", "treating doctor anil kapoor advised surgery.", "none"],
+  ["B50", "Doctor Anil kapoor", "none"],
+  ["B24", "patient Anil Kapoor admitted", "members"],
+  ["B07", "Witness Signature Ravi Kumar", "none"],
+  ["B09", "Surgeon Kapoor operated on my mother.", "none"],
+  ["B16", "general practitioner Anil Kapoor", "none"],
+  ["A13", "Ref: CLM– 2023–7781", "none"],
+  ["A14", "Ref.No.CLM20237781", "none"],
+  ["A18", "Ref No 44556677 2 pages", "none"],
+  ["A24", "claim reference 778812", "none"],
 ];
-for (const [id, input, who, expected] of RESIDUALS) {
-  test(`residual ${id} (documented leak, not fixed in T2): ${JSON.stringify(input)}`, async () => {
-    assert.equal(await household(input, who === 'members' ? MEMBERS : []), expected);
-  });
-}
+// Never pinned as shown: each residual is an open todo on #581, with no assertion on today's output.
+for (const [id, input] of RESIDUALS) test.todo(`residual ${id} (documented leak, open on #581): ${JSON.stringify(input)}`);
 
 // T2c release check (§7.2). Fix round 1 (F-R1) catches a bare token kind with an index in single or unbalanced brackets, so "{PERSON_1}" and
 // "[PERSON_1" moved from the §7.2 pass list to the fail list.
@@ -130,7 +127,9 @@ const MUST_FAIL = ['{{PERSON_2}} is covered', 'see {{ PERSON_7 }}', '｛｛PERSO
   // Re-review F3: upper-case spaced, hyphen and joined forms.
   'PERSON 2', 'PERSON-2', 'PERSON2', '[PERSON 2]', 'PERSON__2'];
 const MUST_PASS = ['Knee replacement is covered after 24 months.', '[member:spouse] is covered', 'that member is listed', 'Room rent up to 1% of the sum insured.', 'Stay < 24 hours > day care', 'Section 4.2 {a} applies', 'a { b } c', '',
-  'Person 2 of the policy', 'person 2', 'Room 2'];
+  'Person 2 of the policy', 'person 2', 'Room 2',
+  // An upper-case non-payable item list (insurer wording): only PERSON, NAME and IDENTIFIER count in the upper-case form.
+  '14 BED PAN 33 EXPENSES RELATED TO PRESCRIPTION ON DISCHARGE'];
 for (const text of MUST_FAIL) test(`release check flags ${JSON.stringify(text)}`, () => { assert.equal(hasUnresolvedPlaceholder(text), true); });
 for (const text of MUST_PASS) test(`release check passes ${JSON.stringify(text)}`, () => { assert.equal(hasUnresolvedPlaceholder(text), false); });
 
