@@ -4,6 +4,12 @@ Condensed 2026-12-01 from `docs/exec-plans/active/roadmap-2026-12.md` (PR #337, 
 
 Binding rules: `AGENTS.md` invariants. Code decides consent, eligibility, money and release; model output is only `extracted_unverified`, `conflicting` or `unknown`; privacy gate and current exact consent before every provider call; new sensitive stores are sealed, have RLS and an erasure path; synthetic data everywhere outside production; all consent, health and legal wording is a draft FOR LEGAL REVIEW. Synthetic example family: Ravi Verma (self), Asha (spouse), Kabir (son), Sunita (mother).
 
+## Next: B2C ledger 2027 (approved 2026-12-08)
+
+- **Plan:** `docs/ledger/plan-2027.md` (Parts A-F: facts, rationale framework, modules M0-M8, data inventory, claim engine v2, board).
+- **Ledger:** `docs/ledger/` (one file per module) and the Claude Doc https://claude.ai/artifact/SryM1esM7vcwR3rgGb9jtg.
+- **Board:** https://github.com/users/rish106-hub/projects/6. Review R 1-17 Jan 2027; MS1 7 Feb, MS2 28 Feb, MS3 21 Mar, MS4 11 Apr, MS5 2 May.
+
 ## 0. Now: launch 2026-12-07 with accurate chat (2026-12-05)
 
 - **Goal:** the G3 chat gate (#418) reaches 85% strict on the 210-row E2E set with 0 wrong Yes/No. It is at 49% offline today.
