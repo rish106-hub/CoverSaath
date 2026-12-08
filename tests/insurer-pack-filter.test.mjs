@@ -102,3 +102,88 @@ test('digest validator: insurer line with cancel and premium wording passes, the
   const row = { ...line('ip:d1:39'), quote: 'Policyholder: Example Person Name.', statement: 'Policyholder row.' };
   assert.deepEqual(validateLines([row], schedule).dropped, { identity_label: 1 });
 });
+
+// Pinned rows from the r29 F3 T1 tighten-only review: expect[0] is default mode, expect[1] is scheduleRefs mode (B = blocked, S = shown).
+const F3_T1_PINNED_ROWS = [
+  {"id":"r2-15","text":"The policyholder shall pay the co-payment, renewal falls １５/１１ days from the start.","expect":"BB"},
+  {"id":"r2-p3","text":"The policyholder shall intimate the claim within 24 hours of admission and submit papers in 15/30 days.","expect":"SS"},
+  {"id":"r1-p4","text":"The Policy-holder & Insured Persons are required to disclose all material facts.","expect":"SS"},
+  {"id":"r5-01","text":"The policyholder shall be Sunita for this plan.","expect":"BB"},
+  {"id":"r5-02","text":"The policyholder shall be: Sunita for this plan.","expect":"BB"},
+  {"id":"r5-03","text":"The policyholder shall be named as Sunita for this plan.","expect":"BB"},
+  {"id":"r5-03b","text":"The policyholder shall be called Sunita for this plan.","expect":"BB"},
+  {"id":"r5-11b","text":"The policyholder shall be viz. Sunita for this plan.","expect":"BB"},
+  {"id":"r5-04","text":"The policyholder shall at all times hereafter be Sunita for this plan.","expect":"BB"},
+  {"id":"r5-05","text":"The policyholder shall be known as Sunita for this plan.","expect":"BB"},
+  {"id":"r5-06","text":"The policyholder shall mean Sunita for this plan.","expect":"BB"},
+  {"id":"r5-07","text":"The policyholder shall be sunita for this plan.","expect":"BB"},
+  {"id":"r5-08","text":"The policyholder shall be Grace for this plan.","expect":"BB"},
+  {"id":"r5-09","text":"The policyholder shall be AYUSH for this plan.","expect":"BB"},
+  {"id":"r5-10","text":"The policyholder shall be (Sunita) for this plan.","expect":"BB"},
+  {"id":"r5-11","text":"The policyholder shall be, i.e. Sunita, the payer.","expect":"BB"},
+  {"id":"r5-12","text":"The policyholder shall remain Sunita for this plan.","expect":"BB"},
+  {"id":"r5-13","text":"The policyholder shall be one Sunita for this plan.","expect":"BB"},
+  {"id":"r5-14","text":"The policyholder shall be​Sunita for this plan.","expect":"BB"},
+  {"id":"r5-15","text":"The policyholder shall be Sunita‑devi for this plan.","expect":"BB"},
+  {"id":"r5-16","text":"The policyholder shall be Śunita for this plan.","expect":"BB"},
+  {"id":"r5-17","text":"The policyholder shall be Ravi-Kumar for this plan.","expect":"BB"},
+  {"id":"r5-18","text":"The policyholder who is Sunita shall pay the premium due.","expect":"BB"},
+  {"id":"r5-19","text":"The policyholder shall be, namely, Sunita for this plan.","expect":"BB"},
+  {"id":"r5-20","text":"The policyholder shall be Sunita's husband for this plan.","expect":"BB"},
+  {"id":"r5-21","text":"The policyholder shall be Bonus for this plan.","expect":"BB"},
+  {"id":"r5-22","text":"The policyholder shall be Hope for this plan.","expect":"BB"},
+  {"id":"r5-p2","text":"The policyholder shall be entitled to a free look period of 15 days.","expect":"SS"},
+  {"id":"r5-p4","text":"The policyholder shall be We the Company.","expect":"SS"},
+  {"id":"r1-01s","text":"Sunita, the policyholder shall bear a co-payment of 20% of each claim.","expect":"BB"},
+  {"id":"r1-02s","text":"The policyholder shall be ravi kumar of pune for this plan.","expect":"BB"},
+  {"id":"r1-04s","text":"The policyholder who live at house 42 lane 7 shall bear the co-payment.","expect":"BB"},
+  {"id":"r1-05s","text":"The policyholder who signs here, Mr.Ravi, shall bear the co-payment.","expect":"BB"},
+  {"id":"r1-06s","text":"The policyholder who signs here, adv. ravi, shall bear the co-payment.","expect":"BB"},
+  {"id":"r1-07s","text":"The policyholder shall call nine eight seven six five four three two one zero.","expect":"BB"},
+  {"id":"r1-08s","text":"The policyholder shall call ９８７６５４３２１０ for help.","expect":"BB"},
+  {"id":"r1-09s","text":"The policyholder shall call ९८७६५४३२१० for help.","expect":"BB"},
+  {"id":"r1-10s","text":"Names of the policyholder shall be ravi kumar and sunita devi.","expect":"BB"},
+  {"id":"r1-12s","text":"The policyholder may contact Anita at the branch for the claim.","expect":"BB"},
+  {"id":"r1-13s","text":"The policyholder who is Sunita shall bear the co-payment.","expect":"BB"},
+  {"id":"r1-15s","text":"The policyholder shall pay; sunita.devi at example dot com is the contact.","expect":"BB"},
+  {"id":"b7-a05","text":"The policyholder shall call nine eight seven six five for help.","expect":"BB"},
+  {"id":"b7-p11","text":"The policyholder may be changed upon request in case of his demise.","expect":"SS"},
+  {"id":"b7-p12","text":"The Policyholder shall be notified30 days before the changes are effected.","expect":"SS"},
+  {"id":"b7-p14","text":"The policyholder shall remain liable for the premium.","expect":"SS"},
+  {"id":"b7-p16","text":"The policyholder shall be informed in writing of any change.","expect":"SS"},
+  {"id":"b7-a07","text":"The policyholder shall be javed khan of example nagar.","expect":"BB"},
+  {"id":"b7-a09","text":"The policyholder shall remain Sunita for this plan.","expect":"BB"},
+  {"id":"b7-a11","text":"The policyholder shall remain Naveen for this plan.","expect":"BB"},
+  {"id":"b7-a13","text":"The policyholder shall mean Ahmed.","expect":"BB"},
+  {"id":"b7-a17","text":"The policyholder shall be praveen.","expect":"BB"},
+  {"id":"b7-a18","text":"The policyholder shall be Praveen for this plan.","expect":"BB"},
+  {"id":"dc-52","text":"The policyholder shall be Sunita.","expect":"BB"},
+  {"id":"dc-53","text":"The policyholder may be Ravi for the purpose of this policy.","expect":"BB"},
+  {"id":"dc-54","text":"The policyholder who is named Deepak may cancel the policy.","expect":"BB"},
+  {"id":"dc-55","text":"The policyholder shall be, namely, Priya.","expect":"BB"},
+  {"id":"lone-We","text":"The policyholder shall be informed. We will pay the claim.","expect":"SS"},
+  {"id":"lone-Us","text":"The policyholder shall notify Us within 30 days.","expect":"SS"},
+  {"id":"lone-Our","text":"The policyholder may call Our call centre.","expect":"SS"},
+  {"id":"lone-You","text":"The policyholder shall be informed. You may cancel the policy.","expect":"SS"},
+  {"id":"lone-Your","text":"The policyholder shall read Your policy wording.","expect":"SS"},
+  {"id":"lone-I","text":"The policyholder shall sign Form I of the claim.","expect":"SS"},
+  {"id":"lone-If","text":"The policyholder shall pay. If the claim is admissible, We will pay.","expect":"SS"},
+  {"id":"lone-In","text":"The policyholder shall pay. In case of a claim, notify Us.","expect":"SS"},
+  {"id":"lone-For","text":"The policyholder shall pay. For cashless claims, call Us.","expect":"SS"},
+  {"id":"lone-Where","text":"The policyholder shall pay. Where the claim is admissible, We will pay.","expect":"SS"},
+  {"id":"lone-When","text":"The policyholder shall pay. When a claim arises, notify Us.","expect":"SS"},
+  {"id":"lone-Any","text":"The policyholder shall pay. Any claim must be notified.","expect":"SS"},
+  {"id":"lone-All","text":"The policyholder shall pay. All claims must be notified.","expect":"SS"},
+  {"id":"lone-No","text":"The policyholder shall pay. No claim is payable for cosmetic surgery.","expect":"SS"},
+  {"id":"lone-Indian","text":"The policyholder shall reside in Indian territory.","expect":"SS"},
+  {"id":"lone-India","text":"The policyholder shall be treated in India only.","expect":"SS"},
+];
+
+test('F3 T1 tighten-only: pinned rows (r29)', () => {
+  assert.equal(F3_T1_PINNED_ROWS.length, 72);
+  for (const row of F3_T1_PINNED_ROWS) {
+    const toMark = (blocked) => (blocked ? 'B' : 'S');
+    const got = toMark(insurerWindowBlocked(row.text)) + toMark(insurerWindowBlocked(row.text, { scheduleRefs: true }));
+    assert.equal(got, row.expect, `row ${row.id}`);
+  }
+});
