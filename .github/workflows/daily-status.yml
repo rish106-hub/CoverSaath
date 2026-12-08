@@ -1,0 +1,47 @@
+# Posts the end-of-day launch status to the public GitHub Project.
+# 18:45 UTC is 00:15 IST, so the default day (yesterday IST) is the day that just ended.
+# Needs the PROJECT_STATUS_TOKEN secret: the default workflow token cannot write user projects.
+name: Daily status
+
+on:
+  schedule:
+    - cron: "45 18 * * *"
+  workflow_dispatch:
+    inputs:
+      day:
+        description: IST day to report (YYYY-MM-DD). Empty means yesterday.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  post-status:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ secrets.PROJECT_STATUS_TOKEN }}
+    steps:
+      - name: Require the project status token
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret PROJECT_STATUS_TOKEN is empty. Add a token that can read the three repositories and write the project."
+            exit 1
+          fi
+
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 26
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+
+      # The day input goes through the environment so it is never parsed as shell code.
+      - name: Post end-of-day status
+        env:
+          REPORT_DAY: ${{ inputs.day }}
+        run: node scripts/status/daily-status.mjs --post ${REPORT_DAY:+--day "$REPORT_DAY"}
