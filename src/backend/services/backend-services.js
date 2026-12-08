@@ -50,6 +50,7 @@ import { createAnalyticsService } from './analytics-service.js';
 import { createPolicySlotService } from './policy-slot-service.js';
 import { createPaymentApplier } from './payment-apply.js';
 import { createPaymentWebhookService } from './payment-webhook-service.js';
+import { createRestoreLedger } from '../repositories/erasure-restore-ledger.js';
 import { PolicySlotRepository } from '../repositories/policy-slot-repository.js';
 
 // Document kinds that start a holding on upload (a policy wording or schedule).
@@ -232,7 +233,7 @@ export function createBackendServices(database, options = {}) {
   const sync = createSyncService({ database, access, userData, userDataRepository, app, repository: syncRepository, audit, columnCrypto, clock: options.clock, limits: options.syncLimits, limitStore });
 
   // Erasure of a case, member or household (S3). Reuses the document, run, structuring and clause erasure paths above.
-  const erasure = new ErasureRepository(database, { clock: options.clock, audit, consents, documents, profileAnswers, userData: userDataRepository, appEvents, policyStructuring, clauses });
+  const erasure = new ErasureRepository(database, { clock: options.clock, audit, consents, documents, profileAnswers, userData: userDataRepository, appEvents, policyStructuring, clauses, restoreLedger: createRestoreLedger(database, options.env ?? process.env) });
 
   const personRecordRepository = new PersonRecordRepository(database, { ...shared, households });
   // Holdings and memory (migrations 048-052). Behaviour behind them is off unless HOLDINGS_ENABLED is exactly "true".

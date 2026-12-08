@@ -1,4 +1,5 @@
 import { readDataEncryptionConfig } from '../backend/security/column-crypto.js';
+import { readRestoreLedgerConfig } from '../backend/repositories/erasure-restore-ledger.js';
 
 function boundedInteger(value, fallback, name, max) {
   if (value === undefined) return fallback;
@@ -168,6 +169,8 @@ export function readServerConfig(env = process.env) {
   readReferenceDataConfig(env);
   // Fails startup with a coded error when column encryption is required (production) and the key is missing or invalid.
   readDataEncryptionConfig(env);
+  // Fails startup when ERASURE_RESTORE_LEDGER_REQUIRED=true and the salt is missing or shorter than 32 characters.
+  readRestoreLedgerConfig(env);
   // Validated here so a bad poll interval stops startup; the worker reads it through readFssPollConfig.
   readFssPollConfig(env);
   return Object.freeze({

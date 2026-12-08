@@ -85,6 +85,7 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `provider_calls` | delete | - | Deleted by household erasure. Counts, a payload digest, usage and cost only; never a prompt or a response. |
 | `payment_events` | delete | - | Deleted by household erasure, before orders (migration 075). One row per accepted provider fact: Razorpay ids, amount, currency, enums and a body hash; never the raw body and no e-mail, phone, VPA or card field. Rows with no household (a signed event for an unknown order) hold ids and amounts only and are purged by age. Consent revocation does not erase them. FOR LEGAL REVIEW: retention of transaction records after erasure. |
 | `analytics_outbox` | delete | - | Deleted by household erasure. Allowlisted event names, closed-vocabulary properties and a salted hash only; unsent rows are also dropped when analytics consent ends. |
+| `erasure_restore_outbox` | ledger | - | Erasure-proof metadata, no personal data: a keyed hash (HMAC) of an erased household id, a closed kind and reason code, and a time. No household link, so it survives the erasure it records; kept as the restore ledger until the host shipper copies it to the off-database ledger and deletes it. |
 | `catalogue_reviews` | delete | - | Deleted. |
 | `catalogue_reviewer_grants` | delete | - | Deleted. |
 | `policies` | scrub_prune | policies | Insurer, number, dates cleared; deleted unless a fact or parameter record names the policy. |

@@ -88,6 +88,7 @@ export const DATA_STORES = Object.freeze([
   store('policy_slot_payments', 'delete', 'household_id = ?', null, 'Deleted by household erasure. Razorpay order and payment ids, the amount and status only; no card, UPI, bank or contact detail.'),
   store('payment_events', 'delete', 'household_id = ?', null, 'Deleted by household erasure, before orders (migration 075). One row per accepted provider fact: Razorpay ids, amount, currency, enums and a body hash; never the raw body and no e-mail, phone, VPA or card field. Rows with no household (a signed event for an unknown order) hold ids and amounts only and are purged by age. Consent revocation does not erase them. FOR LEGAL REVIEW: retention of transaction records after erasure.'),
   store('analytics_outbox', 'delete', 'household_id = ?', null, 'Deleted by household erasure. Allowlisted event names, closed-vocabulary properties and a salted hash only; unsent rows are also dropped when analytics consent ends.'),
+  store('erasure_restore_outbox', 'ledger', null, null, 'Keyed hashes of erased household ids, kind, reason code and time; no household link so it survives the erasure; deleted by the host shipper once copied to the off-database ledger.'),
   store('catalogue_reviews', 'delete', 'household_id = ?', null, 'Deleted.'),
   store('catalogue_reviewer_grants', 'delete', 'household_id = ?', null, 'Deleted.'),
   // Policies and evidence

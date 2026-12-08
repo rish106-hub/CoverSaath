@@ -1,0 +1,183 @@
+// B17 restore ledger: erasure writes a keyed-hash outbox row in its own transaction, the host shipper uploads and deletes
+// rows, and the re-apply script erases ledger matches after a restore. Synthetic data only.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFile } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { createDatabase } from '../src/backend/database/postgres/db.js';
+import { createBackendServices } from '../src/backend/services/index.js';
+import { createRetentionService } from '../src/backend/services/retention-service.js';
+import { restoreLedgerHash } from '../src/backend/repositories/erasure-restore-ledger.js';
+import { readServerConfig } from '../src/server/config.js';
+import { ERASED_NAME } from '../src/contracts/data-lifecycle.js';
+import { postgresTestOptions, useTestDatabase } from './support/postgres.mjs';
+import { seedWorld } from './support/postgres-fixtures.mjs';
+
+const run = promisify(execFile);
+const opts = postgresTestOptions();
+const SALT = 'restore-ledger-test-salt-0123456789abcdef';
+const SCRIPT = new URL('../scripts/restore-ledger-reapply.mjs', import.meta.url).pathname;
+const SHIPPER = new URL('../ops/aws/restore-ledger-ship.sh', import.meta.url).pathname;
+
+async function ledgerWorld(t, env = { ERASURE_RESTORE_LEDGER_SALT: SALT }) {
+  const handle = await useTestDatabase(t);
+  const db = createDatabase(handle.pool);
+  const services = createBackendServices(db, { env });
+  return { handle, db, services };
+}
+const outboxRows = db => db.many('SELECT * FROM erasure_restore_outbox ORDER BY id');
+const erase = (services, ids, reason = 'data_subject_request') => services.erasure.eraseHousehold({ householdId: ids.household, actor: { type: 'adult_user', id: ids.adult }, reason });
+
+test('L1 household erasure writes exactly one keyed-hash row and the table holds no household id column', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await erase(services, a);
+  const rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'household');
+  assert.equal(rows[0].reason, 'data_subject_request');
+  assert.equal(rows[0].id_hash, restoreLedgerHash(a.household, SALT));
+  assert.match(rows[0].id, /^rledger-/);
+});
+
+test('L9 the outbox columns are exactly id, kind, id_hash, reason, occurred_at', opts, async t => {
+  const { db } = await ledgerWorld(t);
+  const columns = (await db.many(`SELECT column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'erasure_restore_outbox' ORDER BY column_name`)).map(row => row.column_name);
+  assert.deepEqual(columns, ['id', 'id_hash', 'kind', 'occurred_at', 'reason']);
+});
+
+test('L2 retention-sweep household erasure writes a row with reason retention_expired', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  const sweep = createRetentionService({ database: db, erasure: services.erasure, appEvents: services.appEvents, userData: services.userDataRepository, documents: services.documents, retention: { inactiveHouseholdDays: 0 } });
+  const result = await sweep.sweep({ apply: true });
+  assert.equal(result.rules.inactiveHouseholds.applied, 1);
+  const rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].reason, 'retention_expired');
+  assert.equal(rows[0].id_hash, restoreLedgerHash(a.household, SALT));
+});
+
+test('L3 a failure after the ledger write rolls the row back with the erasure', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  const ledger = services.erasure.restoreLedger;
+  assert.ok(ledger);
+  const record = ledger.record.bind(ledger);
+  ledger.record = async args => { await record(args); throw new Error('boom'); };
+  await assert.rejects(erase(services, a), /boom/);
+  assert.equal((await outboxRows(db)).length, 0);
+  assert.equal((await db.one('SELECT status FROM households WHERE id = ?', [a.household])).status, 'active');
+});
+
+test('L4 salt unset and not required: erasure succeeds and writes no row', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  assert.equal(services.erasure.restoreLedger, null);
+  await erase(services, a);
+  assert.equal((await outboxRows(db)).length, 0);
+  assert.equal((await db.one('SELECT status FROM households WHERE id = ?', [a.household])).status, 'closed');
+});
+
+test('L5 startup config: required ledger needs a 32+ character salt; bad flag value is refused', () => {
+  const required = { ERASURE_RESTORE_LEDGER_REQUIRED: 'true' };
+  assert.throws(() => readServerConfig(required), { code: 'RESTORE_LEDGER_SALT_INVALID' });
+  assert.throws(() => readServerConfig({ ...required, ERASURE_RESTORE_LEDGER_SALT: 'x'.repeat(31) }), { code: 'RESTORE_LEDGER_SALT_INVALID' });
+  assert.doesNotThrow(() => readServerConfig({ ...required, ERASURE_RESTORE_LEDGER_SALT: 'x'.repeat(32) }));
+  assert.throws(() => readServerConfig({ ERASURE_RESTORE_LEDGER_REQUIRED: 'yes' }), { code: 'RESTORE_LEDGER_CONFIG_INVALID' });
+  assert.doesNotThrow(() => readServerConfig({}));
+});
+
+function ledgerDirectory(files) {
+  const dir = mkdtempSync(join(tmpdir(), 'restore-ledger-'));
+  for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, name), typeof body === 'string' ? body : JSON.stringify(body));
+  return dir;
+}
+const entryFor = (householdId, extra = {}) => ({ v: 1, kind: 'household', idHash: restoreLedgerHash(householdId, SALT), reason: 'data_subject_request', at: '2026-12-08T10:00:00.000Z', ...extra });
+const reapply = (handle, dir, ...flags) => run('node', [SCRIPT, '--ledger', dir, ...flags], {
+  env: { PATH: process.env.PATH, DATABASE_URL: handle.url, ERASURE_RESTORE_LEDGER_SALT: SALT },
+}).then(({ stdout }) => JSON.parse(stdout), error => { throw error; });
+
+test('L6 re-apply: dry run changes nothing, --apply erases only the matched household, repeat is idempotent', opts, async t => {
+  const { handle, db } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  const b = await seedWorld(handle.pool, 'b');
+  const dir = ledgerDirectory({ 'a.json': entryFor(a.household) });
+  const dry = await reapply(handle, dir);
+  assert.deepEqual(dry, { entries: 1, rejected: 0, unsupportedKind: 0, matched: 1, erased: 0, alreadyErased: 0, failed: 0, apply: false });
+  assert.equal((await db.one('SELECT status FROM households WHERE id = ?', [a.household])).status, 'active');
+  const applied = await reapply(handle, dir, '--apply', '--allow-development-key');
+  assert.equal(applied.erased, 1);
+  assert.equal(applied.failed, 0);
+  const closed = await db.one('SELECT status, display_name FROM households WHERE id = ?', [a.household]);
+  assert.deepEqual({ ...closed }, { status: 'closed', display_name: ERASED_NAME });
+  // The erasure scrubs members and may prune them: none may keep a name.
+  assert.ok((await db.many('SELECT display_name FROM household_members WHERE household_id = ?', [a.household])).every(row => row.display_name === ERASED_NAME));
+  assert.equal((await db.one('SELECT status FROM households WHERE id = ?', [b.household])).status, 'active');
+  const again = await reapply(handle, dir, '--apply', '--allow-development-key');
+  assert.equal(again.alreadyErased, 1);
+  assert.equal(again.erased, 0);
+});
+
+test('L7 re-apply counts bad entries and other kinds, and prints no id or hash', opts, async t => {
+  const { handle } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  const dir = ledgerDirectory({
+    'ok.json': entryFor(a.household),
+    'bad-hex.json': entryFor(a.household, { idHash: 'z'.repeat(64) }),
+    'case.json': entryFor('case-a', { kind: 'case' }),
+    'garbage.json': 'not json',
+  });
+  const { stdout } = await run('node', [SCRIPT, '--ledger', dir], { env: { PATH: process.env.PATH, DATABASE_URL: handle.url, ERASURE_RESTORE_LEDGER_SALT: SALT } });
+  const counts = JSON.parse(stdout);
+  assert.equal(counts.entries, 4);
+  assert.equal(counts.rejected, 2);
+  assert.equal(counts.unsupportedKind, 1);
+  assert.equal(counts.matched, 1);
+  assert.doesNotMatch(stdout, /[0-9a-f]{64}|household-a/);
+});
+
+// Shell stubs for docker and aws on PATH: they log argv; the docker stub serves the outbox rows.
+function shipperStubs({ rows, awsFailOnCall = 0 }) {
+  const dir = mkdtempSync(join(tmpdir(), 'ledger-stubs-'));
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(dir, 'rows.txt'), rows.join('\n'));
+  writeFileSync(join(bin, 'docker'), `#!/bin/sh\necho "docker $*" >> "${dir}/calls.log"\ncase "$*" in *SELECT*) cat "${dir}/rows.txt" ;; esac\n`);
+  writeFileSync(join(bin, 'aws'), `#!/bin/sh\ncat > /dev/null\necho "aws $*" >> "${dir}/calls.log"\nn=$(grep -c '^aws ' "${dir}/calls.log")\n[ "$n" -ne ${awsFailOnCall} ]\n`);
+  chmodSync(join(bin, 'docker'), 0o755);
+  chmodSync(join(bin, 'aws'), 0o755);
+  return { dir, bin, calls: () => readFileSync(join(dir, 'calls.log'), 'utf8').split('\n').filter(Boolean) };
+}
+const outboxLine = (n, extra = {}) => [extra.id ?? `rledger-00000000-0000-0000-0000-00000000000${n}`, 'household', String(n).repeat(64).slice(0, 64).replace(/[^0-9a-f]/g, 'a'), 'data_subject_request', '2026-12-08T10:00:00.000Z'].join('|');
+const ship = async stubs => {
+  try {
+    const { stdout } = await run('sh', [SHIPPER, 'db', 'user', 'name'], { env: { PATH: `${stubs.bin}:${process.env.PATH}`, BACKUP_BUCKET: 'test-bucket' } });
+    return { code: 0, stdout };
+  } catch (error) { return { code: error.code, stdout: error.stdout }; }
+};
+
+test('L8 shipper uploads each valid row then deletes it; a failed upload keeps its row; a bad row is skipped', async () => {
+  const good = shipperStubs({ rows: [outboxLine(1), outboxLine(2)] });
+  const ok = await ship(good);
+  assert.equal(ok.code, 0);
+  assert.match(ok.stdout, /restore-ledger ok: shipped=2 failed=0/);
+  assert.equal(good.calls().filter(line => line.startsWith('aws s3 cp - s3://test-bucket/erasure-ledger/api/rledger-')).length, 2);
+  assert.equal(good.calls().filter(line => line.includes('DELETE FROM erasure_restore_outbox')).length, 2);
+
+  const failing = shipperStubs({ rows: [outboxLine(1), outboxLine(2)], awsFailOnCall: 2 });
+  const partial = await ship(failing);
+  assert.equal(partial.code, 1);
+  assert.match(partial.stdout, /shipped=1 failed=1/);
+  const deletes = failing.calls().filter(line => line.includes('DELETE FROM'));
+  assert.equal(deletes.length, 1);
+  assert.ok(deletes[0].includes('rledger-00000000-0000-0000-0000-000000000001'));
+
+  const bad = shipperStubs({ rows: [outboxLine(1, { id: 'bad-id; DROP TABLE x' })] });
+  const refused = await ship(bad);
+  assert.equal(refused.code, 1);
+  assert.equal(bad.calls().filter(line => line.startsWith('aws ') || line.includes('DELETE FROM')).length, 0);
+});

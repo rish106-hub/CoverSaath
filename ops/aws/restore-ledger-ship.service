@@ -1,0 +1,10 @@
+[Unit]
+Description=Ship the CoverSaath erasure restore ledger to S3
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Same environment file as db-backup.service (docs/reference/runbooks/aws-ec2.md); see docs/privacy/restore-ledger.md.
+EnvironmentFile=/etc/coversaath-backup.env
+ExecStart=/opt/coversaath-backup/restore-ledger-ship.sh $DB_CONTAINER $DB_USER $DB_NAME

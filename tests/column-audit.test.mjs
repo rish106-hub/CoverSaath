@@ -59,6 +59,9 @@ const PLAIN = {
   analytics_outbox: {
     'closed vocabulary: allowlisted event name, a keyed hash of the household id and closed-vocabulary or bounded-count properties; never free text': ['event', 'distinct_id_hash', 'properties_json'],
   },
+  erasure_restore_outbox: {
+    'closed vocabulary and a keyed hash only, never an id or text': ['kind', 'id_hash', 'reason'],
+  },
   provider_calls: {
     'closed vocabulary: purpose, provider, model id and call status, no content': ['purpose', 'provider', 'model', 'status'],
     'gate counts only (gate version, slots, placeholders, reason-code count, bytes) and a sha256 of the redacted payload; never the payload': ['redaction_report_json', 'payload_sha256'],
