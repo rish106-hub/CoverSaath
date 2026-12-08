@@ -433,7 +433,7 @@ test('digest: facts-only turn tagged (mode digest, no digest id, facts used); no
   const md = digestMarkdown(s).join('\n'); assert.match(md, /incl facts-only/); assert.match(md, /2\/4 \(50%\)/);
 });
 test('digest fallback table lists every enum reason (zeros included) and off-enum reasons separately', () => {
-  assert.deepEqual(FALLBACK_REASONS, ['unknown', 'numbers_unverified', 'budget_refused', 'provider_failure', 'consent_required', 'no_digest', 'no_lines', 'guard', 'rests_on_nothing', 'deadline']);
+  assert.deepEqual(FALLBACK_REASONS, ['unknown', 'numbers_unverified', 'budget_refused', 'provider_failure', 'consent_required', 'no_digest', 'no_lines', 'guard', 'rests_on_nothing', 'deadline', 'placeholder_unresolved']);
   const s = digestSummary([
     { arm: 'digest', digest_served: false, fallback_reason: 'numbers_unverified' }, { arm: 'digest', digest_served: false, fallback_reason: 'rests_on_nothing' },
     { arm: 'digest', digest_served: false, fallback_reason: null }, { arm: 'digest', digest_served: false, fallback_reason: 'legacy_x' },

@@ -6,7 +6,7 @@ import { turnOutcome } from './chat-turn-outcome.js';
 import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
-import { gateText, gateTextForHousehold, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
+import { createChatTokenScope, gateText, gateTextForHousehold, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { resolveMembers } from '../../features/household-reasoning/index.js';
@@ -744,8 +744,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     if (!gateway?.enabled || !membersLoaded) return null;
     let memoLoad;
     const loader = () => (memoLoad ??= loadKnownIdentifiers(householdId));
+    // T2c: the question and every slot of this turn share one token numbering, so a slot's token never reuses an index the question
+    // minted for another value. Only the question's own PERSON tokens are ever rehydrated (question.rehydrate below).
+    const tokenScope = createChatTokenScope();
     let question;
-    try { question = await gateTextForHousehold(message, { householdId, loadKnownIdentifiers: loader }); } catch (error) {
+    try { question = await gateTextForHousehold(message, { householdId, loadKnownIdentifiers: loader, tokenScope }); } catch (error) {
       if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) return null;
       throw error;
     }
@@ -769,7 +772,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const addSlot = async ({ id, label, value, fact = null, checkFactIds = null }) => {
       const key = alias(householdId, id);
       aliasToFact.set(key, { fact, checkFactIds, text: value });
-      slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: (await gateTextForHousehold(value, { householdId, loadKnownIdentifiers: loader })).gated });
+      slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: (await gateTextForHousehold(value, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
     };
     for (const fact of relevant.slice(0, MAX_FACTS_TO_MODEL)) {
       const value = formatFactValue(fact.entry.type, fact.value);
@@ -788,7 +791,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         // A clause window read straight from the OCR text was never redacted: it goes through the household gate (names, contacts and
         // the household's known identifiers are tokenised); a window the gate refuses is not sent.
         let gated;
-        try { gated = (await gateTextForHousehold(passage.text, { householdId, loadKnownIdentifiers: loader })).gated; } catch (error) {
+        try { gated = (await gateTextForHousehold(passage.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated; } catch (error) {
           if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) continue;
           throw error;
         }
@@ -807,7 +810,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     }
     const historyGated = [];
     for (const turn of history) {
-      try { historyGated.push({ role: turn.role, text: (await gateTextForHousehold(turn.text, { householdId, loadKnownIdentifiers: loader })).gated }); } catch { /* a turn the gate refuses is left out */ }
+      try { historyGated.push({ role: turn.role, text: (await gateTextForHousehold(turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated }); } catch { /* a turn the gate refuses is left out */ }
     }
     const input = sealModelInput('chat_answer', { payload: { question: question.gated, history: historyGated, facts: slots } });
     const redactedPromptHash = sha256(JSON.stringify({ q: question.gated.text, h: historyGated.map(turn => turn.text.text), f: slots.map(slot => [slot.fact_id, slot.label.text, slot.value.text]) }));
@@ -864,6 +867,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // Quote marks around a number are removed before the number check and styling: code only drops characters, never a digit.
     // Unquoting runs on the model's own text, before rehydration, so a restored value holding a quote cannot change the pairing.
     const answerText = question.rehydrate(unquoteNumbers(result.output.answer));
+    // T2c release check: a token the question did not mint (a slot's person, an identifier, a stored passage's token) is still a
+    // placeholder after rehydrate. The model answer fails closed and the deterministic answer stands; a raw token is never shown.
+    const headlineText = question.rehydrate(unquoteNumbers(result.output.headline));
+    // Headline and answer are checked joined (with and without a break), so a token split across the two is still caught.
+    const released = [`${headlineText ?? ''}${answerText ?? ''}`, `${headlineText ?? ''}\n${answerText ?? ''}`];
+    if (released.some(text => hasUnresolvedPlaceholder(text, { tokenScope }))) return { failed: 'placeholder_unresolved', calls, meta: usage };
     if (!numbersSupported(answerText, allowed)) return { failed: 'numbers_unverified', calls, meta: usage };
     // Short form: two sentences, 280 characters, and "(policy wording, page N)." when an insurer line is cited. Numbers are re-checked on the styled text.
     const pageRef = pageRefFor(usedChunks, passages.filter(item => item.line).map(item => ({ id: item.id, page: item.line.page, text: item.text })), answerText);
@@ -875,7 +884,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       resolveView: (documentId, page) => ownView(householdId, documentId, page),
     });
     // N10: the model headline rides along (callers drop it when code frames the text around insurer wording, so headline and text never disagree); chat-answer-card.js shows it only when its numbers are grounded, else the first sentence stands.
-    const headline = scrubMemberPlaceholders(question.rehydrate(unquoteNumbers(result.output.headline)));
+    const headline = scrubMemberPlaceholders(headlineText);
     return { text: finalText, headline, usedFacts, usedChunks, evidenceQuotes: new Map(evidenceQuotes.map(item => [item.factId, item])), redactedPromptHash, grantId: result.authorization?.grantId ?? null, calls, meta: usage };
   }
 
@@ -884,7 +893,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // Model calls that really ran (modelAnswer counts them; null means the model was never reached). Counts for the meta event only.
   const modelCalls = result => result?.calls ?? 0;
   // The reason a failed digest call gives chat, from the closed set the meta event allows.
-  const DIGEST_FAIL_REASONS = new Map([['numbers_unverified', 'numbers_unverified'], ['budget_refused', 'budget_refused'], ['provider_failure', 'provider_failure'], ['consent_required', 'consent_required'], ['CONSENT_REQUIRED', 'consent_required']]);
+  const DIGEST_FAIL_REASONS = new Map([['numbers_unverified', 'numbers_unverified'], ['placeholder_unresolved', 'placeholder_unresolved'], ['budget_refused', 'budget_refused'], ['provider_failure', 'provider_failure'], ['consent_required', 'consent_required'], ['CONSENT_REQUIRED', 'consent_required']]);
 
   // W2 spec D3 to D6. One model call over the selected digest lines (labelled, gated, numbers re-checked in modelAnswer). Accepted only when the
   // model answered, cited a digest line or fact, did not rest on nothing, and the guard releases the card; the card's evidence is the verbatim quote of

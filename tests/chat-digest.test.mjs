@@ -333,6 +333,14 @@ test('F3 numbers_unverified: a number the cited line does not hold is its own re
   assert.equal(metaOf(await s.turn()).fallback_reason, 'numbers_unverified');
 });
 
+test('r29 T2c placeholder_unresolved: a digest reply that leaves a gate token is its own reason, not unknown', opts, async t => {
+  // The index repeats the cited line's own number (24), so the number check passes and only the release check stops the reply.
+  const s = await scenario(t, { script: ctx => (isDigestPrompt(ctx.prompt) ? answerWith('Cataract surgery has a waiting period of 24 months for {{IDENTIFIER_24}}.', OWN_QUOTE)(ctx) : UNKNOWN) });
+  const out = await s.turn();
+  assert.equal(metaOf(out).fallback_reason, 'placeholder_unresolved');
+  assert.ok(!/IDENTIFIER_24/.test(answerOf(out).answer), 'the token is never shown');
+});
+
 test('F4 a refused paid digest call is still on the stored turn, next to the fallback call', opts, async t => {
   const s = await scenario(t, { script: ctx => (isDigestPrompt(ctx.prompt) ? answerWith(GUARD_DROP, OWN_QUOTE)(ctx) : answerWith('Cataract is covered after 24 months of continuous coverage.', 'waiting period of 24 months')(ctx)) });
   const out = await s.turn();

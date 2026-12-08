@@ -35,7 +35,7 @@ export function deriveDigest(meta, a, { goldPages = [] } = {}) {
 export const oracleLines = item => (item.evidence ?? []).filter(e => e.quote && e.source !== 'own_schedule').map(e => ({ page: e.page, line: e.quote }));
 
 // Digest fallback_reason enum (product meta). Values outside it are still counted, under their own name.
-export const FALLBACK_REASONS = ['unknown', 'numbers_unverified', 'budget_refused', 'provider_failure', 'consent_required', 'no_digest', 'no_lines', 'guard', 'rests_on_nothing', 'deadline'];
+export const FALLBACK_REASONS = ['unknown', 'numbers_unverified', 'budget_refused', 'provider_failure', 'consent_required', 'no_digest', 'no_lines', 'guard', 'rests_on_nothing', 'deadline', 'placeholder_unresolved'];
 const pctile = (xs, p) => { const s = xs.filter(Number.isFinite).sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(p * s.length))] : null; };
 // rows: eval rows. Returns null when no row has arm=digest.
 export function digestSummary(rows) {

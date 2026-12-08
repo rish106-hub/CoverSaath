@@ -126,7 +126,7 @@ export function stubHouseholdMemory() {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null, knownIdentifiers = [] } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
@@ -191,7 +191,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
     providerConsent: providerConsent ?? { async resolve() { return 'grant-quality'; }, async require() {} },
     gateway, insurerWording: createInsurerWording({ fssHandoffs, referenceCache, holdingRepository }),
-    loadKnownIdentifiers: async () => [], env: fullEnv, onEvent,
+    // Opt-in (r29 T2c): the household's known identifiers (member names) the gate loads; default none, as before.
+    loadKnownIdentifiers: async () => knownIdentifiers, env: fullEnv, onEvent,
     // Opt-in (#503): the claim-route inputs port a test injects; absent, the service uses its built-in loader.
     ...(claimRouteInputs ? { claimRouteInputs } : {}),
     ...(householdMemory ? { householdMemory: householdMemory === true ? stubHouseholdMemory() : householdMemory } : {}),
