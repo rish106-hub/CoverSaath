@@ -280,3 +280,146 @@ test('S1 service path: the provider receives the lead-in and the row, and the li
   assert.ok(sent.some(value => value.startsWith(SERVICE_ROW.slice(0, 60))), JSON.stringify(sent));
   assert.ok(!String(res.answer?.answer ?? '').startsWith(listedWaitLead('cataract')), res.answer?.answer);
 });
+
+// #623 round 2, B1 (a): a "List of" clause after the wait lead-in's sibling names its own list (day care procedures, non-payable items), not the
+// conditions of the wait lead-in; its rows never carry the 24-month lead.
+const OTHER_LISTS = [
+  ['day care list', 'c. List of day care procedures -', '1. Cataract surgery done as a day care procedure in a hospital or a day care centre, with no overnight stay.', CATARACT_Q],
+  ['non-payable list', 'c. List of non-payable items -', '1. Gloves, masks and other consumables used during surgery.', 'Are gloves paid during surgery?'],
+];
+for (const [name, listLine, rowLine, question] of OTHER_LISTS) {
+  test(`N1 stays off (${name}): the row of a list named after the sibling never carries the 24-month lead-in`, async () => {
+    const out = await ranked([['17. Specified disease/procedure waiting period', WAIT_LEAD, SIBLING, listLine, rowLine]], question);
+    // A short row is read through its list's block; every window that prints the row is checked.
+    const rows = out.filter(item => item.line.includes(rowLine.slice(3, 30)));
+    assert.ok(rows.length > 0, JSON.stringify(out.map(item => item.line)));
+    for (const row of rows) {
+      assert.notEqual(row.lead?.line, WAIT_LEAD, row.line);
+      assert.equal(row.waitRow, undefined, row.line);
+    }
+  });
+}
+
+// #623 round 2, B1: the specific-disease list line reopens the wait lead only when a wait lead is open on the same page.
+const SPECIFIC_LIST = 'f. List of specific diseases/procedures:';
+test('N2 stays off: a specific-disease list on a page with no wait lead open earlier gets no lead', async () => {
+  const out = await ranked([['17. Specified disease/procedure waiting period', SIBLING, SPECIFIC_LIST, 'i. Deviated nasal septum ii. Stapedectomy iii. Fibroids.', CATARACT_ROW]], CATARACT_Q);
+  assert.deepEqual(out.filter(item => item.lead !== undefined || item.waitRow !== undefined).map(item => item.line), []);
+});
+test('N3 stays off: the wait lead on one page and the specific-disease list on the next page: the page close still holds', async () => {
+  const out = await ranked([['17. Specified disease/procedure waiting period', WAIT_LEAD, SIBLING], [SPECIFIC_LIST, 'i. Deviated nasal septum ii. Stapedectomy iii. Fibroids.', CATARACT_ROW]], CATARACT_Q);
+  assert.deepEqual(out.filter(item => item.lead !== undefined || item.waitRow !== undefined).map(item => item.line), []);
+});
+// One row per label style printed in the six packs where the reopen fires ("f)", "vi.", "f."), each followed by its wrapped rows.
+const LABEL_STYLES = ['f) List of specific diseases / procedures:', 'vi. List of specific diseases/procedures is provided below:', 'f. List of Specific Diseases/procedures as furnished below:', 'f. List of specific disease/procedures -'];
+for (const listLine of LABEL_STYLES) {
+  test(`N4 fires (${listLine.slice(0, 4).trim()}): the row after "${listLine}" carries the wait lead`, async () => {
+    const out = await ranked([['17. Specified disease/procedure waiting period', WAIT_LEAD, SIBLING, listLine, 'i. Deviated nasal septum ii. Stapedectomy iii. Fibroids.', CATARACT_ROW]], CATARACT_Q);
+    const row = out.find(item => item.line === CATARACT_ROW);
+    assert.ok(row, JSON.stringify(out.map(item => item.line)));
+    assert.equal(row.waitRow, 'cataract');
+    assert.equal(row.lead?.line, WAIT_LEAD);
+  });
+}
+
+// #623 round 2, B2: one row per line the fix round changed, each run both ways.
+// keepWaitRow early return (chat-v1-service.js:157): the row is already sent under an alias (its line prints "lens opacity", not the topic word), so
+// the sent lines come back as they were; the same row not yet sent is still added (fires). keepWaitRow never mutates the lines it is given.
+test('B2a sentKeys: a row already sent under an alias returns the sent lines unchanged; the same row not sent is added', () => {
+  const aliasRow = item('A', 'Hydrocele, varicocele xii. Lens opacity, Glaucoma, Diseases of the retina xiii. Unless malignant, all internal tumors.', 2, { waitRow: 'cataract', lead: row.lead });
+  const sent = [...fillers.slice(0, 4), aliasRow];
+  const before = structuredClone(sent);
+  const out = keepWaitRow({ lines: sent, ranked: [...fillers, aliasRow, lead], keep: [], modelCap: 6, charBudget: 900, minScore: 0 });
+  assert.deepEqual(out, before);
+  assert.deepEqual(sent, before);
+  const notSent = fillers.slice(0, 4);
+  const notSentBefore = structuredClone(notSent);
+  const added = keepWaitRow({ lines: notSent, ranked: [...fillers, aliasRow, lead], keep: [], modelCap: 6, charBudget: 900, minScore: 0 });
+  assert.deepEqual(added.slice(-2).map(x => x.line), [WAIT_LEAD, aliasRow.line]);
+  assert.deepEqual(notSent, notSentBefore);
+});
+
+// leadView alsoOf (insurer-wording-service.js found.push): with two holdings that link the same wording, the lead carries the other holding like the
+// row does; with one holding neither carries the key.
+const rankedFor = (holdingIds, pages, q) => wordingFor(pages).linesFor({
+  householdId: HOUSEHOLD, holdingIds, question: `${q} ${expandLay(q)}`.trim(), topicQuestion: q, limit: 60, mode: 'ranked',
+});
+test('B2b alsoOf: the lead carries alsoHoldingIds when another holding prints it, and not with one holding', async () => {
+  const two = (await rankedFor([HOLDING, 'hold-2'], [WAIT_PAGE], CATARACT_Q)).find(x => x.line === CATARACT_ROW);
+  assert.deepEqual(two.alsoHoldingIds, ['hold-2']);
+  assert.deepEqual(two.lead?.alsoHoldingIds, ['hold-2']);
+  const one = (await rankedFor([HOLDING], [WAIT_PAGE], CATARACT_Q)).find(x => x.line === CATARACT_ROW);
+  assert.equal(one.lead?.line, WAIT_LEAD);
+  assert.equal('alsoHoldingIds' in one.lead, false);
+});
+
+// The two co-pay code paths (limit-depends co-pay marks, voluntary co-pay pool) through createChatV1Service. On a co-pay question the row topic is
+// "copayment", which every co-pay line prints, so a wait row printing a co-pay marker is sent as a ranked line and keepWaitRow finds no gap. The
+// answer, the card and the lines sent are the same as on the same page with the wait lead removed (no wait row can be marked there).
+const COPAY_Q = 'Does a co-payment apply to our claims?';
+const COPAY_ROW = 'Hydrocele, varicocele, rectocele, spermatocele, hernia of all types xii. Cataract surgery out of Zone, where the co-pay percentages apply in conjunction xiii. Glaucoma, Diseases of the retina.';
+async function copayTurn({ withLead, extra, ownFacts = [], copayRow = COPAY_ROW }) {
+  const log = [];
+  const page4 = ['17. Specified disease/procedure waiting period', ...(withLead ? [WAIT_LEAD] : []), SIBLING, 'f. List of specific disease/procedures:', 'i. Deviated nasal septum ii. Stapedectomy iii. Fibroids.', copayRow];
+  const pages = [{ pageNumber: 1, text: 'Section A. Definitions.\nHospital means an institution with at least ten inpatient beds.' }, { pageNumber: 4, text: page4.join('\n') }, ...extra];
+  const env = { REVIEWED_TERMS_ENABLED: 'true', CHAT_CLAUSE_VERDICT_ENABLED: 'true', CHAT_LIMIT_DEPENDS_ENABLED: 'true', CHAT_INSURER_LINES: '3' };
+  const res = await tree.createChat({ pages, ownFacts, agent: tree.stubAgent({ log }), env }).ask(COPAY_Q);
+  return { answer: res.answer?.answer ?? '', verdict: res.answer?.card?.verdict ?? null, limit: res.answer?.card?.limit ?? null, sent: log.find(e => e.task === 'answer')?.facts.map(f => f.value) ?? [] };
+}
+test('B2c co-pay marks: a wait row printing a co-pay marker gives the same Depends answer with and without the wait lead', async () => {
+  const extra = [{ pageNumber: 30, text: 'Any Mandatory or Zonal Co-pay shall be applicable on the admissible claim amount.' }];
+  const withLead = await copayTurn({ withLead: true, extra });
+  const without = await copayTurn({ withLead: false, extra });
+  assert.match(withLead.answer, /^Depends\b/);
+  assert.deepEqual(withLead, without);
+});
+test('B2d voluntary co-pay pool: the No from a voluntary co-pay line is the same with and without the wait lead', async () => {
+  const extra = [{ pageNumber: 20, text: 'If opted voluntarily by You, You shall bear 10% co-payment on each claim.' }];
+  const ownFacts = [{ factKey: 'sum_insured', tier: 'own_pdf', value: { amountMinor: 100000000, currency: 'INR' } }, { factKey: 'copay_percent', tier: 'own_pdf', value: { bp: 0 } }];
+  // The row's co-pay is voluntary too, so every co-pay line the answer sees is voluntary.
+  const copayRow = 'Hydrocele, varicocele, rectocele, spermatocele, hernia of all types xii. Cataract surgery, where a co-pay applies only if opted voluntarily by You xiii. Glaucoma, Diseases of the retina.';
+  const withLead = await copayTurn({ withLead: true, extra, ownFacts, copayRow });
+  const without = await copayTurn({ withLead: false, extra, ownFacts, copayRow });
+  assert.match(withLead.answer, /^No\b/);
+  assert.deepEqual(withLead, without);
+});
+
+// #623 round 2, B3: the census lost true rows in three packs; each rule was narrowed (no fixture edit). Shapes are synthetic copies of those layouts.
+const EXCL02_INLINE = 'Specified disease/procedure waiting period (Code- Excl02) a. Expenses related to the treatment of the listed conditions, surgeries/treatments shall be excluded until the expiry of 24 months of continuous coverage after the date of inception of the first policy with us.';
+const CARVE_OUT = 'This exclusion shall not be applicable for claims arising due to an Accident (covered from day 1) or Cancer.';
+const LIST_ROWS_AFTER = ['i. Pancreatitis and stones in biliary and urinary system ii. Cataract, glaucoma and retinal detachment iii. Hyperplasia of the prostate.'];
+test('R1 fires: the accident carve-out ("covered from day 1") under the lead-in is not a new lead; the row after the specific-disease list keeps the lead', async () => {
+  const out = await ranked([[EXCL02_INLINE, CARVE_OUT, 'b. In case of enhancement of Sum Insured the exclusion shall apply afresh to the extent of Sum Insured increase.', 'f. List of specific diseases/procedures:', ...LIST_ROWS_AFTER]], CATARACT_Q);
+  const row = out.find(item => item.line === LIST_ROWS_AFTER[0]);
+  assert.equal(row?.waitRow, 'cataract', JSON.stringify(out.filter(x => x.waitRow).map(x => x.line)));
+  assert.equal(row.lead?.line, EXCL02_INLINE);
+});
+test('R2 stays off: a sibling of a lead-in whose label is printed inside it ("(Code- Excl02) a. Expenses ...") is not a wait row', async () => {
+  const sibling = 'b. In case of enhancement of Sum Insured the exclusion shall apply afresh to the extent of Sum Insured increase for cataract and other listed conditions.';
+  // "surgery" is printed on more pages than "cataract" here, so the question's rarest own word is "cataract".
+  const out = await ranked([[EXCL02_INLINE, sibling, 'f. List of specific diseases/procedures:', ...LIST_ROWS_AFTER], ['Any surgery needs a prior approval from the TPA.', 'Surgery bills are paid within thirty days.', 'A planned surgery is booked through the network hospital.']], CATARACT_Q);
+  assert.equal(out.find(item => item.line === sibling)?.waitRow, undefined);
+  assert.equal(out.find(item => item.line === LIST_ROWS_AFTER[0])?.lead?.line, EXCL02_INLINE, JSON.stringify(out.map(x => [x.line.slice(0, 40), x.waitRow ?? null, x.lead?.line.slice(0, 20) ?? null])));
+});
+for (const listLine of ['List of specific diseases/procedures in respect of which waiting period is imposed is mentioned below:', 'E. L ist of specific diseases/procedures;']) {
+  test(`R3 fires: "${listLine}" (no label, or the OCR split "L ist") reopens the lead; it is not a plain list`, async () => {
+    const out = await ranked([[WAIT_LEAD, SIBLING, listLine, 'i. Treatment of Cataract and diseases of the anterior and posterior chamber of the Eye, Diseases of ENT.']], CATARACT_Q);
+    const row = out.find(item => /Treatment of Cataract/.test(item.line));
+    assert.equal(row?.waitRow, 'cataract', JSON.stringify(out.map(x => [x.line.slice(0, 40), x.waitRow ?? null])));
+    assert.equal(row.lead?.line, WAIT_LEAD);
+  });
+}
+test('R3 stays off: the carve-out rule does not keep a lead open past a plain day-one clause', async () => {
+  const out = await ranked([[WAIT_LEAD, 'i. Hernia of all types.', 'The following day care procedures are covered from day one of the policy:', '1. Cataract surgery and other eye procedures done as day care.']], CATARACT_Q);
+  assert.deepEqual(out.filter(item => /cataract/i.test(item.line) && item.lead?.line === WAIT_LEAD).map(item => item.line), []);
+});
+test('R4 fires: a row that prints its own duration ("ii. Cataract - 24 months waiting period") does not close the lead for the rows after it', async () => {
+  const rows = ['i. Hernia of all types, hydrocele and fistula in anus.', 'ii. Cataract - 24 months waiting period', 'iii. Glaucoma and diseases of the retina and the vitreous, including cataract with lens upgrade.'];
+  // Two list heads: one that opens a list (colon) and one that does not (dash), so the rows are read in the list and on the page.
+  for (const listLine of ['f. List of specific diseases/procedures:', 'f. List of specific diseases/procedures -']) {
+    const out = await ranked([['17. Specified disease/procedure waiting period', WAIT_LEAD, listLine, ...rows]], CATARACT_Q);
+    // The rows after it are read under the same lead (a row window that carries the lead and prints them).
+    const after = out.filter(item => item.line.includes('Glaucoma and diseases of the retina') && item.waitRow === 'cataract' && item.lead?.line === WAIT_LEAD);
+    assert.equal(after.length, 1, `${listLine} ${JSON.stringify(out.map(x => [x.line.slice(0, 50), x.waitRow ?? null, x.lead?.line.slice(0, 20) ?? null]))}`);
+  }
+});

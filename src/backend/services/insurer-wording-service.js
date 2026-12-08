@@ -115,8 +115,19 @@ const LIST_WAIT_DURATION = /\b(?:excluded\s+until\s+the\s+expiry\s+of|waiting\s+
 const listWaitLead = line => LIST_WAIT_DURATION.test(line) && /\blisted\b|\bspecified\b|\bspecific\b/i.test(line) && !/\bpre-?\s?existing\b/i.test(line);
 // #623 review: any clause that states its own wait or duration ("covered only after 48 months", "a waiting period of 36 months", "from day one") is a new
 // wait lead: the wait lead-in open above it no longer applies to the rows that follow it.
-// A short labelled line that only names the list ("f. List of specific disease/procedures -", with or without the colon a "List of" list lead needs).
-const NAMES_LIST = line => /^\s*\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s+list\s+of\s/i.test(line) && String(line).length <= 120 && !/\d{2}/.test(line);
+// #623 round 2: a short labelled line that names the specific-disease list ("f. List of specific disease/procedures -", "vi. List of specific
+// diseases/procedures is provided below:"), with or without the colon a "List of" list lead needs. Any other list ("List of day care procedures",
+// "List of non-payable items") never reopens a wait lead. The label is optional (a chunk can start after it) and "L ist" is read as "List" (the OCR
+// of some wordings splits a word after its first capital: "E xpenses", "T reatment").
+const NAMES_LIST = line => /^\s*(?:\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s+)?l\s?ist\s+of\s+(?:specific|specified)\s+diseases?\b/i.test(line) && String(line).length <= 160 && !/\d{2}/.test(line);
+// The standard accident carve-out of a wait clause ("This exclusion shall not be applicable for claims arising due to an Accident (covered from day 1)")
+// belongs to the wait lead-in above it: it is never a new wait lead.
+// The label of a wait lead-in: its own, or the item label printed inside it before "Expenses" ("Specified disease/procedure waiting period
+// (Code- Excl02) a. Expenses related to ..."), so "b. In case of enhancement ..." after it is read as its sibling.
+// itemLabelKind reads only the label printed right before "Expenses" (at the start or inside the line), never a heading number joined to the line.
+const itemLabelKind = line => { const m = /(?:^|\s)(\(?(?:[ivx]{1,4}|[a-z])[.)])\s+expenses\b/i.exec(line); return m ? labelKind(`${m[1]} x`) : null; };
+const leadLabelKind = line => labelKind(line) ?? itemLabelKind(line);
+const ACCIDENT_CARVE_OUT = /\bnot\s+be\s+applicable\s+(?:for|to)\s+(?:claims?|treatment)\s+arising\s+(?:due\s+to|out\s+of|from)\s+(?:an?\s+)?accident/i;
 const NEW_WAIT_LEAD = /\b(?:after|until|upon\s+completion\s+of)\s+(?:the\s+(?:expiry|completion|end)\s+of\s+)?\d{1,2}(?:\s*\/\s*\d{1,2})?\s*(?:months?|years?)\b|\bwaiting\s+period\s+of\s+\d{1,2}\b|\b\d{1,2}\s*(?:months?|years?)\s+waiting\s+period\b|\bfrom\s+(?:day\s+(?:one|1)|the\s+first\s+day)\b|\bday\s+one\b/i;
 // R28-3: a list whose own lead states the wait. Two printed shapes:
 // - a lead-in that prints a duration and introduces rows ("A waiting period of 24 months shall apply to the treatment of the following ...:");
@@ -305,10 +316,14 @@ function rankedPack(key, body) {
     // the page and for a "List of" list opened later; a clause with the lead-in's own label ("b. ..." after "a. ...") closes the page-level one.
     if (rowWait !== null || rowListWait !== null) {
       const own = line === rowWait?.line || line === rowListWait?.line;
-      const newLead = !short && !own && NEW_WAIT_LEAD.test(line);
-      const plainList = !inList && !short && LEAD_IN.test(line) && !listOfLead(line) && !ownWaitLead(line, short) && !listWaitLead(line);
+      // A row that prints its own duration ("ii. Cataract - 24 months waiting period") is a row, not a new lead: a line labelled with another
+      // label kind than the lead-in's own item label ("ii." under "a. Expenses ...").
+      const leadKind = itemLabelKind((rowWait ?? rowListWait).line);
+      const childRow = kind !== null && leadKind !== null && kind !== leadKind;
+      const newLead = !short && !own && !childRow && NEW_WAIT_LEAD.test(line) && !ACCIDENT_CARVE_OUT.test(line);
+      const plainList = !inList && !short && LEAD_IN.test(line) && !listOfLead(line) && !ownWaitLead(line, short) && !listWaitLead(line) && !NAMES_LIST(line);
       if (newLead || plainList) { rowWait = null; rowListWait = null; }
-      if (rowWait !== null && !own && kind !== null && kind === labelKind(rowWait.line) && !NAMES_LIST(line)) rowWait = null;
+      if (rowWait !== null && !own && kind !== null && kind === leadLabelKind(rowWait.line) && !NAMES_LIST(line)) rowWait = null;
     }
     // A clause that names the list ("f. List of specific disease/procedures") names the conditions of the wait lead-in still open for lists (after its
     // siblings "b. In case of enhancement ...", "c. ..."), so it reopens that lead for the rows printed after it on the page.
