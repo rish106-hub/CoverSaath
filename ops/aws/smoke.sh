@@ -39,6 +39,10 @@ expect "$(call POST /api/v1/cases "$session" -H 'Content-Type: application/json'
 case_id=$(field "['id']")
 case_rev=$(field "['revision']")
 
+step "attest adult"
+expect "$(call POST /api/v1/notice-acceptances "$session" -H 'Content-Type: application/json' \
+  -d '{"kind":"adult_attestation","version":"adult-v1","surface":"signup"}')" 200
+
 step "grant consent"
 expect "$(call POST /api/v1/consents "$session" -H 'Content-Type: application/json' \
   -d "{\"householdId\":\"$household\",\"subjectAdultId\":\"$adult\",\"purpose\":\"document_processing\",\"noticeVersion\":\"draft-v0-needs-legal-review\",\"evidenceMethod\":\"typed\",\"scopes\":[{\"resourceType\":\"document\",\"action\":\"collect\",\"dataCategory\":\"insurance_document\"}]}")" 201
