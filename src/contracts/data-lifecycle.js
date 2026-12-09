@@ -45,7 +45,7 @@ export const DATA_STORES = Object.freeze([
   store('auth_refresh_tokens', 'delete', null, null, 'Token hashes only. Deleted by cascade from api_sessions, which go with the household or the adult.'),
   store('webauthn_credentials', 'delete', null, null, 'Reached by adult id; sealed label, public key and counter. Deleted by cascade when the adult row goes.'),
   store('devices', 'delete', null, null, 'Reached by adult id; sealed label. Deleted by cascade when the adult row goes.'),
-  store('notice_acceptances', 'delete', null, null, 'Reached by adult id; notice version and time only. Deleted by cascade when the adult row goes.'),
+  store('notice_acceptances', 'delete', null, null, 'Reached by adult id; notice version and time only. Deleted with the sessions and identities of adults who belong to no other household (erasure step 6), then the adult row is pruned.'),
   store('auth_challenges', 'global', null, null, 'Keyed hashes that expire in minutes and name no person. Purged by the housekeeping sweep.'),
   store('auth_signing_keys', 'global', null, null, 'Public key halves and key ids only. Not personal data.'),
   // Consent

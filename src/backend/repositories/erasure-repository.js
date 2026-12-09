@@ -226,6 +226,8 @@ export class ErasureRepository {
       if (soleAdultIds.length > 0) {
         await this.#count(ctx, 'sessions', 'DELETE FROM api_sessions WHERE adult_user_id = ANY(CAST(? AS text[]))', [soleAdultIds]);
         await this.#count(ctx, 'identities', 'DELETE FROM auth_identities WHERE adult_user_id = ANY(CAST(? AS text[]))', [soleAdultIds]);
+        // Without this the attestation row is an FK child that blocks pruning the scrubbed adult row, keeping both alive.
+        await this.#count(ctx, 'noticeAcceptances', 'DELETE FROM notice_acceptances WHERE adult_user_id = ANY(CAST(? AS text[]))', [soleAdultIds]);
       }
       await this.#count(ctx, 'roles', 'DELETE FROM household_roles WHERE household_id = ?', [householdId]);
       await this.#count(ctx, 'members', 'UPDATE household_members SET display_name = ?, relationship_label = NULL, relationship = NULL, aliases = NULL, date_of_birth = NULL, updated_at = ? WHERE household_id = ?', [ERASED_NAME, at, householdId]);

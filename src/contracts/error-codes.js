@@ -34,6 +34,7 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   CONSENT_REQUIRED: entry(403, 'authorization', false),
   CONSENT_SCOPE_REQUIRED: entry(403, 'authorization', false),
   CONSENT_SUBJECT_REQUIRED: entry(403, 'authorization', false),
+  ADULT_ATTESTATION_REQUIRED: entry(403, 'authorization', false),
   FIELD_ACCESS_REQUIRED: entry(403, 'authorization', false),
   MODEL_PERMISSION_REQUIRED: entry(403, 'authorization', false),
   CASE_NOT_FOUND: entry(404, 'not_found', false),

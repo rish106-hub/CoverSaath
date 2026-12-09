@@ -10,6 +10,7 @@ import { createHouseholdIdentifierLoader } from './household-identifiers.js';
 import { createMemoryService } from './memory-service.js';
 import { createMemoryDocumentService } from './memory-document.js';
 import { MemoryDocumentRepository } from '../repositories/memory-document-repository.js';
+import { NoticeAcceptanceRepository } from '../repositories/notice-acceptance-repository.js';
 import { createChatV1Service } from './chat-v1-service.js';
 import { createSourceViewResolver } from './source-view.js';
 import { createDigestRetrieval } from './digest-retrieval.js';
@@ -223,6 +224,19 @@ export function createBackendServices(database, options = {}) {
     // #501/#503 R19: the claim-route card reads the owner's stored claim answers through this port; built below, after its stores (same late-binding
     // closure as householdMemory). Used only under CHAT_CLAIM_ROUTE_ENABLED exactly "true".
     claimRouteInputs: { load: args => claimRoutePort.load(args) } });
+  // Adult attestation (B21). Recording is always on. Enforcement is off unless the flag is exactly "true", so with the flag unset every
+  // consent path behaves as before; the flag flips only after the app shows the attestation card to existing users.
+  const noticeAcceptanceRepository = new NoticeAcceptanceRepository(database, { clock: options.clock ? () => options.clock() : undefined });
+  const noticeAcceptances = {
+    record: args => noticeAcceptanceRepository.record(args),
+    get: args => noticeAcceptanceRepository.isAccepted(args),
+    async assertAdultAttested(adultId) {
+      if ((options.env ?? process.env).ADULT_ATTESTATION_REQUIRED !== 'true') return;
+      const { accepted } = await noticeAcceptanceRepository.isAccepted({ adultId, kind: 'adult_attestation' });
+      if (accepted) return;
+      throw Object.assign(new Error('Confirm that you are 18 or older before granting access.'), { code: 'ADULT_ATTESTATION_REQUIRED', statusCode: 403 });
+    },
+  };
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
   const householdApp = new HouseholdAppRepository(database, shared);
   const app = createHouseholdAppService({ access, appRepository: householdApp, consents, clock: options.clock });
@@ -300,7 +314,7 @@ export function createBackendServices(database, options = {}) {
 
   return {
     ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, coverProfile, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, claimQuestions, claimInputs, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
-    personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
+    noticeAcceptances, personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
     holdings, holdingMembers, holdingSetup, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
     emergencyInstruction,
     // Async: callers await it, so a denial (a rejection) stops the request.

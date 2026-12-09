@@ -16,6 +16,7 @@ import { SYNC_LIMITS } from '../../contracts/sync.js';
 import { PROFILE_ANSWER_KEYS, PROFILE_ANSWER_SOURCE, parseProfileAnswers } from '../../contracts/profile-answers.js';
 import { createPersistentCoverageAnalysisService } from '../../features/coverage-analysis/index.js';
 import { handleDataLifecycleRoute } from './data-lifecycle-routes.js';
+import { handleNoticeAcceptanceRoute } from './notice-acceptance-routes.js';
 import { handleHoldingsRoute } from './holdings-routes.js';
 import { handleHoldingDocumentsRoute } from './holding-documents-routes.js';
 import { handleHoldingHospitalsRoute } from './holding-hospitals-routes.js';
@@ -449,6 +450,8 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     // Erasure and export of a case, member or household (S3). New routes only; ownership is checked in the services.
     const lifecycle = await handleDataLifecycleRoute({ req, url, principal, services, documentUploads, responses });
     if (lifecycle) return lifecycle;
+    const noticeAcceptance = await handleNoticeAcceptanceRoute({ req, url, principal, services });
+    if (noticeAcceptance) return noticeAcceptance;
     const holdingProduct = await handleHoldingProductRoute({ req, url, principal, services, documentUploads, requireOwnedDocument, idempotencyKey });
     if (holdingProduct) return holdingProduct;
     const holdingsRoute = await handleHoldingsRoute({ req, url, principal, services });
@@ -603,6 +606,8 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         error.statusCode = 403;
         throw error;
       }
+      // Runs before the idempotent replay path too, so no grant, replay or audit row is written for an unattested adult.
+      await services.noticeAcceptances.assertAdultAttested(subjectAdultId);
       const request = {
         householdId,
         subjectAdultId,
