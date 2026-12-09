@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 
 // Notice acceptances (notice_acceptances, migration 045; adult_attestation kind added in 088). One row per adult, notice kind and
-// version. Rows hold ids, a version label, a surface and timestamps only: no free text and no personal data. The row cascades with
-// the adult, so household erasure that prunes the adult removes it.
+// version. Rows hold ids, a version label, a surface and timestamps only: no free text and no personal data. Household erasure
+// deletes the rows in step 6 for adults in no other household (erasure-repository.js); an adult in another household keeps them.
 
 export class NoticeAcceptanceRepository {
   constructor(database, { clock = () => new Date() } = {}) {
