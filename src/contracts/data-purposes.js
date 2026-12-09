@@ -336,7 +336,7 @@ export const DATA_REGISTRY = Object.freeze({
     ['id', 'household_id', 'holding_id', 'created_by_adult_id', 'created_at', 'updated_at']),
   chat_turns: entry('coverage_reconstruction',
     { health_or_policy_content: ['content_enc', 'transcript_enc'] },
-    ['id', 'household_id', 'thread_id', 'turn_index', 'role', 'input_kind', 'audio_document_id', 'consent_grant_id', 'intent', 'answer_source', 'provider', 'model', 'redacted_prompt_hash', 'tokens_in', 'tokens_out', 'cost_paise', 'latency_ms', 'created_at', 'verdict', 'fallback_kind', 'fallback_detail']),
+    ['id', 'household_id', 'thread_id', 'turn_index', 'role', 'input_kind', 'audio_document_id', 'consent_grant_id', 'intent', 'answer_source', 'provider', 'model', 'redacted_prompt_hash', 'tokens_in', 'tokens_out', 'cost_paise', 'latency_ms', 'created_at', 'verdict', 'fallback_kind', 'fallback_detail', 'limit_class']),
   // Thumbs feedback on an answer (migration 081, S5b): a closed value and closed reasons, never free text. Erased with its turn.
   // Registered under analytics (its notice lists the category) so the coverage_reconstruction notice is unchanged. FOR LEGAL REVIEW.
   chat_turn_feedback: entry('analytics', { derived_content: ['value', 'reasons'] },

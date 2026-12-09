@@ -166,7 +166,7 @@ export const requiredColumns = Object.freeze({
   household_members: ['relationship', 'aliases', 'gender', 'age_band', 'mobile_ciphertext', 'mobile_hash', 'email_ciphertext', 'preferred_channel', 'lives_with_household', 'dependent_on_member_id', 'guardian_member_id', 'revision', 'deleted_at'],
   memory_chunks: ['household_id', 'holding_id', 'scope', 'source_ref', 'chunk_text_enc', 'content_sha256', 'embedding', 'consent_grant_id'],
   chat_threads: ['household_id', 'holding_id', 'created_by_adult_id'],
-  chat_turns: ['household_id', 'thread_id', 'turn_index', 'role', 'input_kind', 'content_enc', 'transcript_enc', 'audio_document_id', 'redacted_prompt_hash', 'consent_grant_id', 'verdict', 'fallback_kind', 'fallback_detail'],
+  chat_turns: ['household_id', 'thread_id', 'turn_index', 'role', 'input_kind', 'content_enc', 'transcript_enc', 'audio_document_id', 'redacted_prompt_hash', 'consent_grant_id', 'verdict', 'fallback_kind', 'fallback_detail', 'limit_class'],
   chat_turn_feedback: ['turn_id', 'household_id', 'adult_id', 'value', 'reasons'],
   chat_nps_prompts: ['adult_id', 'household_id', 'answered_count', 'shown_at', 'closed_how'],
   reviewed_product_terms: ['fss_version_id', 'document_sha256', 'fact_key', 'value_json', 'headline', 'page_number', 'quote', 'review_hash', 'reviewed_by', 'import_batch'],
