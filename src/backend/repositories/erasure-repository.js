@@ -50,7 +50,7 @@ const FACT_REDACTION = `epistemic_state = 'unknown', value_json = NULL, source_p
 export class ErasureRepository {
   constructor(database, {
     clock = () => new Date(), audit, consents, documents, profileAnswers, userData, appEvents, policyStructuring = null, clauses = null,
-    maxCases = MAX_CASES_PER_ERASURE, restoreLedger = null,
+    maxCases = MAX_CASES_PER_ERASURE, restoreLedger = null, analyticsErasure = null,
   } = {}) {
     this.maxCases = maxCases;
     this.database = database;
@@ -64,6 +64,8 @@ export class ErasureRepository {
     this.policyStructuring = policyStructuring;
     this.clauses = clauses;
     this.restoreLedger = restoreLedger;
+    // Queue of provider-side analytics deletions (B23); null when not wired.
+    this.analyticsErasure = analyticsErasure;
     this.foreignKeys = new Map();
   }
 
@@ -164,6 +166,9 @@ export class ErasureRepository {
       // Read the cases first: a household over the cap is refused before any grant is revoked or anything else changes.
       const cases = assertWithinCaseCap(await db.many('SELECT * FROM service_cases WHERE household_id = ? ORDER BY id LIMIT ?', [householdId, this.maxCases + 1]), this.maxCases);
 
+      // Read before step 1 revokes grants: a household that EVER held an analytics grant (active or revoked) may have events at the provider.
+      const hadAnalytics = await db.one("SELECT 1 AS found FROM consent_grants WHERE household_id = ? AND purpose = 'analytics' LIMIT 1", [householdId]);
+
       // 1. Withdraw every permission. Each revocation erases what was derived under it (runs, observations, structuring,
       //    OCR text, activity payloads) and queues the grant's documents for deletion.
       const grants = await db.many('SELECT id, subject_adult_id FROM consent_grants WHERE household_id = ? AND revoked_at IS NULL ORDER BY id', [householdId]);
@@ -245,6 +250,8 @@ export class ErasureRepository {
       await this.#ledger(ctx, 'household', householdId);
       // Same transaction: an erasure never commits without its restore-ledger row when the ledger is on (null = off).
       await this.restoreLedger?.record({ kind: 'household', resourceId: householdId, reason: ctx.reason, at: ctx.at });
+      // Same transaction: the provider-side deletion is queued only when the erasure commits (a repeat enqueue is a no-op).
+      if (hadAnalytics) await this.analyticsErasure?.enqueue({ householdId });
       await this.#auditEvent(ctx, { action: 'household.erased', resourceType: 'household', resourceId: householdId });
 
       // 8. Rows nothing refers to any more.

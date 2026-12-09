@@ -43,10 +43,12 @@ const notConfigured = message => Object.assign(new Error(message), { code: 'ERAS
 // workflow_tasks -> the rest. Every DB-touching method is async; a rejected query (including a
 // dropped connection) rejects the method, so every consent check fails closed.
 export class ConsentRepository {
-  constructor(database, { clock = () => new Date(), audit, coverageParameters = null, policyStructuring = null, clauses = null, appEvents = null, jobQueue = null, restoreLedger = null, ...options } = {}) {
+  constructor(database, { clock = () => new Date(), audit, coverageParameters = null, policyStructuring = null, clauses = null, appEvents = null, jobQueue = null, restoreLedger = null, analyticsErasure = null, ...options } = {}) {
     this.database = database;
     // Keyed-hash outbox for erased resources (B17); null when the ledger is off.
     this.restoreLedger = restoreLedger;
+    // Queue of provider-side analytics deletions (B23); null when not wired.
+    this.analyticsErasure = analyticsErasure;
     // Revocation reasons, outbox error text and run input are sealed.
     this.crypto = resolveColumnCrypto(options);
     this.clock = clock;
@@ -381,6 +383,8 @@ export class ConsentRepository {
       if (grant.purpose === ANALYTICS_PURPOSE) {
         await db.run('DELETE FROM chat_turn_feedback WHERE household_id = ?', [grant.household_id]);
         await db.run('DELETE FROM chat_nps_prompts WHERE household_id = ?', [grant.household_id]);
+        // Withdrawal erases derived data (invariant 3): events already sent to the provider are queued for deletion there.
+        await this.analyticsErasure?.enqueue({ householdId: grant.household_id });
       }
       // Person records gated by this grant's data categories (health context, nominees) are erased in the same transaction.
       if (grant.purpose === 'profile_intake') {

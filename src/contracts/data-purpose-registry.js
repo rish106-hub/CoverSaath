@@ -99,7 +99,7 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     erasure: ERASE.documentBytes,
   }),
   table('source_pages.blocks_json', {
-    category: 'insurance_document', purposes: ['document_processing'], recipients: ['none'], retention: 'until_document_deleted', childData: 'possible',
+    category: 'insurance_document', purposes: ['document_processing'], recipients: ['none'], retention: 'until_document_deleted', childData: 'possible', sealed: true,
     erasure: ERASE.derivedRun,
   }),
   table('policy_clauses.text', {
@@ -328,12 +328,12 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     category: 'identity', purposes: ['profile_intake'], sealed: true, retention: 'until_account_deleted', erasure: ERASE.adultCascade,
   }),
 
-  // Plain identity columns of a household member. Read only to build the known-identifier list; never sent to a model.
+  // Sealed identity columns of a household member (column-crypto). Read only to build the known-identifier list; never sent to a model.
   table('household_members.date_of_birth', {
-    category: 'identity', purposes: ['profile_intake'], retention: 'until_member_deleted', childData: 'possible', erasure: ERASE.memberDelete,
+    category: 'identity', purposes: ['profile_intake'], sealed: true, retention: 'until_member_deleted', childData: 'possible', erasure: ERASE.memberDelete,
   }),
   table('household_members.display_name', {
-    category: 'identity', purposes: ['profile_intake'], retention: 'until_member_deleted', childData: 'possible', erasure: ERASE.memberDelete,
+    category: 'identity', purposes: ['profile_intake'], sealed: true, retention: 'until_member_deleted', childData: 'possible', erasure: ERASE.memberDelete,
   }),
 
   // Counts-only telemetry. No personal data by design: counts and the gate version only.

@@ -73,7 +73,7 @@ Production on/off as of 2026-12-07 is in §2; an "off" in a row below is the def
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding); chat reads the stored digest first |
 | `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over fact sentences; never stored |
 | `DOCUMENT_VIEW_ENABLED` | Owner-only PDF view route and quote highlight |
-| `ANALYTICS_ENABLED`, `VOICE_AUDIO_RETAIN` | Consent-gated analytics outbox (also needs salt, key, host and an active grant); keep voice-note audio |
+| `ANALYTICS_ENABLED`, `VOICE_AUDIO_RETAIN` | Consent-gated analytics outbox (also needs salt, key, host and an active grant); keep voice-note audio. Provider-side deletion on erasure or withdrawal (migration 089) runs only when `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID` and `POSTHOG_PRIVATE_API_HOST` are set; `ANALYTICS_ERASURE_DRAIN_MS` sets its interval. The PostHog delete is off until these three are set, after owner probe O8; requests queue meanwhile |
 | `PAYMENTS_ENABLED` | Paid policy slot routes (migration 067); off answers 503 |
 | `RATE_LIMIT_BACKEND`, `MODEL_BUDGET_BACKEND`, `EVIDENCE_CLAIM_BACKEND` | PostgreSQL by default; `memory` is the test-only off switch |
 

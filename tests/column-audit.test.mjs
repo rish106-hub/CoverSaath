@@ -59,6 +59,9 @@ const PLAIN = {
   analytics_outbox: {
     'closed vocabulary: allowlisted event name, a keyed hash of the household id and closed-vocabulary or bounded-count properties; never free text': ['event', 'distinct_id_hash', 'properties_json'],
   },
+  analytics_erasure_requests: {
+    'closed vocabulary and a keyed hash of the household id (no household link), never an id or text': ['distinct_id_hash', 'state'],
+  },
   erasure_restore_outbox: {
     'closed vocabulary and a keyed hash only, never an id or text': ['kind', 'id_hash', 'reason'],
   },
@@ -230,6 +233,7 @@ const PLAIN = {
 
 // Numbers and references that are not a primary or foreign key: each listed so a new one needs a decision.
 const PLAIN_NUMBERS = {
+  analytics_erasure_requests: { 'attempt counter of the provider deletion request, capped at 48; no content (migration 089)': ['attempts'] },
   memory_chunks: { 'token count of the redacted passage, no content': ['token_count'] },
   chat_turns: { 'turn order, token counts, cost in paise and latency of one answer, no content': ['turn_index', 'tokens_in', 'tokens_out', 'cost_paise', 'latency_ms'] },
   chat_nps_prompts: { 'count of answered questions that decides when the once-per-adult NPS prompt is shown; no content (migration 082)': ['answered_count'] },

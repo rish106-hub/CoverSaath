@@ -6,7 +6,7 @@ import { AnalyticsOutboxRepository } from '../repositories/analytics-outbox-repo
 // FOR LEGAL REVIEW: the analytics purpose, its notice and its consent wording are not final.
 export const analyticsEnabled = (env = process.env) => env.ANALYTICS_ENABLED === 'true';
 
-export function createAnalyticsService({ database, repository = new AnalyticsOutboxRepository(database), env = process.env, onError = () => {} } = {}) {
+export function createAnalyticsService({ database, repository = new AnalyticsOutboxRepository(database), erasureRepository = null, env = process.env, onError = () => {} } = {}) {
   const salt = () => (typeof env.ANALYTICS_DISTINCT_ID_SALT === 'string' ? env.ANALYTICS_DISTINCT_ID_SALT : '');
   const active = () => analyticsEnabled(env) && salt().length >= 16;
   return Object.freeze({
@@ -28,6 +28,14 @@ export function createAnalyticsService({ database, repository = new AnalyticsOut
     async drain({ client }) {
       if (!active() || !client) return Object.freeze({ sent: 0, failed: 0, dropped: 0, purged: 0, skipped: true });
       return repository.drain({ send: input => client.send(input) });
+    },
+    /**
+     * One batch of provider-side deletion requests (B23) through `eraser`. Runs regardless of ANALYTICS_ENABLED: a household that
+     * withdrew or was erased must still have its events deleted after collection is switched off. No eraser means nothing is read or sent.
+     */
+    async drainErasures({ eraser }) {
+      if (!eraser || !erasureRepository) return Object.freeze({ identified: 0, requested: 0, retried: 0, gave_up: 0, purged: 0, skipped: true });
+      return erasureRepository.drain({ eraser });
     },
   });
 }

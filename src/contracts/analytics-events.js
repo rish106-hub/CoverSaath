@@ -14,6 +14,11 @@ const oneOf = (...values) => Object.freeze({ kind: 'enum', values: Object.freeze
 const count = max => Object.freeze({ kind: 'count', max });
 const flag = Object.freeze({ kind: 'boolean' });
 
+// Maps each declaration kind (declaration-repository.js DECLARATION_KINDS) to the coarse value the analytics event may carry.
+export const DECLARATION_ANALYTICS_KIND = Object.freeze({
+  pre_existing_disease: 'health', prior_condition: 'health', habit: 'health', occupation: 'other', nominee: 'other', other: 'other',
+});
+
 export const ANALYTICS_EVENTS = Object.freeze({
   cover_uploaded: Object.freeze({ kind: oneOf('policy_wording', 'policy_schedule', 'endorsement', 'member_card'), pages: count(2000) }),
   insurer_confirmed: Object.freeze({ candidate_rank: count(3), manual: flag }),
@@ -21,7 +26,8 @@ export const ANALYTICS_EVENTS = Object.freeze({
   conflict_resolved: Object.freeze({ choice: oneOf('primary', 'alternative') }),
   // The owner confirmed a printed reading (POST /holdings/{id}/facts/{factId}/confirm). Only the fact class, never the key or value.
   reading_confirmed: Object.freeze({ fact_class: oneOf('personal_value', 'product_term') }),
-  declaration_added: Object.freeze({ kind: oneOf('pre_existing_disease', 'prior_condition', 'habit', 'occupation', 'nominee', 'other') }),
+  // Only health/other: the declared category itself (a disease, a habit) is health information and never leaves for the provider.
+  declaration_added: Object.freeze({ kind: oneOf('health', 'other') }),
   premium_recorded: Object.freeze({ channel: oneOf('upi', 'card', 'netbanking', 'cheque', 'cash', 'salary_deduction', 'unknown'), via: oneOf('self', 'agent', 'employer', 'bank') }),
   chat_turn: Object.freeze({
     intent: oneOf('coverage_question', 'waiting_period', 'sub_limit', 'procedure_planning', 'claim_process', 'premium_due', 'document_help', 'general', 'unknown'),

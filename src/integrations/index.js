@@ -18,4 +18,4 @@ export { KIMI_PROVIDER } from './kimi/index.js';
 export { OPENAI_PROVIDER } from './openai/index.js';
 export { MODEL_ROUTES, createModelRouter } from './model-routing/index.js';
 export { VOYAGE_PROVIDER, VOYAGE_EMBED_DIMENSIONS, createVoyageEmbedClient } from './voyage/index.js';
-export { POSTHOG_PROVIDER, readPosthogConfig, createPosthogClient } from './posthog/index.js';
+export { POSTHOG_PROVIDER, readPosthogConfig, createPosthogClient, createPosthogEraser } from './posthog/index.js';

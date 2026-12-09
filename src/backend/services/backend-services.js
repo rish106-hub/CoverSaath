@@ -48,6 +48,7 @@ import { TenantAccessService } from './tenant-access-service.js';
 import { createJwtTokens, readJwtIssuer, readJwtPrivateKeys } from '../security/jwt-tokens.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { createAnalyticsService } from './analytics-service.js';
+import { AnalyticsErasureRepository } from '../repositories/analytics-erasure-repository.js';
 import { createPolicySlotService } from './policy-slot-service.js';
 import { createPaymentApplier } from './payment-apply.js';
 import { createPaymentWebhookService } from './payment-webhook-service.js';
@@ -68,8 +69,10 @@ export function createBackendServices(database, options = {}) {
   // Per-adult service limits (sessions, user data, sync, person records) count in the same table as the request limiter, so two
   // API machines share one limit. RATE_LIMIT_BACKEND=memory keeps them per process (tests, one local process).
   const limitStore = (options.env ?? process.env).RATE_LIMIT_BACKEND === 'memory' ? null : runtimeLimits;
+  // Queue of provider-side analytics deletions (B23, migration 089). Independent of ANALYTICS_ENABLED: erasure must still queue when collection is off.
+  const analyticsErasure = new AnalyticsErasureRepository(database, { clock: options.clock, salt: (options.env ?? process.env).ANALYTICS_DISTINCT_ID_SALT });
   // Product analytics outbox (migration 057): off unless ANALYTICS_ENABLED is exactly "true" and the household consented.
-  const analytics = createAnalyticsService({ database, env: options.env ?? process.env });
+  const analytics = createAnalyticsService({ database, env: options.env ?? process.env, erasureRepository: analyticsErasure });
   // Postgres job queue for the worker process group (migration 034). Revocation erases its rows through ConsentRepository.
   const jobQueue = new JobQueueRepository(database, { clock: options.clock });
   const shared = { ...options, audit, columnCrypto };
@@ -94,7 +97,7 @@ export function createBackendServices(database, options = {}) {
   const clauses = new ClauseRepository(database, shared);
   const catalogueReviews = new CatalogueReviewRepository(database, shared);
   const curatedProducts = new CuratedProductRepository(database, shared);
-  const consents = new ConsentRepository(database, { ...shared, coverageParameters, policyStructuring, clauses, appEvents, jobQueue, restoreLedger });
+  const consents = new ConsentRepository(database, { ...shared, coverageParameters, policyStructuring, clauses, appEvents, jobQueue, restoreLedger, analyticsErasure });
   const cases = new CaseRepository(database, shared);
   const workflows = new WorkflowRepository(database, shared);
   const auth = new AuthRepository(database, shared);
@@ -249,7 +252,7 @@ export function createBackendServices(database, options = {}) {
   const sync = createSyncService({ database, access, userData, userDataRepository, app, repository: syncRepository, audit, columnCrypto, clock: options.clock, limits: options.syncLimits, limitStore });
 
   // Erasure of a case, member or household (S3). Reuses the document, run, structuring and clause erasure paths above.
-  const erasure = new ErasureRepository(database, { clock: options.clock, audit, consents, documents, profileAnswers, userData: userDataRepository, appEvents, policyStructuring, clauses, restoreLedger });
+  const erasure = new ErasureRepository(database, { clock: options.clock, audit, consents, documents, profileAnswers, userData: userDataRepository, appEvents, policyStructuring, clauses, restoreLedger, analyticsErasure });
 
   const personRecordRepository = new PersonRecordRepository(database, { ...shared, households });
   // Holdings and memory (migrations 048-052). Behaviour behind them is off unless HOLDINGS_ENABLED is exactly "true".
