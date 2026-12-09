@@ -1,4 +1,4 @@
-// B17 restore ledger: erasure writes a keyed-hash outbox row in its own transaction, the host shipper uploads and deletes
+// B17 restore ledger: each top-level deletion (household, case, member, document, permission) writes a keyed-hash outbox row in its own transaction, the host shipper uploads and deletes
 // rows, and the re-apply script erases ledger matches after a restore. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,7 +14,7 @@ import { restoreLedgerHash } from '../src/backend/repositories/erasure-restore-l
 import { readServerConfig } from '../src/server/config.js';
 import { ERASED_NAME } from '../src/contracts/data-lifecycle.js';
 import { postgresTestOptions, useTestDatabase } from './support/postgres.mjs';
-import { seedWorld } from './support/postgres-fixtures.mjs';
+import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 
 const run = promisify(execFile);
 const opts = postgresTestOptions();
@@ -128,7 +128,7 @@ test('L7 re-apply counts bad entries and other kinds, and prints no id or hash',
   const dir = ledgerDirectory({
     'ok.json': entryFor(a.household),
     'bad-hex.json': entryFor(a.household, { idHash: 'z'.repeat(64) }),
-    'case.json': entryFor('case-a', { kind: 'case' }),
+    'case.json': entryFor('case-a', { kind: 'place' }),
     'garbage.json': 'not json',
   });
   const { stdout } = await run('node', [SCRIPT, '--ledger', dir], { env: { PATH: process.env.PATH, DATABASE_URL: handle.url, ERASURE_RESTORE_LEDGER_SALT: SALT } });
@@ -180,4 +180,156 @@ test('L8 shipper uploads each valid row then deletes it; a failed upload keeps i
   const refused = await ship(bad);
   assert.equal(refused.code, 1);
   assert.equal(bad.calls().filter(line => line.startsWith('aws ') || line.includes('DELETE FROM')).length, 0);
+});
+
+// ---- A7: case, member, document and consent-grant deletions -------------------------------------------------------------------
+const actorOf = ids => ({ type: 'adult_user', id: ids.adult });
+const entryOf = (kind, resourceId, reason = 'data_subject_request') => ({ v: 1, kind, idHash: restoreLedgerHash(resourceId, SALT), reason, at: '2026-12-09T10:00:00.000Z' });
+const addMember = (handle, ids, memberId) => insert(handle.pool, 'household_members', { id: memberId, household_id: ids.household, member_kind: 'dependent' });
+
+test('L10 eraseCase writes exactly one case row keyed on the case id (not the household)', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await services.erasure.eraseCase({ householdId: a.household, caseId: a.case, actor: actorOf(a), reason: 'data_subject_request' });
+  const rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'case');
+  assert.equal(rows[0].reason, 'data_subject_request');
+  assert.equal(rows[0].id_hash, restoreLedgerHash(a.case, SALT));
+});
+
+test('L11 eraseMember writes exactly one member row', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await addMember(handle, a, 'member-a2');
+  await services.erasure.eraseMember({ householdId: a.household, memberId: 'member-a2', actor: actorOf(a), reason: 'data_subject_request' });
+  const rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'member');
+  assert.equal(rows[0].id_hash, restoreLedgerHash('member-a2', SALT));
+});
+
+test('L12 the app member removal writes exactly one member row', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await addMember(handle, a, 'member-a3');
+  await services.householdApp.deleteMember({ householdId: a.household, actorAdultId: a.adult, memberId: 'member-a3' });
+  const rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'member');
+  assert.equal(rows[0].reason, 'data_subject_request');
+  assert.equal(rows[0].id_hash, restoreLedgerHash('member-a3', SALT));
+});
+
+test('L13 document deletion writes one document row; a repeat writes none', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await services.documents.requestDeletion(a.document, { actorAdultId: a.adult });
+  let rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'document');
+  assert.equal(rows[0].id_hash, restoreLedgerHash(a.document, SALT));
+  await services.documents.requestDeletion(a.document, { actorAdultId: a.adult });
+  rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+});
+
+test('L14 permission withdrawal writes one consent_grant row; a repeat writes none', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await services.consents.revoke({ grantId: a.consent, revokedByAdultId: a.adult, reason: 'user_request' });
+  let rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].kind, 'consent_grant');
+  assert.equal(rows[0].reason, 'data_subject_request');
+  assert.equal(rows[0].id_hash, restoreLedgerHash(a.consent, SALT));
+  await services.consents.revoke({ grantId: a.consent, revokedByAdultId: a.adult, reason: 'user_request' });
+  rows = await outboxRows(db);
+  assert.equal(rows.length, 1);
+});
+
+test('L15 no salt: case erasure succeeds and writes no row', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  await services.erasure.eraseCase({ householdId: a.household, caseId: a.case, actor: actorOf(a), reason: 'data_subject_request' });
+  assert.equal((await outboxRows(db)).length, 0);
+});
+
+test('L16 a ledger failure rolls the permission withdrawal back', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  const ledger = services.erasure.restoreLedger;
+  const record = ledger.record.bind(ledger);
+  ledger.record = async args => { await record(args); throw new Error('boom'); };
+  await assert.rejects(services.consents.revoke({ grantId: a.consent, revokedByAdultId: a.adult, reason: 'user_request' }), /boom/);
+  assert.equal((await outboxRows(db)).length, 0);
+  assert.equal((await db.one('SELECT revoked_at FROM consent_grants WHERE id = ?', [a.consent])).revoked_at, null);
+});
+
+test('L6b re-apply erases a restored member and the cases about it; dry run changes nothing; repeat is idempotent', opts, async t => {
+  const { handle, db } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  await addMember(handle, a, 'member-a2');
+  await insert(handle.pool, 'service_cases', { id: 'case-a2', household_id: a.household, subject_member_id: 'member-a2', opened_by_adult_id: a.adult });
+  const dir = ledgerDirectory({ 'm.json': entryOf('member', 'member-a2') });
+  const dry = await reapply(handle, dir);
+  assert.equal(dry.matched, 1);
+  assert.equal(dry.erased, 0);
+  assert.notEqual((await db.one('SELECT display_name FROM household_members WHERE id = ?', ['member-a2'])).display_name, ERASED_NAME);
+  const applied = await reapply(handle, dir, '--apply', '--allow-development-key');
+  assert.equal(applied.erased, 1);
+  assert.equal(applied.failed, 0);
+  const member = await db.one('SELECT display_name FROM household_members WHERE id = ?', ['member-a2']);
+  assert.ok(!member || member.display_name === ERASED_NAME);
+  const erasedCase = await db.one('SELECT status FROM service_cases WHERE id = ?', ['case-a2']);
+  assert.ok(!erasedCase || erasedCase.status === 'closed');
+  assert.equal((await db.one('SELECT status FROM households WHERE id = ?', [a.household])).status, 'active');
+  // The erasure prunes the member row when nothing refers to it, so a repeat finds a tombstone only when the row was kept.
+  const kept = Boolean(member);
+  const again = await reapply(handle, dir, '--apply', '--allow-development-key');
+  assert.equal(again.alreadyErased, kept ? 1 : 0);
+  assert.equal(again.erased, 0);
+  assert.equal(again.failed, 0);
+});
+
+test('L6c re-apply counts a restored member that is already a tombstone as already erased, without a call', opts, async t => {
+  const { handle } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  await insert(handle.pool, 'household_members', { id: 'member-a5', household_id: a.household, member_kind: 'dependent', display_name: ERASED_NAME });
+  const applied = await reapply(handle, ledgerDirectory({ 'm.json': entryOf('member', 'member-a5') }), '--apply', '--allow-development-key');
+  assert.equal(applied.matched, 1);
+  assert.equal(applied.alreadyErased, 1);
+  assert.equal(applied.erased, 0);
+});
+
+test('L17 re-apply covers consent grants, cases and documents in order; a document already queued by its case counts as already erased', opts, async t => {
+  const { handle, db } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  const b = await seedWorld(handle.pool, 'b');
+  const dir = ledgerDirectory({
+    'g.json': entryOf('consent_grant', a.consent),
+    'c.json': entryOf('case', b.case),
+    'd.json': entryOf('document', b.document),
+  });
+  const applied = await reapply(handle, dir, '--apply', '--allow-development-key');
+  assert.equal(applied.matched, 3);
+  assert.equal(applied.erased, 2);
+  assert.equal(applied.alreadyErased, 1);
+  assert.equal(applied.failed, 0);
+  assert.ok((await db.one('SELECT revoked_at FROM consent_grants WHERE id = ?', [a.consent])).revoked_at);
+  assert.equal((await db.one('SELECT status FROM households WHERE id = ?', [b.household])).status, 'active');
+});
+
+test('L18 member erasure deletes the member person records and prunes the member row', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await addMember(handle, a, 'member-a4');
+  const recordId = 'prec-a4';
+  await db.run(`INSERT INTO person_records (id, household_id, subject_member_id, record_type, slot, payload_ciphertext, source, created_at, updated_at)
+    VALUES (?, ?, ?, 'member_note', 'main', ?, 'user_typed', ?, ?)`,
+  [recordId, a.household, 'member-a4', services.columnCrypto.sealJson('person_records', 'payload_ciphertext', recordId, { note: 'synthetic' }), '2026-12-09T10:00:00.000Z', '2026-12-09T10:00:00.000Z']);
+  const result = await services.erasure.eraseMember({ householdId: a.household, memberId: 'member-a4', actor: actorOf(a), reason: 'data_subject_request' });
+  assert.equal(Number((await db.one('SELECT count(*) AS count FROM person_records WHERE subject_member_id = ?', ['member-a4'])).count), 0);
+  assert.equal(await db.one('SELECT id FROM household_members WHERE id = ?', ['member-a4']), null);
+  assert.equal(result.counts.personRecords, 1);
 });

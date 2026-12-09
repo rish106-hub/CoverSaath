@@ -73,6 +73,8 @@ export function createBackendServices(database, options = {}) {
   // Postgres job queue for the worker process group (migration 034). Revocation erases its rows through ConsentRepository.
   const jobQueue = new JobQueueRepository(database, { clock: options.clock });
   const shared = { ...options, audit, columnCrypto };
+  // One ledger for every deletion path (B17); null when no salt is configured.
+  const restoreLedger = createRestoreLedger(database, options.env ?? process.env);
   const households = new HouseholdRepository(database, shared);
   const coverageParameters = new CoverageParameterRepository(database, shared);
   // Consent revocation appends an explicit redaction audit event through the
@@ -92,7 +94,7 @@ export function createBackendServices(database, options = {}) {
   const clauses = new ClauseRepository(database, shared);
   const catalogueReviews = new CatalogueReviewRepository(database, shared);
   const curatedProducts = new CuratedProductRepository(database, shared);
-  const consents = new ConsentRepository(database, { ...shared, coverageParameters, policyStructuring, clauses, appEvents, jobQueue });
+  const consents = new ConsentRepository(database, { ...shared, coverageParameters, policyStructuring, clauses, appEvents, jobQueue, restoreLedger });
   const cases = new CaseRepository(database, shared);
   const workflows = new WorkflowRepository(database, shared);
   const auth = new AuthRepository(database, shared);
@@ -216,7 +218,7 @@ export function createBackendServices(database, options = {}) {
   const chatRepository = new ChatRepository(database, { ...shared, households });
   // Chat reads the digest through this reader (S7); it is used only under CHAT_DIGEST_ENABLED exactly "true".
   const policyDigests = createDigestRetrieval({ repository: policyDigestRepository, fssHandoffs, holdingRepository: holdingPipelineRepository, chatRepository });
-  const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents });
+  const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents, restoreLedger });
   const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
   // FS1 T4: the owner-reviewed insurer terms (global table) and the holding's FSS link, read by chat only when REVIEWED_TERMS_ENABLED is exactly "true".
   const reviewedTerms = new ReviewedTermsRepository(database, { clock: options.clock });
@@ -238,7 +240,7 @@ export function createBackendServices(database, options = {}) {
     },
   };
   const access = new TenantAccessService(database, { auth, authTokens, households, consents, env: options.env ?? {}, columnCrypto });
-  const householdApp = new HouseholdAppRepository(database, shared);
+  const householdApp = new HouseholdAppRepository(database, { ...shared, restoreLedger });
   const app = createHouseholdAppService({ access, appRepository: householdApp, consents, clock: options.clock });
   const userDataRepository = new UserDataRepository(database, { ...shared, households, auth });
   const userData = createUserDataService({ access, repository: userDataRepository, clock: options.clock, limitStore });
@@ -247,7 +249,7 @@ export function createBackendServices(database, options = {}) {
   const sync = createSyncService({ database, access, userData, userDataRepository, app, repository: syncRepository, audit, columnCrypto, clock: options.clock, limits: options.syncLimits, limitStore });
 
   // Erasure of a case, member or household (S3). Reuses the document, run, structuring and clause erasure paths above.
-  const erasure = new ErasureRepository(database, { clock: options.clock, audit, consents, documents, profileAnswers, userData: userDataRepository, appEvents, policyStructuring, clauses, restoreLedger: createRestoreLedger(database, options.env ?? process.env) });
+  const erasure = new ErasureRepository(database, { clock: options.clock, audit, consents, documents, profileAnswers, userData: userDataRepository, appEvents, policyStructuring, clauses, restoreLedger });
 
   const personRecordRepository = new PersonRecordRepository(database, { ...shared, households });
   // Holdings and memory (migrations 048-052). Behaviour behind them is off unless HOLDINGS_ENABLED is exactly "true".

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
 import { ERASED_NAME, ERASURE_REASONS, STORE_BY_TABLE } from '../../contracts/data-lifecycle.js';
-import { eraseMemoryForHousehold } from './memory-erasure.js';
+import { eraseMemoryForHousehold, eraseMemoryForMember } from './memory-erasure.js';
 
 // Erasure of a case, a household member or a whole household (S3), and the cleanup that follows the removal of document
 // bytes. Table-by-table treatment: src/contracts/data-lifecycle.js and docs/reference/architecture/data-lifecycle.md.
@@ -86,6 +86,8 @@ export class ErasureRepository {
       if (!row || await this.#erased('case', caseId)) throw coded('CASE_NOT_FOUND', 'Case not found.', 404);
       await this.#eraseCaseData(ctx, row);
       await this.#pruneCase(householdId, caseId);
+      // Top-level case erasure only: the household and member paths erase cases inside their own row (D2).
+      await this.restoreLedger?.record({ kind: 'case', resourceId: caseId, reason: ctx.reason, at: ctx.at });
       return this.#result(ctx);
     }, { locks: [householdLock(householdId)] });
   }
@@ -129,11 +131,16 @@ export class ErasureRepository {
       // The setup answer hash is a keyed digest of answers that may name this member's conditions. The step answer cannot be tied to one
       // member from the hash alone, so the household's hashes are cleared: the cost is that an identical replay is no longer recognised.
       await db.run('UPDATE policy_holdings SET setup_last_answer_hash = NULL WHERE household_id = ?', [householdId]);
+      // Same two steps as the app's member removal (household-app-repository.js): without them the member stays a tombstone
+      // holding sealed person records, because the prune below refuses while foreign-key children exist.
+      await this.#count(ctx, 'personRecords', 'DELETE FROM person_records WHERE subject_member_id = ? AND household_id = ?', [memberId, householdId]);
+      await eraseMemoryForMember(db, { householdId, memberId });
       await db.run('UPDATE household_members SET display_name = ?, relationship_label = NULL, relationship = NULL, aliases = NULL, date_of_birth = NULL, updated_at = ? WHERE id = ?', [ERASED_NAME, at, memberId]);
       if (placeholderAdultId) await this.#scrubAdults(ctx, [placeholderAdultId]);
       await this.#pruneIds('household_members', [memberId]);
       if (placeholderAdultId) await this.#pruneIds('adult_users', [placeholderAdultId]);
       await this.#auditEvent(ctx, { action: 'household_member.erased', resourceType: 'household_member', resourceId: memberId });
+      await this.restoreLedger?.record({ kind: 'member', resourceId: memberId, reason: ctx.reason, at: ctx.at });
       return this.#result(ctx);
     }, { locks: [householdLock(householdId)] });
   }
@@ -161,7 +168,7 @@ export class ErasureRepository {
       //    OCR text, activity payloads) and queues the grant's documents for deletion.
       const grants = await db.many('SELECT id, subject_adult_id FROM consent_grants WHERE household_id = ? AND revoked_at IS NULL ORDER BY id', [householdId]);
       for (const grant of grants) {
-        await this.consents.revoke({ grantId: grant.id, revokedByAdultId: grant.subject_adult_id, reason: reasonCode(reason), auditActor: actor });
+        await this.consents.revoke({ grantId: grant.id, revokedByAdultId: grant.subject_adult_id, reason: reasonCode(reason), auditActor: actor, recordRestoreLedger: false });
       }
       ctx.counts.grantsRevoked = grants.length;
 
@@ -172,7 +179,7 @@ export class ErasureRepository {
 
       // 3. Documents that belong to no case, and any still not queued.
       const loose = await db.many(`SELECT id, lifecycle_state FROM document_uploads WHERE household_id = ? AND lifecycle_state NOT IN ('deleted', 'deletion_requested') ORDER BY id`, [householdId]);
-      for (const document of loose) await this.documents.requestDeletion(document.id, { actorAdultId: actor.id, actorType: actor.type });
+      for (const document of loose) await this.documents.requestDeletion(document.id, { actorAdultId: actor.id, actorType: actor.type, recordRestoreLedger: false });
       ctx.counts.documents = (ctx.counts.documents ?? 0) + loose.length;
       for (const document of await db.many(`SELECT id FROM document_uploads WHERE household_id = ? AND lifecycle_state <> 'deleted'`, [householdId])) ctx.documentIds.add(document.id);
 
@@ -321,7 +328,7 @@ export class ErasureRepository {
     for (const document of documents) {
       if (document.lifecycle_state !== 'deleted') ctx.documentIds.add(document.id);
       if (!['deleted', 'deletion_requested'].includes(document.lifecycle_state)) {
-        await this.documents.requestDeletion(document.id, { actorAdultId: actor.id, actorType: actor.type });
+        await this.documents.requestDeletion(document.id, { actorAdultId: actor.id, actorType: actor.type, recordRestoreLedger: false });
       }
     }
     ctx.counts.documents = (ctx.counts.documents ?? 0) + documents.length;
