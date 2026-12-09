@@ -279,15 +279,14 @@ test('L6b re-apply erases a restored member and the cases about it; dry run chan
   const applied = await reapply(handle, dir, '--apply', '--allow-development-key');
   assert.equal(applied.erased, 1);
   assert.equal(applied.failed, 0);
-  const member = await db.one('SELECT display_name FROM household_members WHERE id = ?', ['member-a2']);
-  assert.ok(!member || member.display_name === ERASED_NAME);
-  const erasedCase = await db.one('SELECT status FROM service_cases WHERE id = ?', ['case-a2']);
-  assert.ok(!erasedCase || erasedCase.status === 'closed');
+  assert.equal(await db.one('SELECT display_name FROM household_members WHERE id = ?', ['member-a2']), null);
+  // The case row stays as a closed tombstone (audit and ledger references); its content is erased.
+  assert.equal((await db.one('SELECT status FROM service_cases WHERE id = ?', ['case-a2'])).status, 'closed');
   assert.equal((await db.one('SELECT status FROM households WHERE id = ?', [a.household])).status, 'active');
-  // The erasure prunes the member row when nothing refers to it, so a repeat finds a tombstone only when the row was kept.
-  const kept = Boolean(member);
+  // The member row is pruned, so a repeat finds nothing to match.
   const again = await reapply(handle, dir, '--apply', '--allow-development-key');
-  assert.equal(again.alreadyErased, kept ? 1 : 0);
+  assert.equal(again.matched, 0);
+  assert.equal(again.alreadyErased, 0);
   assert.equal(again.erased, 0);
   assert.equal(again.failed, 0);
 });
@@ -332,4 +331,31 @@ test('L18 member erasure deletes the member person records and prunes the member
   assert.equal(Number((await db.one('SELECT count(*) AS count FROM person_records WHERE subject_member_id = ?', ['member-a4'])).count), 0);
   assert.equal(await db.one('SELECT id FROM household_members WHERE id = ?', ['member-a4']), null);
   assert.equal(result.counts.personRecords, 1);
+});
+
+test('L19 --apply writes one fresh ledger row per re-erased resource; a second --apply adds none', opts, async t => {
+  const { handle, db } = await ledgerWorld(t, {});
+  const a = await seedWorld(handle.pool, 'a');
+  const b = await seedWorld(handle.pool, 'b');
+  const dir = ledgerDirectory({ 'g.json': entryOf('consent_grant', a.consent), 'c.json': entryOf('case', b.case) });
+  assert.equal((await outboxRows(db)).length, 0);
+  const first = await reapply(handle, dir, '--apply', '--allow-development-key');
+  assert.equal(first.erased, 2);
+  const rows = await outboxRows(db);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows.map(row => `${row.kind}:${row.id_hash}`).sort(), [`case:${restoreLedgerHash(b.case, SALT)}`, `consent_grant:${restoreLedgerHash(a.consent, SALT)}`].sort());
+  await reapply(handle, dir, '--apply', '--allow-development-key');
+  assert.equal((await outboxRows(db)).length, 2);
+});
+
+test('L20 a ledger failure rolls the case erasure back', opts, async t => {
+  const { handle, db, services } = await ledgerWorld(t);
+  const a = await seedWorld(handle.pool, 'a');
+  const ledger = services.erasure.restoreLedger;
+  const record = ledger.record.bind(ledger);
+  ledger.record = async args => { await record(args); throw new Error('boom'); };
+  await assert.rejects(services.erasure.eraseCase({ householdId: a.household, caseId: a.case, actor: actorOf(a), reason: 'data_subject_request' }), /boom/);
+  assert.equal((await outboxRows(db)).length, 0);
+  assert.ok(await db.one('SELECT id FROM service_cases WHERE id = ?', [a.case]));
+  assert.notEqual((await db.one('SELECT display_name FROM household_members WHERE id = ?', [a.member])).display_name, ERASED_NAME);
 });

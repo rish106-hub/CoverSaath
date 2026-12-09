@@ -15,6 +15,10 @@ upload succeeded. After a restore, `scripts/restore-ledger-reapply.mjs` deletes 
 the ledger, in this order: household, consent_grant, case, member, document. Each kind is matched and applied before the next,
 so a household erasure already covers what it contained.
 
+Each `--apply` re-erasure writes a fresh ledger row for the resource it re-erased (a second run adds none). A dry run counts
+against the pre-apply database, so `matched` can exceed the count an `--apply` sees for cases, members and documents under a
+matched household (that household's erasure already removed them).
+
 The ledger is off when `ERASURE_RESTORE_LEDGER_SALT` is unset and `ERASURE_RESTORE_LEDGER_REQUIRED` is not `true`: erasure
 then works as before and writes no row. When `ERASURE_RESTORE_LEDGER_REQUIRED=true`, the API refuses to start without a salt of
 32 or more characters (`RESTORE_LEDGER_SALT_INVALID`); any other value for the flag stops startup (`RESTORE_LEDGER_CONFIG_INVALID`).
