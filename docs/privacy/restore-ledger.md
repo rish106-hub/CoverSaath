@@ -4,13 +4,20 @@ Closes DPDP gap B17. FOR LEGAL REVIEW: the wording of any user-facing text deriv
 
 ## What it is
 
-When a household is erased (request or retention), the erasure transaction also writes one row to
-`erasure_restore_outbox`: a keyed hash (HMAC-SHA256 with `ERASURE_RESTORE_LEDGER_SALT`) of the household id, the kind
-(`household`), the reason code and a time. The row has no household column and no text, so it survives the erasure it
-records. A host timer (`restore-ledger-ship.timer`, every 5 minutes) uploads each row as
+When a resource is deleted, the same transaction also writes one row to `erasure_restore_outbox`: a keyed hash
+(HMAC-SHA256 with `ERASURE_RESTORE_LEDGER_SALT`) of the resource's own id, the kind, the reason code and a time. Five kinds
+are covered: `household`, `consent_grant` (a withdrawn permission), `case`, `member` and `document`. Only the top-level
+call writes a row: erasing a household writes one `household` row, not one per case, member or document inside it. A no-op
+or refused call (already erased, not found) writes no row. The row has no household column and no text, so it survives the
+deletion it records. A host timer (`restore-ledger-ship.timer`, every 5 minutes) uploads each row as
 `s3://coversaath-data-659817810072-apse2/erasure-ledger/api/<row id>.json` and deletes it from the database only after the
-upload succeeded. After a restore, `scripts/restore-ledger-reapply.mjs` erases again every restored household whose hashed id is in
-the ledger.
+upload succeeded. After a restore, `scripts/restore-ledger-reapply.mjs` deletes again every restored row whose hashed id is in
+the ledger, in this order: household, consent_grant, case, member, document. Each kind is matched and applied before the next,
+so a household erasure already covers what it contained.
+
+Each `--apply` re-erasure writes a fresh ledger row for the resource it re-erased (a second run adds none). A dry run counts
+against the pre-apply database, so `matched` can exceed the count an `--apply` sees for cases, members and documents under a
+matched household (that household's erasure already removed them).
 
 The ledger is off when `ERASURE_RESTORE_LEDGER_SALT` is unset and `ERASURE_RESTORE_LEDGER_REQUIRED` is not `true`: erasure
 then works as before and writes no row. When `ERASURE_RESTORE_LEDGER_REQUIRED=true`, the API refuses to start without a salt of
@@ -68,6 +75,6 @@ PENDING (owner)
 
 ## Not covered
 
-- Case, member, document and permission erasures (until the owner decides the wider scope); a restore can bring these back.
+- Documents a malware scan blocked.
 - Any other user deletion (places, chat threads).
 - The 5-minute ship window: on a total database loss, entries not yet shipped are lost.

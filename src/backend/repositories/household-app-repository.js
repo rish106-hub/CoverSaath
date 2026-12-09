@@ -15,8 +15,10 @@ const MAX_POLICIES = 100;
 // Display names are sealed and opened at the edge of this class. So are the relationship label, date of birth and the policy number, version and dates. Every write and its counts-only audit
 // event commit in one transaction that holds the household advisory lock.
 export class HouseholdAppRepository {
-  constructor(database, { clock = () => new Date(), audit, ...options } = {}) {
+  constructor(database, { clock = () => new Date(), audit, restoreLedger = null, ...options } = {}) {
     this.database = database;
+    // Keyed-hash outbox for erased resources (B17); null when the ledger is off.
+    this.restoreLedger = restoreLedger;
     this.clock = clock;
     this.audit = audit;
     this.crypto = resolveColumnCrypto(options);
@@ -178,6 +180,7 @@ export class HouseholdAppRepository {
         const personRecords = await db.run('DELETE FROM person_records WHERE subject_member_id = ? AND household_id = ?', [memberId, householdId]);
         await eraseMemoryForMember(db, { householdId, memberId });
         await db.run('DELETE FROM household_members WHERE id = ? AND household_id = ?', [memberId, householdId]);
+        await this.restoreLedger?.record({ kind: 'member', resourceId: memberId, reason: 'data_subject_request', at: this.clock().toISOString() });
         if (placeholderAdultId) await db.run('DELETE FROM adult_users WHERE id = ?', [placeholderAdultId]);
         await this.audit?.append({ householdId, actorType: 'adult_user', actorId: actorAdultId, action: 'household_member.removed', resourceType: 'household_member', resourceId: memberId, payload: { policyLinksErased: links.length, placeholderAdultErased: Boolean(placeholderAdultId), placesErased: places.changes, personRecordsErased: personRecords.changes } });
       }, { locks: [householdLock(householdId)] });

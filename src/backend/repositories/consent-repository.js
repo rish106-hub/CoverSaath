@@ -43,8 +43,10 @@ const notConfigured = message => Object.assign(new Error(message), { code: 'ERAS
 // workflow_tasks -> the rest. Every DB-touching method is async; a rejected query (including a
 // dropped connection) rejects the method, so every consent check fails closed.
 export class ConsentRepository {
-  constructor(database, { clock = () => new Date(), audit, coverageParameters = null, policyStructuring = null, clauses = null, appEvents = null, jobQueue = null, ...options } = {}) {
+  constructor(database, { clock = () => new Date(), audit, coverageParameters = null, policyStructuring = null, clauses = null, appEvents = null, jobQueue = null, restoreLedger = null, ...options } = {}) {
     this.database = database;
+    // Keyed-hash outbox for erased resources (B17); null when the ledger is off.
+    this.restoreLedger = restoreLedger;
     // Revocation reasons, outbox error text and run input are sealed.
     this.crypto = resolveColumnCrypto(options);
     this.clock = clock;
@@ -231,7 +233,7 @@ export class ConsentRepository {
    * eraseDerivedRunData) before any task row. A grant already revoked (including by a concurrent
    * revoke that committed first) is returned unchanged: a second revoke writes nothing.
    */
-  async revoke({ id: revocationId = id('revocation'), grantId, revokedByAdultId, reason = null, downstreamDeletionDueAt = null, auditActor = null }) {
+  async revoke({ id: revocationId = id('revocation'), grantId, revokedByAdultId, reason = null, downstreamDeletionDueAt = null, auditActor = null, recordRestoreLedger = true }) {
     const db = this.database;
     const existing = await db.one('SELECT household_id, subject_adult_id, revoked_at FROM consent_grants WHERE id = ?', [grantId]);
     if (!existing) throw new Error('Consent grant not found.');
@@ -254,6 +256,11 @@ export class ConsentRepository {
         (id, consent_grant_id, revoked_by_adult_id, reason, revoked_at, downstream_deletion_due_at, created_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`,
       [revocationId, grantId, revokedByAdultId, this.crypto.seal('consent_revocations', 'reason', revocationId, reason === null || reason === undefined ? null : String(reason)), at, downstreamDeletionDueAt, at]);
+      // Same transaction: a revocation never commits without its ledger row when the ledger is on. Household erasure passes false
+      // (it writes its own single household row). A repeat revoke returned above, so it writes nothing.
+      if (recordRestoreLedger) {
+        await this.restoreLedger?.record({ kind: 'consent_grant', resourceId: grantId, reason: reason === 'retention_expired' ? 'retention_expired' : 'data_subject_request', at });
+      }
       for (const { id: outboxId } of await db.many(`SELECT id FROM integration_outbox
         WHERE consent_grant_id = ? AND status IN ('pending', 'processing') ORDER BY id`, [grantId])) {
         await db.run(`UPDATE integration_outbox SET status = 'cancelled', updated_at = ?, last_error = ? WHERE id = ?`,

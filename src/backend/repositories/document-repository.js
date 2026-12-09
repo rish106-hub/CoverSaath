@@ -72,8 +72,10 @@ function toRecord(row, crypto, reporter = null) {
 }
 
 export class DocumentRepository {
-  constructor(database, { clock = () => new Date(), audit, coverageParameters = null, consents = null, onUnreadable = null, ...options } = {}) {
+  constructor(database, { clock = () => new Date(), audit, coverageParameters = null, consents = null, onUnreadable = null, restoreLedger = null, ...options } = {}) {
     this.database = database;
+    // Keyed-hash outbox for erased resources (B17); null when the ledger is off.
+    this.restoreLedger = restoreLedger;
     this.onUnreadable = typeof onUnreadable === 'function' ? onUnreadable : null;
     this.unreadableFilenames = 0;
     // The original filename and upload idempotency responses are sealed.
@@ -328,7 +330,7 @@ export class DocumentRepository {
     }, householdId);
   }
 
-  async requestDeletion(documentId, { actorAdultId, actorType = 'adult_user' }) {
+  async requestDeletion(documentId, { actorAdultId, actorType = 'adult_user', recordRestoreLedger = true }) {
     const existing = await this.getDocument(documentId);
     if (!existing) return null;
     if (existing.lifecycleState === 'deleted') return { state: 'deleted', document: existing };
@@ -391,6 +393,8 @@ export class DocumentRepository {
         SET lifecycle_state = 'deletion_requested', next_scan_at = NULL
         WHERE id = ? AND lifecycle_state IN ('active', 'quarantined')`, [documentId]);
       if (changes !== 1) throw coded('DOCUMENT_DELETE_CONFLICT', 'Document deletion could not be requested.', 409);
+      // Same transaction as the deletion. Case, member and household erasure pass false: their own row covers the documents.
+      if (recordRestoreLedger) await this.restoreLedger?.record({ kind: 'document', resourceId: documentId, reason: 'data_subject_request', at });
       await this.audit.append({
         householdId: current.householdId,
         caseId: current.caseId,
