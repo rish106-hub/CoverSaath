@@ -10,7 +10,11 @@ import { createChatModelGateway, createHouseholdDayBudget } from '../src/feature
 import { turnOutcome } from '../src/backend/services/chat-turn-outcome.js';
 import { CHAT_ANSWER_FALLBACKS, CHAT_DECLINE_KINDS } from '../src/contracts/chat.js';
 import { CHAT_SCHEMA_FIELDS } from '../src/features/ai-analysis/gateway-contract.js';
-import { ANSWER_CARD_VERDICTS } from '../src/contracts/answer-card.js';
+import { ANSWER_CARD_VERDICTS, ANSWER_CARD_LIMIT_CLASSES } from '../src/contracts/answer-card.js';
+import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
+import { createInsurerWording } from '../src/backend/services/insurer-wording-service.js';
+import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
+import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
 
 // S5a: the closed outcome (verdict, fallback kind and detail) stored on every assistant turn (migration 080). Pure rule, drift against the
@@ -108,7 +112,7 @@ async function scenario(t, { env: override = {}, facts = true, agent = null, fai
     const run = await services.chatV1.startTurn({ principal: { adultId: a.adult }, threadId: thread.id, body: { message } });
     await run.run((event, data) => out.push([event, data]));
     const frames = out.filter(([event]) => event !== 'heartbeat');
-    const rows = await db.many('SELECT role, verdict, fallback_kind, fallback_detail FROM chat_turns WHERE thread_id = ? ORDER BY turn_index', [thread.id]);
+    const rows = await db.many('SELECT role, verdict, fallback_kind, fallback_detail, limit_class FROM chat_turns WHERE thread_id = ? ORDER BY turn_index', [thread.id]);
     return { frames, answer: frames.find(([event]) => event === 'answer')?.[1], user: rows[0], stored: rows[1] };
   };
   return { ...fresh, services, a, holding, ask };
@@ -185,4 +189,108 @@ test('appendExchange without the new fields stores NULL, and an invalid outcome 
     { verdict: 'maybe', fallbackKind: 'none', fallbackDetail: null }, { verdict: 'covered', fallbackKind: 'decline', fallbackDetail: null },
     { verdict: 'covered', fallbackKind: 'none', fallbackDetail: 'keys' }, { verdict: 'covered', fallbackKind: 'made_up', fallbackDetail: null },
   ]) await assert.rejects(repo.appendExchange({ ...base, assistant: { text: 'a', answerSource: 'deterministic', ...assistant } }), { code: 'INVALID_REQUEST' });
+});
+
+// #578 (migration 090): the card's limit class is stored beside the verdict so a room-rent "No limit" turn is counted as a limit answer.
+// Service rows run the real chat v1 service over a synthetic wording pack with a recording repository, so what the service passes to
+// appendExchange is read directly (the shared clause-verdict harness stubs appendExchange away).
+const LIMIT_ASK = 'Is there a limit on room rent? How much per day?';
+const LIMIT_NONE_LINE = 'Room rent: Actuals up to Sum Insured';
+const LIMIT_CAP_LINE = 'Room Rent, Boarding and Nursing Expenses as provided by the Hospital are payable up to 2% of the sum insured per day.';
+const FILLER_PAGE = { pageNumber: 1, text: 'Section A. Definitions.\nHospital means an institution with at least ten inpatient beds.\nSection B. General conditions apply to every claim.' };
+async function recordedLimitTurn({ question = LIMIT_ASK, pages, answer, pick }) {
+  const HOUSEHOLD = 'hh-578'; const HOLDING = 'hold-578'; const DOCUMENT = 'doc-578'; const VERSION_ID = 'ver_578';
+  const pack = {
+    packVersion: 'f'.repeat(64), product: { productId: 'prod_578' }, version: { versionId: VERSION_ID },
+    documents: [{ documentId: `doc_${VERSION_ID}`, sha256: 'd'.repeat(64), pages: pages.map(page => ({ pageNumber: page.pageNumber, pageSha256: 'a'.repeat(64) })) }],
+    chunks: pages.map((page, index) => ({ id: `doc_${VERSION_ID}:p${page.pageNumber}:c${index}`, documentId: `doc_${VERSION_ID}`, pageNumber: page.pageNumber, text: page.text })),
+  };
+  const referenceCache = { async get(key) { return key === packCacheKey('pages', VERSION_ID) ? { body: pack, signature: signatureFor(pack) } : null; } };
+  const holdingRepository = {
+    async getHolding({ holdingId } = {}) { return { id: holdingId ?? HOLDING, documentId: DOCUMENT }; }, async confirmedNames() { return new Map(); },
+    async currentMemory() { return []; }, async ownFactSources() { return new Map(); }, async listConflicts() { return []; },
+    async linkedDocuments() { return []; }, async readableDocuments({ documentIds }) { return new Set(documentIds); },
+  };
+  const env = { ...ENV, REVIEWED_TERMS_ENABLED: 'true', CHAT_CLAUSE_VERDICT_ENABLED: 'true', CHAT_LIMIT_DEPENDS_ENABLED: 'true', CHAT_MODEL_ENABLED: 'true', CHAT_VERDICT_ENABLED: 'true', CHAT_ROUTER_ENABLED: 'true', CHAT_QUESTION_BANK_ENABLED: 'true', MODEL_PROVIDERS: 'anthropic' };
+  const agent = settings => ({ async generate({ prompt }) {
+    if (/canonical_question/.test(String(settings.instructions))) return { output: { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] }, totalUsage: { inputTokens: 50, outputTokens: 10 } };
+    const hits = (parseRenderedReference(prompt).payload.facts ?? []).filter(fact => pick.test(String(fact.value)));
+    if (hits.length === 0) return { output: { status: 'unknown', headline: 'x', answer: 'The documents do not say.', member: null, evidence: [], factsUsed: [] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    return { output: { status: 'extracted_unverified', headline: 'Answer from the documents.', member: null, evidence: [], answer, factsUsed: hits.map(hit => hit.fact_id) }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+  } });
+  const gateway = createChatModelGateway({ env, router: createModelRouter({ env }), providerCalls: null, budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }), loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: agent });
+  const appended = [];
+  const service = createChatV1Service({
+    chatRepository: {
+      async getThread() { return { id: 'thread-578', householdId: HOUSEHOLD, holdingId: HOLDING }; }, async mayReadHoldingFacts() { return true; },
+      async recentTurns() { return []; }, async trace() { return { chunkIds: [] }; },
+      async appendExchange(input) { appended.push(input.assistant); return { assistantTurnId: 'turn-578' }; },
+    },
+    holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
+    database: { async many(sql) { return /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : [{ id: HOLDING }]; }, async one() { return { case_id: 'case-578' }; } },
+    memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } }, providerConsent: { async resolve() { return 'grant-578'; }, async require() {} },
+    gateway, insurerWording: createInsurerWording({ fssHandoffs: { async linkFor(holdingId) { return holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION_ID } : null; } }, referenceCache, holdingRepository }),
+    loadKnownIdentifiers: async () => [], env, onEvent: () => {}, clock: () => new Date('2026-12-03T10:00:00.000Z'),
+  });
+  const events = [];
+  const run = await service.startTurn({ principal: { adultId: 'adult-578' }, threadId: 'thread-578', body: { message: question } });
+  await run.run((event, data) => events.push([event, data]));
+  assert.equal(appended.length, 1, 'one assistant turn stored');
+  return { stored: appended[0], card: events.find(([event]) => event === 'answer')?.[1]?.card ?? null };
+}
+
+test('L1 a room-rent "no limit" turn stores limitClass none with verdict not_covered', async () => {
+  const { stored, card } = await recordedLimitTurn({ pages: [FILLER_PAGE, { pageNumber: 46, text: LIMIT_NONE_LINE }], answer: 'Room rent is paid at actuals.', pick: /Room rent/ });
+  assert.equal(card?.limit, 'none', JSON.stringify(card));
+  assert.deepEqual([stored.verdict, stored.limitClass], ['not_covered', 'none']);
+});
+
+test('L2 a room-rent cap turn stores limitClass applies with verdict covered', async () => {
+  const { stored, card } = await recordedLimitTurn({ pages: [FILLER_PAGE, { pageNumber: 4, text: LIMIT_CAP_LINE }], answer: 'Room rent is capped at 2% of the sum insured per day.', pick: /Room Rent/ });
+  assert.equal(card?.limit, 'applies', JSON.stringify(card));
+  assert.deepEqual([stored.verdict, stored.limitClass], ['covered', 'applies']);
+});
+
+test('L3 a turn whose card has no limit class passes limitClass null', async () => {
+  const { stored } = await recordedLimitTurn({ question: 'Is cataract surgery covered?', pages: [FILLER_PAGE], answer: 'x', pick: /never-matches/ });
+  assert.equal(stored.limitClass, null);
+});
+
+test('L3b the stored column is NULL for a non-limit turn and for a user turn', opts, async t => {
+  const { ask, db } = await scenario(t);
+  const { stored, user } = await ask('what is the room rent limit?');
+  assert.equal(stored.limit_class, null);
+  assert.equal(user.limit_class, null);
+  assert.ok(db);
+});
+
+test('L1b the repository stores a valid limit class on the assistant turn', opts, async t => {
+  const { services, db, a } = await scenario(t);
+  const thread = (await services.chatV1.createThread({ principal: { adultId: a.adult }, body: { household_id: a.household } })).thread;
+  const base = { householdId: a.household, threadId: thread.id, user: { text: 'q' }, trace: { mode: 'facts_only' } };
+  for (const [limitClass, verdict] of [['none', 'not_covered'], ['applies', 'covered']]) {
+    const out = await services.chatRepository.appendExchange({ ...base, assistant: { text: 'a', answerSource: 'deterministic', verdict, fallbackKind: 'none', fallbackDetail: null, limitClass } });
+    assert.equal((await db.one('SELECT limit_class FROM chat_turns WHERE id = ?', [out.assistantTurnId])).limit_class, limitClass);
+  }
+  assert.deepEqual([...ANSWER_CARD_LIMIT_CLASSES], ['applies', 'none']);
+});
+
+test('L4 the repository rejects a limit class outside the closed set; L5 rejects a limit class on a verdict that is not covered or not_covered', opts, async t => {
+  const { services, a } = await scenario(t);
+  const thread = (await services.chatV1.createThread({ principal: { adultId: a.adult }, body: { household_id: a.household } })).thread;
+  const base = { householdId: a.household, threadId: thread.id, user: { text: 'q' }, trace: { mode: 'facts_only' } };
+  const outcome = { answerSource: 'deterministic', fallbackKind: 'none', fallbackDetail: null };
+  await assert.rejects(services.chatRepository.appendExchange({ ...base, assistant: { text: 'a', ...outcome, verdict: 'covered', limitClass: 'maybe' } }), { code: 'INVALID_REQUEST' });
+  await assert.rejects(services.chatRepository.appendExchange({ ...base, assistant: { text: 'a', ...outcome, verdict: 'unknown', limitClass: 'none' } }), { code: 'INVALID_REQUEST' });
+  // every verdict in the closed set other than covered / not_covered refuses a limit class (read from the contract, not one sample)
+  for (const verdict of ANSWER_CARD_VERDICTS.filter(item => !['covered', 'not_covered'].includes(item))) {
+    await assert.rejects(services.chatRepository.appendExchange({ ...base, assistant: { text: 'a', ...outcome, verdict, limitClass: 'applies' } }), { code: 'INVALID_REQUEST' }, verdict);
+  }
+});
+
+test('L6 the database CHECK rejects a raw insert of limit_class none with verdict unknown', opts, async t => {
+  const { handle } = await scenario(t);
+  const world = await seedWorld(handle.pool, 'b');
+  await insert(handle.pool, 'chat_threads', { id: 't-b', household_id: world.household, created_by_adult_id: world.adult });
+  await assert.rejects(insert(handle.pool, 'chat_turns', { id: 'u-limit-unknown', household_id: world.household, thread_id: 't-b', turn_index: 1, role: 'assistant', verdict: 'unknown', fallback_kind: 'none', limit_class: 'none' }), /chat_turns_limit_class_verdict_check/);
 });

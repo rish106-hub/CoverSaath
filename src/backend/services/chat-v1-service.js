@@ -29,7 +29,7 @@ import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insur
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
-import { ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
 import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js';
@@ -2027,6 +2027,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 costPaise: (assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0) ? Math.ceil(((assistantMeta.costUsd ?? 0) + (spent?.costUsd ?? 0)) * (Number(env.COST_PAISE_PER_USD) > 0 ? Number(env.COST_PAISE_PER_USD) : 9000)) : 0,
                 latencyMs: Date.now() - startedAt,
                 verdict: cardVerdict, fallbackKind: outcome.kind, fallbackDetail: outcome.detail,
+                // #578: the card's limit class, logged beside the verdict. Only when it pairs with the stored verdict (the card builder and guard C4 already enforce it),
+                // so this logging column can never make the insert fail.
+                limitClass: ANSWER_CARD_LIMIT_VERDICT[guarded?.card?.limit] === cardVerdict ? guarded.card.limit : null,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
               trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...context.holdingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : context.holdingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(['member', 'claim_route'].includes(memoryAnswer?.intent) ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },

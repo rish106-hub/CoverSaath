@@ -42,6 +42,7 @@ const PLAIN = {
   chat_turns: {
     'closed vocabulary: turn role, input kind, intent label, answer source, provider and model id; no content (content and transcript are sealed)': ['role', 'input_kind', 'intent', 'answer_source', 'provider', 'model'],
     'closed vocabulary: card verdict, fallback kind and its closed detail code': ['verdict', 'fallback_kind', 'fallback_detail'],
+    'closed vocabulary: the card limit class, applies or none (migration 090)': ['limit_class'],
   },
   chat_turn_feedback: {
     'closed vocabulary: thumbs value and closed reason codes; no free text (migration 081)': ['value', 'reasons'],
