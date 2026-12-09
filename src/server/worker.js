@@ -13,7 +13,7 @@ import { holdingsEnabled } from '../backend/services/holdings-flag.js';
 import { createDetectInsurerHandler, createReferenceImportHandler } from '../backend/jobs/holding-product-handlers.js';
 import { FSS_HANDOFF_JOB_KIND, FSS_PULL_JOB_KIND } from '../backend/services/fss-handoff-service.js';
 import { createFssHandoffHandler, createFssPullHandler } from '../backend/jobs/fss-handoff-handler.js';
-import { createPosthogClient, handoffEnabled } from '../integrations/index.js';
+import { createPosthogClient, createPosthogEraser, handoffEnabled } from '../integrations/index.js';
 import { readFssPollConfig } from './config.js';
 import { createLogger, serviceEventLevel } from '../shared/logging/logger.js';
 import { HOLDING_CREATE_JOB_KIND } from '../contracts/holdings.js';
@@ -187,6 +187,7 @@ export function startWorker({ env = process.env, handlers = null, log = line => 
   const worker = createJobWorker({ queue: new JobQueueRepository(database), handlers: registered, onEvent: event => log({ ...event, workerId: config.workerId }), ...config });
   worker.start();
   const analyticsDrain = startAnalyticsDrain({ services, env, log });
+  const analyticsErasureDrain = startAnalyticsErasureDrain({ services, env, log });
   const fssPoll = startFssPollScheduler({ service: services.fssHandoff, env, intervalMs: readFssPollConfig(env).intervalMs, log });
   log({ type: 'worker.started', workerId: config.workerId, kinds: worker.kinds });
   return {
@@ -194,10 +195,55 @@ export function startWorker({ env = process.env, handlers = null, log = line => 
     async stop() {
       const drained = await worker.stop();
       await analyticsDrain?.stop();
+      await analyticsErasureDrain?.stop();
       await fssPoll?.stop();
       await database.close();
       log({ type: 'worker.stopped', workerId: config.workerId, drained });
       return drained;
+    },
+  };
+}
+
+/**
+ * Analytics erasure drain (B23): every ANALYTICS_ERASURE_DRAIN_MS (default 10 min) works one batch of queued provider-side deletions.
+ * Runs whether or not ANALYTICS_ENABLED is true, so a withdrawn or erased household is still deleted after collection is switched off.
+ * No timer runs unless the eraser is configured (POSTHOG_PERSONAL_API_KEY, POSTHOG_PROJECT_ID, POSTHOG_PRIVATE_API_HOST plus the ingestion
+ * settings). Logs counts or a code only. Returns { tick, stop } or null.
+ */
+export function startAnalyticsErasureDrain({ services, env = process.env, eraser = createPosthogEraser({ env }), log = () => {} } = {}) {
+  if (!eraser) return null;
+  const everyMs = boundedInteger(env.ANALYTICS_ERASURE_DRAIN_MS, 600_000, 'ANALYTICS_ERASURE_DRAIN_MS', 60_000, 86_400_000);
+  let busy = false;
+  let stopped = false;
+  let current = null;
+  const run = async () => {
+    try {
+      const counts = await services.analytics.drainErasures({ eraser });
+      if (counts.identified || counts.requested || counts.retried || counts.gave_up || counts.purged) log({ type: 'analytics.erasure_drained', ...counts });
+    } catch (error) {
+      log({ type: 'analytics.erasure_drain_failed', code: typeof error?.code === 'string' ? error.code : 'ANALYTICS_ERASURE_DRAIN_FAILED' });
+    } finally { busy = false; }
+  };
+  const tick = () => {
+    if (stopped) return Promise.resolve();
+    if (busy) return current ?? Promise.resolve();
+    busy = true;
+    current = run().finally(() => { current = null; });
+    return current;
+  };
+  const timer = setInterval(tick, everyMs);
+  timer.unref?.();
+  return {
+    tick,
+    async stop({ stopWaitMs = 10_000 } = {}) {
+      stopped = true;
+      clearInterval(timer);
+      if (current) {
+        let waitTimer;
+        await Promise.race([current, new Promise(resolve => { waitTimer = setTimeout(resolve, stopWaitMs); })]);
+        clearTimeout(waitTimer);
+      }
+      await eraser.close?.();
     },
   };
 }

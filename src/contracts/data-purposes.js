@@ -359,6 +359,8 @@ export const DATA_REGISTRY = Object.freeze({
   analytics_outbox: entry('analytics',
     { derived_identifier: ['distinct_id_hash'], derived_content: ['properties_json'] },
     ['id', 'household_id', 'event', 'created_at', 'sent_at']),
+  // Analytics erasure queue (migration 089): a keyed distinct-id hash and queue state. No household link, no event content.
+  analytics_erasure_requests: entry('analytics', { derived_identifier: ['distinct_id_hash'] }, ['id', 'state', 'attempts', 'next_attempt_at', 'created_at', 'updated_at']),
   // Restore ledger outbox (migration 087): a keyed hash of an erased household id, a closed kind and reason, and a time. No household link.
   erasure_restore_outbox: entry('consent_and_audit_record', { derived_content: ['id_hash'] }, ['id', 'kind', 'reason', 'occurred_at']),
   model_budget_scopes: entry('service_operations', {},

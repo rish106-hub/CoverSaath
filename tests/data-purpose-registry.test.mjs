@@ -7,6 +7,7 @@ import { QUESTION_CONSENT_SCOPE } from '../src/contracts/policy-evidence.js';
 import {
   CONSENT_PURPOSES, DATA_PURPOSE_REGISTRY, DATA_PURPOSE_REGISTRY_VERSION, LEGAL_REVIEW, purposeEntry,
 } from '../src/contracts/data-purpose-registry.js';
+import { ENCRYPTED_COLUMNS } from '../src/backend/security/column-backfill.js';
 import { MODEL_ROUTES } from '../src/integrations/model-routing/index.js';
 import { MODEL_INPUT_FIELDS } from '../src/features/ai-analysis/model-input-fields.js';
 import { sealModelInput, sealedInputCounts } from '../src/features/ai-analysis/privacy-evidence-gate.js';
@@ -83,6 +84,14 @@ test('R2b: non-ciphertext personal columns of the migrations (contact hashes) ar
   assert.ok(found.size >= 2, `found ${found.size}`);
   for (const field of found) assert.equal(purposeEntry(field).personal, true, field);
   assert.equal(purposeEntry('db:policy_clauses.text').sealed, true, 'clause text is sealed by clause-repository.js');
+});
+
+test('R2c: every db: entry whose column is in ENCRYPTED_COLUMNS is sealed: true', () => {
+  const sealedByColumnCrypto = new Set(ENCRYPTED_COLUMNS.flatMap(item => item.columns.map(column => `db:${item.table}.${column}`)));
+  const registered = DATA_PURPOSE_REGISTRY.filter(item => sealedByColumnCrypto.has(item.field));
+  assert.ok(registered.length >= 10, `found ${registered.length}`);
+  const notSealed = registered.filter(item => item.sealed !== true).map(item => item.field);
+  assert.deepEqual(notSealed, []);
 });
 
 test('R3: model-eligible entries are exactly the gated slots of MODEL_INPUT_FIELDS', () => {

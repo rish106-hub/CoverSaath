@@ -22,7 +22,7 @@ export const expectedTables = Object.freeze([
   'auth_signing_keys', 'auth_refresh_tokens', 'auth_challenges', 'webauthn_credentials', 'devices', 'notice_acceptances',
   'household_changes', 'household_sync_state',
   'person_records',
-  'policy_holdings', 'household_memory_facts', 'memory_conflicts', 'member_declarations', 'holding_members', 'premium_payments', 'premium_dues', 'provider_calls', 'analytics_outbox', 'erasure_restore_outbox', 'policy_slot_payments', 'payment_events',
+  'policy_holdings', 'household_memory_facts', 'memory_conflicts', 'member_declarations', 'holding_members', 'premium_payments', 'premium_dues', 'provider_calls', 'analytics_outbox', 'analytics_erasure_requests', 'erasure_restore_outbox', 'policy_slot_payments', 'payment_events',
   'memory_chunks', 'holding_documents', 'fss_handoffs', 'holding_fss_links', 'policy_digests', 'chat_threads', 'chat_turns', 'retrieval_traces', 'network_hospitals', 'chat_turn_feedback', 'chat_nps_prompts', 'insurer_replies', 'reviewed_product_terms',
 ]);
 
@@ -173,6 +173,7 @@ export const requiredColumns = Object.freeze({
   insurer_replies: ['household_id', 'holding_id', 'source_turn_id', 'member_ids', 'topic_keys', 'provenance', 'status', 'question_enc', 'reply_text_enc', 'received_on', 'masked_count', 'consent_grant_id', 'created_by_adult_id'],
   retrieval_traces: ['household_id', 'thread_id', 'turn_id', 'mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],
   analytics_outbox: ['household_id', 'event', 'distinct_id_hash', 'properties_json'],
+  analytics_erasure_requests: ['distinct_id_hash', 'state', 'attempts', 'next_attempt_at'],
   erasure_restore_outbox: ['kind', 'id_hash', 'reason', 'occurred_at'],
   policy_slot_payments: ['household_id', 'adult_id', 'provider', 'order_id', 'payment_id', 'amount_paise', 'currency', 'status', 'paid_at', 'plan_id', 'status_rank', 'attempted_at', 'superseded_at', 'updated_at'],
   payment_events: ['household_id', 'order_row_id', 'provider_event_id', 'body_sha256', 'event_type', 'source', 'order_id', 'payment_id', 'amount_paise', 'currency', 'provider_status', 'error_code', 'received_at'],

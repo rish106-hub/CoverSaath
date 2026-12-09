@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
-import { ANALYTICS_EVENTS, ANALYTICS_EVENT_NAMES, ANALYTICS_CONSENT_SCOPE, sanitizeAnalyticsEvent } from '../src/contracts/analytics-events.js';
+import { ANALYTICS_EVENTS, ANALYTICS_EVENT_NAMES, DECLARATION_ANALYTICS_KIND, ANALYTICS_CONSENT_SCOPE, sanitizeAnalyticsEvent } from '../src/contracts/analytics-events.js';
 import { distinctIdHash } from '../src/backend/repositories/analytics-outbox-repository.js';
 import { createPosthogClient } from '../src/integrations/index.js';
 import { startAnalyticsDrain } from '../src/server/worker.js';
@@ -44,10 +44,23 @@ test('the events are exactly the plan section 4 list plus reading_confirmed, ans
 
 test('the allowlist vocabularies mirror the code that produces them (drift)', () => {
   assert.deepEqual([...ANALYTICS_EVENTS.cover_uploaded.kind.values], [...UPLOAD_DOCUMENT_KINDS]);
-  assert.deepEqual([...ANALYTICS_EVENTS.declaration_added.kind.values], [...DECLARATION_KINDS]);
+  // B22: the event carries health/other only, never the declared category; every declaration kind maps to one of the two.
+  assert.deepEqual(Object.keys(DECLARATION_ANALYTICS_KIND).sort(), [...DECLARATION_KINDS].sort());
+  assert.deepEqual([...ANALYTICS_EVENTS.declaration_added.kind.values], ['health', 'other']);
+  for (const kind of DECLARATION_KINDS) assert.ok(ANALYTICS_EVENTS.declaration_added.kind.values.includes(DECLARATION_ANALYTICS_KIND[kind]), kind);
   assert.deepEqual([...ANALYTICS_EVENTS.premium_recorded.channel.values], [...PAYMENT_CHANNELS]);
   assert.deepEqual([...ANALYTICS_EVENTS.premium_recorded.via.values], [...PAID_VIA]);
   assert.deepEqual([...ANALYTICS_EVENTS.chat_turn.intent.values], [...CHAT_INTENTS]);
+});
+
+test('no analytics enum value names a health category', () => {
+  const healthWord = /disease|condition|habit|illness|diagnos|medic/;
+  for (const [event, shape] of Object.entries(ANALYTICS_EVENTS)) {
+    for (const [key, spec] of Object.entries(shape)) {
+      if (spec.kind !== 'enum') continue;
+      for (const value of spec.values) assert.doesNotMatch(value, healthWord, `${event}.${key}=${value}`);
+    }
+  }
 });
 
 test('sanitize: a property outside the allowlist, a free-text value or a wrong shape is rejected', () => {

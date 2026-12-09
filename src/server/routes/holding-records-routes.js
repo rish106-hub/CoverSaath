@@ -1,4 +1,5 @@
 import { readBody } from '../http/request.js';
+import { DECLARATION_ANALYTICS_KIND } from '../../contracts/analytics-events.js';
 
 // Member declarations and premium payments and dues (migrations 051-052). Off unless HOLDINGS_ENABLED is exactly "true"
 // (503 HOLDINGS_DISABLED). Ownership is checked inside the repositories: a foreign household, holding, member or row is the same
@@ -86,8 +87,8 @@ export async function handleHoldingRecordsRoute({ req, url, principal, services 
     const body = object(await readBody(req), DECLARATION_KEYS);
     const consentGrantId = await writeGrant({ services, householdId, principal, named: body.consentGrantId });
     const created = await repo.create({ householdId, adultId, memberId: requiredId(body.memberId, 'memberId'), kind: body.kind, ...declarationBody(body), holdingId: optionalId(body.holdingId, 'holdingId'), consentGrantId });
-    // Product analytics: the declaration kind only (a closed vocabulary), never the label.
-    void services.analytics?.track({ householdId, event: 'declaration_added', properties: { kind: body.kind } });
+    // Product analytics: health/other only (B22), never the declared kind or the label.
+    void services.analytics?.track({ householdId, event: 'declaration_added', properties: { kind: DECLARATION_ANALYTICS_KIND[body.kind] ?? 'other' } });
     return { status: 201, body: created };
   }
 
