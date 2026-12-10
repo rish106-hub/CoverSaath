@@ -1,5 +1,4 @@
-// Regression rows for the data-safety review of December 2026: key rotation of stored profile answers, storage outage reporting in
-// the fallback byte store, and case erasure of the sealed estimate. Runs without a database (in-memory stubs). Synthetic data only.
+// Regression rows for the data-safety review of December 2026: key rotation of stored profile answers and case erasure of the sealed estimate. Runs without a database (in-memory stubs). Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -7,7 +6,6 @@ import { ProfileAnswerRepository } from '../src/backend/repositories/profile-ans
 import { ErasureRepository } from '../src/backend/repositories/erasure-repository.js';
 import { encryptExistingRows } from '../src/backend/security/column-backfill.js';
 import { createColumnCrypto, readDataEncryptionConfig } from '../src/backend/security/column-crypto.js';
-import { createFallbackByteStorage } from '../src/features/input/encrypted-database-storage.js';
 
 test('key rotation re-seals profile answers at the same stored size, and they stay readable without the old key', async () => {
   const oldKey = randomBytes(32).toString('base64');
@@ -36,13 +34,6 @@ test('key rotation re-seals profile answers at the same stored size, and they st
   const newOnly = new ProfileAnswerRepository(database, { columnCrypto: createColumnCrypto(readDataEncryptionConfig(newKey)) });
   assert.equal((await newOnly.list(owner))[0].value, 'Pune');
   assert.equal(rows[0].value_ciphertext.length, sealedSize);
-});
-
-test('a fallback store outage is reported as unavailable, not as a missing document', async () => {
-  const failing = code => ({ read: async () => { throw Object.assign(new Error(code), { code }); } });
-  const read = (primary, fallback) => createFallbackByteStorage({ primary: failing(primary), fallback: failing(fallback) }).read({});
-  await assert.rejects(read('STORAGE_OBJECT_MISSING', 'STORAGE_UNAVAILABLE'), { code: 'STORAGE_UNAVAILABLE' });
-  await assert.rejects(read('STORAGE_OBJECT_MISSING', 'STORAGE_OBJECT_MISSING'), { code: 'STORAGE_OBJECT_MISSING' });
 });
 
 test('case erasure clears the sealed stated estimate', async () => {

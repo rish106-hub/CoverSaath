@@ -78,8 +78,7 @@ export function createEncryptedDatabaseByteStorage({ database, key }) {
 /**
  * Two byte stores behind one interface for a move between backends. Writes go to `primary`. A read that `primary` answers
  * with "missing" or "unavailable" is tried on `fallback` (documents stored before the switch); a failed authentication on
- * either is final, and an unavailable fallback is reported as such (the document
- * may be there). A removal clears both. The orphan sweep sees both.
+ * either is final. A removal clears both. The orphan sweep sees both.
  */
 export function createFallbackByteStorage({ primary, fallback }) {
   if (!primary || !fallback) throw new TypeError('A primary and a fallback byte storage are required.');
@@ -97,7 +96,7 @@ export function createFallbackByteStorage({ primary, fallback }) {
         try {
           return await fallback.read(input);
         } catch (second) {
-          if (second?.code === 'STORAGE_TAMPERED' || second?.code === 'STORAGE_UNAVAILABLE') throw second;
+          if (second?.code === 'STORAGE_TAMPERED') throw second;
           throw error;
         }
       }

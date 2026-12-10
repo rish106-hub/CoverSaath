@@ -68,6 +68,8 @@ async function populate(app, s) {
     answer: { question: 'q', covered: [], limited_or_excluded: [], conditions: [], overrides_checked: [], unknowns: ['x'], calculations: [], sources: [{ documentId: s.documentId, page: 1, quote: MARKER }], state: 'conditional', legalReview: 'required' },
     access: { consentGrantId: s.processingGrantId, subjectAdultId: s.adultId, documentIds: [s.documentId] },
   });
+  const profile = await app.call(`/api/v1/cases/${s.caseId}/profile-answers`, { method: 'PUT', token: s.token, body: { answers: { city: 'Pune' } } });
+  assert.equal(profile.status, 200, JSON.stringify(profile.data));
   await new EvidenceRepository(app.database).append({
     id: 'fact-at-rest', householdId: s.householdId, caseId: s.caseId, factKey: 'preferred_hospital', value: { name: MARKER },
     epistemicState: 'known', provenanceKind: 'adult_statement', statementAdultId: s.adultId, assertedBy: s.adultId,
