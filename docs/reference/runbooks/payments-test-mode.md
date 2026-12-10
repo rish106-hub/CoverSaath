@@ -129,3 +129,14 @@ After a rollback, remove the webhook in the Razorpay test dashboard, or let it f
 | `PAYMENTS_NOT_CONFIGURED` | 503 | Keys missing, or a live key was refused |
 | `PAYMENT_REQUIRED` | 402 | Upload needs a paid slot |
 | `DATABASE_UNAVAILABLE` | 503 | Database error; Razorpay redelivers the webhook |
+
+## Live mode
+
+Live mode is off unless all of these are set on the backend (Fly secrets, never committed):
+
+- `RAZORPAY_MODE=live` (exact, lower case; any other value means test mode)
+- `RAZORPAY_KEY_ID` (a `rzp_live_` key id)
+- `RAZORPAY_KEY_SECRET`
+- `RAZORPAY_WEBHOOK_SECRET`
+
+`RAZORPAY_API_BASE_URL` must be unset: live mode always uses `https://api.razorpay.com` and the adapter stays unconfigured (503 `PAYMENTS_NOT_CONFIGURED`) if the override is present. The Razorpay live webhook must point at the production backend webhook route. In test mode a live key is still refused.
