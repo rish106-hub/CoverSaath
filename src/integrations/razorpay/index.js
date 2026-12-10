@@ -102,7 +102,7 @@ export function createRazorpayClient({ env = process.env, fetchImpl = globalThis
   return Object.freeze({
     configured: config !== null,
     liveKeyRefused,
-    mode: config?.mode ?? 'test',
+    mode: resolveMode(env),
     notConfiguredReason: config ? null : diagnoseConfig(env),
     keyId: config?.keyId ?? null,
     async createOrder({ amountPaise, receipt } = {}) {
