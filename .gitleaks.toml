@@ -24,9 +24,13 @@ paths = [
 
 [[allowlists]]
 description = "Synthetic Idempotency-Key header value used in route tests (tests/policy-profiles.test.mjs). Not a credential."
+condition = "AND"
 regexTarget = "match"
+paths = [
+  '''tests/policy-profiles\.test\.mjs''',
+]
 regexes = [
-  '''Idempotency-Key': 'key-12345678''',
+  '''Idempotency-Key': 'key-12345678'''',
 ]
 
 [[allowlists]]
