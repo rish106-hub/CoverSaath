@@ -518,6 +518,27 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       }
       return names;
     },
+    /**
+     * The subset of `terms` (contentTerms stems) that any linked, readable pack of these holdings prints (RW2-T3 typo check: a word the insurer prints is a
+     * real word, never a typo). Same link, ownership and readability checks as linesFor; stores nothing; empty when nothing is linked.
+     */
+    async knowsTerms({ householdId, holdingIds, terms }) {
+      const known = new Set();
+      if (typeof householdId !== 'string' || !Array.isArray(holdingIds) || !Array.isArray(terms)) return known;
+      for (const holdingId of holdingIds.slice(0, MAX_HOLDINGS)) {
+        const link = await fssHandoffs.linkFor(holdingId);
+        if (!link || link.householdId !== householdId || !link.versionId) continue;
+        const holding = await holdingRepository.getHolding({ householdId, holdingId });
+        if (!holding?.documentId) continue;
+        const readable = await holdingRepository.readableDocuments({ householdId, documentIds: [holding.documentId] });
+        if (!readable.has(holding.documentId)) continue;
+        const body = await readInsurerPack({ referenceCache, versionId: link.versionId });
+        if (!body) continue;
+        const { df } = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
+        for (const term of terms) if (df.has(term)) known.add(term);
+      }
+      return known;
+    },
     /** [{ chunkId, versionId, holdingId, page, line }] for the question, at most `limit`, best effort. Never throws for a missing link, pack or line. */
     async linesFor({ householdId, holdingIds, question, limit = 2, mode = 'floor', topicQuestion = null }) {
       const found = [];
