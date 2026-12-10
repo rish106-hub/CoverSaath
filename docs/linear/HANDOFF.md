@@ -8,12 +8,22 @@ Read this before doing project work through Linear.
 - Join key between the two: the GitHub issue URL on each Linear issue.
 - Linear: workspace `knowvia`, team `KNO`, Free plan.
 
-## Sync state (read from Linear settings, 2026-12-10)
-- GitHub organization connected, code access on, commit linking on (`Part of KNO-123`).
-- GitHub Issues Sync is set up for `CoverSaath-Frontend` only (two-way). `CoverSaath` is NOT synced.
-- Per https://linear.app/docs/github: only new issues sync, existing ones need the importer;
-  GitHub Project fields do not sync; only one repo per team can be two-way.
-- Consequence: a status change on a CoverSaath issue in one tool does not reach the other.
+## Sync state (2026-12-10, after the re-import)
+| Repo | Linear team | Direction |
+| --- | --- | --- |
+| CoverSaath | Knowvia (KNO) | two-way |
+| CoverSaath-Frontend | Knowvia (KNO) | GitHub to Linear |
+| insurance-data-api | FSS | two-way |
+
+- Every open CoverSaath and Frontend issue is synced. Linear shows "Issue synced with GitHub #n".
+- Closed issues are in Linear (archived) as copies. Search needs "Include archived".
+- To link an old imported issue: run the importer with "Sync issues after import" (done 2026-12-10;
+  duplicates are skipped), then change anything on the GitHub issue (add and remove a label).
+- On a synced issue GitHub labels win. Linear-only labels are removed, so filter views on
+  GitHub labels or on projects.
+- CoverSaath is public: a new KNO issue becomes a public GitHub issue. Never put secrets or personal data in it.
+- GitHub Project fields do not sync (https://linear.app/docs/github).
+- Free plan: 2 teams (both used), 250 issues.
 
 ## GitHub Project fields (not synced by Linear)
 | Project | Fields |
@@ -50,12 +60,11 @@ Board trackers: #493, #522. Legal wording is never final.
 - A saved filter on the `agent-claude` label (duplicate of `agent:claude`) hides all team issues; clear it.
 
 ## Open work
-1. Decide which repo is two-way synced, turn it on, import existing issues without duplicates.
-2. One-way copy of GitHub Project fields into Linear (labels, estimate, due date).
-3. Put gate issues in `Release gates`; assign CE milestones in `Launch 20 Dec`.
-4. Tidy views; delete the unused `agent-claude` label.
-5. Finish the done ledger and open-issue batches in `docs/linear/agent-export/`.
-6. Board view, review-debt view and comments, KNO-191 assignee, KNO-1/20/21/64/224 placement.
+1. Re-point saved views that use Linear-only labels (`I1 Launch readiness` shows 0 issues; check the rest).
+2. One-way copy of GitHub Project fields into Linear.
+3. `Release gates` has no health update; closed gates are archived and not in the project.
+4. Finish the done ledger comments (`docs/linear/agent-export/`).
+5. Board view, review-debt view and comments, KNO-191 assignee, KNO-1/20/21/64/224 placement.
 
 ## Files
 - `docs/linear/agent-export/`: done ledger (113 closed) and 4 batches (80 open), 193 GitHub issues.
