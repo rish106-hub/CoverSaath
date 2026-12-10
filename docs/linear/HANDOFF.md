@@ -53,19 +53,24 @@ A closed issue does not prove the acceptance test passed. Check evidence before 
 
 Board trackers: #493, #522. Legal wording is never final.
 
-## Linear state seen 2026-12-10
-- `Launch 20 Dec`: 49 issues in scope, 28 done. Milestones CE-A, CE-B, CE-C hold 0 issues.
-- `Release gates`: 0 issues, no lead, dates or milestones.
-- Saved views: 15 personal issue views.
-- A saved filter on the `agent-claude` label (duplicate of `agent:claude`) hides all team issues; clear it.
+## Linear state, end of 2026-12-10
+- `Launch 20 Dec`: 49 issues in scope, 28 done. CE-A and CE-C hold 2 issues each, CE-B none.
+- `Release gates`: 5 open gate issues, At risk update, link to the done ledger. Closed gates are
+  archived, so its progress is out of 5 while its description says 12.
+- Open CoverSaath items carry priority and due date. KNO-64, 123, 136, 137 are In Progress.
+- Views: I1, I2 filter by project; I3 by `ledger-2027`; I4 by `area:ops`; `Needs owner go` also
+  matches `blocked:owner`. I1-I4 descriptions still mention initiative labels.
+- `Board` view: workspace-level kanban of all issues (no `owner:you` exclusion).
+- KNO-20 and KNO-21 are archived closed copies with no project. KNO-1 is canceled.
+- Project #4 fields: `agent-export/`. `Ledger 2027` links private GitHub project #6.
 
 ## Open work
-1. Views fixed 2026-12-10: I1, I2 filter by project; I3 by `ledger-2027`; I4 by `area:ops`;
-   `Needs owner go` also matches `blocked:owner`. Their descriptions still mention old labels.
-2. One-way copy of GitHub Project fields into Linear.
-3. `Release gates` has no health update; closed gates are archived and not in the project.
-4. Finish the done ledger comments (`docs/linear/agent-export/`).
-5. Board view, review-debt view and comments, KNO-191 assignee, KNO-1/20/21/64/224 placement.
+1. Project #6 `Estimate (h)`, Agent, Model, Worktree, budget: not copied into Linear.
+2. Review findings: Linear project `Review Pending` (FSS + KNO) holds 35 documents: 2047 findings from
+   222 PRs, uploaded 2026-12-10. Open work is to check them against `main`, Security first. The
+   source files are local and untracked in `docs/linear/review-pending/`; never commit them.
+- FSS team: its 6 closed issues are imported and archived; it has no project and no open issue.
+3. Delete the unused `agent-claude` label (needs owner go).
 
 ## Files
 - `docs/linear/agent-export/`: done ledger (113 closed) and 4 batches (80 open), 193 GitHub issues.

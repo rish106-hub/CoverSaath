@@ -104,23 +104,23 @@ export class TenantAccessService {
   }
 
   async requireRun(principal, runId) {
-    const record = openWorkflowRun(this.crypto, await this.database.one(`SELECT workflow_runs.*, service_cases.household_id
+    const row = await this.database.one(`SELECT workflow_runs.*, service_cases.household_id
       FROM workflow_runs JOIN service_cases ON service_cases.id = workflow_runs.case_id
-      WHERE workflow_runs.id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [runId]));
-    if (!record || this.#foreign(principal, record.household_id)) fail('JOB_NOT_FOUND', 'Job not found.', 404);
-    await this.requireHousehold(principal, record.household_id);
-    return record;
+      WHERE workflow_runs.id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [runId]);
+    if (!row || this.#foreign(principal, row.household_id)) fail('JOB_NOT_FOUND', 'Job not found.', 404);
+    await this.requireHousehold(principal, row.household_id);
+    return openWorkflowRun(this.crypto, row);
   }
 
   async requireTask(principal, taskId) {
-    const record = openWorkflowTask(this.crypto, await this.database.one(`SELECT workflow_tasks.*, service_cases.household_id
+    const row = await this.database.one(`SELECT workflow_tasks.*, service_cases.household_id
       FROM workflow_tasks
       JOIN workflow_runs ON workflow_runs.id = workflow_tasks.workflow_run_id
       JOIN service_cases ON service_cases.id = workflow_runs.case_id
-      WHERE workflow_tasks.id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [taskId]));
-    if (!record || this.#foreign(principal, record.household_id)) fail('TASK_NOT_FOUND', 'Task not found.', 404);
-    await this.requireHousehold(principal, record.household_id);
-    return record;
+      WHERE workflow_tasks.id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [taskId]);
+    if (!row || this.#foreign(principal, row.household_id)) fail('TASK_NOT_FOUND', 'Task not found.', 404);
+    await this.requireHousehold(principal, row.household_id);
+    return openWorkflowTask(this.crypto, row);
   }
 
   async householdMatrix(principal, householdId) {

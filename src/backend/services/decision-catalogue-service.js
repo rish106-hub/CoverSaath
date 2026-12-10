@@ -151,22 +151,24 @@ export function createDecisionCatalogueService({ services, evidence, env = {} } 
   // The stated estimate is sealed: the row is opened here, so callers never see the ciphertext.
   // A case erased through the deletion ledger is not readable (S3).
   const caseCrypto = services.columnCrypto ?? resolveColumnCrypto({});
-  const readCase = async caseId => (typeof caseId === 'string' ? openCaseRecord(caseCrypto, await services.access.database.one(`SELECT * FROM service_cases WHERE id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [caseId])) ?? null : null);
+  // Returns the row still sealed: callers open it only after access is decided, so a caller without access never sees
+  // a decryption failure in place of not-found.
+  const readSealedCase = async caseId => (typeof caseId === 'string' ? await services.access.database.one(`SELECT * FROM service_cases WHERE id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [caseId]) ?? null : null);
 
   /** Who may review: a household confirmer who still holds a household role, or (when enabled) an independent reviewer. */
   async function reviewerCase(principal, caseId) {
-    const caseRecord = await readCase(caseId);
-    const grant = caseRecord && reviews ? await reviews.activeGrant(caseRecord.household_id, principal.adultId, caseRecord.id) : null;
-    if (!grant || !(await activeHousehold(caseRecord.household_id))) throw notFound();
+    const sealedCase = await readSealedCase(caseId);
+    const grant = sealedCase && reviews ? await reviews.activeGrant(sealedCase.household_id, principal.adultId, sealedCase.id) : null;
+    if (!grant || !(await activeHousehold(sealedCase.household_id))) throw notFound();
     if (grant.kind === 'independent_reviewer') {
       // A web session is bound to one household; an independent reviewer works across households through an opaque session.
       if (!independentEnabled || principal.householdId) throw notFound();
     } else {
       // Awaited inside the try: a rejected household check denies (fail closed), it never escapes as a pass.
-      try { await services.access.requireHousehold(principal, caseRecord.household_id, { write: false }); } catch { throw notFound(); }
+      try { await services.access.requireHousehold(principal, sealedCase.household_id, { write: false }); } catch { throw notFound(); }
     }
     // A grant row without granted_at predates the column: '' admits no document (fail closed).
-    return { caseRecord, kind: grant.kind, documentsUntil: grant.kind === 'independent_reviewer' ? grant.granted_at ?? '' : null };
+    return { caseRecord: openCaseRecord(caseCrypto, sealedCase), kind: grant.kind, documentsUntil: grant.kind === 'independent_reviewer' ? grant.granted_at ?? '' : null };
   }
 
   async function record({ principal, caseId, answerId, factId, decision, reasonCode, attestedSourceType = null, attestsPolicyAssociation = false, idempotencyKey, asOf = null, memberId = null }) {
@@ -193,9 +195,10 @@ export function createDecisionCatalogueService({ services, evidence, env = {} } 
   // Returns { caseRecord, documentsUntil } or null.
   async function independentReviewerCase(principal, caseId) {
     if (!independentEnabled || !reviews || typeof caseId !== 'string' || principal.householdId) return null;
-    const caseRecord = await readCase(caseId);
-    const grant = caseRecord && (await activeHousehold(caseRecord.household_id)) ? await reviews.activeGrant(caseRecord.household_id, principal.adultId, caseRecord.id) : null;
+    const sealedCase = await readSealedCase(caseId);
+    const grant = sealedCase && (await activeHousehold(sealedCase.household_id)) ? await reviews.activeGrant(sealedCase.household_id, principal.adultId, sealedCase.id) : null;
     if (grant?.kind !== 'independent_reviewer') return null;
+    const caseRecord = openCaseRecord(caseCrypto, sealedCase);
     // Every independent read is audited before it is served. If the audit write fails the read fails: no unaudited view.
     await services.audit.append({
       householdId: caseRecord.household_id, caseId: caseRecord.id, actorType: 'human_reviewer', actorId: principal.adultId,

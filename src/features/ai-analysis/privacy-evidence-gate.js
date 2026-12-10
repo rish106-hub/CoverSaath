@@ -777,15 +777,28 @@ function joinsMaskedRun(value, after) {
   const groups = `${tail}${more}`.split(GROUP_SEPARATOR).filter(Boolean);
   return isGovernmentId(groups) || isIndianPhone('', groups) || isAbhaNumber(groups);
 }
-// T2 fix round 1 (F-N3): an unlabelled rule that, started at the value, takes a longer run than the value ("Ref No: ABCPK 1234 F" is a
-// spaced PAN) steps aside the same way, so that rule masks the whole run as it did before and no tail ("F") is left readable.
+// T2 fix round 1 (F-N3): an unlabelled rule that takes a longer run than the value ("Ref No: ABCPK 1234 F" is a spaced PAN) must
+// mask that whole run, so no tail ("F") is left readable. Returns where the earliest such run starts inside the value, or -1. A run
+// can start mid-value ("XYZ12-<PAN head> <PAN tail>"); the part before it is not covered by that rule and still has to be masked here.
 let stickyUnlabelledRules = null;
-function joinsUnlabelledRun(value, after) {
+function unlabelledRunStart(value, after) {
   stickyUnlabelledRules ??= UNLABELLED_RULES.map(([pattern]) => new RegExp(pattern.source, `${pattern.flags.replace('g', '')}y`));
   const text = `${value}${after ?? ''}`;
-  return stickyUnlabelledRules.some(sticky => { sticky.lastIndex = 0; const match = sticky.exec(text); return match !== null && match[0].length > value.length; });
+  for (let start = 0; start < value.length; start += 1) {
+    for (const sticky of stickyUnlabelledRules) {
+      sticky.lastIndex = start;
+      const match = sticky.exec(text);
+      if (match !== null && start + match[0].length > value.length) return start;
+    }
+  }
+  return -1;
 }
-const referenceValue = (value, after = '') => (referenceAccepted(value) && !joinsMaskedRun(value, after) && !joinsUnlabelledRun(value, after) ? value : null);
+// The part of a reference value to mask: all of it, only what precedes a longer unlabelled run, or nothing when the run is at the start.
+const referenceValue = (value, after = '') => {
+  if (!referenceAccepted(value) || joinsMaskedRun(value, after)) return null;
+  const runStart = unlabelledRunStart(value, after);
+  return runStart < 0 ? value : value.slice(0, runStart) || null;
+};
 
 const PASSPORT_VALUE = '([A-Za-z0-9](?:[ -]?[A-Za-z0-9]){5,9})(?![A-Za-z0-9])';
 const LICENCE_VALUE = '([A-Za-z]{2}(?:[ -]?[A-Za-z0-9]){8,16})(?![A-Za-z0-9])';
@@ -1410,9 +1423,11 @@ function redactKnownIdentifiers(text, known, swap) {
 const nameWordsKey = value => value.split(/[\s.,]+/u).map(wordCore).filter(Boolean).sort().join(' ');
 function redactHonorificNames(text, swap, known) {
   if (!known || known.nameTokens.size === 0) return text;
-  return text.replace(HONORIFIC_NAME_LINE, (match, prefix, name) => {
+  return text.replace(HONORIFIC_NAME_LINE, (match, prefix, name, offset, whole) => {
     const span = capitalisedNameSpan(name, 2);
-    const kept = span && cutBeforeLabel(span, name, 0, labelStartsAt);
+    // The full-text label cut applies only while two name words remain (see redactRoleNames).
+    const fullTextKept = span && cutBeforeLabel(span, whole, offset + match.length - name.length, labelStartsAt);
+    const kept = fullTextKept && fullTextKept.split(/\s+/u).length >= 2 ? fullTextKept : span && cutBeforeLabel(span, name, 0, labelStartsAt);
     if (!kept || kept.split(/\s+/u).length < 2) return match;
     const owners = kept.split(/\s+/u).map(word => known.nameTokens.get(wordCore(word))).filter(Boolean);
     if (owners.length === 0 || owners.some(owner => nameWordsKey(owner) === nameWordsKey(kept))) return match;
@@ -1423,14 +1438,22 @@ function redactHonorificNames(text, swap, known) {
 // T2 fix: role-noun names run before the known-identifier pass too, so a doctor who shares a member's first name
 // ("Treating doctor Anil Kapoor" with member "Anil Mehra") is not split into a member token plus a readable surname.
 function redactRoleNames(text, swap) {
-  const roleName = (match, role, name) => {
+  const nameCut = (name, text, textOffset) => {
     let end = 0;
     let count = 0;
     for (const word of name.matchAll(/\S+/g)) {
-      if (ROLE_NAME_STOP_WORDS.has(wordCore(word[0])) || ROLE_NOUN_WORD.test(wordCore(word[0])) || labelStartsAt(name, word.index)) break;
+      if (ROLE_NAME_STOP_WORDS.has(wordCore(word[0])) || ROLE_NOUN_WORD.test(wordCore(word[0])) || labelStartsAt(text, textOffset + word.index)) break;
       end = word.index + word[0].length;
       count += 1;
     }
+    return { end, count };
+  };
+  const roleName = (match, role, name, offset, whole) => {
+    // Labels are read from the full text: a spaced label such as "D. O. B." starts inside the captured name and ends outside it.
+    // That cut counts only while two name words remain. A single word is not masked as a name, so cutting down to one would leave
+    // it readable; the cut read from the name alone is used then.
+    const fullTextCut = nameCut(name, whole, offset + match.length - name.length);
+    const { end, count } = fullTextCut.count >= 2 ? fullTextCut : nameCut(name, name, 0);
     if (count < 2) return match;
     const kept = name.slice(0, end);
     return `${match.slice(0, match.length - name.length)}${swap('NAME', 'DIRECT_IDENTIFIER_PERSON_NAME', kept)}${name.slice(kept.length)}`;
