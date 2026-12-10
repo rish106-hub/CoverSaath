@@ -18,7 +18,6 @@ const SEALED_ELSEWHERE = {
   document_blobs: ['envelope'],
   household_places: ['label_ciphertext', 'payload_ciphertext'],
   onboarding_progress: ['state_ciphertext'],
-  profile_answers: ['value_ciphertext'],
   tool_scenarios: ['inputs_ciphertext'],
   webauthn_credentials: ['label_ciphertext'],
   // T425a (migration 083): new table, sealed by InsurerReplyRepository on write (nothing to backfill); raw-column proof in tests/insurer-reply-store.test.mjs.

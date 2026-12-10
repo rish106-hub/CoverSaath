@@ -68,6 +68,8 @@ async function populate(app, s) {
     answer: { question: 'q', covered: [], limited_or_excluded: [], conditions: [], overrides_checked: [], unknowns: ['x'], calculations: [], sources: [{ documentId: s.documentId, page: 1, quote: MARKER }], state: 'conditional', legalReview: 'required' },
     access: { consentGrantId: s.processingGrantId, subjectAdultId: s.adultId, documentIds: [s.documentId] },
   });
+  const profile = await app.call(`/api/v1/cases/${s.caseId}/profile-answers`, { method: 'PUT', token: s.token, body: { answers: { city: 'Pune' } } });
+  assert.equal(profile.status, 200, JSON.stringify(profile.data));
   await new EvidenceRepository(app.database).append({
     id: 'fact-at-rest', householdId: s.householdId, caseId: s.caseId, factKey: 'preferred_hospital', value: { name: MARKER },
     epistemicState: 'known', provenanceKind: 'adult_statement', statementAdultId: s.adultId, assertedBy: s.adultId,
@@ -200,6 +202,8 @@ test('E1b: a key rotation re-seals under the new key id, idempotently, and old r
   assert.equal((await encryptExistingRows({ database: app.database, crypto: second })).rows, 0, 'without --rotate nothing is touched');
   const rotated = await encryptExistingRows({ database: app.database, crypto: second, rotate: true });
   assert.ok(rotated.rows > 0);
+  // The profile answer written by populate() went through the rotate UPDATE against the real table constraints.
+  assert.equal(await readCount(app.database, 'profile_answers', 'value_ciphertext', "AND left(value_ciphertext, 8) = 'enc2.k2.'"), 1);
   for (const { table: name, columns } of ENCRYPTED_COLUMNS) {
     for (const column of columns) {
       assert.equal(await readCount(app.database, name, column, `AND left(${column}, 8) <> 'enc2.k2.'`), 0, `${name}.${column} is under k2`);
