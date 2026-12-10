@@ -511,7 +511,7 @@ test('review P2: requireCase checks the household before it decrypts, so a stran
   await db.run("UPDATE service_cases SET stated_estimate_ciphertext = 'enc2.zz.AAAAAAAAAAAAAAAA.AAAAAAAAAAAAAAAAAAAAAA.AAAA' WHERE id = ?", [kase.id]);
   const stranger = await services.households.createAdult({ displayName: 'Stranger Synthetic' });
   await services.households.createHousehold({ displayName: 'Other family', ownerAdultId: stranger.id });
-  await assert.rejects(services.access.requireCase({ adultId: stranger.id }, kase.id), { code: 'HOUSEHOLD_NOT_FOUND' });
+  await assert.rejects(services.access.requireCase({ adultId: stranger.id }, kase.id), { code: 'CASE_NOT_FOUND' });
   await assert.rejects(services.access.requireCase({ adultId: stranger.id }, 'case-missing'), { code: 'CASE_NOT_FOUND' });
   // The owner, who may see the case, still gets the decryption error for the amount.
   await assert.rejects(services.access.requireCase({ adultId: owner.id }, kase.id), { code: 'COLUMN_DECRYPTION_FAILED' });
