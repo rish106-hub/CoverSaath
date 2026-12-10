@@ -176,7 +176,10 @@ function exact08(clause) {
 const ASK08_WORDS = new Set(`is are am does do will would can could my our the a an any this for under in of me us i we policy plan insurance cover covers covered
 coverage included include includes payable paid cosmetic plastic aesthetic surgery surgeries treatment treatments procedure procedures operation operations to
 change appearance or and fully full completely kya hai hain mein ka ki ke`.split(/\s+/));
-const ask08Plain = asks => asks.every(text => (String(text ?? '').normalize('NFKC').toLowerCase().replace(/[’']/g, "'").match(/[\p{L}\p{N}']+/gu) ?? []).every(word => ASK08_WORDS.has(word)));
+// RW2-T2 (#652): each word here is a filler or a Hinglish function word that says nothing about the case. Carve-out, negation, person, plan and
+// body-part words are deliberately absent. Used only when the excl08Filler option is on (flag CHAT_EXCL08_FILLER_ENABLED).
+const ASK08_FILLER = new Set('stuff things thing etc ya mai hoti hota hote milti milta milega milegi bhi wala wali wale'.split(' '));
+const ask08Plain = (asks, filler = false) => asks.every(text => (String(text ?? '').normalize('NFKC').toLowerCase().replace(/[’']/g, "'").match(/[\p{L}\p{N}']+/gu) ?? []).every(word => ASK08_WORDS.has(word) || (filler && ASK08_FILLER.has(word))));
 // Belt (owner decision): any form of a carve-out word anywhere in the person's words (story included) never gets a code No for Excl08.
 const CARVE08_WORDS = /injur|trauma|wound|reconstruct|burn|scald|\bfire\b|accident|crash|cancer|tumou?r|malignan|medical|necess|disfigur|deform|congenital|emergenc|disease|illness/i;
 // (3) Context: a line naming the topic (the stem folds cosmetic, cosmetics, plastic, aesthetic) or reconstruction.
@@ -509,7 +512,7 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
  *           addOn: the insurer service marked the line as a row of an add-on list (never a plan name or a heading's scope).
  * Returns null, or { verdict: 'covered' | 'not_covered', kind, reason, code, page, tier, factId, clause, anchor }.
  */
-export function clauseVerdict({ question, message = null, evidence = [], context = [] }) {
+export function clauseVerdict({ question, message = null, evidence = [], context = [], excl08Filler = false }) {
   // CV1: the ask is the verdict ask of verdict-question.js (a question plus one clarifier sentence, "Is maternity covered? I mean childbirth ..."), so
   // the clause reader and the lead read the same words; the clarifier's question is part of the ask, never a story sentence.
   const ask = verdictAsk(question);
@@ -585,7 +588,7 @@ export function clauseVerdict({ question, message = null, evidence = [], context
   const cosmeticAsk = exclusionTerms.includes('cosmetic');
   if (cosmeticAsk && hit.verdict === 'not_covered' && decided.some(item => item.code !== '08' && item.nameCode !== '08')) return null;
   const excl08 = hit.verdict === 'not_covered' && (hit.code === '08' || hit.nameCode === '08' || cosmeticAsk);
-  if (excl08 && (story || CARVE08_WORDS.test([question, message].filter(Boolean).join(' ')) || !ask08Plain([ask, verdictAsk(message ?? '')].filter(Boolean)))) return null;
+  if (excl08 && (story || CARVE08_WORDS.test([question, message].filter(Boolean).join(' ')) || !ask08Plain([ask, verdictAsk(message ?? '')].filter(Boolean), excl08Filler))) return null;
   if (excl08) {
     // Evidence lines are read too: a shown own clause or a fact quote that names the topic and is not the deciding clause is not quiet either.
     for (const line of [...(Array.isArray(context) ? context : []), ...(Array.isArray(evidence) ? evidence : [])]) {
