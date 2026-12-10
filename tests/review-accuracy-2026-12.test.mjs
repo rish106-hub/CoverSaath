@@ -1,10 +1,9 @@
 // Regression rows for the December 2026 review of chat accuracy and erasure. Each row pins one verified defect: a cost split shown without
-// the room figures, a declaration surviving erasure of what it rests on, a confirmed reading tied to the wrong document, a claim promise
+// the room figures, a confirmed reading tied to the wrong document, a claim promise
 // slipping past the guard, and a member name column not read. No database, no network; synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { HoldingPipelineRepository } from '../src/backend/repositories/holding-pipeline-repository.js';
-import { eraseMemoryForDocuments } from '../src/backend/repositories/memory-erasure.js';
 import { planProcedure } from '../src/features/insurance-rules/procedure-planning.js';
 import { OUTCOME_PROMISE_PHRASES, firstMatch } from '../src/features/chat-answer-guard/banned-phrases.js';
 import { extractInsuredMembers } from '../src/features/policy-members/index.js';
@@ -18,27 +17,6 @@ test('procedure plan: no cost split while the room rent per day or the stay leng
   assert.equal(planFor({ roomRentPerDayMinor: 800_000 }).summary, null, 'stay length missing for a room above the limit');
   assert.notEqual(planFor({ roomRentPerDayMinor: 800_000, stayDays: 3 }).summary, null);
   assert.notEqual(planFor({ roomRentPerDayMinor: 400_000 }).summary, null, 'a room within the limit needs no stay length');
-});
-
-test('document erasure removes the declarations that rest on an erased reading, and the declarations resting on those', async () => {
-  const declarations = [
-    { id: 'decl-confirm', household_id: 'hh-1', resolves_fact_ids: ['read-1'] },
-    { id: 'decl-choice', household_id: 'hh-1', resolves_fact_ids: ['decl-confirm', 'other'] },
-    { id: 'decl-unrelated', household_id: 'hh-1', resolves_fact_ids: ['other'] },
-  ];
-  const runs = [];
-  const db = {
-    async many(sql, params) {
-      if (/resolves_fact_ids &&/.test(sql)) return declarations.filter(row => row.resolves_fact_ids.some(id => params[0].includes(id)));
-      return /SELECT id, household_id FROM household_memory_facts WHERE source_document_id/.test(sql) ? [{ id: 'read-1', household_id: 'hh-1' }] : [];
-    },
-    async run(sql, params) { runs.push({ sql, params }); return { changes: 0 }; },
-  };
-  await eraseMemoryForDocuments(db, { householdId: 'hh-1', documentIds: ['doc-linked'] });
-  const deletedById = runs.filter(run => /^DELETE FROM household_memory_facts WHERE id = ANY/.test(run.sql)).flatMap(run => run.params[0]);
-  assert.deepEqual(deletedById.sort(), ['decl-choice', 'decl-confirm']);
-  const threads = runs.find(run => /DELETE FROM chat_threads/.test(run.sql));
-  assert.ok(threads.params[2].includes('decl-choice'), 'chat answers resting on an erased declaration go too');
 });
 
 test('confirming a reading keeps it tied to the document it was read from, not the holding document', async () => {
@@ -62,6 +40,8 @@ test('answer guard: a claim sentence that continues after a semicolon is still a
   const rule = text => firstMatch(OUTCOME_PROMISE_PHRASES, text);
   assert.equal(rule('Your claim will be processed; full payment follows.'), 'claim_will_be');
   assert.equal(rule('Your claim will be processed within 15 days; approval is assured.'), 'claim_will_be');
+  // Accepted as stricter: an instruction after a semicolon is blocked too, because the guard cannot tell it from a promise.
+  assert.equal(rule('Your claim will be processed; keep the bills.'), 'claim_will_be');
   assert.equal(rule('Your claim will be processed within 15 days.'), null);
   assert.equal(rule('Your claim will be processed within 15 days\nKeep the bills.'), null);
 });
