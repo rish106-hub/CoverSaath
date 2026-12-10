@@ -32,17 +32,17 @@
     "check": "npm run check:architecture && npm test && npm run build"
   },
   "dependencies": {
-    "@ai-sdk/anthropic": "^4.0.113",
-    "@ai-sdk/deepseek": "^3.0.93",
-    "@ai-sdk/google": "^4.0.130",
-    "@ai-sdk/moonshotai": "^3.0.99",
-    "@ai-sdk/openai": "^4.0.127",
-    "@sentry/node": "^11.22.0",
-    "ai": "^7.0.187",
-    "jose": "6.2.19",
+    "@ai-sdk/anthropic": "^4.0.115",
+    "@ai-sdk/deepseek": "^3.0.94",
+    "@ai-sdk/google": "^4.0.133",
+    "@ai-sdk/moonshotai": "^3.0.100",
+    "@ai-sdk/openai": "^4.0.130",
+    "@sentry/node": "^11.23.0",
+    "ai": "^7.1.1",
+    "jose": "6.3.0",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "pino": "^10.4.0",
-    "posthog-node": "6.3.0"
+    "posthog-node": "6.7.0"
   }
 }
