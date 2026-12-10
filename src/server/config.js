@@ -137,7 +137,8 @@ export function readIdentityConfig(env) {
   // deploy label must say local or staging, and any other or missing value stops startup (fail closed). A test issuer
   // grants no power beyond what a holder of KNOWVIA_IDENTITY_TOKEN already has.
   const testIssuersAllowed = env.IDENTITY_TEST_ISSUERS_ALLOWED === 'true' && ['local', 'staging'].includes(env.KNOWVIA_DEPLOY_ENV);
-  if (issuers.some(issuer => issuer.startsWith(TEST_ISSUER_PREFIX)) && !testIssuersAllowed) {
+  // Any spelling of the reserved prefix (case, missing trailing colon) counts, so a near-miss cannot slip into production.
+  if (issuers.some(issuer => issuer.toLowerCase().startsWith(TEST_ISSUER_PREFIX.slice(0, -1))) && !testIssuersAllowed) {
     throw new Error('IDENTITY_ISSUERS lists a test issuer outside a local or staging deploy.');
   }
   return Object.freeze({ issuers: Object.freeze(issuers) });

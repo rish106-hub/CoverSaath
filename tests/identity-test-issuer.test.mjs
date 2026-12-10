@@ -23,6 +23,9 @@ test('a test issuer is refused unless the flag is exactly "true" and the deploy 
     { IDENTITY_TEST_ISSUERS_ALLOWED: 'true', KNOWVIA_DEPLOY_ENV: 'prod' },
     { IDENTITY_TEST_ISSUERS_ALLOWED: 'true', KNOWVIA_DEPLOY_ENV: 'Local' },
     { IDENTITY_TEST_ISSUERS_ALLOWED: 'true', KNOWVIA_DEPLOY_ENV: 'staging-x' },
+    { IDENTITY_TEST_ISSUERS_ALLOWED: 'true ', KNOWVIA_DEPLOY_ENV: 'staging' },
+    { IDENTITY_TEST_ISSUERS_ALLOWED: 'true', KNOWVIA_DEPLOY_ENV: 'staging\n' },
+    { IDENTITY_TEST_ISSUERS_ALLOWED: 'true', KNOWVIA_DEPLOY_ENV: ' staging' },
   ];
   for (const env of refused) assert.throws(() => readIdentityConfig(withIssuer(env)), refusal, JSON.stringify(env));
 });
@@ -38,7 +41,9 @@ test('a test issuer mixed into a real list is still refused in production', () =
   assert.throws(() => readIdentityConfig({ IDENTITY_ISSUERS: `https://accounts.google.com,${testIssuer}`, KNOWVIA_DEPLOY_ENV: 'production' }), refusal);
 });
 
-test('matching is exact and case-sensitive: other spellings are ordinary issuers', () => {
-  assert.doesNotThrow(() => readIdentityConfig({ IDENTITY_ISSUERS: 'URN:KNOWVIA:E2E:v1' }));
+test('near-miss spellings of the reserved prefix are refused too; unrelated issuers are not', () => {
+  for (const issuer of ['URN:KNOWVIA:E2E:v1', 'urn:knowvia:e2e', 'Urn:Knowvia:E2e-v1']) {
+    assert.throws(() => readIdentityConfig({ IDENTITY_ISSUERS: issuer, KNOWVIA_DEPLOY_ENV: 'production' }), refusal, issuer);
+  }
   assert.doesNotThrow(() => readIdentityConfig({ IDENTITY_ISSUERS: 'https://accounts.google.com', KNOWVIA_DEPLOY_ENV: 'production' }));
 });
