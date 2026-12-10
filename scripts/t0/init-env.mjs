@@ -101,6 +101,10 @@ put('PAYMENTS_ENABLED', 'true', 'set');
 const fssKey = randomBytes(32).toString('base64url');
 put('REFERENCE_DATA_API_KEY', fssKey, 'generated');
 put('FSS_LOCAL_API_KEY', fssKey, 'generated');
+// The journey uses the FSS handoff. Backend (fss-handoff-service.js:133) and stand-in (fss-v08-server.mjs:29) read the
+// notice secret under the same name, so one generated value serves both.
+put('FSS_HANDOFF_ENABLED', 'true', 'set');
+put('FSS_NOTICE_SECRET', randomBytes(32).toString('base64url'), 'generated');
 put('REFERENCE_DATA_BASE_URL', 'http://127.0.0.1:3000', 'set');
 // src/integrations/insurance-data/handoff.js:95 requires the base URL to be in this allow-list even for loopback.
 put('REFERENCE_DATA_ALLOWED_BASE_URLS', 'http://127.0.0.1:3000', 'set');

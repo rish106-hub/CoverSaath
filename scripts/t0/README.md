@@ -113,12 +113,12 @@ node --env-file=.local/t0/backend.env src/server/worker.js
 ## Step 8: start the FSS stand-in server
 
 - Purpose: serve the insurer wording pack the journey needs. Source: header of `scripts/live-run/fss-v08-server.mjs`.
-- Inputs: `FSS_V08_DIR` (pack directory), `FSS_LOCAL_API_KEY`, and `FSS_NOTICE_SECRET` (16+ characters, same as the backend's). `FSS_NOTICE_URL` points to the T0 API. Pass the port as the last argument; it must match `REFERENCE_DATA_BASE_URL` in the env file (`http://127.0.0.1:3000` from `.env.example`).
+- Inputs: `FSS_V08_DIR` (pack directory), `FSS_LOCAL_API_KEY`, and `FSS_NOTICE_SECRET`. `init-env.mjs` generated both in the env file (`FSS_NOTICE_SECRET` is the same name on the backend and the stand-in, so one value serves both) and set `FSS_HANDOFF_ENABLED=true`; nothing is set by hand. Load them in the FSS terminal as shown in the failure note below. `FSS_NOTICE_URL` points to the T0 API. Pass the port as the last argument; it must match `REFERENCE_DATA_BASE_URL` in the env file (`http://127.0.0.1:3000` from `.env.example`).
 - Actions:
 
 ```bash
 FSS_V08_DIR=<dir with pack.json, pack-entries.json> FSS_LOCAL_API_KEY="$FSS_LOCAL_API_KEY" \
-FSS_NOTICE_URL=http://127.0.0.1:8797/api/v1/fss/notices FSS_NOTICE_SECRET=<same 16+ chars as the backend's> \
+FSS_NOTICE_URL=http://127.0.0.1:8797/api/v1/fss/notices FSS_NOTICE_SECRET="$FSS_NOTICE_SECRET" \
 node scripts/live-run/fss-v08-server.mjs 3000
 ```
 

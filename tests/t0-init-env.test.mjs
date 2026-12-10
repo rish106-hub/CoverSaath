@@ -134,3 +134,13 @@ test('generates one shared FSS key for the backend and the stand-in and never pr
   assert.equal(env.get('REFERENCE_DATA_BASE_URL'), 'http://127.0.0.1:3000');
   assert.equal(env.get('REFERENCE_DATA_ALLOWED_BASE_URLS'), 'http://127.0.0.1:3000');
 });
+
+test('enables the FSS handoff and generates a notice secret that is never printed', () => {
+  const r = run();
+  const env = parse(r.out);
+  assert.equal(env.get('FSS_HANDOFF_ENABLED'), 'true');
+  const secret = env.get('FSS_NOTICE_SECRET');
+  assert.ok(secret.length >= 43);
+  assert.equal(r.stdout.includes(secret), false);
+  assert.match(r.stdout, /^FSS_NOTICE_SECRET generated$/m);
+});
