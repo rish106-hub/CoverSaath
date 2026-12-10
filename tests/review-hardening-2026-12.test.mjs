@@ -94,6 +94,9 @@ const RAISED = [
   new RegExp(`\\bcode\\s*[:=]\\s*${CODE}`, 'g'),
   new RegExp(`\\bnew\\s+\\w*Error\\(\\s*${CODE}`, 'g'),
   new RegExp(`\\b(?:fail|failure|coded|permanent|guard|reject|refuse|sanitiseError|notFound)\\(\\s*${CODE}`, 'g'),
+  new RegExp(`(?:\\?\\?|\\|\\|)\\s*${CODE}`, 'g'),
+  new RegExp(`\\bbadRequest\\([^;]*?,\\s*${CODE}\\)`, 'g'),
+  new RegExp(`\\bterminal_reason\\s*=\\s*${CODE}`, 'g'),
 ];
 
 test('error response: every error code raised in src keeps its message', () => {
