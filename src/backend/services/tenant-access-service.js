@@ -91,6 +91,27 @@ export class TenantAccessService {
     return await this.households.requireAccess(householdId, principal.adultId, options);
   }
 
+  // For a case, job or task reached by its own id: someone outside the owning household gets the record's own not-found,
+  // so the answer never says whether the id exists. A member who may read but not write keeps the household answer.
+  async #requireRecordHousehold(principal, householdId, options, code, message) {
+    try {
+      await this.requireHousehold(principal, householdId, options);
+    } catch (error) {
+      if (error?.code !== 'HOUSEHOLD_NOT_FOUND' || (options?.write && await this.#isReader(principal, householdId))) throw error;
+      fail(code, message, 404);
+    }
+  }
+
+  async #isReader(principal, householdId) {
+    try {
+      await this.requireHousehold(principal, householdId);
+      return true;
+    } catch (error) {
+      if (error?.code !== 'HOUSEHOLD_NOT_FOUND') throw error;
+      return false;
+    }
+  }
+
   async requireCase(principal, caseId, options) {
     // options.tolerateUnreadable: erasure routes, which never use the stated estimate, may proceed when it cannot be decrypted.
     // A case erased through the deletion ledger is gone for every reader (S3).
@@ -99,7 +120,7 @@ export class TenantAccessService {
     if (!row || this.#foreign(principal, row.household_id)) fail('CASE_NOT_FOUND', 'Case not found.', 404);
     // The household check comes before anything is decrypted, so a caller outside the household gets not-found whatever the
     // stored amount looks like (no existence oracle through a decryption error).
-    await this.requireHousehold(principal, row.household_id, options);
+    await this.#requireRecordHousehold(principal, row.household_id, options, 'CASE_NOT_FOUND', 'Case not found.');
     return openCaseRecord(this.crypto, row, { tolerateUnreadable: options?.tolerateUnreadable === true });
   }
 
@@ -108,7 +129,7 @@ export class TenantAccessService {
       FROM workflow_runs JOIN service_cases ON service_cases.id = workflow_runs.case_id
       WHERE workflow_runs.id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [runId]);
     if (!row || this.#foreign(principal, row.household_id)) fail('JOB_NOT_FOUND', 'Job not found.', 404);
-    await this.requireHousehold(principal, row.household_id);
+    await this.#requireRecordHousehold(principal, row.household_id, undefined, 'JOB_NOT_FOUND', 'Job not found.');
     return openWorkflowRun(this.crypto, row);
   }
 
@@ -119,7 +140,7 @@ export class TenantAccessService {
       JOIN service_cases ON service_cases.id = workflow_runs.case_id
       WHERE workflow_tasks.id = ? AND NOT EXISTS (SELECT 1 FROM retention_records WHERE resource_type = 'case' AND resource_id = service_cases.id AND deletion_state IN ('deleted', 'verified'))`, [taskId]);
     if (!row || this.#foreign(principal, row.household_id)) fail('TASK_NOT_FOUND', 'Task not found.', 404);
-    await this.requireHousehold(principal, row.household_id);
+    await this.#requireRecordHousehold(principal, row.household_id, undefined, 'TASK_NOT_FOUND', 'Task not found.');
     return openWorkflowTask(this.crypto, row);
   }
 
