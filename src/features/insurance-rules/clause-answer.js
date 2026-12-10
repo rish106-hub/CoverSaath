@@ -11,7 +11,7 @@ const STORY_PED_PART = 'pre-existing waiting period';
 const lastSentence = question => String(question ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(part => part.trim()).filter(Boolean).at(-1) ?? '';
 
 // Words that name nothing in a policy (question frame, generic insurance talk). Not content terms.
-const STOPWORDS = new Set(`a an and are as at be been being by can could do does did for from has have had how i if in is it its me my of on or our
+export const STOPWORDS = new Set(`a an and are as at be been being by can could do does did for from has have had how i if in is it its me my of on or our
 policy policies plan that the their there this to was were what when where which who whom will with would you your am any get give gets
 cover covered covers coverage covering limit limits cap caps capped ceiling amount much many applicable apply applies applied charge charges above below
 about under over per each every other tell say says said mean means please also than then these those them they some such so not no yes

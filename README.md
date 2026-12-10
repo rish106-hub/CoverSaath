@@ -202,6 +202,7 @@ Chat flags in production, as last recorded on 2026-12-04. Code on prod is `78427
 | `CHAT_CONTACT_MEMBERS_ENABLED` | on | Helpline and who-is-covered from memory (S4) |
 | `CHAT_ROUTER_ENABLED` | on | Model source router |
 | `CHAT_CASE_RETRIEVAL_ENABLED` | on | Story-focused retrieval and over-cap bill facts (S3) |
+| `CHAT_TYPO_ROUTE_ENABLED` | off | Misspelled topic words are fixed in the person's own words via the router (needs `CHAT_ROUTER_ENABLED`) |
 | `CHAT_STORY_PART_FLOOR_ENABLED` | off | Story questions reach the insurer line for the part actually asked (RW2-T1) |
 | `CHAT_EXCL08_FILLER_ENABLED` | off | Cosmetic surgery exclusion No accepts filler words in the ask (RW2-T2) |
 | `CHAT_INDIC_DIGITS_ENABLED` | off | Indic digits read as ASCII digits in chat questions (RW2-T7) |

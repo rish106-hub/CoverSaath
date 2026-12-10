@@ -39,6 +39,7 @@ import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-valu
 import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
+import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
 import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
@@ -1299,6 +1300,41 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 route = Object.freeze({ ...route, canonical: withRelationWords(route.canonical) });
                 ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
                 modelRouted = true;
+              }
+            }
+            // RW2-T3: a typo-suspect turn (a token the linked wording never prints that sits near a topic word) is sent to the router, but the router only
+            // PROPOSES: code applies a fix only when it is a near, non-inflection topic word the person did not already type (applySpellingFixes), so the
+            // question stays the person's own words with the spelling fixed. WHY not the router canonical: a rewrite can change the topic. Every decline
+            // predicate is re-checked first (same conjunction as `routable`, minus needsRouter) and re-reads the fixed text below; modelRouted stays false.
+            if (route === null && !routable && env.CHAT_TYPO_ROUTE_ENABLED === 'true' && env.CHAT_ROUTER_ENABLED === 'true' && mayReadFacts && insurerWording
+              && memoryAnswer === null && procedure === null && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage)
+              && schedulePointerAnswer(declineMessage) === null && scopeDecline(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage)) {
+              try {
+                const candidates = typoSuspects(message);
+                if (candidates.length > 0) {
+                  earlyContext = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
+                  // WHY no pack means no suspects: the pack is the real-word lexicon, so without a readable linked pack code cannot tell a typo from a real word.
+                  let known = null;
+                  try {
+                    if (await insurerWording.readyFor?.({ householdId, holdingIds: earlyContext.holdingIds })) {
+                      known = await insurerWording.knowsTerms?.({ householdId, holdingIds: earlyContext.holdingIds, terms: [...new Set(candidates.flatMap(word => contentTerms(word)))] }) ?? null;
+                    }
+                  } catch { known = null; }
+                  const suspects = known === null ? [] : typoSuspects(message, { knownTerms: word => contentTerms(word).some(term => known.has(term)) });
+                  if (suspects.length > 0) {
+                    stage('router');
+                    const proposal = await routeQuestion({ householdId, adultId: principal.adultId, message, startedAt, signal, membersLoaded });
+                    const fixed = proposal === null ? null : applySpellingFixes(message, suspects, proposal.canonical);
+                    if (fixed !== null) {
+                      route = Object.freeze({ canonical: withRelationWords(fixed), sources: proposal.sources });
+                      ({ intent, factKeys, primaryKeys } = classifyChatMessage(route.canonical, { hasProcedure: procedure !== null }));
+                    }
+                    try { onEvent?.({ event: 'chat_typo_route', outcome: proposal === null ? 'router_null' : fixed === null ? 'no_fix' : 'fixed', count: suspects.length }); } catch { /* logging never breaks a turn */ }
+                  }
+                }
+              } catch (error) {
+                if (error?.name === 'AbortError' || signal?.aborted) throw error;
+                route = null;
               }
             }
             // The plain-English question the retrieval below works on; the stored and shown turn stays the person's own words.

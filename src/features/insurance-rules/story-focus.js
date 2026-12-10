@@ -9,7 +9,7 @@ import { WEAK, contentTerms } from './clause-answer.js';
 import { FAMILY_RELATION_WORDS } from './chat-intent.js';
 
 // Closed list of narrative words, exact lowercase tokens. A word that names a covered topic ("room", "rent", "maternity") must never be added here.
-const STORY_WORDS = new Set(`he she his her him hers we us they them mine myself himself herself was were had has been got gets getting went go going gone came come coming
+export const STORY_WORDS = new Set(`he she his her him hers we us they them mine myself himself herself was were had has been got gets getting went go going gone came come coming
 did done doing now then today tomorrow yesterday tonight ago since next last recently already still just soon later earlier day days week weeks month months year years
 night nights hour hours morning evening
 january february march april may june july august september october november december jan feb mar apr jun jul aug sep sept oct nov dec
