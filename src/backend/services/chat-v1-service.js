@@ -9,6 +9,7 @@ import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gat
 import { createChatTokenScope, gateText, gateTextForHousehold, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
+import { foldIndicDigits } from '../../features/insurance-rules/indic-digits.js';
 import { resolveMembers } from '../../features/household-reasoning/index.js';
 import { asksAboutCover, buildMemberAnswer, classifyMemberQuestion, labelOfRelation, scrubMemberPlaceholders, buildPrintedMembersAnswer } from './member-answer.js';
 import { mapPrintedRelation } from '../../features/policy-members/relation-map.js';
@@ -548,6 +549,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const storyPartFloorOn = () => env.CHAT_STORY_PART_FLOOR_ENABLED === 'true';
   // S7: PED context block on disease and case answers. Off unless exactly 'true'; off is byte-identical to before.
   const pedContextOn = () => env.CHAT_PED_CONTEXT_ENABLED === 'true';
+  // RW2-T7: Indic digits in the processing message read like ASCII digits. Off unless exactly 'true'; off is byte-identical to before.
+  const indicDigitsOn = () => env.CHAT_INDIC_DIGITS_ENABLED === 'true';
   // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
   const feedbackOn = () => env.CHAT_FEEDBACK_ENABLED === 'true';
   // Shared across API machines through `limitStore`; a limiter database failure stays a 503 and fails closed (D11).
@@ -1061,7 +1064,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const stripped = stripIdentifiers(resolved.tokenised, { knownIdentifiers: await (async () => loadKnownIdentifiers(householdId))().catch(() => []) });
       // The placeholders are blanked for this check only: "member" and "spouse" are not question words, so a bare identifier beside a name stays identifier-only.
       const strippedQuestion = stripped.removed.length > 0 && hasQuestionTopic(stripped.question.replace(/\[member:[a-z_]+\]/g, ' '), procedure !== null);
-      const message = strippedQuestion ? stripped.question : resolved.tokenised;
+      const baseMessage = strippedQuestion ? stripped.question : resolved.tokenised;
+      // Folded after the identifier strip, so no identifier is newly exposed; storedMessage below keeps the person's own digits.
+      const message = indicDigitsOn() ? foldIndicDigits(baseMessage) : baseMessage;
       // N9 decision (T3.1b eval, 2026-11-30): the stored question is the person's own words, sealed in chat_turns.content_enc, member names included
       // (a strip removes only phone, policy and Aadhaar numbers). Tokens exist only for the model and the decline checks. Storing tokens instead was
       // rejected: the thread would show the person a "[member:mother]" they never typed, and member erasure finds a turn by its member:<id> trace id, not by its text.
@@ -1897,7 +1902,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true, addOn: item.line?.addOn === true })),
                   ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true, addOn: item.addOn === true })),
                 ];
-                clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext });
+                clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext, excl08Filler: env.CHAT_EXCL08_FILLER_ENABLED === 'true' });
               }
               // I513-Q04: a room-rent limit question answered from a printed "Actuals up to Sum Insured" line or reviewed room_rent_text fact gets a code "No." verdict.
               if (!clauseHit && clauseVerdictOn() && !verdictAsk && !codeVerdict && !limitDepends && memoryAnswer === null && holdingLines.length === 0
