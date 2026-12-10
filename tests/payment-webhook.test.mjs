@@ -100,7 +100,7 @@ async function startPaymentApp(t, { env: envOverrides = {}, logger, wrapServices
     return line ? Number(line.split(' ').at(-1)) : 0;
   };
   const createOrder = (world, key, overrides = {}) => repository.insertOrder({
-    householdId: world.household, adultId: world.adult, planId: 'policy_slot', orderId: `order_TEST${key}`, amountPaise: AMOUNT, currency: 'INR', ...overrides,
+    householdId: world.household, adultId: world.adult, planId: 'policy_slot', orderId: `order_TEST${key}`, amountPaise: AMOUNT, currency: 'INR', providerMode: 'test', ...overrides,
   }).then(result => result.order);
   const orderRow = orderId => db.one('SELECT status, status_rank, payment_id, paid_at, attempted_at, household_id FROM policy_slot_payments WHERE order_id = ?', [orderId]);
   const eventRows = () => db.many('SELECT * FROM payment_events ORDER BY received_at, id');

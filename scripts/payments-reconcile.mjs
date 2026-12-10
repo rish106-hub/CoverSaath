@@ -52,9 +52,10 @@ export async function runReconcile({ database, client, applier, repository, mode
   const counts = { orders: 0, applied: 0, duplicate: 0, skipped: 0, mismatch: 0, failed_orders: 0, paid: 0, extra_capture: 0, unconfirmed_paid: 0 };
   // WHY not only open orders: a superseded order can still be paid by a customer holding its checkout, and an order marked paid by checkout
   // verify alone has no captured fact yet. Both need the provider's word.
+  // WHY only the client's mode: a live client asking the live API about test order ids (or the reverse) only produces provider errors.
   // WHY a 7-day window, newest first: abandoned and failed orders never end, so an unbounded oldest-first list would re-read stale rows forever.
   const sinceIso = new Date(clock().getTime() - RECONCILE_WINDOW_MS).toISOString();
-  const reconcileOrders = await repository.listReconcileOrders(database, cappedLimit, sinceIso);
+  const reconcileOrders = await repository.listReconcileOrders(database, cappedLimit, sinceIso, client.mode);
   for (const order of reconcileOrders) {
     counts.orders += 1;
     let payments;

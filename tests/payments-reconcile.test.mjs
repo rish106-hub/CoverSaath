@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
-import { seedWorld } from './support/postgres-fixtures.mjs';
+import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createRazorpayStub } from './support/razorpay-stub.mjs';
 import { createRazorpayClient } from '../src/integrations/index.js';
 import { PolicySlotRepository } from '../src/backend/repositories/policy-slot-repository.js';
@@ -36,7 +36,7 @@ async function startReconcile(t) {
   const openOrder = async (world, { superseded = false } = {}) => {
     const provider = await client.createOrder({ amountPaise: AMOUNT, receipt: `rcpt_${world.household}` });
     const { order } = await repository.insertOrder({
-      householdId: world.household, adultId: world.adult, planId: 'policy_slot', orderId: provider.orderId, amountPaise: AMOUNT, currency: 'INR',
+      householdId: world.household, adultId: world.adult, planId: 'policy_slot', orderId: provider.orderId, amountPaise: AMOUNT, currency: 'INR', providerMode: 'test',
     });
     if (superseded) await repository.supersede(world.household, order.id);
     return order;
@@ -235,4 +235,16 @@ test('script: bad flags exit 2; output contains neither secret', opts, () => {
       assert.ok(!stream.includes(KEY_SECRET) && !stream.includes(WEBHOOK_SECRET) && !stream.includes(TEST_KEY_ID), `args ${JSON.stringify(args)}`);
     }
   }
+});
+
+test('reconcile: orders of the other Razorpay mode are never read from the provider', opts, async t => {
+  const app = await startReconcile(t);
+  const testOrder = await app.openOrder(await seedWorld(app.fresh.handle.pool, 'mt'));
+  const liveWorld = await seedWorld(app.fresh.handle.pool, 'ml');
+  await insert(app.fresh.handle.pool, 'policy_slot_payments', {
+    id: 'slot-live', household_id: liveWorld.household, adult_id: liveWorld.adult, order_id: 'order_TESTlive', plan_id: 'policy_slot', provider_mode: 'live',
+  });
+  const result = await app.run('reconcile', 20);
+  assert.equal(result.counts.orders, 1);
+  assert.deepEqual(app.providerReads(), [testOrder.orderId]);
 });

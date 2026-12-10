@@ -32,26 +32,34 @@ const text = value => String(value ?? '').trim();
 // Exact match on purpose: "LIVE" or " live " must fall back to test mode, which refuses live keys.
 const resolveMode = env => (env.RAZORPAY_MODE === 'live' ? 'live' : 'test');
 
-export function readRazorpayConfig(env = process.env) {
+// Why a config cannot be used, as a fixed string only (never a key, secret or URL), so an operator can tell a typo from a mode mismatch.
+function diagnoseConfig(env) {
   const mode = resolveMode(env);
   const keyId = text(env.RAZORPAY_KEY_ID);
-  const keySecret = text(env.RAZORPAY_KEY_SECRET);
-  const webhookSecret = text(env.RAZORPAY_WEBHOOK_SECRET) || null;
-  const requestedBaseUrl = text(env.RAZORPAY_API_BASE_URL);
-  if (!keySecret) return null;
   if (mode === 'live') {
-    // Live: no base URL override at all, so a mis-set variable can never redirect the live key secret.
-    if (!LIVE_KEY_ID.test(keyId) || !webhookSecret || requestedBaseUrl) return null;
+    if (TEST_KEY_ID.test(keyId)) return 'test_key_in_live_mode';
+    if (!LIVE_KEY_ID.test(keyId)) return 'missing_key';
   } else {
-    if (!TEST_KEY_ID.test(keyId)) return null;
-    if (requestedBaseUrl && !LOOPBACK_BASE_URL.test(requestedBaseUrl)) return null;
+    if (keyId.startsWith(LIVE_KEY_PREFIX)) return 'live_key_in_test_mode';
+    if (!TEST_KEY_ID.test(keyId)) return 'missing_key';
   }
+  if (!text(env.RAZORPAY_KEY_SECRET)) return 'missing_secret';
+  if (mode === 'live' && !text(env.RAZORPAY_WEBHOOK_SECRET)) return 'missing_webhook_secret';
+  // Live: no base URL override at all, so a mis-set variable can never redirect the live key secret.
+  const requestedBaseUrl = text(env.RAZORPAY_API_BASE_URL);
+  if (requestedBaseUrl && (mode === 'live' || !LOOPBACK_BASE_URL.test(requestedBaseUrl))) return 'base_url_override';
+  return null;
+}
+
+export function readRazorpayConfig(env = process.env) {
+  if (diagnoseConfig(env) !== null) return null;
+  const mode = resolveMode(env);
   return Object.freeze({
     mode,
-    keyId,
-    keySecret,
-    baseUrl: mode === 'live' ? DEFAULT_BASE_URL : requestedBaseUrl || DEFAULT_BASE_URL,
-    webhookSecret,
+    keyId: text(env.RAZORPAY_KEY_ID),
+    keySecret: text(env.RAZORPAY_KEY_SECRET),
+    baseUrl: mode === 'live' ? DEFAULT_BASE_URL : text(env.RAZORPAY_API_BASE_URL) || DEFAULT_BASE_URL,
+    webhookSecret: text(env.RAZORPAY_WEBHOOK_SECRET) || null,
     webhookSecretPrevious: text(env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS) || null,
   });
 }
@@ -95,6 +103,7 @@ export function createRazorpayClient({ env = process.env, fetchImpl = globalThis
     configured: config !== null,
     liveKeyRefused,
     mode: config?.mode ?? 'test',
+    notConfiguredReason: config ? null : diagnoseConfig(env),
     keyId: config?.keyId ?? null,
     async createOrder({ amountPaise, receipt } = {}) {
       requireConfig();

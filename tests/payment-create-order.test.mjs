@@ -110,7 +110,7 @@ async function startApp(t, { env: envOverrides = {} } = {}) {
     const line = scraped.text.split('\n').find(row => row.startsWith(series));
     return line ? Number(line.split(' ').at(-1)) : 0;
   };
-  return { db, stub, warns, webhook, services, send, household, slots, create, verify, orderCalls, count, metric };
+  return { db, pool: fresh.handle.pool, stub, warns, webhook, services, send, household, slots, create, verify, orderCalls, count, metric };
 }
 
 test('create: double tap answers 201 then 200 reused with the same orderId and one Razorpay call', opts, async t => {
@@ -339,4 +339,37 @@ test('status: ?orderId= returns order {orderId, status, paid}; malformed is 400;
   const foreign = await app.send('GET', `${app.slots(b)}?orderId=${created.json.orderId}`, { token: b.token });
   assert.equal(foreign.status, 404);
   assert.equal(foreign.json.error.code, 'PAYMENT_ORDER_NOT_FOUND');
+});
+
+// Provider mode: a row minted or paid in test mode must never act as a live order or a live slot.
+const LIVE_KEY_ID = ['rzp', 'live', 'SYNTH1'].join('_');
+const LIVE_ENV = { RAZORPAY_MODE: 'live', RAZORPAY_KEY_ID: LIVE_KEY_ID };
+const slotRow = (world, id, extra = {}) => ({
+  id, household_id: world.householdId, adult_id: world.adultId, order_id: `order_TEST${id}`, plan_id: 'policy_slot', amount_paise: AMOUNT, ...extra,
+});
+
+test('create: an open test-mode order is superseded and a new live order is minted when the backend runs live', opts, async t => {
+  const app = await startApp(t, { env: LIVE_ENV });
+  const a = await app.household('modeswitch');
+  await insert(app.pool, 'policy_slot_payments', slotRow(a, 'oldtest', { provider_mode: 'test' }));
+  const created = await app.create(a);
+  assert.equal(created.status, 201);
+  assert.equal(created.json.reused, false);
+  assert.notEqual(created.json.orderId, 'order_TESToldtest');
+  assert.equal(app.orderCalls().length, 1);
+  const old = await app.db.one('SELECT superseded_at FROM policy_slot_payments WHERE id = ?', ['oldtest']);
+  assert.notEqual(old.superseded_at, null);
+  const fresh = await app.db.one('SELECT provider_mode, superseded_at FROM policy_slot_payments WHERE order_id = ?', [created.json.orderId]);
+  assert.deepEqual({ ...fresh }, { provider_mode: 'live', superseded_at: null });
+});
+
+test('create: a paid test-mode slot does not count as a slot in live mode, and a paid live slot does', opts, async t => {
+  const app = await startApp(t, { env: LIVE_ENV });
+  const a = await app.household('paidmode');
+  await insert(app.pool, 'policy_slot_payments', slotRow(a, 'paidtest', { status: 'paid', payment_id: 'pay_TESTpaidtest', paid_at: '2026-11-27T09:00:00.000Z', provider_mode: 'test' }));
+  assert.equal((await app.create(a)).status, 201, 'a test payment leaves the household needing a live payment');
+  await insert(app.pool, 'policy_slot_payments', slotRow(a, 'paidlive', { plan_id: 'policy_slot_b', status: 'paid', payment_id: 'pay_TESTpaidlive', paid_at: '2026-11-27T09:00:00.000Z', provider_mode: 'live' }));
+  const second = await app.create(a);
+  assert.equal(second.status, 409);
+  assert.equal(second.json.error.code, 'POLICY_SLOT_AVAILABLE');
 });
