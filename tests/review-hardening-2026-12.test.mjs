@@ -17,10 +17,11 @@ const OWNER = { adultId: 'adult-owner', householdId: 'household-a' };
 const OUTSIDER = { adultId: 'adult-outsider', householdId: 'household-b' };
 // No household binding, so the refusal has to come from the membership check.
 const UNBOUND_OUTSIDER = { adultId: 'adult-outsider' };
+const VIEWER = { adultId: 'adult-viewer' };
 
 const households = {
-  requireAccess: async (householdId, adultId) => {
-    if (adultId !== OWNER.adultId) throw Object.assign(new Error('Household not found.'), { code: 'HOUSEHOLD_NOT_FOUND', statusCode: 404 });
+  requireAccess: async (householdId, adultId, { write = false } = {}) => {
+    if (adultId !== OWNER.adultId && (write || adultId !== VIEWER.adultId)) throw Object.assign(new Error('Household not found.'), { code: 'HOUSEHOLD_NOT_FOUND', statusCode: 404 });
     return { household: { id: householdId } };
   },
 };
@@ -32,15 +33,21 @@ for (const [method, notFoundCode] of [['requireCase', 'CASE_NOT_FOUND'], ['requi
   test(`${method}: a caller without access gets the same answer as for a missing record`, async () => {
     const missing = await tenantAccess(null)[method](OUTSIDER, 'record-1').catch(error => error);
     assert.equal(missing.code, notFoundCode);
-    const foreign = await tenantAccess(ROW)[method](OUTSIDER, 'record-1').catch(error => error);
-    assert.deepEqual([foreign.code, foreign.message, foreign.statusCode], [missing.code, missing.message, missing.statusCode]);
-    await assert.rejects(tenantAccess(ROW)[method](UNBOUND_OUTSIDER, 'record-1'), error => error.code === 'HOUSEHOLD_NOT_FOUND');
+    for (const principal of [OUTSIDER, UNBOUND_OUTSIDER]) {
+      const foreign = await tenantAccess(ROW)[method](principal, 'record-1').catch(error => error);
+      assert.deepEqual([foreign.code, foreign.message, foreign.statusCode], [missing.code, missing.message, missing.statusCode]);
+    }
   });
 
   test(`${method}: the owner still reaches the sealed value`, async () => {
     await assert.rejects(tenantAccess(ROW)[method](OWNER, 'record-1'), error => error.code === 'COLUMN_DECRYPTION_FAILED');
   });
 }
+
+test('requireCase: a member who may only read keeps the household answer on a write, a stranger does not', async () => {
+  await assert.rejects(tenantAccess(ROW).requireCase(VIEWER, 'record-1', { write: true }), error => error.code === 'HOUSEHOLD_NOT_FOUND');
+  await assert.rejects(tenantAccess(ROW).requireCase(UNBOUND_OUTSIDER, 'record-1', { write: true }), error => error.code === 'CASE_NOT_FOUND');
+});
 
 function catalogue({ grant, env = {}, audited = [] }) {
   return createDecisionCatalogueService({
