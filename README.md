@@ -202,6 +202,7 @@ Chat flags in production, as last recorded on 2026-12-04. Code on prod is `78427
 | `CHAT_CONTACT_MEMBERS_ENABLED` | on | Helpline and who-is-covered from memory (S4) |
 | `CHAT_ROUTER_ENABLED` | on | Model source router |
 | `CHAT_CASE_RETRIEVAL_ENABLED` | on | Story-focused retrieval and over-cap bill facts (S3) |
+| `CHAT_EXCL08_FILLER_ENABLED` | off | Cosmetic surgery exclusion No accepts filler words in the ask (RW2-T2) |
 | `CHAT_INDIC_DIGITS_ENABLED` | off | Indic digits read as ASCII digits in chat questions (RW2-T7) |
 | `CHAT_PED_CONTEXT_ENABLED` | off | PED wait per member on disease and case answers (S7) |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | off | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3) |
