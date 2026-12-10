@@ -46,7 +46,7 @@ const wordsOf = normalized => (normalized ? normalized.split(' ') : []);
 const NAME_LABELS = new Set([
   'name', 'full name', 'naam', 'insured', 'insured name', 'insured person', 'insured persons', 'insured persons name',
   'insured member', 'insured members', 'member', 'members', 'member name', 'name of insured', 'name of the insured',
-  'name of insured person', 'name of the insured person', 'name of member', 'name of insured member',
+  'name of insured person', 'name of the insured person', 'name of member', 'name of insured member', 'members name',
 ]);
 const NUMBER_LABELS = new Set(['sr no', 'sr', 's no', 'sl no', 'sno', 'serial no', 'serial number', 'member no', 'member number', 'member id', 'no', 'sr number']);
 const BLOCKED_WORDS = new Set(['nominee', 'appointee', 'agent', 'tpa', 'broker', 'advisor', 'intermediary', 'hospital', 'employer']);

@@ -132,7 +132,9 @@ export function planProcedure({ facts = {}, procedure = {} } = {}) {
   }
 
   let summary = null;
-  if (estimate !== null && claimable !== null && (subLimit !== null || copay !== null || cap !== null)) {
+  // WHY no split without the room figures: the room excess would count as zero, so the insurer share would read higher than the terms allow.
+  const roomUnpriced = missing.has('room_rent_per_day') || missing.has('stay_days');
+  if (!roomUnpriced && estimate !== null && claimable !== null && (subLimit !== null || copay !== null || cap !== null)) {
     const insurerShare = Math.max(0, claimable - (copayMinor ?? 0) - roomExcess);
     summary = { estimateMinor: estimate, insurerShareMinor: insurerShare, youPayMinor: estimate - insurerShare, basis: 'estimate_from_terms_on_record' };
   }

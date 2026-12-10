@@ -380,7 +380,7 @@ export class HoldingPipelineRepository {
         id: row.id, factKey: row.fact_key, scopeKey: row.scope_key, factClass: row.fact_class, tier: row.source_tier, status: row.status,
         value: sealed.value ?? null, alternatives: sealed.alternatives ?? [], sealedPayload: row.value_enc ? canonicalJson(sealed) : null,
         reference: row.reference_ref_enc ? JSON.parse(this.crypto.open(MEMORY, 'reference_ref_enc', row.id, row.reference_ref_enc)) : null,
-        policyFactId: row.policy_fact_id, consentGrantId: row.consent_grant_id, captureMethod: row.capture_method,
+        policyFactId: row.policy_fact_id, consentGrantId: row.consent_grant_id, sourceDocumentId: row.source_document_id, captureMethod: row.capture_method,
         resolvesFactIds: row.resolves_fact_ids ?? [], sourcePageId: row.source_page_id, blockIndex: row.block_index, createdAt: row.created_at,
       });
     });
@@ -622,7 +622,7 @@ export class HoldingPipelineRepository {
         id, household_id: householdId, holding_id: holding.id, policy_id: holding.policyId, subject_member_id: null, member_scope: 'policy',
         fact_key: cited.factKey, scope_key: '', key_schema: POLICY_FACT_REGISTRY_VERSION, fact_class: entry.factClass, source_tier: 'user_declaration',
         status: 'user_confirmed', value_enc: this.crypto.seal(MEMORY, 'value_enc', id, canonicalJson({ alternatives: [], value: cited.value })),
-        consent_grant_id: cited.consentGrantId, source_document_id: holding.documentId, declared_by_adult_id: adultId,
+        consent_grant_id: cited.consentGrantId, source_document_id: cited.sourceDocumentId, declared_by_adult_id: adultId,
         capture_method: 'reading_confirm', resolves_fact_ids: [cited.id], derivation_version: COLLATE_VERSION, supersedes_id: previous?.id ?? null, created_at: at,
       });
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'memory.declaration_confirmed', resourceType: 'policy_holding', resourceId: holding.id,
