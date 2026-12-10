@@ -8,12 +8,13 @@ Read this before doing project work through Linear.
 - Join key between the two: the GitHub issue URL on each Linear issue.
 - Linear: workspace `knowvia`, team `KNO`, Free plan.
 
-## Sync state (read from Linear settings, 2026-12-10)
-- GitHub organization connected, code access on, commit linking on (`Part of KNO-123`).
-- GitHub Issues Sync is set up for `CoverSaath-Frontend` only (two-way). `CoverSaath` is NOT synced.
-- Per https://linear.app/docs/github: only new issues sync, existing ones need the importer;
-  GitHub Project fields do not sync; only one repo per team can be two-way.
-- Consequence: a status change on a CoverSaath issue in one tool does not reach the other.
+## Sync state (set 2026-12-10)
+- `CoverSaath`: two-way. `CoverSaath-Frontend`: GitHub to Linear only. Updates to synced issues flow both ways.
+- Only issues created after 2026-12-10 sync. Older imported issues carry a link only.
+- For an older issue, the PR body must name both ids: `Closes #<n>` and `Fixes KNO-<n>`.
+- This repo is public: a Linear issue created in team KNO becomes a public GitHub issue, and
+  "include issue descriptions in comments" is on. Never put secrets or personal data in Linear.
+- GitHub Project fields do not sync (https://linear.app/docs/github).
 
 ## GitHub Project fields (not synced by Linear)
 | Project | Fields |
@@ -43,19 +44,19 @@ A closed issue does not prove the acceptance test passed. Check evidence before 
 
 Board trackers: #493, #522. Legal wording is never final.
 
-## Linear state seen 2026-12-10
-- `Launch 20 Dec`: 49 issues in scope, 28 done. Milestones CE-A, CE-B, CE-C hold 0 issues.
-- `Release gates`: 0 issues, no lead, dates or milestones.
-- Saved views: 15 personal issue views.
-- A saved filter on the `agent-claude` label (duplicate of `agent:claude`) hides all team issues; clear it.
+## Linear state (2026-12-10, after cleanup)
+- `Release gates`: In Progress, lead set, target 2027-01-17. Holds the open gates:
+  KNO-46 (G6), KNO-84 (G9), KNO-69 (G10), KNO-85 (G11), KNO-45 (G12).
+- Closed gates G1-G5, G7, G8 did not show in Linear search and are not in the project.
+- `Launch 20 Dec`: CE-A has KNO-110 and KNO-112 (both overdue), CE-C has KNO-109 and KNO-121.
+  CE-B issues are all closed on GitHub.
 
 ## Open work
-1. Decide which repo is two-way synced, turn it on, import existing issues without duplicates.
+1. Link or re-sync the older imported issues so the PR rule above is not needed.
 2. One-way copy of GitHub Project fields into Linear (labels, estimate, due date).
-3. Put gate issues in `Release gates`; assign CE milestones in `Launch 20 Dec`.
-4. Tidy views; delete the unused `agent-claude` label.
-5. Finish the done ledger and open-issue batches in `docs/linear/agent-export/`.
-6. Board view, review-debt view and comments, KNO-191 assignee, KNO-1/20/21/64/224 placement.
+3. Tidy the 15 saved views; delete the unused `agent-claude` label.
+4. Finish the done ledger and open-issue batches in `docs/linear/agent-export/`.
+5. Board view, review-debt view and comments, KNO-191 assignee, KNO-1/20/21/64/224 placement.
 
 ## Files
 - `docs/linear/agent-export/`: done ledger (113 closed) and 4 batches (80 open), 193 GitHub issues.

@@ -23,6 +23,7 @@
 - 2-strike rule: if two fixes for the same failure fail in a row, stop editing and write a 5-line summary (goal, tried, exact failure, best guess, next step) for a fresh session or a reviewer.
 
 ## Sources of truth
+- Project management: GitHub is the record, Linear (team `KNO`) is the working layer. Read `docs/linear/HANDOFF.md` before using Linear. The agent runs the board; do not ask the owner to do Linear admin.
 - Product behaviour, plan and acceptance criteria: `docs/PLAN.md`. The older product answers (the former working and building folders) and the other removed docs are in git history: `git show pre-cleanup-2026-12:<path>` (commit 47cfdfa1b73310f4dfdfecf582577af468fc7bc5; the tag is local until pushed).
 - Architecture and decisions: `docs/STATE.md` (Architecture).
 - Operations and recovery: `docs/STATE.md` (Ops essentials) and `docs/reference/runbooks/`.
