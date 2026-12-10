@@ -97,6 +97,13 @@ put('IDENTITY_TEST_ISSUERS_ALLOWED', 'true', 'set');
 put('KNOWVIA_DEPLOY_ENV', 'local', 'set');
 put('CHAT_MODEL_ENABLED', 'true', 'set');
 put('PAYMENTS_ENABLED', 'true', 'set');
+// The backend's reference-data key and the local FSS stand-in's bearer must be the same value, so one is generated for both.
+const fssKey = randomBytes(32).toString('base64url');
+put('REFERENCE_DATA_API_KEY', fssKey, 'generated');
+put('FSS_LOCAL_API_KEY', fssKey, 'generated');
+put('REFERENCE_DATA_BASE_URL', 'http://127.0.0.1:3000', 'set');
+// src/integrations/insurance-data/handoff.js:95 requires the base URL to be in this allow-list even for loopback.
+put('REFERENCE_DATA_ALLOWED_BASE_URLS', 'http://127.0.0.1:3000', 'set');
 
 const { flags, placeholderKeys } = readDemoJourneyFlags();
 for (const [key, value] of flags) put(key, value, 'set');

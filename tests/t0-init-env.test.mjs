@@ -121,3 +121,16 @@ test('stdout never contains a copied or generated value', () => {
   assert.match(r.stdout, /^KNOWVIA_BOOTSTRAP_TOKEN generated$/m);
   assert.match(r.stdout, /^PORT set$/m);
 });
+
+test('generates one shared FSS key for the backend and the stand-in and never prints it', () => {
+  const r = run();
+  const env = parse(r.out);
+  const key = env.get('REFERENCE_DATA_API_KEY');
+  assert.ok(key.length >= 43);
+  assert.equal(env.get('FSS_LOCAL_API_KEY'), key);
+  assert.equal(r.stdout.includes(key), false);
+  assert.match(r.stdout, /^REFERENCE_DATA_API_KEY generated$/m);
+  assert.match(r.stdout, /^FSS_LOCAL_API_KEY generated$/m);
+  assert.equal(env.get('REFERENCE_DATA_BASE_URL'), 'http://127.0.0.1:3000');
+  assert.equal(env.get('REFERENCE_DATA_ALLOWED_BASE_URLS'), 'http://127.0.0.1:3000');
+});

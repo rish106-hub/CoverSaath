@@ -117,13 +117,13 @@ node --env-file=.local/t0/backend.env src/server/worker.js
 - Actions:
 
 ```bash
-FSS_V08_DIR=<dir with pack.json, pack-entries.json> FSS_LOCAL_API_KEY=<key> \
-FSS_NOTICE_URL=http://127.0.0.1:8797/api/v1/fss/notices FSS_NOTICE_SECRET=<16+ chars> \
+FSS_V08_DIR=<dir with pack.json, pack-entries.json> FSS_LOCAL_API_KEY="$FSS_LOCAL_API_KEY" \
+FSS_NOTICE_URL=http://127.0.0.1:8797/api/v1/fss/notices FSS_NOTICE_SECRET=<same 16+ chars as the backend's> \
 node scripts/live-run/fss-v08-server.mjs 3000
 ```
 
 - Exit check: the server logs its port; unset `FSS_V08_DIR` exits 2 with a message.
-- Failure: `REFERENCE_DATA_API_KEY` in the env file must equal `FSS_LOCAL_API_KEY` (it is written empty by `init-env.mjs`, set it by hand in the env file, then restart the API and worker).
+- Failure: none expected for the key: `init-env.mjs` generated one value and wrote it as both `REFERENCE_DATA_API_KEY` and `FSS_LOCAL_API_KEY` in the env file, so nothing is set by hand. `REFERENCE_DATA_ALLOWED_BASE_URLS=http://127.0.0.1:3000` is written too, because the handoff client refuses a base URL missing from that list. Read the key locally (for example `set -a; . .local/t0/backend.env; set +a` in the FSS terminal only) and never paste it into logs.
 
 ## Step 9: premise check
 
