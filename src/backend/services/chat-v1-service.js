@@ -14,7 +14,7 @@ import { resolveMembers } from '../../features/household-reasoning/index.js';
 import { asksAboutCover, buildMemberAnswer, classifyMemberQuestion, labelOfRelation, scrubMemberPlaceholders, buildPrintedMembersAnswer } from './member-answer.js';
 import { mapPrintedRelation } from '../../features/policy-members/relation-map.js';
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
-import { clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
+import { askTermsOf, clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, NOMINATION_TITLE, NOMINEE_ANSWER, nomineeWordingAnswer, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
@@ -546,6 +546,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   }
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
+  // RW2-T1: one focus part may admit an insurer floor line when it shares a term with the ask sentence. Off unless exactly 'true'; off is byte-identical to before.
+  const storyPartFloorOn = () => env.CHAT_STORY_PART_FLOOR_ENABLED === 'true';
   // S7: PED context block on disease and case answers. Off unless exactly 'true'; off is byte-identical to before.
   const pedContextOn = () => env.CHAT_PED_CONTEXT_ENABLED === 'true';
   // RW2-T7: Indic digits in the processing message read like ASCII digits. Off unless exactly 'true'; off is byte-identical to before.
@@ -1341,6 +1343,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const declineAsked = route?.canonical ? asked : declineMessage;
             // S3c: a story-shaped question retrieves on its topic words only. The model, declines, verdict, residual checks and embedding read the full question.
             const retrievalAsked = caseRetrievalOn() ? (storyFocus(asked) ?? asked) : asked;
+            // Only a story focus (retrievalAsked differs from asked) has parts; the ask terms are computed once per turn.
+            const partFloor = storyPartFloorOn() && retrievalAsked !== asked;
+            const askTerms = partFloor ? askTermsOf(asked) : undefined;
             // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
             const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
             // R28-1: code owns the lead on limit questions, so a model-written Yes/No opener is removed. isLimitAsk also covers "...room rent? How much per day?", whose last sentence is a value question.
@@ -1593,7 +1598,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // while the total stays within CHAT_INSURER_CHARS. The first ranked line is always taken, so a long best line is never starved out.
               // The ranked query is widened with IRDAI terms for lay wording; the floor query is not.
               const insurerQuestion = generalExclusion ? 'excluded' : retrievalAsked;
-              insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3 });
+              insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3, ...(partFloor && insurerQuestion === retrievalAsked ? { partFloor, askTerms } : {}) });
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
               const layTerms = expandLay(insurerQuestion);
               // WHY ranked lines only when own facts do not fully answer (#255 regression; the strict predicate, so room rent and co-pay facets keep them): ranked lines have no floor, so an off-topic question

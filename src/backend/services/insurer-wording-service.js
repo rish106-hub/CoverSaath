@@ -1,4 +1,4 @@
-import { RESIDUAL_FRAME, WEAK, clearsRelevanceFloor, contentTerms, isExclusionText, isNoisyWindow, relevanceRank } from '../../features/insurance-rules/clause-answer.js';
+import { RESIDUAL_FRAME, WEAK, clearsFocusFloor, clearsRelevanceFloor, contentTerms, isExclusionText, isNoisyWindow, relevanceRank } from '../../features/insurance-rules/clause-answer.js';
 import { containsContactValue, containsIdentifier } from '../../features/chat-answer-guard/index.js';
 import { insurerPackWindows, insurerWindowBlocked, readInsurerPack } from './policy-evidence-service.js';
 import { signatureFor } from './reference-data-port.js';
@@ -540,7 +540,7 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       return known;
     },
     /** [{ chunkId, versionId, holdingId, page, line }] for the question, at most `limit`, best effort. Never throws for a missing link, pack or line. */
-    async linesFor({ householdId, holdingIds, question, limit = 2, mode = 'floor', topicQuestion = null }) {
+    async linesFor({ householdId, holdingIds, question, limit = 2, mode = 'floor', topicQuestion = null, partFloor = false, askTerms = undefined }) {
       const found = [];
       const candidates = [];
       const ranked = mode === 'ranked';
@@ -588,7 +588,7 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
           continue;
         }
         // A candidate is a sentence window (hard-wrapped PDF lines re-joined), never table, heading or template residue (G3).
-        const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && clearsRelevanceFloor(question, line) && !containsContactValue(line) && !containsIdentifier(line);
+        const match = line => line.length >= 20 && line.length <= LINE_MAX && !isNoisyWindow(line) && (partFloor ? clearsFocusFloor(question, line, askTerms) : clearsRelevanceFloor(question, line)) && !containsContactValue(line) && !containsIdentifier(line);
         const { conditionalLines, addOnLines, variantPages } = rankedPack(`${link.versionId}|${signatureFor(body)}`, body);
         for (const hit of packWindows(body, match, CANDIDATES_MAX)) candidates.push({ hit: { ...(conditionalLines.has(hit.line) ? { ...hit, conditional: true, ...(addOnLines.has(hit.line) ? { addOn: true } : {}) } : hit), ...(variantPages.has(hit.page) ? { variantPage: true } : {}) }, versionId: link.versionId, holdingId, order: candidates.length, rank: relevanceRank(question, hit.line) });
       }
