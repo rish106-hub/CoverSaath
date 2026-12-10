@@ -60,7 +60,8 @@ Board trackers: #493, #522. Legal wording is never final.
 - A saved filter on the `agent-claude` label (duplicate of `agent:claude`) hides all team issues; clear it.
 
 ## Open work
-1. Re-point saved views that use Linear-only labels (`I1 Launch readiness` shows 0 issues; check the rest).
+1. Views fixed 2026-12-10: I1, I2 filter by project; I3 by `ledger-2027`; I4 by `area:ops`;
+   `Needs owner go` also matches `blocked:owner`. Their descriptions still mention old labels.
 2. One-way copy of GitHub Project fields into Linear.
 3. `Release gates` has no health update; closed gates are archived and not in the project.
 4. Finish the done ledger comments (`docs/linear/agent-export/`).
