@@ -1,7 +1,8 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
-// Razorpay adapter, TEST MODE ONLY. It exists so payments can be built and proven with no live key and no
-// network: a live key id is refused, and the base URL can only move to a loopback stub, so the key secret can never be sent off-site.
+// Razorpay adapter. Test mode is the default: only a test key id configures the client, and the base URL can only move to a loopback
+// stub, so the key secret can never be sent off-site. Live mode needs RAZORPAY_MODE=live (exact, lower case), a live key id, a key secret,
+// a webhook secret and no base URL override; it always talks to the fixed Razorpay API host. Any doubt leaves the adapter unconfigured.
 // Operations (fetch only, no SDK, HTTP Basic auth with key id : key secret):
 //   createOrder          POST {base}/v1/orders                       timeout 10 s, no retry (a retried POST could mint a second order)
 //   fetchOrderPayments   GET  {base}/v1/orders/{id}/payments         timeout 10 s, 2 retries (read-only)
@@ -15,6 +16,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 const DEFAULT_BASE_URL = 'https://api.razorpay.com';
 const LOOPBACK_BASE_URL = /^http:\/\/(127\.0\.0\.1|localhost):\d{2,5}$/;
 const TEST_KEY_ID = /^rzp_test_[A-Za-z0-9]+$/;
+const LIVE_KEY_ID = /^rzp_live_[A-Za-z0-9]+$/;
 const LIVE_KEY_PREFIX = 'rzp_live_';
 const TIMEOUT_MS = 10_000;
 const FETCH_PAYMENTS_RETRIES = 2;
@@ -27,24 +29,36 @@ const PAYMENT_STATUSES = new Set(['created', 'authorized', 'captured', 'refunded
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 const text = value => String(value ?? '').trim();
 
+// Exact match on purpose: "LIVE" or " live " must fall back to test mode, which refuses live keys.
+const resolveMode = env => (env.RAZORPAY_MODE === 'live' ? 'live' : 'test');
+
 export function readRazorpayConfig(env = process.env) {
+  const mode = resolveMode(env);
   const keyId = text(env.RAZORPAY_KEY_ID);
   const keySecret = text(env.RAZORPAY_KEY_SECRET);
-  if (!TEST_KEY_ID.test(keyId) || !keySecret) return null;
+  const webhookSecret = text(env.RAZORPAY_WEBHOOK_SECRET) || null;
   const requestedBaseUrl = text(env.RAZORPAY_API_BASE_URL);
-  if (requestedBaseUrl && !LOOPBACK_BASE_URL.test(requestedBaseUrl)) return null;
+  if (!keySecret) return null;
+  if (mode === 'live') {
+    // Live: no base URL override at all, so a mis-set variable can never redirect the live key secret.
+    if (!LIVE_KEY_ID.test(keyId) || !webhookSecret || requestedBaseUrl) return null;
+  } else {
+    if (!TEST_KEY_ID.test(keyId)) return null;
+    if (requestedBaseUrl && !LOOPBACK_BASE_URL.test(requestedBaseUrl)) return null;
+  }
   return Object.freeze({
+    mode,
     keyId,
     keySecret,
-    baseUrl: requestedBaseUrl || DEFAULT_BASE_URL,
-    webhookSecret: text(env.RAZORPAY_WEBHOOK_SECRET) || null,
+    baseUrl: mode === 'live' ? DEFAULT_BASE_URL : requestedBaseUrl || DEFAULT_BASE_URL,
+    webhookSecret,
     webhookSecretPrevious: text(env.RAZORPAY_WEBHOOK_SECRET_PREVIOUS) || null,
   });
 }
 
 export function createRazorpayClient({ env = process.env, fetchImpl = globalThis.fetch } = {}) {
   const config = readRazorpayConfig(env);
-  const liveKeyRefused = text(env.RAZORPAY_KEY_ID).startsWith(LIVE_KEY_PREFIX);
+  const liveKeyRefused = resolveMode(env) !== 'live' && text(env.RAZORPAY_KEY_ID).startsWith(LIVE_KEY_PREFIX);
   const requireConfig = () => {
     if (!config) throw coded('PAYMENTS_NOT_CONFIGURED', 'Payments are not configured.', 503);
   };
@@ -80,6 +94,7 @@ export function createRazorpayClient({ env = process.env, fetchImpl = globalThis
   return Object.freeze({
     configured: config !== null,
     liveKeyRefused,
+    mode: config?.mode ?? 'test',
     keyId: config?.keyId ?? null,
     async createOrder({ amountPaise, receipt } = {}) {
       requireConfig();

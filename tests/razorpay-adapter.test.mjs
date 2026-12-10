@@ -236,5 +236,54 @@ test('no thrown error message and no recorded call log holds the key secret or t
 test('the client is frozen and exposes no refund operation', () => {
   const { client } = harness();
   assert.equal(Object.isFrozen(client), true);
-  assert.deepEqual(Object.keys(client).sort(), ['configured', 'createOrder', 'fetchOrderPayments', 'keyId', 'liveKeyRefused', 'verifyCheckoutSignature', 'verifySignature', 'verifyWebhookSignature']);
+  assert.deepEqual(Object.keys(client).sort(), ['configured', 'createOrder', 'fetchOrderPayments', 'keyId', 'liveKeyRefused', 'mode', 'verifyCheckoutSignature', 'verifySignature', 'verifyWebhookSignature']);
+});
+
+const liveEnv = (extra = {}) => baseEnv({ RAZORPAY_MODE: 'live', RAZORPAY_KEY_ID: liveKeyId, ...extra });
+
+test('live mode with a live key, secret and webhook secret configures the client on the Razorpay API', () => {
+  const config = readRazorpayConfig(liveEnv());
+  assert.equal(config.baseUrl, 'https://api.razorpay.com');
+  const client = createRazorpayClient({ env: liveEnv(), fetchImpl: async () => {} });
+  assert.equal(client.configured, true);
+  assert.equal(client.mode, 'live');
+  assert.equal(client.liveKeyRefused, false);
+  assert.equal(client.keyId, liveKeyId);
+});
+
+test('live mode without a webhook secret stays unconfigured', () => {
+  const env = liveEnv({ RAZORPAY_WEBHOOK_SECRET: '' });
+  assert.equal(readRazorpayConfig(env), null);
+  assert.equal(createRazorpayClient({ env, fetchImpl: async () => {} }).configured, false);
+});
+
+test('live mode refuses any base URL override, loopback included', () => {
+  for (const url of ['http://127.0.0.1:4010', 'https://evil.example.com', 'https://api.razorpay.com']) {
+    assert.equal(readRazorpayConfig(liveEnv({ RAZORPAY_API_BASE_URL: url })), null, url);
+  }
+});
+
+test('live mode with a test key id stays unconfigured', () => {
+  const env = liveEnv({ RAZORPAY_KEY_ID: testKeyId });
+  assert.equal(readRazorpayConfig(env), null);
+  assert.equal(createRazorpayClient({ env, fetchImpl: async () => {} }).configured, false);
+});
+
+test('test mode with a live key stays unconfigured and flags liveKeyRefused', () => {
+  for (const mode of [undefined, 'test']) {
+    const env = baseEnv({ RAZORPAY_KEY_ID: liveKeyId, ...(mode ? { RAZORPAY_MODE: mode } : {}) });
+    const client = createRazorpayClient({ env, fetchImpl: async () => {} });
+    assert.equal(client.configured, false);
+    assert.equal(client.liveKeyRefused, true);
+    assert.equal(client.mode, 'test');
+  }
+});
+
+test('any RAZORPAY_MODE other than exact "live" behaves as test mode', () => {
+  for (const mode of ['LIVE', 'prod', ' live ', 'Live', '']) {
+    const env = baseEnv({ RAZORPAY_MODE: mode, RAZORPAY_KEY_ID: liveKeyId });
+    assert.equal(readRazorpayConfig(env), null, mode);
+    assert.equal(createRazorpayClient({ env, fetchImpl: async () => {} }).liveKeyRefused, true, mode);
+  }
+  assert.equal(harness({ RAZORPAY_MODE: 'prod' }).client.mode, 'test');
 });
