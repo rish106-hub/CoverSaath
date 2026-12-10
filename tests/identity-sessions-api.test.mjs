@@ -305,3 +305,17 @@ test('a household with no member row for the adult is skipped, so memberId is ne
   assert.equal(none.data.error.code, 'HOUSEHOLD_NOT_FOUND');
   assert.equal(await count(app.db, 'api_sessions'), sessions);
 });
+
+test('the reserved test issuer signs in on a flagged staging deploy: 201 first, 200 returning on repeat', postgresTestOptions(), async t => {
+  const testIssuer = 'urn:knowvia:e2e:v1';
+  const app = await start(t, {
+    serverEnv: { ...env, IDENTITY_ISSUERS: `${issuer}, ${testIssuer}`, IDENTITY_TEST_ISSUERS_ALLOWED: 'true', KNOWVIA_DEPLOY_ENV: 'staging' },
+  });
+  const first = await app.signIn({ issuer: testIssuer, subject: 'journey-adult-0001' });
+  assert.equal(first.status, 201);
+  assert.equal(first.data.returning, false);
+  const again = await app.signIn({ issuer: testIssuer, subject: 'journey-adult-0001' });
+  assert.equal(again.status, 200);
+  assert.equal(again.data.returning, true);
+  assert.equal(again.data.adultId, first.data.adultId);
+});

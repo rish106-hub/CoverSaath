@@ -113,6 +113,7 @@ export function readRetentionConfig(env = process.env) {
 
 const TOKEN_CHARSET = /^[A-Za-z0-9_-]+$/;
 const MAX_IDENTITY_ISSUERS = 10;
+export const TEST_ISSUER_PREFIX = 'urn:knowvia:e2e:';
 
 // Sign-in identity settings (POST /api/v1/identity-sessions). Both are off until set: no credential means the
 // route answers 503 AUTH_NOT_CONFIGURED, and no issuers means every request is refused. Issuers are exact
@@ -130,6 +131,14 @@ export function readIdentityConfig(env) {
     || issuers.some(issuer => issuer.length > 200 || !/^[\x21-\x7e]+$/.test(issuer))
     || new Set(issuers).size !== issuers.length) {
     throw new Error('Invalid IDENTITY_ISSUERS.');
+  }
+  // The journey harness signs in a synthetic adult through the reserved issuer urn:knowvia:e2e:*. NODE_ENV cannot gate
+  // it: the Dockerfile sets NODE_ENV=production for every container, staging included. So both an explicit flag and a
+  // deploy label must say local or staging, and any other or missing value stops startup (fail closed). A test issuer
+  // grants no power beyond what a holder of KNOWVIA_IDENTITY_TOKEN already has.
+  const testIssuersAllowed = env.IDENTITY_TEST_ISSUERS_ALLOWED === 'true' && ['local', 'staging'].includes(env.KNOWVIA_DEPLOY_ENV);
+  if (issuers.some(issuer => issuer.startsWith(TEST_ISSUER_PREFIX)) && !testIssuersAllowed) {
+    throw new Error('IDENTITY_ISSUERS lists a test issuer outside a local or staging deploy.');
   }
   return Object.freeze({ issuers: Object.freeze(issuers) });
 }
