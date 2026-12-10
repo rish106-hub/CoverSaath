@@ -138,6 +138,9 @@ const foreignTopicWords = (words, id) => words.filter(word => STRONG_ANCHORS.som
 export function matchQuestion(question) {
   const text = String(question ?? '').trim();
   if (text === '' || text.length > BANK_MATCH_LIMITS.maxChars || VETO.test(text)) return null;
+  // A non-ASCII letter or digit is dropped by bankTokens, so a word the person asked would go unaccounted for (a Devanagari word, or "৫০০০" beside "room rent").
+  // Emoji, punctuation and the danda are neither letters nor digits and stay allowed.
+  if (/[\p{L}\p{N}]/u.test(text.normalize('NFKC').replace(/[\x00-\x7f]/g, ''))) return null;
   const words = bankTokens(text);
   if (words.length === 0) return null;
   const best = new Map();
