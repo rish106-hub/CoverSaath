@@ -1892,7 +1892,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   ...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true, addOn: item.line?.addOn === true })),
                   ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true, addOn: item.addOn === true })),
                 ];
-                clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext });
+                clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext, excl08Filler: env.CHAT_EXCL08_FILLER_ENABLED === 'true' });
               }
               // I513-Q04: a room-rent limit question answered from a printed "Actuals up to Sum Insured" line or reviewed room_rent_text fact gets a code "No." verdict.
               if (!clauseHit && clauseVerdictOn() && !verdictAsk && !codeVerdict && !limitDepends && memoryAnswer === null && holdingLines.length === 0
