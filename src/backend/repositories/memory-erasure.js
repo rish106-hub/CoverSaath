@@ -87,6 +87,21 @@ export async function eraseMemoryForDocuments(db, { householdId = null, document
     if (!byHousehold.has(row.household_id)) byHousehold.set(row.household_id, new Set());
     byHousehold.get(row.household_id).add(row.id);
   }
+  // A declaration that confirmed or chose an erased reading repeats its value, whichever document it is filed under, so it goes too. Repeated
+  // until nothing new turns up: a conflict choice may rest on an earlier declaration.
+  const resolverIds = [];
+  let erasedIds = [...byHousehold.values()].flatMap(ids => [...ids]);
+  while (erasedIds.length > 0) {
+    const resolvers = await db.many(`SELECT id, household_id FROM household_memory_facts WHERE source_tier = 'user_declaration' AND resolves_fact_ids && CAST(? AS text[])${scope}`, [erasedIds, ...extra]);
+    erasedIds = [];
+    for (const row of resolvers) {
+      if (!byHousehold.has(row.household_id)) byHousehold.set(row.household_id, new Set());
+      if (byHousehold.get(row.household_id).has(row.id)) continue;
+      byHousehold.get(row.household_id).add(row.id);
+      resolverIds.push(row.id);
+      erasedIds.push(row.id);
+    }
+  }
   for (const [owner, ids] of byHousehold) counts.conflicts += await deleteConflictsOfFacts(db, owner, [...ids]);
   const holdingIdList = holdings.map(row => row.id);
   const chunkRows = await db.many(`SELECT id FROM memory_chunks WHERE (source_document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]);
@@ -108,6 +123,7 @@ export async function eraseMemoryForDocuments(db, { householdId = null, document
   }
   counts.facts = count(await db.run(`DELETE FROM household_memory_facts WHERE source_document_id = ANY(CAST(? AS text[]))${scope}`, [documentIds, ...extra]));
   if (linkedFacts.length > 0) counts.facts += count(await db.run('DELETE FROM household_memory_facts WHERE id = ANY(CAST(? AS text[]))', [linkedFacts.map(row => row.id)]));
+  if (resolverIds.length > 0) counts.facts += count(await db.run('DELETE FROM household_memory_facts WHERE id = ANY(CAST(? AS text[]))', [resolverIds]));
   if (holdings.length > 0) {
     counts.facts += count(await db.run('DELETE FROM household_memory_facts WHERE holding_id = ANY(CAST(? AS text[]))', [holdings.map(row => row.id)]));
     counts.holdings = count(await db.run(`DELETE FROM policy_holdings WHERE document_id = ANY(CAST(? AS text[]))${scope}`, [documentIds, ...extra]));

@@ -1821,7 +1821,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const seenLines = [];
                 const seenText = new Set();
                 const copayPool = [...insurerCodeLines, ...insurerLines];
-                if (copayPool.length === 0 && insurerWording && mayReadFacts && context.holdingIds.length > 0
+                if (insurerWording && mayReadFacts && context.holdingIds.length > 0
                   && context.facts.some(f => f.sourceTier === 'own_pdf' && /^copay/i.test(f.factKey))
                   && await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds })) {
                   const fetched = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: retrievalAsked, rawQuestion: message, limit: 10, mode: 'ranked' });

@@ -100,7 +100,7 @@ const PROCEDURE_TAIL = [
 ].join('|');
 const CLAIM_PROCEDURE = new RegExp(
   String.raw`\bclaims?\s+will\s+be\s+(?:processed|assessed|reviewed|examined|registered|investigated|scrutini[sz]ed)`
-  + String.raw`(?:\s+(?:${PROCEDURE_TAIL})(?:,?\s+(?:and\s+)?(?:${PROCEDURE_TAIL})){0,2})?(?=\s*(?:[.;!?]|\n|$))`, 'giu');
+  + String.raw`(?:\s+(?:${PROCEDURE_TAIL})(?:,?\s+(?:and\s+)?(?:${PROCEDURE_TAIL})){0,2})?(?=\s*(?:[.!?]|\n|$))`, 'giu');
 
 // G1: promises about a claim outcome. Only the insurer or TPA decides.
 export const OUTCOME_PROMISE_PHRASES = Object.freeze([
