@@ -5,6 +5,10 @@
 export const NOT_IN_DOCUMENTS_TEXT = 'I did not find this in the policy documents you uploaded, so I cannot confirm it from them.';
 export const MAX_WINDOW_CHARS = 280;
 const RELEVANCE_FLOOR = 0.5;
+// Copy of PED_PART (story-focus.js) and lastAsk (verdict-question.js): both modules import this one and read WEAK while loading, so importing them here
+// makes the load order a cycle that fails with "Cannot access 'WEAK' before initialization". tests/chat-story-part-floor-652.test.mjs pins both copies.
+const STORY_PED_PART = 'pre-existing waiting period';
+const lastSentence = question => String(question ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(part => part.trim()).filter(Boolean).at(-1) ?? '';
 
 // Words that name nothing in a policy (question frame, generic insurance talk). Not content terms.
 const STOPWORDS = new Set(`a an and are as at be been being by can could do does did for from has have had how i if in is it its me my of on or our
@@ -239,6 +243,29 @@ export function clearsRelevanceFloor(question, text) {
   const terms = contentTerms(question);
   if (terms.length === 0) return false;
   return clears(terms, text);
+}
+
+/**
+ * The non-weak content terms of the question sentence(s) of a story: the sentences ending "?", else the last sentence. A story's other sentences
+ * ("my wife is pregnant") name topics the person did not ask about, so they never feed this set.
+ */
+export function askTermsOf(asked) {
+  const sentences = String(asked ?? '').normalize('NFKC').split(/(?<=[.?!])\s+/).map(sentence => sentence.trim()).filter(Boolean);
+  const questions = sentences.filter(sentence => /\?\s*$/.test(sentence));
+  return new Set(contentTerms((questions.length ? questions : [lastSentence(asked)]).join(' ')).filter(term => !WEAK.has(term)));
+}
+
+/**
+ * Floor for a story focus ("part one; part two", story-focus.js). A line clears it when it clears the whole focus, as before, or when one part clears it
+ * and that part is the pre-existing waiting period part or shares a non-weak term with the ask sentence. A part that only names the story's background
+ * (a pregnancy, an earlier surgery, a sum insured) must not admit an insurer line on its own: the person would be shown a quote about a topic they did not ask.
+ */
+export function clearsFocusFloor(focus, text, askTerms) {
+  if (clearsRelevanceFloor(focus, text)) return true;
+  const parts = String(focus ?? '').split('; ').map(part => part.trim()).filter(Boolean);
+  if (parts.length < 2) return false;
+  const asked = askTerms instanceof Set ? askTerms : new Set();
+  return parts.some(part => (part === STORY_PED_PART || contentTerms(part).some(term => !WEAK.has(term) && asked.has(term))) && clearsRelevanceFloor(part, text));
 }
 
 /**

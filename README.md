@@ -202,6 +202,7 @@ Chat flags in production, as last recorded on 2026-12-04. Code on prod is `78427
 | `CHAT_CONTACT_MEMBERS_ENABLED` | on | Helpline and who-is-covered from memory (S4) |
 | `CHAT_ROUTER_ENABLED` | on | Model source router |
 | `CHAT_CASE_RETRIEVAL_ENABLED` | on | Story-focused retrieval and over-cap bill facts (S3) |
+| `CHAT_STORY_PART_FLOOR_ENABLED` | off | Story questions reach the insurer line for the part actually asked (RW2-T1) |
 | `CHAT_PED_CONTEXT_ENABLED` | off | PED wait per member on disease and case answers (S7) |
 | `CHAT_ADMISSION_FOCUS_ENABLED` | off | In-patient line for unnamed illnesses and listed specific-wait rows (#393 F3) |
 | `CHAT_CLAUSE_VERDICT_ENABLED` | on | Yes or No from the cited insurer wording clause for exclusion and named-benefit questions (on since 2026-12-04, #414); a cosmetic-exclusion No only for a plain cosmetic ask on the exact standard Excl08 clause where every other same-topic line is that clause or one of 14 known standard lines, else Depends (Q257-R2) |
