@@ -32,3 +32,17 @@ test('the household-name pass reads a spaced date-of-birth label after another p
   assert.doesNotMatch(output, /Kapoor/);
   assert.doesNotMatch(output, /1980/);
 });
+
+for (const role of ['Doctor', 'Surgeon', 'Practitioner:']) {
+  test(`a label after a one-word name never leaves the name readable (${role})`, () => {
+    const output = gate(`${role} Ravi Mailing address: 12 Lake Road`);
+    assert.doesNotMatch(output, /Ravi/);
+    assert.doesNotMatch(output, /Lake Road/);
+  });
+}
+
+test('the household-name pass keeps masking a one-word name that sits before a label', () => {
+  const output = gateText('Dr Anil Mailing address: 12 Lake Road', { knownIdentifiers: [{ kind: 'NAME', value: 'Anil Mehra' }] }).text;
+  assert.doesNotMatch(output, /Anil/);
+  assert.doesNotMatch(output, /Lake Road/);
+});

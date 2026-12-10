@@ -1425,7 +1425,9 @@ function redactHonorificNames(text, swap, known) {
   if (!known || known.nameTokens.size === 0) return text;
   return text.replace(HONORIFIC_NAME_LINE, (match, prefix, name, offset, whole) => {
     const span = capitalisedNameSpan(name, 2);
-    const kept = span && cutBeforeLabel(span, whole, offset + match.length - name.length, labelStartsAt);
+    // The full-text label cut applies only while two name words remain (see redactRoleNames).
+    const fullTextKept = span && cutBeforeLabel(span, whole, offset + match.length - name.length, labelStartsAt);
+    const kept = fullTextKept && fullTextKept.split(/\s+/u).length >= 2 ? fullTextKept : span && cutBeforeLabel(span, name, 0, labelStartsAt);
     if (!kept || kept.split(/\s+/u).length < 2) return match;
     const owners = kept.split(/\s+/u).map(word => known.nameTokens.get(wordCore(word))).filter(Boolean);
     if (owners.length === 0 || owners.some(owner => nameWordsKey(owner) === nameWordsKey(kept))) return match;
@@ -1436,16 +1438,22 @@ function redactHonorificNames(text, swap, known) {
 // T2 fix: role-noun names run before the known-identifier pass too, so a doctor who shares a member's first name
 // ("Treating doctor Anil Kapoor" with member "Anil Mehra") is not split into a member token plus a readable surname.
 function redactRoleNames(text, swap) {
-  const roleName = (match, role, name, offset, whole) => {
-    // Labels are read from the full text: a spaced label such as "D. O. B." starts inside the captured name and ends outside it.
-    const nameStart = offset + match.length - name.length;
+  const nameCut = (name, text, textOffset) => {
     let end = 0;
     let count = 0;
     for (const word of name.matchAll(/\S+/g)) {
-      if (ROLE_NAME_STOP_WORDS.has(wordCore(word[0])) || ROLE_NOUN_WORD.test(wordCore(word[0])) || labelStartsAt(whole, nameStart + word.index)) break;
+      if (ROLE_NAME_STOP_WORDS.has(wordCore(word[0])) || ROLE_NOUN_WORD.test(wordCore(word[0])) || labelStartsAt(text, textOffset + word.index)) break;
       end = word.index + word[0].length;
       count += 1;
     }
+    return { end, count };
+  };
+  const roleName = (match, role, name, offset, whole) => {
+    // Labels are read from the full text: a spaced label such as "D. O. B." starts inside the captured name and ends outside it.
+    // That cut counts only while two name words remain. A single word is not masked as a name, so cutting down to one would leave
+    // it readable; the cut read from the name alone is used then.
+    const fullTextCut = nameCut(name, whole, offset + match.length - name.length);
+    const { end, count } = fullTextCut.count >= 2 ? fullTextCut : nameCut(name, name, 0);
     if (count < 2) return match;
     const kept = name.slice(0, end);
     return `${match.slice(0, match.length - name.length)}${swap('NAME', 'DIRECT_IDENTIFIER_PERSON_NAME', kept)}${name.slice(kept.length)}`;
