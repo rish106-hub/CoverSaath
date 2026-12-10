@@ -86,8 +86,8 @@ test('G1 end to end: OCR identifiers never reach the provider, run input, task o
 
   const surfaces = {
     prompt: JSON.stringify(modelRequests.map(request => request.prompt)),
-    runInput: JSON.stringify(plainRows(app.database, 'workflow_runs')),
-    taskOutput: JSON.stringify(plainRows(app.database, 'workflow_tasks')),
+    runInput: JSON.stringify(await plainRows(app.database, 'workflow_runs')),
+    taskOutput: JSON.stringify(await plainRows(app.database, 'workflow_tasks')),
     audit: JSON.stringify(app.database.prepare('SELECT event_payload_json FROM audit_events').all()),
     response: response.raw,
   };

@@ -85,6 +85,9 @@ export const ENCRYPTED_COLUMNS = Object.freeze([
   { since: 'M1', table: 'premium_payments', columns: ['amount_enc', 'agent_name_enc', 'agent_code_enc'], triggers: [], noUnseal: true },
   { since: 'M1', table: 'premium_dues', columns: ['amount_enc'], triggers: [], noUnseal: true },
   { since: 'D2', table: 'service_cases', columns: ['stated_estimate_ciphertext'], fixedSize: { stated_estimate_ciphertext: 64 }, triggers: [], legacy: { column: 'stated_estimate_minor', to: 'stated_estimate_ciphertext' } },
+  // Profile answers (migration 018): sealed from the first write, so only a rotation touches them. noUnseal because the column CHECK
+  // (migration 021) refuses plaintext; fixedSize matches the repository's padding so a re-seal does not reveal the answer length.
+  { since: 'E1', table: 'profile_answers', columns: ['value_ciphertext'], fixedSize: { value_ciphertext: 256 }, triggers: [], noUnseal: true },
 ]);
 
 const IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
