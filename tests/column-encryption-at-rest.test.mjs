@@ -202,6 +202,8 @@ test('E1b: a key rotation re-seals under the new key id, idempotently, and old r
   assert.equal((await encryptExistingRows({ database: app.database, crypto: second })).rows, 0, 'without --rotate nothing is touched');
   const rotated = await encryptExistingRows({ database: app.database, crypto: second, rotate: true });
   assert.ok(rotated.rows > 0);
+  // The profile answer written by populate() went through the rotate UPDATE against the real table constraints.
+  assert.equal(await readCount(app.database, 'profile_answers', 'value_ciphertext', "AND left(value_ciphertext, 8) = 'enc2.k2.'"), 1);
   for (const { table: name, columns } of ENCRYPTED_COLUMNS) {
     for (const column of columns) {
       assert.equal(await readCount(app.database, name, column, `AND left(${column}, 8) <> 'enc2.k2.'`), 0, `${name}.${column} is under k2`);

@@ -1,11 +1,14 @@
-// Regression rows for the data-safety review of December 2026: key rotation of stored profile answers and case erasure of the sealed estimate. Runs without a database (in-memory stubs). Synthetic data only.
+// Regression rows for the data-safety review of December 2026: key rotation of stored profile answers and case erasure of the sealed estimate (code and the 091 clean-up). Only the clean-up row needs PostgreSQL; the others use
+// in-memory stubs. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { ProfileAnswerRepository } from '../src/backend/repositories/profile-answer-repository.js';
 import { ErasureRepository } from '../src/backend/repositories/erasure-repository.js';
 import { encryptExistingRows } from '../src/backend/security/column-backfill.js';
 import { createColumnCrypto, readDataEncryptionConfig } from '../src/backend/security/column-crypto.js';
+import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 
 test('key rotation re-seals profile answers at the same stored size, and they stay readable without the old key', async () => {
   const oldKey = randomBytes(32).toString('base64');
@@ -55,4 +58,26 @@ test('case erasure clears the sealed stated estimate', async () => {
   await repository.eraseCase({ householdId: 'household-synthetic', caseId: 'case-synthetic', actor: { id: 'adult-synthetic', type: 'adult_user' } });
   const tombstone = statements.find(sql => sql.startsWith('UPDATE service_cases'));
   assert.match(tombstone, /stated_estimate_ciphertext = NULL/);
+});
+
+test('migration 091 clears the sealed estimate of an erased case and keeps it on a live case', postgresTestOptions(), async t => {
+  const { db, services } = await freshDatabase(t);
+  const owner = await services.households.createAdult({ displayName: 'Owner Synthetic' });
+  const household = await services.households.createHousehold({ displayName: 'Synthetic family', ownerAdultId: owner.id });
+  const member = await services.households.addMember({ householdId: household.id, adultUserId: owner.id, displayName: 'Owner Synthetic' });
+  const open = () => services.cases.create({ householdId: household.id, subjectMemberId: member.id, openedByAdultId: owner.id, triggerType: 'renewal', statedEstimateMinor: 777 });
+  const stored = async id => (await db.one('SELECT stated_estimate_ciphertext AS value FROM service_cases WHERE id = ?', [id])).value;
+  const erased = await open();
+  const live = await open();
+  const leftBehind = await stored(erased.id);
+  const liveValue = await stored(live.id);
+
+  await services.erasure.eraseCase({ householdId: household.id, caseId: erased.id, actor: { type: 'adult_user', id: owner.id }, reason: 'data_subject_request' });
+  // Put the row back into the state the earlier erasure code left: ledger says erased, sealed value still there.
+  await db.run('UPDATE service_cases SET stated_estimate_ciphertext = ? WHERE id = ?', [leftBehind, erased.id]);
+
+  await db.run(readFileSync(new URL('../src/backend/database/postgres/migrations/091_erased_case_estimate_cleanup.sql', import.meta.url), 'utf8'));
+
+  assert.equal(await stored(erased.id), null);
+  assert.equal(await stored(live.id), liveValue);
 });
