@@ -1,0 +1,80 @@
+github,title,milestone,milestone_due,priority_label,assignee_proposal,labels,due_proposed,due_source
+312,"Chat quality S5: app chat UI, member tags, PDF side panel, Gnani voice",PL,,P1,Claude,area:backend;area:frontend;gate:G12;type:feature,2027-01-17,"rule (post-launch, owner to confirm)"
+313,Chat quality S6: real HDFC policy run on production AWS,PL,,P0,Owner,area:backend;area:model;gate:G6;type:gate,2027-01-03,"rule (post-launch, owner to confirm)"
+342,"RM0.5: stage timings from prod logs (upload to ready, memory compose, ",PL,,P2,Claude,area:backend;area:ops;type:ops,2027-02-07,"rule (post-launch, owner to confirm)"
+347,RM5: question bank v2 (about 150 entries) and cheap matcher,PL,,P2,Claude,area:backend;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+372,5 Dec remaining work (tracker after 2026-12-01 board cleanup),,,P0,Claude,area:ops;type:chore,2027-01-03,"rule (post-launch, owner to confirm)"
+382,"Account recovery S6: Google identity re-attach, email magic link (F8)",PL,,P1,Claude,area:backend;area:security;gate:G10;type:gate,2027-01-17,"rule (post-launch, owner to confirm)"
+409,Automated launch status log,PL,,P2,Claude,area:ops;type:chore,2027-02-07,"rule (post-launch, owner to confirm)"
+421,G9: verify payments end to end in production,PL,,P1,Owner,area:payments;gate:G9;type:gate;blocked:owner,2027-01-17,"rule (post-launch, owner to confirm)"
+422,G11: timed database restore drill and alert check,PL,,P1,Claude,area:ops;gate:G11;type:gate;blocked:owner,2027-01-17,"rule (post-launch, owner to confirm)"
+425,Insurer e-mail loop: track the Depends e-mail and save the insurer's r,PL,,P2,Owner,area:backend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+446,"FSS: 0 shown facts for 9 prod products (missing profiles, column-mixed",PL,,P1,Owner,area:fss;area:model;type:bug,2027-01-17,"rule (post-launch, owner to confirm)"
+492,"Claims-expert: multi-cover route advice (epic, launch 20 Dec)",CE-C,2026-12-20,P0,Owner,area:backend;area:model;type:feature;area:claims-expert;type:epic,2026-12-20,milestone
+493,W2: settle launch gate status G1-G12 (one release board),CE-A,2026-12-09,P0,Owner,type:gate;area:claims-expert;gate:launch-board,2026-12-09,milestone
+495,"Q1: prod counts only (network_hospitals rows, households with 2+ holdi",CE-A,2026-12-09,P1,Owner,area:ops;area:claims-expert;type:probe,2026-12-09,milestone
+504,"Stage 5: real family on prod (owner household, flag on)",CE-C,2026-12-20,P0,Owner,type:ops;area:claims-expert,2026-12-20,milestone
+511,Prod: global active-case cap was filled by synthetic test households (,PL,,P1,Owner,area:ops;type:bug;blocked:owner,2027-01-17,"rule (post-launch, owner to confirm)"
+513,"G3 post-launch: chat accuracy to 179/210 (T2, T3 fail-safes, golden ca",PL,,P1,Claude,area:model;gate:G3;type:feature,2027-01-17,"rule (post-launch, owner to confirm)"
+522,"Post-launch epic: production gates G6, G9, G10, G11, G12",PL,,P1,Owner,type:gate;type:epic;gate:launch-board,2027-01-17,"rule (post-launch, owner to confirm)"
+523,Post-launch epic: chat accuracy and policy data,PL,,P1,Claude,area:model;type:feature;type:epic,2027-01-17,"rule (post-launch, owner to confirm)"
+524,Post-launch epic: ops hygiene and launch reporting,PL,,P2,Claude,area:ops;type:chore;type:epic,2027-02-07,"rule (post-launch, owner to confirm)"
+579,Candidate recall: gold wording lines missing from the ranked pool (R29,PL,,P1,Claude,area:model;gate:G3;type:feature,2027-01-17,"rule (post-launch, owner to confirm)"
+581,"F3: precise privacy masks and DPDP / GDPR audit of model, log and API ",PL,,P1,Claude,area:security;area:model;type:feature,2027-01-17,"rule (post-launch, owner to confirm)"
+582,F1: two-column page reading order (measure on v2 text first),PL,,P2,Claude,area:fss;area:model;type:probe,2027-02-07,"rule (post-launch, owner to confirm)"
+583,[Epic] M1 Auto-fetch and pre-filled onboarding,MS1,2027-02-07,P0,Claude,type:epic,2027-02-07,milestone
+584,[Epic] M2 Cover report card,MS2,2027-02-28,P1,Claude,type:epic,2027-02-28,milestone
+585,[Epic] M3 Family health report card,MS2,2027-02-28,P1,Claude,type:epic,2027-02-28,milestone
+586,[Epic] M4 Memory dump,MS3,2027-03-21,P1,Claude,type:epic,2027-03-21,milestone
+587,[Epic] M6 Gap finder and premium justification,MS4,2027-04-11,P2,Claude,type:epic,2027-04-11,milestone
+588,[Epic] M7 Insurer rating,MS5,2027-05-02,P3,Claude,type:epic,2027-05-02,milestone
+589,"[Epic] M8 Privacy, consent and residency",MS1,2027-02-07,P0,Claude,type:epic,2027-02-07,milestone
+590,Ledger review: M1 Auto-fetch and pre-filled onboarding,R,2027-01-17,P0,Copilot (docs),type:spec,2027-01-17,milestone
+591,Ledger review: M2 Cover report card,R,2027-01-17,P1,Copilot (docs),type:spec,2027-01-17,milestone
+592,Ledger review: M3 Family health report card,R,2027-01-17,P1,Copilot (docs),type:spec,2027-01-17,milestone
+593,Ledger review: M4 Memory dump,R,2027-01-17,P1,Copilot (docs),type:spec,2027-01-17,milestone
+594,Ledger review: M5 Claim-route decision engine v2,R,2027-01-17,P0,Copilot (docs),type:spec,2027-01-17,milestone
+595,Ledger review: M6 Gap finder and premium justification,R,2027-01-17,P2,Copilot (docs),type:spec,2027-01-17,milestone
+596,Ledger review: M7 Insurer rating,R,2027-01-17,P3,Copilot (docs),type:spec,2027-01-17,milestone
+597,"Ledger review: M8 Privacy, consent and residency",R,2027-01-17,P0,Copilot (docs),type:spec,2027-01-17,milestone
+598,Research: IRDAI claim settlement by count and by value per insurer (3 ,R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+599,"Research: IRDAI and CIO complaints per 10k claims, ombudsman awards pe",R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+600,Research: Bima Bharosa grievance statistics,R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+601,"Research: hospital cost bands, top 15 procedures by city tier (public ",R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+602,Research: 80D and 80DDB rule text and limits,R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+603,"Extract research into docs/ledger/sources/*.md (claim, number, URL, da",R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+604,Cross-check every PROV constant against 2+ sources; list disagreements,R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+605,Advisor review of Part B dimensions and engine factor table (T0c quest,R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+606,T0a: engine v2 spec file + PLAN rows,R,2027-01-17,P1,Copilot (docs),type:spec,2027-01-17,milestone
+607,"T0b: re-open every sourced claim, fix pairings",R,2027-01-17,P1,Copilot (docs),type:research,2027-01-17,milestone
+608,T0c: consultant interview (8 questions),R,2027-01-17,P1,Claude,type:build,2027-01-17,milestone
+609,T0d: scenarios S13-S19 + ADDED_REASON_CODES evals,R,2027-01-17,P1,Claude,type:eval,2027-01-17,milestone
+610,"T0e: blind held-out set, 10 families, 3+ insurers",R,2027-01-17,P1,Claude,type:eval,2027-01-17,milestone
+611,T9: model deny list before fact slice,MS1,2027-02-07,P0,Claude,type:build,2027-02-07,milestone
+612,T10: per-household claim-route and v2 flags,MS1,2027-02-07,P1,Claude,type:build,2027-02-07,milestone
+613,T1: decision rules pack (PROV constants with sources),MS1,2027-02-07,P1,Claude,type:build,2027-02-07,milestone
+614,T4: insurer settlement FY26 table,MS1,2027-02-07,P1,Claude,type:build,2027-02-07,milestone
+615,T6: decision_records table (migration 087),MS1,2027-02-07,P0,Claude,type:build,2027-02-07,milestone
+617,"T3: engine v2 inputs (consumables, cover plans, age band)",MS3,2027-03-21,P1,Claude,type:build,2027-03-21,milestone
+618,"T2: engine v2 valuation, N+1, net-benefit floor",MS3,2027-03-21,P1,Claude,type:build,2027-03-21,milestone
+619,T5: N+1 card and decision record write,MS3,2027-03-21,P1,Claude,type:build,2027-03-21,milestone
+620,T11: gap facts (after legal review),MS5,2027-05-02,P2,Claude,type:build,2027-05-02,milestone
+621,"T12: Mumbai residency, decision_assist consent, crypto-shred, register",MS5,2027-05-02,P2,Claude,type:build,2027-05-02,milestone
+628,MP1: Spec and acceptance rows,MP1,2027-01-02,P0,Claude,type:epic,2027-01-02,milestone
+629,MP2: Multiple policies in one household,MP2,2027-01-09,P0,Claude,type:epic,2027-01-09,milestone
+630,MP3: Multi-chat window,MP3,2027-01-16,P0,Claude,type:epic,2027-01-16,milestone
+631,MP4: Feature complete,MP4,2027-01-19,P0,Claude,type:epic,2027-01-19,milestone
+632,"MP5: Buffer, fixes only",MP5,2027-01-26,P1,Claude,type:epic,2027-01-26,milestone
+636,Privacy: analytics withdrawal signal across browser tabs,PL,,P2,Claude,area:frontend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+637,Privacy: check Gnani voice consent before microphone capture starts,PL,,P2,Claude,area:frontend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+638,Privacy: consents list capped at 100 rows hides older grants (also voi,PL,,P2,Claude,area:frontend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+639,Privacy: erase retry that gets 401/404 should count as already erased,PL,,P2,Claude,area:frontend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+640,Privacy: stream the data export instead of building it in memory,PL,,P2,Claude,area:backend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+641,Privacy: 'no active permissions' text shows above the analytics switch,PL,,P2,Claude,area:frontend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+642,Privacy: S3 versioning or Object Lock and a retention line for the res,PL,,P2,Claude,area:security;area:ops;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+644,Privacy: accept only the current adult attestation version,PL,,P2,Claude,area:backend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+645,Ops: run migrations before smoke.sh in the deploy,PL,,P2,Claude,area:backend;area:security;type:feature,2027-02-07,"rule (post-launch, owner to confirm)"
+648,A6 follow-ups: PostHog deletion drain hardening (review minors),,,P2,Claude,area:backend;type:chore,2027-02-07,"rule (post-launch, owner to confirm)"
+650,Install the restore-ledger shipper on the API host (IAM put policy + s,,,P1,Owner,area:security;area:ops;type:ops,2027-01-17,"rule (post-launch, owner to confirm)"
+651,G3R7 paid run: RW1 24 done (2026-12-09); G3 210 paused,PL,,P1,Claude,area:model;gate:G3;type:feature,2027-01-17,"rule (post-launch, owner to confirm)"
+652,RW1 findings: reply language and messy-phrasing answer loss,PL,,P1,Claude,area:model;gate:G3;type:feature,2027-01-17,"rule (post-launch, owner to confirm)"
