@@ -175,7 +175,7 @@ export const requiredColumns = Object.freeze({
   analytics_outbox: ['household_id', 'event', 'distinct_id_hash', 'properties_json'],
   analytics_erasure_requests: ['distinct_id_hash', 'state', 'attempts', 'next_attempt_at'],
   erasure_restore_outbox: ['kind', 'id_hash', 'reason', 'occurred_at'],
-  policy_slot_payments: ['household_id', 'adult_id', 'provider', 'order_id', 'payment_id', 'amount_paise', 'currency', 'status', 'paid_at', 'plan_id', 'status_rank', 'attempted_at', 'superseded_at', 'updated_at'],
+  policy_slot_payments: ['household_id', 'adult_id', 'provider', 'order_id', 'payment_id', 'amount_paise', 'currency', 'status', 'paid_at', 'plan_id', 'status_rank', 'attempted_at', 'superseded_at', 'updated_at', 'provider_mode'],
   payment_events: ['household_id', 'order_row_id', 'provider_event_id', 'body_sha256', 'event_type', 'source', 'order_id', 'payment_id', 'amount_paise', 'currency', 'provider_status', 'error_code', 'received_at'],
   provider_calls: ['household_id', 'purpose', 'provider', 'model', 'redaction_report_json', 'payload_sha256', 'input_tokens', 'output_tokens', 'cost_paise', 'status'],
   person_records: ['household_id', 'subject_member_id', 'record_type', 'slot', 'payload_ciphertext', 'completeness', 'source', 'state', 'revision'],

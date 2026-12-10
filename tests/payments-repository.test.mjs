@@ -93,7 +93,7 @@ test('migration 075: two pre-existing created rows for one household migrate; ol
 
 test('migration 075: second open order for the same household and plan is not inserted (ON CONFLICT); a superseded one does not block', opts, async t => {
   const w = await world(t);
-  const base = { householdId: w.ids.household, adultId: w.ids.adult, planId: 'policy_slot', amountPaise: 19900, currency: 'INR' };
+  const base = { householdId: w.ids.household, adultId: w.ids.adult, planId: 'policy_slot', amountPaise: 19900, currency: 'INR', providerMode: 'test' };
   const first = await w.repository.insertOrder({ ...base, orderId: 'order_TEST1' });
   assert.equal(first.inserted, true);
   const second = await w.repository.insertOrder({ ...base, orderId: 'order_TEST2' });
@@ -127,7 +127,7 @@ test('repository: counts include only paid orders', opts, async t => {
   await paidOrder(w, 'b');
   await order(w, 'c');
   await order(w, 'd', { status: 'failed', superseded_at: later });
-  assert.equal((await w.repository.counts(w.ids.household)).paid, 2);
+  assert.equal((await w.repository.counts(w.ids.household, 'test')).paid, 2);
 });
 
 test('ids: newOrderRowId is 35 characters and fits the 40-character receipt', opts, async t => {
@@ -137,7 +137,7 @@ test('ids: newOrderRowId is 35 characters and fits the 40-character receipt', op
   assert.ok(id.length <= 40);
   assert.notEqual(newOrderRowId(), id);
   const w = await world(t);
-  const { order: created } = await w.repository.insertOrder({ householdId: w.ids.household, adultId: w.ids.adult, planId: 'policy_slot', orderId: 'order_TESTdefault', amountPaise: 19900, currency: 'INR' });
+  const { order: created } = await w.repository.insertOrder({ householdId: w.ids.household, adultId: w.ids.adult, planId: 'policy_slot', orderId: 'order_TESTdefault', amountPaise: 19900, currency: 'INR', providerMode: 'test' });
   assert.match(created.id, /^sp_[0-9a-f]{32}$/);
 });
 
@@ -150,7 +150,7 @@ test("repository: every household read filters by household_id (other household'
   assert.ok(await w.repository.findOpenOrder(w.ids.household, 'policy_slot'));
   assert.equal(await w.repository.findOpenOrder(other.household, 'policy_slot'), null);
   assert.equal(await w.repository.findOrder(other.household, 'order_TESTa'), null);
-  assert.equal((await w.repository.counts(other.household)).paid, 0);
+  assert.equal((await w.repository.counts(other.household, 'test')).paid, 0);
   assert.equal((await w.repository.listFacts(w.db, w.ids.household, 'slot-a')).length, 1);
   assert.deepEqual(await w.repository.listFacts(w.db, other.household, 'slot-a'), []);
   assert.equal(await w.repository.supersede(other.household, 'slot-a'), false);
@@ -191,17 +191,17 @@ test('listReconcileOrders: open, superseded-unpaid and verify-only paid rows of 
   await row('slot-captured', other, '2026-10-16T12:00:00.000Z', { status: 'paid', payment_id: 'pay_TESTcaptured', paid_at: later });
   await w.repository.insertEvent(w.db, { providerEventId: 'checkout:pay_TESTverify', eventType: 'checkout.verified', source: 'checkout', householdId: w.ids.household, orderRowId: 'slot-verify', orderId: 'order_TESTslot-verify' });
   await w.repository.insertEvent(w.db, { providerEventId: 'evt_cap', eventType: 'payment.captured', source: 'webhook', householdId: other.household, orderRowId: 'slot-captured', orderId: 'order_TESTslot-captured' });
-  const listed = await w.repository.listReconcileOrders(w.db, 20, CUTOFF);
+  const listed = await w.repository.listReconcileOrders(w.db, 20, CUTOFF, 'test');
   // Newest first.
   assert.deepEqual(listed.map(item => [item.id, item.verifyOnly]), [['slot-verify', true], ['slot-sup', false], ['slot-open', false]]);
   assert.deepEqual(listed.map(item => item.householdId), [w.ids.household, w.ids.household, other.household]);
-  assert.equal((await w.repository.listReconcileOrders(w.db, 1, CUTOFF)).length, 1);
-  assert.equal((await w.repository.listReconcileOrders(w.db, 0, CUTOFF)).length, 3);
+  assert.equal((await w.repository.listReconcileOrders(w.db, 1, CUTOFF, 'test')).length, 1);
+  assert.equal((await w.repository.listReconcileOrders(w.db, 0, CUTOFF, 'test')).length, 3);
   // A row older than the cutoff is left out, whatever its group.
   await row('slot-stale', other, '2026-09-01T00:00:00.000Z');
   await row('slot-stale-verify', other, '2026-09-02T00:00:00.000Z', { status: 'paid', payment_id: 'pay_TESTstale', paid_at: later });
-  assert.deepEqual((await w.repository.listReconcileOrders(w.db, 20, CUTOFF)).map(item => item.id), ['slot-verify', 'slot-sup', 'slot-open']);
-  assert.equal((await w.repository.listReconcileOrders(w.db, 20, '2026-08-01T00:00:00.000Z')).length, 5);
+  assert.deepEqual((await w.repository.listReconcileOrders(w.db, 20, CUTOFF, 'test')).map(item => item.id), ['slot-verify', 'slot-sup', 'slot-open']);
+  assert.equal((await w.repository.listReconcileOrders(w.db, 20, '2026-08-01T00:00:00.000Z', 'test')).length, 5);
   await assert.rejects(() => w.repository.listReconcileOrders(w.db, 20), TypeError);
 });
 

@@ -24,10 +24,10 @@ function memoryRepo({ used = 0, paid = 0 } = {}) {
     findOrder: async (_h, orderId) => rows.get(orderId) ?? null,
     findOpenOrder: async () => open(),
     supersede: async (_h, id) => { for (const row of rows.values()) if (row.id === id) row.supersededAt = 'now'; return true; },
-    insertOrder: async ({ id, orderId, amountPaise, currency }) => {
+    insertOrder: async ({ id, orderId, amountPaise, currency, providerMode }) => {
       const winner = open();
       if (winner) return { order: winner, inserted: false };
-      const order = { id, orderId, amountPaise, currency, status: 'created', paymentId: null, supersededAt: null };
+      const order = { id, orderId, amountPaise, currency, status: 'created', paymentId: null, supersededAt: null, providerMode };
       rows.set(orderId, order);
       return { order, inserted: true };
     },
@@ -143,7 +143,7 @@ test('slots: when another tap saved an open order between attempts, the retry an
       await fn();
       // The first attempt is rolled back; meanwhile another tap committed its own open order at the current price.
       repo.rows.clear();
-      repo.rows.set('order_OTHER', { id: 'row-other', orderId: 'order_OTHER', amountPaise: 19900, currency: 'INR', status: 'created', paymentId: null, supersededAt: null });
+      repo.rows.set('order_OTHER', { id: 'row-other', orderId: 'order_OTHER', amountPaise: 19900, currency: 'INR', status: 'created', paymentId: null, supersededAt: null, providerMode: 'test' });
       return fn();
     },
   };

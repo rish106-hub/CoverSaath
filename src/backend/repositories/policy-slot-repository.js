@@ -13,8 +13,11 @@ export class PolicySlotRepository {
     this.clock = clock;
   }
 
-  async counts(householdId) {
-    const paid = await this.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ? AND status = 'paid'", [householdId]);
+  /** Paid slots count only for the Razorpay mode now running: a test-mode payment never buys a live slot. */
+  async counts(householdId, providerMode) {
+    assertProviderMode(providerMode);
+    const paid = await this.database.one(
+      "SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ? AND status = 'paid' AND provider_mode = ?", [householdId, providerMode]);
     const used = await this.database.one(
       "SELECT count(*) AS n FROM document_uploads WHERE household_id = ? AND document_kind = 'policy_schedule' AND lifecycle_state = 'active'", [householdId]);
     return { paid: Number(paid?.n ?? 0), used: Number(used?.n ?? 0) };
@@ -56,13 +59,14 @@ export class PolicySlotRepository {
    * that aborts the surrounding transaction). The WHERE clause must equal the partial unique index predicate exactly.
    * Returns { order, inserted }.
    */
-  async insertOrder({ id = newOrderRowId(), householdId, adultId, planId, orderId, amountPaise, currency }) {
+  async insertOrder({ id = newOrderRowId(), householdId, adultId, planId, orderId, amountPaise, currency, providerMode }) {
+    assertProviderMode(providerMode);
     const at = this.clock().toISOString();
     const result = await this.database.run(
-      `INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, plan_id, created_at, updated_at)
-       VALUES (?, ?, ?, 'razorpay', ?, ?, ?, 'created', ?, ?, ?)
+      `INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, plan_id, provider_mode, created_at, updated_at)
+       VALUES (?, ?, ?, 'razorpay', ?, ?, ?, 'created', ?, ?, ?, ?)
        ON CONFLICT (household_id, plan_id) WHERE status_rank = 0 AND superseded_at IS NULL DO NOTHING`,
-      [id, householdId, adultId, orderId, amountPaise, currency, planId, at, at]);
+      [id, householdId, adultId, orderId, amountPaise, currency, planId, providerMode, at, at]);
     if (changesOf(result) === 1) return { order: await this.#orderById(id), inserted: true };
     return { order: await this.findOpenOrder(householdId, planId), inserted: false };
   }
@@ -130,29 +134,32 @@ export class PolicySlotRepository {
    * Orders the operator reconcile run must ask the provider about, every household, newest first, bounded at 100 per call and
    * to orders created at or after `sinceIso`: unpaid orders (superseded or not, because a customer can still pay a superseded order)
    * and orders marked paid with no captured fact (paid only by checkout verify, so the money is not yet confirmed). `verifyOnly` marks
-   * the second group.
+   * the second group. Only orders of the given Razorpay mode are listed: a live client must not ask the live API about test orders.
    * WHY newest first within a window: abandoned and failed orders never end, so an unbounded oldest-first list re-reads the same stale
    * rows forever and a new lost payment is never reached.
    * The window is a text comparison on created_at; it is correct because every writer stores toISOString() (fixed format, UTC).
    */
-  async listReconcileOrders(db, limit, sinceIso) {
+  async listReconcileOrders(db, limit, sinceIso, providerMode) {
+    assertProviderMode(providerMode);
     if (typeof sinceIso !== 'string' || Number.isNaN(Date.parse(sinceIso))) throw new TypeError('listReconcileOrders needs an ISO cutoff.');
     const rows = await db.many(
       `SELECT ${ORDER_COLUMNS} FROM policy_slot_payments p
-       WHERE p.created_at >= ?
+       WHERE p.created_at >= ? AND p.provider_mode = ?
          AND (p.status_rank = 0
           OR (p.status = 'paid' AND NOT EXISTS (
                 SELECT 1 FROM payment_events e WHERE e.order_row_id = p.id AND e.event_type IN ('payment.captured', 'order.paid'))))
        ORDER BY p.created_at DESC, p.id LIMIT ?`,
-      [sinceIso, Math.min(Math.max(1, Number(limit) || 20), 100)]);
+      [sinceIso, providerMode, Math.min(Math.max(1, Number(limit) || 20), 100)]);
     return rows.map(row => ({ ...orderOf(row), verifyOnly: row.status === 'paid' }));
   }
 }
 
+// A missing mode would silently default to test in SQL, so callers must name it.
+const assertProviderMode = mode => { if (mode !== 'test' && mode !== 'live') throw new TypeError('providerMode must be test or live.'); };
 const changesOf = result => Number(result?.changes ?? result?.rowCount ?? 0);
-const ORDER_COLUMNS = 'id, household_id, adult_id, order_id, payment_id, amount_paise, currency, status, status_rank, plan_id, superseded_at, paid_at, attempted_at';
+const ORDER_COLUMNS = 'id, household_id, adult_id, order_id, payment_id, amount_paise, currency, status, status_rank, plan_id, superseded_at, paid_at, attempted_at, provider_mode';
 const orderOf = row => ({
   id: row.id, householdId: row.household_id, adultId: row.adult_id, orderId: row.order_id, paymentId: row.payment_id, amountPaise: Number(row.amount_paise),
   currency: row.currency, status: row.status, statusRank: Number(row.status_rank), planId: row.plan_id,
-  supersededAt: row.superseded_at, paidAt: row.paid_at, attemptedAt: row.attempted_at,
+  supersededAt: row.superseded_at, paidAt: row.paid_at, attemptedAt: row.attempted_at, providerMode: row.provider_mode,
 });

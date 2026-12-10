@@ -3,9 +3,10 @@ import { DEFAULT_PAYMENT_PLAN_ID, PAYMENT_PLANS, findPaymentPlan } from '../../c
 import { newOrderRowId } from '../repositories/policy-slot-repository.js';
 
 // Paid policy slots (owner decision 2026-11-15). Off unless PAYMENTS_ENABLED is exactly "true": then no gate and the routes answer 503.
-// Deterministic rule: a household may hold 1 + (paid slots) active policy schedules. Adding one more needs a Razorpay test-mode payment of the
+// Deterministic rule: a household may hold 1 + (paid slots) active policy schedules. Adding one more needs a Razorpay payment (test or live mode, see RAZORPAY_MODE) of the
 // policy_slot plan price (PAYMENT_PLANS, 19900 paise = Rs 199; no environment override). A slot is paid only after the checkout signature passes
 // on the server and the fact goes through the shared apply path, the same one the webhook uses; the client's word never counts.
+// Orders and paid slots carry the Razorpay mode that made them; only paid slots of the running mode count, so test payments never buy live slots.
 // Money is decided here, never by a model.
 const FREE_SLOTS = 1;
 const ORDER_ID = /^[A-Za-z0-9_]{1,100}$/;
@@ -21,7 +22,7 @@ export function createPolicySlotService({ repository, access, env = process.env,
   const razorpay = () => { built ??= createRazorpayClient({ env }); return built; };
   const requireEnabled = () => { if (!paymentsEnabled(env)) throw coded('PAYMENTS_DISABLED', 'Payments are not available.', 503); };
   const summary = async householdId => {
-    const { paid, used } = await repository.counts(householdId);
+    const { paid, used } = await repository.counts(householdId, razorpay().mode);
     const allowed = FREE_SLOTS + paid;
     const plan = PAYMENT_PLANS[DEFAULT_PAYMENT_PLAN_ID];
     return { enabled: paymentsEnabled(env), used, allowed, canAdd: used < allowed, pricePaise: plan.amountPaise, currency: plan.currency };
@@ -59,11 +60,13 @@ export function createPolicySlotService({ repository, access, env = process.env,
       // WHY minted once per call: database.transaction retries the whole callback on a serialization failure or deadlock (db.js). The
       // provider order and its receipt id are kept across those retries, so a retry saves the same Razorpay order instead of minting a
       // second unused one.
+      const mode = razorpay().mode;
       let minted = null;
       const place = async () => {
         const open = await repository.findOpenOrder(householdId, plan.id);
         if (open) {
-          if (open.amountPaise === plan.amountPaise) return { answer: orderAnswer(open, plan.id, true), adopt: null };
+          // WHY mode check: an open order minted in the other mode belongs to another Razorpay account and cannot be paid here.
+          if (open.providerMode === mode && open.amountPaise === plan.amountPaise) return { answer: orderAnswer(open, plan.id, true), adopt: null };
           await repository.supersede(householdId, open.id);
         }
         // The receipt is the local row id, so a provider order can always be matched back to its row.
@@ -73,7 +76,7 @@ export function createPolicySlotService({ repository, access, env = process.env,
         }
         const { id, created } = minted;
         const { order, inserted } = await repository.insertOrder({
-          id, householdId, adultId: principal.adultId, planId: plan.id, orderId: created.orderId, amountPaise: created.amountPaise, currency: created.currency,
+          id, householdId, adultId: principal.adultId, planId: plan.id, orderId: created.orderId, amountPaise: created.amountPaise, currency: created.currency, providerMode: mode,
         });
         // A concurrent create won the open-order slot: answer with its order. Our provider order stays unused and unpaid.
         if (!inserted) {

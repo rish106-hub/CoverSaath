@@ -236,7 +236,7 @@ test('no thrown error message and no recorded call log holds the key secret or t
 test('the client is frozen and exposes no refund operation', () => {
   const { client } = harness();
   assert.equal(Object.isFrozen(client), true);
-  assert.deepEqual(Object.keys(client).sort(), ['configured', 'createOrder', 'fetchOrderPayments', 'keyId', 'liveKeyRefused', 'mode', 'verifyCheckoutSignature', 'verifySignature', 'verifyWebhookSignature']);
+  assert.deepEqual(Object.keys(client).sort(), ['configured', 'createOrder', 'fetchOrderPayments', 'keyId', 'liveKeyRefused', 'mode', 'notConfiguredReason', 'verifyCheckoutSignature', 'verifySignature', 'verifyWebhookSignature']);
 });
 
 const liveEnv = (extra = {}) => baseEnv({ RAZORPAY_MODE: 'live', RAZORPAY_KEY_ID: liveKeyId, ...extra });
@@ -286,4 +286,42 @@ test('any RAZORPAY_MODE other than exact "live" behaves as test mode', () => {
     assert.equal(createRazorpayClient({ env, fetchImpl: async () => {} }).liveKeyRefused, true, mode);
   }
   assert.equal(harness({ RAZORPAY_MODE: 'prod' }).client.mode, 'test');
+});
+
+test('live mode: createOrder and fetchOrderPayments go only to the Razorpay API host with Basic auth', async () => {
+  const calls = [];
+  const fetchImpl = async (url, init) => {
+    calls.push({ url: String(url), authorization: init.headers.authorization });
+    return new Response(JSON.stringify(init.method === 'POST' ? { id: 'order_LIVE1', amount: 19900, currency: 'INR' } : { entity: 'collection', count: 0, items: [] }), { status: 200 });
+  };
+  const client = createRazorpayClient({ env: liveEnv(), fetchImpl });
+  await client.createOrder({ amountPaise: 19900, receipt: RECEIPT });
+  await client.fetchOrderPayments({ orderId: 'order_LIVE1' });
+  assert.equal(calls.length, 2);
+  for (const call of calls) {
+    assert.ok(call.url.startsWith('https://api.razorpay.com/v1/'), call.url);
+    assert.equal(call.authorization, `Basic ${Buffer.from(`${liveKeyId}:${KEY_SECRET}`).toString('base64')}`);
+  }
+});
+
+test('live mode: webhook and checkout signatures verify under the live secrets, and a wrong secret fails', () => {
+  const client = createRazorpayClient({ env: liveEnv(), fetchImpl: async () => {} });
+  const rawBody = Buffer.from('{"event":"payment.captured"}');
+  assert.equal(client.verifyWebhookSignature({ rawBody, signature: sign(WEBHOOK_SECRET, rawBody) }), true);
+  assert.equal(client.verifyWebhookSignature({ rawBody, signature: sign('other-secret-not-real', rawBody) }), false);
+  assert.equal(client.verifyCheckoutSignature({ orderId: 'order_LIVE1', paymentId: 'pay_LIVE1', signature: sign(KEY_SECRET, 'order_LIVE1|pay_LIVE1') }), true);
+});
+
+test('notConfiguredReason is a fixed string per cause and null when configured', () => {
+  const reason = env => createRazorpayClient({ env, fetchImpl: async () => {} }).notConfiguredReason;
+  assert.equal(reason(baseEnv()), null);
+  assert.equal(reason(liveEnv()), null);
+  assert.equal(reason({}), 'missing_key');
+  assert.equal(reason(baseEnv({ RAZORPAY_KEY_ID: 'not-a-key' })), 'missing_key');
+  assert.equal(reason(baseEnv({ RAZORPAY_KEY_SECRET: '' })), 'missing_secret');
+  assert.equal(reason(liveEnv({ RAZORPAY_WEBHOOK_SECRET: '' })), 'missing_webhook_secret');
+  assert.equal(reason(baseEnv({ RAZORPAY_API_BASE_URL: 'https://evil.example.com' })), 'base_url_override');
+  assert.equal(reason(liveEnv({ RAZORPAY_API_BASE_URL: 'http://127.0.0.1:4010' })), 'base_url_override');
+  assert.equal(reason(baseEnv({ RAZORPAY_KEY_ID: liveKeyId })), 'live_key_in_test_mode');
+  assert.equal(reason(liveEnv({ RAZORPAY_KEY_ID: testKeyId })), 'test_key_in_live_mode');
 });
