@@ -131,23 +131,33 @@ export class PolicySlotRepository {
   }
 
   /**
-   * Retention purge (migration 093): deletes, oldest first and at most `limit`, the orders whose retain_until has passed, with their
+   * Retention purge (migration 093): deletes, oldest first and at most `limit`, the orders whose retention has ended, with their
    * payment events (events first: they point at the order row). One transaction, so an order never loses its events and stays.
-   * The cutoff is the application clock, but the database triggers re-check retain_until against now() of the database, so a clock that
-   * runs ahead can never delete a record early (the whole statement is refused instead). Returns the number of orders deleted.
+   * "Ended" is decided in SQL from the database clock and payment_order_retention_end(), which also counts a capture fact that arrived
+   * after erasure; the application clock is not used, so a skewed clock can neither delete early nor make the sweep fail.
+   * Returns the number of orders deleted.
    */
   async purgeExpired(db, limit = 100) {
     const batch = Math.min(Math.max(1, Number(limit) || 100), 100);
     return db.transaction(async () => {
       const expired = await db.many(
-        `SELECT id FROM policy_slot_payments WHERE retain_until IS NOT NULL AND retain_until < ? ORDER BY retain_until, id LIMIT ? FOR UPDATE`,
-        [this.clock().toISOString(), batch]);
+        `SELECT id FROM policy_slot_payments WHERE retain_until IS NOT NULL AND retain_until < ${DB_NOW_TEXT}
+           AND payment_order_retention_end(id) < ${DB_NOW_TEXT} ORDER BY retain_until, id LIMIT ? FOR UPDATE`,
+        [batch]);
       if (expired.length === 0) return 0;
       const marks = expired.map(() => '?').join(', ');
       const ids = expired.map(row => row.id);
       await db.run(`DELETE FROM payment_events WHERE order_row_id IN (${marks})`, ids);
       return changesOf(await db.run(`DELETE FROM policy_slot_payments WHERE id IN (${marks})`, ids));
     });
+  }
+
+  /** Orders the retention purge would delete now (dry run). Same predicate as purgeExpired, no limit. */
+  async countExpired(db) {
+    const row = await db.one(
+      `SELECT count(*) AS n FROM policy_slot_payments WHERE retain_until IS NOT NULL AND retain_until < ${DB_NOW_TEXT}
+         AND payment_order_retention_end(id) < ${DB_NOW_TEXT}`);
+    return Number(row?.n ?? 0);
   }
 
   /**
@@ -176,6 +186,8 @@ export class PolicySlotRepository {
 
 // A missing mode would silently default to test in SQL, so callers must name it.
 const assertProviderMode = mode => { if (mode !== 'test' && mode !== 'live') throw new TypeError('providerMode must be test or live.'); };
+// The database clock in the stored timestamp format (fixed-width UTC ISO text, so text comparison is time order).
+const DB_NOW_TEXT = `to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 const changesOf = result => Number(result?.changes ?? result?.rowCount ?? 0);
 const ORDER_COLUMNS = 'id, household_id, adult_id, order_id, payment_id, amount_paise, currency, status, status_rank, plan_id, superseded_at, paid_at, attempted_at, provider_mode';
 const orderOf = row => ({

@@ -48,6 +48,12 @@ A migration run as the migrator creates tables owned by the migrator. Default pr
 
 Tables that must not be fully writable by the API (append-only or read-only) need their own line in `db-roles.sql`, as `audit_events` and `schema_migrations` have.
 
+## Payment records depend on this cutover (migration 093)
+
+The retention ledger (`policy_slot_payments`, `payment_events`) is protected by database triggers: erasure keeps the rows, payment facts are append-only, and a row cannot be deleted before its `retain_until`. A table owner or a superuser can disable those triggers or switch off trigger firing, so the protection holds only when the API connects as `knowvia_runtime`, which owns nothing and holds no such right.
+
+Prod probe 2026-12-11: the API database role is a superuser (`rolsuper = t`). Until the cutover below is done, the payment retention guarantees are not in force. This blocks taking live payments.
+
 ## Owner checklist (cutover)
 
 Do these in order. Keep passwords out of chat, shell history and files in the repo: use a password manager and the prompts below. The agent that prepared this never touched Supabase or Fly.

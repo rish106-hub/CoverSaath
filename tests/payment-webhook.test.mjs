@@ -345,11 +345,11 @@ test('capture after erasure: a late payment.captured on an erased unpaid order i
   assert.equal(erased.status, 'created');
   assert.equal(erased.retain_until, expectedUnpaidRetainUntil(erased.erased_at), 'an unpaid erased order is kept 30 days');
   assert.deepEqual((await app.post(paymentHook(app.stub, 'payment.captured', 'order_TESTlateera', 'pay_TESTlateera', 'captured'))).json, { result: 'applied' });
-  const paid = await app.db.one('SELECT status, paid_at, erased_at, retain_until, adult_id FROM policy_slot_payments WHERE id = ?', [order.id]);
+  const paid = await app.db.one('SELECT status, paid_at, paid_recorded_at, erased_at, retain_until, adult_id FROM policy_slot_payments WHERE id = ?', [order.id]);
   assert.equal(paid.status, 'paid');
   assert.equal(paid.adult_id, null);
   assert.equal(paid.erased_at, erased.erased_at, 'erased_at never moves');
-  assert.equal(paid.retain_until, expectedPaidRetainUntil(paid.paid_at));
+  assert.equal(paid.retain_until, expectedPaidRetainUntil(paid.paid_at, paid.paid_recorded_at));
   assert.ok(paid.retain_until > erased.retain_until, 'retention only grows');
 });
 

@@ -190,6 +190,7 @@ const PLAIN = {
     "provider's opaque order and payment ids, closed vocabulary (provider, currency, status); no card, UPI, bank or contact detail": ['provider', 'order_id', 'payment_id', 'currency', 'status'],
     'closed vocabulary: the slot plan id, a lower-case slug from the plan catalogue (migration 075)': ['plan_id'],
     "closed vocabulary: the Razorpay mode that minted the order, 'test' or 'live' (migration 092)": ['provider_mode'],
+    'timestamps set by database triggers from the database clock (migration 093): when the order was erased, when it first became paid, and until when the record must be kept; no content': ['erased_at', 'retain_until', 'paid_recorded_at'],
   },
   payment_events: {
     "provider's opaque event, order and payment ids; closed vocabulary (event type, source, currency, provider status, error code); no raw provider body, e-mail, phone, VPA or card field (migration 075)": ['provider_event_id', 'event_type', 'source', 'order_id', 'payment_id', 'currency', 'provider_status', 'error_code'],

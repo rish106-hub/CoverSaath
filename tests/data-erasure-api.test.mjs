@@ -160,7 +160,7 @@ test('retention sweep: dry run by default changes nothing; apply erases only wha
   assert.equal(again.rules.inactiveHouseholds.candidates, 0, 'erased households are not candidates again');
 });
 
-test('retention sweep: paymentRecords is always scheduled, reports a dry run, and deletes only orders past retain_until (migration 093)', opts, async t => {
+test('retention sweep: paymentRecords is always scheduled, reports a dry run, and deletes only orders past their retention end, by the database clock (migration 093)', opts, async t => {
   const app = await startApp(t);
   const a = await household(app, { name: 'Alpha' });
   const b = await household(app, { name: 'Bravo' });
@@ -182,16 +182,23 @@ test('retention sweep: paymentRecords is always scheduled, reports a dry run, an
   assert.equal(Number(now.rules.paymentRecords.candidates), 0);
   assert.equal(now.rules.paymentRecords.applied, 0);
 
-  // Sweep clock 31 days ahead: the application cutoff passes, but the database clock does not, so its trigger refuses the delete. A clock that
-  // runs ahead can never delete a record early.
+  // Sweep clock 31 days ahead: the sweep decides from the database clock, so it runs without error and deletes nothing early.
   const ahead = () => new Date(Date.now() + 31 * 86_400_000);
   const dry = await sweep(ahead).sweep();
   assert.equal(dry.dryRun, true);
-  assert.equal(Number(dry.rules.paymentRecords.candidates), 1);
-  assert.equal(dry.rules.paymentRecords.applied, 0);
+  assert.equal(Number(dry.rules.paymentRecords.candidates), 0, 'a skewed application clock creates no candidates');
+  const skewed = await sweep(ahead).sweep({ apply: true });
+  assert.equal(skewed.rules.paymentRecords.applied, 0);
+  assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 1, 'nothing is deleted early');
+  // Once the retention end has really passed (owner bypass for setup only: the database stamps erased_at itself), the sweep deletes it.
+  await app.database.run('ALTER TABLE policy_slot_payments DISABLE TRIGGER policy_slot_payments_retention_update');
+  await app.database.run("UPDATE policy_slot_payments SET erased_at = '2020-01-01T00:00:00.000Z', retain_until = '2020-01-31T00:00:00.000Z' WHERE id = 'sp-sweep-a'");
+  await app.database.run('ALTER TABLE policy_slot_payments ENABLE TRIGGER policy_slot_payments_retention_update');
+  const due = await sweep().sweep();
+  assert.equal(Number(due.rules.paymentRecords.candidates), 1);
   assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 1, 'a dry run deletes nothing');
-  await assert.rejects(sweep(ahead).sweep({ apply: true }), error => error.code === '23001');
-  assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 1, 'the refused purge rolled back');
+  assert.equal((await sweep().sweep({ apply: true })).rules.paymentRecords.applied, 1);
+  assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 0);
   assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-b'")).n), 1);
 });
 

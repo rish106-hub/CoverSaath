@@ -237,14 +237,14 @@ test('erasure: household erasure keeps its payment orders and events as a retain
   await handle.pool.query("INSERT INTO payment_events (id, provider_event_id, event_type, source, order_id, received_at) VALUES ('pe-orphan', 'evt_orphan', 'order.paid', 'webhook', 'order_TESTghost', $1)", [at]);
   const result = await services.erasure.eraseHousehold({ householdId: a.household, actor: { type: 'adult_user', id: a.adult }, reason: 'data_subject_request' });
   assert.equal(result.counts.paymentOrdersRetained, 2);
-  const orders = Object.fromEntries((await db.many('SELECT id, adult_id, erased_at, retain_until, status FROM policy_slot_payments WHERE household_id = ? ORDER BY id', [a.household])).map(row => [row.id, row]));
+  const orders = Object.fromEntries((await db.many('SELECT id, adult_id, erased_at, retain_until, status, paid_at, paid_recorded_at FROM policy_slot_payments WHERE household_id = ? ORDER BY id', [a.household])).map(row => [row.id, row]));
   assert.deepEqual(Object.keys(orders), ['pslot-a', 'pslot-a-unpaid']);
   for (const row of Object.values(orders)) {
     assert.equal(row.adult_id, null, 'the link to the adult is cleared');
     assert.ok(row.erased_at, 'erased_at is stamped');
   }
   assert.equal(orders['pslot-a'].status, 'paid');
-  assert.equal(orders['pslot-a'].retain_until, expectedPaidRetainUntil('2026-01-01T00:00:00.000Z'), 'paid: financial year end plus 8 years');
+  assert.equal(orders['pslot-a'].retain_until, expectedPaidRetainUntil(orders['pslot-a'].paid_at, orders['pslot-a'].paid_recorded_at), 'paid: financial year end plus 8 years, from the later of paid_at and the database-recorded payment time');
   assert.equal(orders['pslot-a-unpaid'].retain_until, expectedUnpaidRetainUntil(orders['pslot-a-unpaid'].erased_at), 'unpaid: erased_at plus 30 days');
   assert.equal(Number((await db.one('SELECT count(*) AS n FROM payment_events WHERE household_id = ?', [a.household])).n), 2, 'events are kept');
   // No retained order points at an adult any more (the adult row itself stays as a content-free tombstone here because the seeded case names it).
@@ -274,24 +274,44 @@ test('replay after erasure: the retained fact still dedupes the same provider ev
   assert.deepEqual({ ...kept }, { household_id: a.household, order_row_id: 'pslot-a' });
 });
 
-test('repository: purgeExpired deletes events then orders whose retain_until has passed, and keeps the rest', opts, async t => {
+test('repository: purgeExpired deletes events then orders whose retention has ended, keeps captured money and the rest, and ignores the application clock', opts, async t => {
   const { db, handle, services } = await freshDatabase(t);
   const a = await seedErasureWorld(handle.pool, services, 'a');
   const b = await seedErasureWorld(handle.pool, services, 'b');
-  const repository = new PolicySlotRepository(db, { clock: () => new Date() });
-  // R12: an old unpaid order of household a gets an old erased_at (the trigger computes retain_until from it; retain_until is never written directly). Household b is erased through the real path.
-  await handle.pool.query(
+  // The application clock runs a year ahead: nothing may be deleted early and nothing may throw.
+  const repository = new PolicySlotRepository(db, { clock: () => new Date(Date.now() + 366 * 86_400_000) });
+  const unpaid = (id, household, adult) => handle.pool.query(
     `INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, created_at, superseded_at)
-     VALUES ('pslot-old-unpaid', $1, $2, 'razorpay', 'order_TESTold', 19900, 'INR', 'created', $3, $3)`, [a.household, a.adult, at]);
-  await handle.pool.query(
+     VALUES ($1, $2, $3, 'razorpay', $4, 19900, 'INR', 'created', $5, $5)`, [id, household, adult, `order_TEST${id}`, at]);
+  const fact = (id, order, household, type) => handle.pool.query(
     `INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, event_type, source, order_id, received_at)
-     VALUES ('pevt-old', $1, 'pslot-old-unpaid', 'evt_TESTold', 'payment.failed', 'webhook', 'order_TESTold', $2)`, [a.household, at]);
-  await handle.pool.query("UPDATE policy_slot_payments SET erased_at = '2020-01-01T00:00:00.000Z', adult_id = NULL WHERE id = 'pslot-old-unpaid'");
+     VALUES ($1, $2, $3, $4, $5, 'webhook', $6, $7)`, [id, household, order, `evt_TEST${id}`, type, `order_TEST${order}`, at]);
+  // Owner bypass for setup only: an old erased order cannot be made through the guarded path (the database stamps erased_at itself).
+  const age = async id => {
+    const client = await handle.pool.connect();
+    try {
+      await client.query('ALTER TABLE policy_slot_payments DISABLE TRIGGER policy_slot_payments_retention_update');
+      await client.query("UPDATE policy_slot_payments SET erased_at = '2020-01-01T00:00:00.000Z', retain_until = '2020-01-31T00:00:00.000Z', adult_id = NULL WHERE id = $1", [id]);
+      await client.query('ALTER TABLE policy_slot_payments ENABLE TRIGGER policy_slot_payments_retention_update');
+    } finally {
+      client.release();
+    }
+  };
+  await unpaid('pslot-old-unpaid', a.household, a.adult);
+  await fact('pevt-old', 'pslot-old-unpaid', a.household, 'payment.failed');
+  await age('pslot-old-unpaid');
+  // A mismatched capture left this order unpaid, but money moved: it survives the day-31 purge with its fact.
+  await unpaid('pslot-old-captured', a.household, a.adult);
+  await fact('pevt-captured', 'pslot-old-captured', a.household, 'payment.captured');
+  await age('pslot-old-captured');
   await services.erasure.eraseHousehold({ householdId: b.household, actor: { type: 'adult_user', id: b.adult }, reason: 'data_subject_request' });
+  assert.equal(await repository.countExpired(db), 1, 'dry run counts only what the purge would delete');
   assert.equal(await repository.purgeExpired(db, 100), 1);
   assert.equal(Number((await db.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'pslot-old-unpaid'")).n), 0);
   assert.equal(Number((await db.one("SELECT count(*) AS n FROM payment_events WHERE id = 'pevt-old'")).n), 0);
-  // The paid, freshly erased order of b (retain_until in 2034) and the live order of a are kept.
+  assert.equal(Number((await db.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'pslot-old-captured'")).n), 1);
+  assert.equal(Number((await db.one("SELECT count(*) AS n FROM payment_events WHERE id = 'pevt-captured'")).n), 1);
+  // The paid, freshly erased order of b (retain_until years away) and the live order of a are kept.
   assert.equal(Number((await db.one('SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ?', [b.household])).n), 1);
   assert.equal(Number((await db.one('SELECT count(*) AS n FROM payment_events WHERE household_id = ?', [b.household])).n), 1);
   assert.equal(Number((await db.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'pslot-a'")).n), 1);

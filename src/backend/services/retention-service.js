@@ -82,11 +82,11 @@ export function createRetentionService({ database, erasure, lifecycle = null, ap
       async () => 0);
 
       // Payment records kept after household erasure (migration 093). Always scheduled and not period-configurable: the retention period is
-      // computed per row by the database (retain_until), so there is no number to configure here. Zero days = "expired as of now".
-      // Events go with their order, and the database re-checks retain_until against its own clock before it deletes anything.
-      await rule('paymentRecords', 0, async now => (await database.one(
-        `SELECT count(*) AS count FROM policy_slot_payments WHERE retain_until IS NOT NULL AND retain_until < CAST(? AS text)`, [now])).count,
-      async () => policySlots.purgeExpired(database, BATCH));
+      // computed per row by the database (retain_until), so there is no number to configure here. Zero days is only the rule() shape: the
+      // cutoff is the database clock inside the repository, never the sweep's clock.
+      // Events go with their order.
+      await rule('paymentRecords', 0, async () => policySlots.countExpired(database),
+        async () => policySlots.purgeExpired(database, BATCH));
 
       // Housekeeping with fixed expiry that is already stored on each row (no new period).
       const housekeeping = {

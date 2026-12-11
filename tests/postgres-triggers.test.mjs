@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { criticalTriggers } from '../src/backend/database/postgres/schema-expectations.js';
 import { buildStoredBlocks, serializeStoredBlocks } from '../src/features/input/index.js';
 import { postgresTestOptions, useTestDatabase } from './support/postgres.mjs';
+import { expectedPaidRetainUntil, expectedUnpaidRetainUntil } from './support/erasure-world.mjs';
 import {
   assertConstraintRejects, assertTriggerRejects as rejects, at, earlier, hex, insert, later, one, proves, provenTriggers, seedObservation,
   seedParameter, seedWorld,
@@ -1454,9 +1455,10 @@ const restricted = (promise, message) => assert.rejects(promise, error => {
   return true;
 });
 const dbIso = interval => `to_char((now() ${interval}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+// An application-supplied erased_at is ignored (the database stamps its own clock), so the value passed here proves exactly that.
 const ERASED_NOW = '2026-12-01T10:00:00.000Z';
 
-async function retentionOrder(pool, a, key, { paid = false, paidAt = '2027-01-15T10:00:00.000Z' } = {}) {
+async function retentionOrder(pool, a, key, { paid = false, paidAt = '2040-01-15T10:00:00.000Z' } = {}) {
   const id = `sp-ret-${key}`;
   await pool.query(
     // Unpaid orders are marked superseded so that several can exist (one open order per household and plan, migration 075).
@@ -1466,10 +1468,26 @@ async function retentionOrder(pool, a, key, { paid = false, paidAt = '2027-01-15
   return id;
 }
 const erase = (pool, id, erasedAt = ERASED_NOW) => pool.query('UPDATE policy_slot_payments SET erased_at = $1, adult_id = NULL WHERE id = $2', [erasedAt, id]);
-const retainUntil = async (pool, id) => (await one(pool, 'SELECT retain_until FROM policy_slot_payments WHERE id = $1', [id])).retain_until;
+const orderRow = (pool, id) => one(pool, 'SELECT erased_at, retain_until, paid_at, paid_recorded_at, status_rank FROM policy_slot_payments WHERE id = $1', [id]);
+const retainUntil = async (pool, id) => (await orderRow(pool, id)).retain_until;
+// Owner bypass for test setup only: an old erased order cannot be made through the guarded path (that is the point of the guard), so the
+// trigger is disabled for one statement, exactly the right a superuser keeps (see the migration header).
+async function ageOrder(pool, id, { erasedAt, retainUntil: until }) {
+  const client = await pool.connect();
+  try {
+    await client.query('ALTER TABLE policy_slot_payments DISABLE TRIGGER policy_slot_payments_retention_update');
+    await client.query('UPDATE policy_slot_payments SET erased_at = $1, retain_until = $2, adult_id = NULL WHERE id = $3', [erasedAt, until, id]);
+    await client.query('ALTER TABLE policy_slot_payments ENABLE TRIGGER policy_slot_payments_retention_update');
+  } finally {
+    client.release();
+  }
+}
+const minutesFromNow = async (pool, iso) => Math.abs((await one(pool, 'SELECT EXTRACT(EPOCH FROM (now() - $1::timestamptz)) AS s', [iso])).s) / 60;
 
-test('payment orders keep their identity, compute retain_until and cannot be deleted before it (migration 093)', postgresTestOptions(), async t => {
+test('payment orders keep their identity, compute retain_until from database time and cannot be deleted before it (migration 093)', postgresTestOptions(), async t => {
   const { pool, a } = await worlds(t);
+  const fixed = 'policy_slot_payments identity and erasure columns are fixed';
+  const kept = 'policy_slot_payments rows are kept until retain_until';
 
   // INSERT cannot pre-set the erasure columns (R9).
   const insertWith = (id, columns) => pool.query(
@@ -1477,48 +1495,76 @@ test('payment orders keep their identity, compute retain_until and cannot be del
      VALUES ($1, $2, $3, 'razorpay', $4, 19900, 'INR', 'created', '2026-11-01T00:00:00.000Z', $5)`, [id, a.household, a.adult, `order_TEST${id}`, columns.value]);
   await restricted(insertWith('sp-ins-1', { name: 'erased_at', value: ERASED_NOW }), 'policy_slot_payments erasure columns are set by erasure only');
   await restricted(insertWith('sp-ins-2', { name: 'retain_until', value: '2020-01-01T00:00:00.000Z' }), 'policy_slot_payments erasure columns are set by erasure only');
+  // paid_recorded_at is stamped by the database on insert of a paid row; an application value is dropped.
+  await pool.query(
+    `INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, payment_id, paid_at, paid_recorded_at, created_at)
+     VALUES ('sp-ins-3', $1, $2, 'razorpay', 'order_TESTins3', 19900, 'INR', 'paid', 'pay_TESTins3', '2000-01-01T00:00:00.000Z', '2000-01-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`, [a.household, a.adult]);
+  assert.ok(await minutesFromNow(pool, (await orderRow(pool, 'sp-ins-3')).paid_recorded_at) < 5, 'paid_recorded_at is the database clock');
   proves('policy_slot_payments_retention_insert');
 
-  // Unpaid order: erased_at + 30 days. The adult link goes in the same update.
+  // Unpaid order: erased_at is the DATABASE time (the 2026-12-01 value passed in is ignored), retain_until = erased_at + 30 days.
   const unpaid = await retentionOrder(pool, a, 'unpaid');
   assert.equal(await retainUntil(pool, unpaid), null, 'a live order has no retain_until');
   await erase(pool, unpaid);
-  assert.equal(await retainUntil(pool, unpaid), '2026-12-31T10:00:00.000Z');
+  const unpaidRow = await orderRow(pool, unpaid);
+  assert.ok(await minutesFromNow(pool, unpaidRow.erased_at) < 5, 'erased_at is the database clock, not the application value');
+  assert.equal(unpaidRow.retain_until, expectedUnpaidRetainUntil(unpaidRow.erased_at));
   assert.equal((await one(pool, 'SELECT adult_id FROM policy_slot_payments WHERE id = $1', [unpaid])).adult_id, null);
 
+  // Backdating (MAJOR 1): an old erased_at on an unpaid order is ignored, so the row is not deletable.
+  const backdated = await retentionOrder(pool, a, 'backdated');
+  await erase(pool, backdated, '2000-01-01T00:00:00.000Z');
+  assert.ok(await minutesFromNow(pool, (await orderRow(pool, backdated)).erased_at) < 5);
+  assert.ok((await retainUntil(pool, backdated)) > new Date().toISOString(), 'retention runs from now()');
+  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [backdated]), kept);
+  // ... and so does a first-write paid_at far in the past: the basis is the later database-stamped payment time.
+  const oldPaid = await retentionOrder(pool, a, 'old-paid', { paid: true, paidAt: '2000-01-01T00:00:00.000Z' });
+  await erase(pool, oldPaid);
+  const oldPaidRow = await orderRow(pool, oldPaid);
+  assert.equal(oldPaidRow.retain_until, expectedPaidRetainUntil(oldPaidRow.paid_at, oldPaidRow.paid_recorded_at));
+  assert.ok(oldPaidRow.retain_until > new Date().toISOString());
+  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [oldPaid]), kept);
+
   // R3: the financial year ends 31 March 23:59:59.999 IST; paid_at either side of the boundary lands in different years (+8).
-  const beforeBoundary = await retentionOrder(pool, a, 'fy-end', { paid: true, paidAt: '2027-03-31T18:29:59.999Z' });
-  const afterBoundary = await retentionOrder(pool, a, 'fy-start', { paid: true, paidAt: '2027-03-31T18:30:00.000Z' });
+  // The dates are far in the future so the database-stamped payment time never becomes the later basis.
+  const beforeBoundary = await retentionOrder(pool, a, 'fy-end', { paid: true, paidAt: '2040-03-31T18:29:59.999Z' });
+  const afterBoundary = await retentionOrder(pool, a, 'fy-start', { paid: true, paidAt: '2040-03-31T18:30:00.000Z' });
   await erase(pool, beforeBoundary);
   await erase(pool, afterBoundary);
-  assert.equal(await retainUntil(pool, beforeBoundary), '2035-03-31T18:29:59.999Z');
-  assert.equal(await retainUntil(pool, afterBoundary), '2036-03-31T18:29:59.999Z');
+  assert.equal(await retainUntil(pool, beforeBoundary), '2048-03-31T18:29:59.999Z');
+  assert.equal(await retainUntil(pool, afterBoundary), '2049-03-31T18:29:59.999Z');
 
   // The result never depends on the session time zone (every conversion names its zone).
   const client = await pool.connect();
   try {
     await client.query("SET TimeZone = 'America/New_York'");
-    const zoned = await retentionOrder(pool, a, 'zoned', { paid: true, paidAt: '2027-03-31T18:29:59.999Z' });
-    await client.query('UPDATE policy_slot_payments SET erased_at = $1, adult_id = NULL WHERE id = $2', ['2026-12-01T10:00:00.000Z', zoned]);
-    assert.equal(await retainUntil(pool, zoned), '2035-03-31T18:29:59.999Z');
+    const zoned = await retentionOrder(pool, a, 'zoned', { paid: true, paidAt: '2040-03-31T18:29:59.999Z' });
+    await client.query('UPDATE policy_slot_payments SET erased_at = $1, adult_id = NULL WHERE id = $2', [ERASED_NOW, zoned]);
+    assert.equal(await retainUntil(pool, zoned), '2048-03-31T18:29:59.999Z');
     const zonedUnpaid = await retentionOrder(pool, a, 'zoned-unpaid');
-    await client.query('UPDATE policy_slot_payments SET erased_at = $1, adult_id = NULL WHERE id = $2', ['2026-03-01T10:00:00.000Z', zonedUnpaid]);
-    assert.equal(await retainUntil(pool, zonedUnpaid), '2026-03-31T10:00:00.000Z', '30 days, not a daylight-saving shifted 30 days');
+    await client.query('UPDATE policy_slot_payments SET erased_at = $1, adult_id = NULL WHERE id = $2', [ERASED_NOW, zonedUnpaid]);
+    assert.equal(await retainUntil(pool, zonedUnpaid), expectedUnpaidRetainUntil((await orderRow(pool, zonedUnpaid)).erased_at), '30 days, not a daylight-saving shifted 30 days');
   } finally {
     client.release();
   }
 
   // A capture after erasure moves the order to rank 1 and extends retention (R11 at row level); it never shortens it.
+  const before = await retainUntil(pool, unpaid);
   await pool.query("UPDATE policy_slot_payments SET status = 'paid', payment_id = 'pay_TESTretunpaid', paid_at = '2026-12-05T10:00:00.000Z' WHERE id = $1", [unpaid]);
-  assert.equal(await retainUntil(pool, unpaid), '2035-03-31T18:29:59.999Z', 'FY 2026-27 ends 31 March 2027; +8 years');
+  const paidRow = await orderRow(pool, unpaid);
+  assert.ok(await minutesFromNow(pool, paidRow.paid_recorded_at) < 5, 'paid_recorded_at is stamped when the order first reaches rank 1');
+  assert.equal(paidRow.retain_until, expectedPaidRetainUntil(paidRow.paid_at, paidRow.paid_recorded_at));
+  assert.ok(paidRow.retain_until > before, 'retention only grows');
   await pool.query("UPDATE policy_slot_payments SET updated_at = '2026-12-06T00:00:00.000Z' WHERE id = $1", [unpaid]);
-  assert.equal(await retainUntil(pool, unpaid), '2035-03-31T18:29:59.999Z', 'an unrelated update keeps the value');
+  assert.equal(await retainUntil(pool, unpaid), paidRow.retain_until, 'an unrelated update keeps the value');
+  // paid_recorded_at is set once: a direct write is overwritten.
+  await pool.query("UPDATE policy_slot_payments SET paid_recorded_at = '2000-01-01T00:00:00.000Z' WHERE id = $1", [unpaid]);
+  assert.equal((await orderRow(pool, unpaid)).paid_recorded_at, paidRow.paid_recorded_at);
 
   // R10: fixed columns, write-once columns and trigger-owned retain_until.
   const live = await retentionOrder(pool, a, 'live', { paid: true });
-  const fixed = 'policy_slot_payments identity and erasure columns are fixed';
-  await restricted(pool.query("UPDATE policy_slot_payments SET amount_paise = 100 WHERE id = $1", [live]), fixed);
-  await restricted(pool.query("UPDATE policy_slot_payments SET household_id = $1 WHERE id = $2", [`${a.household}-other`, live]), fixed);
+  await restricted(pool.query('UPDATE policy_slot_payments SET amount_paise = 100 WHERE id = $1', [live]), fixed);
+  await restricted(pool.query('UPDATE policy_slot_payments SET household_id = $1 WHERE id = $2', [`${a.household}-other`, live]), fixed);
   await restricted(pool.query("UPDATE policy_slot_payments SET order_id = 'order_TESTother' WHERE id = $1", [live]), fixed);
   await restricted(pool.query("UPDATE policy_slot_payments SET paid_at = '2020-01-01T00:00:00.000Z' WHERE id = $1", [live]), fixed);
   await restricted(pool.query("UPDATE policy_slot_payments SET payment_id = 'pay_TESTother' WHERE id = $1", [live]), fixed);
@@ -1526,23 +1572,38 @@ test('payment orders keep their identity, compute retain_until and cannot be del
   await restricted(pool.query('UPDATE policy_slot_payments SET erased_at = $1 WHERE id = $2', ['2026-12-02T00:00:00.000Z', beforeBoundary]), fixed);
   await restricted(pool.query('UPDATE policy_slot_payments SET erased_at = NULL WHERE id = $1', [beforeBoundary]), fixed);
   await restricted(pool.query('UPDATE policy_slot_payments SET adult_id = $1 WHERE id = $2', [a.adult, beforeBoundary]), fixed);
-  assert.equal(await retainUntil(pool, beforeBoundary), '2035-03-31T18:29:59.999Z');
+  assert.equal(await retainUntil(pool, beforeBoundary), '2048-03-31T18:29:59.999Z');
   // retain_until written by hand is overwritten by the trigger, on an erased row and on a live one.
   await pool.query("UPDATE policy_slot_payments SET retain_until = '2000-01-01T00:00:00.000Z' WHERE id = $1", [beforeBoundary]);
-  assert.equal(await retainUntil(pool, beforeBoundary), '2035-03-31T18:29:59.999Z');
+  assert.equal(await retainUntil(pool, beforeBoundary), '2048-03-31T18:29:59.999Z');
   await pool.query("UPDATE policy_slot_payments SET retain_until = '2000-01-01T00:00:00.000Z' WHERE id = $1", [live]);
   assert.equal(await retainUntil(pool, live), null);
   // Control: created_at and the status columns stay writable (tests/payments-reconcile.test.mjs back-dates created_at).
   assert.equal((await pool.query("UPDATE policy_slot_payments SET created_at = '2026-10-01T00:00:00.000Z' WHERE id = $1", [live])).rowCount, 1);
   proves('policy_slot_payments_retention_update');
 
-  // DELETE only after retain_until, by the database clock.
-  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [live]), 'policy_slot_payments rows are kept until retain_until');
-  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [beforeBoundary]), 'policy_slot_payments rows are kept until retain_until');
+  // DELETE only after the retention end, by the database clock.
+  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [live]), kept);
+  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [beforeBoundary]), kept);
   const expired = await retentionOrder(pool, a, 'expired');
-  await erase(pool, expired, '2020-01-01T00:00:00.000Z');
-  assert.equal(await retainUntil(pool, expired), '2020-01-31T00:00:00.000Z');
+  await ageOrder(pool, expired, { erasedAt: '2020-01-01T00:00:00.000Z', retainUntil: '2020-01-31T00:00:00.000Z' });
   assert.equal((await pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [expired])).rowCount, 1);
+
+  // MAJOR 2: captured money is kept even when the order stayed unpaid (a mismatched amount). A capture fact before erasure moves the
+  // order to the financial-year branch; one that arrives after erasure blocks the delete although the stored retain_until has passed.
+  const capture = (id, orderRow, receivedAt) => pool.query(
+    `INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, event_type, source, order_id, payment_id, amount_paise, currency, received_at)
+     VALUES ($1, $2, $3, $4, 'payment.captured', 'webhook', 'order_TESTcap', 'pay_TESTcap', 100, 'INR', $5)`, [id, a.household, orderRow, `evt_TEST${id}`, receivedAt]);
+  const mismatched = await retentionOrder(pool, a, 'mismatch');
+  await capture('pe-cap-1', mismatched, '2040-02-01T00:00:00.000Z');
+  await erase(pool, mismatched);
+  assert.equal(await retainUntil(pool, mismatched), '2048-03-31T18:29:59.999Z', 'a capture fact puts an unpaid order on the financial-year branch');
+  const lateCapture = await retentionOrder(pool, a, 'late-capture');
+  await erase(pool, lateCapture);
+  await ageOrder(pool, lateCapture, { erasedAt: '2020-01-01T00:00:00.000Z', retainUntil: '2020-01-31T00:00:00.000Z' });
+  await capture('pe-cap-2', lateCapture, '2040-02-01T00:00:00.000Z');
+  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [lateCapture]), kept);
+  await restricted(pool.query("DELETE FROM payment_events WHERE id = 'pe-cap-2'"), 'payment_events is append-only');
   proves('policy_slot_payments_retention_delete');
 
   // R13
@@ -1550,11 +1611,12 @@ test('payment orders keep their identity, compute retain_until and cannot be del
   proves('policy_slot_payments_no_truncate');
 });
 
+// Facts here are payment.failed, not a capture: a capture fact keeps its order for the financial-year branch (tested above).
 test('payment events are append-only except orphan adoption, the 30-day orphan purge and the retention purge (migration 093)', postgresTestOptions(), async t => {
   const { pool, a } = await worlds(t);
   const event = (id, { household = null, order = null, receivedAt = "'2026-11-01T00:00:00.000Z'", amount = 19900 } = {}) => pool.query(
     `INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, event_type, source, order_id, payment_id, amount_paise, currency, received_at)
-     VALUES ($1, $2, $3, $4, 'payment.captured', 'webhook', 'order_TESTevt', 'pay_TESTevt', $5, 'INR', ${receivedAt})`,
+     VALUES ($1, $2, $3, $4, 'payment.failed', 'webhook', 'order_TESTevt', 'pay_TESTevt', $5, 'INR', ${receivedAt})`,
     [id, household, order, `evt_TEST${id}`, amount]);
   const quoted = iso => `'${iso}'`;
   const append = 'payment_events is append-only';
@@ -1582,7 +1644,7 @@ test('payment events are append-only except orphan adoption, the 30-day orphan p
   const expired = await retentionOrder(pool, a, 'evt-expired');
   await event('pe-expired', { household: a.household, order: expired });
   await restricted(pool.query("DELETE FROM payment_events WHERE id = 'pe-expired'"), append);
-  await erase(pool, expired, '2020-01-01T00:00:00.000Z');
+  await ageOrder(pool, expired, { erasedAt: '2020-01-01T00:00:00.000Z', retainUntil: '2020-01-31T00:00:00.000Z' });
   assert.equal((await pool.query("DELETE FROM payment_events WHERE id = 'pe-expired'")).rowCount, 1);
   proves('payment_events_append_only_delete');
 

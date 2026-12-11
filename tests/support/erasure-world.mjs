@@ -176,8 +176,10 @@ export async function seedErasureWorld(pool, services, key, { columnCrypto = ser
 // IST of the Indian financial year containing paid_at, plus 8 years, as UTC ISO text. Written without SQL so a wrong trigger cannot
 // agree with it by accident. FOR LEGAL REVIEW: the 8 years are an engineering placeholder.
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
-export function expectedPaidRetainUntil(paidAtIso) {
-  const ist = new Date(new Date(paidAtIso).getTime() + IST_OFFSET_MS);
+export function expectedPaidRetainUntil(...basisTimes) {
+  // The basis is the latest of paid_at, paid_recorded_at and the first capture fact (all database-stamped or provider times).
+  const latest = Math.max(...basisTimes.filter(Boolean).map(time => new Date(time).getTime()));
+  const ist = new Date(latest + IST_OFFSET_MS);
   const financialYearEnd = ist.getUTCFullYear() + (ist.getUTCMonth() >= 3 ? 1 : 0);
   return new Date(Date.UTC(financialYearEnd + 8, 2, 31, 23, 59, 59, 999) - IST_OFFSET_MS).toISOString();
 }
