@@ -119,6 +119,11 @@ function reversalKindOf(parsed) {
   return null;
 }
 
+const disputeKindOf = parsed => {
+  const kind = reversalKindOf(parsed);
+  return kind === 'dispute_open' || kind === 'dispute_lost' ? kind : null;
+};
+
 export function createPaymentWebhookService({ applier, repository, database, client, env = process.env, clock = () => new Date(), onResult = null, onWarn = null }) {
   if (!applier || !repository || !database || !client) throw new TypeError('createPaymentWebhookService needs applier, repository, database and client.');
   // Telemetry never fails a webhook: a throwing hook must not turn a stored fact into a 500 and a redelivery storm.
@@ -160,9 +165,11 @@ export function createPaymentWebhookService({ applier, repository, database, cli
       matchOrderId = await repository.findOrderIdByPaymentId(database, paymentId);
       if (matchOrderId === null) {
         // Nothing to attach it to and no order id to store it under. 200 so Razorpay does not retry a fact we can never place.
-        notify(onWarn, 'PAYMENT_EVENT_IGNORED', { eventType });
+        // A dispute for a payment we cannot place still needs a person (the deadline runs at Razorpay), so it raises the dispute signal.
         notify(onResult, 'orphan');
-        return { result: 'orphan', extraCapture: false, reversal: null };
+        const orphanDispute = disputeKindOf(parsed);
+        if (orphanDispute) notify(onWarn, REVERSAL_WARN_CODES[orphanDispute], { paymentId });
+        return { result: 'orphan', extraCapture: false, reversal: orphanDispute };
       }
     }
 
@@ -178,9 +185,10 @@ export function createPaymentWebhookService({ applier, repository, database, cli
       notify(onWarn, 'PAYMENT_EXTRA_CAPTURE', { orderRowId: applied.order.id, paymentId });
     }
     // A recorded reversal is an operator signal. Only a fact applied to a known order is announced (orphans and redeliveries are not).
-    const reversal = applied.result === 'applied' ? reversalKindOf(parsed) : null;
+    // A dispute stored as an orphan (unknown order, payment entity present) pages too; an orphan refund does not.
+    const reversal = applied.result === 'applied' ? reversalKindOf(parsed) : applied.result === 'orphan' ? disputeKindOf(parsed) : null;
     if (reversal) {
-      notify(onWarn, REVERSAL_WARN_CODES[reversal], { orderRowId: applied.order.id, paymentId });
+      notify(onWarn, REVERSAL_WARN_CODES[reversal], applied.order ? { orderRowId: applied.order.id, paymentId } : { paymentId });
     }
     await purgeOldOrphans();
     return { result: applied.result, extraCapture: applied.extraCapture, reversal };

@@ -800,11 +800,22 @@ test('an unknown dispute status is stored but never changes slot counting', opts
   assert.equal((await app.eventRows()).filter(entry => entry.event_type === 'payment.dispute.created').length, 1);
 });
 
-test('a refund or dispute for an unknown order is kept as an orphan and announces nothing', opts, async t => {
+test('a refund for an unknown order is kept as an orphan and announces nothing; a dispute for an unknown order is kept and pages', opts, async t => {
   const app = await startPaymentApp(t);
   assert.deepEqual((await app.post(refundHook(app, 'refund.processed', 'orph1'))).json, { result: 'orphan' });
   assert.equal(await app.reversalCount('refund'), 0);
   assert.equal(app.warns.filter(entry => String(entry.code).startsWith('PAYMENT_REFUND')).length, 0);
+  // Dispute with a payment entity but an unknown order: stored as an orphan, metric and warn raised.
+  assert.deepEqual((await app.post(disputeHook(app, 'payment.dispute.created', 'orph2'))).json, { result: 'orphan' });
+  assert.equal(await app.reversalCount('dispute_open'), 1);
+  assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_DISPUTE_OPENED' && entry.paymentId === 'pay_TESTorph2').length, 1);
+  assert.deepEqual((await app.post(disputeHook(app, 'payment.dispute.lost', 'orph2', { status: 'lost' }))).json, { result: 'orphan' });
+  assert.equal(await app.reversalCount('dispute_lost'), 1);
+  // A redelivery is a duplicate and pages nothing more.
+  const again = disputeHook(app, 'payment.dispute.created', 'orph3');
+  await app.post(again);
+  assert.deepEqual((await app.post(again)).json, { result: 'duplicate' });
+  assert.equal(await app.reversalCount('dispute_open'), 2);
 });
 
 test('the service never calls Razorpay for a refund or dispute: no outgoing request is made while facts are recorded', opts, async t => {
@@ -832,8 +843,12 @@ test('a dispute body without a payment entity is matched to its order by payment
   assert.ok((await app.eventRows()).some(row => row.event_type === 'payment.dispute.created' && row.order_id === 'order_TESTnp1'));
   // A payment id nobody knows: nothing to attach to, answered orphan, nothing stored.
   const before = (await app.eventRows()).length;
+  const openedBefore = await app.reversalCount('dispute_open');
   assert.deepEqual((await app.post(bare('payment.dispute.created', 'open', 'pay_TESTunknown', 'disp_TESTnp2'))).json, { result: 'orphan' });
   assert.equal((await app.eventRows()).length, before);
+  assert.equal(await app.reversalCount('dispute_open'), openedBefore + 1, 'an unplaceable dispute still pages');
+  assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_DISPUTE_OPENED' && entry.paymentId === 'pay_TESTunknown').length, 1);
+  assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_EVENT_IGNORED').length, 0);
   // A payment entity that disagrees with the dispute's payment id stays 400.
   const mismatch = await app.post(app.stub.signedWebhook('payment.dispute.created', {
     dispute: { entity: { id: 'disp_TESTnp3', payment_id: 'pay_TESTother', amount: AMOUNT, currency: 'INR', status: 'open' } },
