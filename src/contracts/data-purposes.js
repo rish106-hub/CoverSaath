@@ -351,7 +351,7 @@ export const DATA_REGISTRY = Object.freeze({
     ['id', 'household_id', 'purpose', 'provider', 'model', 'redaction_report_json', 'payload_sha256', 'input_tokens', 'output_tokens', 'cost_paise', 'status', 'created_at']),
   // Paid policy slots (migration 067): Razorpay order and payment ids and the amount charged for an extra policy. No payment instrument.
   policy_slot_payments: entry('account_access',
-    { financial: ['amount_paise', 'currency', 'status', 'paid_at', 'status_rank', 'attempted_at'], derived_identifier: ['order_id', 'payment_id'] },
+    { financial: ['amount_paise', 'currency', 'status', 'paid_at', 'status_rank', 'attempted_at', 'provider_mode'], derived_identifier: ['order_id', 'payment_id'] },
     ['id', 'household_id', 'adult_id', 'provider', 'created_at', 'plan_id', 'superseded_at', 'updated_at']),
   // Payment events (migration 075): provider ids, amounts and closed vocabularies only. No raw body, no payer detail.
   payment_events: entry('account_access', { financial: ['amount_paise', 'currency', 'provider_status'], derived_identifier: ['order_id', 'payment_id', 'provider_event_id', 'body_sha256'] }, ['id', 'household_id', 'order_row_id', 'event_type', 'source', 'error_code', 'received_at']),

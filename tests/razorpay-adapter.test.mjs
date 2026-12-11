@@ -325,3 +325,10 @@ test('notConfiguredReason is a fixed string per cause and null when configured',
   assert.equal(reason(baseEnv({ RAZORPAY_KEY_ID: liveKeyId })), 'live_key_in_test_mode');
   assert.equal(reason(liveEnv({ RAZORPAY_KEY_ID: testKeyId })), 'test_key_in_live_mode');
 });
+
+test('live mode with an incomplete config is unconfigured but still reports mode live', () => {
+  const client = createRazorpayClient({ env: liveEnv({ RAZORPAY_WEBHOOK_SECRET: '' }), fetchImpl: async () => {} });
+  assert.equal(client.configured, false);
+  assert.equal(client.mode, 'live');
+  assert.equal(client.notConfiguredReason, 'missing_webhook_secret');
+});

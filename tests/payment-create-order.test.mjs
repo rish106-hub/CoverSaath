@@ -373,3 +373,12 @@ test('create: a paid test-mode slot does not count as a slot in live mode, and a
   assert.equal(second.status, 409);
   assert.equal(second.json.error.code, 'POLICY_SLOT_AVAILABLE');
 });
+
+test('status: a live backend with an incomplete live config still ignores paid test-mode slots', opts, async t => {
+  const app = await startApp(t, { env: { ...LIVE_ENV, RAZORPAY_WEBHOOK_SECRET: '' } });
+  const a = await app.household('incomplete');
+  await insert(app.pool, 'policy_slot_payments', slotRow(a, 'paidtest2', { status: 'paid', payment_id: 'pay_TESTpaidtest2', paid_at: '2026-11-27T09:00:00.000Z', provider_mode: 'test' }));
+  const summary = await app.services.policySlots.status({ principal: { adultId: a.adultId }, householdId: a.householdId });
+  assert.equal(summary.allowed, 1);
+  assert.equal(summary.canAdd, false);
+});
