@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { testTempRoot as tmpdir } from './support/temp-root.mjs';
 import { seedWorld } from './support/postgres-fixtures.mjs';
-import { seedErasureWorld } from './support/erasure-world.mjs';
+import { expectedPaidRetainUntil, expectedUnpaidRetainUntil, seedErasureWorld } from './support/erasure-world.mjs';
 import { createRazorpayStub } from './support/razorpay-stub.mjs';
 import { createApiServer } from '../src/server/server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
@@ -308,7 +308,7 @@ test('extra capture: second captured payment on a paid order is recorded, counte
   assert.equal(await countOf(app.db, "SELECT count(*) AS n FROM payment_events WHERE payment_id = 'pay_TESText2'"), 2);
 });
 
-test('replay after erasure: after household erasure the same signed body answers orphan, the stored row has no household id, and an orphan older than 30 days is purged', opts, async t => {
+test('replay after erasure: the retained fact makes the same signed body a duplicate, and an orphan older than 30 days is still purged', opts, async t => {
   const app = await startPaymentApp(t);
   const erasable = await seedErasureWorld(app.fresh.handle.pool, app.fresh.services, 'z');
   const order = await app.createOrder({ household: erasable.household, adult: erasable.adult }, 'era1');
@@ -319,18 +319,38 @@ test('replay after erasure: after household erasure the same signed body answers
   // The first webhook already purged the old orphan (it runs after every apply).
   assert.equal(await countOf(app.db, "SELECT count(*) AS n FROM payment_events WHERE id = 'pe-old-orphan'"), 0);
   await app.services.erasure.eraseHousehold({ householdId: erasable.household, actor: { type: 'adult_user', id: erasable.adult }, reason: 'data_subject_request' });
-  assert.equal(await countOf(app.db, 'SELECT count(*) AS n FROM policy_slot_payments WHERE id = ?', [order.id]), 0);
-  assert.equal(await countOf(app.db, 'SELECT count(*) AS n FROM payment_events WHERE order_id = ?', ['order_TESTera1']), 0);
-  assert.deepEqual((await app.post(hook)).json, { result: 'orphan' });
-  const orphan = await app.db.one("SELECT household_id, order_row_id FROM payment_events WHERE order_id = 'order_TESTera1'");
-  assert.deepEqual({ ...orphan }, { household_id: null, order_row_id: null });
-  // An orphan older than 30 days is purged by the next accepted webhook.
+  // Migration 093: erasure keeps the order and its facts (detached from the adult) for the retention period.
+  const kept = await app.db.one('SELECT household_id, adult_id, erased_at, retain_until FROM policy_slot_payments WHERE id = ?', [order.id]);
+  assert.equal(kept.household_id, erasable.household);
+  assert.equal(kept.adult_id, null);
+  assert.ok(kept.erased_at);
+  assert.equal(await countOf(app.db, 'SELECT count(*) AS n FROM payment_events WHERE order_id = ?', ['order_TESTera1']), 1);
+  assert.deepEqual((await app.post(hook)).json, { result: 'duplicate' });
+  assert.equal(await countOf(app.db, 'SELECT count(*) AS n FROM payment_events WHERE order_id = ?', ['order_TESTera1']), 1);
+  // An orphan older than 30 days is purged by the next accepted webhook (the trigger agrees: its age is checked against the database clock).
   await app.fresh.handle.pool.query(
     "INSERT INTO payment_events (id, provider_event_id, event_type, source, order_id, received_at) VALUES ('pe-old-orphan2', 'evt_TESTold2', 'order.paid', 'webhook', 'order_TESTghost2', '2026-01-02T00:00:00.000Z')");
   await app.createOrder(app.worldA, 'era2');
   assert.equal((await app.post(paymentHook(app.stub, 'payment.authorized', 'order_TESTera2', 'pay_TESTera2', 'authorized'))).status, 200);
   assert.equal(await countOf(app.db, "SELECT count(*) AS n FROM payment_events WHERE id = 'pe-old-orphan2'"), 0);
   assert.equal(await countOf(app.db, "SELECT count(*) AS n FROM payment_events WHERE order_id = 'order_TESTera1'"), 1);
+});
+
+test('capture after erasure: a late payment.captured on an erased unpaid order is applied and extends retention to the financial year end plus 8 years', opts, async t => {
+  const app = await startPaymentApp(t);
+  const erasable = await seedErasureWorld(app.fresh.handle.pool, app.fresh.services, 'y');
+  const order = await app.createOrder({ household: erasable.household, adult: erasable.adult }, 'lateera');
+  await app.services.erasure.eraseHousehold({ householdId: erasable.household, actor: { type: 'adult_user', id: erasable.adult }, reason: 'data_subject_request' });
+  const erased = await app.db.one('SELECT status, erased_at, retain_until FROM policy_slot_payments WHERE id = ?', [order.id]);
+  assert.equal(erased.status, 'created');
+  assert.equal(erased.retain_until, expectedUnpaidRetainUntil(erased.erased_at), 'an unpaid erased order is kept 30 days');
+  assert.deepEqual((await app.post(paymentHook(app.stub, 'payment.captured', 'order_TESTlateera', 'pay_TESTlateera', 'captured'))).json, { result: 'applied' });
+  const paid = await app.db.one('SELECT status, paid_at, erased_at, retain_until, adult_id FROM policy_slot_payments WHERE id = ?', [order.id]);
+  assert.equal(paid.status, 'paid');
+  assert.equal(paid.adult_id, null);
+  assert.equal(paid.erased_at, erased.erased_at, 'erased_at never moves');
+  assert.equal(paid.retain_until, expectedPaidRetainUntil(paid.paid_at));
+  assert.ok(paid.retain_until > erased.retain_until, 'retention only grows');
 });
 
 test("unauthorized household: a webhook can never attach a payment to a household other than the order row's (payload notes naming household B are ignored)", opts, async t => {

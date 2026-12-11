@@ -160,6 +160,41 @@ test('retention sweep: dry run by default changes nothing; apply erases only wha
   assert.equal(again.rules.inactiveHouseholds.candidates, 0, 'erased households are not candidates again');
 });
 
+test('retention sweep: paymentRecords is always scheduled, reports a dry run, and deletes only orders past retain_until (migration 093)', opts, async t => {
+  const app = await startApp(t);
+  const a = await household(app, { name: 'Alpha' });
+  const b = await household(app, { name: 'Bravo' });
+  const services = createBackendServices(app.database);
+  const none = { closedCaseDays: null, inactiveHouseholdDays: null, expiredSessionDays: null, deletedDocumentTombstoneDays: null, erasureLedgerDays: null };
+  const sweep = (clock = () => new Date()) => createRetentionService({ database: app.database, erasure: services.erasure, appEvents: services.appEvents, userData: services.userDataRepository, documents: services.documents, retention: none, clock });
+  const order = (who, id) => app.database.run(
+    `INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, created_at, superseded_at)
+     VALUES (?, ?, ?, 'razorpay', ?, 19900, 'INR', 'created', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z')`, [id, who.householdId, who.adultId, `order_TEST${id}`]);
+  await order(a, 'sp-sweep-a');
+  await order(b, 'sp-sweep-b');
+  // Household a is erased through the real path: its unpaid order is kept 30 days. Household b's live order has no retain_until.
+  assert.equal((await erase(app, `/api/v1/households/${a.householdId}/erasure`, a.token, a.householdId)).status, 200);
+  const retained = await app.database.one("SELECT retain_until FROM policy_slot_payments WHERE id = 'sp-sweep-a'");
+  assert.ok(retained.retain_until, 'erasure stamps retain_until');
+
+  const now = await sweep().sweep({ apply: true });
+  assert.equal(now.rules.paymentRecords.scheduled, true, 'not period-configurable, so always scheduled');
+  assert.equal(Number(now.rules.paymentRecords.candidates), 0);
+  assert.equal(now.rules.paymentRecords.applied, 0);
+
+  // Sweep clock 31 days ahead: the application cutoff passes, but the database clock does not, so its trigger refuses the delete. A clock that
+  // runs ahead can never delete a record early.
+  const ahead = () => new Date(Date.now() + 31 * 86_400_000);
+  const dry = await sweep(ahead).sweep();
+  assert.equal(dry.dryRun, true);
+  assert.equal(Number(dry.rules.paymentRecords.candidates), 1);
+  assert.equal(dry.rules.paymentRecords.applied, 0);
+  assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 1, 'a dry run deletes nothing');
+  await assert.rejects(sweep(ahead).sweep({ apply: true }), error => error.code === '23001');
+  assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 1, 'the refused purge rolled back');
+  assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-b'")).n), 1);
+});
+
 test('a member-role adult cannot erase a member whose case someone else opened; the owner can', opts, async t => {
   const app = await startApp(t);
   const a = await household(app, { name: 'Alpha' });

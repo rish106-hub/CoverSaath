@@ -131,6 +131,26 @@ export class PolicySlotRepository {
   }
 
   /**
+   * Retention purge (migration 093): deletes, oldest first and at most `limit`, the orders whose retain_until has passed, with their
+   * payment events (events first: they point at the order row). One transaction, so an order never loses its events and stays.
+   * The cutoff is the application clock, but the database triggers re-check retain_until against now() of the database, so a clock that
+   * runs ahead can never delete a record early (the whole statement is refused instead). Returns the number of orders deleted.
+   */
+  async purgeExpired(db, limit = 100) {
+    const batch = Math.min(Math.max(1, Number(limit) || 100), 100);
+    return db.transaction(async () => {
+      const expired = await db.many(
+        `SELECT id FROM policy_slot_payments WHERE retain_until IS NOT NULL AND retain_until < ? ORDER BY retain_until, id LIMIT ? FOR UPDATE`,
+        [this.clock().toISOString(), batch]);
+      if (expired.length === 0) return 0;
+      const marks = expired.map(() => '?').join(', ');
+      const ids = expired.map(row => row.id);
+      await db.run(`DELETE FROM payment_events WHERE order_row_id IN (${marks})`, ids);
+      return changesOf(await db.run(`DELETE FROM policy_slot_payments WHERE id IN (${marks})`, ids));
+    });
+  }
+
+  /**
    * Orders the operator reconcile run must ask the provider about, every household, newest first, bounded at 100 per call and
    * to orders created at or after `sinceIso`: unpaid orders (superseded or not, because a customer can still pay a superseded order)
    * and orders marked paid with no captured fact (paid only by checkout verify, so the money is not yet confirmed). `verifyOnly` marks

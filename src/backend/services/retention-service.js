@@ -1,4 +1,5 @@
 import { ERASURE_REASONS } from '../../contracts/data-lifecycle.js';
+import { PolicySlotRepository } from '../repositories/policy-slot-repository.js';
 
 // Retention sweep (S3). Applies the configured retention periods (readRetentionConfig): a period that is null is not scheduled
 // and does nothing. DRY RUN IS THE DEFAULT: without `apply: true` nothing is changed and the result reports candidate counts.
@@ -15,6 +16,7 @@ const ERASED_CASE = `EXISTS (SELECT 1 FROM retention_records WHERE resource_type
 
 export function createRetentionService({ database, erasure, lifecycle = null, appEvents, userData, documents, retention, clock = () => new Date() }) {
   const cutoff = days => new Date(clock().getTime() - days * DAY_MS).toISOString();
+  const policySlots = new PolicySlotRepository(database, { clock });
 
   return {
     /** @returns {Promise<object>} counts per rule: { dryRun, rules: { name: { scheduled, candidates, applied } } } */
@@ -78,6 +80,13 @@ export function createRetentionService({ database, erasure, lifecycle = null, ap
       await rule('erasureLedger', retention.erasureLedgerDays, async before => (await database.one(
         `SELECT count(*) AS count FROM retention_records WHERE deletion_state IN ('deleted', 'verified') AND deleted_at < CAST(? AS text)`, [before])).count,
       async () => 0);
+
+      // Payment records kept after household erasure (migration 093). Always scheduled and not period-configurable: the retention period is
+      // computed per row by the database (retain_until), so there is no number to configure here. Zero days = "expired as of now".
+      // Events go with their order, and the database re-checks retain_until against its own clock before it deletes anything.
+      await rule('paymentRecords', 0, async now => (await database.one(
+        `SELECT count(*) AS count FROM policy_slot_payments WHERE retain_until IS NOT NULL AND retain_until < CAST(? AS text)`, [now])).count,
+      async () => policySlots.purgeExpired(database, BATCH));
 
       // Housekeeping with fixed expiry that is already stored on each row (no new period).
       const housekeeping = {

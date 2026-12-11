@@ -7,13 +7,16 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { scratchMigrationDirectory } from './support/postgres.mjs';
 import { insert, seedWorld, at, later } from './support/postgres-fixtures.mjs';
-import { seedErasureWorld } from './support/erasure-world.mjs';
+import { expectedPaidRetainUntil, expectedUnpaidRetainUntil, seedErasureWorld } from './support/erasure-world.mjs';
 import { PolicySlotRepository, newOrderRowId } from '../src/backend/repositories/policy-slot-repository.js';
 import { postgresMigrationDirectory } from '../src/backend/database/postgres/index.js';
 
 const opts = postgresTestOptions();
 const CHECK_VIOLATION = '23514';
+const RESTRICT_VIOLATION = '23001';
 const MIGRATION_075 = '075_payment_events.sql';
+// 093 alters objects that 075 creates (payment_events, status_rank), so it cannot exist in a pre-075 state.
+const MIGRATION_093 = '093_payment_retention.sql';
 const sql075 = readFileSync(new URL(`../src/backend/database/postgres/migrations/${MIGRATION_075}`, import.meta.url), 'utf8');
 
 const hex64 = character => character.repeat(64);
@@ -35,7 +38,7 @@ async function world(t, key = 'a') {
 
 // The migration set as it was before 075 (a real 074 state), so the 067 rows really are 067-shaped.
 async function worldBefore075(t) {
-  const files = Object.fromEntries(readdirSync(postgresMigrationDirectory).filter(name => name.endsWith('.sql') && name !== MIGRATION_075)
+  const files = Object.fromEntries(readdirSync(postgresMigrationDirectory).filter(name => name.endsWith('.sql') && name !== MIGRATION_075 && name !== MIGRATION_093)
     .map(name => [name, readFileSync(new URL(`../src/backend/database/postgres/migrations/${name}`, import.meta.url), 'utf8')]));
   const directory = scratchMigrationDirectory(t, files);
   const fresh = await freshDatabase(t, { directory });
@@ -118,7 +121,11 @@ test('payment_events: duplicate provider_event_id is a no-op; duplicate body_sha
   assert.equal(Number((await w.db.one('SELECT count(*) AS n FROM payment_events')).n), 2);
   // The database refuses a malformed body hash and an error code outside the closed shape.
   await assert.rejects(w.pool.query(eventSql, ['pe-bad', 'evt_9', 'NOT-HEX', at]), error => error.code === CHECK_VIOLATION);
-  await assert.rejects(w.pool.query("UPDATE payment_events SET error_code = 'bad code with spaces' WHERE provider_event_id = 'evt_1'"), error => error.code === CHECK_VIOLATION);
+  // Facts are append-only (migration 093): an UPDATE is refused by the trigger before any CHECK runs. The error-code shape stays proven by a bad INSERT.
+  await assert.rejects(w.pool.query(
+    "INSERT INTO payment_events (id, provider_event_id, event_type, source, order_id, error_code, received_at) VALUES ('pe-bad-code', 'evt_10', 'payment.failed', 'webhook', 'order_TESTx', 'bad code with spaces', $1)", [at]),
+  error => error.code === CHECK_VIOLATION);
+  await assert.rejects(w.pool.query("UPDATE payment_events SET error_code = 'BAD_CODE' WHERE provider_event_id = 'evt_1'"), error => error.code === RESTRICT_VIOLATION && /append-only/.test(error.message));
 });
 
 test('repository: counts include only paid orders', opts, async t => {
@@ -216,21 +223,44 @@ test("unauthorized household: findOrder and listFacts with household B's id retu
   assert.deepEqual(await w.repository.listFacts(w.db, other.household, 'slot-a'), []);
 });
 
-test('erasure: household erasure deletes events and orders; orphan events (null household) are untouched', opts, async t => {
+test('erasure: household erasure keeps its payment orders and events as a retained record; the other household and orphan events are untouched', opts, async t => {
   const { db, handle, services } = await freshDatabase(t);
   const a = await seedErasureWorld(handle.pool, services, 'a');
   const b = await seedErasureWorld(handle.pool, services, 'b');
+  // A second, unpaid order of the erased household (superseded, so the one-open-order index allows it) with one fact.
+  await handle.pool.query(
+    `INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, created_at, superseded_at)
+     VALUES ('pslot-a-unpaid', $1, $2, 'razorpay', 'order_TESTaunpaid', 19900, 'INR', 'created', $3, $3)`, [a.household, a.adult, at]);
+  await handle.pool.query(
+    `INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, event_type, source, order_id, received_at)
+     VALUES ('pevt-a-unpaid', $1, 'pslot-a-unpaid', 'evt_TESTaunpaid', 'payment.failed', 'webhook', 'order_TESTaunpaid', $2)`, [a.household, at]);
   await handle.pool.query("INSERT INTO payment_events (id, provider_event_id, event_type, source, order_id, received_at) VALUES ('pe-orphan', 'evt_orphan', 'order.paid', 'webhook', 'order_TESTghost', $1)", [at]);
-  await services.erasure.eraseHousehold({ householdId: a.household, actor: { type: 'adult_user', id: a.adult }, reason: 'data_subject_request' });
-  const count = async (table, household) => Number((await db.one(`SELECT count(*) AS n FROM ${table} WHERE household_id = ?`, [household])).n);
-  for (const table of ['payment_events', 'policy_slot_payments']) {
-    assert.equal(await count(table, a.household), 0, `${table} of the erased household`);
-    assert.equal(await count(table, b.household), 1, `${table} of the other household`);
+  const result = await services.erasure.eraseHousehold({ householdId: a.household, actor: { type: 'adult_user', id: a.adult }, reason: 'data_subject_request' });
+  assert.equal(result.counts.paymentOrdersRetained, 2);
+  const orders = Object.fromEntries((await db.many('SELECT id, adult_id, erased_at, retain_until, status FROM policy_slot_payments WHERE household_id = ? ORDER BY id', [a.household])).map(row => [row.id, row]));
+  assert.deepEqual(Object.keys(orders), ['pslot-a', 'pslot-a-unpaid']);
+  for (const row of Object.values(orders)) {
+    assert.equal(row.adult_id, null, 'the link to the adult is cleared');
+    assert.ok(row.erased_at, 'erased_at is stamped');
   }
+  assert.equal(orders['pslot-a'].status, 'paid');
+  assert.equal(orders['pslot-a'].retain_until, expectedPaidRetainUntil('2026-01-01T00:00:00.000Z'), 'paid: financial year end plus 8 years');
+  assert.equal(orders['pslot-a-unpaid'].retain_until, expectedUnpaidRetainUntil(orders['pslot-a-unpaid'].erased_at), 'unpaid: erased_at plus 30 days');
+  assert.equal(Number((await db.one('SELECT count(*) AS n FROM payment_events WHERE household_id = ?', [a.household])).n), 2, 'events are kept');
+  // No retained order points at an adult any more (the adult row itself stays as a content-free tombstone here because the seeded case names it).
+  assert.equal(Number((await db.one('SELECT count(*) AS n FROM policy_slot_payments WHERE adult_id IS NOT NULL AND household_id = ?', [a.household])).n), 0);
+  // R2: the other household's order and event are untouched.
+  const other = await db.one('SELECT adult_id, erased_at, retain_until FROM policy_slot_payments WHERE household_id = ?', [b.household]);
+  assert.deepEqual({ ...other }, { adult_id: b.adult, erased_at: null, retain_until: null });
+  assert.equal(Number((await db.one('SELECT count(*) AS n FROM payment_events WHERE household_id = ?', [b.household])).n), 1);
   assert.equal(Number((await db.one("SELECT count(*) AS n FROM payment_events WHERE id = 'pe-orphan'")).n), 1);
+  // A second erasure of the same household does not move erased_at or shorten anything.
+  await services.erasure.eraseHousehold({ householdId: a.household, actor: { type: 'adult_user', id: a.adult }, reason: 'data_subject_request' }).catch(() => null);
+  const again = await db.one("SELECT erased_at, retain_until FROM policy_slot_payments WHERE id = 'pslot-a'");
+  assert.deepEqual({ ...again }, { erased_at: orders['pslot-a'].erased_at, retain_until: orders['pslot-a'].retain_until });
 });
 
-test('replay after erasure: inserting the same provider_event_id as an orphan after erasure succeeds (the old dedupe row is gone) and holds no household id', opts, async t => {
+test('replay after erasure: the retained fact still dedupes the same provider event, and keeps its order link', opts, async t => {
   const { db, handle, services } = await freshDatabase(t);
   const a = await seedErasureWorld(handle.pool, services, 'a');
   const repository = new PolicySlotRepository(db, { clock: () => new Date(later) });
@@ -238,10 +268,34 @@ test('replay after erasure: inserting the same provider_event_id as an orphan af
   assert.equal(Number((await db.one('SELECT count(*) AS n FROM payment_events WHERE provider_event_id = ?', [providerEventId])).n), 1);
   assert.equal(await repository.insertEvent(db, { providerEventId, eventType: 'payment.captured', source: 'webhook', orderId: 'order_a' }), 'duplicate');
   await services.erasure.eraseHousehold({ householdId: a.household, actor: { type: 'adult_user', id: a.adult }, reason: 'data_subject_request' });
-  assert.equal(await repository.insertEvent(db, { providerEventId, eventType: 'payment.captured', source: 'webhook', orderId: 'order_a' }), 'inserted');
-  const replayed = await db.one('SELECT household_id, order_row_id FROM payment_events WHERE provider_event_id = ?', [providerEventId]);
-  assert.equal(replayed.household_id, null);
-  assert.equal(replayed.order_row_id, null);
+  // The retained row is still there, so a replay is a duplicate (before 093 the row was deleted and the replay became an orphan).
+  assert.equal(await repository.insertEvent(db, { providerEventId, eventType: 'payment.captured', source: 'webhook', orderId: 'order_a' }), 'duplicate');
+  const kept = await db.one('SELECT household_id, order_row_id FROM payment_events WHERE provider_event_id = ?', [providerEventId]);
+  assert.deepEqual({ ...kept }, { household_id: a.household, order_row_id: 'pslot-a' });
+});
+
+test('repository: purgeExpired deletes events then orders whose retain_until has passed, and keeps the rest', opts, async t => {
+  const { db, handle, services } = await freshDatabase(t);
+  const a = await seedErasureWorld(handle.pool, services, 'a');
+  const b = await seedErasureWorld(handle.pool, services, 'b');
+  const repository = new PolicySlotRepository(db, { clock: () => new Date() });
+  // R12: an old unpaid order of household a gets an old erased_at (the trigger computes retain_until from it; retain_until is never written directly). Household b is erased through the real path.
+  await handle.pool.query(
+    `INSERT INTO policy_slot_payments (id, household_id, adult_id, provider, order_id, amount_paise, currency, status, created_at, superseded_at)
+     VALUES ('pslot-old-unpaid', $1, $2, 'razorpay', 'order_TESTold', 19900, 'INR', 'created', $3, $3)`, [a.household, a.adult, at]);
+  await handle.pool.query(
+    `INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, event_type, source, order_id, received_at)
+     VALUES ('pevt-old', $1, 'pslot-old-unpaid', 'evt_TESTold', 'payment.failed', 'webhook', 'order_TESTold', $2)`, [a.household, at]);
+  await handle.pool.query("UPDATE policy_slot_payments SET erased_at = '2020-01-01T00:00:00.000Z', adult_id = NULL WHERE id = 'pslot-old-unpaid'");
+  await services.erasure.eraseHousehold({ householdId: b.household, actor: { type: 'adult_user', id: b.adult }, reason: 'data_subject_request' });
+  assert.equal(await repository.purgeExpired(db, 100), 1);
+  assert.equal(Number((await db.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'pslot-old-unpaid'")).n), 0);
+  assert.equal(Number((await db.one("SELECT count(*) AS n FROM payment_events WHERE id = 'pevt-old'")).n), 0);
+  // The paid, freshly erased order of b (retain_until in 2034) and the live order of a are kept.
+  assert.equal(Number((await db.one('SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ?', [b.household])).n), 1);
+  assert.equal(Number((await db.one('SELECT count(*) AS n FROM payment_events WHERE household_id = ?', [b.household])).n), 1);
+  assert.equal(Number((await db.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'pslot-a'")).n), 1);
+  assert.equal(await repository.purgeExpired(db, 100), 0);
 });
 
 test('rls: payment_events has RLS on and no anon/authenticated/PUBLIC grants', opts, async t => {
