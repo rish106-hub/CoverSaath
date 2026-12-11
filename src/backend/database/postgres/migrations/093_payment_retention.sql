@@ -7,7 +7,7 @@
 --   the API database role is a superuser (rolsuper = t), so until that cutover the protection is NOT in force. LIVE BLOCKER.
 -- DB-stamped basis: erased_at is set to the database clock when it goes from NULL to a value (an application value is ignored), and
 --   paid_recorded_at is stamped from the database clock when the order first reaches rank 1 (set once). The retention basis is the
---   latest of paid_at, paid_recorded_at and the earliest capture fact, so a backdated paid_at or erased_at cannot shorten retention.
+--   latest of paid_at, paid_recorded_at, the earliest capture fact and erased_at, so a backdated paid_at or erased_at cannot shorten retention.
 -- Captured money is always kept long: an order with ANY capture fact (payment.captured or order.paid) in payment_events takes the
 --   financial-year branch even when it stayed unpaid (a mismatched amount leaves status_rank 0 while money moved, payment-state.js).
 --   Remaining gap: a capture that arrives after an unpaid, erased order was already purged (day 31) has no order row left and is
@@ -48,8 +48,9 @@ $$;
 -- 2. The one place that holds the retention constants: 8 years after the financial year of the basis, and 30 days for orders that
 -- never captured money.
 -- FOR LEGAL REVIEW: verify with CA/counsel (Companies Act 2013 s.128(5) 8 FYs; CGST Act s.36 72 months from annual-return due date).
--- Basis = the latest of paid_at (rank 1 only), paid_recorded_at (database clock when the order first became paid) and the earliest
--- capture fact of the order. The financial year runs 1 April to 31 March in Asia/Kolkata, so its end is 31 March 23:59:59.999 IST
+-- Basis (orders that captured money only) = the latest of paid_at (rank 1 only), paid_recorded_at (database clock when the order first
+-- became paid), the earliest capture fact of the order and erased_at (database clock), so retention is never before the financial
+-- year of the erasure plus 8 years, whatever dates the provider facts carry. The financial year runs 1 April to 31 March in Asia/Kolkata, so its end is 31 March 23:59:59.999 IST
 -- of the year in which the basis falls (this year if January to March, next year if April to December); 8 years are added.
 -- STABLE, not IMMUTABLE: text-to-timestamptz casts are not immutable and it reads payment_events. Every conversion names its zone
 -- explicitly, so the session TimeZone never changes the result (proved by a test run under SET TimeZone = 'America/New_York').
@@ -65,11 +66,11 @@ LANGUAGE sql STABLE SET search_path TO pg_catalog, public, pg_temp AS $$
       ELSE ((p_erased_at::timestamptz AT TIME ZONE 'UTC') + interval '30 days') AT TIME ZONE 'UTC'
     END) AT TIME ZONE 'UTC',
     'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
-  FROM (SELECT greatest(
+  FROM (SELECT CASE WHEN captured.at IS NOT NULL THEN greatest(captured.at, p_erased_at) END AS at FROM (SELECT greatest(
     CASE WHEN p_rank >= 1 THEN p_paid_at END,
     p_paid_recorded_at,
     (SELECT min(e.received_at) FROM public.payment_events e WHERE e.order_row_id = p_order_row_id AND e.event_type IN ('payment.captured', 'order.paid'))
-  ) AS at) AS basis
+  ) AS at) AS captured) AS basis
 $$;
 
 -- The retention end of an erased order as it stands NOW: the stored value, or a later one if a capture fact arrived after erasure

@@ -244,7 +244,7 @@ test('erasure: household erasure keeps its payment orders and events as a retain
     assert.ok(row.erased_at, 'erased_at is stamped');
   }
   assert.equal(orders['pslot-a'].status, 'paid');
-  assert.equal(orders['pslot-a'].retain_until, expectedPaidRetainUntil(orders['pslot-a'].paid_at, orders['pslot-a'].paid_recorded_at), 'paid: financial year end plus 8 years, from the later of paid_at and the database-recorded payment time');
+  assert.equal(orders['pslot-a'].retain_until, expectedPaidRetainUntil(orders['pslot-a'].paid_at, orders['pslot-a'].paid_recorded_at, orders['pslot-a'].erased_at), 'paid: financial year end plus 8 years, from the later of paid_at and the database-recorded payment time');
   assert.equal(orders['pslot-a-unpaid'].retain_until, expectedUnpaidRetainUntil(orders['pslot-a-unpaid'].erased_at), 'unpaid: erased_at plus 30 days');
   assert.equal(Number((await db.one('SELECT count(*) AS n FROM payment_events WHERE household_id = ?', [a.household])).n), 2, 'events are kept');
   // No retained order points at an adult any more (the adult row itself stays as a content-free tombstone here because the seeded case names it).
@@ -290,9 +290,14 @@ test('repository: purgeExpired deletes events then orders whose retention has en
   const age = async id => {
     const client = await handle.pool.connect();
     try {
+      await client.query('BEGIN');  // one transaction: a failure rolls back, so the trigger is never left disabled
       await client.query('ALTER TABLE policy_slot_payments DISABLE TRIGGER policy_slot_payments_retention_update');
       await client.query("UPDATE policy_slot_payments SET erased_at = '2020-01-01T00:00:00.000Z', retain_until = '2020-01-31T00:00:00.000Z', adult_id = NULL WHERE id = $1", [id]);
       await client.query('ALTER TABLE policy_slot_payments ENABLE TRIGGER policy_slot_payments_retention_update');
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
     } finally {
       client.release();
     }

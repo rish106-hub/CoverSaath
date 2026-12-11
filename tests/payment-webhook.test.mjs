@@ -349,7 +349,7 @@ test('capture after erasure: a late payment.captured on an erased unpaid order i
   assert.equal(paid.status, 'paid');
   assert.equal(paid.adult_id, null);
   assert.equal(paid.erased_at, erased.erased_at, 'erased_at never moves');
-  assert.equal(paid.retain_until, expectedPaidRetainUntil(paid.paid_at, paid.paid_recorded_at));
+  assert.equal(paid.retain_until, expectedPaidRetainUntil(paid.paid_at, paid.paid_recorded_at, paid.erased_at));
   assert.ok(paid.retain_until > erased.retain_until, 'retention only grows');
 });
 

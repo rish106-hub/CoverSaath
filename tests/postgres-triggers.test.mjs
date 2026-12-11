@@ -1475,9 +1475,14 @@ const retainUntil = async (pool, id) => (await orderRow(pool, id)).retain_until;
 async function ageOrder(pool, id, { erasedAt, retainUntil: until }) {
   const client = await pool.connect();
   try {
+    await client.query('BEGIN');  // one transaction: a failure rolls back, so the trigger is never left disabled
     await client.query('ALTER TABLE policy_slot_payments DISABLE TRIGGER policy_slot_payments_retention_update');
     await client.query('UPDATE policy_slot_payments SET erased_at = $1, retain_until = $2, adult_id = NULL WHERE id = $3', [erasedAt, until, id]);
     await client.query('ALTER TABLE policy_slot_payments ENABLE TRIGGER policy_slot_payments_retention_update');
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
   } finally {
     client.release();
   }
@@ -1521,7 +1526,7 @@ test('payment orders keep their identity, compute retain_until from database tim
   const oldPaid = await retentionOrder(pool, a, 'old-paid', { paid: true, paidAt: '2000-01-01T00:00:00.000Z' });
   await erase(pool, oldPaid);
   const oldPaidRow = await orderRow(pool, oldPaid);
-  assert.equal(oldPaidRow.retain_until, expectedPaidRetainUntil(oldPaidRow.paid_at, oldPaidRow.paid_recorded_at));
+  assert.equal(oldPaidRow.retain_until, expectedPaidRetainUntil(oldPaidRow.paid_at, oldPaidRow.paid_recorded_at, oldPaidRow.erased_at));
   assert.ok(oldPaidRow.retain_until > new Date().toISOString());
   await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [oldPaid]), kept);
 
@@ -1553,7 +1558,7 @@ test('payment orders keep their identity, compute retain_until from database tim
   await pool.query("UPDATE policy_slot_payments SET status = 'paid', payment_id = 'pay_TESTretunpaid', paid_at = '2026-12-05T10:00:00.000Z' WHERE id = $1", [unpaid]);
   const paidRow = await orderRow(pool, unpaid);
   assert.ok(await minutesFromNow(pool, paidRow.paid_recorded_at) < 5, 'paid_recorded_at is stamped when the order first reaches rank 1');
-  assert.equal(paidRow.retain_until, expectedPaidRetainUntil(paidRow.paid_at, paidRow.paid_recorded_at));
+  assert.equal(paidRow.retain_until, expectedPaidRetainUntil(paidRow.paid_at, paidRow.paid_recorded_at, paidRow.erased_at));
   assert.ok(paidRow.retain_until > before, 'retention only grows');
   await pool.query("UPDATE policy_slot_payments SET updated_at = '2026-12-06T00:00:00.000Z' WHERE id = $1", [unpaid]);
   assert.equal(await retainUntil(pool, unpaid), paidRow.retain_until, 'an unrelated update keeps the value');
@@ -1598,6 +1603,15 @@ test('payment orders keep their identity, compute retain_until from database tim
   await capture('pe-cap-1', mismatched, '2040-02-01T00:00:00.000Z');
   await erase(pool, mismatched);
   assert.equal(await retainUntil(pool, mismatched), '2048-03-31T18:29:59.999Z', 'a capture fact puts an unpaid order on the financial-year branch');
+  // A capture fact dated long ago cannot shorten retention: erased_at (database clock) is part of the basis.
+  const oldCapture = await retentionOrder(pool, a, 'old-capture');
+  await capture('pe-cap-0', oldCapture, '2000-01-01T00:00:00.000Z');
+  await erase(pool, oldCapture);
+  const oldCaptureRow = await orderRow(pool, oldCapture);
+  assert.equal(oldCaptureRow.retain_until, expectedPaidRetainUntil(oldCaptureRow.erased_at), 'never before the financial year of erasure plus 8 years');
+  assert.ok(oldCaptureRow.retain_until > new Date().toISOString());
+  await restricted(pool.query("DELETE FROM payment_events WHERE id = 'pe-cap-0'"), 'payment_events is append-only');
+  await restricted(pool.query('DELETE FROM policy_slot_payments WHERE id = $1', [oldCapture]), kept);
   const lateCapture = await retentionOrder(pool, a, 'late-capture');
   await erase(pool, lateCapture);
   await ageOrder(pool, lateCapture, { erasedAt: '2020-01-01T00:00:00.000Z', retainUntil: '2020-01-31T00:00:00.000Z' });

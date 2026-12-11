@@ -191,9 +191,11 @@ test('retention sweep: paymentRecords is always scheduled, reports a dry run, an
   assert.equal(skewed.rules.paymentRecords.applied, 0);
   assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 1, 'nothing is deleted early');
   // Once the retention end has really passed (owner bypass for setup only: the database stamps erased_at itself), the sweep deletes it.
-  await app.database.run('ALTER TABLE policy_slot_payments DISABLE TRIGGER policy_slot_payments_retention_update');
-  await app.database.run("UPDATE policy_slot_payments SET erased_at = '2020-01-01T00:00:00.000Z', retain_until = '2020-01-31T00:00:00.000Z' WHERE id = 'sp-sweep-a'");
-  await app.database.run('ALTER TABLE policy_slot_payments ENABLE TRIGGER policy_slot_payments_retention_update');
+  await app.database.transaction(async () => {  // one transaction: a failure rolls back, so the trigger is never left disabled
+    await app.database.run('ALTER TABLE policy_slot_payments DISABLE TRIGGER policy_slot_payments_retention_update');
+    await app.database.run("UPDATE policy_slot_payments SET erased_at = '2020-01-01T00:00:00.000Z', retain_until = '2020-01-31T00:00:00.000Z' WHERE id = 'sp-sweep-a'");
+    await app.database.run('ALTER TABLE policy_slot_payments ENABLE TRIGGER policy_slot_payments_retention_update');
+  });
   const due = await sweep().sweep();
   assert.equal(Number(due.rules.paymentRecords.candidates), 1);
   assert.equal(Number((await app.database.one("SELECT count(*) AS n FROM policy_slot_payments WHERE id = 'sp-sweep-a'")).n), 1, 'a dry run deletes nothing');
