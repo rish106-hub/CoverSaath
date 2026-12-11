@@ -245,6 +245,14 @@ export function sentenceWindows(text, { max = WINDOW_MAX } = {}) {
 const ROLE_MODAL = String.raw`(?:who|may|shall|can|cannot|must|will|should|would|could|needs?\s+to|wish(?:es)?\s+to|opts?|chooses?|requests?|fails?|desires?|ports?|cancels?|renews?|seeks?|gives?|submits?|notif(?:y|ies)|intimates?|pays?|receives?)\b`;
 const ROLE_COPULA = String.raw`(?:(?:is|are)\s+(?:not\s+)?(?:required|entitled|liable|eligible|obliged|responsible|deemed|allowed|permitted|advised|free|bound)|(?:has|have)\s+(?:the\s+(?:right|option)|to))\b`;
 const WORDING_ROLE = new RegExp(String.raw`(?<![Nn]ame\s*of\s*(?:the\s*)?)\b(?:[Tt]he|[Aa]n?|[Aa]ny|[Ee]ach|[Ee]very|[Ss]uch|[Tt]hat|[Tt]his|[Ss]aid)\s+[Pp]olicy\s*-?\s*[Hh]olders?\s+(?=(?:(?:also|then|only|not|first)\s+)?(?:${ROLE_MODAL}|${ROLE_COPULA}))`, 'gu');
+// F3 / R29-1: ranked model-input windows only (scheduleRefs). The role may be the joint subject "the policy holder/insured person" or
+// "the Insured Person / Policyholder" (slash, "or", "and" or "&"; either order), which insurer wording uses for who bears a co-payment. The whole
+// joint phrase is masked, and its near-value test reads the whole line (not a 60-character window), so a value anywhere in the line keeps it
+// dropped. A schedule row "Policy holder / Insured Person: <name>" has no rule verb after the pair and still blocks on the label.
+const ROLE_HOLDER = String.raw`[Pp]olicy\s*-?\s*[Hh]olders?`;
+const ROLE_INSURED = String.raw`[Ii]nsured\s+[Pp]ersons?`;
+const ROLE_JOIN = String.raw`\s*(?:\/|&|\s(?:or|and)\s)\s*(?:[Tt]he\s+)?`;
+const WORDING_ROLE_JOINT = new RegExp(String.raw`(?<![Nn]ame\s*of\s*(?:the\s*)?)\b(?:[Tt]he|[Aa]n?|[Aa]ny|[Ee]ach|[Ee]very|[Ss]uch|[Tt]hat|[Tt]his|[Ss]aid)\s+(?:${ROLE_HOLDER}${ROLE_JOIN}${ROLE_INSURED}|${ROLE_INSURED}${ROLE_JOIN}${ROLE_HOLDER})\s+(?=(?:(?:also|then|only|not|first)\s+)?(?:${ROLE_MODAL}|${ROLE_COPULA}))`, 'gu');
 const ROLE_NEAR = 60;
 const NEAR_DIGITS = /\d(?:[\s\-/.]?\d){3,}/u;
 const NEAR_EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
@@ -257,6 +265,11 @@ const ROLE_DEFINED_TERMS = new Set(['The', 'A', 'An', 'Any', 'Each', 'This', 'Th
   'Insured', 'Person', 'Persons', 'Sum', 'Period', 'Free', 'Look', 'Grace', 'Waiting', 'Cumulative', 'Bonus', 'Schedule', 'Pre', 'Existing', 'Disease',
   'Diseases', 'Hospital', 'Network', 'Day', 'Care', 'Proposal', 'Form', 'Section', 'Clause', 'Part', 'Benefit', 'Base', 'Cover', 'Renewal', 'Portability',
   'Migration', 'Authority', 'Grievance', 'Redressal', 'Officer', 'Ombudsman', 'Insurance', 'Regulations', 'Health', 'Plan', 'Rider', 'Add', 'On']);
+// F3 (r29), every mode: a name written as the complement of the role ("The policyholder shall be Sunita.", "... is named Ravi", "is known as
+// (Ravi)") is a value: one capitalised word that is not a defined-term word, after be/is/are/named/called/namely/viz./i.e. (optionally "named as",
+// "known as", "referred to as", a colon, bracket or quote, and the/a/an/one), in the role's own clause, keeps the line dropped.
+const ROLE_COMPLEMENT_NAME = /^[\s,]*(?:\p{L}+[\s,]+){0,3}?(?:be|is|are|being|named|called|namely|viz\.?|i\.e\.?)(?:[\s,]+(?:named\s+as|known\s+as|referred\s+to\s+as|called|namely|viz\.?|i\.e\.?))?[\s,:(\[“‘"']+(?:the\s+|a\s+|an\s+|one\s+)?(\p{Lu}[\p{L}'-]*)/u;
+const complementName = after => { const hit = after.replace(/\b(viz|i\.e)\./gu, '$1 ').split(/[.;]/u)[0].match(ROLE_COMPLEMENT_NAME); return Boolean(hit) && !ROLE_DEFINED_TERMS.has(hit[1]) && !ROLE_ACRONYMS.has(hit[1]) && !/^(?:We|Us|Our|You|Your|I)$/u.test(hit[1]); };
 const valueShapedNear = text => NEAR_DIGITS.test(text) || NEAR_EMAIL.test(text) || NEAR_NON_LATIN.test(text) || NEAR_HONORIFIC.test(text)
   || [...text.matchAll(NEAR_ALL_CAPS)].some(([word]) => !ROLE_ACRONYMS.has(word))
   || [...text.matchAll(NEAR_NAME_PAIR)].some(([, first, second]) => !ROLE_DEFINED_TERMS.has(first) || !ROLE_DEFINED_TERMS.has(second));
@@ -296,16 +309,100 @@ export function maskScheduleReferences(line) {
   });
   return valueNear ? line : masked;
 }
+// F3 round 2, B7-fix (every mode, single and joint role): value shapes the near tests cannot see, checked fail-safe around a role phrase.
+// Public insurer wording never needs any of them, so a hit keeps the window dropped:
+//   - a decimal digit outside ASCII (full-width, Devanagari): NEAR_DIGITS reads ASCII only;
+//   - five or more digit words in a row ("nine eight seven six five"): a spelled-out phone or ID;
+//   - an e-mail written with "at" and "dot" ("sunita.devi at example dot com");
+//   - an honorific in any case, glued or not ("Mr.Ravi", "adv. ravi", "mrs sunita");
+//   - an address: a house, flat, lane, road ... word followed by a number, or "live(s)/residing at";
+//   - a contact verb followed by one capitalised word that is not a defined term ("may contact Anita");
+//   - a capitalised word and a comma right before the role, unless it is a sentence connective ("Sunita, the policyholder ...");
+//   - after "shall be / is / named / called", a first word outside a closed list of public complement words ("shall be ravi kumar").
+const NON_ASCII_DIGIT = /(?![0-9])\p{Nd}/u;
+const DIGIT_WORD = '(?:zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple)';
+const SPELLED_DIGITS = new RegExp(String.raw`\b(?:${DIGIT_WORD}[\s,-]+){4,}${DIGIT_WORD}\b`, 'iu');
+const WORDED_EMAIL = /[\p{L}\p{N}._%+-]+\s*[([]?\s*(?:at|@)\s*[)\]]?\s+[\p{L}\p{N}-]+\s*[([]?\s*(?:dot|\.)\s*[)\]]?\s*(?:com|in|org|net|co|edu|gov|info|biz)\b/iu;
+const ANY_HONORIFIC = /(?<!\p{L})(?:(?:mr|mrs|ms|miss|mx|dr|shri|sri|smt|kumari|km|adv|prof|capt|col|late)\.\s*\p{L}|(?:mr|mrs|ms|miss|shri|sri|smt|kumari)\s+\p{L})/iu;
+const ADDRESS_NUMBER = /\b(?:house|flat|lane|road|street|plot|door|sector|block|floor|apartment|apt|tower|wing|ward|gali|nagar|colony|village)\s*(?:no\.?|#|number)?\s*\d/iu;
+const LIVES_AT = /\b(?:live|lives|living|reside|resides|residing|stays?|staying)\s+at\b/iu;
+const CONTACT_NAME = /\b(?:contact|call|meet|approach|ask|e-?mail|write\s+to|speak\s+to|reach|visit)\s+(\p{Lu}\p{Ll}+)\b/gu;
+const CONNECTIVES = new Set(['However', 'Further', 'Furthermore', 'Accordingly', 'Thereafter', 'Therefore', 'Hence', 'Also', 'Additionally', 'Moreover',
+  'Thus', 'Otherwise', 'Provided', 'Notwithstanding', 'Similarly', 'Alternatively', 'Subsequently', 'Meanwhile', 'Again', 'Finally', 'Firstly', 'Secondly',
+  'Thirdly', 'Lastly', 'Here', 'Now', 'Then', 'Instead', 'Consequently', 'Nevertheless', 'Nonetheless', 'Likewise', 'Where', 'Whereas', 'If', 'When',
+  'Unless', 'Upon', 'Once', 'After', 'Before', 'In', 'On', 'For', 'Thereupon', 'Simultaneously', 'Particularly', 'Specifically', 'Generally', 'Note',
+  'Please', 'Yes', 'No', 'Example', 'Illustration', 'Explanation']);
+const APPOSITIVE_NAME = /(?:^|[.;:!?]\s*|\n)\s*(\p{Lu}\p{Ll}+)\s*,\s*$/u;
+const COPULA_AFTER = /^\s*(?:(?:shall|will|may|must|should|would|can|could)\s+(?:not\s+)?(?:\p{Ll}+\s+){0,4}?)?(?:be|is|are|was|were|being|named|called|known\s+as|referred\s+to\s+as|means?|remains?|becomes?)\b[\s,:;(\[“‘"'​-]*([^\s,.;:)\]]+)(?:\s+([^\s,.;:)\]]+))?/u;
+// "one" is public only before "of" or a unit or a role word ("shall be one of the members", "one year"); "shall be one sunita devi" is a name.
+const PARTICIPLE_NEXT = /^(?:of|in|on|at|by|to|for|from|with|within|before|after|during|upon|until|till|only|as|if|and|or|under|without|prior|immediately|thereafter|per|via|subject|unless|when|where|once|forthwith|also|again|not|accordingly|automatically)$/u;
+const POLICY_NOUNS = new Set(['renewal', 'renewals', 'claim', 'claims', 'cover', 'coverage', 'benefit', 'benefits', 'premium', 'premiums', 'treatment',
+  'admission', 'payment', 'payments', 'access', 'continuity', 'portability', 'migration', 'refund', 'refunds', 'discount', 'discounts', 'bonus',
+  'reimbursement', 'cashless', 'hospitalisation', 'hospitalization', 'entry', 'enrolment', 'enrollment', 'this', 'that', 'these', 'those', 'all',
+  'each', 'every', 'cancellation', 'notice', 'intimation', 'compensation', 'interest', 'opportunity', 'option', 'options', 'policy', 'insurance']);
+const AFTER_ONE = /^(?:of|or|year|years|month|months|day|days|time|single|policy|claim|person|member|insured)$/u;
+const PUBLIC_COMPLEMENT = new Set(['the', 'a', 'an', 'entitled', 'required', 'liable', 'eligible', 'responsible', 'deemed', 'allowed', 'permitted', 'advised',
+  'free', 'bound', 'obliged', 'able', 'unable', 'given', 'paid', 'issued', 'covered', 'informed', 'notified', 'subject', 'solely', 'jointly', 'treated',
+  'considered', 'construed', 'any', 'such', 'made', 'in', 'at', 'of', 'to', 'for', 'under', 'within', 'by', 'on', 'not', 'no', 'also', 'only',
+  'reimbursed', 'indemnified', 'charged', 'refunded', 'provided', 'sent', 'intimated', 'offered', 'asked', 'requested', 'aware', 'insured', 'available',
+  'applicable', 'payable', 'effective', 'valid', 'borne', 'accountable', 'fully', 'either', 'both', 'his', 'her', 'their', 'its', 'our', 'your', 'as',
+  'more', 'less', 'below', 'above', 'over', 'present', 'admitted', 'hospitalised', 'hospitalized', 'discharged', 'satisfied', 'cancelled', 'canceled',
+  'renewed', 'continued', 'ported', 'migrated', 'waived', 'levied', 'done', 'accepted', 'rejected', 'settled', 'processed', 'assumed', 'presumed',
+  'one', 'same', 'different', 'person', 'persons', 'policyholder', 'policyholders', 'proposer', 'member', 'members', 'insurer', 'company', 'we', 'you',
+  'covered', 'disqualified', 'barred', 'dealt', 'governed', 'held', 'kept', 'liable', 'notified', 'charged', 'penalised', 'penalized', 'sole', 'final',
+  'binding', 'conclusive', 'communicated', 'submitted', 'furnished', 'produced', 'obtained', 'collected', 'retained', 'returned', 'forfeited', 'void',
+  'null', 'invalid', 'treated', 'counted', 'calculated', 'computed', 'determined', 'decided', 'applied', 'added', 'deducted', 'restricted', 'limited',
+  'capped', 'excluded', 'included', 'considered', 'required', 'mandatory', 'necessary', 'necessarily', 'him', 'them', 'he', 'she', 'they', 'it',
+  'enrolled', 'registered', 'resident', 'residing', 'domiciled', 'based', 'aged', 'above', 'between', 'up', 'upto', 'less', 'minimum', 'maximum']);
+const personShapedNear = text => NON_ASCII_DIGIT.test(text) || SPELLED_DIGITS.test(text) || WORDED_EMAIL.test(text) || ANY_HONORIFIC.test(text)
+  || ADDRESS_NUMBER.test(text) || LIVES_AT.test(text)
+  || [...text.matchAll(CONTACT_NAME)].some(([, word]) => !ROLE_DEFINED_TERMS.has(word) && !LONE_EXEMPT.test(word));
+const appositiveName = before => { const hit = before.match(APPOSITIVE_NAME); return Boolean(hit) && !ROLE_DEFINED_TERMS.has(hit[1]) && !CONNECTIVES.has(hit[1]); };
+const offListComplement = after => {
+  const hit = after.split(/[.;]\s/u)[0].match(COPULA_AFTER);
+  if (!hit) return false;
+  const first = hit[1].toLowerCase().replace(/\d+$/u, '');
+  const next = (hit[2] ?? '').toLowerCase();
+  if (first === 'one') return !AFTER_ONE.test(next);
+  if (PUBLIC_COMPLEMENT.has(first)) return false;
+  // A participle ("changed", "notified", "taken") is public when a function word, a number or the end follows it; a name pair
+  // that happens to end in -ed or -en ("javed khan", "naveen kumar") is still blocked.
+  // Only a lowercase token counts (a capitalised word after a copula is name-shaped), and never -een/-eed, the endings of names such as naveen,
+  // praveen, saeed and hameed; public wording reads "been" or "agreed" only before words the lists already hold.
+  if (/^\p{Ll}/u.test(hit[1]) && /^\p{Ll}{3,}(?:ed|en)$/u.test(first) && !/e(?:en|ed)$/u.test(first) && (!next || /^\d/u.test(next) || /\d$/u.test(hit[1]) || PARTICIPLE_NEXT.test(next) || PUBLIC_COMPLEMENT.has(next) || POLICY_NOUNS.has(next))) return false;
+  return true;
+};
 // scheduleRefs: true only for the ranked model-input windows (insurer-wording-service.js ranked mode); every other caller keeps the old test.
+// Capitalised words that open a clause or name the country, never a person name (B7-fix person-shape tests).
+const LONE_EXEMPT = /^(?:We|Us|Our|You|Your|I|If|In|For|Where|When|Any|All|No|Indian|India)$/u;
+// F3 (r29), joint role only: "<joint role> shall be javed (of example nagar)." - the first lower-case word of a be/is/are complement is read as a
+// possible name unless it is one of the rule or function words insurer wording uses there (closed list). Fail-safe: an unknown word keeps the line
+// dropped. On the 21 G3 packs no real joint-role line has an unknown word there.
+const JOINT_RULE_COMPLEMENT = new Set(['held', 'liable', 'responsible', 'eligible', 'entitled', 'required', 'deemed', 'bound', 'informed', 'notified',
+  'covered', 'payable', 'borne', 'admissible', 'excluded', 'applicable', 'allowed', 'permitted', 'obliged', 'advised', 'insured', 'reimbursed', 'paid',
+  'refunded', 'charged', 'cancelled', 'renewed', 'void', 'valid', 'final', 'binding', 'considered', 'treated', 'intimated',
+  // function words and plain rule words that open a complement phrase ("shall be a part of", "is subject to", "shall be in writing")
+  'a', 'an', 'the', 'any', 'no', 'not', 'in', 'at', 'on', 'as', 'to', 'by', 'under', 'within', 'subject', 'part', 'one', 'made', 'given', 'sent',
+  'submitted', 'able', 'due', 'free', 'limited', 'restricted', 'available', 'necessary', 'mandatory', 'also', 'only', 'then', 'first']);
+const JOINT_LONE_COMPLEMENT = /^\s*(?:(?:shall|will|may|must|should|would|can|cannot)\s+(?:not\s+)?be|(?:is|are)(?:\s+not)?)\s+(\p{Ll}[\p{L}'-]*)/u;
+const jointLoneComplement = after => { const hit = after.match(JOINT_LONE_COMPLEMENT); return Boolean(hit) && !JOINT_RULE_COMPLEMENT.has(hit[1]); };
 export function insurerWindowBlocked(line, { scheduleRefs = false } = {}) {
   if (INSURER_SCHEDULE.test(scheduleRefs ? maskScheduleReferences(line) : line)) return true;
   let valueNear = false;
-  const masked = line.replace(WORDING_ROLE, (phrase, offset) => {
-    const around = `${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`;
-    if (valueShapedNear(around)) valueNear = true;
-    return ' ';
+  // A role phrase is replaced by NUL characters of the same length (offsets of a later pass stay valid) and collapsed to one space before the
+  // label test, so the capped label gaps (premium ... Rs N) read exactly as before.
+  const maskRole = (text, role, joint = false) => text.replace(role, (phrase, offset) => {
+    const span = joint ? Infinity : ROLE_NEAR;
+    const around = `${line.slice(Math.max(0, offset - span), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + span)}`;
+    if (valueShapedNear(around) || complementName(line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR))) valueNear = true;
+    if (joint && jointLoneComplement(line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR))) valueNear = true;
+    // B7-fix: the person-shape tests read the same window as the near tests (the whole line for the joint role).
+    if (personShapedNear(around) || appositiveName(line.slice(Math.max(0, offset - ROLE_NEAR), offset))
+      || offListComplement(line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR))) valueNear = true;
+    return '\u0000'.repeat(phrase.length);
   });
-  return valueNear || INSURER_LABEL.test(masked);
+  const masked = maskRole(scheduleRefs ? maskRole(line, WORDING_ROLE_JOINT, true) : line, WORDING_ROLE);
+  return valueNear || INSURER_LABEL.test(masked.replace(/\u0000+/g, ' '));
 }
 
 /**
