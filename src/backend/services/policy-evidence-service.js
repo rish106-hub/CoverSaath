@@ -245,6 +245,14 @@ export function sentenceWindows(text, { max = WINDOW_MAX } = {}) {
 const ROLE_MODAL = String.raw`(?:who|may|shall|can|cannot|must|will|should|would|could|needs?\s+to|wish(?:es)?\s+to|opts?|chooses?|requests?|fails?|desires?|ports?|cancels?|renews?|seeks?|gives?|submits?|notif(?:y|ies)|intimates?|pays?|receives?)\b`;
 const ROLE_COPULA = String.raw`(?:(?:is|are)\s+(?:not\s+)?(?:required|entitled|liable|eligible|obliged|responsible|deemed|allowed|permitted|advised|free|bound)|(?:has|have)\s+(?:the\s+(?:right|option)|to))\b`;
 const WORDING_ROLE = new RegExp(String.raw`(?<![Nn]ame\s*of\s*(?:the\s*)?)\b(?:[Tt]he|[Aa]n?|[Aa]ny|[Ee]ach|[Ee]very|[Ss]uch|[Tt]hat|[Tt]his|[Ss]aid)\s+[Pp]olicy\s*-?\s*[Hh]olders?\s+(?=(?:(?:also|then|only|not|first)\s+)?(?:${ROLE_MODAL}|${ROLE_COPULA}))`, 'gu');
+// F3 / R29-1: ranked model-input windows only (scheduleRefs). The role may be the joint subject "the policy holder/insured person" or
+// "the Insured Person / Policyholder" (slash, "or", "and" or "&"; either order), which insurer wording uses for who bears a co-payment. The whole
+// joint phrase is masked, and its near-value test reads the whole line (not a 60-character window), so a value anywhere in the line keeps it
+// dropped. A schedule row "Policy holder / Insured Person: <name>" has no rule verb after the pair and still blocks on the label.
+const ROLE_HOLDER = String.raw`[Pp]olicy\s*-?\s*[Hh]olders?`;
+const ROLE_INSURED = String.raw`[Ii]nsured\s+[Pp]ersons?`;
+const ROLE_JOIN = String.raw`\s*(?:\/|&|\s(?:or|and)\s)\s*(?:[Tt]he\s+)?`;
+const WORDING_ROLE_JOINT = new RegExp(String.raw`(?<![Nn]ame\s*of\s*(?:the\s*)?)\b(?:[Tt]he|[Aa]n?|[Aa]ny|[Ee]ach|[Ee]very|[Ss]uch|[Tt]hat|[Tt]his|[Ss]aid)\s+(?:${ROLE_HOLDER}${ROLE_JOIN}${ROLE_INSURED}|${ROLE_INSURED}${ROLE_JOIN}${ROLE_HOLDER})\s+(?=(?:(?:also|then|only|not|first)\s+)?(?:${ROLE_MODAL}|${ROLE_COPULA}))`, 'gu');
 const ROLE_NEAR = 60;
 const NEAR_DIGITS = /\d(?:[\s\-/.]?\d){3,}/u;
 const NEAR_EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
@@ -257,6 +265,11 @@ const ROLE_DEFINED_TERMS = new Set(['The', 'A', 'An', 'Any', 'Each', 'This', 'Th
   'Insured', 'Person', 'Persons', 'Sum', 'Period', 'Free', 'Look', 'Grace', 'Waiting', 'Cumulative', 'Bonus', 'Schedule', 'Pre', 'Existing', 'Disease',
   'Diseases', 'Hospital', 'Network', 'Day', 'Care', 'Proposal', 'Form', 'Section', 'Clause', 'Part', 'Benefit', 'Base', 'Cover', 'Renewal', 'Portability',
   'Migration', 'Authority', 'Grievance', 'Redressal', 'Officer', 'Ombudsman', 'Insurance', 'Regulations', 'Health', 'Plan', 'Rider', 'Add', 'On']);
+// F3 (r29), every mode: a name written as the complement of the role ("The policyholder shall be Sunita.", "... is named Ravi", "is known as
+// (Ravi)") is a value: one capitalised word that is not a defined-term word, after be/is/are/named/called/namely/viz./i.e. (optionally "named as",
+// "known as", "referred to as", a colon, bracket or quote, and the/a/an/one), in the role's own clause, keeps the line dropped.
+const ROLE_COMPLEMENT_NAME = /^[\s,]*(?:\p{L}+[\s,]+){0,3}?(?:be|is|are|being|named|called|namely|viz\.?|i\.e\.?)(?:[\s,]+(?:named\s+as|known\s+as|referred\s+to\s+as|called|namely|viz\.?|i\.e\.?))?[\s,:(\[“‘"']+(?:the\s+|a\s+|an\s+|one\s+)?(\p{Lu}[\p{L}'-]*)/u;
+const complementName = after => { const hit = after.replace(/\b(viz|i\.e)\./gu, '$1 ').split(/[.;]/u)[0].match(ROLE_COMPLEMENT_NAME); return Boolean(hit) && !ROLE_DEFINED_TERMS.has(hit[1]) && !ROLE_ACRONYMS.has(hit[1]) && !/^(?:We|Us|Our|You|Your|I)$/u.test(hit[1]); };
 const valueShapedNear = text => NEAR_DIGITS.test(text) || NEAR_EMAIL.test(text) || NEAR_NON_LATIN.test(text) || NEAR_HONORIFIC.test(text)
   || [...text.matchAll(NEAR_ALL_CAPS)].some(([word]) => !ROLE_ACRONYMS.has(word))
   || [...text.matchAll(NEAR_NAME_PAIR)].some(([, first, second]) => !ROLE_DEFINED_TERMS.has(first) || !ROLE_DEFINED_TERMS.has(second));
@@ -300,12 +313,16 @@ export function maskScheduleReferences(line) {
 export function insurerWindowBlocked(line, { scheduleRefs = false } = {}) {
   if (INSURER_SCHEDULE.test(scheduleRefs ? maskScheduleReferences(line) : line)) return true;
   let valueNear = false;
-  const masked = line.replace(WORDING_ROLE, (phrase, offset) => {
-    const around = `${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`;
-    if (valueShapedNear(around)) valueNear = true;
-    return ' ';
+  // A role phrase is replaced by NUL characters of the same length (offsets of a later pass stay valid) and collapsed to one space before the
+  // label test, so the capped label gaps (premium ... Rs N) read exactly as before.
+  const maskRole = (text, role, joint = false) => text.replace(role, (phrase, offset) => {
+    const span = joint ? Infinity : ROLE_NEAR;
+    const around = `${line.slice(Math.max(0, offset - span), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + span)}`;
+    if (valueShapedNear(around) || complementName(line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR))) valueNear = true;
+    return '\u0000'.repeat(phrase.length);
   });
-  return valueNear || INSURER_LABEL.test(masked);
+  const masked = maskRole(scheduleRefs ? maskRole(line, WORDING_ROLE_JOINT, true) : line, WORDING_ROLE);
+  return valueNear || INSURER_LABEL.test(masked.replace(/\u0000+/g, ' '));
 }
 
 /**
