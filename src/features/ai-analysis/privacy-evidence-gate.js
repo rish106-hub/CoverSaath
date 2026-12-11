@@ -19,7 +19,7 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // phone number are folded to digits before the rules run; combining marks after a digit and a hyphen at a line end inside a
 // number are normalised; labelled Aadhaar and phone values accept every Unicode hyphen and one line break; a PAN split by
 // spaces or dashes is found.
-export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v13';
+export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v14';
 export const EVIDENCE_DATA_CLASSES = Object.freeze(['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED']);
 // The consent-scope recipient that names the live model provider. A document's
 // derive scope must name this exact recipient before its evidence may be sent
@@ -603,6 +603,17 @@ const UPI_PATTERN = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}@[A-Za-z]{2,16}(?!
 // The honorific may be glued to the name by its full stop ("MRS.KAVYA").
 const HONORIFIC_NAME = new RegExp(`${LABEL_START}(${ci('mrs|mr|ms|miss|mx|dr|shri|sri|smt|kumari')})(?:\\.\\s*|\\s+)${CAPITALISED_NAME}`, 'gu');
 const RELATION_NAME = new RegExp(`${LABEL_START}([SDWCsdwc]\\s?\\/\\s?[Oo])\\.?\\s+${CAPITALISED_NAME}`, 'gu');
+// r29 F3 B3b: a role noun followed on the same line by a capitalised name of two or more words. Not a label: no colon needed.
+const ROLE_NOUNS = [
+  'doctor', 'physician', 'surgeon', 'consultant', 'specialist', 'gyn(?:a)?ecologist', 'obstetrician', 'cardiologist', 'oncologist',
+  'neurologist', 'nephrologist', 'orthop(?:a)?edic(?:ian)?', 'ophthalmologist', 'an(?:a)?esthetist', 'p(?:a)?ediatrician', 'radiologist', 'pathologist',
+  'psychiatrist', 'dentist', 'physiotherapist', 'nurse', 'agent', 'advis[oe]r', 'witness', 'appointee', 'attendant', 'caregiver',
+  'husband', 'wife', 'son', 'daughter', 'father', 'mother', 'brother', 'sister', 'grandfather', 'grandmother', 'uncle', 'aunt', 'cousin',
+  'friend', 'neighbou?r', 'colleague', 'relative', 'employer',
+].join('|');
+const ROLE_NAME = new RegExp(`${LABEL_START}(${ci(ROLE_NOUNS)})(?:'s)?(?:[^\\S\\n]+[nN]ame)?(?:[^\\S\\n]*[:=\\u2013\\u2014-][^\\S\\n]*|[^\\S\\n]+)${CAPITALISED_NAME}`, 'gu');
+const ROLE_NOUN_WORD = new RegExp(`^(?:${ROLE_NOUNS}|practitioner)$`, 'u');
+const PRACTITIONER_NAME = new RegExp(`${LABEL_START}(${ci('practitioner')})(?:[^\\S\\n]+[nN]ame)?[^\\S\\n]*[:=\\u2013\\u2014-][^\\S\\n]*${CAPITALISED_NAME}`, 'gu');
 const DEVANAGARI_HONORIFIC_NAME = /(?<![\p{L}\p{M}])(श्रीमती|श्री|सुश्री|कुमारी|डॉ\.?)\s+([ऀ-ॿ]+(?:\s+[ऀ-ॿ]+){0,2})/gu;
 
 // ---------------------------------------------------------------------------
@@ -625,6 +636,18 @@ const NAME_STOP_WORDS = new Set([
   'any', 'all', 'for', 'with', 'in', 'on', 'at', 'by', 'under', 'subject', 'applicable', 'new', 'born', 'baby', 'newborn', 'care',
   'day', 'yes', 'nil', 'none', 'na', 'occupation', 'height', 'weight', 'pincode', 'city', 'state', 'country', 'nationality',
   'family', 'floater', 'individual', 'group', 'adult', 'adults', 'senior', 'citizen', 'citizens', 'employee', 'employees', 'parent', 'parents',
+]);
+// r29 F3 B3b: extra stop words for the role-noun rule only (so the existing name rules are unchanged).
+const ROLE_NAME_STOP_WORDS = new Set([
+  ...NAME_STOP_WORDS, 'fee', 'fees', 'charge', 'charges', 'visit', 'visits', 'consultation', 'consultations', 'certificate', 'certificates', 'report',
+  'reports', 'prescription', 'prescriptions', 'opinion', 'advice', 'referral', 'registration', 'registered', 'licence', 'license', 'commission',
+  'medical', 'practitioner', 'practitioners', 'treatment', 'treating', 'expenses', 'expense', 'cashless', 'facility', 'domiciliary', 'hospitalisation',
+  'hospitalization', 'emergency', 'illness', 'injury', 'surgery', 'surgical', 'operation', 'procedure', 'procedures', 'insurance', 'insurer',
+  'company', 'services', 'service', 'network', 'provider', 'council', 'board', 'act', 'regulations', 'authority', 'irdai', 'irda', 'ayush',
+  'qualified', 'duly', 'attending', 'consulting', 'concerned', 'nursing', 'home', 'centre', 'center', 'clinic', 'in-law', 'law', 'notes', 'summary',
+  'discharge', 'admission', 'bill', 'bills', 'receipt', 'receipts', 'form', 'forms', 'signature', 'stamp', 'seal', 'details', 'name', 'names',
+  'panel', 'team', 'list', 'code', 'general', 'limited', 'ltd', 'pvt', 'private', 'health', 'life', 'bank', 'assurance', 'wellness',
+  'points', 'point', 'earned', 'discount', 'reward', 'rewards', 'programme', 'program', 'scheme', 'government', 'govt',
 ]);
 // Label values that open with policy-wording function words are policy text
 // ("Nominee: as per proposal form", "Diagnosis: not covered under OPD").
@@ -698,6 +721,27 @@ const groupedIdPrefix = value => {
   return totalDigits >= 8 ? value.slice(0, last.index + last[0].length) : null;
 };
 const minDigits = count => accepting(value => (value.match(/\d/g)?.length ?? 0) >= count);
+// r29 F3 B3a: claim, pre-authorisation, intimation and other reference numbers. The label alone is common in policy wording
+// ("with reference to Section 4", "reference 2.1 above"), so the value must look like an identifier: letters with 3 or more digits
+// ("CLM-2023-7781", "PA/77881"), or 7 or more digits ("4455667"; a 6-digit stamp duty reference stays). A clause number ("4.2.1"), a year ("2023") or a word is kept.
+const REFERENCE_LABELS = [
+  'claim\\s+ref(?:erence|\\.)?(?:\\s+(?:id|number|no\\.?|#))?', '(?:pre-?\\s?auth(?:ori[sz]ation)?|authori[sz]ation|intimation|cashless\\s+request|al|tpa|ticket|complaint|grievance|docket|transaction|txn|utr)\\s+(?:id|number|no\\.?|#|ref(?:erence)?)',
+  'ref(?:erence|\\.)?(?:\\s+(?:id|number|no\\.?|#))?', 'utr',
+].join('|');
+const CLAUSE_NUMBER = /^\d{1,3}(?:[.\/-]\d{1,3})*$/;
+// A reference value never stops in front of more digits: "Reference 6955-3809 7116" is one spaced number (an Aadhaar here), left whole for the
+// phone, government-id and card rules that run later. Cutting it would mask "6955-3809" as a reference and leave "7116" readable.
+const REFERENCE_VALUE = '([A-Za-z0-9][A-Za-z0-9\\/._\\u2013\\u2014-]{0,39})(?!\\s*\\d)';
+const referenceValue = accepting(value => {
+  const digits = value.match(/\d/g)?.length ?? 0;
+  if (!/[A-Za-z]/.test(value)) {
+    const groups = value.split(/\D+/).filter(Boolean);
+    if (isGovernmentId(groups) || isIndianPhone('', groups) || isAbhaNumber(groups)) return false;
+  }
+  if (CLAUSE_NUMBER.test(value) && digits < 5) return false;
+  if (/^irdai?(?![a-z])/i.test(value)) return false;
+  return (/[A-Za-z]/.test(value) && digits >= 3) || digits >= 7;
+});
 
 const PASSPORT_VALUE = '([A-Za-z0-9](?:[ -]?[A-Za-z0-9]){5,9})(?![A-Za-z0-9])';
 const LICENCE_VALUE = '([A-Za-z]{2}(?:[ -]?[A-Za-z0-9]){8,16})(?![A-Za-z0-9])';
@@ -732,6 +776,7 @@ const LABELLED_RULES = Object.freeze([
   // ID rule below cannot stop at its first group and leave the rest for the Aadhaar rule to miss.
   [labelPattern(ID_LABELS, LOOSE_SEP, SPACED_ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', groupedIdPrefix],
   [labelPattern(ID_LABELS, LOOSE_SEP, ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', accepting(value => /\d/.test(value))],
+  [labelPattern(REFERENCE_LABELS, LOOSE_SEP, REFERENCE_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', referenceValue],
   [labelPattern(`${NAME_LABELS}|${BARE_NAME_LABELS}`, STRICT_SEP, NAME_CLAUSE), 'NAME', 'DIRECT_IDENTIFIER_LABELED_VALUE', clauseNameSpan],
   // "Insured Name ASHA EXAMPLE": whitespace or dash separated, capitalised value.
   [labelPattern(ci(NAME_LABELS), '(\\s+|\\s*[\\u2013\\u2014-]+\\s*)', CAPITALISED_NAME, 'gu'), 'NAME', 'DIRECT_IDENTIFIER_LABELED_VALUE', value => capitalisedNameSpan(value, 1)],
@@ -1304,6 +1349,19 @@ function redactSegment(segment, state, reasons) {
   replaceNamed(HONORIFIC_NAME);
   replaceNamed(RELATION_NAME);
   replaceNamed(DEVANAGARI_HONORIFIC_NAME);
+  const roleName = (match, role, name) => {
+    let end = 0;
+    let count = 0;
+    for (const word of name.matchAll(/\S+/g)) {
+      if (ROLE_NAME_STOP_WORDS.has(wordCore(word[0])) || ROLE_NOUN_WORD.test(wordCore(word[0]))) break;
+      end = word.index + word[0].length;
+      count += 1;
+    }
+    if (count < 2) return match;
+    const kept = name.slice(0, end);
+    return `${match.slice(0, match.length - name.length)}${swap('NAME', 'DIRECT_IDENTIFIER_PERSON_NAME', kept)}${name.slice(kept.length)}`;
+  };
+  value = value.replace(ROLE_NAME, roleName).replace(PRACTITIONER_NAME, roleName);
   for (const [pattern, kind, reason, refine] of LABELLED_RULES) replaceLabelled(pattern, kind, reason, refine);
   for (const [pattern, kind, reason] of UNLABELLED_RULES) replace(pattern, kind, reason);
   value = value.replace(BRACKETED_PHONE, (match, plus, run) => (
