@@ -19,7 +19,7 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // phone number are folded to digits before the rules run; combining marks after a digit and a hyphen at a line end inside a
 // number are normalised; labelled Aadhaar and phone values accept every Unicode hyphen and one line break; a PAN split by
 // spaces or dashes is found.
-export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v13';
+export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v14';
 export const EVIDENCE_DATA_CLASSES = Object.freeze(['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED']);
 // The consent-scope recipient that names the live model provider. A document's
 // derive scope must name this exact recipient before its evidence may be sent
@@ -603,6 +603,22 @@ const UPI_PATTERN = /(?<![A-Za-z0-9._%+-])[A-Za-z0-9._%+-]{2,}@[A-Za-z]{2,16}(?!
 // The honorific may be glued to the name by its full stop ("MRS.KAVYA").
 const HONORIFIC_NAME = new RegExp(`${LABEL_START}(${ci('mrs|mr|ms|miss|mx|dr|shri|sri|smt|kumari')})(?:\\.\\s*|\\s+)${CAPITALISED_NAME}`, 'gu');
 const RELATION_NAME = new RegExp(`${LABEL_START}([SDWCsdwc]\\s?\\/\\s?[Oo])\\.?\\s+${CAPITALISED_NAME}`, 'gu');
+// r29 F3 B3b: a role noun followed on the same line by a capitalised name of two or more words. Not a label: no colon needed.
+const ROLE_NOUNS = [
+  'doctor', 'physician', 'surgeon', 'consultant', 'specialist', 'gyn(?:a)?ecologist', 'obstetrician', 'cardiologist', 'oncologist',
+  'neurologist', 'nephrologist', 'orthop(?:a)?edic(?:ian)?', 'ophthalmologist', 'an(?:a)?esthetist', 'p(?:a)?ediatrician', 'radiologist', 'pathologist',
+  'psychiatrist', 'dentist', 'physiotherapist', 'nurse', 'agent', 'advis[oe]r', 'witness', 'appointee', 'attendant', 'caregiver',
+  'husband', 'wife', 'son', 'daughter', 'father', 'mother', 'brother', 'sister', 'grandfather', 'grandmother', 'uncle', 'aunt', 'cousin',
+  'friend', 'neighbou?r', 'colleague', 'relative', 'employer',
+].join('|');
+const ROLE_SUFFIX = `(?:[-\\s]${ci('in')}[-\\s](?:${ci('law')}|${ci('charge')}))?`;
+// T2 fix: a name word may not itself be a role noun, so "Consultant Surgeon Anil Kapoor" retries at "Surgeon" and
+// "Doctor Anil Kapoor Surgeon Ravi Mehta" stops before the second role. Glued initials ("A.K.") are one word.
+const ROLE_NAME_WORD = `(?!(?:${ci(ROLE_NOUNS)}|${ci('practitioner')})(?![\\p{L}\\p{M}]))(?:(?:\\p{Lu}\\.){2,3}|${NAME_WORD})`;
+const ROLE_CAPITALISED_NAME = `(${ROLE_NAME_WORD}(?:\\s+${ROLE_NAME_WORD}){0,3})`;
+const ROLE_NAME = new RegExp(`${LABEL_START}(${ci(ROLE_NOUNS)})${ROLE_SUFFIX}(?:['\\u2019]s)?(?:[^\\S\\n]+[nN]ame)?(?:[^\\S\\n]*[:=][^\\S\\n]*\\n?[^\\S\\n]*|[^\\S\\n]*[\\u2013\\u2014-][^\\S\\n]*|[^\\S\\n]+)${ROLE_CAPITALISED_NAME}`, 'gu');
+const ROLE_NOUN_WORD = new RegExp(`^(?:${ROLE_NOUNS}|practitioner)$`, 'u');
+const PRACTITIONER_NAME = new RegExp(`${LABEL_START}(${ci('practitioner')})(?:[^\\S\\n]+[nN]ame)?[^\\S\\n]*[:=\\u2013\\u2014-][^\\S\\n]*${CAPITALISED_NAME}`, 'gu');
 const DEVANAGARI_HONORIFIC_NAME = /(?<![\p{L}\p{M}])(श्रीमती|श्री|सुश्री|कुमारी|डॉ\.?)\s+([ऀ-ॿ]+(?:\s+[ऀ-ॿ]+){0,2})/gu;
 
 // ---------------------------------------------------------------------------
@@ -625,6 +641,18 @@ const NAME_STOP_WORDS = new Set([
   'any', 'all', 'for', 'with', 'in', 'on', 'at', 'by', 'under', 'subject', 'applicable', 'new', 'born', 'baby', 'newborn', 'care',
   'day', 'yes', 'nil', 'none', 'na', 'occupation', 'height', 'weight', 'pincode', 'city', 'state', 'country', 'nationality',
   'family', 'floater', 'individual', 'group', 'adult', 'adults', 'senior', 'citizen', 'citizens', 'employee', 'employees', 'parent', 'parents',
+]);
+// r29 F3 B3b: extra stop words for the role-noun rule only (so the existing name rules are unchanged).
+const ROLE_NAME_STOP_WORDS = new Set([
+  ...NAME_STOP_WORDS, 'fee', 'fees', 'charge', 'charges', 'visit', 'visits', 'consultation', 'consultations', 'certificate', 'certificates', 'report',
+  'reports', 'prescription', 'prescriptions', 'opinion', 'advice', 'referral', 'registration', 'registered', 'licence', 'license', 'commission',
+  'medical', 'practitioner', 'practitioners', 'treatment', 'treating', 'expenses', 'expense', 'cashless', 'facility', 'domiciliary', 'hospitalisation',
+  'hospitalization', 'emergency', 'illness', 'injury', 'surgery', 'surgical', 'operation', 'procedure', 'procedures', 'insurance', 'insurer',
+  'company', 'services', 'service', 'network', 'provider', 'council', 'board', 'act', 'regulations', 'authority', 'irdai', 'irda', 'ayush',
+  'qualified', 'duly', 'attending', 'consulting', 'concerned', 'nursing', 'home', 'centre', 'center', 'clinic', 'in-law', 'law', 'notes', 'summary',
+  'discharge', 'admission', 'bill', 'bills', 'receipt', 'receipts', 'form', 'forms', 'signature', 'stamp', 'seal', 'details', 'name', 'names',
+  'panel', 'team', 'list', 'code', 'general', 'limited', 'ltd', 'pvt', 'private', 'health', 'life', 'bank', 'assurance', 'wellness',
+  'points', 'point', 'earned', 'discount', 'reward', 'rewards', 'programme', 'program', 'scheme', 'government', 'govt',
 ]);
 // Label values that open with policy-wording function words are policy text
 // ("Nominee: as per proposal form", "Diagnosis: not covered under OPD").
@@ -698,6 +726,48 @@ const groupedIdPrefix = value => {
   return totalDigits >= 8 ? value.slice(0, last.index + last[0].length) : null;
 };
 const minDigits = count => accepting(value => (value.match(/\d/g)?.length ?? 0) >= count);
+// r29 F3 B3a: claim, pre-authorisation, intimation and other reference numbers. The label alone is common in policy wording
+// ("with reference to Section 4", "reference 2.1 above"), so the value must look like an identifier: letters with 3 or more digits
+// ("CLM-2023-7781", "PA/77881"), or 7 or more digits ("4455667"; a 6-digit stamp duty reference stays). A clause number ("4.2.1"), a year ("2023") or a word is kept.
+const REFERENCE_LABELS = [
+  'claim\\s+ref(?:erence|\\.)?(?:\\s+(?:id|number|no\\.?|#))?', '(?:pre-?\\s?auth(?:ori[sz]ation)?|authori[sz]ation|intimation|cashless\\s+request|al|tpa|ticket|complaint|grievance|docket|transaction|txn|utr)\\s+(?:id|number|no\\.?|#|ref(?:erence)?)',
+  'ref(?:erence|\\.)?(?:\\s+(?:id|number|no\\.?|#))?', 'utr',
+].join('|');
+const CLAUSE_NUMBER = /^\d{1,3}(?:[.\/-]\d{1,3})*$/;
+// A reference value never stops in front of more digits: "Reference 6955-3809 7116" is one spaced number (an Aadhaar here), left whole for the
+// phone, government-id and card rules that run later. Cutting it would mask "6955-3809" as a reference and leave "7116" readable.
+const REF_CHARS = 'A-Za-z0-9\\/._\\u2010-\\u2015\\u2212-';
+// T2 fix: the value is a whole token (never a backtracked prefix), every Unicode dash counts, "CLM 2023 7781" (upper-case prefix plus
+// spaced digit groups) is one value, and only a digits-only value keeps the "no digits after it" guard for spaced Aadhaar numbers.
+const REFERENCE_VALUE = `((?-i:[A-Z]{2,5})(?: \\d{2,8}){1,4}(?![\\dA-Za-z])|(?=[${REF_CHARS}]*[A-Za-z])[A-Za-z0-9][${REF_CHARS}]{0,59}(?![${REF_CHARS}])|\\d[${REF_CHARS}]{0,39}(?![${REF_CHARS}])(?!\\s*\\d))`;
+const REFERENCE_SEP = `(\\s*[:=#]\\s*["'(\\[\\u201c\\u2018]?|\\s*[\\u2010-\\u2015-]+\\s*|\\s+(?:(?:is|was)\\s+)?["'(\\[\\u201c\\u2018]?)`;
+const referenceAccepted = value => {
+  const digits = value.match(/\d/g)?.length ?? 0;
+  if (!/[A-Za-z]/.test(value)) {
+    const groups = value.split(/\D+/).filter(Boolean);
+    if (isGovernmentId(groups) || isIndianPhone('', groups) || isAbhaNumber(groups)) return false;
+  }
+  if (CLAUSE_NUMBER.test(value) && digits < 5) return false;
+  if (/^irdai?(?![a-z])/i.test(value)) return false;
+  // T2 fix: a toll-free or shared-cost helpline ("Claim intimation number: 1800-102-4488") is public wording, not a reference.
+  if (!/[A-Za-z]/.test(value) && /^1(?:800|860|600)\d{6,7}$/.test(value.replace(/\D/g, ''))) return false;
+  return (/[A-Za-z]/.test(value) && digits >= 3) || digits >= 7;
+};
+// T2 (A36 class): a letter-bearing id whose digit tail joins the digit groups right after it into a number the later rules mask
+// ("CLM-2023-7781 9876": 2023 7781 9876 reads as an Aadhaar; "CLM-98765 43210" as a phone) steps aside, so the government-id, phone
+// and ABHA rules mask that run exactly as before. Taking only "CLM-2023-7781" would leave "9876" readable. The run is joined the way
+// DIGIT_RUN joins it (one separator between groups, a line break included).
+const REFERENCE_DIGIT_TAIL = /(\d+(?:[ .\u2010-\u2015\-_/·]\d+)*)$/u;
+const FOLLOWING_DIGIT_GROUPS = /^((?:[ .\u2010-\u2015\-\n_/·]\d+)+)(?!\p{N})/u;
+function joinsMaskedRun(value, after) {
+  if (!/[A-Za-z]/.test(value)) return false;
+  const tail = value.match(REFERENCE_DIGIT_TAIL)?.[1];
+  const more = String(after ?? '').match(FOLLOWING_DIGIT_GROUPS)?.[1];
+  if (!tail || !more) return false;
+  const groups = `${tail}${more}`.split(GROUP_SEPARATOR).filter(Boolean);
+  return isGovernmentId(groups) || isIndianPhone('', groups) || isAbhaNumber(groups);
+}
+const referenceValue = (value, after = '') => (referenceAccepted(value) && !joinsMaskedRun(value, after) ? value : null);
 
 const PASSPORT_VALUE = '([A-Za-z0-9](?:[ -]?[A-Za-z0-9]){5,9})(?![A-Za-z0-9])';
 const LICENCE_VALUE = '([A-Za-z]{2}(?:[ -]?[A-Za-z0-9]){8,16})(?![A-Za-z0-9])';
@@ -732,6 +802,7 @@ const LABELLED_RULES = Object.freeze([
   // ID rule below cannot stop at its first group and leave the rest for the Aadhaar rule to miss.
   [labelPattern(ID_LABELS, LOOSE_SEP, SPACED_ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', groupedIdPrefix],
   [labelPattern(ID_LABELS, LOOSE_SEP, ID_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', accepting(value => /\d/.test(value))],
+  [labelPattern(REFERENCE_LABELS, REFERENCE_SEP, REFERENCE_VALUE), 'IDENTIFIER', 'DIRECT_IDENTIFIER_LABELED_VALUE', referenceValue],
   [labelPattern(`${NAME_LABELS}|${BARE_NAME_LABELS}`, STRICT_SEP, NAME_CLAUSE), 'NAME', 'DIRECT_IDENTIFIER_LABELED_VALUE', clauseNameSpan],
   // "Insured Name ASHA EXAMPLE": whitespace or dash separated, capitalised value.
   [labelPattern(ci(NAME_LABELS), '(\\s+|\\s*[\\u2013\\u2014-]+\\s*)', CAPITALISED_NAME, 'gu'), 'NAME', 'DIRECT_IDENTIFIER_LABELED_VALUE', value => capitalisedNameSpan(value, 1)],
@@ -1262,6 +1333,41 @@ function redactKnownIdentifiers(text, known, swap) {
   return value;
 }
 
+// T2 fix (F5, honorific form): with household names loaded, the known-name pass runs before the honorific rule, so "Dr Anil Kapoor"
+// with member "Anil Mehra" became a member token plus a readable surname ("Dr {{PERSON_1}} Kapoor"), and the model read the member
+// as the doctor. This pre-pass reads only that split case first: an honorific name of two or more words holding a known name word
+// that is not the member's own name (same words, any order). Every other honorific name is left to the existing passes, so their
+// output is unchanged ("MRS. ASHA EXAMPLE" for member Asha Example still gets the member's token, separator kept).
+const nameWordsKey = value => value.split(/[\s.,]+/u).map(wordCore).filter(Boolean).sort().join(' ');
+function redactHonorificNames(text, swap, known) {
+  if (!known || known.nameTokens.size === 0) return text;
+  return text.replace(HONORIFIC_NAME, (match, prefix, name) => {
+    const kept = capitalisedNameSpan(name, 2);
+    if (!kept) return match;
+    const owners = kept.split(/\s+/u).map(word => known.nameTokens.get(wordCore(word))).filter(Boolean);
+    if (owners.length === 0 || owners.some(owner => nameWordsKey(owner) === nameWordsKey(kept))) return match;
+    return `${prefix} ${swap('NAME', 'DIRECT_IDENTIFIER_PERSON_NAME', kept)}${name.slice(kept.length)}`;
+  });
+}
+
+// T2 fix: role-noun names run before the known-identifier pass too, so a doctor who shares a member's first name
+// ("Treating doctor Anil Kapoor" with member "Anil Mehra") is not split into a member token plus a readable surname.
+function redactRoleNames(text, swap) {
+  const roleName = (match, role, name) => {
+    let end = 0;
+    let count = 0;
+    for (const word of name.matchAll(/\S+/g)) {
+      if (ROLE_NAME_STOP_WORDS.has(wordCore(word[0])) || ROLE_NOUN_WORD.test(wordCore(word[0]))) break;
+      end = word.index + word[0].length;
+      count += 1;
+    }
+    if (count < 2) return match;
+    const kept = name.slice(0, end);
+    return `${match.slice(0, match.length - name.length)}${swap('NAME', 'DIRECT_IDENTIFIER_PERSON_NAME', kept)}${name.slice(kept.length)}`;
+  };
+  return text.replace(ROLE_NAME, roleName).replace(PRACTITIONER_NAME, roleName);
+}
+
 function redactSegment(segment, state, reasons) {
   let value = foldConfusableDigits(segment);
   const swap = (kind, reason, raw) => { reasons.add(reason); return placeholder(state, kind, raw); };
@@ -1272,9 +1378,12 @@ function redactSegment(segment, state, reasons) {
     value = value.replace(pattern, (_match, prefix, identifier, suffix) => `${prefix}${swap(kind, reason, identifier)}${suffix}`);
   };
   const replaceLabelled = (pattern, kind, reason, refine = kept => kept) => {
-    value = value.replace(pattern, (match, label, _separator, captured) => {
+    value = value.replace(pattern, (match, label, _separator, captured, ...rest) => {
       const trimmed = captured.replace(/[\s.]+$/u, '');
-      const kept = trimmed ? refine(trimmed) : null;
+      // The text right after the match, for an acceptor that must see what follows its value (referenceValue); others ignore it.
+      const at = rest.findIndex(item => typeof item === 'number');
+      const after = at >= 0 && typeof rest[at + 1] === 'string' ? rest[at + 1].slice(rest[at] + match.length) : '';
+      const kept = trimmed ? refine(trimmed, after) : null;
       if (!kept) return match;
       return `${label}: ${swap(kind, reason, kept)}${captured.slice(kept.length)}`;
     });
@@ -1304,6 +1413,7 @@ function redactSegment(segment, state, reasons) {
   replaceNamed(HONORIFIC_NAME);
   replaceNamed(RELATION_NAME);
   replaceNamed(DEVANAGARI_HONORIFIC_NAME);
+  value = redactRoleNames(value, (kind, reason, raw) => swap(kind, reason, raw));
   for (const [pattern, kind, reason, refine] of LABELLED_RULES) replaceLabelled(pattern, kind, reason, refine);
   for (const [pattern, kind, reason] of UNLABELLED_RULES) replace(pattern, kind, reason);
   value = value.replace(BRACKETED_PHONE, (match, plus, run) => (
@@ -1658,7 +1768,10 @@ function redactText(value, state) {
   const swap = (kind, reason, raw) => { reasons.add(reason); return placeholder(state, kind, raw); };
   // Caller-supplied known identifiers first, then line structures (name lists,
   // member-table rows), then the per-segment pattern rules.
-  const known = redactKnownIdentifiers(withoutLegacy, state.known, swap);
+  const roled = state.known
+    ? outsideTokens(outsideTokens(withoutLegacy, segment => redactHonorificNames(segment, swap, state.known)), segment => redactRoleNames(segment, swap))
+    : withoutLegacy;
+  const known = redactKnownIdentifiers(roled, state.known, swap);
   const lined = redactLineStructures(known, swap);
   const labelled = absorbAddressTails(outsideTokens(lined, segment => redactSegment(segment, state, reasons)));
   // Unlabelled addresses run after labelled ones, so a labelled address keeps its own tail rule; a second pass lets a
@@ -1750,11 +1863,33 @@ const CHAT_TOKEN_SYNTAX = /\{\{\s*[A-Z][A-Z_]*_\d+\s*\}\}/;
 const LABELLED_PINCODE = /\b(pin\s?code|pin|postal\s+code|zip\s?code)(\s*[:=-]?\s*)([1-9]\d{2})\d{3}(?!\d)/giu;
 const TOKEN_KIND = { NAME: 'PERSON' };
 
-export async function gateTextForHousehold(text, { householdId, loadKnownIdentifiers, maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES } = {}) {
+// T2c: one token scope per chat turn. Every model-bound slot of a turn (question, facts, checks, passages, history) is gated in its
+// own call; without a scope each call numbers its tokens from 1, so a doctor in a passage and a member in the question could both be
+// {{PERSON_1}}, and the reply would be rehydrated with the wrong person. Calls that share a scope share one numbering: a new value
+// always gets a new index, and a value already minted in the turn keeps its token. Only module-made scopes are accepted.
+const TOKEN_SCOPES = new WeakSet();
+export function createChatTokenScope() {
+  const scope = Object.freeze({ counters: new Map(), assigned: new Map(), originals: new Map() });
+  TOKEN_SCOPES.add(scope);
+  return scope;
+}
+
+// T2c release check: true when model text still holds a gate token after rehydrate: any {{...}}, an indexed <KIND_n> or [KIND_n],
+// or a legacy <KIND:hex> token (the spellings evidence-span.js lists). Normalised like the input refusal (NFKC, format characters
+// removed), so a spaced, full-width or zero-width-split echo is still caught. [member:relation] is the member path's own token and passes.
+const LEFTOVER_CHAT_TOKEN = /\{\{[^{}]{0,80}\}\}|\[[A-Z][A-Z_]*_\d+\]/;
+export function hasUnresolvedPlaceholder(text) {
+  if (typeof text !== 'string' || text === '') return false;
+  const folded = normalizeText(text);
+  return LEFTOVER_CHAT_TOKEN.test(folded) || HAS_TOKEN.test(folded);
+}
+
+export async function gateTextForHousehold(text, { householdId, loadKnownIdentifiers, maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, tokenScope = null } = {}) {
   if (typeof text !== 'string' || text.trim() === '') fail('PRIVACY_GATE_MALFORMED', 'Evidence text must be non-empty text.');
   if (typeof householdId !== 'string' || householdId === '' || typeof loadKnownIdentifiers !== 'function') {
     fail('PRIVACY_GATE_MALFORMED', 'The household gate needs a household id and a known-identifier loader.');
   }
+  if (tokenScope !== null && !TOKEN_SCOPES.has(tokenScope)) fail('PRIVACY_GATE_MALFORMED', 'The token scope was not made by the gate.');
   if (CIPHERTEXT.test(text)) fail('RESTRICTED_EVIDENCE', 'Sealed column values cannot be sent to a model.');
   const normalised = normalizeText(text);
   if (HAS_TOKEN.test(normalised) || CHAT_TOKEN_SYNTAX.test(normalised)) fail('RESTRICTED_EVIDENCE', 'Restricted evidence cannot be sent to a model.');
@@ -1763,7 +1898,8 @@ export async function gateTextForHousehold(text, { householdId, loadKnownIdentif
   const known = compileKnownIdentifiers(entries, { bareNames: true });
   // A pincode keeps its first three digits (area, not address); the rest is masked before the address rules run.
   const prepared = text.replace(LABELLED_PINCODE, (_match, label, sep, prefix) => `${label}${sep}${prefix}XXX`);
-  const state = createPlaceholderState(prepared, known);
+  // Input holding a token is refused above, so a scoped call needs no seed from its own text.
+  const state = tokenScope ? { counters: tokenScope.counters, assigned: tokenScope.assigned, known, originals: tokenScope.originals } : createPlaceholderState(prepared, known);
   const redacted = redactText(prepared, state);
   const excerpt = truncateUtf8(redacted.text, maxBytes);
   if (excerpt.truncated || redacted.reasons.includes('TEXT_TRUNCATED')) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its model byte limit.');
