@@ -25,7 +25,9 @@ When a customer disputes a payment, Razorpay sends `payment.dispute.*` webhooks.
 - An opened dispute (`created`, `under_review`, `action_required`) removes the slot from the household's count while it is open. If the dispute is won, the slot counts again.
 - A lost dispute marks the order `charged_back` and the slot is gone for good.
 - A dispute closed without a lost outcome is recorded and the slot is kept.
-- Any dispute status CoverSaath does not recognise is stored as a fact and never changes slot counting.
+- Each dispute id settles on its own (lost, then won, then closed, then open); the payment then takes any lost, else any still open, else won, else closed. So a second open dispute keeps the slot out even after the first was won.
+- A dispute status CoverSaath does not recognise is stored as a fact and never changes slot counting, except that the `lost`, `won` and `closed` events decide their own outcome.
+- A dispute body without a payment entity is matched to its order by payment id; if no order is known the answer is `orphan` and nothing is stored.
 - Alert `CoverSaathPaymentDispute` pages when a dispute is opened or lost (`payment_reversals_total{kind="dispute_open"|"dispute_lost"}`). A person must answer the dispute in the Razorpay dashboard (Payments, Disputes) with the evidence before the deadline shown there. CoverSaath never stores dispute evidence.
 
 ## Owner inputs
@@ -147,6 +149,7 @@ After a rollback, remove the webhook in the Razorpay test dashboard, or let it f
 | `PAYMENTS_NOT_CONFIGURED` | 503 | Keys missing, or a live key was refused |
 | `PAYMENT_REQUIRED` | 402 | Upload needs a paid slot |
 | `DATABASE_UNAVAILABLE` | 503 | Database error; Razorpay redelivers the webhook |
+| `WEBHOOK_BODY_INVALID` | 400 | A signed webhook body failed validation and nothing was stored. Alert `CoverSaathPaymentWebhookBodyInvalid` pages on any. Check the event in the Razorpay dashboard (Webhooks, event log) and compare its shape with the payload paths in `payment-webhook-service.js`. |
 
 ## Live mode
 

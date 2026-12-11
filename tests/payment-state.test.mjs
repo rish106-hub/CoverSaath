@@ -274,10 +274,33 @@ test('a dispute closed as lost is a chargeback; closed without a lost outcome ke
   assert.equal(onlyClosed.disputeState, 'closed');
 });
 
-test('a dispute fact with an unknown status is stored but never changes status or dispute state', () => {
-  const result = derive([capture, dispute('payment.dispute.created', 'brand_new_status', 5), dispute('payment.dispute.lost', 'brand_new_status', 6)]);
+test('a dispute fact with an unknown status is stored but never changes state, unless the lost, won or closed event itself decides', () => {
+  const result = derive([capture, dispute('payment.dispute.created', 'brand_new_status', 5), dispute('payment.dispute.under_review', 'brand_new_status', 6)]);
   assert.equal(result.status, 'paid');
   assert.equal(result.disputeState, null);
+  // The event type decides the outcome even when the status text is not one we know.
+  const lost = derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.lost', 'lost_final', 6)]);
+  assert.equal(lost.status, 'charged_back');
+  assert.equal(lost.disputeState, 'lost');
+  assert.equal(derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.won', 'won_final', 6)]).disputeState, 'won');
+  assert.equal(derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.closed', 'closed_final', 6)]).disputeState, 'closed');
+});
+
+test('several disputes on one payment settle per dispute id: any lost, else any open, else won, else closed', () => {
+  const one = (eventType, status, minute) => dispute(eventType, status, minute, { providerObjectId: 'disp_TEST1' });
+  const two = (eventType, status, minute) => dispute(eventType, status, minute, { providerObjectId: 'disp_TEST2' });
+  const cases = [
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.won', 'won', 6), two('payment.dispute.created', 'open', 7)], 'open'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.closed', 'closed', 6), two('payment.dispute.created', 'open', 7)], 'open'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.won', 'won', 6), two('payment.dispute.created', 'open', 7), two('payment.dispute.closed', 'closed', 8)], 'won'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.closed', 'closed', 6), two('payment.dispute.created', 'open', 7), two('payment.dispute.closed', 'closed', 8)], 'closed'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.won', 'won', 6), two('payment.dispute.created', 'open', 7), two('payment.dispute.lost', 'lost', 8)], 'lost'],
+  ];
+  for (const [facts, expected] of cases) {
+    for (const ordered of permutations([capture, ...facts])) assert.equal(derive(ordered).disputeState, expected, expected);
+  }
+  // Lost wins over a later win on the same dispute id (no restore).
+  assert.equal(derive([capture, one('payment.dispute.lost', 'lost', 5), one('payment.dispute.won', 'won', 6)]).status, 'charged_back');
 });
 
 test('a full refund after a lost dispute (or before) ends charged_back; the dispute decides', () => {

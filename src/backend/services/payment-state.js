@@ -72,15 +72,43 @@ function earliestReceivedAt(facts) {
 
 const isDisputeFact = fact => typeof fact.eventType === 'string' && fact.eventType.startsWith('payment.dispute.');
 
-// One dispute fact reads as 'open', 'won', 'lost' or 'closed'; null means it is recorded but ignored (unknown status).
+const DISPUTE_TERMINAL_EVENT_READINGS = Object.freeze({ 'payment.dispute.lost': 'lost', 'payment.dispute.won': 'won', 'payment.dispute.closed': 'closed' });
+
+// One dispute fact reads as 'open', 'won', 'lost' or 'closed'; null means it is recorded but ignored (unknown status on an event that
+// does not itself decide the outcome).
 function disputeReadingOf(fact) {
   const status = fact.providerStatus ?? null;
-  if (status !== null && !DISPUTE_KNOWN_STATUSES.has(status)) return null;
+  const known = status === null || DISPUTE_KNOWN_STATUSES.has(status);
   // A lost status decides the outcome whichever event carried it, so "closed as lost" is a chargeback.
-  if (fact.eventType === 'payment.dispute.lost' || status === 'lost') return 'lost';
-  if (fact.eventType === 'payment.dispute.won' || status === 'won') return 'won';
-  if (fact.eventType === 'payment.dispute.closed' || status === 'closed') return 'closed';
+  if (known && status === 'lost') return 'lost';
+  // The lost, won and closed events decide their own outcome even when the status text is outside the known set (Razorpay lists samples only).
+  const byEvent = DISPUTE_TERMINAL_EVENT_READINGS[fact.eventType];
+  if (byEvent) return byEvent;
+  if (!known) return null;
+  if (status === 'won') return 'won';
+  if (status === 'closed') return 'closed';
   return 'open';
+}
+
+// Rank inside one dispute: lost > won > closed > open. closed outranks open because every real dispute has a created fact first, so one that
+// closes without a loss must end as closed and not stay open forever.
+const DISPUTE_READING_RANK = Object.freeze({ open: 0, closed: 1, won: 2, lost: 3 });
+
+// Several disputes can sit on one payment (for example a retrieval dispute and a later chargeback). Each dispute id settles on its own,
+// then the payment takes the worst case: any lost, else any still open (the slot stays out until every dispute is settled), else won, else closed.
+function disputeStateOf(readings) {
+  const perDispute = new Map();
+  for (const { fact, reading } of readings) {
+    const key = fact.providerObjectId ?? 'unknown_dispute';
+    const current = perDispute.get(key);
+    if (current === undefined || DISPUTE_READING_RANK[reading] > DISPUTE_READING_RANK[current]) perDispute.set(key, reading);
+  }
+  const states = new Set(perDispute.values());
+  if (states.has('lost')) return 'lost';
+  if (states.has('open')) return 'open';
+  if (states.has('won')) return 'won';
+  if (states.has('closed')) return 'closed';
+  return null;
 }
 
 // Order-independent reversal derivation for the payment id that holds the slot. Pure function of the fact set.
@@ -105,13 +133,7 @@ function deriveReversal({ facts, paymentId, order }) {
     .map(fact => ({ fact, reading: disputeReadingOf(fact) }))
     .filter(item => item.reading !== null);
   const lostFacts = readings.filter(item => item.reading === 'lost').map(item => item.fact);
-  let disputeState = null;
-  if (lostFacts.length > 0) disputeState = 'lost';
-  else if (readings.some(item => item.reading === 'won')) disputeState = 'won';
-  // WHY closed outranks open: every real dispute has a created fact first, so a dispute that closes without a loss must end as closed, not
-  // stay open forever and keep the slot out of the count. Closed without a lost outcome keeps the slot.
-  else if (readings.some(item => item.reading === 'closed')) disputeState = 'closed';
-  else if (readings.length > 0) disputeState = 'open';
+  const disputeState = disputeStateOf(readings);
 
   const chargedBack = disputeState === 'lost';
   const refunded = !chargedBack && refundedPaise >= order.amountPaise && refundFacts.length > 0;

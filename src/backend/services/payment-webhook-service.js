@@ -65,10 +65,18 @@ function paymentEntity(json) {
 function reversalFact(json, eventType, entityName) {
   const payment = json.payload?.payment?.entity;
   const entity = json.payload?.[entityName]?.entity;
-  if (!isObject(payment) || !isObject(entity)) throw invalidBody();
-  const { id: paymentId, order_id: orderId } = payment;
+  if (!isObject(entity)) throw invalidBody();
+  // WHY a dispute may omit the payment entity: Razorpay's dispute notes confirm payload.dispute.entity.payment_id but not payload.payment.entity.
+  // Then the order id stays null here and the service finds the order by payment id. A refund always needs the payment entity.
+  const paymentMayBeAbsent = entityName === 'dispute' && payment === undefined;
+  if (!paymentMayBeAbsent && !isObject(payment)) throw invalidBody();
+  const paymentId = paymentMayBeAbsent ? entity.payment_id : payment.id;
+  let orderId = null;
+  if (!paymentMayBeAbsent) {
+    orderId = payment.order_id;
+    if (typeof orderId !== 'string' || !PROVIDER_ID.test(orderId)) throw invalidBody();
+  }
   if (typeof paymentId !== 'string' || !PROVIDER_ID.test(paymentId)) throw invalidBody();
-  if (typeof orderId !== 'string' || !PROVIDER_ID.test(orderId)) throw invalidBody();
   // The two halves of the body must describe the same payment, otherwise a forged pairing could attach a refund to someone else's order.
   if (entity.payment_id !== paymentId) throw invalidBody();
   if (typeof entity.id !== 'string' || !PROVIDER_ID.test(entity.id)) throw invalidBody();
@@ -146,10 +154,22 @@ export function createPaymentWebhookService({ applier, repository, database, cli
     const providerEventId = typeof headerEventId === 'string' && EVENT_ID_HEADER.test(headerEventId) ? headerEventId : `body:${bodySha256}`;
     const { eventType, orderId, paymentId, amountPaise, currency, providerStatus, errorCode, providerObjectId = null } = parsed;
 
+    // A dispute body without a payment entity names only the payment id: the order is found from what we already stored for that payment.
+    let matchOrderId = orderId;
+    if (matchOrderId === null) {
+      matchOrderId = await repository.findOrderIdByPaymentId(database, paymentId);
+      if (matchOrderId === null) {
+        // Nothing to attach it to and no order id to store it under. 200 so Razorpay does not retry a fact we can never place.
+        notify(onWarn, 'PAYMENT_EVENT_IGNORED', { eventType });
+        notify(onResult, 'orphan');
+        return { result: 'orphan', extraCapture: false, reversal: null };
+      }
+    }
+
     // Any database error propagates and is answered 503 by the error mapper, so Razorpay redelivers.
     const applied = await applier.applyFact({
-      match: { orderId },
-      fact: { providerEventId, bodySha256, eventType, source: 'webhook', orderId, paymentId, amountPaise, currency, providerStatus, errorCode, providerObjectId },
+      match: { orderId: matchOrderId },
+      fact: { providerEventId, bodySha256, eventType, source: 'webhook', orderId: matchOrderId, paymentId, amountPaise, currency, providerStatus, errorCode, providerObjectId },
     });
 
     notify(onResult, applied.result);

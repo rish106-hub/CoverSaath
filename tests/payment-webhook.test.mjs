@@ -815,3 +815,46 @@ test('the service never calls Razorpay for a refund or dispute: no outgoing requ
   await app.post(disputeHook(app, 'payment.dispute.created', 'nc1'));
   assert.equal(app.stub.calls.length, callsBefore);
 });
+
+test('a dispute body without a payment entity is matched to its order by payment id and recorded; a payment id that disagrees is still 400', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'np1');
+  const bare = (event, status, paymentId = 'pay_TESTnp1', disputeId = 'disp_TESTnp1') => app.stub.signedWebhook(event, {
+    dispute: { entity: { id: disputeId, entity: 'dispute', payment_id: paymentId, amount: AMOUNT, currency: 'INR', status, phase: 'chargeback' } },
+  });
+  assert.deepEqual((await app.post(bare('payment.dispute.created', 'open'))).json, { result: 'applied' });
+  assert.equal((await app.orderRow('order_TESTnp1')).dispute_state, 'open');
+  assert.equal((await app.slotCounts(world)).paid, 0);
+  assert.equal(await app.reversalCount('dispute_open'), 1);
+  assert.deepEqual((await app.post(bare('payment.dispute.lost', 'lost'))).json, { result: 'applied' });
+  assert.equal((await app.orderRow('order_TESTnp1')).status, 'charged_back');
+  // The stored fact carries the order id found from the payment id.
+  assert.ok((await app.eventRows()).some(row => row.event_type === 'payment.dispute.created' && row.order_id === 'order_TESTnp1'));
+  // A payment id nobody knows: nothing to attach to, answered orphan, nothing stored.
+  const before = (await app.eventRows()).length;
+  assert.deepEqual((await app.post(bare('payment.dispute.created', 'open', 'pay_TESTunknown', 'disp_TESTnp2'))).json, { result: 'orphan' });
+  assert.equal((await app.eventRows()).length, before);
+  // A payment entity that disagrees with the dispute's payment id stays 400.
+  const mismatch = await app.post(app.stub.signedWebhook('payment.dispute.created', {
+    dispute: { entity: { id: 'disp_TESTnp3', payment_id: 'pay_TESTother', amount: AMOUNT, currency: 'INR', status: 'open' } },
+    payment: { entity: paymentEntity('order_TESTnp1', 'pay_TESTnp1', 'captured') },
+  }));
+  assert.equal(mismatch.status, 400);
+  assert.equal(mismatch.json.error.code, 'WEBHOOK_BODY_INVALID');
+  // A refund still needs its payment entity.
+  const refundWithout = await app.post(app.stub.signedWebhook('refund.processed', { refund: { entity: { id: 'rfnd_TESTnp1', payment_id: 'pay_TESTnp1', amount: 100, currency: 'INR', status: 'processed' } } }));
+  assert.equal(refundWithout.status, 400);
+});
+
+test('two disputes on one payment: the slot stays out while the second is open, even after the first was won (HTTP path)', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'md1');
+  await app.post(disputeHook(app, 'payment.dispute.created', 'md1', { disputeId: 'disp_TESTmd1a' }));
+  await app.post(disputeHook(app, 'payment.dispute.won', 'md1', { disputeId: 'disp_TESTmd1a', status: 'won' }));
+  assert.equal((await app.slotCounts(world)).paid, 1);
+  await app.post(disputeHook(app, 'payment.dispute.created', 'md1', { disputeId: 'disp_TESTmd1b' }));
+  assert.equal((await app.orderRow('order_TESTmd1')).dispute_state, 'open');
+  assert.equal((await app.slotCounts(world)).paid, 0);
+  await app.post(disputeHook(app, 'payment.dispute.lost', 'md1', { disputeId: 'disp_TESTmd1b', status: 'lost_final' }));
+  assert.equal((await app.orderRow('order_TESTmd1')).status, 'charged_back');
+});

@@ -86,6 +86,17 @@ export class PolicySlotRepository {
     return row ? orderOf(row) : null;
   }
 
+  /**
+   * The Razorpay order id a payment id belongs to, or null. Used for dispute webhooks that carry no payment entity. Looks at the order row
+   * first (set once paid), then at any stored fact of that payment that names an order. Payment ids are provider-unique.
+   */
+  async findOrderIdByPaymentId(db, paymentId) {
+    const order = await db.one('SELECT order_id FROM policy_slot_payments WHERE payment_id = ? LIMIT 1', [paymentId]);
+    if (order?.order_id) return order.order_id;
+    const fact = await db.one('SELECT order_id FROM payment_events WHERE payment_id = ? AND order_id IS NOT NULL ORDER BY received_at LIMIT 1', [paymentId]);
+    return fact?.order_id ?? null;
+  }
+
   /** Adds a fact. ON CONFLICT DO NOTHING on either unique key; reports 'inserted' or 'duplicate'. */
   async insertEvent(db, event) {
     const result = await db.run(
