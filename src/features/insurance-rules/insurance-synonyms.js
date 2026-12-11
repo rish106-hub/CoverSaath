@@ -44,6 +44,15 @@ export const LAY_TO_POLICY = Object.freeze([
   [/\b(?:both|two|2|multiple|several)\s+(?:health\s+|insurance\s+)?polic(?:y|ies)\b|\bmore\s+than\s+one\s+(?:health\s+|insurance\s+)?polic(?:y|ies)\b|\banother\s+(?:health\s+|insurance\s+)?policy\b(?!\s+year)/i, 'multiple policies settlement choose balance'],
 ]);
 
+// R29-2: IRDAI Standard Definition "Co-payment" ("the policyholder/insured will bear a specified percentage of the admissible claims amount"), read on
+// the insurer's side. Wording often prints the rule only as that sentence ("Availing treatment in Zone I will have to bear 10% of each and every
+// claim", "shall bear 10% of the admissible claim amount"), with no co-payment word, so a co-payment question never ranked it. A window that prints
+// "bear" followed by a percentage (a number with %, or "specified percentage") is read as co-payment text. Only that shape: the proportionate
+// deduction ratio ("... the eligible rent bears to the rent actually charged", "shall bear a rateable proportion of ..."), "bear such meaning",
+// "bear the cost of ..." and "bear an amount equal to the Deductible" are not. WHY not a question-side 'bear admissible' entry (R28-2, dropped):
+// "bear" and "admissible" are both printed in the proportionate deduction clause, which then outranked the person's own "Co-payment: nil.".
+export const COPAY_SHARE_WORDING = /\bbears?\s+(?:a\s+)?(?:co-?pay(?:ment)?\s+of\s+)?(?:\d{1,3}(?:\.\d{1,2})?\s*%|speci\S{0,3}ed\s+percentage)/i;
+
 /** Extra query words for a question, or an empty string. The question's own terms are the caller's to keep. */
 export function expandLay(question) {
   const text = String(question ?? '');

@@ -140,6 +140,38 @@ export function selectInsurerModelLines({ floorLines, ranked, modelCap, charBudg
   }
   return [...floorLines, ...rankedTaken].slice(0, Math.max(modelCap, floorLines.length));
 }
+/**
+ * R29-2: a wait-list row that prints the question's row topic (linesFor sets waitRow to that word, with the row's wait lead-in) is sent when no sent
+ * line prints that word: short same-topic lines that fill the budget first must not push out the row that ties the condition to its wait. It never raises the limits:
+ * room is made by dropping the lowest ranked sent lines that are not kept lines (floor and admission lines), not the T9 best line and not the lead;
+ * the lead (when not already sent) and the row are added at the end. If they still do not fit within modelCap lines and charBudget characters,
+ * nothing changes. Pure.
+ */
+export function keepWaitRow({ lines, ranked, keep = [], modelCap, charBudget, minScore }) {
+  const lineKey = item => `${item.chunkId}|${item.line}`;
+  const best = ranked.find(item => typeof item.waitRow === 'string' && item.score > minScore);
+  // Only a gap is filled: when any sent line already prints the row topic, nothing changes.
+  if (!best || keep.length >= modelCap || lines.some(item => contentTerms(item.line).includes(best.waitRow))) return lines;
+  const sentKeys = new Set(lines.map(lineKey));
+  const lead = best.lead ? (ranked.find(item => lineKey(item) === lineKey(best.lead)) ?? best.lead) : null;
+  const adds = [...(lead && !sentKeys.has(lineKey(lead)) ? [lead] : []), best];
+  const t9 = ranked.find(item => item.floor === true && item.score > minScore);
+  const fixed = new Set([...keep, ...(t9 ? [t9] : []), ...(lead ? [lead] : [])].map(lineKey));
+  const rankOf = new Map(ranked.map((item, index) => [lineKey(item), index]));
+  const droppable = lines.filter(item => !fixed.has(lineKey(item)) && rankOf.has(lineKey(item))).sort((a, b) => rankOf.get(lineKey(b)) - rankOf.get(lineKey(a)));
+  const addChars = adds.reduce((sum, item) => sum + item.line.length, 0);
+  let count = lines.length;
+  let chars = lines.reduce((sum, item) => sum + item.line.length, 0);
+  const dropped = new Set();
+  for (const item of droppable) {
+    if (count + adds.length <= modelCap && chars + addChars <= charBudget) break;
+    dropped.add(lineKey(item));
+    count -= 1;
+    chars -= item.line.length;
+  }
+  if (count + adds.length > modelCap || chars + addChars > charBudget) return lines;
+  return [...lines.filter(item => !dropped.has(lineKey(item))), ...adds];
+}
 const WORDING_WAIT_RESERVE_MS = 12000;
 // T3.8e (M2 run): the turn deadline is 25 s but one model call may run 30 s, so a slow call used to time the whole turn out while a code answer was
 // ready. The router gets its own short budget, and an answer call must stop this long before the turn deadline so the code answer can still be served.
@@ -1466,6 +1498,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let admissionLines = [];
             let admissionFallback = false;
             let insurerModelLines = [];
+            let insurerRanked = [];
             const insurerSearched = !digestAnswer && Boolean(insurerWording) && mayReadFacts && !codeFullyAnswers && !awaitingPlan && holdingLines.length === 0
               && (contentTerms(asked).length > 0 || generalExclusion) && context.holdingIds.length > 0;
             // Chat sync point (2026-11-24): the insurer's wording is where most terms live, so a wording question on a holding whose
@@ -1517,6 +1550,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
               const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: [insurerQuestion, layTerms, overCap ? OVER_CAP_RANKED_TERMS : ''].filter(Boolean).join(' '), rawQuestion: message, topicQuestion: insurerQuestion, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
               insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
+              insurerRanked = ranked;
             }
             // #393 F3: admission focus.
             if (env.CHAT_ADMISSION_FOCUS_ENABLED === 'true' && insurerSearched && !wordingPending && !wordingUnavailable && intent !== 'procedure_planning' && !medicalSmuggled(declineMessage) && isAdmissionCoverageAsk(declineMessage)) {
@@ -1528,6 +1562,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const { modelCap } = insurerBudgetFromEnv(env);
                 insurerModelLines = [...admissionLines.filter(item => !insurerModelLines.some(other => other.line === item.line)), ...insurerModelLines].slice(0, Math.max(modelCap, 1));
               }
+            }
+            // R29-2: after the selection and the admission merge, a wait-list row of the question's row topic and its lead are kept inside the same limits.
+            if (insurerRanked.length > 0) {
+              const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
+              insurerModelLines = keepWaitRow({ lines: insurerModelLines, ranked: insurerRanked, keep: [...insurerLines, ...admissionLines], modelCap, charBudget, minScore });
             }
 
             // Off: the meta event stays here, byte-identical. On: it is sent once the digest step and any fallback call are done, so it can
