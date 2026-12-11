@@ -245,6 +245,10 @@ export function sentenceWindows(text, { max = WINDOW_MAX } = {}) {
 const ROLE_MODAL = String.raw`(?:who|may|shall|can|cannot|must|will|should|would|could|needs?\s+to|wish(?:es)?\s+to|opts?|chooses?|requests?|fails?|desires?|ports?|cancels?|renews?|seeks?|gives?|submits?|notif(?:y|ies)|intimates?|pays?|receives?)\b`;
 const ROLE_COPULA = String.raw`(?:(?:is|are)\s+(?:not\s+)?(?:required|entitled|liable|eligible|obliged|responsible|deemed|allowed|permitted|advised|free|bound)|(?:has|have)\s+(?:the\s+(?:right|option)|to))\b`;
 const WORDING_ROLE = new RegExp(String.raw`(?<![Nn]ame\s*of\s*(?:the\s*)?)\b(?:[Tt]he|[Aa]n?|[Aa]ny|[Ee]ach|[Ee]very|[Ss]uch|[Tt]hat|[Tt]his|[Ss]aid)\s+[Pp]olicy\s*-?\s*[Hh]olders?\s+(?=(?:(?:also|then|only|not|first)\s+)?(?:${ROLE_MODAL}|${ROLE_COPULA}))`, 'gu');
+// R29-1: the same role printed as a slash pair ("the policy holder/insured person shall bear ...", "the Policyholder / Insured Person shall ...").
+// Ranked model-input windows only (scheduleRefs), the same value-near test applies, and the pair is masked whole, so a bare "policy holder" label
+// (a schedule row "Policy holder / Insured Person: <name>" has no rule verb after it) still blocks the line.
+const WORDING_ROLE_PAIR = new RegExp(String.raw`(?<![Nn]ame\s*of\s*(?:the\s*)?)\b(?:[Tt]he|[Aa]n?|[Aa]ny|[Ee]ach|[Ee]very|[Ss]uch|[Tt]hat|[Tt]his|[Ss]aid)\s+[Pp]olicy\s*-?\s*[Hh]olders?\s*\/\s*[Ii]nsured\s+[Pp]ersons?\s+(?=(?:(?:also|then|only|not|first)\s+)?(?:${ROLE_MODAL}|${ROLE_COPULA}))`, 'gu');
 const ROLE_NEAR = 60;
 const NEAR_DIGITS = /\d(?:[\s\-/.]?\d){3,}/u;
 const NEAR_EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.\p{L}{2,}/u;
@@ -300,11 +304,12 @@ export function maskScheduleReferences(line) {
 export function insurerWindowBlocked(line, { scheduleRefs = false } = {}) {
   if (INSURER_SCHEDULE.test(scheduleRefs ? maskScheduleReferences(line) : line)) return true;
   let valueNear = false;
-  const masked = line.replace(WORDING_ROLE, (phrase, offset) => {
-    const around = `${line.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${line.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`;
+  const maskRole = (text, role) => text.replace(role, (phrase, offset) => {
+    const around = `${text.slice(Math.max(0, offset - ROLE_NEAR), offset)} ${text.slice(offset + phrase.length, offset + phrase.length + ROLE_NEAR)}`;
     if (valueShapedNear(around)) valueNear = true;
     return ' ';
   });
+  const masked = maskRole(scheduleRefs ? maskRole(line, WORDING_ROLE_PAIR) : line, WORDING_ROLE);
   return valueNear || INSURER_LABEL.test(masked);
 }
 

@@ -169,6 +169,16 @@ function waitChunks(waitLine, leadLine, items) {
   chunks.push(text);
   return chunks;
 }
+// R29-1: a two-column "List of" table is read row by row, so one line prints two numbered items ("1. Any type gastrointestinal ulcers 2. Cataracts").
+// The list's numbering continues from the last label of the line that counts up by one from its first ("1." then "2."), so "3." on the next line is
+// in sequence. A number that does not count up by one (a dose, a clause reference) ends the chain.
+const INLINE_NUMBER = /(?:^|\s)(\d{1,2})\.(?!\d)(?=\s|$)/g;
+function lastInlineNumber(line, first) {
+  let last = first;
+  for (const [, n] of String(line).matchAll(INLINE_NUMBER)) { if (Number(n) === last + 1) last += 1; }
+  return last;
+}
+const captionOf = (line, leadTerms) => { const terms = contentTerms(line); return terms.length >= 2 && !/[:;.]\s*$/.test(line) && terms.every(term => leadTerms.includes(term)); };
 const isHeadingWindow = line => HEADING.test(line) && line.split(/\s+/).length <= 9 && !/[.;]\s*$/.test(line);
 function otherPlanNames(line, productWords) {
   const names = [];
@@ -269,8 +279,12 @@ function rankedPack(key, body) {
     const lastRow = list?.rows.at(-1);
     const wrapped = numberedList && lastRow !== undefined && kind === null && !match(lastRow.line) && labelKind(lastRow.line) !== null && /:\s*$/.test(lastRow.line) && !LEAD_IN.test(line.replace(/:\s*$/, ''));
     const isRow = list !== null && hit.page === list.lead.page && !sibling && !outOfSequence && (kind !== null || short || wrapped || (list.rows.length === 0 && /\btable\b/i.test(list.lead.line)));
-    if (isRow && !(kind !== null && !short && LEAD_IN.test(line))) { list.rows.push(hit); if (rowNumber !== null) list.lastNumber = Number(rowNumber[1]); }
-    else flushBlock();
+    // R29-1: a "List of" table can print its caption again under the lead-in ("e) List of specific diseases/ procedures is as below:" then
+    // "List of specific diseases/ procedures"). That caption line (unlabelled, same page, before any row, every term already in the lead) is not a
+    // row and does not close the list; it stays a window as before.
+    const caption = list !== null && list.listOf === true && list.rows.length === 0 && kind === null && hit.page === list.lead.page && captionOf(line, list.terms);
+    if (isRow && !(kind !== null && !short && LEAD_IN.test(line))) { list.rows.push(hit); if (rowNumber !== null) list.lastNumber = list.listOf === true ? lastInlineNumber(line, Number(rowNumber[1])) : Number(rowNumber[1]); }
+    else if (!caption) flushBlock();
     const inList = list !== null;
     const planNames = otherPlanNames(line, productWords);
     const conditional = (inList && list.conditional) || heading?.addOn === true || ADD_ON.test(line) || planNames.length > 0 || (optional !== null && OPTIONAL_DEICTIC.test(line));
