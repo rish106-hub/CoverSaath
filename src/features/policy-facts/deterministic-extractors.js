@@ -1,6 +1,8 @@
 // Deterministic fact extraction over sectioned document chunks. No model, no provider call, no I/O.
 // A fact is read only from a printed line of the form "Label: value", a table row "Label | value | Label | value ...", a two-row
 // table whose first row holds only labels and whose single second row holds the values, or a fixed sentence (premium certificate).
+// A policy period printed as label + dates with no separator, or across two lines, and the premium certificate sentence are read
+// over the whole chunk text (readChunkPhrases).
 // The label decides the fact type, the normaliser (normalisers.js) decides the value, and the printed cells are the quote. A label
 // on one line and its value on the next (outside a table), and anything a regular expression cannot read are NOT read here: they
 // are left to the model path or stay unread. Nothing is guessed: an unreadable value gives no fact, and two different printed values for the
@@ -123,16 +125,40 @@ const MEMBER_LINE = /\b(?:self|spouse|child|son|daughter|father|mother|member\s*
 const NOT_MEMBER_AGE = /waiting|period|term|renew|since|policy|premium|cover|tenure/i;
 
 /** One candidate per (fact type, scope) occurrence: { factType, scopeKey, value, raw, quote, page, blockIndex, clauseId }. */
-// Premium certificates print the amount received in a sentence ("received an amount of ₹ 47,313 towards premium").
-const PREMIUM_SENTENCE = /(?:received\s+(?:an\s+)?amount\s+of|amount\s+of)\s+(?:₹|rs\.?|inr)\s*[0-9][0-9,]*(?:\.\d{1,2})?\s+towards\s+(?:the\s+)?premium/i;
+// Premium certificates print the amount received in a sentence ("received an amount of ₹ 17,000 towards premium"). Read over the
+// whole chunk text, so a sentence the OCR wrapped onto two lines, an amount printed in bold (markdown ** or __) and a "/-" suffix are
+// still read. The quote is the matched text, a literal piece of the chunk.
+const PREMIUM_SENTENCE = /(?:received\s+(?:an\s+)?amount\s+of|amount\s+of)\s+(?:\*\*|__)?\s*(?:₹|rs\.?|inr)\s*[0-9][0-9,]*(?:\.\d{1,2})?(?:\s*\/-)?\s*(?:\*\*|__)?\s+towards\s+(?:the\s+)?premium/gi;
+
+// A policy period printed as its label followed directly by two dates, with no ":" or " | " between label and value, or with the
+// label on one line and the dates on the next ("Period of Insurance From 01-04-2026 10:00 AM to 31-03-2027 Midnight"). Read over the
+// whole chunk text, so a line longer than maxLineChars and a label and value inside one table cell are read too. A label followed by
+// any other word ("Period of Insurance as stated in the Policy Schedule", "Period of Insurance is from ...") is not this shape, and
+// neither is a label after "previous", "prior", "expiring", "last", "old", "earlier" or "past" (a renewal schedule prints the old period).
+const PERIOD_DATE = '(?:\\d{4}-\\d{2}-\\d{2}|\\d{1,2}[/-]\\d{1,2}[/-]\\d{4}|\\d{1,2}(?:st|nd|rd|th)?[\\s-](?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\\.?,?[\\s-]\\d{4})';
+const PERIOD_TIME = '(?:\\s*(?:\\d{1,2}[:.]\\d{2}(?:[:.]\\d{2})?\\s*(?:hrs?\\.?|hours)?\\s*(?:am|pm)?|mid\\s?-?night|noon)(?:\\s*hrs?\\.?)?)?';
+const PERIOD_LABEL = '(?:policy\\s+period|period\\s+of\\s+(?:insurance|cover|policy)|insurance\\s+period)';
+// The label either starts its own line and the dates open the next line, or the dates follow on the same line (after an optional
+// ":" or " | "). A label that ends one table row never pairs with dates that open the next row.
+const PERIOD_PHRASE = new RegExp(`(?:(?<=^|\\n)[ \\t]*${PERIOD_LABEL}[ \\t]*:?[ \\t]*\\n[ \\t]*|(?<![a-z])(?<!(?:previous|prior|expiring|last|old|earlier|past)\\s+)${PERIOD_LABEL}[ \\t]*(?:[:|][ \\t]*)?)(?:from\\s+)?${PERIOD_DATE}${PERIOD_TIME}\\s*(?:to|till|until|upto|up\\s+to|-|–)\\s*${PERIOD_DATE}${PERIOD_TIME}`, 'gi');
+
+// Chunk-level readings: the premium sentence always; the period phrase only when no line of the chunk already gave a policy_period
+// candidate, so a "Label | value" row keeps its tight quote as the only evidence.
+function readChunkPhrases({ chunk, add, hadPeriod }) {
+  const base = { page: chunk.page, blockIndex: chunk.blockIndexes?.[0] ?? null, clauseId: chunk.id ?? null };
+  for (const match of chunk.text.matchAll(PREMIUM_SENTENCE)) {
+    const values = valuesIn('money', match[0]);
+    if (values.length === 1) add({ factType: 'premium_total', scopeKey: '', value: values[0], raw: match[0], quote: match[0], ...base });
+  }
+  if (hadPeriod) return;
+  for (const match of chunk.text.matchAll(PERIOD_PHRASE)) {
+    const values = valuesIn('date_range', match[0]);
+    if (values.length === 1) add({ factType: 'policy_period', scopeKey: '', value: values[0], raw: match[0], quote: match[0], ...base });
+  }
+}
 
 function readLine({ line, chunk, add, pairs = null }) {
   const base = { page: chunk.page, blockIndex: chunk.blockIndexes?.[0] ?? null, clauseId: chunk.id ?? null };
-  const sentence = PREMIUM_SENTENCE.exec(line);
-  if (sentence) {
-    const values = valuesIn('money', sentence[0]);
-    if (values.length === 1) add({ factType: 'premium_total', scopeKey: '', value: values[0], raw: sentence[0], quote: sentence[0], ...base });
-  }
   const split = splitLine(line);
   // A row with no labelled cell may still be a "Label: value" line that holds a pipe in its value: read it the old way.
   const rows = pairs ?? (line.includes(' | ') ? rowPairs(line) : []);
@@ -220,6 +246,7 @@ export function extractFacts(chunks) {
   for (const chunk of (Array.isArray(chunks) ? chunks : []).slice(0, EXTRACTION_LIMITS.maxChunks)) {
     if (!chunk || typeof chunk.text !== 'string') continue;
     const chunkLines = chunk.text.split('\n').map(raw => raw.trim());
+    const before = found.length;
     for (const [index, line] of chunkLines.entries()) {
       if (!line || line.length > EXTRACTION_LIMITS.maxLineChars) continue;
       lines += 1;
@@ -229,6 +256,7 @@ export function extractFacts(chunks) {
       if (pairs) readLine({ line: chunkLines[index + 1], chunk, add: candidate => { if (!candidate.memberAge && candidate.factType !== 'premium_total') found.push(candidate); }, pairs });
     }
     if (truncated) break;
+    readChunkPhrases({ chunk, add: candidate => found.push(candidate), hadPeriod: found.slice(before).some(candidate => candidate.factType === 'policy_period') });
   }
 
   // Members are numbered in reading order, one scope per member.
