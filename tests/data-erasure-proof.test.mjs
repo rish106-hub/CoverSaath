@@ -104,11 +104,16 @@ test('household erasure: nothing left but content-free tombstones; other househo
     households: 1, household_members: 2, consent_grants: 1, service_cases: 1, workflow_runs: 1, document_uploads: 1, ocr_jobs: 1, source_pages: 1,
     policies: 1, evidence_facts: 2, coverage_parameter_records: 1, coverage_parameter_observations: 1, coverage_parameter_registry_pins: 1,
     policy_structuring_runs: 1, policy_structuring_jobs: 1, proposed_parameters: 1, retention_records: 2, audit_events: residue.audit_events,
+    // Payment records are kept for the legal retention period (migration 093): the order without its adult link, and its one fact.
+    policy_slot_payments: 1, payment_events: 1,
   });
   // 4. ... and every residual row is content-free.
   const none = async (sql, params = []) => assert.equal(Number((await db.one(`SELECT count(*) AS n FROM ${sql}`, params)).n), 0, sql);
   await none(`households WHERE id = ? AND (display_name <> ? OR status <> 'closed')`, [a.household, ERASED_NAME]);
   await none(`household_members WHERE household_id = ? AND (display_name <> ? OR relationship_label IS NOT NULL OR relationship IS NOT NULL OR aliases IS NOT NULL OR date_of_birth IS NOT NULL)`, [a.household, ERASED_NAME]);
+  // The retained payment order names no adult, is stamped as erased and carries a retention date; its fact is untouched (ids, amount, enums).
+  await none(`policy_slot_payments WHERE household_id = ? AND (adult_id IS NOT NULL OR erased_at IS NULL OR retain_until IS NULL)`, [a.household]);
+  assert.equal(Number((await db.one(`SELECT count(*) AS n FROM payment_events WHERE household_id = ? AND order_row_id = ?`, [a.household, `pslot-a`])).n), 1);
   await none(`consent_grants WHERE household_id = ? AND revoked_at IS NULL`, [a.household]);
   await none(`service_cases WHERE household_id = ? AND (status <> 'closed' OR subject_member_id IS NOT NULL OR stated_estimate_minor IS NOT NULL OR currency IS NOT NULL OR trigger_type <> 'user_requested_review' OR policy_type <> 'other')`, [a.household]);
   await none(`workflow_runs WHERE case_id = ? AND input_json IS NOT NULL`, [a.case]);

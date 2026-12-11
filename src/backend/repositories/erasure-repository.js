@@ -212,10 +212,11 @@ export class ErasureRepository {
       await this.#count(ctx, 'analyticsOutbox', 'DELETE FROM analytics_outbox WHERE household_id = ?', [householdId]);
       // NPS prompt state (migration 082): a counter, two timestamps and a closed outcome per adult; the score itself is never stored.
       await this.#count(ctx, 'chatNpsPrompts', 'DELETE FROM chat_nps_prompts WHERE household_id = ?', [householdId]);
-      // Paid policy slots (migration 067): order and payment ids only, deleted with the household (data-lifecycle.js).
-      // Payment facts point at the order row, so they go first (migration 075). Orphan events (NULL household_id) match nothing here.
-      await this.#count(ctx, 'paymentEvents', 'DELETE FROM payment_events WHERE household_id = ?', [householdId]);
-      await this.#count(ctx, 'policySlotPayments', 'DELETE FROM policy_slot_payments WHERE household_id = ?', [householdId]);
+      // Paid policy slots (migrations 067, 075, 093): order and payment ids and the amount only. They are NOT deleted: the company must keep a
+      // record of money it captured. The order is detached from the adult and stamped erased_at; a trigger computes retain_until (financial
+      // year end plus 8 years if paid, 30 days if not) and refuses deletion before then. payment_events stay as they are (ids, amounts and
+      // closed enums, append-only); both go with the retention sweep. FOR LEGAL REVIEW: retention period.
+      await this.#count(ctx, 'paymentOrdersRetained', 'UPDATE policy_slot_payments SET erased_at = ?, adult_id = NULL, updated_at = ? WHERE household_id = ? AND erased_at IS NULL', [at, at, householdId]);
       await this.#count(ctx, 'catalogueReviews', 'DELETE FROM catalogue_reviews WHERE household_id = ?', [householdId]);
       await this.#count(ctx, 'catalogueReviewerGrants', 'DELETE FROM catalogue_reviewer_grants WHERE household_id = ?', [householdId]);
       await this.#count(ctx, 'policyLinks', 'DELETE FROM policy_members WHERE policy_id IN (SELECT id FROM policies WHERE household_id = ?)', [householdId]);

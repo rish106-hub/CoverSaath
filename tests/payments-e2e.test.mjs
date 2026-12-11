@@ -85,7 +85,7 @@ async function startApp(t) {
   return { db, stub, handle, send };
 }
 
-test('e2e: a household buys a policy slot, uploads a second policy, and leaves no payment row after erasure', opts, async t => {
+test('e2e: a household buys a policy slot, uploads a second policy, and its payment record is kept, detached, after erasure', opts, async t => {
   const app = await startApp(t);
   const { send, stub, db } = app;
   const countRows = async (table, householdId) => Number((await db.one(`SELECT count(*) AS n FROM ${table} WHERE household_id = ?`, [householdId])).n);
@@ -160,19 +160,20 @@ test('e2e: a household buys a policy slot, uploads a second policy, and leaves n
   assert.ok(await countRows('payment_events', householdId) >= 1);
   assert.equal(await countRows('policy_slot_payments', householdId), 1);
 
-  // 5. Household erasure leaves no payment row for the household.
+  // 5. Household erasure keeps the payment record (migration 093): detached from the adult, stamped, with a retention date.
+  const eventsBefore = await countRows('payment_events', householdId);
   const erased = await send('POST', `/api/v1/households/${householdId}/erasure`, { token, json: { confirm: householdId } });
   assert.ok([200, 202].includes(erased.status), erased.text);
-  assert.equal(await countRows('payment_events', householdId), 0);
-  assert.equal(await countRows('policy_slot_payments', householdId), 0);
+  assert.equal(await countRows('payment_events', householdId), eventsBefore);
+  assert.equal(await countRows('policy_slot_payments', householdId), 1);
+  const kept = await db.one('SELECT adult_id, erased_at, retain_until FROM policy_slot_payments WHERE household_id = ?', [householdId]);
+  assert.equal(kept.adult_id, null);
+  assert.ok(kept.erased_at);
+  assert.ok(kept.retain_until);
 
-  // 6. The replayed body no longer matches an order: it is kept as an orphan with no household link.
+  // 6. The replayed body is still a duplicate: the retained fact dedupes it, so no orphan is created.
   const replayed = await deliver();
   assert.equal(replayed.status, 200);
-  assert.deepEqual(replayed.json, { result: 'orphan' });
-  assert.equal(await countRows('payment_events', householdId), 0);
-  // Nothing of the erased household survives as an orphan except the one replayed webhook step 6 just created (same provider event id).
-  const orphans = await db.many('SELECT provider_event_id, order_id, payment_id FROM payment_events WHERE household_id IS NULL');
-  const touching = orphans.filter(row => row.order_id === order.json.orderId || row.payment_id === paid.paymentId);
-  assert.deepEqual(touching.map(row => row.provider_event_id), [hook.headers['x-razorpay-event-id']]);
+  assert.deepEqual(replayed.json, { result: 'duplicate' });
+  assert.equal(await countRows('payment_events', householdId), eventsBefore);
 });
