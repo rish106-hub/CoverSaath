@@ -1,4 +1,4 @@
-// Tests for the pure payment status derivation: all four statuses,
+// Tests for the pure payment status derivation: every status including refunded and charged_back (migration 094),
 // order-independence over every permutation of the facts, and a rank that never falls.
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -36,10 +36,16 @@ function permutations(items) {
 }
 
 test('ranks and transitions match and hold no extra status', () => {
-  assert.deepEqual({ ...PAYMENT_STATUS_RANK }, { created: 0, attempted: 0, failed: 0, paid: 1 });
+  assert.deepEqual({ ...PAYMENT_STATUS_RANK }, { created: 0, attempted: 0, failed: 0, paid: 1, refunded: 2, charged_back: 2 });
   assert.ok(Object.isFrozen(ALLOWED_TRANSITIONS));
-  assert.deepEqual([...ALLOWED_TRANSITIONS.paid], []);
-  assert.deepEqual(Object.keys(ALLOWED_TRANSITIONS).sort(), ['attempted', 'created', 'failed', 'paid']);
+  assert.deepEqual([...ALLOWED_TRANSITIONS.paid], ['refunded', 'charged_back']);
+  assert.deepEqual([...ALLOWED_TRANSITIONS.refunded], []);
+  assert.deepEqual([...ALLOWED_TRANSITIONS.charged_back], []);
+  assert.deepEqual(Object.keys(ALLOWED_TRANSITIONS).sort(), ['attempted', 'charged_back', 'created', 'failed', 'paid', 'refunded']);
+  // Every transition goes forward in rank or sideways inside the unpaid rank; none ever lowers it.
+  for (const [from, targets] of Object.entries(ALLOWED_TRANSITIONS)) {
+    for (const to of targets) assert.ok(PAYMENT_STATUS_RANK[to] >= PAYMENT_STATUS_RANK[from], `${from} -> ${to}`);
+  }
 });
 
 test('each of the four statuses is reached', () => {
@@ -163,10 +169,186 @@ test('stored paymentId is kept even when an earlier capture arrives later', () =
   assert.deepEqual(result.extraCaptures, [{ paymentId: 'pay_TEST1', amountPaise: 19900 }]);
 });
 
-test('result carries exactly the seven documented keys', () => {
+test('result carries exactly the ten documented keys', () => {
   const result = derivePaymentStatus({ order: OPEN_ORDER, facts: [] });
   assert.deepEqual(
     Object.keys(result).sort(),
-    ['attemptedAt', 'extraCaptures', 'mismatched', 'paidAt', 'paymentId', 'rank', 'status'],
+    ['attemptedAt', 'disputeState', 'extraCaptures', 'mismatched', 'paidAt', 'paymentId', 'rank', 'refundedPaise', 'reversedAt', 'status'],
   );
+  assert.equal(result.refundedPaise, 0);
+  assert.equal(result.disputeState, null);
+  assert.equal(result.reversedAt, null);
+});
+
+// ---- Refund, dispute and chargeback facts (migration 094) ----
+
+const capture = fact('payment.captured', 'captured', 1);
+const refund = (refundId, amountPaise, minute, overrides = {}) => fact('refund.processed', 'processed', minute, { providerObjectId: refundId, amountPaise, ...overrides });
+const dispute = (eventType, providerStatus, minute, overrides = {}) => fact(eventType, providerStatus, minute, { providerObjectId: 'disp_TEST1', ...overrides });
+const derive = facts => derivePaymentStatus({ order: OPEN_ORDER, facts });
+
+test('S1: a full refund of the paid payment makes the order refunded at rank 2', () => {
+  const result = derive([capture, refund('rfnd_TEST1', 19900, 5)]);
+  assert.equal(result.status, 'refunded');
+  assert.equal(result.rank, 2);
+  assert.equal(result.refundedPaise, 19900);
+  assert.equal(result.reversedAt, '2026-11-27T10:05:00Z');
+  assert.equal(result.paymentId, 'pay_TEST1');
+});
+
+test('S2: a partial refund keeps the order paid and records the amount', () => {
+  const result = derive([capture, refund('rfnd_TEST1', 9900, 5)]);
+  assert.equal(result.status, 'paid');
+  assert.equal(result.rank, 1);
+  assert.equal(result.refundedPaise, 9900);
+  assert.equal(result.reversedAt, null);
+});
+
+test('S6: the same refund id twice counts once; two different refunds of 9950 add up to refunded', () => {
+  const once = derive([capture, refund('rfnd_TEST1', 9950, 5), refund('rfnd_TEST1', 9950, 6, { providerEventId: 'evt_other' })]);
+  assert.equal(once.status, 'paid');
+  assert.equal(once.refundedPaise, 9950);
+  const twice = derive([capture, refund('rfnd_TEST1', 9950, 5), refund('rfnd_TEST2', 9950, 6)]);
+  assert.equal(twice.status, 'refunded');
+  assert.equal(twice.refundedPaise, 19900);
+  assert.equal(twice.reversedAt, '2026-11-27T10:05:00Z');
+});
+
+test('S3: a refund of another (extra capture) payment id changes nothing', () => {
+  const extra = fact('payment.captured', 'captured', 2, { n: 2 });
+  const result = derive([capture, extra, refund('rfnd_TEST9', 19900, 5, { paymentId: 'pay_TEST2' })]);
+  assert.equal(result.status, 'paid');
+  assert.equal(result.refundedPaise, 0);
+});
+
+test('refund facts that are not a processed refund of captured money are recorded but never count', () => {
+  const ignored = [
+    fact('refund.created', 'created', 5, { providerObjectId: 'rfnd_TEST1', amountPaise: 19900 }),
+    fact('refund.failed', 'failed', 5, { providerObjectId: 'rfnd_TEST2', amountPaise: 19900 }),
+    fact('refund.speed_changed', 'processed', 5, { providerObjectId: 'rfnd_TEST3', amountPaise: 19900 }),
+    refund('rfnd_TEST4', 19900, 5, { providerStatus: 'uncaptured' }),
+    refund('rfnd_TEST5', 19900, 5, { providerStatus: 'some_new_status' }),
+  ];
+  const result = derive([capture, ...ignored]);
+  assert.equal(result.status, 'paid');
+  assert.equal(result.refundedPaise, 0);
+});
+
+test('S4: an open dispute is recorded as open; a won dispute is won and the order stays paid', () => {
+  const open = derive([capture, dispute('payment.dispute.created', 'open', 5)]);
+  assert.equal(open.status, 'paid');
+  assert.equal(open.disputeState, 'open');
+  for (const [eventType, status] of [['payment.dispute.under_review', 'under_review'], ['payment.dispute.action_required', 'open']]) {
+    assert.equal(derive([capture, dispute(eventType, status, 5)]).disputeState, 'open', eventType);
+  }
+  const won = derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.won', 'won', 6)]);
+  assert.equal(won.status, 'paid');
+  assert.equal(won.disputeState, 'won');
+  assert.equal(won.reversedAt, null);
+});
+
+test('S5: a lost dispute makes the order charged_back in either arrival order', () => {
+  const created = dispute('payment.dispute.created', 'open', 5);
+  const lost = dispute('payment.dispute.lost', 'lost', 6);
+  const forward = derive([capture, created, lost]);
+  const reverse = derive([capture, lost, created]);
+  assert.deepEqual(forward, reverse);
+  assert.equal(forward.status, 'charged_back');
+  assert.equal(forward.rank, 2);
+  assert.equal(forward.disputeState, 'lost');
+  assert.equal(forward.reversedAt, '2026-11-27T10:06:00Z');
+});
+
+test('a dispute closed as lost is a chargeback; closed without a lost outcome keeps the slot', () => {
+  const closedLost = derive([capture, dispute('payment.dispute.closed', 'lost', 6)]);
+  assert.equal(closedLost.status, 'charged_back');
+  assert.equal(closedLost.disputeState, 'lost');
+  const closed = derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.closed', 'closed', 6)]);
+  assert.equal(closed.status, 'paid');
+  assert.equal(closed.disputeState, 'closed', 'created then closed without a loss ends closed and keeps the slot');
+  for (const ordered of permutations([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.closed', 'closed', 6)])) {
+    assert.equal(derive(ordered).disputeState, 'closed');
+  }
+  const onlyClosed = derive([capture, dispute('payment.dispute.closed', 'closed', 6)]);
+  assert.equal(onlyClosed.status, 'paid');
+  assert.equal(onlyClosed.disputeState, 'closed');
+});
+
+test('a dispute fact with an unknown status is stored but never changes state, unless the lost, won or closed event itself decides', () => {
+  const result = derive([capture, dispute('payment.dispute.created', 'brand_new_status', 5), dispute('payment.dispute.under_review', 'brand_new_status', 6)]);
+  assert.equal(result.status, 'paid');
+  assert.equal(result.disputeState, null);
+  // The event type decides the outcome even when the status text is not one we know.
+  const lost = derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.lost', 'lost_final', 6)]);
+  assert.equal(lost.status, 'charged_back');
+  assert.equal(lost.disputeState, 'lost');
+  assert.equal(derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.won', 'won_final', 6)]).disputeState, 'won');
+  assert.equal(derive([capture, dispute('payment.dispute.created', 'open', 5), dispute('payment.dispute.closed', 'closed_final', 6)]).disputeState, 'closed');
+});
+
+test('several disputes on one payment settle per dispute id: any lost, else any open, else won, else closed', () => {
+  const one = (eventType, status, minute) => dispute(eventType, status, minute, { providerObjectId: 'disp_TEST1' });
+  const two = (eventType, status, minute) => dispute(eventType, status, minute, { providerObjectId: 'disp_TEST2' });
+  const cases = [
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.won', 'won', 6), two('payment.dispute.created', 'open', 7)], 'open'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.closed', 'closed', 6), two('payment.dispute.created', 'open', 7)], 'open'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.won', 'won', 6), two('payment.dispute.created', 'open', 7), two('payment.dispute.closed', 'closed', 8)], 'won'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.closed', 'closed', 6), two('payment.dispute.created', 'open', 7), two('payment.dispute.closed', 'closed', 8)], 'closed'],
+    [[one('payment.dispute.created', 'open', 5), one('payment.dispute.won', 'won', 6), two('payment.dispute.created', 'open', 7), two('payment.dispute.lost', 'lost', 8)], 'lost'],
+  ];
+  for (const [facts, expected] of cases) {
+    for (const ordered of permutations([capture, ...facts])) assert.equal(derive(ordered).disputeState, expected, expected);
+  }
+  // Lost wins over a later win on the same dispute id (no restore).
+  assert.equal(derive([capture, one('payment.dispute.lost', 'lost', 5), one('payment.dispute.won', 'won', 6)]).status, 'charged_back');
+});
+
+test('a full refund after a lost dispute (or before) ends charged_back; the dispute decides', () => {
+  const facts = [capture, refund('rfnd_TEST1', 19900, 5), dispute('payment.dispute.lost', 'lost', 6)];
+  for (const ordered of permutations(facts)) assert.equal(derive(ordered).status, 'charged_back');
+});
+
+test('S7: refund and dispute facts on an unpaid order change nothing, including a failed status', () => {
+  const base = derive([fact('payment.authorized', 'authorized', 1)]);
+  for (const reversal of [
+    refund('rfnd_TEST1', 19900, 5),
+    refund('rfnd_TEST2', 19900, 5, { providerStatus: 'failed' }),
+    dispute('payment.dispute.created', 'open', 5),
+    dispute('payment.dispute.lost', 'lost', 5),
+    dispute('payment.dispute.created', 'failed', 5),
+  ]) {
+    const result = derive([fact('payment.authorized', 'authorized', 1), reversal]);
+    assert.equal(result.status, base.status);
+    assert.equal(result.attemptedAt, base.attemptedAt);
+    assert.equal(result.refundedPaise, 0);
+    assert.equal(result.disputeState, null);
+  }
+  // With no payment fact at all the order stays created: a reversal fact never makes it attempted or failed.
+  assert.equal(derive([refund('rfnd_TEST1', 19900, 5, { providerStatus: 'failed' })]).status, 'created');
+  assert.equal(derive([dispute('payment.dispute.created', 'failed', 5)]).attemptedAt, null);
+});
+
+test('S8: any arrival order of capture, refund and dispute facts gives the same result', () => {
+  const facts = [capture, refund('rfnd_TEST1', 9950, 5), refund('rfnd_TEST2', 9950, 6), dispute('payment.dispute.created', 'open', 7), dispute('payment.dispute.won', 'won', 8)];
+  const expected = derive(facts);
+  assert.equal(expected.status, 'refunded');
+  for (const ordered of permutations(facts)) assert.deepEqual(derive(ordered), expected);
+});
+
+test('reversal facts never count as captures, mismatches or extra captures', () => {
+  const result = derive([capture, refund('rfnd_TEST1', 5000, 5, { amountPaise: 5000 }), dispute('payment.dispute.created', 'open', 6, { amountPaise: 1 })]);
+  assert.deepEqual(result.mismatched, []);
+  assert.deepEqual(result.extraCaptures, []);
+});
+
+test('adding a reversal fact never lowers the rank', () => {
+  const pool = [capture, refund('rfnd_TEST1', 9950, 5), refund('rfnd_TEST2', 9950, 6), dispute('payment.dispute.created', 'open', 7), dispute('payment.dispute.lost', 'lost', 8)];
+  for (const ordered of permutations(pool)) {
+    let previousRank = 0;
+    for (let count = 0; count <= ordered.length; count += 1) {
+      const { rank } = derive(ordered.slice(0, count));
+      assert.ok(rank >= previousRank);
+      previousRank = rank;
+    }
+  }
 });

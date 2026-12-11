@@ -160,6 +160,20 @@ test('e2e: a household buys a policy slot, uploads a second policy, and its paym
   assert.ok(await countRows('payment_events', householdId) >= 1);
   assert.equal(await countRows('policy_slot_payments', householdId), 1);
 
+  // 4b. Razorpay refunds the payment (a dashboard refund, never ours): the fact is recorded, the order is refunded, and the slot is gone, so a
+  // further schedule is refused again. The two schedules already uploaded stay (nothing is deleted by a refund).
+  const refundHook = stub.signedRefundWebhook('refund.processed', { orderId: order.json.orderId, paymentId: paid.paymentId, refundId: 'rfnd_TESTe2e01', amountPaise: AMOUNT });
+  const refundDelivery = await send('POST', '/api/v1/payments/razorpay/webhook', { raw: refundHook.rawBody, headers: refundHook.headers });
+  assert.equal(refundDelivery.status, 200);
+  assert.deepEqual(refundDelivery.json, { result: 'applied' });
+  const refundedRow = await db.one('SELECT status, status_rank, refunded_paise FROM policy_slot_payments WHERE household_id = ?', [householdId]);
+  assert.equal(refundedRow.status, 'refunded');
+  assert.equal(Number(refundedRow.status_rank), 2);
+  assert.equal(Number(refundedRow.refunded_paise), AMOUNT);
+  const afterRefund = await upload(syntheticPdf('third'));
+  assert.equal(afterRefund.status, 402);
+  assert.equal(afterRefund.json.error.code, 'PAYMENT_REQUIRED');
+
   // 5. Household erasure keeps the payment record (migration 093): detached from the adult, stamped, with a retention date.
   const eventsBefore = await countRows('payment_events', householdId);
   const erased = await send('POST', `/api/v1/households/${householdId}/erasure`, { token, json: { confirm: householdId } });

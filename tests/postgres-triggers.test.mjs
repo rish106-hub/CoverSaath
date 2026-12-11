@@ -1432,18 +1432,26 @@ test('payment order status rank follows the status, never decreases and cannot b
   proves('policy_slot_payments_rank_insert', 'policy_slot_payments_rank_update');
 });
 
-test('payment events accept only the five allowed event types and reject refund events', postgresTestOptions(), async t => {
+test('payment events accept only the allowed event types (payment, refund and dispute names); an unknown type is refused (S12)', postgresTestOptions(), async t => {
   const { pool } = await worlds(t);
   const body = label => createHash('sha256').update(`payment-event-fixture-${label}`).digest('hex');
   const eventRow = (id, eventType) => pool.query(
     `INSERT INTO payment_events (id, provider_event_id, body_sha256, event_type, source, order_id, payment_id, amount_paise, currency, received_at)
      VALUES ($1, $2, $3, $4, 'webhook', 'order_TESTevents01', 'pay_TESTevents01', 19900, 'INR', '2030-01-01T00:00:00.000Z')`,
     [`pe-${id}`, `evt_TEST${id}`, body(id), eventType]);
-  await assertConstraintRejects(eventRow('refund', 'refund.processed'), '23514');
-  for (const eventType of ['payment.authorized', 'payment.captured', 'payment.failed', 'order.paid', 'checkout.verified']) {
-    await eventRow(eventType.replace('.', '_'), eventType);
-  }
-  assert.equal((await one(pool, 'SELECT count(*)::int AS n FROM payment_events')).n, 5);
+  await assertConstraintRejects(eventRow('unknown', 'refund.deleted'), '23514');
+  await assertConstraintRejects(eventRow('downtime', 'payment.downtime.started'), '23514');
+  const allowed = [
+    'payment.authorized', 'payment.captured', 'payment.failed', 'order.paid', 'checkout.verified',
+    'refund.created', 'refund.processed', 'refund.failed', 'refund.speed_changed',
+    'payment.dispute.created', 'payment.dispute.won', 'payment.dispute.lost', 'payment.dispute.closed', 'payment.dispute.under_review', 'payment.dispute.action_required',
+  ];
+  for (const eventType of allowed) await eventRow(eventType.replaceAll('.', '_'), eventType);
+  assert.equal((await one(pool, 'SELECT count(*)::int AS n FROM payment_events')).n, allowed.length);
+  // The provider object id is a shaped id or nothing.
+  await assertConstraintRejects(pool.query(
+    `INSERT INTO payment_events (id, provider_event_id, event_type, source, provider_object_id, received_at)
+     VALUES ('pe-badobj', 'evt_TESTbadobj', 'refund.processed', 'webhook', 'rfnd bad id!', '2030-01-01T00:00:00.000Z')`), '23514');
 });
 
 // Payment retention ledger (migration 093). Errors here are restrict_violation (23001), not the generic trigger exception, so the

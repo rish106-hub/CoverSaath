@@ -75,3 +75,27 @@ groups:
         annotations:
           summary: "A paid policy-slot order received a second captured payment"
           runbook: "docs/reference/runbooks/alerts.md#coversaathpaymentextracapture"
+
+      - alert: CoverSaathPaymentDispute
+        # A dispute was opened or lost on a policy-slot payment (recorded from the Razorpay webhook). Knowvia never refunds or responds to a
+        # dispute by itself, so a person must answer it in the Razorpay dashboard before the deadline.
+        expr: |
+          sum(increase(payment_reversals_total{kind=~"dispute_open|dispute_lost"}[15m])) > 0
+        for: 0m
+        labels:
+          severity: page
+        annotations:
+          summary: "A policy-slot payment was disputed or a dispute was lost"
+          runbook: "docs/reference/runbooks/payments-test-mode.md#disputes"
+
+      - alert: CoverSaathPaymentWebhookBodyInvalid
+        # A signed Razorpay webhook body failed validation (answered 400, nothing stored). A real Razorpay event with a shape we did not expect
+        # would otherwise be lost silently, for example a refund or dispute payload that changed.
+        expr: |
+          sum(increase(payment_webhook_results_total{result="body_invalid"}[15m])) > 0
+        for: 0m
+        labels:
+          severity: page
+        annotations:
+          summary: "A Razorpay webhook body was rejected as invalid"
+          runbook: "docs/reference/runbooks/payments-test-mode.md#failure-codes"

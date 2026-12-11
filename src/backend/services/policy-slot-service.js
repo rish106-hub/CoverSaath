@@ -16,6 +16,9 @@ export function paymentsEnabled(env = process.env) {
   return env.PAYMENTS_ENABLED === 'true';
 }
 
+// The same rule as PolicySlotRepository.counts: a slot counts while the order is paid and no dispute is open or lost.
+const holdsSlot = order => order.status === 'paid' && (order.disputeState === null || order.disputeState === undefined || order.disputeState === 'won' || order.disputeState === 'closed');
+
 export function createPolicySlotService({ repository, access, env = process.env, client = null, applier = null, database = null, onWarn = null }) {
   if (!repository || !access) throw new TypeError('createPolicySlotService needs repository and access.');
   let built = client;
@@ -42,7 +45,7 @@ export function createPolicySlotService({ repository, access, env = process.env,
       if (typeof orderId !== 'string' || !ORDER_ID.test(orderId)) throw coded('PAYMENT_ORDER_ID_INVALID', 'The order id is not valid.', 400);
       const order = await repository.findOrder(householdId, orderId);
       if (!order) throw coded('PAYMENT_ORDER_NOT_FOUND', 'That order was not found.', 404);
-      return { ...base, order: { orderId: order.orderId, status: order.status, paid: order.status === 'paid' } };
+      return { ...base, order: { orderId: order.orderId, status: order.status, paid: holdsSlot(order) } };
     },
 
     async createOrder({ principal, householdId, planId }) {
@@ -121,7 +124,7 @@ export function createPolicySlotService({ repository, access, env = process.env,
         try { onExtraCapture?.(); } catch { /* observability only */ }
       }
       const current = await repository.findOrder(householdId, orderId);
-      return { status: current.status, paid: current.status === 'paid', ...(await summary(householdId)) };
+      return { status: current.status, paid: holdsSlot(current), ...(await summary(householdId)) };
     },
 
     /** Upload gate for a policy schedule. A repeat of a schedule already held is not a new policy. Throws 402 when no slot is free. */

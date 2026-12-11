@@ -17,6 +17,7 @@ const RESTRICT_VIOLATION = '23001';
 const MIGRATION_075 = '075_payment_events.sql';
 // 093 alters objects that 075 creates (payment_events, status_rank), so it cannot exist in a pre-075 state.
 const MIGRATION_093 = '093_payment_retention.sql';
+const MIGRATION_094 = '094_payment_reversals.sql';
 const sql075 = readFileSync(new URL(`../src/backend/database/postgres/migrations/${MIGRATION_075}`, import.meta.url), 'utf8');
 
 const hex64 = character => character.repeat(64);
@@ -38,7 +39,7 @@ async function world(t, key = 'a') {
 
 // The migration set as it was before 075 (a real 074 state), so the 067 rows really are 067-shaped.
 async function worldBefore075(t) {
-  const files = Object.fromEntries(readdirSync(postgresMigrationDirectory).filter(name => name.endsWith('.sql') && name !== MIGRATION_075 && name !== MIGRATION_093)
+  const files = Object.fromEntries(readdirSync(postgresMigrationDirectory).filter(name => name.endsWith('.sql') && name !== MIGRATION_075 && name !== MIGRATION_093 && name !== MIGRATION_094)
     .map(name => [name, readFileSync(new URL(`../src/backend/database/postgres/migrations/${name}`, import.meta.url), 'utf8')]));
   const directory = scratchMigrationDirectory(t, files);
   const fresh = await freshDatabase(t, { directory });
@@ -69,8 +70,18 @@ test('migration 075: status rank cannot decrease (trigger raises)', opts, async 
   await w.pool.query("UPDATE policy_slot_payments SET status_rank = 0 WHERE id = 'slot-p'");
   assert.equal((await w.pool.query("SELECT status_rank FROM policy_slot_payments WHERE id = 'slot-p'")).rows[0].status_rank, 1);
   // Moving forward is allowed.
-  // A status outside created, attempted, failed and paid is refused (no refund states exist).
-  await assert.rejects(w.pool.query("UPDATE policy_slot_payments SET status = 'refunded' WHERE id = 'slot-p'"), error => error.code === CHECK_VIOLATION);
+  // A status outside the six allowed values is refused. Refunded and charged_back exist since migration 094 (rank 2).
+  await assert.rejects(w.pool.query("UPDATE policy_slot_payments SET status = 'reversed' WHERE id = 'slot-p'"), error => error.code === CHECK_VIOLATION);
+  await w.pool.query("UPDATE policy_slot_payments SET status = 'refunded' WHERE id = 'slot-p'");
+  assert.equal((await w.pool.query("SELECT status_rank FROM policy_slot_payments WHERE id = 'slot-p'")).rows[0].status_rank, 2);
+  // S11: a reversed order cannot go back to paid, directly or by writing the rank.
+  await assert.rejects(w.pool.query("UPDATE policy_slot_payments SET status = 'paid' WHERE id = 'slot-p'"),
+    error => error.code === CHECK_VIOLATION && /status rank cannot decrease/.test(error.message));
+  await w.pool.query("UPDATE policy_slot_payments SET status_rank = 1 WHERE id = 'slot-p'");
+  assert.equal((await w.pool.query("SELECT status, status_rank FROM policy_slot_payments WHERE id = 'slot-p'")).rows[0].status_rank, 2);
+  // Both reversed statuses share rank 2, so a chargeback can follow a refund.
+  await w.pool.query("UPDATE policy_slot_payments SET status = 'charged_back' WHERE id = 'slot-p'");
+  assert.equal((await w.pool.query("SELECT status_rank FROM policy_slot_payments WHERE id = 'slot-p'")).rows[0].status_rank, 2);
 });
 
 test('migration 075: paid rank requires payment id and paid_at (check)', opts, async t => {
@@ -342,4 +353,23 @@ test('raw columns: no payment table has a column holding email, contact, vpa or 
   assert.ok(columns.length > 20);
   const personal = /mail|contact|phone|mobile|vpa|upi|card|bank|name|address|notes|payload|raw|(^|_)body($|_(?!sha256))/;
   assert.deepEqual(columns.filter(row => personal.test(row.column_name)).map(row => `${row.table_name}.${row.column_name}`), []);
+});
+
+test('migration 094: counts() holds a paid slot for every dispute state exactly as the rule says, and never a refunded or charged-back order', opts, async t => {
+  const w = await world(t);
+  // Every dispute_state the column allows, plus none. Only none, won and closed hold the slot; open and lost do not.
+  const holds = { none: true, open: false, won: true, lost: false, closed: true };
+  let expectedTotal = 0;
+  for (const [state, holdsSlot] of Object.entries(holds)) {
+    await paidOrder(w, `ds${state}`, { dispute_state: state === 'none' ? null : state });
+    if (holdsSlot) expectedTotal += 1;
+    assert.equal((await w.repository.counts(w.ids.household, 'test')).paid, expectedTotal, `dispute_state ${state}`);
+  }
+  // A dispute state outside the allowed values is refused by the column check; so is a negative refunded amount.
+  await assert.rejects(w.pool.query("UPDATE policy_slot_payments SET dispute_state = 'pending' WHERE id = 'slot-dsnone'"), error => error.code === CHECK_VIOLATION);
+  await assert.rejects(w.pool.query("UPDATE policy_slot_payments SET refunded_paise = -1 WHERE id = 'slot-dsopen'"), error => error.code === CHECK_VIOLATION);
+  // Reversed statuses never count, whatever the dispute state.
+  await w.pool.query("UPDATE policy_slot_payments SET status = 'refunded' WHERE id = 'slot-dsnone'");
+  await w.pool.query("UPDATE policy_slot_payments SET status = 'charged_back', dispute_state = 'lost' WHERE id = 'slot-dswon'");
+  assert.equal((await w.repository.counts(w.ids.household, 'test')).paid, expectedTotal - 2);
 });

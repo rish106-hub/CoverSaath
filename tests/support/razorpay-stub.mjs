@@ -128,5 +128,19 @@ export function createRazorpayStub({ keySecret, webhookSecret } = {}) {
         },
       };
     },
+    /** A refund webhook (payload paths from the Razorpay refunds docs). `captured: false` models an auto-refund of an uncaptured payment. */
+    signedRefundWebhook(event, { orderId, paymentId, refundId, amountPaise, currency = 'INR', status = 'processed', captured = true, paymentIdOnRefund = paymentId }, options) {
+      return this.signedWebhook(event, {
+        refund: { entity: { id: refundId, entity: 'refund', payment_id: paymentIdOnRefund, amount: amountPaise, currency, status } },
+        payment: { entity: { id: paymentId, order_id: orderId, amount: amountPaise, currency, captured, status: captured ? 'captured' : 'authorized' } },
+      }, options);
+    },
+    /** A dispute webhook (payload paths from the Razorpay disputes docs). Evidence, if any, sits at payload.evidence and is never read. */
+    signedDisputeWebhook(event, { orderId, paymentId, disputeId, amountPaise, currency = 'INR', status = 'open', phase = 'chargeback' }, options) {
+      return this.signedWebhook(event, {
+        dispute: { entity: { id: disputeId, entity: 'dispute', payment_id: paymentId, amount: amountPaise, currency, status, phase, reason_code: 'unknown' } },
+        payment: { entity: { id: paymentId, order_id: orderId, amount: amountPaise, currency, captured: true, status: 'captured' } },
+      }, options);
+    },
   };
 }

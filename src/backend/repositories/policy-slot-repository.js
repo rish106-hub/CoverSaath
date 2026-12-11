@@ -13,11 +13,15 @@ export class PolicySlotRepository {
     this.clock = clock;
   }
 
-  /** Paid slots count only for the Razorpay mode now running: a test-mode payment never buys a live slot. */
+  /**
+   * Paid slots count only for the Razorpay mode now running: a test-mode payment never buys a live slot.
+   * A slot counts while status is paid and no dispute is open or lost (migration 094). Refunded and charged-back orders have another
+   * status, so they stop counting without a separate clause; a partial refund leaves the order paid and the slot kept.
+   */
   async counts(householdId, providerMode) {
     assertProviderMode(providerMode);
     const paid = await this.database.one(
-      "SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ? AND status = 'paid' AND provider_mode = ?", [householdId, providerMode]);
+      "SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ? AND status = 'paid' AND (dispute_state IS NULL OR dispute_state IN ('won', 'closed')) AND provider_mode = ?", [householdId, providerMode]);
     const used = await this.database.one(
       "SELECT count(*) AS n FROM document_uploads WHERE household_id = ? AND document_kind = 'policy_schedule' AND lifecycle_state = 'active'", [householdId]);
     return { paid: Number(paid?.n ?? 0), used: Number(used?.n ?? 0) };
@@ -82,34 +86,47 @@ export class PolicySlotRepository {
     return row ? orderOf(row) : null;
   }
 
+  /**
+   * The Razorpay order id a payment id belongs to, or null. Used for dispute webhooks that carry no payment entity. Looks at the order row
+   * first (set once paid), then at any stored fact of that payment that names an order. Payment ids are provider-unique.
+   */
+  async findOrderIdByPaymentId(db, paymentId) {
+    const order = await db.one('SELECT order_id FROM policy_slot_payments WHERE payment_id = ? LIMIT 1', [paymentId]);
+    if (order?.order_id) return order.order_id;
+    const fact = await db.one('SELECT order_id FROM payment_events WHERE payment_id = ? AND order_id IS NOT NULL ORDER BY received_at LIMIT 1', [paymentId]);
+    return fact?.order_id ?? null;
+  }
+
   /** Adds a fact. ON CONFLICT DO NOTHING on either unique key; reports 'inserted' or 'duplicate'. */
   async insertEvent(db, event) {
     const result = await db.run(
       `INSERT INTO payment_events (id, household_id, order_row_id, provider_event_id, body_sha256, event_type, source, order_id, payment_id,
-         amount_paise, currency, provider_status, error_code, received_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         amount_paise, currency, provider_status, error_code, provider_object_id, received_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT DO NOTHING`,
       [event.id ?? `payevt_${randomUUID()}`, event.householdId ?? null, event.orderRowId ?? null, event.providerEventId, event.bodySha256 ?? null,
         event.eventType, event.source, event.orderId ?? null, event.paymentId ?? null, event.amountPaise ?? null,
-        event.currency ?? null, event.providerStatus ?? null, event.errorCode ?? null, event.receivedAt ?? this.clock().toISOString()]);
+        event.currency ?? null, event.providerStatus ?? null, event.errorCode ?? null, event.providerObjectId ?? null, event.receivedAt ?? this.clock().toISOString()]);
     return changesOf(result) === 1 ? 'inserted' : 'duplicate';
   }
 
   /** All facts of one order, oldest first, bounded. */
   async listFacts(db, householdId, orderRowId, limit = 500) {
     return db.many(
-      `SELECT provider_event_id, event_type, source, order_id, payment_id, amount_paise, currency, provider_status, error_code, received_at
+      `SELECT provider_event_id, event_type, source, order_id, payment_id, amount_paise, currency, provider_status, error_code, provider_object_id, received_at
        FROM payment_events WHERE household_id = ? AND order_row_id = ? ORDER BY received_at, id LIMIT ?`,
       [householdId, orderRowId, Math.min(Math.max(1, Number(limit) || 500), 1000)]);
   }
 
   /** Writes a derived status only if it does not lower the rank (the trigger refuses it as well). Returns true when a row changed. */
-  async writeDerived(db, { id, householdId, status, rank, paymentId = null, paidAt = null, attemptedAt = null }) {
+  async writeDerived(db, { id, householdId, status, rank, paymentId = null, paidAt = null, attemptedAt = null, refundedPaise = 0, disputeState = null, reversedAt = null }) {
+    // refunded_paise, dispute_state and reversed_at are plain sets, not COALESCE: the derivation is recomputed from every stored fact, so
+    // it is the source of truth (a dispute that goes open -> won must overwrite 'open').
     const result = await db.run(
       `UPDATE policy_slot_payments SET status = ?, payment_id = COALESCE(payment_id, ?), paid_at = COALESCE(paid_at, ?),
-         attempted_at = COALESCE(attempted_at, ?), updated_at = ?
+         attempted_at = COALESCE(attempted_at, ?), refunded_paise = ?, dispute_state = ?, reversed_at = ?, updated_at = ?
        WHERE id = ? AND household_id = ? AND status_rank <= ?`,
-      [status, paymentId, paidAt, attemptedAt, this.clock().toISOString(), id, householdId, rank]);
+      [status, paymentId, paidAt, attemptedAt, refundedPaise, disputeState, reversedAt, this.clock().toISOString(), id, householdId, rank]);
     return changesOf(result) === 1;
   }
 
@@ -189,9 +206,10 @@ const assertProviderMode = mode => { if (mode !== 'test' && mode !== 'live') thr
 // The database clock in the stored timestamp format (fixed-width UTC ISO text, so text comparison is time order).
 const DB_NOW_TEXT = `to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 const changesOf = result => Number(result?.changes ?? result?.rowCount ?? 0);
-const ORDER_COLUMNS = 'id, household_id, adult_id, order_id, payment_id, amount_paise, currency, status, status_rank, plan_id, superseded_at, paid_at, attempted_at, provider_mode';
+const ORDER_COLUMNS = 'id, household_id, adult_id, order_id, payment_id, amount_paise, currency, status, status_rank, plan_id, superseded_at, paid_at, attempted_at, provider_mode, refunded_paise, dispute_state, reversed_at';
 const orderOf = row => ({
   id: row.id, householdId: row.household_id, adultId: row.adult_id, orderId: row.order_id, paymentId: row.payment_id, amountPaise: Number(row.amount_paise),
   currency: row.currency, status: row.status, statusRank: Number(row.status_rank), planId: row.plan_id,
   supersededAt: row.superseded_at, paidAt: row.paid_at, attemptedAt: row.attempted_at, providerMode: row.provider_mode,
+  refundedPaise: Number(row.refunded_paise ?? 0), disputeState: row.dispute_state ?? null, reversedAt: row.reversed_at ?? null,
 });
