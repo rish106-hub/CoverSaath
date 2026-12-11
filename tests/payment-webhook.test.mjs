@@ -18,7 +18,7 @@ import { createBackendServices } from '../src/backend/services/index.js';
 import { createRazorpayClient } from '../src/integrations/index.js';
 import { PolicySlotRepository } from '../src/backend/repositories/policy-slot-repository.js';
 import { createPaymentApplier } from '../src/backend/services/payment-apply.js';
-import { createPaymentWebhookService, parseRazorpayEvent } from '../src/backend/services/payment-webhook-service.js';
+import { createPaymentWebhookService, parseRazorpayEvent, SUBSCRIBED_EVENT_TYPES, REFUND_EVENT_TYPES, DISPUTE_EVENT_TYPES } from '../src/backend/services/payment-webhook-service.js';
 import { createLogger } from '../src/shared/logging/logger.js';
 import { classifyDatabaseError, markDatabaseError } from '../src/backend/database/postgres/errors.js';
 import { createServiceEventLogger } from '../src/server/worker.js';
@@ -99,12 +99,18 @@ async function startPaymentApp(t, { env: envOverrides = {}, logger, wrapServices
     const line = scraped.text.split('\n').find(row => row.startsWith(`payment_extra_captures_total{source="${source}"}`));
     return line ? Number(line.split(' ').at(-1)) : 0;
   };
+  const reversalCount = async kind => {
+    const scraped = await send('GET', '/api/v1/metrics', { headers: { authorization: `Bearer ${BOOTSTRAP_TOKEN}` } });
+    const line = scraped.text.split('\n').find(row => row.startsWith(`payment_reversals_total{kind="${kind}"}`));
+    return line ? Number(line.split(' ').at(-1)) : 0;
+  };
+  const slotCounts = world => repository.counts(world.household, 'test');
   const createOrder = (world, key, overrides = {}) => repository.insertOrder({
     householdId: world.household, adultId: world.adult, planId: 'policy_slot', orderId: `order_TEST${key}`, amountPaise: AMOUNT, currency: 'INR', providerMode: 'test', ...overrides,
   }).then(result => result.order);
-  const orderRow = orderId => db.one('SELECT status, status_rank, payment_id, paid_at, attempted_at, household_id FROM policy_slot_payments WHERE order_id = ?', [orderId]);
+  const orderRow = orderId => db.one('SELECT status, status_rank, payment_id, paid_at, attempted_at, household_id, refunded_paise, dispute_state, reversed_at FROM policy_slot_payments WHERE order_id = ?', [orderId]);
   const eventRows = () => db.many('SELECT * FROM payment_events ORDER BY received_at, id');
-  return { fresh, db, stub, warns, services, repository, worldA, worldB, serviceEnv, send, post, metricCount, extraCaptureCount, createOrder, orderRow, eventRows, clock };
+  return { fresh, db, stub, warns, services, repository, worldA, worldB, serviceEnv, send, post, metricCount, extraCaptureCount, reversalCount, slotCounts, createOrder, orderRow, eventRows, clock };
 }
 
 const paymentEntity = (orderId, paymentId, status, { amount = AMOUNT, currency = 'INR', extra = {} } = {}) => ({
@@ -387,7 +393,7 @@ test('guard: a foreign browser Origin is 403; no Origin with a PUBLIC_HOSTS host
   assert.deepEqual(accepted.json, { result: 'applied' });
 });
 
-test('body: signed body without order_id answers 400 WEBHOOK_BODY_INVALID; an event type outside the four answers ignored, stores no row and calls onWarn PAYMENT_EVENT_IGNORED with the event type only', opts, async t => {
+test('body: signed body without order_id answers 400 WEBHOOK_BODY_INVALID; an event type outside the subscribed set answers ignored, stores no row and calls onWarn PAYMENT_EVENT_IGNORED with the event type only', opts, async t => {
   const lines = [];
   const logger = createLogger({ level: 'debug', destination: { write: line => lines.push(String(line)) } });
   const app = await startPaymentApp(t, { logger });
@@ -408,24 +414,24 @@ test('body: signed body without order_id answers 400 WEBHOOK_BODY_INVALID; an ev
   assert.equal(await app.metricCount('body_invalid'), 3);
   assert.equal((await app.eventRows()).length, 0);
 
-  const ignored = await app.post(app.stub.signedWebhook('refund.processed', { refund: { entity: { id: 'rfnd_TEST1', payment_id: 'pay_TESTbod1', amount: AMOUNT } } }));
+  const ignored = await app.post(app.stub.signedWebhook('payment.downtime.started', { payment: { downtime: { entity: { id: 'down_TEST1', method: 'upi' } } } }));
   assert.equal(ignored.status, 200);
   assert.deepEqual(ignored.json, { result: 'ignored' });
   assert.equal((await app.eventRows()).length, 0);
   const warned = app.warns.filter(entry => entry.code === 'PAYMENT_EVENT_IGNORED');
   assert.equal(warned.length, 1);
   assert.deepEqual(Object.keys(warned[0]).sort(), ['code', 'eventType', 'event'].sort());
-  assert.equal(warned[0].eventType, 'refund.processed');
+  assert.equal(warned[0].eventType, 'payment.downtime.started');
   assert.equal(await app.metricCount('ignored'), 1);
   // The real logger keeps the event type on the ignored line; a value outside the shape is dropped, not written.
   const ignoredLines = lines.map(line => JSON.parse(line)).filter(entry => entry.event === 'payment_event_ignored');
   assert.equal(ignoredLines.length, 1);
-  assert.equal(ignoredLines[0].eventType, 'refund.processed');
+  assert.equal(ignoredLines[0].eventType, 'payment.downtime.started');
   logger.log('info', 'payment_event_ignored', { eventType: 'Bad Event!' });
   const badLine = lines.map(line => JSON.parse(line)).filter(entry => entry.event === 'payment_event_ignored').at(-1);
   assert.ok(badLine.eventType === undefined || badLine.eventType === null);
   assert.ok(!lines.at(-1).includes('Bad Event!'));
-  assert.deepEqual(parseRazorpayEvent({ event: 'refund.created' }), { ignored: true, eventType: 'refund.created' });
+  assert.deepEqual(parseRazorpayEvent({ event: 'payment.downtime.started' }), { ignored: true, eventType: 'payment.downtime.started' });
 });
 
 test('privacy: email, contact and vpa canaries in the body appear in no stored column and no log line', opts, async t => {
@@ -438,12 +444,21 @@ test('privacy: email, contact and vpa canaries in the body appear in no stored c
     paymentHook(app.stub, 'payment.failed', 'order_TESTprv1', 'pay_TESTprv0', 'failed'),
     orderPaidHook(app.stub, 'order_TESTprv1', 'pay_TESTprv1'),
     paymentHook(app.stub, 'payment.captured', 'order_TESTprv1', 'pay_TESTprv2', 'captured'),
-    app.stub.signedWebhook('refund.processed', { payment: { entity: paymentEntity('order_TESTprv1', 'pay_TESTprv1', 'captured') } }),
+    // S13: refund and dispute bodies that carry the personal canaries (payer detail on the payment, free text and evidence on the dispute).
+    app.stub.signedWebhook('refund.processed', {
+      refund: { entity: { id: 'rfnd_TESTprv1', payment_id: 'pay_TESTprv1', amount: 100, currency: 'INR', status: 'processed', notes: { email: CANARY_EMAIL }, receipt: CANARY_CONTACT } },
+      payment: { entity: paymentEntity('order_TESTprv1', 'pay_TESTprv1', 'captured') },
+    }),
+    app.stub.signedWebhook('payment.dispute.created', {
+      dispute: { entity: { id: 'disp_TESTprv1', payment_id: 'pay_TESTprv1', amount: AMOUNT, currency: 'INR', status: 'open', phase: 'chargeback', reason_code: CANARY_EMAIL, comments: CANARY_CONTACT } },
+      payment: { entity: paymentEntity('order_TESTprv1', 'pay_TESTprv1', 'captured') },
+      evidence: { summary: CANARY_VPA, supporting_documents: [{ id: 'doc_canary', url: 'https://canary-evidence.invalid/x' }] },
+    }),
   ]) assert.equal((await app.post(hook)).status, 200);
   // Refused requests are logged too: a bad signature and a bad body.
   const forged = paymentHook(app.stub, 'payment.captured', 'order_TESTprv1', 'pay_TESTprv3', 'captured');
   await app.post({ rawBody: forged.rawBody, headers: { ...forged.headers, 'x-razorpay-signature': 'a'.repeat(64) } });
-  const canaries = [CANARY_EMAIL, CANARY_CONTACT, CANARY_VPA, '0000000099', 'canary-'];
+  const canaries = [CANARY_EMAIL, CANARY_CONTACT, CANARY_VPA, '0000000099', 'canary-', 'doc_canary'];
   const stored = JSON.stringify([await app.eventRows(), await app.db.many('SELECT * FROM policy_slot_payments')]);
   const logged = [...lines, JSON.stringify(app.warns)].join('\n');
   assert.ok(lines.length > 0, 'the logger saw the requests');
@@ -510,4 +525,293 @@ test('database down: insertEvent failing with DATABASE_UNAVAILABLE answers 503',
   failing = false;
   assert.deepEqual((await app.post(hook)).json, { result: 'applied' });
   assert.equal((await app.orderRow('order_TESTdbd1')).status, 'paid');
+});
+
+// ---- Refund, dispute and chargeback facts (migration 094): recorded, never acted on ----
+
+const refundHook = (app, event, key, overrides = {}) => app.stub.signedRefundWebhook(event, {
+  orderId: `order_TEST${key}`, paymentId: `pay_TEST${key}`, refundId: `rfnd_TEST${key}`, amountPaise: AMOUNT, ...overrides }, overrides.eventId ? { eventId: overrides.eventId } : {});
+const disputeHook = (app, event, key, overrides = {}) => app.stub.signedDisputeWebhook(event, {
+  orderId: `order_TEST${key}`, paymentId: `pay_TEST${key}`, disputeId: `disp_TEST${key}`, amountPaise: AMOUNT, ...overrides }, overrides.eventId ? { eventId: overrides.eventId } : {});
+async function paidOrder(app, key, world = app.worldA) {
+  await app.createOrder(world, key);
+  assert.deepEqual((await app.post(paymentHook(app.stub, 'payment.captured', `order_TEST${key}`, `pay_TEST${key}`, 'captured'))).json, { result: 'applied' });
+  return world;
+}
+
+test('S1: a processed full refund makes the order refunded and the household loses the slot', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'rf1');
+  assert.equal((await app.slotCounts(world)).paid, 1);
+  const refunded = await app.post(refundHook(app, 'refund.processed', 'rf1'));
+  assert.deepEqual(refunded.json, { result: 'applied' });
+  const row = await app.orderRow('order_TESTrf1');
+  assert.equal(row.status, 'refunded');
+  assert.equal(row.status_rank, 2);
+  assert.equal(row.refunded_paise, AMOUNT);
+  assert.ok(row.reversed_at);
+  assert.equal((await app.slotCounts(world)).paid, 0);
+  assert.equal(await app.reversalCount('refund'), 1);
+  assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_REFUND_RECORDED').length, 1);
+});
+
+test('S2: a partial refund answers applied (not mismatch), keeps the order paid and the slot, and records the amount', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'rf2');
+  const partial = await app.post(refundHook(app, 'refund.processed', 'rf2', { amountPaise: 9900 }));
+  assert.deepEqual(partial.json, { result: 'applied' });
+  const row = await app.orderRow('order_TESTrf2');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.refunded_paise, 9900);
+  assert.equal(row.reversed_at, null);
+  assert.equal((await app.slotCounts(world)).paid, 1);
+  assert.equal(await app.metricCount('mismatch'), 0);
+  assert.equal(await app.metricCount('extra_capture'), 0);
+});
+
+test('S3: a refund of another payment id on a paid order leaves it paid and the slot counted', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'rf3');
+  assert.deepEqual((await app.post(paymentHook(app.stub, 'payment.captured', 'order_TESTrf3', 'pay_TESTrf3x', 'captured'))).json, { result: 'applied' });
+  await app.post(refundHook(app, 'refund.processed', 'rf3', { paymentId: 'pay_TESTrf3x', paymentIdOnRefund: 'pay_TESTrf3x', refundId: 'rfnd_TESTrf3x' }));
+  const row = await app.orderRow('order_TESTrf3');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.refunded_paise, 0);
+  assert.equal((await app.slotCounts(world)).paid, 1);
+});
+
+test('S4: dispute.created excludes the slot while open; dispute.won counts it again and the status stays paid', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'ds4');
+  assert.deepEqual((await app.post(disputeHook(app, 'payment.dispute.created', 'ds4'))).json, { result: 'applied' });
+  let row = await app.orderRow('order_TESTds4');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.dispute_state, 'open');
+  assert.equal((await app.slotCounts(world)).paid, 0, 'an open dispute takes the slot out of the count');
+  assert.equal(await app.reversalCount('dispute_open'), 1);
+  assert.equal(app.warns.filter(entry => entry.code === 'PAYMENT_DISPUTE_OPENED').length, 1);
+  assert.deepEqual((await app.post(disputeHook(app, 'payment.dispute.won', 'ds4', { status: 'won' }))).json, { result: 'applied' });
+  row = await app.orderRow('order_TESTds4');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.dispute_state, 'won');
+  assert.equal((await app.slotCounts(world)).paid, 1);
+});
+
+test('a dispute that closes without a loss ends closed and the slot counts again; closed with a lost status is a chargeback', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'cl1');
+  await app.post(disputeHook(app, 'payment.dispute.created', 'cl1'));
+  assert.equal((await app.slotCounts(world)).paid, 0);
+  await app.post(disputeHook(app, 'payment.dispute.closed', 'cl1', { status: 'closed' }));
+  const row = await app.orderRow('order_TESTcl1');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.dispute_state, 'closed');
+  assert.equal((await app.slotCounts(world)).paid, 1);
+  const worldB = await paidOrder(app, 'cl2', app.worldB);
+  await app.post(disputeHook(app, 'payment.dispute.created', 'cl2'));
+  await app.post(disputeHook(app, 'payment.dispute.closed', 'cl2', { status: 'lost' }));
+  const lost = await app.orderRow('order_TESTcl2');
+  assert.equal(lost.status, 'charged_back');
+  assert.equal(lost.dispute_state, 'lost');
+  assert.equal((await app.slotCounts(worldB)).paid, 0);
+});
+
+test('operator log lines: refund and dispute facts reach the real logger with order row id and payment id only', opts, async t => {
+  const lines = [];
+  const logger = createLogger({ level: 'debug', destination: { write: line => lines.push(String(line)) } });
+  const app = await startPaymentApp(t, { logger });
+  await paidOrder(app, 'lg1');
+  await app.post(refundHook(app, 'refund.processed', 'lg1', { amountPaise: 100 }));
+  await app.post(disputeHook(app, 'payment.dispute.created', 'lg1'));
+  await app.post(disputeHook(app, 'payment.dispute.lost', 'lg1', { status: 'lost' }));
+  const parsed = lines.map(line => JSON.parse(line));
+  for (const event of ['payment_refund_recorded', 'payment_dispute_opened', 'payment_dispute_lost']) {
+    const found = parsed.filter(entry => entry.event === event);
+    assert.equal(found.length, 1, event);
+    // As for payment_extra_capture: the logger's value scrubber masks the long row id (the key survives); the short payment id stays whole.
+    assert.ok(Object.hasOwn(found[0], 'orderRowId'), event);
+    assert.equal(found[0].paymentId, 'pay_TESTlg1', event);
+    assert.equal(found[0].droppedFields ?? 0, 0, event);
+    assert.deepEqual(Object.keys(found[0]).filter(key => /amount|email|contact|vpa|evidence/i.test(key)), [], event);
+  }
+});
+
+test('S5: dispute created then lost, and lost then created, end on the same charged_back row', opts, async t => {
+  const app = await startPaymentApp(t);
+  const worldOne = await paidOrder(app, 'ds5a');
+  await paidOrder(app, 'ds5b', app.worldB);
+  await app.post(disputeHook(app, 'payment.dispute.created', 'ds5a'));
+  await app.post(disputeHook(app, 'payment.dispute.lost', 'ds5a', { status: 'lost' }));
+  await app.post(disputeHook(app, 'payment.dispute.lost', 'ds5b', { status: 'lost' }));
+  await app.post(disputeHook(app, 'payment.dispute.created', 'ds5b'));
+  const [one, two] = [await app.orderRow('order_TESTds5a'), await app.orderRow('order_TESTds5b')];
+  for (const row of [one, two]) {
+    assert.equal(row.status, 'charged_back');
+    assert.equal(row.status_rank, 2);
+    assert.equal(row.dispute_state, 'lost');
+  }
+  assert.equal((await app.slotCounts(worldOne)).paid, 0);
+  assert.equal(await app.reversalCount('dispute_lost'), 2);
+});
+
+test('S6: a redelivered refund is a duplicate and changes nothing; two refunds of 9950 each make the order refunded', opts, async t => {
+  const app = await startPaymentApp(t);
+  await paidOrder(app, 'rf6');
+  const first = refundHook(app, 'refund.processed', 'rf6', { amountPaise: 9950, eventId: 'evt_TESTrf6' });
+  assert.deepEqual((await app.post(first)).json, { result: 'applied' });
+  assert.deepEqual((await app.post(first)).json, { result: 'duplicate' });
+  // Same body under a new event id still hits the body hash key.
+  assert.deepEqual((await app.post({ rawBody: first.rawBody, headers: { ...first.headers, 'x-razorpay-event-id': 'evt_TESTrf6new' } })).json, { result: 'duplicate' });
+  let row = await app.orderRow('order_TESTrf6');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.refunded_paise, 9950);
+  assert.deepEqual((await app.post(refundHook(app, 'refund.processed', 'rf6', { amountPaise: 9950, refundId: 'rfnd_TESTrf6b' }))).json, { result: 'applied' });
+  row = await app.orderRow('order_TESTrf6');
+  assert.equal(row.status, 'refunded');
+  assert.equal(row.refunded_paise, 19900);
+  assert.equal(await app.reversalCount('refund'), 2, 'a duplicate is not announced again');
+});
+
+test('S7: refund and dispute facts on an unpaid order are stored, change nothing and never make it failed', opts, async t => {
+  const app = await startPaymentApp(t);
+  await app.createOrder(app.worldA, 'un7');
+  assert.deepEqual((await app.post(paymentHook(app.stub, 'payment.authorized', 'order_TESTun7', 'pay_TESTun7', 'authorized'))).json, { result: 'applied' });
+  const before = await app.orderRow('order_TESTun7');
+  assert.equal(before.status, 'attempted');
+  await app.post(refundHook(app, 'refund.processed', 'un7', { status: 'failed' }));
+  await app.post(disputeHook(app, 'payment.dispute.created', 'un7', { status: 'failed' }));
+  await app.post(disputeHook(app, 'payment.dispute.lost', 'un7', { status: 'lost' }));
+  const after = await app.orderRow('order_TESTun7');
+  assert.equal(after.status, 'attempted');
+  assert.equal(after.attempted_at, before.attempted_at);
+  assert.equal(after.refunded_paise, 0);
+  assert.equal(after.dispute_state, null);
+  assert.equal((await app.eventRows()).filter(row => row.event_type.startsWith('refund.') || row.event_type.startsWith('payment.dispute.')).length, 3);
+  // A fresh created order with only reversal facts stays created.
+  await app.createOrder(app.worldB, 'un7b');
+  await app.post(refundHook(app, 'refund.processed', 'un7b', { status: 'failed' }));
+  assert.equal((await app.orderRow('order_TESTun7b')).status, 'created');
+});
+
+test('S8: a refund fact that arrives before the capture gives the same final state as in order', opts, async t => {
+  const app = await startPaymentApp(t);
+  await app.createOrder(app.worldA, 'ro8');
+  await app.post(refundHook(app, 'refund.processed', 'ro8'));
+  assert.equal((await app.orderRow('order_TESTro8')).status, 'created');
+  await app.post(paymentHook(app.stub, 'payment.captured', 'order_TESTro8', 'pay_TESTro8', 'captured'));
+  const row = await app.orderRow('order_TESTro8');
+  assert.equal(row.status, 'refunded');
+  assert.equal(row.refunded_paise, AMOUNT);
+  assert.equal((await app.slotCounts(app.worldA)).paid, 0);
+});
+
+test('S9: a refund or dispute whose entity payment id differs from the payment entity answers 400 WEBHOOK_BODY_INVALID and stores nothing', opts, async t => {
+  const app = await startPaymentApp(t);
+  await paidOrder(app, 'bad9');
+  const before = (await app.eventRows()).length;
+  for (const hook of [
+    refundHook(app, 'refund.processed', 'bad9', { paymentIdOnRefund: 'pay_TESTother' }),
+    app.stub.signedWebhook('payment.dispute.created', {
+      dispute: { entity: { id: 'disp_TESTbad9', payment_id: 'pay_TESTother', amount: AMOUNT, currency: 'INR', status: 'open' } },
+      payment: { entity: paymentEntity('order_TESTbad9', 'pay_TESTbad9', 'captured') },
+    }),
+  ]) {
+    const refused = await app.post(hook);
+    assert.equal(refused.status, 400);
+    assert.equal(refused.json.error.code, 'WEBHOOK_BODY_INVALID');
+  }
+  assert.equal((await app.eventRows()).length, before);
+  assert.equal((await app.orderRow('order_TESTbad9')).status, 'paid');
+});
+
+test('S10: an unrelated event type is still ignored', opts, async t => {
+  const app = await startPaymentApp(t);
+  const ignored = await app.post(app.stub.signedWebhook('payment.downtime.started', { payment: { downtime: { entity: { id: 'down_TEST1' } } } }));
+  assert.deepEqual(ignored.json, { result: 'ignored' });
+  assert.equal((await app.eventRows()).length, 0);
+});
+
+test('every refund and dispute event name from the Razorpay docs is stored as a fact; only the deciding ones change the order', opts, async t => {
+  const app = await startPaymentApp(t);
+  const names = [...REFUND_EVENT_TYPES, ...DISPUTE_EVENT_TYPES];
+  assert.deepEqual([...names].sort(), [
+    'payment.dispute.action_required', 'payment.dispute.closed', 'payment.dispute.created', 'payment.dispute.lost', 'payment.dispute.under_review', 'payment.dispute.won',
+    'refund.created', 'refund.failed', 'refund.processed', 'refund.speed_changed',
+  ]);
+  for (const [index, eventName] of names.entries()) {
+    const key = `nm${index}`;
+    await paidOrder(app, key, index % 2 ? app.worldB : app.worldA);
+    const hook = eventName.startsWith('refund.') ? refundHook(app, eventName, key, { amountPaise: 100 }) : disputeHook(app, eventName, key, { status: 'open' });
+    const result = await app.post(hook);
+    assert.equal(result.status, 200, eventName);
+    assert.ok((await app.eventRows()).some(row => row.event_type === eventName && row.order_id === `order_TEST${key}`), `${eventName} stored`);
+    assert.notEqual((await app.orderRow(`order_TEST${key}`)).status, 'failed', eventName);
+  }
+});
+
+test('S14: parseRazorpayEvent accepts every subscribed type from the exported set and never throws on a valid body', () => {
+  const payment = { id: 'pay_TEST1', order_id: 'order_TEST1', amount: AMOUNT, currency: 'INR', status: 'captured', captured: true };
+  for (const eventType of SUBSCRIBED_EVENT_TYPES) {
+    const payload = eventType.startsWith('refund.')
+      ? { refund: { entity: { id: 'rfnd_TEST1', payment_id: 'pay_TEST1', amount: 100, currency: 'INR', status: 'processed' } }, payment: { entity: payment } }
+      : eventType.startsWith('payment.dispute.')
+        ? { dispute: { entity: { id: 'disp_TEST1', payment_id: 'pay_TEST1', amount: AMOUNT, currency: 'INR', status: 'open', phase: 'chargeback' } }, payment: { entity: payment } }
+        : { payment: { entity: payment }, order: { entity: { id: 'order_TEST1', amount: AMOUNT, currency: 'INR' } } };
+    const parsed = parseRazorpayEvent({ event: eventType, payload });
+    assert.equal(parsed.ignored, undefined, eventType);
+    assert.equal(parsed.eventType, eventType);
+    assert.equal(parsed.orderId, 'order_TEST1');
+    assert.equal(parsed.paymentId, 'pay_TEST1');
+    if (eventType.startsWith('refund.')) assert.equal(parsed.providerObjectId, 'rfnd_TEST1');
+    if (eventType.startsWith('payment.dispute.')) assert.equal(parsed.providerObjectId, 'disp_TEST1');
+  }
+  // Only the allowlisted keys come out: no evidence, reason text, e-mail, contact or VPA.
+  const parsed = parseRazorpayEvent({ event: 'payment.dispute.created', payload: {
+    dispute: { entity: { id: 'disp_TEST1', payment_id: 'pay_TEST1', amount: 1, currency: 'INR', status: 'open', reason_code: CANARY_EMAIL } },
+    payment: { entity: { ...payment, email: CANARY_EMAIL, contact: CANARY_CONTACT, vpa: CANARY_VPA } }, evidence: { summary: CANARY_VPA } } });
+  assert.deepEqual(Object.keys(parsed).sort(), ['amountPaise', 'currency', 'errorCode', 'eventType', 'orderId', 'paymentId', 'providerObjectId', 'providerStatus']);
+  assert.ok(!JSON.stringify(parsed).includes('canary'));
+  // A refund of a payment that was never captured is kept as a fact but marked so it cannot count.
+  const auto = parseRazorpayEvent({ event: 'refund.processed', payload: {
+    refund: { entity: { id: 'rfnd_TEST1', payment_id: 'pay_TEST1', amount: AMOUNT, currency: 'INR', status: 'processed' } }, payment: { entity: { ...payment, captured: false } } } });
+  assert.equal(auto.providerStatus, 'uncaptured');
+});
+
+test('an auto-refund of an uncaptured payment is a fact only: the order and the slot are unchanged', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'un9');
+  const auto = await app.post(refundHook(app, 'refund.processed', 'un9', { captured: false }));
+  assert.deepEqual(auto.json, { result: 'applied' });
+  const row = await app.orderRow('order_TESTun9');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.refunded_paise, 0);
+  assert.equal((await app.slotCounts(world)).paid, 1);
+  assert.equal(await app.reversalCount('refund'), 0, 'an uncaptured auto-refund is not an operator signal');
+});
+
+test('an unknown dispute status is stored but never changes slot counting', opts, async t => {
+  const app = await startPaymentApp(t);
+  const world = await paidOrder(app, 'uk1');
+  assert.deepEqual((await app.post(disputeHook(app, 'payment.dispute.created', 'uk1', { status: 'brand_new_status' }))).json, { result: 'applied' });
+  const row = await app.orderRow('order_TESTuk1');
+  assert.equal(row.status, 'paid');
+  assert.equal(row.dispute_state, null);
+  assert.equal((await app.slotCounts(world)).paid, 1);
+  assert.equal((await app.eventRows()).filter(entry => entry.event_type === 'payment.dispute.created').length, 1);
+});
+
+test('a refund or dispute for an unknown order is kept as an orphan and announces nothing', opts, async t => {
+  const app = await startPaymentApp(t);
+  assert.deepEqual((await app.post(refundHook(app, 'refund.processed', 'orph1'))).json, { result: 'orphan' });
+  assert.equal(await app.reversalCount('refund'), 0);
+  assert.equal(app.warns.filter(entry => String(entry.code).startsWith('PAYMENT_REFUND')).length, 0);
+});
+
+test('the service never calls Razorpay for a refund or dispute: no outgoing request is made while facts are recorded', opts, async t => {
+  const app = await startPaymentApp(t);
+  await paidOrder(app, 'nc1');
+  const callsBefore = app.stub.calls.length;
+  await app.post(refundHook(app, 'refund.processed', 'nc1'));
+  await app.post(disputeHook(app, 'payment.dispute.created', 'nc1'));
+  assert.equal(app.stub.calls.length, callsBefore);
 });

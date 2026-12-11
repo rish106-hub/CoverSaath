@@ -5,6 +5,8 @@
 // the status from every stored fact with derivePaymentStatus, and writes the result. No path decides a status on its own, so they
 // cannot disagree, and an old or replayed fact cannot lower a status (the derivation is monotonic and writeDerived is rank-guarded).
 //
+// Refund and dispute facts take the same path: they are stored and the derivation reads them; nothing here ever calls the provider.
+//
 // Everything here happens inside one database transaction and has no effect outside the database (no network, no logging, no metric).
 // Callers publish results after the commit.
 import { derivePaymentStatus } from './payment-state.js';
@@ -22,6 +24,7 @@ const factOf = row => ({
   currency: row.currency,
   providerStatus: row.provider_status,
   errorCode: row.error_code,
+  providerObjectId: row.provider_object_id ?? null,
   receivedAt: row.received_at,
 });
 
@@ -36,6 +39,7 @@ export function createPaymentApplier({ database, repository, clock = () => new D
     await repository.writeDerived(database, {
       id: order.id, householdId: order.householdId, status: derived.status, rank: derived.rank,
       paymentId: derived.paymentId, paidAt: derived.paidAt, attemptedAt: derived.attemptedAt,
+      refundedPaise: derived.refundedPaise, disputeState: derived.disputeState, reversedAt: derived.reversedAt,
     });
     return { derived, facts };
   }
@@ -57,7 +61,8 @@ export function createPaymentApplier({ database, repository, clock = () => new D
       const stored = {
         providerEventId: fact.providerEventId, bodySha256: fact.bodySha256 ?? null, eventType: fact.eventType, source: fact.source,
         orderId: fact.orderId ?? null, paymentId: fact.paymentId ?? null, amountPaise: fact.amountPaise ?? null, currency: fact.currency ?? null,
-        providerStatus: fact.providerStatus ?? null, errorCode: fact.errorCode ?? null, receivedAt,
+        providerStatus: fact.providerStatus ?? null, errorCode: fact.errorCode ?? null,
+        providerObjectId: fact.providerObjectId ?? null, receivedAt,
       };
 
       if (!order) {
@@ -71,7 +76,9 @@ export function createPaymentApplier({ database, repository, clock = () => new D
 
       const { derived, facts } = await deriveAndWrite(order);
       const isCapture = CAPTURE_EVENT_TYPES.has(fact.eventType);
-      const differsFromOrder = fact.amountPaise !== null && fact.amountPaise !== undefined
+      // WHY capture-only: a partial refund or a dispute carries its own amount, which legitimately differs from the order. Only a capture
+      // for another amount is a mismatch worth an operator's attention.
+      const differsFromOrder = isCapture && fact.amountPaise !== null && fact.amountPaise !== undefined
         && (fact.amountPaise !== order.amountPaise || fact.currency !== order.currency);
       // An extra capture is counted once: only when no earlier fact already captured the same payment id (a payment.captured and an
       // order.paid for the same extra payment are one extra capture, not two).

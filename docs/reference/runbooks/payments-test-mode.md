@@ -4,11 +4,29 @@ This runbook is for the owner and a future operator. It covers how to set up, ru
 
 This file holds names only. Never write a key id, a secret or a webhook secret in this file, in a commit, in a chat message or in a log.
 
-FOR LEGAL REVIEW: the price wording (Rs 199, 19900 paise, one policy slot) and the no-refund wording below. Neither is final.
+FOR LEGAL REVIEW: the price wording (Rs 199, 19900 paise, one policy slot) and the refund and dispute wording below. Neither is final.
 
-## No refunds
+## Refunds
 
-CoverSaath never gives refunds, by any path. There is no refund route, no refund mode in any script, and no refund table or status. If a user asks for money back, do not use the Razorpay dashboard to refund them as a workaround: the app treats a refunded payment as not paid, so the household would lose the slot it paid for. Send the case to the owner. FOR LEGAL REVIEW.
+CoverSaath never starts a refund: there is no refund route, no refund call to Razorpay and no refund mode in any script. If a user asks for money back, send the case to the owner. FOR LEGAL REVIEW.
+
+If the owner or Razorpay refunds a payment anyway (for example from the Razorpay dashboard), CoverSaath records it from the signed webhook (`refund.processed`) and does not undo it:
+
+- a refund of the full amount marks the order `refunded` and the household loses that slot;
+- a partial refund keeps the order `paid` and the slot, and records the refunded amount;
+- an automatic refund of a payment that was never captured is recorded as a fact and changes nothing.
+
+Because of this, never use the Razorpay dashboard to refund a household that should keep its slot.
+
+## Disputes
+
+When a customer disputes a payment, Razorpay sends `payment.dispute.*` webhooks. CoverSaath records them and never responds to a dispute itself.
+
+- An opened dispute (`created`, `under_review`, `action_required`) removes the slot from the household's count while it is open. If the dispute is won, the slot counts again.
+- A lost dispute marks the order `charged_back` and the slot is gone for good.
+- A dispute closed without a lost outcome is recorded and the slot is kept.
+- Any dispute status CoverSaath does not recognise is stored as a fact and never changes slot counting.
+- Alert `CoverSaathPaymentDispute` pages when a dispute is opened or lost (`payment_reversals_total{kind="dispute_open"|"dispute_lost"}`). A person must answer the dispute in the Razorpay dashboard (Payments, Disputes) with the evidence before the deadline shown there. CoverSaath never stores dispute evidence.
 
 ## Owner inputs
 
@@ -88,7 +106,7 @@ node --env-file-if-exists=.env.local scripts/payments-reconcile.mjs --purge-orph
 - `--limit <n>` caps both modes. Default 20, at most 100.
 - `--reconcile` needs `DATABASE_URL`, `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET`. `--purge-orphans` needs `DATABASE_URL` only.
 - Exit codes: 0 ok, 1 coded refusal or failure (for example `PAYMENTS_NOT_CONFIGURED`), 2 usage error.
-- There is no refund mode.
+- There is no refund mode: reconcile only reads captures and never records refunds or disputes (those arrive by webhook).
 
 An extra capture seen live (checkout verify or webhook) also raises `payment_extra_captures_total{source}` on `GET /api/v1/metrics` and logs `payment_extra_capture` with ids only ([alerts](alerts.md)).
 
@@ -140,3 +158,5 @@ Live mode is off unless all of these are set on the backend (Fly secrets, never 
 - `RAZORPAY_WEBHOOK_SECRET`
 
 `RAZORPAY_API_BASE_URL` must be unset: live mode always uses `https://api.razorpay.com` and the adapter stays unconfigured (503 `PAYMENTS_NOT_CONFIGURED`) if the override is present. The Razorpay live webhook must point at the production backend webhook route. In test mode a live key is still refused.
+
+Before going live, the API must connect to the database as the `knowvia_runtime` role (see `db-roles.md`). Refund and dispute facts and the other payment records are append-only only for that role; a superuser connection can rewrite them.

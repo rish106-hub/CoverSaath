@@ -191,9 +191,11 @@ const PLAIN = {
     'closed vocabulary: the slot plan id, a lower-case slug from the plan catalogue (migration 075)': ['plan_id'],
     "closed vocabulary: the Razorpay mode that minted the order, 'test' or 'live' (migration 092)": ['provider_mode'],
     'timestamps set by database triggers from the database clock (migration 093): when the order was erased, when it first became paid, and until when the record must be kept; no content': ['erased_at', 'retain_until', 'paid_recorded_at'],
+    'closed vocabulary and a timestamp the provider reported about a reversal (migration 094): dispute state (open, won, lost, closed) and when the order was reversed; no payer detail': ['dispute_state', 'reversed_at'],
   },
   payment_events: {
     "provider's opaque event, order and payment ids; closed vocabulary (event type, source, currency, provider status, error code); no raw provider body, e-mail, phone, VPA or card field (migration 075)": ['provider_event_id', 'event_type', 'source', 'order_id', 'payment_id', 'currency', 'provider_status', 'error_code'],
+    "opaque provider refund or dispute id (migration 094), shaped as letters, digits and underscore; no evidence text, payer detail or card field": ['provider_object_id'],
   },
   policy_answers: {
     'opaque client idempotency key (<=128 chars)': ['idempotency_key'],
@@ -243,7 +245,8 @@ const PLAIN_NUMBERS = {
   provider_calls: { 'token counts and cost in paise, no content': ['input_tokens', 'output_tokens', 'cost_paise'] },
   policy_slot_payments: {
     'the fixed slot price charged, in paise': ['amount_paise'],
-    'order status rank (0 unpaid, 1 paid) derived from the status by a trigger; no content (migration 075)': ['status_rank'],
+    'order status rank (0 unpaid, 1 paid, 2 refunded or charged back) derived from the status by a trigger; no content (migration 075, 094)': ['status_rank'],
+    'total refunded so far, in paise, summed from the provider refund facts (migration 094)': ['refunded_paise'],
   },
   payment_events: { 'amount the provider reported for the event, in paise': ['amount_paise'] },
   household_members: { 'row revision counter': ['revision'] },

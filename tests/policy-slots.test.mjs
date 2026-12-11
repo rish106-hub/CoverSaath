@@ -154,3 +154,36 @@ test('slots: when another tap saved an open order between attempts, the retry an
   assert.equal(order.reused, true);
   assert.deepEqual([...repo.rows.keys()], ['order_OTHER']);
 });
+
+test('slots: status answer paid follows the counting rule (paid and no open or lost dispute); refunded and charged_back are not paid', async () => {
+  const repo = memoryRepo();
+  const razorpay = createRazorpayClient({ env, fetchImpl: async () => new Response('{}', { status: 200 }) });
+  const slots = createPolicySlotService({ repository: repo, access, env, client: razorpay, applier: repo.applier });
+  const answers = [];
+  for (const [status, disputeState, expected] of [
+    ['paid', null, true], ['paid', 'won', true], ['paid', 'closed', true], ['paid', 'open', false], ['paid', 'lost', false],
+    ['refunded', null, false], ['charged_back', 'lost', false], ['created', null, false], ['failed', null, false], ['attempted', null, false],
+  ]) {
+    repo.rows.set('order_S', { id: 'sp_1', orderId: 'order_S', amountPaise: 19900, currency: 'INR', status, disputeState, paymentId: null });
+    const answer = await slots.status({ principal, householdId: 'h1', orderId: 'order_S' });
+    answers.push([status, disputeState, answer.order.paid]);
+    assert.equal(answer.order.status, status);
+    assert.equal(answer.order.paid, expected, `${status}/${disputeState}`);
+  }
+  assert.equal(answers.length, 10);
+  // An order row from before migration 094 has no dispute state at all and still counts when paid.
+  repo.rows.set('order_S', { id: 'sp_1', orderId: 'order_S', amountPaise: 19900, currency: 'INR', status: 'paid', paymentId: 'pay_1' });
+  assert.equal((await slots.status({ principal, householdId: 'h1', orderId: 'order_S' })).order.paid, true);
+});
+
+test('slots: canAdd is false once a refund or lost dispute takes the paid slot away (used = allowed)', async () => {
+  const repo = memoryRepo({ used: 2, paid: 1 });
+  const razorpay = createRazorpayClient({ env, fetchImpl: async () => new Response('{}', { status: 200 }) });
+  const slots = createPolicySlotService({ repository: repo, access, env, client: razorpay, applier: repo.applier });
+  assert.equal((await slots.status({ principal, householdId: 'h1' })).canAdd, false);
+  repo.state.paid = 0;
+  const reduced = await slots.status({ principal, householdId: 'h1' });
+  assert.equal(reduced.allowed, 1);
+  assert.equal(reduced.canAdd, false);
+  await assert.rejects(slots.assertCanAddSchedule({ householdId: 'h1', contentSha256: 'c'.repeat(64) }), { code: 'PAYMENT_REQUIRED', statusCode: 402 });
+});
