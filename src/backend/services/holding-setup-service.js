@@ -20,7 +20,7 @@ import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { findCollectionGrant, requireCollectionGrant } from '../repositories/holdings-common.js';
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { proposeMatches } from '../../features/policy-members/index.js';
-import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, checkSetupAnswer, describeStep, encodeDisputes, nextStep, setupRevision } from '../../features/holding-setup/index.js';
+import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, checkSetupAnswer, describeStep, displayNameCase, encodeDisputes, nextStep, setupRevision, waitDurationText } from '../../features/holding-setup/index.js';
 import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, OTHER_CONDITIONS_FLAG, RELATION_LABELS, SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
 import { disputesByMember } from './listed-disputes-join.js';
 
@@ -69,9 +69,9 @@ const READY_WORDING = Object.freeze({
   listedDisputed: 'listed in your policy, you said it does not apply',
   declaredByYou: 'you told us',
   notDeclaredToInsurer: 'not declared to the insurer',
-  pedWait: (days, coveredFrom) => `PED wait ${days} days, covered from ${coveredFrom}`,
+  pedWait: (days, coveredFrom) => (waitDurationText(days) ? `waiting period for existing conditions: ${waitDurationText(days)}, covered from ${coveredFrom}` : `covered from ${coveredFrom}`),
   pedUnknown: 'waiting period cannot be worked out yet',
-  pedDepends: days => (Number.isInteger(days) ? `if the insurer has it on record, PED wait ${days} days` : 'waiting period depends on what the insurer has on record'),
+  pedDepends: days => (waitDurationText(days) ? `if the insurer has it on record, waiting period for existing conditions: ${waitDurationText(days)}` : 'waiting period depends on what the insurer has on record'),
   noConditions: 'no conditions declared',
 });
 
@@ -188,7 +188,7 @@ export function createHoldingSetupService({
     const members = rows.map(row => ({
       rowId: row.id,
       memberId: row.memberId,
-      displayName: (row.memberId && nameOfMember.get(row.memberId)) || row.printedName || '',
+      displayName: displayNameCase((row.memberId && nameOfMember.get(row.memberId)) || row.printedName || ''),
       relationToOwner: row.relationToOwner,
       relationPrinted: row.relationPrinted,
       documentId: row.documentId,
@@ -300,7 +300,7 @@ export function createHoldingSetupService({
     if (view.step === 'confirm_policy') view.items = await shownCandidate({ holding, principal, products });
     // Once the read is done, the household list is only a fallback for a schedule that listed nobody, a failed read or a skipped one.
     if (view.step === 'confirm_people' && state.members.length === 0 && markerOutcome) {
-      view.householdMembers = state.householdMembers.map(member => ({ memberId: member.id, displayName: member.displayName }));
+      view.householdMembers = state.householdMembers.map(member => ({ memberId: member.id, displayName: displayNameCase(member.displayName) }));
       view.householdMembersReason = FALLBACK_REASONS[markerOutcome];
     }
     view.members = state.members.filter(member => member.state === 'confirmed').map(member => ({
@@ -494,11 +494,11 @@ export function createHoldingSetupService({
         const checked = body.step === 'confirm_policy' ? { ok: true, step: 'confirm_policy' } : checkSetupAnswer(state, { ...body, ifMatch: setupRevision(state) });
         // The people step is not open while the policy is being read, whatever the client sends. Nothing is written.
         if (checked.ok && checked.step === 'confirm_people' && (await readJobs({ holding: fresh, state })).jobs.reading !== 'done') {
-          emit({ event: 'holding_setup.rejected', holdingId: holding.id, step: 'confirm_people', code: SETUP_RESULT_CODES.stepInvalid });
+          emit({ event: 'holding_setup.rejected', step: 'confirm_people', code: SETUP_RESULT_CODES.stepInvalid });
           throw STEP_FAILURES[SETUP_RESULT_CODES.stepInvalid]();
         }
         if (!checked.ok) {
-          emit({ event: 'holding_setup.rejected', holdingId: holding.id, step: typeof body.step === 'string' ? body.step.slice(0, 40) : null, code: checked.code });
+          emit({ event: 'holding_setup.rejected', step: typeof body.step === 'string' ? body.step.slice(0, 40) : null, code: checked.code });
           throw STEP_FAILURES[checked.code]();
         }
         if (checked.step !== 'confirm_policy') {
@@ -507,7 +507,7 @@ export function createHoldingSetupService({
           await apply({ holding: fresh, principal, grantId, state, answers: checked.answers });
         }
         const revision = await policyHoldings.recordSetupAnswer({ householdId, holdingId: holding.id, answerHash });
-        emit({ event: 'holding_setup.answered', holdingId: holding.id, step: checked.step, outcome: 'accepted', next: nextStep(await loadState({ holding: fresh, principal })) });
+        emit({ event: 'holding_setup.answered', step: checked.step, outcome: 'accepted', next: nextStep(await loadState({ holding: fresh, principal })) });
         return buildView({ holding: fresh, principal, revision });
       }, { locks: [householdLock(householdId)] });
     },
