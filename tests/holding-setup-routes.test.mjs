@@ -156,7 +156,7 @@ test('walk: every step with taps only (step 5 on); the ready step names each per
   view = await advance(w, view, tap('other_conditions', { choice: 'save', members: view.items.map(item => ({ rowId: item.rowId, conditions: item.rowId === asha.rowId ? ['hypertension'] : [] })) }, view));
   assert.equal(view.step, 'ready');
   const lines = view.summary.detailLines;
-  assert.ok(lines.includes('Mother (Sunita Verma) - Diabetes - listed in your policy - PED wait 1095 days, covered from 31 Mar 2028'), lines.join('\n'));
+  assert.ok(lines.includes('Mother (Sunita Verma) - Diabetes - listed in your policy - waiting period for existing conditions: 3 years, covered from 31 Mar 2028'), lines.join('\n'));
   assert.ok(lines.some(line => line.startsWith('Spouse (Asha Verma) - Hypertension')), lines.join('\n'));
   assert.ok(lines.some(line => line.includes('Asha Verma') && line.includes('not declared to the insurer')));
   assert.ok(lines.includes('Son (Kabir Verma) - no conditions declared'));
@@ -496,10 +496,10 @@ test('PED facts by status: a conflicting or unknown fact gives "cannot be worked
     }
     const view = await walkToReady(w);
     const line = view.summary.detailLines.find(item => item.startsWith('Mother (Sunita Verma)'));
-    if (status === 'extracted_unverified') assert.match(line, /PED wait 1095 days, covered from 31 Mar 2028$/);
+    if (status === 'extracted_unverified') assert.match(line, /waiting period for existing conditions: 3 years, covered from 31 Mar 2028$/);
     else {
       assert.equal(line, 'Mother (Sunita Verma) - Diabetes - listed in your policy - waiting period cannot be worked out yet');
-      assert.equal(/covered from|PED wait/.test(JSON.stringify(view.summary)), false);
+      assert.equal(/covered from|waiting period for existing conditions/.test(JSON.stringify(view.summary)), false);
     }
   }
 });

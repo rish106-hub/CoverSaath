@@ -213,13 +213,13 @@ test('the ready step shows the listed reading, the dispute and "depends"; a kept
   assert.equal(mother.conditions.length, 1, 'the reading stays: the listed condition is still one of her lines');
   assert.deepEqual([mother.conditions[0].listedInPolicy, mother.conditions[0].declaredToInsurer], [true, null]);
   assert.deepEqual([mother.conditions[0].ped.state, mother.conditions[0].ped.verdict, mother.conditions[0].ped.coveredFrom], ['conflicting', 'depends', null]);
-  assert.equal(mother.conditions[0].line, 'Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, PED wait 1095 days');
+  assert.equal(mother.conditions[0].line, 'Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, waiting period for existing conditions: 3 years');
   assert.ok(done.data.summary.lines.includes('Mother (Sunita Verma): Diabetes (listed in your policy; you said it does not apply)'), done.data.summary.lines.join('\n'));
   assert.equal(done.data.summary.detailLines.some(line => /covered from/.test(line) && line.startsWith('Mother')), false);
   const kept = await world(t);
   const keptView = await toDeclared(kept);
   const plain = await kept.post(tap('declared_conditions', declaredAnswers(keptView), keptView));
-  assert.ok(plain.data.summary.detailLines.includes('Mother (Sunita Verma) - Diabetes - listed in your policy - PED wait 1095 days, covered from 31 Mar 2028'));
+  assert.ok(plain.data.summary.detailLines.includes('Mother (Sunita Verma) - Diabetes - listed in your policy - waiting period for existing conditions: 3 years, covered from 31 Mar 2028'));
 });
 
 test('guardian parity: a listed chip of another active adult cannot be unticked by the owner (403 MEMBER_PROTECTED), nothing is written', opts, async t => {

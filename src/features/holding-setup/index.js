@@ -12,6 +12,7 @@ import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 
 export { HOLDING_SETUP_VERSION, SETUP_STEPS };
 export { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, disputedIdsOf, encodeDisputes } from './listed-disputes.js';
+export { displayNameCase, waitDurationText } from './display-text.js';
 
 const ADDED_PEOPLE_MAX = 10;
 
