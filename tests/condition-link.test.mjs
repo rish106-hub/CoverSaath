@@ -1,0 +1,53 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { CONDITION_FAMILIES, conditionLinkedToQuestion } from '../src/features/insurance-rules/condition-link.js';
+
+// 694-T1 rows: a free-text declared condition links to related question words (cataract -> eye operation). Synthetic text only.
+
+const MUST_LINK = [
+  ['eye', 'cataract', 'mum eye operation covered?'],
+  ['eye', 'Cataract left eye', 'maa ki aankh ka operation'],
+  ['eye', 'motiyabind', 'lens implant claim'],
+  ['cholesterol', 'high cholesterol', 'papa heart attack hospital'],
+  ['cholesterol', 'cholesterol', 'dad stent angioplasty cost'],
+  ['cholesterol', 'hyperlipidemia', 'chest pain admission'],
+  ['spine', 'sciatica', 'kamar dard surgery'],
+  ['joint', 'knee arthritis', 'ghutna replacement'],
+  ['kidney_stone', 'kidney stone', 'pathri operation'],
+  ['hernia', 'hernia', 'hernia surgery'],
+  ['piles', 'piles', 'bawaseer operation'],
+  ['gallbladder', 'gall bladder stone', 'gall bladder removal'],
+  ['prostate', 'prostate enlargement', 'urine problem surgery'],
+  ['uterus', 'fibroid', 'bachedani operation'],
+  ['varicose', 'varicose veins', 'vein surgery'],
+  ['ent', 'sinus', 'naak ki surgery'],
+];
+
+const MUST_NOT_LINK = [
+  ['cataract', 'knee surgery covered?'],
+  ['cholesterol', 'eye operation'],
+  ['sciatica', 'heart attack'],
+  ['hernia', 'cataract surgery'],
+  ['cataract', 'my backpack got stolen'],
+  ['cholesterol', 'hearty meal plan'],
+  ['skin rash', 'eye operation'],
+];
+
+test('must-link rows link a declared label to a related question', () => {
+  for (const [, label, message] of MUST_LINK) assert.equal(conditionLinkedToQuestion(label, message), true, `${label} | ${message}`);
+});
+
+test('must-not-link rows stay unlinked', () => {
+  for (const [label, message] of MUST_NOT_LINK) assert.equal(conditionLinkedToQuestion(label, message), false, `${label} | ${message}`);
+});
+
+test('every family has at least one must-link row', () => {
+  const used = new Set(MUST_LINK.map(([familyId]) => familyId));
+  for (const [familyId] of CONDITION_FAMILIES) assert.ok(used.has(familyId), familyId);
+  assert.ok(Object.isFrozen(CONDITION_FAMILIES));
+});
+
+test('empty or missing input never links', () => {
+  assert.equal(conditionLinkedToQuestion(undefined, 'eye operation'), false);
+  assert.equal(conditionLinkedToQuestion('cataract', null), false);
+});
