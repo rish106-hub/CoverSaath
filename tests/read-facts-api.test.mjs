@@ -251,8 +251,8 @@ test('V3a: a read document returns labelled, bounded values with page and quote,
   assert.equal(byField.room_rent_limit.quote, 'Room Rent | Rs 5,000 per day', 'the quote is the matched label and value only, not the four-column row');
   assert.equal(byField.policy_period_start.topic, 'policy_period');
   assert.equal(byField.policy_period_start.value, '01-04-2025');
-  assert.equal(byField.policy_period_start.quote, 'Period of Insurance | 01-04-2025 to 31-03-2026');
-  assert.equal(byField.policy_period_end.quote, 'Period of Insurance | 01-04-2025 to 31-03-2026');
+  assert.equal(byField.policy_period_start.quote, 'Period of Insurance | 01-04-2025 to [hidden]');
+  assert.equal(byField.policy_period_end.quote, 'Period of Insurance | [hidden] to 31-03-2026');
   assert.equal(byField.co_payment.topic, 'co_payment');
   assert.equal(byField.co_payment.page, 2);
   assert.equal(byField.co_payment.value, '20% on every claim');
