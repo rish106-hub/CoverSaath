@@ -19,7 +19,8 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // phone number are folded to digits before the rules run; combining marks after a digit and a hyphen at a line end inside a
 // number are normalised; labelled Aadhaar and phone values accept every Unicode hyphen and one line break; a PAN split by
 // spaces or dashes is found.
-export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v14';
+// v15: an ID label joined to its value by "is" or "was" is read as "label: value" in every gate entry, so chat history is masked too; UHID, MRN, TPA card, ration card and bill number labels join the ID labels (F3 audit).
+export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v15';
 export const EVIDENCE_DATA_CLASSES = Object.freeze(['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED']);
 // The consent-scope recipient that names the live model provider. A document's
 // derive scope must name this exact recipient before its evidence may be sent
@@ -551,6 +552,7 @@ const ID_LABELS = [
   'policy\\s+(?:number|no\\.?|#)', 'certificate\\s+(?:number|no\\.?)', 'member(?:ship)?\\s+(?:id|number|no\\.?)', 'employee\\s+(?:id|code|number|no\\.?)',
   'emp\\s+(?:id|code)', 'uhid', 'mrn', 'ip\\s+(?:number|no\\.?)', 'customer\\s+id', 'client\\s+id', 'claim\\s+(?:id|number|no\\.?)',
   'registration\\s+(?:number|no\\.?)', 'bank\\s+account(?:\\s+(?:number|no\\.?))?', 'account\\s+(?:number|no\\.?)', 'a\\/c(?:\\s+no\\.?)?', 'acct(?:\\s+no\\.?)?',
+  'tpa\\s+card(?:\\s+(?:number|no\\.?))?', 'ration\\s+card(?:\\s+(?:number|no\\.?))?', 'bill\\s+(?:number|no\\.?)',
 ].join('|');
 
 // Personal health data (diagnosis, condition) is sensitive personal data. Generic
@@ -1847,7 +1849,16 @@ function absorbHouseNumberLines(text, swap) {
   return lines.join('\n');
 }
 
+// "my policy number is X", "DOB was 01/02/1980": the gate's labelled rules expect the value right after the label (":", "#", a dash or a space),
+// so a copula between them hides the value. Only for these labels, and only when the next token looks like a value (a 4+ character token with a
+// digit, an e-mail, or a day-month / month-day date), the copula is rewritten to ": " before the gate runs. This is a separator rewrite, not an
+// identifier detector: the gate still decides what is an identifier. "contact number" is left out on purpose: "the insurer contact number is
+// 1800-..." is a public helpline, and a user's own mobile is still caught by the mobile and phone labels and the gate's unlabelled mobile rule.
+export const IDENTIFIER_COPULA = /\b(policy\s*(?:no\.?|num(?:ber)?|#)|member\s*(?:id|no\.?|number)|customer\s*id|certificate\s*(?:no\.?|number)|claim\s*(?:id|no\.?|number)|aadhaa?r(?:\s*(?:no\.?|number))?|uid|pan(?:\s*(?:no\.?|number))?|mobile(?:\s*(?:no\.?|number))?|phone(?:\s*(?:no\.?|number))?|e-?mail(?:\s*id)?|uhid|mrn|tpa\s*card(?:\s*(?:no\.?|number))?|ration\s*card(?:\s*(?:no\.?|number))?|bill\s*(?:no\.?|number)|dob|d\.o\.b\.?|date\s+of\s+birth|birth\s*date)\s+(?:is|was)(?:\s*[:\-]\s*|\s+)(?=(?=\S{0,24}\d)\S{4,}|\S+@|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*\.?\s+\d{1,2}\b)/giu;
+export function joinIdentifierCopula(text) { return text.replace(IDENTIFIER_COPULA, '$1: '); }
+
 function redactText(value, state) {
+  value = joinIdentifierCopula(value);
   rejectTabTables(value);
   const prepared = prepareText(value);
   rejectRestrictedText(prepared.text);

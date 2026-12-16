@@ -32,13 +32,6 @@ const looksLikeName = words => {
 };
 const dropIntroduction = text => text.replace(INTRODUCTION, (hit, words) => (looksLikeName(words) ? ' ' : hit)).replace(NAME_LABEL, ' ');
 
-// "my policy number is X", "DOB was 01/02/1980": the gate's labelled rules expect the value right after the label (":", "#", a dash or a space),
-// so a copula between them hides the value. Only for these labels, and only when the next token looks like a value (a 4+ character token with a
-// digit, an e-mail, or a day-month / month-day date), the copula is rewritten to ": " before the gate runs. This is a separator rewrite, not an
-// identifier detector: the gate still decides what is an identifier. "contact number" is left out on purpose: "the insurer contact number is
-// 1800-..." is a public helpline, and a user's own mobile is still caught by the mobile and phone labels and the gate's unlabelled mobile rule.
-const COPULA_LABEL = /\b(policy\s*(?:no\.?|num(?:ber)?|#)|member\s*(?:id|no\.?|number)|customer\s*id|certificate\s*(?:no\.?|number)|claim\s*(?:id|no\.?|number)|aadhaa?r(?:\s*(?:no\.?|number))?|uid|pan(?:\s*(?:no\.?|number))?|mobile(?:\s*(?:no\.?|number))?|phone(?:\s*(?:no\.?|number))?|e-?mail(?:\s*id)?|dob|d\.o\.b\.?|date\s+of\s+birth|birth\s*date)\s+(?:is|was)(?:\s*[:\-]\s*|\s+)(?=(?=\S{0,24}\d)\S{4,}|\S+@|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*\.?\s+\d{1,2}\b)/giu;
-const joinCopula = text => text.replace(COPULA_LABEL, '$1: ');
 
 /**
  * { cleaned, removed, question } for one message. `cleaned` keeps every word and swaps each identifier for "[removed]".
@@ -52,7 +45,7 @@ export function stripIdentifiers(message, { knownIdentifiers = [] } = {}) {
   const unchanged = { cleaned: text, removed: [], question: text };
   if (text.trim() === '') return unchanged;
   let gated;
-  try { gated = sanitizeEvidenceTextForStorage(joinCopula(text), { knownIdentifiers }).text; } catch { return unchanged; }
+  try { gated = sanitizeEvidenceTextForStorage(text, { knownIdentifiers }).text; } catch { return unchanged; }
   const kinds = new Set();
   const swapped = gated.replace(GATE_PLACEHOLDER, (_hit, kind) => { kinds.add(KIND_BY_PLACEHOLDER[kind] ?? kind.toLowerCase()); return REMOVED_MARKER; });
   if (kinds.size === 0) return unchanged;
