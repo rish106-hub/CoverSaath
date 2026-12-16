@@ -286,3 +286,16 @@ test('chat_ped_context keeps state, count and outcome through the prod logger al
     }
   }
 });
+
+// The member is not named in these two rows: a named member always gets the declared-condition line (base behaviour), which would hide the link.
+test('694: a free-text declared condition links to a related question word (cataract -> eye operation), and not to an unrelated one', () => {
+  const members = [{ id: 'm-mother', relation: 'mother', names: ['Sunita Verma'] }];
+  const declarations = [{ id: 'decl-694', memberId: 'm-mother', kind: 'pre_existing_disease', label: 'cataract', declaredToInsurer: true }];
+  const linked = build({ message: 'eye operation covered?', members, rows: [row('m-mother')], declarations });
+  assert.ok(linked, 'linked context expected');
+  assert.ok(JSON.stringify(linked.lines).toLowerCase().includes('cataract'), JSON.stringify(linked.lines));
+  const named = build({ message: 'mum eye operation covered?', members, rows: [row('m-mother')], declarations });
+  assert.ok(JSON.stringify(named?.lines).toLowerCase().includes('cataract'), 'named member keeps the cataract line');
+  const unrelated = build({ message: 'knee surgery covered?', members, rows: [row('m-mother')], declarations });
+  assert.equal(unrelated, null);
+});

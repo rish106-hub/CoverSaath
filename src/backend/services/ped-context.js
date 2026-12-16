@@ -14,6 +14,7 @@
 
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { chronicConditionIdsIn, pedUnknownCases } from '../../features/insurance-rules/ped-unknown.js';
+import { conditionLinkedToQuestion } from '../../features/insurance-rules/condition-link.js';
 import { parseListedConditions } from '../../features/policy-members/index.js';
 import { CONDITIONS, CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { formatDay, labelOfRelation } from './member-answer.js';
@@ -121,13 +122,13 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
   const byId = new Map(members.map(member => [member.id, member]));
   const conditionsByMember = new Map(members.filter(member => confirmedIds.has(member.id)).map(member => [member.id, conditionsOfMember(member.id, { rows, declarations, disputeFacts })]));
 
-  // Questions words -> setup ids; a free-text ("other") condition matches when all its words of 4+ letters appear in the question.
+  // Questions words -> setup ids; a free-text ("other") condition matches when all its words of 4+ letters appear in the question, or when condition-link.js links its label to a related question word (eye -> cataract).
   const questionWords = new Set(words(message));
   const asked = chronicConditionIdsIn(message).map(id => ({ key: id, id, label: CONDITION_LABELS[id] }));
   for (const list of conditionsByMember.values()) {
     for (const condition of list) {
       const significant = words(condition.label).filter(word => word.length >= 4);
-      if (condition.id === 'other' && significant.length > 0 && significant.every(word => questionWords.has(word)) && !asked.some(item => item.key === condition.key)) asked.push({ key: condition.key, id: 'other', label: condition.label });
+      if (condition.id === 'other' && ((significant.length > 0 && significant.every(word => questionWords.has(word))) || conditionLinkedToQuestion(condition.label, message)) && !asked.some(item => item.key === condition.key)) asked.push({ key: condition.key, id: 'other', label: condition.label });
     }
   }
   const has = (memberId, key) => (conditionsByMember.get(memberId) ?? []).find(condition => condition.key === key) ?? null;
