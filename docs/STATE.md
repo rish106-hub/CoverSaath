@@ -119,7 +119,33 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 
 Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/iterations/LATEST.md`.
 
-## 8. In flight 2026-12-07 (handoff)
+## 8. In flight 2026-12-16 (handoff)
+
+- **Production** runs backend `1676704d` and the frontend container from Knowvia Frontend `e22c887` (§2). Every backend and frontend PR opened from 2026-12-10 to 2026-12-16 is merged.
+- **Open PRs:** only Dependabot Frontend #162 (motion 15) and #3 (setup-node 7). Both conflict; "@dependabot recreate" was asked on 2026-12-16. Merge #162 when it is clean and CI is green. Check the e2e failure on #3 after it is recreated.
+- **Board (project 4), cleaned 2026-12-16:**
+  - #678 closed; the remainder lives in #421 (G9).
+  - #581 and #582 set to Blocked; their remaining runs wait for an owner go.
+  - #372 moved to Backlog; #493 and Frontend #174 supersede it.
+  - #674 removed from the board; it is only the Linear sync thread (KNO-242).
+  - Frontend #174 stays In progress.
+- **Frontend alignment (Frontend #174; owner asked 2026-12-16 for an alignment fix).** The audit measured `e22c887` in mock mode on 33 routes at 1440x900, 1366x768 and 390x844:
+  - No horizontal scroll at any width.
+  - Signed-in routes share one content edge (main at 232px, h1 at 264px at 1440). The exceptions are /covers/add and /upload, which centre a narrow column (h1 at 664px).
+  - Each public page uses its own edge: / has its h1 at 905px (right half), the legal pages at 384px, /welcome at 218px and the 404 page at 476px.
+  - On /money, the month element overflows its parent at 1440 and 1366.
+  - On /home, 3 to 5 content edges sit 2 to 12px apart (near misses) at 1440 and 1366.
+  - At 390, /profile has 3 controls off screen, and /, /home and /family each have one child overflowing its parent.
+  - **Next:**
+    1. Pin the fix plan: one shared page container and gutter for the app, add-flow and public pages, plus fixes for the defects above.
+    2. Ship it as one builder PR after the full vitest run passes.
+    3. Check the live result on knowviafrontend.vercel.app.
+- **Owner decisions still open:**
+  - the 4-letter condition word;
+  - go or no-go on the parked items: the T2-FIX1 E4 run, the T3 and T4 Postgres runs, the T1 measurement, the mock fixtures with the new setup wording, B-NEW-14 (dark card), and the /welcome and 404 restyle.
+- **Merged branch:** `docs/state-deploy-2026-12-16` (#686) is still on the remote. Delete it only with the owner's OK.
+
+## 9. Earlier handoff 2026-12-07
 
 - **Start here for chat work:** `~/fss-ingest/plan/NEXT-SESSION.md` (outside the repo, on the owner's laptop).
 - **Production** runs backend `cd5e0d7` (deployed 2026-12-07, migrations to 084), frontend f73aec8 and FSS b46e3a6. The flags are listed in §2.
