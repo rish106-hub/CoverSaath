@@ -112,8 +112,8 @@ function quoteFor(field, pages, hit, terms) {
     quote = line ? sentenceAround(line, value) : null;
   }
   if (quote === null) return null;
-  const hidden = hideIdentity(quote, terms);
-  return hidden.includes(value) ? cutAround(hidden, value) : null;
+  const hidden = maskAroundValue(hideIdentity(quote, terms), value);
+  return hidden === null ? null : cutAround(hidden, value);
 }
 
 function readbackFields(pages, knownIdentifiers) {
@@ -163,6 +163,16 @@ export const holdsIdentityLabel = (...texts) => texts.some(text => typeof text =
 const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}.-]+\.[\p{L}]{2,}/gu;
 const DIGIT_RUN = /\d(?:[\s\-/]?\d){5,}/g;
 const maskNumbers = text => text.replace(EMAIL, HIDDEN).replace(DIGIT_RUN, HIDDEN);
+// Owner documents only (passages and read-facts quotes): any script's digits (Devanagari, Bengali ...) and "." as a separator too,
+// so a dotted date or ID ("01.04.1980", "1234.5678.90") is hidden. The insurer pack path (:711) keeps maskNumbers: public wording holds no personal data.
+const OWNER_DIGIT_RUN = /\p{Nd}(?:[\s\-/.]?\p{Nd}){5,}/gu;
+export const maskOwnerNumbers = text => text.replace(EMAIL, HIDDEN).replace(OWNER_DIGIT_RUN, HIDDEN);
+// The read-facts value itself must stay readable: mask only the text before and after its first occurrence. Null when the value is absent.
+export function maskAroundValue(text, value) {
+  const at = text.indexOf(value);
+  if (at < 0) return null;
+  return `${maskOwnerNumbers(text.slice(0, at))}${value}${maskOwnerNumbers(text.slice(at + value.length))}`;
+}
 
 /**
  * The cached insurer pack pages of one FSS version (reference_cache, public data), or null when there is none, its signature does not verify or it
@@ -825,7 +835,7 @@ export function createPolicyEvidenceService({ services, loadKnownIdentifiers, cr
         const title = clause.sectionPath?.[0] ?? '';
         if (looksLikeSchedule(title, clause.text) || holdsIdentityLabel(title, clause.text)) continue;
         const terms = termsByDocument.get(clause.documentId);
-        const hide = text => maskNumbers(hideIdentity(text, terms));
+        const hide = text => maskOwnerNumbers(hideIdentity(text, terms));
         passages.push({
           clauseId: clause.clauseId, documentId: clause.documentId, page: clause.page, kind: clause.kind,
           title: title ? squash(hide(title)).slice(0, MAX_TITLE_LENGTH) : null, snippet: snippetAround(hide(clause.text), query),
