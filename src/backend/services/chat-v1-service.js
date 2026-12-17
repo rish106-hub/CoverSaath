@@ -5,7 +5,7 @@ import { ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
 import { turnOutcome } from './chat-turn-outcome.js';
 import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
-import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
+import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_TASK } from '../../features/ai-analysis/gateway-contract.js';
 import { createChatTokenScope, gateText, gateTextForHousehold, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
@@ -30,7 +30,9 @@ import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insur
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
-import { ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS } from '../../contracts/answer-card.js';
+import { RELATION_LABELS } from '../../contracts/holding-setup.js';
+import { buildClarifications, classifyCaseKind } from '../../features/insurance-rules/case-checklist.js';
+import { ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS, isValidClarifications } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
 import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js';
@@ -180,6 +182,7 @@ const WORDING_WAIT_RESERVE_MS = 12000;
 // T3.8e (M2 run): the turn deadline is 25 s but one model call may run 30 s, so a slow call used to time the whole turn out while a code answer was
 // ready. The router gets its own short budget, and an answer call must stop this long before the turn deadline so the code answer can still be served.
 export const ROUTER_BUDGET_MS = 8000;
+export const CLARIFY_BUDGET_MS = 6000;
 // dep-contact: the insurer contact lookup of a Depends answer (holding, insurer, cached contacts) gets this long; past it the answer goes out without the card.
 export const DEPENDS_CONTACT_BUDGET_MS = 1500;
 export const MODEL_ANSWER_RESERVE_MS = 4000;
@@ -550,6 +553,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const storyPartFloorOn = () => env.CHAT_STORY_PART_FLOOR_ENABLED === 'true';
   // S7: PED context block on disease and case answers. Off unless exactly 'true'; off is byte-identical to before.
   const pedContextOn = () => env.CHAT_PED_CONTEXT_ENABLED === 'true';
+  // Dynamic context clarification: off unless exactly 'true'; off is byte-identical to before.
+  const clarifyOn = () => env.CHAT_CLARIFY_ENABLED === 'true';
   // RW2-T7: Indic digits in the processing message read like ASCII digits. Off unless exactly 'true'; off is byte-identical to before.
   const indicDigitsOn = () => env.CHAT_INDIC_DIGITS_ENABLED === 'true';
   // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
@@ -743,6 +748,145 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       try { onEvent?.({ event: 'chat_router_failed', code: /^[A-Za-z][A-Za-z0-9_]{2,63}$/.test(error?.code ?? '') ? error.code : 'ROUTER_FAILED', latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
       return null;
     }
+  }
+
+  // Dynamic context clarification over privacy-gated inputs when policy documents alone did not resolve an ambiguous question.
+  async function clarifyQuestion({ householdId, adultId, message, history, context, passages, pedContext, members, startedAt, signal, deadlineAt, membersLoaded = true }) {
+    if (!clarifyOn() || !gateway?.enabled || !membersLoaded) return null;
+    const remaining = typeof deadlineAt === 'number' ? deadlineAt - Date.now() : CLARIFY_BUDGET_MS;
+    if (remaining < 4000) return null;
+    let memoLoad;
+    const loader = () => (memoLoad ??= loadKnownIdentifiers(householdId));
+    const tokenScope = createChatTokenScope();
+    let question;
+    try {
+      question = await gateTextForHousehold(message, { householdId, loadKnownIdentifiers: loader, tokenScope });
+    } catch (error) {
+      if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) return null;
+      throw error;
+    }
+    const historyGated = [];
+    for (const turn of (history ?? []).slice(-8)) {
+      try {
+        historyGated.push({ role: turn.role, text: (await gateTextForHousehold(turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
+      } catch { /* a turn the gate refuses is omitted */ }
+    }
+    const rawHints = [];
+    if (pedContext?.lines?.length > 0) {
+      for (const line of pedContext.lines) {
+        const tokenised = resolveMembers(String(line.text ?? ''), members).tokenised.replace(/\s+/g, ' ').trim().slice(0, 260);
+        if (tokenised) rawHints.push({ kind: 'gated', text: tokenised });
+      }
+    }
+    for (const passage of (passages ?? []).slice(0, 5)) {
+      if (passage.unredacted) {
+        const snippet = String(passage.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
+        if (snippet) rawHints.push({ kind: 'gated', text: snippet });
+      } else {
+        const snippet = String(passage.text ?? '').replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}').replace(/\s+/g, ' ').trim().slice(0, 240);
+        if (snippet) rawHints.push({ kind: 'regate', text: snippet });
+      }
+    }
+    const factLabels = [...new Set((context?.facts ?? []).map(fact => fact.entry?.label).filter(Boolean))];
+    if (factLabels.length > 0) {
+      const summary = `Policy schedule facts on file: ${factLabels.join(', ')}`.slice(0, 260);
+      rawHints.push({ kind: 'gated', text: summary });
+    }
+    const contextHints = [];
+    for (const item of rawHints.slice(0, CHAT_CLARIFY_CONTEXT_HINTS_MAX)) {
+      try {
+        const gated = item.kind === 'regate'
+          ? gateText(item.text, { regate: true, knownIdentifiers: [] })
+          : (await gateTextForHousehold(item.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated;
+        if (!gated?.text || gated.text.length > CHAT_CLARIFY_CONTEXT_HINT_MAX) continue;
+        const hint_id = `hint_${createHash('sha256').update(`clarify-hint:${contextHints.length}`).digest('hex').slice(0, 24)}`;
+        contextHints.push({ hint_id, text: gated });
+      } catch { /* a hint the gate refuses is omitted */ }
+    }
+    const input = sealModelInput(CHAT_CLARIFY_TASK, { payload: { question: question.gated, history: historyGated, context_hints: contextHints } });
+    const budgetMs = typeof deadlineAt === 'number' ? Math.min(CLARIFY_BUDGET_MS, Math.max(1, deadlineAt - Date.now())) : CLARIFY_BUDGET_MS;
+    const budgetController = new AbortController();
+    const timer = setTimeout(() => budgetController.abort(coded('CLARIFY_TIMEOUT', 'Clarify budget exceeded.', 504)), budgetMs);
+    timer.unref?.();
+    const callSignal = signal ? AbortSignal.any([signal, budgetController.signal]) : budgetController.signal;
+    const authorize = chatAuthorizer({ householdId, adultId });
+    let result;
+    try {
+      const callPromise = gateway.callRouted
+        ? gateway.callRouted({ task: CHAT_CLARIFY_TASK, input, householdId, signal: callSignal, authorize })
+        : (async () => {
+          const authorization = await authorize('anthropic');
+          if (!authorization) return null;
+          return { ...(await gateway.call({ task: CHAT_CLARIFY_TASK, input, householdId, signal: callSignal })), authorization };
+        })();
+      callPromise.catch(() => {});
+      result = await Promise.race([
+        callPromise,
+        new Promise((_, reject) => {
+          budgetController.signal.addEventListener('abort', () => reject(budgetController.signal.reason), { once: true });
+        }),
+      ]);
+    } catch (error) {
+      const code = budgetController.signal.aborted && !signal?.aborted
+        ? 'CLARIFY_TIMEOUT'
+        : (typeof error?.code === 'string' && /^[A-Za-z][A-Za-z0-9_]{2,63}$/.test(error.code) ? error.code : 'CLARIFY_FAILED');
+      try { onEvent?.({ event: 'chat_clarify_failed', code, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!result || (result.metadata?.calls ?? 0) === 0 || result.output?.status !== 'extracted_unverified') {
+      if (result?.output?.status === 'unknown') {
+        try { onEvent?.({ event: 'chat_clarify_failed', code: 'CLARIFY_UNKNOWN', latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+      }
+      return null;
+    }
+    const rehydrate = value => question.rehydrate(value);
+    const rehydratedIntro = rehydrate(result.output.intro);
+    const rehydratedQuestions = result.output.questions.map(q => ({
+      id: q.id,
+      header: rehydrate(q.header),
+      prompt: rehydrate(q.prompt),
+      multiSelect: q.multi_select,
+      options: q.options.map(opt => ({
+        label: rehydrate(opt.label),
+        description: rehydrate(opt.description),
+      })),
+    }));
+    const allRehydrated = [
+      rehydratedIntro,
+      ...rehydratedQuestions.flatMap(q => [q.header, q.prompt, ...q.options.flatMap(o => [o.label, o.description])]),
+    ];
+    if (hasUnresolvedPlaceholder(allRehydrated.join(''), { tokenScope }) || hasUnresolvedPlaceholder(allRehydrated.join('\n'), { tokenScope })) {
+      try { onEvent?.({ event: 'chat_clarify_failed', code: 'PLACEHOLDER_UNRESOLVED', latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+      return null;
+    }
+    const clarifications = {
+      intro: scrubMemberPlaceholders(rehydratedIntro),
+      questions: rehydratedQuestions.map(q => ({
+        id: q.id,
+        header: scrubMemberPlaceholders(q.header),
+        prompt: scrubMemberPlaceholders(q.prompt),
+        multiSelect: q.multiSelect,
+        options: q.options.map(opt => ({
+          label: scrubMemberPlaceholders(opt.label),
+          description: scrubMemberPlaceholders(opt.description),
+        })),
+      })),
+    };
+    if (!isValidClarifications(clarifications)) {
+      try { onEvent?.({ event: 'chat_clarify_failed', code: 'CLARIFY_INVALID_SHAPE', latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+      return null;
+    }
+    return {
+      clarifications,
+      hintCount: contextHints.length,
+      usage: {
+        tokensIn: result.metadata?.inputTokens ?? 0,
+        tokensOut: result.metadata?.outputTokens ?? 0,
+        costUsd: result.metadata?.costUsd ?? 0,
+      },
+    };
   }
 
   // Words a short answer over redacted facts. Resolves { text, factsUsed, meta } or null (use the deterministic answer).
@@ -2010,6 +2154,46 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const caseShownText = String(text ?? '').toLowerCase();
               const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && shownInsurer.some(shown => admissionLines.some(item => item.line === shown.line))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
               if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
+              const preClarifyText = text;
+              let clarifications = null;
+              let clarifyResult = null;
+              // #694: the deterministic case checklist asks first. It reads only relation labels (never names), and a message that already states
+              // the member or the urgency is not asked again. The model clarify task below is the fallback for turns the checklist does not cover.
+              const checklistMembers = [...new Map(members.filter(member => member.relation !== 'other')
+                .map(member => RELATION_LABELS[member.relation]).filter(Boolean).map(relationLabel => [relationLabel, { relationLabel }])).values()];
+              const checklist = clarifyOn() && caseAnswer && classifyCaseKind(asked) !== 'other'
+                ? buildClarifications({ message: asked, members: checklistMembers, known: { member: resolved.hits.length === 1 && !resolved.ambiguous } })
+                : null;
+              const shouldClarify = clarifyOn() && gateway?.enabled && membersLoaded && holdingLines.length === 0 && memoryAnswer === null
+                && !digestAnswer && intent !== 'procedure_planning' && !codeVerdict && !factsAnswerAll
+                && !(clauseHit && (clauseHit.verdict === 'covered' || clauseHit.verdict === 'not_covered'))
+                && (modelSaidUnknown || caseIrrelevant || nothingRelevant || (caseAnswer && checklist !== null))
+                && !rawMessage.includes('(Details:') && (state.deadlineAt - Date.now()) >= 4000;
+              if (shouldClarify) {
+                if (checklist !== null) {
+                  clarifyResult = { clarifications: checklist, hintCount: 0, usage: null, source: 'checklist' };
+                } else {
+                  const modelClarify = await clarifyQuestion({
+                    householdId, adultId: principal.adultId, message: asked, history: modelHistory, context,
+                    passages: modelPassages, pedContext, members, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded,
+                  });
+                  clarifyResult = modelClarify ? { ...modelClarify, source: 'model' } : null;
+                }
+                if (clarifyResult) {
+                  clarifications = clarifyResult.clarifications;
+                  text = text.startsWith(NOT_FOUND_TEXT)
+                    ? `${clarifications.intro}${text.slice(NOT_FOUND_TEXT.length)}`
+                    : `${clarifications.intro}\n\n${text}`;
+                  if (clarifyResult.usage) {
+                    assistantMeta = {
+                      ...assistantMeta,
+                      tokensIn: (assistantMeta.tokensIn ?? 0) + clarifyResult.usage.tokensIn,
+                      tokensOut: (assistantMeta.tokensOut ?? 0) + clarifyResult.usage.tokensOut,
+                      costUsd: (assistantMeta.costUsd ?? 0) + clarifyResult.usage.costUsd,
+                    };
+                  }
+                }
+              }
               // S7: the PED block is appended after the relevance floor (its words must not fool it) and before the guard, which checks its dates through the rule results.
               // Per-line rule results go to the card as `unknown`; the one turn rule `depends` is put first so the card verdict can only fall to Depends, never rise.
               // A code `not_covered` keeps its own verdict. The turn rule also carries the code verdict's values and inputs so those numbers stay grounded.
@@ -2023,8 +2207,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
               const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
-              const guardTurn = { status, text, headline: verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: verdictAsk || Boolean(limitDepends) || Boolean(clauseRule), claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices) };
+              const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule);
+              const guardTurn = { status, text, headline: verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
+              if (!guarded.released && clarifications) {
+                try { onEvent?.({ event: 'chat_clarify_failed', code: 'CLARIFY_GUARD_DROPPED', checks: guarded.failedChecks, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+                clarifications = null;
+                text = pedApplied ? `${preClarifyText}\n\n${pedContext.lines.map(line => line.text).join('\n')}` : preClarifyText;
+                guarded = guardTurnAnswer({ ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null }, { contacts: memoryAnswer?.contacts ?? {} });
+              }
+              if (clarifications && guarded.released) {
+                try { onEvent?.({ event: 'chat_clarify_asked', questions: clarifications.questions.length, hints: clarifyResult?.hintCount ?? 0, source: clarifyResult?.source ?? 'model', latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+              }
               // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
               if (!guarded.released && pointerLines.length > 0) {
                 text = NOMINEE_ANSWER; status = 'unknown'; sources = [];
@@ -2032,7 +2226,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // dep-contact: a released Depends answer to the owner's yes/no question may also show the insurer's phone and e-mail (and an e-mail draft).
               // The answer text, status and sources never change; with no contact the first card stands.
-              if (dependsContactOn() && mayReadFacts && verdictAsk && guarded.released && DEPENDS_CARD_VERDICTS.includes(guarded.card.verdict)) {
+              if (!clarifications && dependsContactOn() && mayReadFacts && verdictAsk && guarded.released && DEPENDS_CARD_VERDICTS.includes(guarded.card.verdict)) {
                 const withContact = await dependsContactCard({ householdId, turnInput: guardTurn, contacts: memoryAnswer?.contacts ?? {}, card: guarded.card, holdingIds: context.holdingIds, question: storedMessage });
                 if (withContact) guarded = withContact;
               }

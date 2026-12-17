@@ -3,6 +3,7 @@
 // Model output status is only extracted_unverified, conflicting or unknown (src/contracts/ai-authority.js).
 
 export const CHAT_ANSWER_TASK = 'chat_answer';
+export const CHAT_CLARIFY_TASK = 'chat_clarify';
 export const INTENT_CLASSIFY_TASK = 'intent_classify';
 export const FACT_EXTRACT_TASK = 'fact_extract';
 export const EMBED_TASK = 'embed';
@@ -20,7 +21,19 @@ export const POLICY_DIGEST_GROUPS = Object.freeze(['G1', 'G2', 'G3', 'G4', 'G5',
 export const POLICY_DIGEST_SOURCES = Object.freeze(['own_pdf', 'insurer_wording']);
 export const POLICY_DIGEST_SUBS = Object.freeze(['initial', 'ped', 'specific', 'permanent', 'other']);
 export const POLICY_DIGEST_REF_PATTERN = /^(?:ip|op|of):[A-Za-z0-9_.-]{1,100}(?::\d{1,5})?$/;
-export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK]);
+export const CHAT_CLARIFY_INTRO_MAX = 140;
+export const CHAT_CLARIFY_QUESTIONS_MAX = 3;
+export const CHAT_CLARIFY_HEADER_MAX = 24;
+export const CHAT_CLARIFY_PROMPT_MAX = 140;
+export const CHAT_CLARIFY_OPTIONS_MIN = 2;
+export const CHAT_CLARIFY_OPTIONS_MAX = 4;
+export const CHAT_CLARIFY_OPTION_LABEL_MAX = 48;
+export const CHAT_CLARIFY_OPTION_DESC_MAX = 90;
+export const CHAT_CLARIFY_CONTEXT_HINTS_MAX = 12;
+export const CHAT_CLARIFY_CONTEXT_HINT_MAX = 300;
+export const CHAT_CLARIFY_QUESTION_ID_PATTERN = /^q[1-3]$/;
+export const CHAT_CLARIFY_HINT_ID_PATTERN = /^hint_[0-9a-f]{24}$/;
+export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, CHAT_CLARIFY_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK]);
 export function isGatewayTask(task) { return GATEWAY_TASK_LIST.includes(task); }
 
 export const MODEL_STATUSES = Object.freeze(['extracted_unverified', 'conflicting', 'unknown']);
@@ -46,6 +59,7 @@ export const CHAT_SCHEMA_FIELDS = Object.freeze(['keys', 'status_enum', 'headlin
 
 export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
   [CHAT_ANSWER_TASK]: ['question', 'history', 'facts'],
+  [CHAT_CLARIFY_TASK]: ['question', 'history', 'context_hints'],
   [INTENT_CLASSIFY_TASK]: ['text', 'intents'],
   [FACT_EXTRACT_TASK]: ['text', 'keys'],
   [EMBED_TASK]: ['texts'],
@@ -55,6 +69,7 @@ export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
 
 export const GATEWAY_INSTRUCTIONS = Object.freeze({
   [CHAT_ANSWER_TASK]: 'You answer one household insurance question in plain language using only the supplied facts. Placeholders such as {{PERSON_1}} or <NAME_1> stand for redacted personal data: keep them as printed. List the fact_id of every fact you used in factsUsed. If the facts do not answer the question, set status to unknown and say what is missing. Never state a number that is not in a fact. status is extracted_unverified or unknown.',
+  [CHAT_CLARIFY_TASK]: 'You help clarify an ambiguous household health insurance question by proposing 1 to 3 short, plain-language multi-option questions anchored to request.question and context_hints. Never put digits in intro, never ask for personal data or identifiers, and never give advice or claim promises. status is extracted_unverified or unknown.',
   [INTENT_CLASSIFY_TASK]: 'You read one household insurance question (it may have typos, or be Hinglish or Hindi) and return: one intent from the supplied list or unknown, the same question rewritten in plain English with no names or numbers added, and up to three sources that could answer it. The output is an unverified hint; code decides routing and never acts on it alone. status is extracted_unverified or unknown.',
   [FACT_EXTRACT_TASK]: 'You propose values for the requested fact keys from the supplied text. For each fact copy quote verbatim from the text and keep the value as printed. Omit a key the text does not state. status is extracted_unverified, conflicting (the text states two different values) or unknown.',
   [EMBED_TASK]: 'Embedding request for already gated text.',
@@ -74,6 +89,29 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
         properties: { fact_id: { type: 'string', minLength: 1, maxLength: 64 }, span: { type: 'string', minLength: 1, maxLength: CHAT_EVIDENCE_SPAN_MAX } },
       } },
       factsUsed: { type: 'array', maxItems: 60, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 64 } },
+    },
+  },
+  // chat_clarify output: 1 to 3 tap questions with closed, length-capped options; status never 'conflicting', since a clarify question asserts nothing about the policy.
+  [CHAT_CLARIFY_TASK]: {
+    type: 'object', additionalProperties: false, required: ['status', 'intro', 'questions'], properties: {
+      status: { type: 'string', enum: ['extracted_unverified', 'unknown'] },
+      intro: { type: 'string', maxLength: CHAT_CLARIFY_INTRO_MAX },
+      questions: { type: 'array', maxItems: CHAT_CLARIFY_QUESTIONS_MAX, items: {
+        type: 'object', additionalProperties: false, required: ['id', 'header', 'prompt', 'multi_select', 'options'],
+        properties: {
+          id: { type: 'string', enum: ['q1', 'q2', 'q3'] },
+          header: { type: 'string', minLength: 1, maxLength: CHAT_CLARIFY_HEADER_MAX },
+          prompt: { type: 'string', minLength: 1, maxLength: CHAT_CLARIFY_PROMPT_MAX },
+          multi_select: { type: 'boolean' },
+          options: { type: 'array', minItems: CHAT_CLARIFY_OPTIONS_MIN, maxItems: CHAT_CLARIFY_OPTIONS_MAX, items: {
+            type: 'object', additionalProperties: false, required: ['label', 'description'],
+            properties: {
+              label: { type: 'string', minLength: 1, maxLength: CHAT_CLARIFY_OPTION_LABEL_MAX },
+              description: { type: 'string', maxLength: CHAT_CLARIFY_OPTION_DESC_MAX },
+            },
+          } },
+        },
+      } },
     },
   },
   [INTENT_CLASSIFY_TASK]: {
@@ -130,6 +168,7 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
 export function unknownOutput(task) {
   switch (task) {
     case CHAT_ANSWER_TASK: return { status: 'unknown', headline: 'No model answer is available right now.', answer: 'No model answer is available right now.', member: null, evidence: [], factsUsed: [] };
+    case CHAT_CLARIFY_TASK: return { status: 'unknown', intro: '', questions: [] };
     case INTENT_CLASSIFY_TASK: return { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] };
     case FACT_EXTRACT_TASK: return { status: 'unknown', facts: [] };
     case EMBED_TASK: return { status: 'unknown', dimensions: 0, vectors: [] };

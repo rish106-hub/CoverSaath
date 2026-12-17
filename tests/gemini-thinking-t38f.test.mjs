@@ -14,8 +14,9 @@ const FLASH_25 = 'gemini-2.5-flash';
 const budget = value => ({ google: { thinkingConfig: { thinkingBudget: value } } });
 const level = { google: { thinkingConfig: { thinkingLevel: 'low' } } };
 
-test('1a: Gemini 2.5 intent_classify turns thinking off with thinkingBudget 0', () => {
+test('1a: Gemini 2.5 intent_classify and chat_clarify turn thinking off with thinkingBudget 0', () => {
   assert.deepEqual(providerOptionsFor('gemini', 'intent_classify', { model: FLASH_25 }), budget(0));
+  assert.deepEqual(providerOptionsFor('gemini', 'chat_clarify', { model: FLASH_25 }), budget(0));
 });
 
 test('1b: Gemini 2.5 chat_answer and policy_digest_build get thinkingBudget 1024; chat default sends nothing', () => {
@@ -36,7 +37,7 @@ test('1d: other Gemini models and a missing model send thinkingLevel low for dig
   for (const provider of ['gemini', 'google']) {
     for (const model of ['gemini-3-flash', 'gemini-3.8-flash', null]) {
       for (const task of GATEWAY_TASKS) {
-        const expected = ['policy_digest_build', 'chat_answer', 'intent_classify'].includes(task) ? level : {};
+        const expected = ['policy_digest_build', 'chat_answer', 'intent_classify', 'chat_clarify'].includes(task) ? level : {};
         assert.deepEqual(providerOptionsFor(provider, task, model === null ? {} : { model }), expected, `${provider} ${model} ${task}`);
       }
     }

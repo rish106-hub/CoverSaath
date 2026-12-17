@@ -36,7 +36,10 @@ const CONTACT_ACTION_KINDS = Object.freeze(['grievance_path', 'show_contact']);
 export const ASK_FOLLOWUP_LABEL = 'Ask a related question';
 export const ANSWER_CARD_LIMITS = Object.freeze({
   headline: 90, explanation: 280, quote: 160, label: 60, conditions: 6, sources: 8, actions: 3, followups: 3, speechWords: 25, choices: 4,
+  clarifyIntro: 140, clarifyQuestions: 3, clarifyHeader: 24, clarifyPrompt: 140, clarifyOptionsMin: 2, clarifyOptionsMax: 4, clarifyOptionLabel: 48, clarifyOptionDescription: 90,
 });
+// Personal data / identifier asks that clarifying questions may never request.
+export const CLARIFY_FORBIDDEN_ASK = /policy\s*(?:no|number)|member\s*id|\buin\b|aadhaar|aadhar|\bpan\b|phone\s*number|mobile\s*number|email\s*address|bank\s*(?:account|details)|\botp\b|full\s*name/i;
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const isString = (value) => typeof value === 'string';
@@ -64,6 +67,32 @@ export const isValidChoice = (choice) => isObject(choice)
   && isString(choice.factId) && choice.factId.length > 0
   && isString(choice.label) && choice.label.length > 0 && choice.label.length <= ANSWER_CARD_LIMITS.label
   && (choice.page === null || (Number.isInteger(choice.page) && choice.page >= 1));
+
+// Dynamic context clarification shape: { intro, questions: [{ id, header, prompt, multiSelect, options: [{ label, description }] }] }.
+export const isValidClarifications = (clarifications) => {
+  const L = ANSWER_CARD_LIMITS;
+  if (!isObject(clarifications) || Object.keys(clarifications).length !== 2) return false;
+  if (!isString(clarifications.intro) || clarifications.intro.trim().length === 0 || clarifications.intro.length > L.clarifyIntro || /\d/.test(clarifications.intro)) return false;
+  if (!Array.isArray(clarifications.questions) || clarifications.questions.length < 1 || clarifications.questions.length > L.clarifyQuestions) return false;
+  const seenIds = new Set();
+  for (const question of clarifications.questions) {
+    if (!isObject(question) || Object.keys(question).length !== 5) return false;
+    if (!isString(question.id) || !/^q[1-3]$/.test(question.id) || seenIds.has(question.id)) return false;
+    seenIds.add(question.id);
+    if (!isString(question.header) || question.header.trim().length === 0 || question.header.length > L.clarifyHeader) return false;
+    if (!isString(question.prompt) || question.prompt.trim().length === 0 || question.prompt.length > L.clarifyPrompt) return false;
+    if (typeof question.multiSelect !== 'boolean') return false;
+    if (!Array.isArray(question.options) || question.options.length < L.clarifyOptionsMin || question.options.length > L.clarifyOptionsMax) return false;
+    const seenLabels = new Set();
+    for (const option of question.options) {
+      if (!isObject(option) || Object.keys(option).length !== 2) return false;
+      if (!isString(option.label) || option.label.trim().length === 0 || option.label.length > L.clarifyOptionLabel || seenLabels.has(option.label)) return false;
+      seenLabels.add(option.label);
+      if (!isString(option.description) || option.description.length > L.clarifyOptionDescription) return false;
+    }
+  }
+  return true;
+};
 
 // Shape and size only. Whether the content is grounded is the guard's job, not this function's.
 export function validateAnswerCardShape(card) {
@@ -143,5 +172,6 @@ export function validateAnswerCardShape(card) {
     if (!isObject(card.speech) || !isString(card.speech.text)) errors.push('speech');
     else if (card.speech.text.trim().split(/\s+/).filter(Boolean).length > L.speechWords) errors.push('speech_too_long');
   }
+  if (card.clarifications != null && !isValidClarifications(card.clarifications)) errors.push('clarifications');
   return { valid: errors.length === 0, errors };
 }

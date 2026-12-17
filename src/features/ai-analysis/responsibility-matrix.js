@@ -9,6 +9,7 @@ export const AI_TASKS = Object.freeze([
   'policy_evidence_investigate',
   'policy_evidence_override_sweep',
   'chat_answer',
+  'chat_clarify',
   'intent_classify',
   'fact_extract',
   'policy_doc_prose',
@@ -17,7 +18,7 @@ export const AI_TASKS = Object.freeze([
 ]);
 
 // Tasks that run through the provider-routing gateway, behind CHAT_MODEL_ENABLED. Not workflow tasks.
-export const GATEWAY_TASKS = Object.freeze(['chat_answer', 'intent_classify', 'fact_extract', 'policy_doc_prose', 'policy_digest_build', 'embed']);
+export const GATEWAY_TASKS = Object.freeze(['chat_answer', 'chat_clarify', 'intent_classify', 'fact_extract', 'policy_doc_prose', 'policy_digest_build', 'embed']);
 
 export const DETERMINISTIC_TASKS = Object.freeze([
   'consent_check',
@@ -84,6 +85,7 @@ export const AI_RESPONSIBILITY_MATRIX = Object.freeze({
   policy_evidence_investigate: 'Find cited findings in privacy-gated policy clauses for one question. Code validates ids and quotes; the model decides nothing.',
   policy_evidence_override_sweep: 'Find clauses that limit, exclude, waive or override first-pass findings. Code validates ids and quotes.',
   chat_answer: 'Draft a short answer to the household question using only the supplied facts, citing fact ids. Code owns every number, eligibility and decision; unknown stays unknown.',
+  chat_clarify: 'Propose 1 to 3 short clarifying questions over privacy-gated inputs when policy documents alone did not resolve an ambiguous question. Code owns privacy gating, schema bounds, safety checks and release.',
   intent_classify: 'Label the question with one allowed intent. The label is an unverified hint; code decides routing and never acts on it alone.',
   fact_extract: 'Propose values for the requested fact keys from the supplied text, each with a verbatim quote. Code validates the quote; the output is never confirmed.',
   policy_doc_prose: 'Reword the sentences of the owner\'s policy summary in plain English. Code owns every number, quote, label and citation (never sent) and serves the plain version when any line fails its guard.',

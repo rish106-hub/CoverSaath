@@ -44,7 +44,9 @@ function draftPlanName(value, unsafe) {
 /** Subject: "Question about my <plan name> policy", or the generic subject when the plan name is not known or not safe. Never a UIN. FOR LEGAL REVIEW. */
 export function draftSubject({ planName = null, unsafe = () => false } = {}) {
   const name = draftPlanName(planName, unsafe);
-  return name ? `Question about my ${name} policy` : DEPENDS_EMAIL_COPY.subjectGeneric;
+  // Some stored plan names already read "my <plan>"; the template adds its own "my", so one leading "my " is dropped to avoid "about my my ...".
+  const bareName = name ? name.replace(/^my\s+/iu, '').trim() : '';
+  return bareName ? `Question about my ${bareName} policy` : DEPENDS_EMAIL_COPY.subjectGeneric;
 }
 
 /**
