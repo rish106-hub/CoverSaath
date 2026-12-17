@@ -1,6 +1,7 @@
 import { contentTerms, WEAK } from './clause-answer.js';
 import { FULL_ASK, lastAsk, verdictAsk } from './verdict-question.js';
 import { squash } from '../chat-answer-guard/index.js';
+import { coreTopicAsk } from './topic-core.js';
 
 // EXCL9 (owner order 2026-12-03, overrides for this scope only): a code-owned Yes or No for a coverage question answered from one printed
 // wording clause. Pure and closed: fixed word lists, no model, no I/O. Model text never reaches the decision; the caller passes only the printed clause
@@ -512,7 +513,12 @@ function readBenefit(clause, { ask, terms, ownAsk, flagged = false }) {
  *           addOn: the insurer service marked the line as a row of an add-on list (never a plan name or a heading's scope).
  * Returns null, or { verdict: 'covered' | 'not_covered', kind, reason, code, page, tier, factId, clause, anchor }.
  */
-export function clauseVerdict({ question, message = null, evidence = [], context = [], excl08Filler = false }) {
+export function clauseVerdict({ question, message = null, evidence = [], context = [], excl08Filler = false, topicCore = false }) {
+  // #663: a Hinglish, Indic-script or story ask made only of one topic's words plus filler reads as the plain core ask (flag CHAT_TOPIC_CORE_ENABLED).
+  if (topicCore) {
+    const core = coreTopicAsk(question) ?? coreTopicAsk(message);
+    if (core) { question = core; message = null; }
+  }
   // CV1: the ask is the verdict ask of verdict-question.js (a question plus one clarifier sentence, "Is maternity covered? I mean childbirth ..."), so
   // the clause reader and the lead read the same words; the clarifier's question is part of the ask, never a story sentence.
   const ask = verdictAsk(question);
