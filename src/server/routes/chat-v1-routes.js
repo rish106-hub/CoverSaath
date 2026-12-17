@@ -8,6 +8,8 @@ import { readBody } from '../http/request.js';
 //   POST /api/v1/chat/threads/{id}/turns     body { message, input_kind?, audio_document_id?, procedure? }  -> 200 text/event-stream
 //   POST /api/v1/chat/nps                    body { score: 0..10 } or { dismissed: true }                     -> 200 { nps: { closed } }
 //                                            (S5c; owner only; the score goes only to the consent-gated outbox, never to our database)
+//   GET  /api/v1/chat/threads/{id}/turns?after=start|{assistantTurnId}                                      -> 200 { state, turns }
+//                                            (B6; owner of the thread only; the stored answers a stalled stream did not deliver; no model call)
 //   PUT  /api/v1/chat/turns/{id}/feedback    body { value: 'up'|'down', reasons? }                            -> 200 { feedback, changed }
 //                                            (S5b; owner only; off with 503 CHAT_FEEDBACK_DISABLED unless CHAT_FEEDBACK_ENABLED is exactly "true")
 //
@@ -31,6 +33,9 @@ export async function handleChatV1Route({ req, url, principal, services }) {
     }
     return { status: 200, body: result.body };
   }
+  // B6: read of the caller's own stored answers; the query string is parsed and validated by the service.
+  const turnsPath = TURNS.exec(url.pathname);
+  if (turnsPath && req.method === 'GET') return { status: 200, body: await services.chatTurnRecovery.storedTurns({ principal, threadId: turnsPath[1], query: url.searchParams }) };
   if (req.method !== 'POST') return null;
   if (url.pathname === NPS) {
     const result = await services.chatV1.answerNps({ principal, body: await readBody(req, { limitBytes: 256 }) });

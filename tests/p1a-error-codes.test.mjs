@@ -33,6 +33,7 @@ const COVERED_FILES = [
   'src/features/insurance-rules/holding-status.js',
   'src/server/routes/holding-setup-routes.js',
   'src/server/routes/chat-v1-routes.js',
+  'src/backend/services/chat-turn-recovery.js',
   'src/server/routes/holding-product-routes.js',
   'src/backend/services/holding-setup-service.js',
   'src/backend/services/holding-product-service.js',

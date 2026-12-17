@@ -12,6 +12,7 @@ import { createMemoryDocumentService } from './memory-document.js';
 import { MemoryDocumentRepository } from '../repositories/memory-document-repository.js';
 import { NoticeAcceptanceRepository } from '../repositories/notice-acceptance-repository.js';
 import { createChatV1Service } from './chat-v1-service.js';
+import { createChatTurnRecovery } from './chat-turn-recovery.js';
 import { createSourceViewResolver } from './source-view.js';
 import { createDigestRetrieval } from './digest-retrieval.js';
 import { createInsurerWording } from './insurer-wording-service.js';
@@ -229,6 +230,7 @@ export function createBackendServices(database, options = {}) {
     // #501/#503 R19: the claim-route card reads the owner's stored claim answers through this port; built below, after its stores (same late-binding
     // closure as householdMemory). Used only under CHAT_CLAIM_ROUTE_ENABLED exactly "true".
     claimRouteInputs: { load: args => claimRoutePort.load(args) } });
+  const chatTurnRecovery = createChatTurnRecovery({ chatRepository, env });
   // Adult attestation (B21). Recording is always on. Enforcement is off unless the flag is exactly "true", so with the flag unset every
   // consent path behaves as before; the flag flips only after the app shows the attestation card to existing users.
   const noticeAcceptanceRepository = new NoticeAcceptanceRepository(database, { clock: options.clock ? () => options.clock() : undefined });
@@ -320,7 +322,7 @@ export function createBackendServices(database, options = {}) {
   return {
     ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, coverProfile, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, claimQuestions, claimInputs, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     noticeAcceptances, personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
-    holdings, holdingMembers, holdingSetup, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, modelGateway,
+    holdings, holdingMembers, holdingSetup, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, chatTurnRecovery, modelGateway,
     emergencyInstruction,
     // Async: callers await it, so a denial (a rejection) stops the request.
     async requireDocumentProcessingConsent({ consentGrantId, subjectAdultId, documentId = null }) {

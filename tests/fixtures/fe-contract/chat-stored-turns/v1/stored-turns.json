@@ -1,0 +1,31 @@
+{
+  "pending": {
+    "status": 200,
+    "body": {
+      "state": "pending",
+      "turns": []
+    }
+  },
+  "answered": {
+    "status": 200,
+    "body": {
+      "state": "answered",
+      "turns": [
+        {
+          "turn_id": "<turnId>",
+          "status": "unknown",
+          "intent": "waiting_period",
+          "answer": "I have not read the details of your policy yet because it is not confirmed which plan you hold. Confirm the plan on the Add a cover page, then ask again.",
+          "answer_source": "deterministic",
+          "facts_used": [],
+          "sources": [],
+          "card": null,
+          "computed": null,
+          "open_conflicts": [],
+          "created_at": "<createdAt>",
+          "recovered": true
+        }
+      ]
+    }
+  }
+}
