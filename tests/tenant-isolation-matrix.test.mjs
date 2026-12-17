@@ -80,7 +80,7 @@ const call = (db, services, method, path, options) => {
   const req = request(method, path, options);
   return handleV1BackendRoute({
     req, url: new URL(path, 'http://127.0.0.1:8787'), database: db, services, integrations: {},
-    config: { maxCases: 100, maxRunsPerCase: 5 }, documentUploads: { configured: false, getDocument: async () => null },
+    config: { maxCases: 100, maxCasesPerHousehold: 20, maxRunsPerCase: 5 }, documentUploads: { configured: false, getDocument: async () => null },
   });
 };
 
@@ -163,7 +163,7 @@ test('owner PDF route refuses another household\'s document like a missing one a
   };
   const pdf = (path, token = TOKENS.a, method = 'GET') => handleV1BackendRoute({
     req: request(method, path, { token }), url: new URL(path, 'http://127.0.0.1:8787'), database: db, services, integrations: {},
-    config: { maxCases: 100, maxRunsPerCase: 5 }, documentUploads, documentView,
+    config: { maxCases: 100, maxCasesPerHousehold: 20, maxRunsPerCase: 5 }, documentUploads, documentView,
   });
   const foreign = await pdf(`/api/v1/documents/${b.document}/pdf`);
   const missing = await pdf('/api/v1/documents/document-does-not-exist/pdf');

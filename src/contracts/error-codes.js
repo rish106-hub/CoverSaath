@@ -60,6 +60,7 @@ export const ANALYSIS_ERROR_CODES = Object.freeze({
   // Capacity.
   ANALYSIS_CAPACITY_REACHED: entry(429, 'capacity', true),
   CASE_CAPACITY_REACHED: entry(429, 'capacity', true),
+  HOUSEHOLD_CASE_CAPACITY_REACHED: entry(429, 'capacity', false),
   // Configuration (fail closed).
   AUTH_NOT_CONFIGURED: entry(503, 'configuration', false),
   LIVE_ANALYSIS_NOT_CONFIGURED: entry(503, 'configuration', false),
