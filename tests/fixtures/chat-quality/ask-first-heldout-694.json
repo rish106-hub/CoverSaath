@@ -1,0 +1,721 @@
+[
+  {
+    "id": "e01",
+    "style": "english",
+    "message": "My mother has a knee replacement planned next month, will it be covered?",
+    "members": [
+      "self",
+      "spouse",
+      "mother",
+      "son"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "knee arthritis",
+      "linked": true
+    }
+  },
+  {
+    "id": "e02",
+    "style": "english",
+    "message": "Is my wife's delivery covered under this policy?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "maternity",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "e03",
+    "style": "english",
+    "message": "Will the policy pay for my father's angioplasty?",
+    "members": [
+      "self",
+      "father",
+      "mother"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "high cholesterol",
+      "linked": true
+    }
+  },
+  {
+    "id": "e04",
+    "style": "english",
+    "message": "Is an MRI covered for my daughter?",
+    "members": [
+      "self",
+      "daughter"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "opd_or_tests",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "e05",
+    "style": "english",
+    "message": "He had an accident and is in ICU, is cashless possible?",
+    "members": [
+      "self",
+      "son"
+    ],
+    "namedMember": false,
+    "expect": {
+      "kind": "emergency",
+      "maxQuestions": 3,
+      "noMemberQuestion": false,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "e06",
+    "style": "english",
+    "message": "I was told I need a hernia operation soon",
+    "members": [
+      "self"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "inguinal hernia",
+      "linked": true
+    }
+  },
+  {
+    "id": "e07",
+    "style": "english",
+    "message": "Is cataract treatment covered for my father?",
+    "members": [
+      "self",
+      "father"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "chronic_condition",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "cataract",
+      "linked": true
+    }
+  },
+  {
+    "id": "e08",
+    "style": "english",
+    "message": "Does the policy pay for my brother's hospitalisation after the road accident?",
+    "members": [
+      "self",
+      "sibling"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "emergency",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "e09",
+    "style": "english",
+    "message": "Will my wife's c-section be covered and what about the baby?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "maternity",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "e10",
+    "style": "english",
+    "message": "My mother-in-law needs a stent next week, is it covered?",
+    "members": [
+      "self",
+      "spouse",
+      "in_law"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "high cholesterol",
+      "linked": true
+    }
+  },
+  {
+    "id": "e11",
+    "style": "english",
+    "message": "Is physiotherapy after surgery covered for me?",
+    "members": [
+      "self"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false
+    }
+  },
+  {
+    "id": "e12",
+    "style": "english",
+    "message": "I am being admitted tomorrow for a bypass. Is it covered?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "high cholesterol",
+      "linked": true
+    }
+  },
+  {
+    "id": "h01",
+    "style": "hinglish",
+    "message": "Meri maa ke ghutne ka operation next month planned hai, claim milega?",
+    "members": [
+      "self",
+      "spouse",
+      "mother"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "knee arthritis",
+      "linked": true
+    }
+  },
+  {
+    "id": "h02",
+    "style": "hinglish",
+    "message": "Papa ko emergency mein admit kiya hai, cashless hoga kya?",
+    "members": [
+      "self",
+      "father"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "emergency",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "h03",
+    "style": "hinglish",
+    "message": "Biwi ki delivery ka kharcha policy dega kya?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "maternity",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "h04",
+    "style": "hinglish",
+    "message": "Bhai ka pathri ka operation hai, kitna milega?",
+    "members": [
+      "self",
+      "sibling"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "kidney stone",
+      "linked": true
+    }
+  },
+  {
+    "id": "h05",
+    "style": "hinglish",
+    "message": "Mummy ki aankh ka operation karwana hai",
+    "members": [
+      "self",
+      "mother",
+      "father"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "cataract",
+      "linked": true
+    }
+  },
+  {
+    "id": "h06",
+    "style": "hinglish",
+    "message": "Sasur ji ko MRI karwana hai, policy cover karegi?",
+    "members": [
+      "self",
+      "spouse",
+      "in_law"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "opd_or_tests",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "h07",
+    "style": "hinglish",
+    "message": "Bete ko bukhar hai, doctor ki consultation cover hoti hai?",
+    "members": [
+      "self",
+      "son"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "opd_or_tests",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "h08",
+    "style": "hinglish",
+    "message": "Kamar dard ke liye physio cover hai kya?",
+    "members": [
+      "self"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "opd_or_tests",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "sciatica",
+      "linked": true
+    }
+  },
+  {
+    "id": "h09",
+    "style": "hinglish",
+    "message": "Accident ho gaya hai, ambulance bulayi hai",
+    "members": [
+      "self",
+      "spouse",
+      "son"
+    ],
+    "namedMember": false,
+    "expect": {
+      "kind": "emergency",
+      "maxQuestions": 3,
+      "noMemberQuestion": false,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "h10",
+    "style": "hinglish",
+    "message": "Bachedani ka fibroid hai, operation kab tak cover hoga?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": false,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": false,
+      "noUrgencyQuestion": false,
+      "condition": "uterine fibroid",
+      "linked": true
+    }
+  },
+  {
+    "id": "h11",
+    "style": "hinglish",
+    "message": "Turant admit karna hai, cashless chalega?",
+    "members": [
+      "self",
+      "mother"
+    ],
+    "namedMember": false,
+    "expect": {
+      "kind": "emergency",
+      "maxQuestions": 3,
+      "noMemberQuestion": false,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "h12",
+    "style": "hinglish",
+    "message": "Mere pita ko heart attack aaya, ICU mein hain",
+    "members": [
+      "self",
+      "father"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "emergency",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "t01",
+    "style": "typo",
+    "message": "Is knee replacment covered for my mom? plannd next month",
+    "members": [
+      "self",
+      "mother"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "other",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "knee arthritis",
+      "linked": true
+    }
+  },
+  {
+    "id": "t02",
+    "style": "typo",
+    "message": "my fathers hospitalisation after heart atack, is it cover",
+    "members": [
+      "self",
+      "father"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false
+    }
+  },
+  {
+    "id": "t03",
+    "style": "typo",
+    "message": "sugary operation for my mothr, planed nxt week",
+    "members": [
+      "self",
+      "mother"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false
+    }
+  },
+  {
+    "id": "t04",
+    "style": "typo",
+    "message": "emergancy admision for my sun",
+    "members": [
+      "self",
+      "son"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "other",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "t05",
+    "style": "typo",
+    "message": "Mum had a strok yesterday, hospitalised, cashles possible?",
+    "members": [
+      "self",
+      "mother"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false
+    }
+  },
+  {
+    "id": "t06",
+    "style": "typo",
+    "message": "ma ki cataract opration next month",
+    "members": [
+      "self",
+      "mother"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "chronic_condition",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "cataract",
+      "linked": true
+    }
+  },
+  {
+    "id": "t07",
+    "style": "typo",
+    "message": "delivry of my wife expected in march, covrd?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "other",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "t08",
+    "style": "typo",
+    "message": "pregnent wife, is delivery cover?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "maternity",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "s01",
+    "style": "story",
+    "message": "My mother is 62. Last month she started getting severe knee pain. The doctor says a replacement is needed and has fixed a date next week. Will the policy pay?",
+    "members": [
+      "self",
+      "spouse",
+      "mother",
+      "son"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "knee arthritis",
+      "linked": true
+    }
+  },
+  {
+    "id": "s02",
+    "style": "story",
+    "message": "We were travelling when my father fell badly. He fractured his hip and was taken to a hospital nearby. The hospital says the surgery is needed today.",
+    "members": [
+      "self",
+      "father"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "emergency",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "s03",
+    "style": "story",
+    "message": "My wife is expecting in July. We have had this policy for two years. The hospital we like is in the city centre. Will it all be covered?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "other",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true
+    }
+  },
+  {
+    "id": "s04",
+    "style": "story",
+    "message": "I have had thyroid for ten years. I did not mention it when buying the plan. Now my doctor wants an MRI. Will a claim be rejected?",
+    "members": [
+      "self"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "opd_or_tests",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "thyroid",
+      "linked": false
+    }
+  },
+  {
+    "id": "s05",
+    "style": "story",
+    "message": "My son is five. He keeps getting tonsil infections. The ENT doctor suggests removing them. Is the operation covered?",
+    "members": [
+      "self",
+      "son"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "tonsillitis",
+      "linked": true
+    }
+  },
+  {
+    "id": "s06",
+    "style": "story",
+    "message": "My husband has had kidney stones before. Yesterday the pain returned badly. The doctor admitted him for a day. Will the stay be covered?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "kidney stone",
+      "linked": true
+    }
+  },
+  {
+    "id": "s07",
+    "style": "story",
+    "message": "Dad has had sciatica for years. The orthopaedic wants surgery on his spine. We have not decided the date. Can the claim be paid?",
+    "members": [
+      "self",
+      "father"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "surgery_or_admission",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": false,
+      "condition": "sciatica",
+      "linked": true
+    }
+  },
+  {
+    "id": "f01",
+    "style": "free_text",
+    "message": "Will migraine treatment be covered for my husband?",
+    "members": [
+      "self",
+      "spouse"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "other",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "migraine",
+      "linked": false
+    }
+  },
+  {
+    "id": "f02",
+    "style": "free_text",
+    "message": "My daughter has psoriasis. Is the dermatologist consultation covered?",
+    "members": [
+      "self",
+      "daughter"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "opd_or_tests",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "psoriasis",
+      "linked": false
+    }
+  },
+  {
+    "id": "f03",
+    "style": "free_text",
+    "message": "Is vertigo investigation covered, scan planned next week?",
+    "members": [
+      "self"
+    ],
+    "namedMember": true,
+    "expect": {
+      "kind": "opd_or_tests",
+      "maxQuestions": 3,
+      "noMemberQuestion": true,
+      "noUrgencyQuestion": true,
+      "condition": "vertigo",
+      "linked": false
+    }
+  }
+]

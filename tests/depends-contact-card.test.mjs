@@ -279,6 +279,12 @@ test('row 15 draft: a question carrying a phone, an e-mail or an Aadhaar-like nu
   assert.ok(plain.subject.length <= EMAIL_DRAFT_LIMITS.subject && plain.body.length <= EMAIL_DRAFT_LIMITS.body);
 });
 
+test('subject never doubles "my" when the plan name already starts with it (#687)', () => {
+  assert.equal(draftSubject({ planName: 'my Optima Secure', unsafe }), 'Question about my Optima Secure policy');
+  assert.equal(draftSubject({ planName: 'My Optima Secure', unsafe }), 'Question about my Optima Secure policy');
+  assert.equal(draftSubject({ planName: 'Myopia Cover Plus', unsafe }), 'Question about my Myopia Cover Plus policy');
+});
+
 test('row 16 subject: "Question about my <plan name> policy", never a UIN (even one passed in); generic when the plan name is missing or unsafe; never cut', () => {
   assert.equal(draftSubject({ planName: PLAN, uin: UIN, unsafe }), `Question about my ${PLAN} policy`);
   assert.equal(draftSubject({ planName: PLAN, unsafe }), `Question about my ${PLAN} policy`);

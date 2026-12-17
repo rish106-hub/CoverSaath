@@ -30,6 +30,8 @@ import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insur
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
+import { RELATION_LABELS } from '../../contracts/holding-setup.js';
+import { buildClarifications, classifyCaseKind } from '../../features/insurance-rules/case-checklist.js';
 import { ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW_CONTACT_LABELS, isValidClarifications } from '../../contracts/answer-card.js';
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
@@ -2155,16 +2157,28 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const preClarifyText = text;
               let clarifications = null;
               let clarifyResult = null;
+              // #694: the deterministic case checklist asks first. It reads only relation labels (never names), and a message that already states
+              // the member or the urgency is not asked again. The model clarify task below is the fallback for turns the checklist does not cover.
+              const checklistMembers = [...new Map(members.filter(member => member.relation !== 'other')
+                .map(member => RELATION_LABELS[member.relation]).filter(Boolean).map(relationLabel => [relationLabel, { relationLabel }])).values()];
+              const checklist = clarifyOn() && caseAnswer && classifyCaseKind(asked) !== 'other'
+                ? buildClarifications({ message: asked, members: checklistMembers, known: { member: resolved.hits.length === 1 && !resolved.ambiguous } })
+                : null;
               const shouldClarify = clarifyOn() && gateway?.enabled && membersLoaded && holdingLines.length === 0 && memoryAnswer === null
                 && !digestAnswer && intent !== 'procedure_planning' && !codeVerdict && !factsAnswerAll
                 && !(clauseHit && (clauseHit.verdict === 'covered' || clauseHit.verdict === 'not_covered'))
-                && (modelSaidUnknown || caseIrrelevant || nothingRelevant)
+                && (modelSaidUnknown || caseIrrelevant || nothingRelevant || (caseAnswer && checklist !== null))
                 && !rawMessage.includes('(Details:') && (state.deadlineAt - Date.now()) >= 4000;
               if (shouldClarify) {
-                clarifyResult = await clarifyQuestion({
-                  householdId, adultId: principal.adultId, message: asked, history: modelHistory, context,
-                  passages: modelPassages, pedContext, members, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded,
-                });
+                if (checklist !== null) {
+                  clarifyResult = { clarifications: checklist, hintCount: 0, usage: null, source: 'checklist' };
+                } else {
+                  const modelClarify = await clarifyQuestion({
+                    householdId, adultId: principal.adultId, message: asked, history: modelHistory, context,
+                    passages: modelPassages, pedContext, members, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded,
+                  });
+                  clarifyResult = modelClarify ? { ...modelClarify, source: 'model' } : null;
+                }
                 if (clarifyResult) {
                   clarifications = clarifyResult.clarifications;
                   text = text.startsWith(NOT_FOUND_TEXT)
@@ -2203,7 +2217,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 guarded = guardTurnAnswer({ ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null }, { contacts: memoryAnswer?.contacts ?? {} });
               }
               if (clarifications && guarded.released) {
-                try { onEvent?.({ event: 'chat_clarify_asked', questions: clarifications.questions.length, hints: clarifyResult?.hintCount ?? 0, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+                try { onEvent?.({ event: 'chat_clarify_asked', questions: clarifications.questions.length, hints: clarifyResult?.hintCount ?? 0, source: clarifyResult?.source ?? 'model', latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
               }
               // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
               if (!guarded.released && pointerLines.length > 0) {

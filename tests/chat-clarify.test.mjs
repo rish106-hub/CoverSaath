@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { createOfflineChat, MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
 import { AI_AUTHORITY_MATRIX } from '../src/contracts/ai-authority.js';
@@ -17,6 +18,8 @@ import { NOT_FOUND_TEXT } from '../src/features/insurance-rules/chat-answer.js';
 import { MODEL_ROUTES } from '../src/integrations/model-routing/index.js';
 import { serviceEventLevel } from '../src/shared/logging/logger.js';
 import { VERDICT_CLOCK, VERDICT_FACTS } from './fixtures/chat-quality/verdict-facts-v1.mjs';
+
+const VERDICT_CORPUS = JSON.parse(readFileSync(new URL('./fixtures/chat-quality/verdict-corpus-v1.json', import.meta.url), 'utf8'));
 
 // Synthetic data only: covers BE-01..BE-11 for dynamic context clarification (chat_clarify).
 const BASE_FLAGS = {
@@ -85,8 +88,8 @@ function clarifyAgent({ chatMode = 'unknown', clarifyOutput = VALID_CLARIFY_OUTP
 
 async function sampleClarifyInput() {
   const loader = async () => [{ kind: 'NAME', value: 'Ravi Verma' }];
-  const q = (await gateTextForHousehold('Is robotic knee surgery covered?', { householdId: 'h1', loadKnownIdentifiers: loader })).gated;
-  const hint = (await gateTextForHousehold('Policy schedule facts on file: Room rent limit', { householdId: 'h1', loadKnownIdentifiers: loader })).gated;
+  const q = (await gateTextForHousehold('Is robotic knee surgery covered?', { householdId: 'h1', loadKnownIdentifiers: loader })).gated.text;
+  const hint = (await gateTextForHousehold('Policy schedule facts on file: Room rent limit', { householdId: 'h1', loadKnownIdentifiers: loader })).gated.text;
   return {
     payload: {
       question: q,
@@ -165,8 +168,8 @@ test('BE-04: trigger guard skips clarifyQuestion for decided/blocked/non-eligibl
   // 1. Decided codeVerdict
   {
     const sent = [];
-    const chat = createOfflineChat({ mode: 'unknown', env: CLARIFY_FLAGS, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK, agent: clarifyAgent({ sent }) });
-    const res = await chat.ask('Is room rent capped?');
+    const chat = createOfflineChat({ mode: 'ok', env: { ...CLARIFY_FLAGS, ...VERDICT_CORPUS.flags }, householdMemory: true, taskAware: true, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK, agent: clarifyAgent({ sent }) });
+    const res = await chat.ask(VERDICT_CORPUS.rows[12].question);
     assert.equal(res.answer.card.verdict, 'covered');
     assert.equal(sent.some(c => c.id === 'knowvia-chat_clarify'), false);
     assert.equal(res.answer.card.clarifications, undefined);
@@ -203,7 +206,7 @@ test('BE-04: trigger guard skips clarifyQuestion for decided/blocked/non-eligibl
   {
     const sent = [];
     const chat = createOfflineChat({ mode: 'unknown', env: CLARIFY_FLAGS, agent: clarifyAgent({ sent }) });
-    const res = await chat.ask('Estimate hospital payout for cataract surgery', { procedure: { name: 'cataract', billed_minor: 5000000 } });
+    const res = await chat.ask('Estimate hospital payout for cataract surgery', { procedure: { planned_date: '2026-01-20', estimated_cost_inr: 250000, room_rent_per_day_inr: 8000, stay_days: 3 } });
     assert.equal(res.answer.intent, 'procedure_planning');
     assert.equal(sent.some(c => c.id === 'knowvia-chat_clarify'), false);
     assert.equal(res.answer.card.clarifications, undefined);
@@ -211,8 +214,8 @@ test('BE-04: trigger guard skips clarifyQuestion for decided/blocked/non-eligibl
   // 6. factsAnswerAll
   {
     const sent = [];
-    const chat = createOfflineChat({ mode: 'unknown', env: CLARIFY_FLAGS, agent: clarifyAgent({ sent }) });
-    const res = await chat.ask('What is my room rent limit?');
+    const chat = createOfflineChat({ mode: 'unknown', env: { ...CLARIFY_FLAGS, ...VERDICT_CORPUS.flags }, householdMemory: true, taskAware: true, ownFacts: VERDICT_FACTS, clock: VERDICT_CLOCK, agent: clarifyAgent({ sent }) });
+    const res = await chat.ask('What is my sum insured?');
     assert.equal(sent.some(c => c.id === 'knowvia-chat_clarify'), false);
     assert.equal(res.answer.card.clarifications, undefined);
   }
@@ -256,7 +259,7 @@ test('BE-04: trigger guard skips clarifyQuestion for decided/blocked/non-eligibl
       providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
       gateway: {
         enabled: true,
-        async callRouted({ task }) { sent.push(task); return { output: unknownOutput(task), metadata: { calls: 0 } }; },
+        async callRouted({ task }) { sent.push(task); return { output: unknownOutput(task), metadata: { calls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0.0005 }, authorization: { grantId: "grant-1" } }; },
       },
       loadKnownIdentifiers: async () => [],
       env: CLARIFY_FLAGS,
@@ -311,7 +314,7 @@ test('BE-04: trigger guard skips clarifyQuestion for decided/blocked/non-eligibl
               authorization: { grantId: 'grant-1' },
             };
           }
-          return { output: unknownOutput(task), metadata: { calls: 0 } };
+          return { output: unknownOutput(task), metadata: { calls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0.0005 }, authorization: { grantId: "grant-1" } };
         },
       },
       loadKnownIdentifiers: async () => [],
@@ -395,7 +398,7 @@ test('BE-06: PII asks and outcome/advice promises fail schema with unsupported_c
 
   // Service-level guard retry: custom gateway returns forbidden ask bypassing schema, service retries with clarifications: null and restores NOT_FOUND_TEXT
   const events = [];
-  const service = createChatV1Service({
+  const buildGuardRetryService = env => createChatV1Service({
     chatRepository: {
       async getThread() { return { id: 't1', householdId: 'h1', holdingId: null }; },
       async mayReadHoldingFacts() { return true; },
@@ -410,10 +413,10 @@ test('BE-06: PII asks and outcome/advice promises fail schema with unsupported_c
       async linkedDocuments() { return []; },
       async readableDocuments() { return new Set(); },
     },
-    chunks: { async search() { return []; } },
+    chunks: { async search() { return [{ id: 'chunk-1', scope: 'own_pdf', sourceRef: 'ref-1', holdingId: null, sourceDocumentId: 'doc-1', page: 1, text: 'Robotic knee surgery is covered after the waiting period in the policy wording.', score: 0.9 }]; } },
     clauses: { async searchClauses() { return []; } },
     database: { async many() { return []; }, async one() { return null; } },
-    memory: { async embedQuery() { return null; } },
+    memory: { async embedQuery() { return [0.1, 0.2]; } },
     providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
     gateway: {
       enabled: true,
@@ -432,18 +435,24 @@ test('BE-06: PII asks and outcome/advice promises fail schema with unsupported_c
             authorization: { grantId: 'grant-1' },
           };
         }
-        return { output: unknownOutput(task), metadata: { calls: 0 } };
+        return { output: unknownOutput(task), metadata: { calls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0.0005 }, authorization: { grantId: "grant-1" } };
       },
     },
     loadKnownIdentifiers: async () => [],
     onEvent: event => events.push(event),
-    env: CLARIFY_FLAGS,
+    env,
   });
-  const out = [];
-  const run = await service.startTurn({ principal: { adultId: 'a1' }, threadId: 't1', body: { message: 'Is robotic knee surgery covered?' } });
-  await run.run((e, d) => out.push([e, d]));
-  const ans = out.find(([e]) => e === 'answer')[1];
-  assert.equal(ans.answer, NOT_FOUND_TEXT);
+  const askGuardRetryService = async env => {
+    const out = [];
+    const run = await buildGuardRetryService(env).startTurn({ principal: { adultId: 'a1' }, threadId: 't1', body: { message: 'Is robotic knee surgery covered?' } });
+    await run.run((e, d) => out.push([e, d]));
+    return out.find(([e]) => e === 'answer')[1];
+  };
+  // Baseline with the flag off: the restored text must equal what the turn says without any clarification.
+  const baselineAnswer = await askGuardRetryService(BASE_FLAGS);
+  events.length = 0;
+  const ans = await askGuardRetryService(CLARIFY_FLAGS);
+  assert.equal(ans.answer, baselineAnswer.answer);
   assert.equal(ans.card.clarifications, undefined);
   assert.equal(events.some(e => e.event === 'chat_clarify_asked'), false);
   assert.ok(events.some(e => e.event === 'chat_clarify_failed'));
@@ -462,8 +471,16 @@ test('BE-07: unresolved placeholder in rehydrated clarifications fails closed to
     agent: clarifyAgent({ clarifyOutput: badClarify }),
   });
   const res = await chat.ask('Is robotic knee surgery covered?');
+  // Fail-closed means the turn answers exactly as it does with the flag off, so compare against that baseline.
+  const baseline = await createOfflineChat({
+    mode: 'unknown',
+    env: BASE_FLAGS,
+    knownIdentifiers: [{ kind: 'NAME', value: 'Asha Verma' }],
+    ownClauses: [{ clauseId: 'c1', page: 1, kind: 'general', text: 'Asha Verma waiting period policy note for knee surgery.' }],
+    agent: clarifyAgent({ clarifyOutput: badClarify }),
+  }).ask('Is robotic knee surgery covered?');
   assert.equal(res.answer.card.clarifications, undefined);
-  assert.equal(res.answer.answer, NOT_FOUND_TEXT);
+  assert.equal(res.answer.answer, baseline.answer.answer);
   assert.doesNotMatch(res.answer.answer, /PERSON_1|\{\{/);
   assert.ok(events.some(e => e.event === 'chat_clarify_failed'));
 });
@@ -479,8 +496,9 @@ test('BE-08: chat_clarify timeout or rejection falls back gracefully to NOT_FOUN
     agent: clarifyAgent({ clarifyError: Object.assign(new Error('provider 500'), { statusCode: 500 }) }),
   });
   const rThrow = await chatThrow.ask('Is robotic knee surgery covered for Sunita?');
+  const rThrowBaseline = await createOfflineChat({ mode: 'unknown', env: { ...BASE_FLAGS, CHAT_PED_CONTEXT_ENABLED: 'true' }, family: true, pedFamily: true, agent: clarifyAgent() }).ask('Is robotic knee surgery covered for Sunita?');
   assert.equal(rThrow.answer.card.clarifications, undefined);
-  assert.ok(rThrow.answer.answer.startsWith(NOT_FOUND_TEXT));
+  assert.equal(rThrow.answer.answer, rThrowBaseline.answer.answer);
   assert.ok(rThrow.answer.answer.includes(PED_BLOCK_HEADING));
   assert.ok(eventsThrow.some(e => e.event === 'chat_clarify_failed'));
 
@@ -496,7 +514,8 @@ test('BE-08: chat_clarify timeout or rejection falls back gracefully to NOT_FOUN
   const rTimeout = await chatTimeout.ask('Is robotic knee surgery covered?');
   assert.equal(rTimeout.error, null);
   assert.equal(rTimeout.answer.card.clarifications, undefined);
-  assert.equal(rTimeout.answer.answer, NOT_FOUND_TEXT);
+  const rTimeoutBaseline = await createOfflineChat({ mode: 'unknown', env: { ...BASE_FLAGS, CHAT_TURN_DEADLINE_MS: '8500' }, agent: clarifyAgent() }).ask('Is robotic knee surgery covered?');
+  assert.equal(rTimeout.answer.answer, rTimeoutBaseline.answer.answer);
   assert.ok(eventsTimeout.some(e => e.event === 'chat_clarify_failed' && e.code === 'CLARIFY_TIMEOUT'));
 });
 
@@ -555,7 +574,7 @@ test('BE-11: clarifying turn suppresses Depends verdict lead and dependsContactC
     insurerContactLookup: lookup,
     agent: clarifyAgent(),
   });
-  const res = await chat.ask("Can mother's back issue be a blocker?");
+  const res = await chat.ask("Is Sunita's back issue a blocker for her claim?");
   assert.ok(res.answer.card.clarifications);
   assert.equal(res.answer.answer.startsWith('Depends - check with your insurer.'), false);
   assert.equal(res.answer.card.actions.some(a => a.kind === 'show_contact'), false);
@@ -566,4 +585,68 @@ test('BE-11: clarifying turn suppresses Depends verdict lead and dependsContactC
   const systemPrompt = renderSystemPrompt('chat_clarify', { schema: TASK_OUTPUT_SCHEMAS.chat_clarify });
   assert.match(systemPrompt, /calm, warm, plain everyday language/i);
   assert.match(systemPrompt, /context_hints/);
+});
+
+// D9: the deterministic case checklist (#694) asks first; the model clarify task is only for turns the checklist does not cover.
+const CASE_QUESTION = 'Mum is admitted for knee surgery, will the claim be paid?';
+
+test('D9a: flag on, case question -> checklist clarifications, no chat_clarify model call, event source checklist', async () => {
+  const sent = [];
+  const events = [];
+  const chat = createOfflineChat({ mode: 'unknown', env: CLARIFY_FLAGS, family: true, onEvent: event => events.push(event), agent: clarifyAgent({ sent }) });
+  const res = await chat.ask(CASE_QUESTION);
+  const clarifications = res.answer.card.clarifications;
+  assert.ok(clarifications, 'checklist clarifications expected');
+  assert.ok(clarifications.questions.length >= 1 && clarifications.questions.length <= 3);
+  assert.equal(validateAnswerCardShape(res.answer.card).valid, true);
+  assert.equal(sent.some(call => call.id === 'knowvia-chat_clarify'), false);
+  const asked = events.filter(event => event.event === 'chat_clarify_asked');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].source, 'checklist');
+  assert.equal(asked[0].hints, 0);
+  // The mother is named in the message, so the checklist never asks which member.
+  assert.equal(clarifications.questions.some(question => question.header === 'Member'), false);
+  // The checklist never asks for identifiers.
+  for (const question of clarifications.questions) assert.equal(CLARIFY_FORBIDDEN_ASK.test(`${question.header} ${question.prompt}`), false);
+});
+
+test('D9b: flag off, case question -> no clarifications, answer identical to the unset-flag run', async () => {
+  const sentOff = [];
+  const off = await createOfflineChat({ mode: 'unknown', env: { ...BASE_FLAGS, CHAT_CLARIFY_ENABLED: 'false' }, family: true, agent: clarifyAgent({ sent: sentOff }) }).ask(CASE_QUESTION);
+  const unset = await createOfflineChat({ mode: 'unknown', env: BASE_FLAGS, family: true, agent: clarifyAgent() }).ask(CASE_QUESTION);
+  assert.equal(off.answer.card.clarifications, undefined);
+  assert.equal(off.answer.answer, unset.answer.answer);
+  assert.deepEqual(off.answer.card, unset.answer.card);
+  assert.equal(sentOff.some(call => call.id === 'knowvia-chat_clarify'), false);
+});
+
+test('D9c: a non-case lay question still takes the model path with source model', async () => {
+  const sent = [];
+  const events = [];
+  const chat = createOfflineChat({ mode: 'unknown', env: CLARIFY_FLAGS, family: true, onEvent: event => events.push(event), agent: clarifyAgent({ sent }) });
+  const res = await chat.ask('Is robotic knee surgery covered?');
+  assert.ok(res.answer.card.clarifications);
+  assert.equal(res.answer.card.clarifications.intro, VALID_CLARIFY_OUTPUT.intro);
+  assert.equal(sent.some(call => call.id === 'knowvia-chat_clarify'), true);
+  const asked = events.filter(event => event.event === 'chat_clarify_asked');
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].source, 'model');
+});
+
+test('D9d: a case question with a decided clause verdict gets no clarifications', async () => {
+  const sent = [];
+  const chat = createOfflineChat({
+    mode: 'ok',
+    env: { ...CLARIFY_FLAGS, ...VERDICT_CORPUS.flags },
+    householdMemory: true,
+    taskAware: true,
+    ownFacts: VERDICT_FACTS,
+    clock: VERDICT_CLOCK,
+    agent: clarifyAgent({ sent }),
+  });
+  // The corpus room-rent row is a case question (an admission with a stated cost) that code decides from the printed fact.
+  const res = await chat.ask(VERDICT_CORPUS.rows[12].question);
+  assert.equal(res.answer.card.verdict, 'covered');
+  assert.equal(res.answer.card.clarifications, undefined);
+  assert.equal(sent.some(call => call.id === 'knowvia-chat_clarify'), false);
 });
