@@ -187,6 +187,7 @@ export function readServerConfig(env = process.env) {
     sessionTtlMs: boundedInteger(env.SESSION_TTL_SECONDS, 3600, 'SESSION_TTL_SECONDS', 86_400) * 1000,
     maxSessions: boundedInteger(env.MAX_ACTIVE_SESSIONS, 100, 'MAX_ACTIVE_SESSIONS', 100_000),
     maxCases: boundedInteger(env.MAX_ACTIVE_CASES, 100, 'MAX_ACTIVE_CASES', 100_000),
+    maxCasesPerHousehold: boundedInteger(env.MAX_ACTIVE_CASES_PER_HOUSEHOLD, 20, 'MAX_ACTIVE_CASES_PER_HOUSEHOLD', 1_000),
     maxRunsPerCase: boundedInteger(env.MAX_RUNS_PER_CASE, 10, 'MAX_RUNS_PER_CASE', 100),
     rateLimitPerMinute: boundedInteger(env.API_RATE_LIMIT_PER_MINUTE, 600, 'API_RATE_LIMIT_PER_MINUTE', 100_000),
     // Not read by the server: kept so a bad budget fails at startup rather than on the first live

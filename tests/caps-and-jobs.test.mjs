@@ -30,11 +30,13 @@ async function caseWorld(t, households = 5) {
     await db.run(`INSERT INTO household_roles (id, household_id, adult_user_id, role, status, starts_at, created_at)
       VALUES (?, ?, 'adult-cap', 'owner', 'active', ?, ?)`, [`role-cap-${n}`, ids[n], at, at]);
   }
-  const create = (n, cap) => cases.create({
+  const create = (n, cap, householdCap = null) => cases.create({
     householdId: ids[n % ids.length], openedByAdultId: 'adult-cap', triggerType: 'renewal', maxActiveCases: cap,
+    maxHouseholdActiveCases: householdCap,
   });
+  const countIn = async householdId => (await db.one(`SELECT count(*) AS count FROM service_cases WHERE household_id = ? AND status NOT IN ('closed', 'revoked')`, [householdId])).count;
   const count = async () => (await db.one(`SELECT count(*) AS count FROM service_cases WHERE status NOT IN ('closed', 'revoked')`, [])).count;
-  return { db, cases, create, count };
+  return { db, cases, create, count, countIn, ids };
 }
 
 test('concurrent case creations at the global cap create exactly cap cases', pg, async t => {
@@ -60,6 +62,67 @@ test('a closed case frees capacity and no cap means no limit', pg, async t => {
   assert.equal(await count(), 1);
   assert.ok((await cases.create({ householdId: 'household-cap-0', openedByAdultId: 'adult-cap', triggerType: 'renewal' })).id, 'no cap given: no limit');
   await assert.rejects(create(0, -1), TypeError);
+});
+
+test('concurrent creations at the household limit create exactly the limit in that household', pg, async t => {
+  const { db, create, countIn, ids } = await caseWorld(t);
+  const limit = 4;
+  // Index n * 5 always maps to household 0 (5 households).
+  const settled = await Promise.allSettled(Array.from({ length: 24 }, (_, n) => create(n * 5, null, limit)));
+  const created = settled.filter(result => result.status === 'fulfilled');
+  const refused = settled.filter(result => result.status === 'rejected');
+  assert.equal(created.length, limit);
+  assert.equal(refused.length, 24 - limit);
+  assert.ok(refused.every(result => result.reason.code === 'HOUSEHOLD_CASE_CAPACITY_REACHED' && result.reason.statusCode === 429));
+  assert.equal(await countIn(ids[0]), limit);
+  assert.equal((await db.one("SELECT count(*) AS count FROM audit_events WHERE action = 'case.created'", [])).count, limit);
+});
+
+test('household and global limits hold together under concurrent creation', pg, async t => {
+  const { db, create, count, countIn, ids } = await caseWorld(t);
+  const settled = await Promise.allSettled(Array.from({ length: 30 }, (_, n) => create(n, 6, 2)));
+  assert.equal(settled.filter(result => result.status === 'fulfilled').length, 6);
+  assert.equal(await count(), 6);
+  for (const householdId of ids) assert.ok(await countIn(householdId) <= 2);
+  assert.ok(settled.filter(result => result.status === 'rejected')
+    .every(result => ['HOUSEHOLD_CASE_CAPACITY_REACHED', 'CASE_CAPACITY_REACHED'].includes(result.reason.code)));
+  assert.equal((await db.one("SELECT count(*) AS count FROM audit_events WHERE action = 'case.created'", [])).count, 6);
+});
+
+test('a household at its limit gets the household code even when the global pool is full', pg, async t => {
+  const { create } = await caseWorld(t, 2);
+  await create(0, 1, 1);
+  await assert.rejects(create(0, 1, 1), { code: 'HOUSEHOLD_CASE_CAPACITY_REACHED', statusCode: 429 });
+  await assert.rejects(create(1, 1, 1), { code: 'CASE_CAPACITY_REACHED', statusCode: 429 });
+});
+
+test('a full household does not block another household', pg, async t => {
+  const { create } = await caseWorld(t, 2);
+  await create(0, null, 2);
+  await create(0, null, 2);
+  await assert.rejects(create(0, null, 2), { code: 'HOUSEHOLD_CASE_CAPACITY_REACHED' });
+  assert.ok((await create(1, null, 2)).id);
+});
+
+test('closed and revoked cases each free one household slot', pg, async t => {
+  const { db, create } = await caseWorld(t, 1);
+  const first = await create(0, null, 2);
+  const second = await create(0, null, 2);
+  await assert.rejects(create(0, null, 2), { code: 'HOUSEHOLD_CASE_CAPACITY_REACHED' });
+  await db.run(`UPDATE service_cases SET status = 'closed', closed_at = ? WHERE id = ?`, [new Date(START).toISOString(), first.id]);
+  const third = await create(0, null, 2);
+  assert.ok(third.id);
+  await assert.rejects(create(0, null, 2), { code: 'HOUSEHOLD_CASE_CAPACITY_REACHED' });
+  await db.run(`UPDATE service_cases SET status = 'revoked' WHERE id = ?`, [second.id]);
+  assert.ok((await create(0, null, 2)).id);
+});
+
+test('household limit must be a non-negative integer or null, and omitted means no limit', pg, async t => {
+  const { cases, create } = await caseWorld(t, 1);
+  for (const bad of [-1, 1.5, '3']) await assert.rejects(create(0, null, bad), TypeError);
+  for (let n = 0; n < 3; n += 1) {
+    assert.ok((await cases.create({ householdId: 'household-cap-0', openedByAdultId: 'adult-cap', triggerType: 'renewal' })).id);
+  }
 });
 
 // ---------------------------------------------------------------------------------------------

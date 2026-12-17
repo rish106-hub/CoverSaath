@@ -759,6 +759,16 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const body = await readBody(req);
       const householdId = requiredString(body.householdId, 'householdId');
       await services.access.requireHousehold(principal, householdId, { write: true });
+      if (Number.isSafeInteger(config.maxCasesPerHousehold)) {
+        const householdActiveCases = (await database.one(`SELECT count(*) AS count FROM service_cases
+          WHERE household_id = ? AND status NOT IN ('closed', 'revoked')`, [householdId])).count;
+        if (householdActiveCases >= config.maxCasesPerHousehold) {
+          const error = new Error('Active case limit for this household reached.');
+          error.code = 'HOUSEHOLD_CASE_CAPACITY_REACHED';
+          error.statusCode = 429;
+          throw error;
+        }
+      }
       const activeCases = (await database.one(`SELECT count(*) AS count FROM service_cases
         WHERE status NOT IN ('closed', 'revoked')`, [])).count;
       if (activeCases >= config.maxCases) {
@@ -777,6 +787,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         currency: body.currency ?? null,
         // The check above is a fast fail only. This one counts and inserts under a global lock.
         maxActiveCases: config.maxCases,
+        maxHouseholdActiveCases: config.maxCasesPerHousehold ?? null,
       });
       return { status: 201, body: record };
     }

@@ -20,6 +20,10 @@ function capacityReached() {
   return Object.assign(new Error('Active case capacity reached.'), { code: 'CASE_CAPACITY_REACHED', statusCode: 429 });
 }
 
+function householdCapacityReached() {
+  return Object.assign(new Error('Active case limit for this household reached.'), { code: 'HOUSEHOLD_CASE_CAPACITY_REACHED', statusCode: 429 });
+}
+
 function staleRevision() {
   const error = new Error('Case revision is stale.');
   error.code = 'STALE_REVISION';
@@ -35,16 +39,26 @@ export class CaseRepository {
     this.crypto = resolveColumnCrypto(options);
   }
 
-  async create({ id: caseId = id('case'), householdId, subjectMemberId = null, openedByAdultId, triggerType, statedEstimateMinor = null, currency = null, maxActiveCases = null, policyType }) {
+  async create({ id: caseId = id('case'), householdId, subjectMemberId = null, openedByAdultId, triggerType, statedEstimateMinor = null, currency = null, maxActiveCases = null, maxHouseholdActiveCases = null, policyType }) {
     const type = parsePolicyType(policyType);
     if (maxActiveCases !== null && (!Number.isSafeInteger(maxActiveCases) || maxActiveCases < 0)) {
       throw new TypeError('maxActiveCases must be a non-negative integer or null.');
+    }
+    if (maxHouseholdActiveCases !== null && (!Number.isSafeInteger(maxHouseholdActiveCases) || maxHouseholdActiveCases < 0)) {
+      throw new TypeError('maxHouseholdActiveCases must be a non-negative integer or null.');
     }
     const at = this.clock().toISOString();
     const emergency = triggerType === 'emergency' ? 1 : 0;
     // With a cap, the count and the insert run in one transaction under the global case-capacity lock
     // (taken before the household lock), so concurrent creations cannot all pass the check.
     return this.database.transaction(async () => {
+      // The household count is serialised by the household lock already in `locks`, so no extra lock is needed.
+      // It runs before the global check so a household at its limit gets the actionable, non-retryable code.
+      if (maxHouseholdActiveCases !== null) {
+        const { count } = await this.database.one(`SELECT count(*) AS count FROM service_cases
+          WHERE household_id = ? AND status NOT IN ('closed', 'revoked')`, [householdId]);
+        if (count >= maxHouseholdActiveCases) throw householdCapacityReached();
+      }
       if (maxActiveCases !== null) {
         const { count } = await this.database.one(`SELECT count(*) AS count FROM service_cases
           WHERE status NOT IN ('closed', 'revoked')`, []);

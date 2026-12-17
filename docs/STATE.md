@@ -19,7 +19,7 @@ Condensed 2026-12-01 from `docs/iterations/LATEST.md`, README sections 2-4 and t
 - **Flags**: every flag is off unless its value is exactly `true` (`APP_EVENTS_ENABLED` is on unless `false`). On in production (read from the host 2026-12-07, #432): `CHAT_ADMISSION_FOCUS_ENABLED`, `CHAT_CASE_RETRIEVAL_ENABLED`, `CHAT_CLAUSE_VERDICT_ENABLED`, `CHAT_CONTACT_MEMBERS_ENABLED`, `CHAT_DEPENDS_CONTACT_ENABLED`, `CHAT_ENABLED`, `CHAT_LIMIT_DEPENDS_ENABLED`, `CHAT_MODEL_ENABLED`, `CHAT_PED_CONTEXT_ENABLED`, `CHAT_ROUTER_ENABLED`, `CHAT_VERDICT_ENABLED`, `DOCUMENT_READBACK_ENABLED`, `FSS_HANDOFF_ENABLED`, `HOLDINGS_ENABLED`, `MEMORY_ENABLED`, `PAYMENTS_ENABLED`, `POLICY_FACTS_ENABLED`, `REFERENCE_DATA_ENABLED`, `REVIEWED_TERMS_ENABLED`, `SARVAM_OCR_ENABLED`. Every other flag is not set, so off.
 - **Reference data on prod** (2026-11-15 import, owner approved): 61 insurers, 1,935 products, 274 UIN exports in the registry snapshot.
 - **Payments**: Razorpay, `PAYMENTS_ENABLED` on in production with live keys (read 2026-12-07, #432). No refunds by any path. Price and no-refund wording are FOR LEGAL REVIEW.
-- **Case cap**: `MAX_ACTIVE_CASES=1000` (raised 2026-12-06 after synthetic households filled the cap, #511).
+- **Case cap**: `MAX_ACTIVE_CASES=1000` (raised 2026-12-06 after synthetic households filled the cap, #511). Per-household limit `MAX_ACTIVE_CASES_PER_HOUSEHOLD` (default 20, code `HOUSEHOLD_CASE_CAPACITY_REACHED`); the global cap stays as the safety net (#511).
 - **Not yet done**: the owner's real PDF walked end to end on production (RM6); a timed restore drill (RM0.3).
 
 ## 3. Architecture
