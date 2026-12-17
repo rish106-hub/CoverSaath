@@ -10,7 +10,7 @@
 // docs/reference/architecture/dpdp-purpose-registry.md).
 import { CLAUSE_KINDS } from '../../contracts/policy-evidence.js';
 import { POLICY_PARAMETER_REGISTRY_VERSION, POLICY_PARAMETER_VALUE_TYPES, getPolicyParameterRegistry } from '../coverage-analysis/policy-parameter-registry.js';
-import { CHAT_ANSWER_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from './gateway-contract.js';
+import { CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from './gateway-contract.js';
 import {
   EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, INVESTIGATION_CHECKLIST_KINDS, STRUCTURING_CHUNK_KINDS,
   MAX_CHUNK_BLOCK_INDEXES, STRUCTURING_EXTRACT_TASK, STRUCTURING_RECONCILE_TASK,
@@ -101,6 +101,13 @@ export const MODEL_INPUT_FIELDS = Object.freeze({
       question: gated,
       history: array(object({ role: enumOf(['user', 'assistant']), text: gated }), 0, 8),
       facts: array(object({ fact_id: id(/^fact_[0-9a-f]{24}$/), label: gated, value: gated }), 0, 60),
+    }),
+  }),
+  [CHAT_CLARIFY_TASK]: object({
+    payload: object({
+      question: gated,
+      history: array(object({ role: enumOf(['user', 'assistant']), text: gated }), 0, 8),
+      context_hints: array(object({ hint_id: id(CHAT_CLARIFY_HINT_ID_PATTERN), text: gated }), 0, CHAT_CLARIFY_CONTEXT_HINTS_MAX),
     }),
   }),
   [INTENT_CLASSIFY_TASK]: object({ payload: object({ text: gated, intents: array(enumOf(CHAT_INTENTS), 1, 20) }) }),

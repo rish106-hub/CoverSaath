@@ -1,5 +1,6 @@
 import { assertModelTask } from './responsibility-matrix.js';
-import { CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, isGatewayTask } from './gateway-contract.js';
+import { CLARIFY_FORBIDDEN_ASK } from '../../contracts/answer-card.js';
+import { CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HEADER_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_INTRO_MAX, CHAT_CLARIFY_OPTION_DESC_MAX, CHAT_CLARIFY_OPTION_LABEL_MAX, CHAT_CLARIFY_OPTIONS_MAX, CHAT_CLARIFY_OPTIONS_MIN, CHAT_CLARIFY_PROMPT_MAX, CHAT_CLARIFY_QUESTION_ID_PATTERN, CHAT_CLARIFY_QUESTIONS_MAX, CHAT_CLARIFY_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, isGatewayTask } from './gateway-contract.js';
 import { EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, STRUCTURING_EXTRACT_TASK, STRUCTURING_OUTPUT_SCHEMAS, isStructuringTask } from './structuring-contract.js';
 
 const SOURCE_STATES = Object.freeze(['known', 'unknown', 'conflict']);
@@ -239,6 +240,21 @@ function validateStructuringOutput(task, output) {
   return structuredClone(output);
 }
 
+const CLARIFY_ADVICE_OR_PROMISE = Object.freeze([
+  /\bclaims?\s+will\s+(?:be|get)\b/iu,
+  /\byou\s+(?:will|are\s+going\s+to)\s+(?:get|receive)\s+(?:the\s+)?(?:money|payout|amount|claim|reimbursement)\b/iu,
+  /\bzaroor\s+(?:milega|milegi|paas|pass|approve|hoga|honge)\b/iu,
+  /\byou\s+(?:should|must|ought\s+to|need\s+to|have\s+to)\s+(?:buy|purchase|switch|port|surrender|lapse|cancel|upgrade|migrate|renew\s+with|take\s+out)\b/iu,
+  /\bi\s+(?:recommend|suggest|advise)\s+(?:you\s+)?(?:to\s+)?(?:buy|switch|port|surrender|lapse|cancel|upgrade|taking|buying|switching|porting)\b/iu,
+  /\b(?:better|best|wise|smart)\s+to\s+(?:buy|switch|port|surrender|lapse|cancel|upgrade)\b/iu,
+  /\bconsider\s+(?:buying|switching|porting|surrendering|lapsing|cancelling|upgrading)\b/iu,
+  /\b(?:take|use|stop\s+taking|skip)\s+(?:this|the|your|a)\s+(?:medicine|medication|tablet|pill|drug|dose|injection|antibiotic)s?\b/iu,
+  /\b(?:you\s+(?:probably\s+)?have|diagnosed\s+with|your\s+symptoms\s+(?:suggest|indicate)|suffer(?:s|ing)?\s+from|you\s+are\s+diabetic)\b/iu,
+  /\bdosage\b/iu,
+  /\b(?:tax[\s-]+sav(?:ing|er)|save\s+tax|tax\s+(?:benefit|deduction|rebate|exemption)|(?:claim|get)\s+(?:a\s+)?deduction|section\s+80d|80d\s+deduction)\b/iu,
+  /\b(?:you\s+should\s+(?:sue|file\s+a\s+(?:case|lawsuit|complaint\s+in\s+court))|take\s+legal\s+action|legal\s+action\s+against|sue\s+the\s+insurer)\b/iu,
+]);
+
 // Gateway tasks: the input is a sealed { payload } built by code from gated text; this checks its shape.
 function validateGatewayInput(task, input) {
   exactObject(input, ['payload'], 'Gateway task input');
@@ -251,6 +267,17 @@ function validateGatewayInput(task, input) {
     boundedArray(payload.facts, 0, 60, 'facts');
     for (const fact of payload.facts) { exactObject(fact, ['fact_id', 'label', 'value'], 'fact'); text(fact.fact_id, 64, 'fact id'); text(fact.label, 200, 'fact label'); text(fact.value, 600, 'fact value'); }
     if (new Set(payload.facts.map(fact => fact.fact_id)).size !== payload.facts.length) fail('invalid_schema', 'Fact ids must be unique.');
+  } else if (task === CHAT_CLARIFY_TASK) {
+    text(payload.question, 2000, 'question');
+    boundedArray(payload.history, 0, 8, 'history');
+    for (const turn of payload.history) { exactObject(turn, ['role', 'text'], 'history turn'); text(turn.text, 2000, 'history text'); if (!['user', 'assistant'].includes(turn.role)) fail('invalid_schema', 'History role is invalid.'); }
+    boundedArray(payload.context_hints, 0, CHAT_CLARIFY_CONTEXT_HINTS_MAX, 'context_hints');
+    for (const hint of payload.context_hints) {
+      exactObject(hint, ['hint_id', 'text'], 'context hint');
+      if (typeof hint.hint_id !== 'string' || !CHAT_CLARIFY_HINT_ID_PATTERN.test(hint.hint_id)) fail('invalid_schema', 'Context hint id is invalid.');
+      text(hint.text, CHAT_CLARIFY_CONTEXT_HINT_MAX, 'context hint text');
+    }
+    if (new Set(payload.context_hints.map(hint => hint.hint_id)).size !== payload.context_hints.length) fail('invalid_schema', 'Context hint ids must be unique.');
   } else if (task === INTENT_CLASSIFY_TASK) {
     text(payload.text, 2000, 'text');
     boundedArray(payload.intents, 1, 20, 'intents');
@@ -367,6 +394,45 @@ function validateGatewayOutput(task, output, input) {
     if (output.status === 'extracted_unverified' && output.factsUsed.length === 0) fail('missing_citation', 'An answer must cite the facts it used.');
     const supplied = payload.facts.map(fact => comparableText(fact.value));
     if (assertionHasUnsupportedCertainty(output.answer, supplied) || assertionHasUnsupportedCertainty(output.headline, supplied)) fail('unsupported_claim', 'Output contains unsupported insurance certainty.');
+  } else if (task === CHAT_CLARIFY_TASK) {
+    exactObject(output, ['status', 'intro', 'questions'], 'chat clarify');
+    if (output.status === 'conflicting') fail('invalid_schema', 'Clarification status is extracted_unverified or unknown.');
+    if (typeof output.intro !== 'string') fail('invalid_schema', 'intro must be a string.');
+    if (!Array.isArray(output.questions)) fail('invalid_schema', 'questions must be an array.');
+    if (output.status === 'unknown') {
+      if (output.intro !== '' || output.questions.length > 0) fail('unknown_not_preserved', 'An unknown clarification carries empty intro and no questions.');
+      return structuredClone(output);
+    }
+    text(output.intro, CHAT_CLARIFY_INTRO_MAX, 'intro');
+    if (/\d/.test(output.intro)) fail('invalid_schema', 'Clarification intro cannot contain digits.');
+    boundedArray(output.questions, 1, CHAT_CLARIFY_QUESTIONS_MAX, 'questions');
+    const seenIds = new Set();
+    const textsToCheck = [output.intro];
+    for (const question of output.questions) {
+      exactObject(question, ['id', 'header', 'prompt', 'multi_select', 'options'], 'clarify question');
+      if (typeof question.id !== 'string' || !CHAT_CLARIFY_QUESTION_ID_PATTERN.test(question.id) || seenIds.has(question.id)) fail('invalid_schema', 'Question id must be unique q1..q3.');
+      seenIds.add(question.id);
+      text(question.header, CHAT_CLARIFY_HEADER_MAX, 'header');
+      text(question.prompt, CHAT_CLARIFY_PROMPT_MAX, 'prompt');
+      if (typeof question.multi_select !== 'boolean') fail('invalid_schema', 'multi_select must be boolean.');
+      boundedArray(question.options, CHAT_CLARIFY_OPTIONS_MIN, CHAT_CLARIFY_OPTIONS_MAX, 'options');
+      const seenLabels = new Set();
+      textsToCheck.push(question.header, question.prompt);
+      for (const option of question.options) {
+        exactObject(option, ['label', 'description'], 'clarify option');
+        text(option.label, CHAT_CLARIFY_OPTION_LABEL_MAX, 'option label');
+        if (seenLabels.has(option.label)) fail('invalid_schema', 'Option labels must be unique within a question.');
+        seenLabels.add(option.label);
+        if (typeof option.description !== 'string' || option.description.length > CHAT_CLARIFY_OPTION_DESC_MAX) fail('invalid_schema', 'Option description must be bounded text.');
+        textsToCheck.push(option.label, option.description);
+      }
+    }
+    for (const value of textsToCheck) {
+      const normalized = normalizeCertaintyText(value);
+      if (CLARIFY_FORBIDDEN_ASK.test(normalized) || assertionHasUnsupportedCertainty(normalized, []) || CLARIFY_ADVICE_OR_PROMISE.some(pattern => pattern.test(normalized))) {
+        fail('unsupported_claim', 'Clarification output asks for forbidden personal details or makes unsupported promises or advice.');
+      }
+    }
   } else if (task === INTENT_CLASSIFY_TASK) {
     exactObject(output, ['status', 'intent', 'canonical_question', 'sources'], 'intent');
     if (!payload.intents.includes(output.intent) && output.intent !== 'unknown') fail('invalid_schema', 'Intent is not one of the supplied intents.');

@@ -1,6 +1,6 @@
 // Deterministic output guard for answer-card/v1 (arch A section 4.1, arch B G1-G6). Pure: no model, DB or network.
 // Fails closed: any failed check releases the fixed "documents don't say" card and no model text.
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, validateAnswerCardShape } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, CLARIFY_FORBIDDEN_ASK, validateAnswerCardShape } from '../../contracts/answer-card.js';
 import { OWN_UNCONFIRMED_CHIP } from '../insurance-rules/fact-source-label.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from './banned-phrases.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from './number-normaliser.js';
@@ -113,6 +113,13 @@ function cardTexts(card) {
   for (const s of card.sources ?? []) texts.push(s.quote);
   for (const a of card.actions ?? []) texts.push(a.label);
   for (const f of card.followups ?? []) texts.push(f);
+  if (card.clarifications != null && typeof card.clarifications === 'object') {
+    texts.push(card.clarifications.intro);
+    for (const q of card.clarifications.questions ?? []) {
+      texts.push(q.header, q.prompt);
+      for (const o of q.options ?? []) texts.push(o.label, o.description);
+    }
+  }
   return texts.filter((t) => typeof t === 'string');
 }
 
@@ -173,6 +180,13 @@ function runChecks(card, evidence, ruleResults, mode, contacts) {
   if (texts.some((t) => firstMatch(OUTCOME_PROMISE_PHRASES, t))) failed.add(GUARD_CHECK_IDS.outcome);
   if (texts.some((t) => firstMatch(ADVICE_PHRASES, t))) failed.add(GUARD_CHECK_IDS.advice);
   if (texts.some(containsIdentifier)) failed.add(GUARD_CHECK_IDS.identifier);
+  if (card.clarifications != null && typeof card.clarifications === 'object') {
+    const clarifyTexts = [
+      card.clarifications.intro,
+      ...(card.clarifications.questions ?? []).flatMap((q) => [q.header, q.prompt, ...(q.options ?? []).flatMap((o) => [o.label, o.description])]),
+    ].filter((t) => typeof t === 'string');
+    if (clarifyTexts.some((t) => CLARIFY_FORBIDDEN_ASK.test(t.normalize('NFKC')))) failed.add(GUARD_CHECK_IDS.identifier);
+  }
 
   // C10 contact_trusted: no contact value in any text; every contactId must be a trusted contact passed by the caller.
   if (texts.some(containsContactValue)) failed.add(GUARD_CHECK_IDS.contact);

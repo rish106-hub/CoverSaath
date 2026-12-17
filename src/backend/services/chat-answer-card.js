@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, FINAL_CLAIM_DECISION_LINE, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
+import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, FINAL_CLAIM_DECISION_LINE, isValidClarifications, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
 import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from '../../features/chat-answer-guard/number-normaliser.js';
@@ -104,7 +104,7 @@ function usableHeadline(candidate, answer, evidence) {
  *   headline:    optional model headline. Used as the card headline only when every number in it is in the answer or in the evidence
  *                (N10, same number rules as guard C3, through number-normaliser.js); otherwise it is dropped and the first sentence stands.
  */
-export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], headline: modelHeadline = null, verdictLead = false, claimNote = false, caseQuestion = false, codeRuleId = null }) {
+export function buildTurnCardDraft({ status, text, wording = [], facts = [], actions = [], ruleResults = [], conditions = [], verdict = null, focus = [], choices = [], clarifications = null, headline: modelHeadline = null, verdictLead = false, claimNote = false, caseQuestion = false, codeRuleId = null }) {
   const evidence = {};
   const sources = [];
   const sourceIdByRef = new Map();
@@ -178,6 +178,7 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
   // Optional field: set only when there are choices, so every other card keeps its exact shape.
   const offered = choicesOf(choices);
   if (offered.length >= 2) card.choices = offered;
+  if (isValidClarifications(clarifications)) card.clarifications = structuredClone(clarifications);
   if (claimNote && finalVerdict !== 'unknown') card.claimNote = FINAL_CLAIM_DECISION_LINE;
   return { card, evidence: found ? evidence : {}, ruleResults: found ? rules : {} };
 }

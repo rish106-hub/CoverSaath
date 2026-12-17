@@ -56,6 +56,7 @@ export const AI_AUTHORITY_MATRIX = freezeAll({
     policy_evidence_override_sweep: { authority: 'propose', workflowTaskKeys: [], pipeline: 'policy-evidence', recordsParameterObservations: false },
     // Provider-routing gateway tasks: not workflow tasks. Output is capped at extracted_unverified, conflicting or unknown.
     chat_answer: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
+    chat_clarify: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     intent_classify: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     fact_extract: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     policy_doc_prose: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
