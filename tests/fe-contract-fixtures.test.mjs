@@ -287,6 +287,24 @@ test('fe-contract: chat SSE event sequence and error bodies match the committed 
   assert.deepEqual([foreign.status, foreign.data.error.code], [404, 'CHAT_THREAD_NOT_FOUND']);
 });
 
+// B6: the stored-turn read of a stalled stream, answered and pending bodies.
+test('fe-contract: chat stored turns (answered and pending) match the committed fixture', opts, async t => {
+  const w = await world(t);
+  const created = await w.call('/api/v1/chat/threads', { method: 'POST', body: { household_id: w.a.household } });
+  assert.equal(created.status, 201, created.text);
+  const threadId = created.data.thread.id;
+  w.ids.register(threadId, '<threadId>');
+  const pending = await w.call(`/api/v1/chat/threads/${threadId}/turns?after=start`);
+  assert.equal(pending.status, 200, pending.text);
+  const turn = await w.call(`/api/v1/chat/threads/${threadId}/turns`, { method: 'POST', body: { message: 'What is the initial waiting period on my policy?' } });
+  assert.equal(turn.status, 200, turn.text);
+  const answered = await w.call(`/api/v1/chat/threads/${threadId}/turns?after=start`);
+  assert.equal(answered.status, 200, answered.text);
+  assert.equal(answered.data.state, 'answered');
+  for (const row of answered.data.turns) { w.ids.register(row.turn_id, '<turnId>'); row.created_at = '<createdAt>'; }
+  checkFixture('chat-stored-turns/v1', 'stored-turns', { pending: { status: pending.status, body: w.ids.scrub(pending.data) }, answered: { status: answered.status, body: w.ids.scrub(answered.data) } });
+});
+
 // S1: the same real route with CHAT_VERDICT_ENABLED on and a reviewed insurer fact. A day-one question gets a code verdict: the answer leads with "No." and names
 // the source tier, and the card carries verdict not_covered. The fixture is written by this test's own writer (UPDATE_FE_FIXTURES=1), never by hand.
 test('fe-contract: a verdict turn (switch on) leads with the code-owned No and matches its committed fixture', opts, async t => {

@@ -99,6 +99,28 @@ export class ChatRepository {
   }
 
   /**
+   * Stored assistant turns after a marker, for the adult who created the thread (recovery of a stalled answer stream). One read, no
+   * transaction, no lock. A missing thread, a thread of another household, a role that cannot write and a thread another adult created
+   * all answer the same 404 CHAT_THREAD_NOT_FOUND. `after` is 'start' or the id of an assistant turn of this thread (else 404 CHAT_TURN_NOT_FOUND).
+   * Rows are chosen by ids and index only; the sealed content is opened after the read and never appears in a WHERE.
+   */
+  async storedAssistantTurns({ threadId, adultId, after }) {
+    str(threadId, 'threadId'); str(adultId, 'adultId'); str(after, 'after');
+    const thread = await this.database.one('SELECT * FROM chat_threads WHERE id = ?', [threadId]);
+    if (!thread) throw notFound();
+    try { await requirePerson(this.households, thread.household_id, adultId, { write: true }); } catch { throw notFound(); }
+    if (thread.created_by_adult_id !== adultId) throw notFound();
+    let afterIndex = -1;
+    if (after !== 'start') {
+      const marker = await this.database.one(`SELECT turn_index FROM chat_turns WHERE id = ? AND household_id = ? AND thread_id = ? AND role = 'assistant'`, [after, thread.household_id, threadId]);
+      if (!marker) throw fail('CHAT_TURN_NOT_FOUND', 'The chat turn was not found.', 404);
+      afterIndex = marker.turn_index;
+    }
+    const rows = await this.database.many(`SELECT * FROM chat_turns WHERE role = 'assistant' AND household_id = ? AND thread_id = ? AND turn_index > ? ORDER BY turn_index ASC LIMIT 5`, [thread.household_id, threadId, afterIndex]);
+    return rows.map(row => Object.freeze({ id: row.id, intent: row.intent, answerSource: row.answer_source, fallbackKind: row.fallback_kind, createdAt: row.created_at, text: this.crypto.open(TURNS, 'content_enc', row.id, row.content_enc) }));
+  }
+
+  /**
    * Writes the user turn, the assistant turn and the trace of one exchange atomically. `user`: { text, inputKind, audioDocumentId }.
    * `assistant`: { text, intent, answerSource, provider, model, redactedPromptHash, tokensIn, tokensOut, costPaise, latencyMs, verdict, fallbackKind, fallbackDetail, limitClass }
    * (verdict, fallbackKind and fallbackDetail are the closed outcome of migration 080; all absent stores NULLs. limitClass is 'applies' or 'none' from

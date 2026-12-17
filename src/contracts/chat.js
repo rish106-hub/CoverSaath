@@ -20,6 +20,7 @@ export const CHAT_ROUTES = Object.freeze({
 // budget is spent. Routes (src/server/routes/chat-v1-routes.js), owner or member of the household only, off unless MEMORY_ENABLED:
 //   POST /api/v1/chat/threads                    body { household_id, holding_id? }            -> 201 { thread }
 //   POST /api/v1/chat/threads/{id}/turns         body below                                    -> 200 text/event-stream
+//   GET  /api/v1/chat/threads/{id}/turns?after=...  (B6) -> 200 { state, turns } stored assistant turns of the caller's own thread
 //   POST /api/v1/chat/nps                        body { score } or { dismissed: true } (S5c, CHAT_FEEDBACK_ENABLED) -> 200 { nps: { closed } }
 //   PUT  /api/v1/chat/turns/{id}/feedback        body { value, reasons? } (S5b, CHAT_FEEDBACK_ENABLED)  -> 200 { feedback, changed }
 export const CHAT_V1_MESSAGE_MAX = 1000;
