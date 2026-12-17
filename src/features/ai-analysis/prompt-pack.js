@@ -390,6 +390,7 @@ const PURPOSES = Object.freeze({
     version: `${CHAT_ANSWER_TASK}@grounded-v7`,
     sections: CHAT_V6_SECTIONS,
   },
+  // chat_clarify purpose: the model only asks short questions anchored to the person's question and the supplied hints; it never answers, advises or asks for identity data.
   [CHAT_CLARIFY_TASK]: {
     version: `${CHAT_CLARIFY_TASK}@grounded-v1`,
     work: `${GATEWAY_INSTRUCTIONS[CHAT_CLARIFY_TASK]} Ask 1 to 3 calm, warm, plain-language clarifying questions anchored directly to request.question and the supplied context_hints in <reference>.`,

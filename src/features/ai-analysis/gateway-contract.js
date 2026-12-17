@@ -91,6 +91,7 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
       factsUsed: { type: 'array', maxItems: 60, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 64 } },
     },
   },
+  // chat_clarify output: 1 to 3 tap questions with closed, length-capped options; status never 'conflicting', since a clarify question asserts nothing about the policy.
   [CHAT_CLARIFY_TASK]: {
     type: 'object', additionalProperties: false, required: ['status', 'intro', 'questions'], properties: {
       status: { type: 'string', enum: ['extracted_unverified', 'unknown'] },

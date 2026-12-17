@@ -240,6 +240,7 @@ function validateStructuringOutput(task, output) {
   return structuredClone(output);
 }
 
+// A clarify question must not smuggle in a claim promise or buying, medical, tax or legal advice; any of these shapes rejects the whole output.
 const CLARIFY_ADVICE_OR_PROMISE = Object.freeze([
   /\bclaims?\s+will\s+(?:be|get)\b/iu,
   /\byou\s+(?:will|are\s+going\s+to)\s+(?:get|receive)\s+(?:the\s+)?(?:money|payout|amount|claim|reimbursement)\b/iu,
@@ -394,6 +395,7 @@ function validateGatewayOutput(task, output, input) {
     if (output.status === 'extracted_unverified' && output.factsUsed.length === 0) fail('missing_citation', 'An answer must cite the facts it used.');
     const supplied = payload.facts.map(fact => comparableText(fact.value));
     if (assertionHasUnsupportedCertainty(output.answer, supplied) || assertionHasUnsupportedCertainty(output.headline, supplied)) fail('unsupported_claim', 'Output contains unsupported insurance certainty.');
+  // chat_clarify output is untrusted: re-check every field the JSON schema states, plus digits, identity asks and advice, before any of it reaches the card.
   } else if (task === CHAT_CLARIFY_TASK) {
     exactObject(output, ['status', 'intro', 'questions'], 'chat clarify');
     if (output.status === 'conflicting') fail('invalid_schema', 'Clarification status is extracted_unverified or unknown.');
