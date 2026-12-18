@@ -19,6 +19,7 @@ Review 1-17 Jan 2027; milestones MS1 7 Feb, MS2 28 Feb, MS3 21 Mar, MS4 11 Apr, 
 | 16-m6-gap-finder.md | Part C | M6 — Gap finder + premium justification (code-only advisory) |
 | 17-m7-insurer-rating.md | Part C | M7 — Insurer rating (later, P3) |
 | 18-m8-privacy.md | Part C | M8 — Privacy, consent, residency (cross-cutting) |
+| 19-m9-provision-chain.md | Part C | M9 — Provision chain + IRDAI checks (Kulkarni reviewer); issues #706-#727 |
 | 90-data-inventory.md | Part D | Data inventory + what auto-fetch can already read |
 | 91-board-spec.md | Part F | GitHub Project board spec (F2) |
 | 99-review-log.md | Part F | Owner and advisor notes by date, from 1 Jan |
@@ -31,7 +32,8 @@ Review 1-17 Jan 2027; milestones MS1 7 Feb, MS2 28 Feb, MS3 21 Mar, MS4 11 Apr, 
 - `00-index.md`
 - `01-facts-and-priorities.md` (Part A)
 - `02-rationale-framework.md` (Part B)
-- `10-m0-interaction.md` … `18-m8-privacy.md`
+- `10-m0-interaction.md` … `19-m9-provision-chain.md`
+- `m9-issues.json`: source bodies for M9 board issues #706-#727 ({{Tn}} = issue placeholders)
 - `90-data-inventory.md` (Part D)
 - `91-board-spec.md` (F2)
 - `99-review-log.md`: owner and advisor notes by date, from 1 Jan
