@@ -24,7 +24,8 @@ const base = (over = {}) => ({
 
 async function world(t) {
   const { db: database } = await freshDatabase(t);
-  let now = new Date('2026-10-20T10:00:00.000Z');
+  // The fixture clock follows real time once it passes the fixed date, so a 30-day role expiry stays inside the 90-day window (#733).
+  let now = new Date(Math.max(Date.parse('2026-10-20T10:00:00.000Z'), Date.now()));
   const clock = () => now;
   const services = createBackendServices(database, { clock, env: { KNOWVIA_BOOTSTRAP_TOKEN: bootstrapToken, CURATED_SOURCE_HOSTS: 'insurer.example' }, pdfText: inProcessPdfText });
   const adult = async name => (await services.households.createAdult({ displayName: `Synthetic ${name}` })).id;
