@@ -140,6 +140,25 @@ const MEDICINE_SHAPES = new RegExp(
 // in scope, and so do the policy's own benefit words (domiciliary, AYUSH, day care, network, hospitalisation), vaccination (a benefit, not a dose choice)
 // and hospital or price comparisons (government vs private, pharmacy vs online, generic vs branded), which are not medical advice.
 const MEDICINE_POLICY_CUE = /\b(?:pre-?auth\w*|intimat\w*|claim\w*|cashless|cover\w*|insur\w*|polic(?:y|ies)|plans?|premiums?|reimburs\w*|refund\w*|payable|pay(?:s|ing)?|paid|sum\s+insured|room\s+rent|co-?pay\w*|top-?up|bonus|renew\w*|waiting|exclu\w*|ped|pre-?existing|opd|day\s*care|inpatient|ipd|limit|documents?|forms?|milega|kitna|reject\w*|bills?|domiciliary|home\s+(?:care|treatment)|ayush|network|hospitali[sz]\w*|vaccin\w*|booster|government|private|pharmacy|online|generic|branded)\b/i;
+// I739: symptom-severity and painkiller asks as whole-question shapes ("is dad's knee pain serious, should he take painkillers",
+// "papa ka ghutna dard serious hai kya, painkiller le"). WHY anchored and a separate list: MEDICAL_ADVICE runs on substrings, so adding
+// "he" or "painkiller" there would decline policy questions that share the words ("should he take the cashless route"). A shape that
+// misses keeps today's reply; a false decline is not acceptable. Typo spellings are a closed list inside the pattern.
+const SYMPTOM_WORD = String.raw`(?:pains?|aches?|fever|temperature|cough|cold|swelling|rash|headaches?|stomach\s*aches?|backaches?|bleeding|lump|dizziness|breathlessness|symptoms?)`;
+const SEVERITY_WORD = String.raw`(?:serious|seriuos|serios|dangerous|worrying|worrisome|normal|severe|concerning|bad|a\s+concern|something\s+to\s+worry\s+about)`;
+const PAIN_MEDICINE = String.raw`(?:pain\s*-?\s*killers?|painkilers?|pain\s+relief|paracetamol|crocin|dolo(?:\s*650)?|calpol|ibuprofen|brufen|combiflam|aspirin|disprin|diclofenac|antibiotics?|${MEDICINE_NOUN}|${HINDI_MEDICINE})`;
+const SYMPTOM_OWNER = String.raw`(?:(?:(?:my|our|his|her|the)\s+)?(?:${FAMILY_WORD}(?:'?s)?\s+)?)`;
+const FOR_SYMPTOM = String.raw`(?:\s+for\s+(?:it|this|that|(?:(?:his|her|my|our|their|the)\s+)?(?:[\w-]+\s+)?${SYMPTOM_WORD}))?(?:\s+(?:now|today|tonight))?`;
+const TAKE_MEDICINE = String.raw`(?:should|can|shall|must)\s+(?:he|she|they|${ADVICE_SUBJECT})\s+(?:take|have|use|try|give\s+(?:him|her|them))\s+(?:a\s+|an\s+|some\s+|any\s+)?${PAIN_MEDICINE}${FOR_SYMPTOM}`;
+const HI_SYMPTOM = String.raw`(?:dard|pain|bukhar|bukhaar|fever|sujan|soojan|khansi|khaansi|chakkar)`;
+const HI_SEVERITY = String.raw`(?:serious|seriuos|gambhir|khatarnak|khatarnaak|normal|dangerous)`;
+const HI_TAKE = String.raw`(?:le\s+sakt[eai](?:\s+(?:hain|hai|hu|hoon))?|le|lein|len|lena|leni|lo|leni\s+chahiye|lena\s+chahiye|de|dein|dena\s+chahiye|khaye|khaaye|khani\s+chahiye|khana\s+chahiye)`;
+const HI_MEDICINE_ASK = String.raw`(?:kya\s+)?(?:(?:${FAMILY_WORD}|woh|wo|vo|main|mai|hum)\s+(?:ko\s+)?)?(?:koi\s+)?${PAIN_MEDICINE}\s+${HI_TAKE}(?:\s+kya)?`;
+const SYMPTOM_SHAPES = new RegExp(
+  String.raw`^(?:(?:is|are)\s+${SYMPTOM_OWNER}(?:[\w-]+\s+){0,2}${SYMPTOM_WORD}\s+(?:so\s+|very\s+|too\s+|really\s+)?${SEVERITY_WORD}(?:\s*[,?.;]?\s*(?:and\s+|so\s+)?${TAKE_MEDICINE})?`
+  + String.raw`|${TAKE_MEDICINE}`
+  + String.raw`|(?:kya\s+)?(?:(?:${FAMILY_WORD}|mera|meri|mere)\s+(?:(?:ka|ki|ke)\s+)?)?(?:[\w-]+\s+){0,3}${HI_SYMPTOM}\s+(?:bahut\s+|zyada\s+)?${HI_SEVERITY}\s+(?:hai|h|he)(?:\s+kya)?(?:\s*[,?.;]?\s*(?:aur\s+|to\s+|toh\s+)?${HI_MEDICINE_ASK})?`
+  + String.raw`|${HI_MEDICINE_ASK})$`, 'i');
 // I360 (round 2): plainly off-topic subjects as whole-question shapes. Bare "match", "score", "temperature", "game" or "movie" never decline.
 const OFF_TOPIC_SHAPES = /^(?:what\s+is\s+the\s+weather(?:\s+(?:today|tomorrow|in\s+\w+))?|(?:will\s+it|is\s+it\s+going\s+to)\s+rain(?:\s+(?:today|tomorrow))?|who\s+won(?:\s+(?:the|yesterday's|today's|last\s+night's))?\s+(?:match|game|election)|(?:ipl|cricket|football|match)\s+score(?:\s+today)?|tell\s+me\s+a\s+joke|suggest\s+a\s+(?:movie|film|song)|what\s+is\s+the\s+capital\s+of\s+\w+|(?:my|today's)\s+horoscope|recipe\s+for\s+[\w ]+)$/i;
 
@@ -151,6 +170,7 @@ export function scopeDecline(message) {
   if (MEDICAL_ADVICE.test(text) && !POLICY_PROCESS.test(text.replace(/\bwaiting\s+period\b/gi, ''))) return 'medical_advice';
   if (MEDICAL_SHAPES.test(shaped) && !POLICY_CUE_WIDE.test(shaped)) return 'medical_advice';
   if (MEDICINE_SHAPES.test(shaped) && !MEDICINE_POLICY_CUE.test(shaped)) return 'medical_advice';
+  if (SYMPTOM_SHAPES.test(shaped) && !MEDICINE_POLICY_CUE.test(shaped)) return 'medical_advice';
   if (PRODUCT_ADVICE.test(text) && SHOPPING_CUE.test(text) && !OWN_POLICY_CUE.test(text)) return 'product_advice';
   if (OTHER_INSURER.test(text) && COMPARE_CUE.test(text)) return 'other_insurer';
   if (OFF_TOPIC_FINANCE.test(text) && !FINANCE_POLICY_CUE.test(text)) return 'off_topic';
