@@ -261,20 +261,8 @@ test('lead and claim line pass the guard and reach the released card', () => {
 // #736: the explanation cut never leaves a bare number (its unit cut off), which the guard would read as money and drop the card for.
 const PED_LEAD = 'Mother (Sunita Verma): Diabetes Mellitus is listed on your policy schedule as a pre-existing condition. Its waiting period has not ended: cover for it starts on 31 Mar 2028.';
 const PED_BLOCK = 'What we know about this illness on your policy:\nMother (Sunita Verma): Diabetes Mellitus - PED wait 1095 days, covered from 31 Mar 2028.';
-const cardSourceBase = async () => {
-  // Base copy of the module (before the repair) with its imports made absolute, so R2 and R3 compare against real base output.
-  const { execFileSync } = await import('node:child_process');
-  const { mkdtempSync, writeFileSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join, resolve } = await import('node:path');
-  const { pathToFileURL } = await import('node:url');
-  const source = execFileSync('git', ['show', 'ad3f86f8:src/backend/services/chat-answer-card.js'], { encoding: 'utf8' });
-  const dir = mkdtempSync(join(tmpdir(), 'card-base-'));
-  const fixed = source.replace(/from '(\.\.?\/[^']+)'/g, (_, rel) => `from '${pathToFileURL(resolve('src/backend/services', rel)).href}'`);
-  const file = join(dir, 'chat-answer-card-base.mjs');
-  writeFileSync(file, fixed);
-  return import(pathToFileURL(file).href);
-};
+// Base copy of the module (before the repair), kept as a fixture, so R2 and R3 compare against real base output.
+const cardSourceBase = () => import('./fixtures/chat-answer-card-base.mjs');
 
 test('R1: the PED lead shape is cut at a sentence end, with no bare trailing number, and the card is released', () => {
   const text = `${PED_LEAD}\n\n${PED_BLOCK}`;
