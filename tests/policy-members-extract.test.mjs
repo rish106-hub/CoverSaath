@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { LAYOUTS } from '../scripts/fixtures/synthetic-family-schedules.mjs';
 import { MEMBER_RELATIONSHIPS } from '../src/contracts/member-relationships.js';
-import { extractInsuredMembers, mapPrintedRelation, parseListedConditions } from '../src/features/policy-members/index.js';
+import { extractInsuredMembers, mapPrintedRelation, parseListedConditions, readAnnexureConditions } from '../src/features/policy-members/index.js';
 
 const row = cells => `<tr>${cells.map(cell => `<td>${cell}</td>`).join('')}</tr>`;
 const table = rows => ({ tag: 'table', text: `<table>${rows.map(row).join('')}</table>` });
@@ -403,4 +403,125 @@ test('E8 numbered lines carry no band', () => {
   const ravi = result.members.find(member => member.printedName === 'Ravi Verma');
   assert.ok(ravi);
   assert.equal(ravi.ageBand, null);
+});
+
+// ---- I504 declared conditions from the special-conditions table, text lines and the annexure (synthetic names and conditions) ----
+const PED_HEADER = ['Plan/Add On name', 'Name of Insured Person', 'Exclusion/Exclusion Wavier **', 'Loading Reason', 'Special Condition / Declared Pre-existing Disease'];
+const WRAPPED_HEADER = [['Plan/Add On', 'Name of Insured', 'Exclusion/Exclusion', 'Loading', 'Special Condition / Declared Pre-'], ['name', 'Person', 'Wavier **', 'Reason', 'existing Disease']];
+const familyTable = table([['Name', 'Relation'], ['ANITA RAO', 'Self'], ['VIKRAM RAO', 'Spouse'], ['MIRA RAO', 'Daughter']]);
+const pagesOf = (...blocks) => [{ page: 1, blocks: [familyTable, ...blocks] }];
+const rawOf = (result, name) => result.members.find(member => member.printedName === name).listedConditionsRaw;
+const loadingRow = (name, text, plan = 'Plan A') => [plan, name, '', `Pre Existing Disease Loading:${text}`, ''];
+
+test('I504 E1 E2 E4 a one-row header reads the loading cell or the declared-PED cell and skips a plan stub row', () => {
+  const result = extractInsuredMembers(pagesOf(table([PED_HEADER, loadingRow('ANITA RAO', 'Glimmerosis'), ['s', '', '', '', '']])));
+  assert.deepEqual(rawOf(result, 'ANITA RAO'), ['Glimmerosis']);
+  assert.deepEqual(result.members.find(member => member.printedName === 'ANITA RAO').listedConditions, ['other']);
+  assert.equal(result.members.length, 3);
+  assert.deepEqual(result.warnings, []);
+  const declared = extractInsuredMembers(pagesOf(table([PED_HEADER, ['Plan A', 'ANITA RAO', '', '', 'Glimmerosis']])));
+  assert.deepEqual(rawOf(declared, 'ANITA RAO'), ['Glimmerosis']);
+});
+
+test('I504 E3 a header wrapped over two rows is merged', () => {
+  const result = extractInsuredMembers(pagesOf(table([...WRAPPED_HEADER, loadingRow('VIKRAM RAO', 'Fernitis')])));
+  assert.deepEqual(rawOf(result, 'VIKRAM RAO'), ['Fernitis']);
+});
+
+test('I504 E3 must-not-merge: a data row is never swallowed into the header', () => {
+  // (a) the data row carries a colon, so it is not a header continuation.
+  const withColon = extractInsuredMembers(pagesOf(table([WRAPPED_HEADER[0], loadingRow('ANITA RAO', 'Glimmerosis')])));
+  assert.deepEqual(rawOf(withColon, 'ANITA RAO'), []);
+  // (b) short, no colon, but the joined name cell is not a name label.
+  const short = extractInsuredMembers(pagesOf(table([WRAPPED_HEADER[0], ['Plan A', 'ANITA RAO', '', '', '']])));
+  assert.deepEqual(rawOf(short, 'ANITA RAO'), []);
+  assert.equal(short.members.length, 3);
+});
+
+test('I504 E5 a member printed on two rows keeps both items', () => {
+  const result = extractInsuredMembers(pagesOf(table([PED_HEADER, loadingRow('ANITA RAO', 'Glimmerosis'), loadingRow('ANITA RAO', 'Zarvox Syndrome')])));
+  assert.deepEqual(rawOf(result, 'ANITA RAO'), ['Glimmerosis', 'Zarvox Syndrome']);
+});
+
+test('I504 E6 E7 text lines attach by the printed name', () => {
+  const result = extractInsuredMembers(pagesOf(paragraph('Plan A ANITA RAO Pre Existing Disease Loading:Glimmerosis\nPlan A VIKRAM RAO Pre Existing Disease Loading:Diabetes Mellitus')));
+  assert.deepEqual(rawOf(result, 'ANITA RAO'), ['Glimmerosis']);
+  assert.deepEqual(result.members.find(member => member.printedName === 'VIKRAM RAO').listedConditions, ['diabetes']);
+});
+
+test('I504 E8 E9 text lines naming nobody, or only a shared surname, attach nothing', () => {
+  for (const line of ['Plan A KABIR SEN Pre Existing Disease Loading:Fernitis', 'Plan A RAO Pre Existing Disease Loading:Fernitis']) {
+    const result = extractInsuredMembers(pagesOf(paragraph(line)));
+    assert.equal(result.members.length, 3, line);
+    for (const member of result.members) assert.deepEqual(member.listedConditionsRaw, [], line);
+  }
+});
+
+test('I504 E10 E11 E12 E13 exclusions, premium loadings, generic and empty cells add nothing', () => {
+  const cases = [
+    ['Plan A', 'MIRA RAO', 'Exclusion:Tolbin', '', ''],
+    ['Plan A', 'MIRA RAO', '', 'Premium Loading:10%', ''],
+    ['Plan A', 'MIRA RAO', '', '', 'Pre Existing Disease'],
+    ['Plan A', 'MIRA RAO', '', '', 'NIL'],
+    ['Plan A', 'MIRA RAO', '', '', '-'],
+    ['Plan A', 'MIRA RAO', '', '', 'None'],
+  ];
+  for (const cells of cases) assert.deepEqual(rawOf(extractInsuredMembers(pagesOf(table([PED_HEADER, cells]))), 'MIRA RAO'), [], cells.join('|'));
+});
+
+test('I504 E17 a member-table PED text wins over the special-conditions table', () => {
+  const memberTable = table([['Name', 'Relation', 'Pre-existing disease'], ['ANITA RAO', 'Self', 'Asthma']]);
+  const result = extractInsuredMembers([{ page: 1, blocks: [memberTable, table([PED_HEADER, loadingRow('ANITA RAO', 'Fernitis')])] }]);
+  assert.deepEqual(rawOf(result, 'ANITA RAO'), ['Asthma']);
+});
+
+test('I504 E18 the special-conditions table alone adds nobody', () => {
+  const result = extractInsuredMembers([{ page: 4, blocks: [table([PED_HEADER, loadingRow('ANITA RAO', 'Glimmerosis')])] }]);
+  assert.equal(result.members.length, 0);
+  assert.deepEqual(result.warnings, ['no_members_found']);
+});
+
+test('I504 E14 a member-table PED column is unchanged', () => {
+  const result = extractInsuredMembers([{ page: 1, blocks: [table([['Name', 'Relation', 'Pre-existing disease'], ['ANITA RAO', 'Self', 'Diabetes, Asthma']])] }]);
+  const anita = result.members[0];
+  assert.deepEqual(anita.listedConditions, ['diabetes', 'asthma']);
+  assert.deepEqual(anita.listedConditionsRaw, ['Diabetes', 'Asthma']);
+});
+
+test('I504 E33 E34 E35 E36 the loading prefix is stripped only at the start of an item', () => {
+  assert.deepEqual(parseListedConditions('Pre-existing Disease Loading : Zarvox Syndrome').raw, ['Zarvox Syndrome']);
+  assert.deepEqual(parseListedConditions('Loading: Fernitis').raw, ['Fernitis']);
+  assert.deepEqual(parseListedConditions('Fernitis loading noted').raw, ['Fernitis loading noted']);
+  assert.deepEqual(parseListedConditions('Exclusion:Tolbin').raw, ['Exclusion:Tolbin']);
+  assert.deepEqual(parseListedConditions('Pre Existing Disease').raw, []);
+  assert.deepEqual(parseListedConditions('Loading: NIL').raw, []);
+});
+
+const ANNEXURE = name => `Member Name : ${name}\nHealth Condition : Pre Existing Disease\nHealth Conditions Elaboration\nICD CODE Description\nM25.9\nK76.0\nE78.5\nJoint disorder, unspecified\nFatty liver, other\nLipid disorder, other`;
+const annexurePages = text => [{ page: 9, blocks: [paragraph(text)] }];
+
+test('I504 A1 A2 A3 the annexure gives details, and a fallback reading only when nothing else is printed', () => {
+  const details = [{ code: 'M25.9', text: 'Joint disorder, unspecified' }, { code: 'K76.0', text: 'Fatty liver, other' }, { code: 'E78.5', text: 'Lipid disorder, other' }];
+  assert.deepEqual(readAnnexureConditions(annexurePages(ANNEXURE('ANITA RAO'))), [{ nameKey: 'anita rao', details }]);
+  const family = [{ page: 1, blocks: [familyTable, table([PED_HEADER, loadingRow('ANITA RAO', 'Glimmerosis')])] }, ...annexurePages(`${ANNEXURE('VIKRAM RAO')}\n${ANNEXURE('ANITA RAO')}`)];
+  const result = extractInsuredMembers(family);
+  assert.equal(result.members.length, 3);
+  const anita = result.members.find(member => member.printedName === 'ANITA RAO');
+  assert.deepEqual(anita.listedConditionsRaw, ['Glimmerosis']);
+  assert.deepEqual(anita.listedConditionsDetails, details);
+  const vikram = result.members.find(member => member.printedName === 'VIKRAM RAO');
+  assert.deepEqual(vikram.listedConditionsRaw, ['Joint disorder, unspecified', 'Fatty liver, other', 'Lipid disorder, other']);
+  assert.deepEqual(vikram.listedConditions, ['other']);
+});
+
+test('I504 A4 A5 A6 A7 A8 annexure edge cases', () => {
+  const unequal = readAnnexureConditions(annexurePages('Member Name : ANITA RAO\nHealth Condition : Pre Existing Disease\nICD CODE Description\nM25.9\nK76.0\nE78.5\nJoint disorder\nFatty liver\nMember Name : X'));
+  assert.deepEqual(unequal[0].details, [{ code: 'M25.9', text: '' }, { code: 'K76.0', text: '' }, { code: 'E78.5', text: '' }]);
+  assert.deepEqual(readAnnexureConditions(annexurePages(ANNEXURE('ANITA RAO').replace('Pre Existing Disease', 'None'))), []);
+  const stranger = extractInsuredMembers([{ page: 1, blocks: [familyTable] }, ...annexurePages(ANNEXURE('KABIR SEN'))]);
+  assert.equal(stranger.members.length, 3);
+  for (const member of stranger.members) assert.deepEqual(member.listedConditionsDetails, []);
+  const notCodes = readAnnexureConditions(annexurePages('Member Name : ANITA RAO\nHealth Condition : Pre Existing Disease\nICD CODE Description\n9\n12.5\n25-01-2024\nM2\nm25.9'));
+  assert.deepEqual(notCodes, []);
+  assert.equal(extractInsuredMembers(annexurePages('Member Name : ANITA RAO')).members.length, 0);
 });

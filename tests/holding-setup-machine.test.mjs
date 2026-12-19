@@ -8,6 +8,8 @@ import {
 import {
   HOLDING_SETUP_VERSION, SETUP_STEPS, checkSetupAnswer, describeStep, nextStep, setupRevision,
 } from '../src/features/holding-setup/index.js';
+import { disputedIdsOf, encodeDisputes } from '../src/features/holding-setup/index.js';
+import { isDisputedLabel } from '../src/backend/services/listed-disputes-join.js';
 
 const deepFreeze = value => {
   if (value && typeof value === 'object') {
@@ -103,7 +105,7 @@ test('declared step: one item per confirmed member with listed chips, 9 chips pl
   assert.equal(view.step, 'declared_conditions');
   assert.deepEqual(view.items.map(item => item.rowId), ['r1', 'r2', 'r3', 'r4']);
   const sunita = view.items.find(item => item.rowId === 'r4');
-  assert.deepEqual(sunita.listed, [{ conditionId: 'diabetes', label: 'Diabetes Mellitus', page: 1 }]);
+  assert.deepEqual(sunita.listed, [{ conditionId: 'diabetes', key: 'diabetes', label: 'Diabetes Mellitus', kept: true, page: 1 }]);
   assert.deepEqual(view.items.find(item => item.rowId === 'r1').listed, []);
   assert.equal(view.items.find(item => item.rowId === 'r1').question, SETUP_WORDING.declared_conditions.promptNothingListed('Ravi Verma'));
   assert.equal(sunita.question, SETUP_WORDING.declared_conditions.prompt('Sunita Verma'));
@@ -113,9 +115,9 @@ test('declared step: one item per confirmed member with listed chips, 9 chips pl
     { value: 'other', label: 'Other condition', typedInput: 'other_condition_label' },
     { value: 'not_sure', label: 'Not sure' },
   ]);
-  // A dispute is a reading note, not a button: the listed array is the same whether or not the person disputed.
+  // A dispute is a reading note, not a button: the listed array is the same whether or not the person disputed, except that the chip is no longer pre-ticked (kept: false, #504).
   const disputed = describeStep({ ...state, declarations: state.declarations.map(item => (item.listed ? { ...item, disputedListed: true } : item)) });
-  assert.deepEqual(disputed.items.find(item => item.rowId === 'r4').listed, sunita.listed);
+  assert.deepEqual(disputed.items.find(item => item.rowId === 'r4').listed, sunita.listed.map(chip => ({ ...chip, kept: false })));
 });
 
 test('ready lists one line per confirmed member with relation and condition, and exactly three suggested questions', () => {
@@ -373,4 +375,90 @@ test('RM2.6: confirm_policy offers "Something else"; people items carry page, su
   assert.deepEqual(people.items.map(item => [item.page, item.suggestedRelation, item.ageBand]), [[1, 'self', null], [2, 'spouse', null]]);
   assert.equal(people.items[0].selfQuestion, SETUP_WORDING.confirm_people.selfQuestion('Ravi Verma'));
   assert.equal(people.items[1].selfQuestion, null);
+});
+
+// ---- I504: one chip per printed unknown condition, keyed answers, reopened step ----
+const listedItem = (memberId, key, label, extra = {}) => ({ memberId, conditionId: key.startsWith('other:') ? 'other' : key, key, conditionLabel: label, declaredToInsurer: null, listed: true, declarationId: `listed:r1:${key}`, ...extra });
+const unansweredAnita = (declarations, extra = {}) => ({
+  profileConfirmed: true, members: [member('r1', 'Anita Rao', 'self', extra)], declarations,
+});
+const keyedAnswer = (state, keptListed, added = ['none']) => checkSetupAnswer(state, { step: 'declared_conditions', answers: { members: [{ rowId: 'r1', keptListed, added }] }, inputKind: 'tap', ifMatch: setupRevision(state) });
+
+test('I504 E19 E20 two unknown listed conditions are two keyed chips with their printed labels, ticked by default', () => {
+  const state = unansweredAnita([
+    listedItem('m-r1', 'diabetes', 'Diabetes Mellitus', { conditionLabel: undefined }),
+    listedItem('m-r1', 'other:glimmerosis', 'Glimmerosis'),
+    listedItem('m-r1', 'other:zarvox syndrome', 'Zarvox Syndrome'),
+  ]);
+  const [item] = describeStep(state).items;
+  assert.deepEqual(item.listed.map(chip => [chip.key, chip.conditionId, chip.label, chip.kept]), [
+    ['diabetes', 'diabetes', 'Diabetes', true], ['other:glimmerosis', 'other', 'Glimmerosis', true], ['other:zarvox syndrome', 'other', 'Zarvox Syndrome', true],
+  ]);
+});
+
+test('I504 E21 E22 keptListed names chips by key; a made-up, truncated or empty key is refused', () => {
+  const state = unansweredAnita([listedItem('m-r1', 'other:glimmerosis', 'Glimmerosis'), listedItem('m-r1', 'other:zarvox syndrome', 'Zarvox Syndrome')]);
+  const ok = keyedAnswer(state, ['other:glimmerosis']);
+  assert.equal(ok.ok, true);
+  assert.deepEqual(ok.answers.members[0].keptListed, ['other:glimmerosis']);
+  for (const bad of [['other:Glim'], ['other:'], ['other'], ['other:fernitis'], ['diabetes']]) {
+    const refused = keyedAnswer(state, bad);
+    assert.equal(refused.ok, false, bad.join());
+    assert.equal(refused.reason, 'kept_listed_invalid', bad.join());
+  }
+});
+
+test('I504 a chip with no key (older state) falls back to its condition id, and a disputed chip shows kept false', () => {
+  const state = unansweredAnita([{ memberId: 'm-r1', conditionId: 'diabetes', declaredToInsurer: null, listed: true, declarationId: 'listed:r1:diabetes', disputedListed: true }]);
+  const [chip] = describeStep(state).items[0].listed;
+  assert.deepEqual([chip.key, chip.kept], ['diabetes', false]);
+  assert.equal(keyedAnswer(state, ['diabetes']).ok, true);
+});
+
+test('I504 E29 a reopened row shows what the person already declared, read-only, and offers no chip for it again', () => {
+  const state = unansweredAnita([
+    listedItem('m-r1', 'other:glimmerosis', 'Glimmerosis', { disputedListed: true }),
+    { memberId: 'm-r1', conditionId: 'asthma', declaredToInsurer: true, listed: false, declarationId: 'd-1' },
+  ]);
+  const [item] = describeStep(state).items;
+  assert.deepEqual(item.alreadyTold, [{ conditionId: 'asthma', label: 'Asthma' }]);
+  assert.equal(item.alreadyToldLabel, SETUP_WORDING.declared_conditions.alreadyToldLabel);
+  assert.equal(item.buttons.some(button => button.value === 'asthma'), false);
+  assert.equal(item.buttons.some(button => button.value === 'diabetes'), true);
+  assert.equal(item.listed[0].kept, false);
+  const plain = describeStep(unansweredAnita([])).items[0];
+  assert.equal('alreadyTold' in plain, false);
+  assert.equal('listedDetail' in plain, false);
+});
+
+test('I504 setupRevision never falls back when an answered row is reopened', () => {
+  const answered = { profileConfirmed: true, members: [member('r1', 'Anita Rao', 'self', { conditionsAnsweredAt: ANSWERED, revision: 5 })], declarations: [] };
+  const reopened = { ...answered, members: [{ ...answered.members[0], conditionsAnsweredAt: null, revision: 6 }] };
+  // Clearing an answer alone would lower the count by one; the row revision (+1) makes the reopen land on the same value, never below it.
+  // The strictly growing revision a client sends back is the stored one (see the route test).
+  assert.ok(setupRevision(reopened) >= setupRevision(answered));
+  assert.equal(setupRevision({ ...reopened, members: [{ ...reopened.members[0], revision: undefined }] }) < setupRevision(answered), true);
+  assert.equal(nextStep(reopened), 'declared_conditions');
+});
+
+test('I504 annexure detail rides on the member item and is never a chip', () => {
+  const state = unansweredAnita([listedItem('m-r1', 'other:glimmerosis', 'Glimmerosis')], { listedDetails: [{ code: 'M25.9', text: 'Joint disorder, unspecified' }] });
+  const [item] = describeStep(state).items;
+  assert.deepEqual(item.listedDetail, [{ code: 'M25.9', text: 'Joint disorder, unspecified' }]);
+  assert.equal(item.listed.length, 1);
+});
+
+test('I504 E31 disputes keep known ids and per-item other keys, drop anything else, and a legacy bare other still covers every unknown label', () => {
+  const written = encodeDisputes(['other:zarvox syndrome', 'diabetes', 'other:Glim', 'other:', 'made_up', 'diabetes']);
+  assert.equal(written.value.text, 'diabetes,other:zarvox syndrome');
+  assert.deepEqual([...disputedIdsOf({ value: written })], ['diabetes', 'other:zarvox syndrome']);
+  assert.equal(encodeDisputes([]).value.text, 'none');
+  const keyed = new Set(['other:zarvox syndrome']);
+  assert.equal(isDisputedLabel('Zarvox Syndrome', keyed), true);
+  assert.equal(isDisputedLabel('Glimmerosis', keyed), false);
+  assert.equal(isDisputedLabel('Diabetes Mellitus', keyed), false);
+  const legacy = new Set(['other']);
+  assert.equal(isDisputedLabel('Glimmerosis', legacy), true);
+  assert.equal(isDisputedLabel('Diabetes Mellitus', legacy), false);
+  assert.equal(isDisputedLabel('Diabetes Mellitus', new Set(['diabetes'])), true);
 });

@@ -223,7 +223,7 @@ test('fe-contract: setup v2 declared_conditions, other_conditions and ready matc
   await w.registerRows();
   const declared = await w.getSetup();
   assert.equal(declared.data.step, 'declared_conditions');
-  assert.deepEqual(declared.data.items.find(item => item.displayName === 'Sunita Verma').listed, [{ conditionId: 'diabetes', label: 'Diabetes', page: 1 }]);
+  assert.deepEqual(declared.data.items.find(item => item.displayName === 'Sunita Verma').listed, [{ conditionId: 'diabetes', key: 'diabetes', label: 'Diabetes', kept: true, page: 1 }]);
   save('declared-conditions', declared);
   // Sunita unticks her listed diabetes: a dispute is recorded and the step moves on to step 5.
   const answered = await w.postSetup({ step: 'declared_conditions', answers: { members: declared.data.items.map(item => ({ rowId: item.rowId, keptListed: [], added: ['none'] })) }, inputKind: 'tap', ifMatch: declared.data.revision });

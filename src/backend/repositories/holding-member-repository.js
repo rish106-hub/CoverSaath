@@ -22,6 +22,12 @@ const CONFIRM_STATES = Object.freeze(['confirmed', 'not_on_policy']);
 const holdingNotFound = () => fail('HOLDING_NOT_FOUND', 'Holding not found.', 404);
 const memberNotFound = () => fail('MEMBER_NOT_FOUND', 'Member not found.', 404);
 
+// Annexure detail beside a listed condition: an ICD code shape and its printed description (invariant 4: the reading is untrusted).
+const ICD_CODE = /^[A-Z]\d{2}(?:\.[0-9A-Z]{1,4})?$/;
+const MAX_DETAIL_TEXT = 160;
+const isDetailList = value => Array.isArray(value) && value.length <= MAX_CONDITIONS
+  && value.every(item => item && typeof item === 'object' && typeof item.code === 'string' && ICD_CODE.test(item.code) && typeof item.text === 'string' && item.text.length <= MAX_DETAIL_TEXT);
+
 const isTextList = value => Array.isArray(value) && value.length <= MAX_CONDITIONS && value.every(item => typeof item === 'string' && item.length > 0 && item.length <= MAX_TEXT);
 
 // One printed row as the reading proposes it. Validated here because the reading is untrusted extraction output (invariant 4).
@@ -31,12 +37,15 @@ function checkReadMember(member) {
   str(rowKey, 'rowKey', 100);
   str(printedName, 'printedName', MAX_TEXT);
   if (relationPrinted !== null && !MEMBER_RELATIONSHIPS.includes(relationPrinted)) invalid('relationPrinted is invalid.');
-  if (listedConditions !== null && !(typeof listedConditions === 'object' && isTextList(listedConditions.ids) && isTextList(listedConditions.raw))) invalid('listedConditions is invalid.');
+  if (listedConditions !== null && !(typeof listedConditions === 'object' && isTextList(listedConditions.ids) && isTextList(listedConditions.raw)
+    && (listedConditions.details === undefined || isDetailList(listedConditions.details)))) invalid('listedConditions is invalid.');
   if (insuredSince !== null && !isDay(insuredSince)) invalid('insuredSince is invalid.');
   if (ageBand !== null && !AGE_BANDS.includes(ageBand)) invalid('ageBand is invalid.');
   if (!Number.isInteger(page) || page < 1 || page > 5000) invalid('page is invalid.');
   if (blockIndex !== null && (!Number.isInteger(blockIndex) || blockIndex < 0)) invalid('blockIndex is invalid.');
-  return { rowKey, printedName, relationPrinted, listedConditions: listedConditions && { ids: [...listedConditions.ids], raw: [...listedConditions.raw] }, insuredSince, ageBand, page, blockIndex };
+  return { rowKey, printedName, relationPrinted, listedConditions: listedConditions && {
+      ids: [...listedConditions.ids], raw: [...listedConditions.raw], ...(listedConditions.details ? { details: listedConditions.details.map(({ code, text }) => ({ code, text })) } : {}),
+    }, insuredSince, ageBand, page, blockIndex };
 }
 
 // The owner's decision is about one person, not one spelling: "TARA RAO" and "Tara Rao" are the same person, so the compare uses the matcher's
@@ -45,6 +54,14 @@ function samePrintedPerson(storedName, readName) {
   const storedKey = nameKey(storedName);
   const readKey = nameKey(readName);
   return storedKey === null || readKey === null ? storedName === readName : storedKey === readKey;
+}
+
+// D8: a re-read may refresh what a decided row lists, never the other way. A reading that lost items (or lost the listing) must not
+// erase what an earlier reading found, because the owner may already have answered against it.
+function listingReplaces(stored, read) {
+  if (!read) return false;
+  if (JSON.stringify(stored) === JSON.stringify(read)) return false;
+  return !stored || read.raw.length >= stored.raw.length;
 }
 
 export class HoldingMemberRepository {
@@ -85,7 +102,10 @@ export class HoldingMemberRepository {
    * that are not in the new set are hard deleted (a stale reading must not outlive a better one); a `confirmed` or `not_on_policy` row is the
    * owner's decision and is never touched, even when the re-read omits it. Rows are upserted by `rowKey`: an unchanged row keeps its id
    * and revision, so a re-read is idempotent. A decided row is kept at its key only while the new reading prints the same name there;
-   * a different printed name is written under `<rowKey>#<n>` and the owner row stays as it was. The grant must be a document_processing
+   * a different printed name is written under `<rowKey>#<n>` and the owner row stays as it was. The one exception (#504): when a decided row's
+   * re-read prints the same person with a different listing, only `listed_conditions_enc` is refreshed, the conditions step is reopened
+   * (`conditions_answered_at` cleared, revision + 1) and the owner's decision itself (state, member link, relation) is untouched; a re-read with
+   * no listing or fewer listed items never replaces a stored listing. The grant must be a document_processing
    * grant (the reading grant), not any grant of the household.
    * Resolves { rows: [{ id, rowKey, state, revision }], removed }.
    */
@@ -140,7 +160,19 @@ export class HoldingMemberRepository {
 
       const rows = [];
       for (const { member, rowKey, existing } of placed) {
-        if (existing && existing.state !== 'read') { rows.push({ id: existing.id, rowKey: existing.row_key, state: existing.state, revision: existing.revision }); continue; }
+        if (existing && existing.state !== 'read') {
+          let revision = existing.revision;
+          if (existing.source === 'document' && existing.printed_name_enc !== null) {
+            const stored = this.#dto(existing).listedConditions;
+            if (listingReplaces(stored, member.listedConditions)) {
+              await db.run(`UPDATE ${TABLE} SET listed_conditions_enc = ?, conditions_answered_at = NULL, revision = revision + 1, updated_at = ? WHERE id = ?`,
+                [this.crypto.sealJson(TABLE, 'listed_conditions_enc', existing.id, member.listedConditions), at, existing.id]);
+              revision += 1;
+            }
+          }
+          rows.push({ id: existing.id, rowKey: existing.row_key, state: existing.state, revision });
+          continue;
+        }
         if (existing && this.#sameReading(existing, member, documentId, consentGrantId)) { rows.push({ id: existing.id, rowKey: existing.row_key, state: 'read', revision: existing.revision }); continue; }
         const rowId = existing?.id ?? `hmem-${randomUUID()}`;
         const sealed = [
@@ -288,6 +320,26 @@ export class HoldingMemberRepository {
       const row = await db.one(`SELECT * FROM ${TABLE} WHERE id = ? AND household_id = ? AND holding_id = ? FOR UPDATE`, [rowId, householdId, holdingId]);
       if (!row || row.state !== 'confirmed') memberNotFound();
       await db.run(`UPDATE ${TABLE} SET ${column} = ?, revision = revision + 1, updated_at = ? WHERE id = ?`, [at, at, row.id]);
+      return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
+    }, { locks: [householdLock(householdId)] });
+  }
+
+  /**
+   * Opens the declared-conditions step again for one confirmed row the owner already answered, so the owner can review, edit and add.
+   * It clears `conditions_answered_at` and raises the row revision; no consent is written because nothing is collected. A row that is not
+   * confirmed, or was never answered, answers SETUP_STEP_INVALID and nothing is written.
+   */
+  async reopenConditions({ householdId, adultId, holdingId, rowId }) {
+    str(holdingId, 'holdingId');
+    str(rowId, 'rowId');
+    const db = this.database;
+    const at = this.clock().toISOString();
+    return db.transaction(async () => {
+      await this.#owner(householdId, adultId, { write: true });
+      const row = await db.one(`SELECT * FROM ${TABLE} WHERE id = ? AND household_id = ? AND holding_id = ? FOR UPDATE`, [rowId, householdId, holdingId]);
+      if (!row) memberNotFound();
+      if (row.state !== 'confirmed' || row.conditions_answered_at === null) fail('SETUP_STEP_INVALID', 'That step cannot be reopened.', 409);
+      await db.run(`UPDATE ${TABLE} SET conditions_answered_at = NULL, revision = revision + 1, updated_at = ? WHERE id = ?`, [at, row.id]);
       return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
     }, { locks: [householdLock(householdId)] });
   }

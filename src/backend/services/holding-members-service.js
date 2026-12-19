@@ -24,6 +24,15 @@ const MAX_CONDITION_ITEMS = 20;
 const MAX_CONDITION_TEXT = 200;
 const cappedItems = items => items.map(item => String(item).slice(0, MAX_CONDITION_TEXT)).filter(item => item.length > 0).slice(0, MAX_CONDITION_ITEMS);
 
+// Annexure detail (an ICD code and its description) rides inside the same sealed listing; it is capped to what the store accepts.
+const MAX_DETAIL_CODE = 8;
+const MAX_DETAIL_TEXT = 160;
+function listedReading(member) {
+  const details = (member.listedConditionsDetails ?? []).slice(0, MAX_CONDITION_ITEMS)
+    .map(detail => ({ code: String(detail.code).slice(0, MAX_DETAIL_CODE), text: String(detail.text ?? '').slice(0, MAX_DETAIL_TEXT) }));
+  return { ids: cappedItems(member.listedConditions), raw: cappedItems(member.listedConditionsRaw), ...(details.length ? { details } : {}) };
+}
+
 // The store accepts at most 50 rows of one reading and a printed name of at most 200 characters. A row is cut to fit instead of failing
 // the whole document: a long name is truncated (its first 200 characters still identify the person) and rows past the cap are dropped.
 const MAX_MEMBERS_PER_DOCUMENT = 50;
@@ -73,7 +82,7 @@ export function createHoldingMembersService({ holdingRepository, memberRepositor
           rowKey: documentRowKey(documentId, member.rowKey),
           printedName: member.printedName,
           relationPrinted: member.relation,
-          listedConditions: member.listedConditions.length || member.listedConditionsRaw.length ? { ids: cappedItems(member.listedConditions), raw: cappedItems(member.listedConditionsRaw) } : null,
+          listedConditions: member.listedConditions.length || member.listedConditionsRaw.length ? listedReading(member) : null,
           insuredSince: member.insuredSince,
           ageBand: member.ageBand ?? null,
           page: member.page,

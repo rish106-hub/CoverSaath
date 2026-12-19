@@ -63,6 +63,9 @@ export const CONDITION_LABELS = Object.freeze({
   kidney: 'Kidney disease', cancer_history: 'Cancer history', mental_health: 'Mental health', other: 'Other',
 });
 
+// The key of a listed condition the lexicon could not name: "other:" plus the printed words (see listedItemKey in policy-members).
+export const OTHER_CONDITION_KEY = /^other:[a-z0-9][a-z0-9 ]{0,39}$/;
+
 export const NO_CONDITION_VALUE = 'none';
 export const NO_CONDITION_LABEL = 'None';
 
@@ -95,6 +98,8 @@ export const SETUP_WORDING = Object.freeze({
     why: 'Pick the conditions you told the insurer about when you bought the policy. Untick a listed condition that does not apply. We do not diagnose anything.',
     otherLabel: 'Other condition',
     notSureLabel: 'Not sure',
+    // FOR LEGAL REVIEW: the heading of the conditions the person already declared, shown read-only when the step is reopened.
+    alreadyToldLabel: 'Already told us',
   }),
   other_conditions: Object.freeze({
     prompt: 'Is there anything else you did not tell the insurer about?',
@@ -109,6 +114,8 @@ export const SETUP_WORDING = Object.freeze({
     noConditions: 'no conditions declared',
     line: (relationLabel, name, conditionText) => `${relationLabel} (${name}): ${conditionText}`,
     listedDisputedSuffix: ' (listed in your policy; you said it does not apply)',
+    // FOR LEGAL REVIEW: the action that opens a person's conditions again after setup.
+    reviewLabel: 'Review conditions',
   }),
 });
 
