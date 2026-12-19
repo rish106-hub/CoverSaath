@@ -15,7 +15,7 @@
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { chronicConditionIdsIn, pedUnknownCases } from '../../features/insurance-rules/ped-unknown.js';
 import { conditionLinkedToQuestion } from '../../features/insurance-rules/condition-link.js';
-import { parseListedConditions } from '../../features/policy-members/index.js';
+import { listedItemKey, parseListedConditions } from '../../features/policy-members/index.js';
 import { CONDITIONS, CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { formatDay, labelOfRelation } from './member-answer.js';
 import { disputesByMember } from './listed-disputes-join.js';
@@ -65,7 +65,9 @@ export function conditionsOfMember(memberId, { rows, declarations, disputeFacts 
     const dispute = typeof row.holdingId === 'string' ? disputesByMember(disputeFacts, { holdingId: row.holdingId }).get(memberId) : undefined;
     const mark = (condition) => {
       condition.listedRow ??= row;
-      if (condition.listedRow === row && dispute?.ids.has(condition.id)) condition.disputedFactId ??= dispute.factId;
+      // A keyed dispute (#504) names one unknown printed item as "other:<words>"; a legacy dispute names the bare id.
+      const disputed = dispute?.ids.has(condition.id) || (condition.id === 'other' && dispute?.ids.has(listedItemKey(condition.label)));
+      if (condition.listedRow === row && disputed) condition.disputedFactId ??= dispute.factId;
     };
     const covered = new Set();
     for (const raw of row.listedConditions?.raw ?? []) {

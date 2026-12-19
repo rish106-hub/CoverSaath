@@ -299,3 +299,20 @@ test('694: a free-text declared condition links to a related question word (cata
   const unrelated = build({ message: 'knee surgery covered?', members, rows: [row('m-mother')], declarations });
   assert.equal(unrelated, null);
 });
+
+// #504: a keyed dispute ("other:<printed words>") marks only that unknown printed item as disputed; the other unknown item and a legacy
+// bare "other" dispute keep their old behaviour.
+test('I504 conditionsOfMember: a keyed other dispute marks only its own printed item', async () => {
+  const { conditionsOfMember } = await import('../src/backend/services/ped-context.js');
+  const { listedItemKey } = await import('../src/features/policy-members/index.js');
+  const rows = [row('m-mother', { listedConditions: { ids: ['other'], raw: ['Zorbel syndrome', 'Quintar palsy'] } })];
+  const dispute = (ids) => ({ id: 'fact-d', factKey: 'listed_condition_disputed', scopeKey: 'listed', tier: 'user_declaration', memberId: 'm-mother', holdingId: HOLDING, value: encodeDisputes(ids) });
+  const keyed = conditionsOfMember('m-mother', { rows, declarations: [], disputeFacts: [dispute([listedItemKey('Zorbel syndrome')])] });
+  const byLabel = new Map([...keyed.values()].map(item => [item.label, item.disputedFactId]));
+  assert.equal(byLabel.get('Zorbel syndrome'), 'fact-d');
+  assert.equal(byLabel.get('Quintar palsy'), null);
+  const legacy = conditionsOfMember('m-mother', { rows, declarations: [], disputeFacts: [dispute(['other'])] });
+  assert.ok([...legacy.values()].every(item => item.disputedFactId === 'fact-d'));
+  const none = conditionsOfMember('m-mother', { rows, declarations: [], disputeFacts: [] });
+  assert.ok([...none.values()].every(item => item.disputedFactId === null));
+});
