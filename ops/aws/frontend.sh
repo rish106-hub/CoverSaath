@@ -21,6 +21,10 @@ cookie_secret=$(grep '^SESSION_COOKIE_SECRET=' "$WEB_ENV" 2>/dev/null | cut -d= 
   printf 'KNOWVIA_API_URL=http://127.0.0.1:8080\n'
   grep '^KNOWVIA_BOOTSTRAP_TOKEN=' "$SECRETS"
   printf 'SESSION_COOKIE_SECRET=%s\n' "$cookie_secret"
+  # Google sign-in: keys live in the API secrets file; without these lines every run wiped them (2026-12-19).
+  grep -E '^(GOOGLE_CLIENT_(ID|SECRET)|KNOWVIA_IDENTITY_TOKEN)=' "$SECRETS" || true
+  printf 'NEXT_PUBLIC_GOOGLE_SIGNIN=1\n'
+  printf 'APP_ORIGIN=https://app.13-236-62-19.sslip.io\n'
 } > "$WEB_ENV.tmp"
 mv "$WEB_ENV.tmp" "$WEB_ENV"
 
