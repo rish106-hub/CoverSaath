@@ -301,6 +301,31 @@ test('declared answers: every rule of contract 6.4 is a 400 SETUP_ANSWER_INVALID
   assert.equal(submit(withRow('r1', { added: ['asthma', 'thyroid'], notSure: true })).answers.members[0].notSure, true);
   // An untick of the listed chip is a valid answer: the machine only reports it, the service records the dispute.
   assert.deepEqual(submit(withRow('r4', { keptListed: [] })).answers.members[3].keptListed, []);
+  // #751: a kept listed chip answers the row on its own; an empty `added` then means "nothing else". With nothing kept, a tap is still needed.
+  const keptOnly = submit(withRow('r4', { added: [] }));
+  assert.equal(keptOnly.ok, true, JSON.stringify(keptOnly));
+  assert.deepEqual(keptOnly.answers.members[3], { rowId: 'r4', keptListed: ['diabetes'], added: [], notSure: false });
+  assert.deepEqual([submit(withRow('r4', { keptListed: [], added: [] })).ok, submit(withRow('r4', { keptListed: [], added: [] })).code], [false, 'SETUP_ANSWER_INVALID'], 'unticked listing and no tap');
+  assert.equal(submit(withRow('r4', { added: ['diabetes'] })).reason, 'added_is_listed', 'a listed named condition still cannot be added again');
+});
+
+test('declared answers: a printed condition outside the button list (stored as other) does not block a typed Other (#751)', () => {
+  const declarations = [{ memberId: 'm-r4', conditionId: 'other', conditionLabel: 'Tolbin syndrome', key: 'other:tolbin syndrome', declaredToInsurer: null, listed: true, declarationId: 'listed:r4:other' }];
+  const state = household({ members: household().members.map(row => ({ ...row, conditionsAnsweredAt: null })), declarations });
+  const submit = members => checkSetupAnswer(state, { step: 'declared_conditions', ifMatch: setupRevision(state), inputKind: members.some(entry => entry.otherLabel) ? 'typed' : 'tap', answers: { members } });
+  const rows = r4 => ['r1', 'r2', 'r3'].map(rowId => ({ rowId, keptListed: [], added: ['none'] })).concat([{ rowId: 'r4', ...r4 }]);
+  const typedOther = submit(rows({ keptListed: ['other:tolbin syndrome'], added: ['other'], otherLabel: 'Fernitis' }));
+  assert.equal(typedOther.ok, true, JSON.stringify(typedOther));
+  assert.deepEqual(typedOther.answers.members[3], { rowId: 'r4', keptListed: ['other:tolbin syndrome'], added: ['other'], notSure: false, otherLabel: 'Fernitis' });
+  assert.equal(submit(rows({ keptListed: ['other:tolbin syndrome'], added: [] })).ok, true, 'kept printed Other and nothing else');
+  assert.equal(submit(rows({ keptListed: ['other:tolbin syndrome'], added: ['none'] })).ok, true, 'kept printed Other and None');
+  assert.equal(submit(rows({ keptListed: [], added: [] })).reason, 'conditions_invalid', 'unticked and no tap');
+});
+
+test('declared answers: ifMatch must be an integer (split from the rule table)', () => {
+  const state = household({ members: household().members.map(row => ({ ...row, conditionsAnsweredAt: null })) });
+  const submit = (members, inputKind = 'tap', extra = {}) => checkSetupAnswer(state, { step: 'declared_conditions', ifMatch: setupRevision(state), inputKind, answers: { members }, ...extra });
+  const all = () => ['r1', 'r2', 'r3', 'r4'].map(rowId => ({ rowId, keptListed: rowId === 'r4' ? ['diabetes'] : [], added: ['none'] }));
   // ifMatch must be an integer.
   assert.equal(submit(all(), 'tap', { ifMatch: '3' }).code, 'SETUP_ANSWER_INVALID');
 });

@@ -271,11 +271,14 @@ function normaliseDeclared(state, answers) {
     // keptListed is required, never defaulted: leaving it out would read as "every listed condition was unticked" and write a dispute.
     // It names listed chips by key, so one unknown condition can be kept while another is unticked.
     if (!isUniqueList(answer.keptListed) || !answer.keptListed.every(key => listedKeys.has(key))) return reject(SETUP_RESULT_CODES.answerInvalid, 'kept_listed_invalid');
-    if (!isUniqueList(answer.added) || answer.added.length === 0 || !answer.added.every(value => value === NO_CONDITION_VALUE || CONDITIONS.includes(value))) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
+    // A row with at least one kept listed chip is answered on its own: an empty `added` then means "nothing else". A row with no kept
+    // listed chip still needs one tap (a condition or "None"), so an untouched row is never saved as an answer.
+    if (!isUniqueList(answer.added) || (answer.added.length === 0 && answer.keptListed.length === 0) || !answer.added.every(value => value === NO_CONDITION_VALUE || CONDITIONS.includes(value))) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
     // "None" excludes every other chip: a person cannot have no further conditions and one at the same time.
     if (answer.added.includes(NO_CONDITION_VALUE) && answer.added.length > 1) return reject(SETUP_RESULT_CODES.answerInvalid, 'none_not_alone');
-    // A condition the schedule lists is answered by keeping or unticking its listed chip, never by adding it again.
-    if (answer.added.some(id => listedIds.has(id))) return reject(SETUP_RESULT_CODES.answerInvalid, 'added_is_listed');
+    // A condition the schedule lists is answered by keeping or unticking its listed chip, never by adding it again. "Other" is exempt:
+    // a printed condition outside the button list is stored as `other`, and a typed Other names a different condition.
+    if (answer.added.some(id => id !== 'other' && listedIds.has(id))) return reject(SETUP_RESULT_CODES.answerInvalid, 'added_is_listed');
     if (answer.notSure !== undefined && typeof answer.notSure !== 'boolean') return reject(SETUP_RESULT_CODES.answerInvalid, 'not_sure_invalid');
     if (answer.notSure === true && answer.added.includes(NO_CONDITION_VALUE)) return reject(SETUP_RESULT_CODES.answerInvalid, 'not_sure_with_none');
     const other = otherLabelOf(answer, answer.added.includes('other'));
