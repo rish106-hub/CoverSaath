@@ -6,6 +6,7 @@ import { createApiServer } from '../src/server/create-server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { displayNameCase, waitDurationText } from '../src/features/holding-setup/index.js';
+import { readySummary } from '../src/backend/services/holding-setup-service.js';
 
 // Setup display text (ONB-BE T2): waiting periods in plain years, printed ALL CAPS names in title case, and setup events without the
 // holding id. The pure rows need no database; the setup row walks the real HTTP path and needs PostgreSQL (TEST_DATABASE_URL).
@@ -39,7 +40,7 @@ const SCHEDULE = [
   reading('r2', 'SUNITA TESTER', 'mother', { listedConditions: { ids: ['diabetes'], raw: ['Diabetes Mellitus'] } }),
 ];
 
-async function world(t) {
+async function world(t, { pedValue = { days: 1095 }, startIso = '2025-04-01' } = {}) {
   const fresh = await freshDatabase(t);
   const { handle, db } = fresh;
   const pool = handle.pool;
@@ -66,11 +67,11 @@ async function world(t) {
   const wording = (await services.consents.grant({ householdId: a.household, subjectAdultId: a.adult, purpose: 'coverage_reconstruction',
     scopes: [{ resourceType: 'case', resourceId: a.case, action: 'derive', dataCategory: 'insurance_document' }] })).id;
   await services.memoryFacts.insertFact({
-    householdId: a.household, holdingId: holding.id, factKey: 'waiting_ped', tier: 'ida_wording', status: 'extracted_unverified', value: { value: { days: 1095 }, alternatives: [] },
+    householdId: a.household, holdingId: holding.id, factKey: 'waiting_ped', tier: 'ida_wording', status: 'extracted_unverified', value: { value: pedValue, alternatives: [] },
     consentGrantId: wording, provenance: { sourceDocumentId: a.document }, referenceRef: { refId: 'ref-ped', cacheKey: 'cache-1', version: '1', quote: 'synthetic wording quote' },
   });
   await services.memoryFacts.insertFact({
-    householdId: a.household, adultId: a.adult, holdingId: holding.id, factKey: 'start_date', tier: 'user_declaration', status: 'user_confirmed', value: { value: { iso: '2025-04-01' }, alternatives: [] },
+    householdId: a.household, adultId: a.adult, holdingId: holding.id, factKey: 'start_date', tier: 'user_declaration', status: 'user_confirmed', value: { value: { iso: startIso }, alternatives: [] },
     consentGrantId: 'pi-a', captureMethod: 'typed',
   });
   const server = createApiServer({ database: db, env: ENV, backendServices: { ...services, holdingProducts } });
@@ -114,4 +115,45 @@ test('setup: a printed ALL CAPS dependent shows in title case on every card and 
   const setupEvents = w.events.filter(event => event.event === 'holding_setup.answered' || event.event === 'holding_setup.rejected');
   assert.ok(setupEvents.length > 0, 'the setup events are logged');
   for (const event of setupEvents) assert.equal('holdingId' in event, false, JSON.stringify(event));
+});
+
+// #737 rows B9-B12: the printed unit reaches the setup summary, and its date is counted on the calendar.
+const readyState = () => ({
+  members: [{ state: 'confirmed', memberId: 'm-mother', rowId: 'row-mother', relationToOwner: 'mother', displayName: 'Sunita Tester', insuredSince: null }],
+  declarations: [{ memberId: 'm-mother', conditionId: 'diabetes', conditionLabel: '', listed: true, declaredToInsurer: null, declarationId: 'd-1', disputedListed: false }],
+});
+const summaryLine = ({ waitingPed, disputed = false }) => {
+  const state = readyState();
+  state.declarations[0].disputedListed = disputed;
+  const summary = readySummary({ state, waitingPed, coverStart: { date: '2026-06-17', factId: 'f-start', status: 'extracted_unverified' }, today: '2026-12-19' });
+  return JSON.stringify(summary);
+};
+
+test('B9-B11: setup summary words the printed unit with the calendar date; no unit keeps today\'s text and date; a dispute words the unit', () => {
+  const printed = summaryLine({ waitingPed: { days: 1095, original: [{ amount: 3, unit: 'year' }], factId: 'f-ped', status: 'extracted_unverified' } });
+  assert.match(printed, /waiting period for existing conditions: 3 years, covered from 17 Jun 2029/);
+  const legacy = summaryLine({ waitingPed: { days: 1095, factId: 'f-ped', status: 'extracted_unverified' } });
+  assert.match(legacy, /waiting period for existing conditions: 3 years, covered from 16 Jun 2029/);
+  const disputed = summaryLine({ disputed: true, waitingPed: { days: 1095, original: [{ amount: 36, unit: 'month' }], factId: 'f-ped', status: 'extracted_unverified' } });
+  assert.match(disputed, /if the insurer has it on record, waiting period for existing conditions: 36 months/);
+  assert.match(disputed, /"coveredFrom":null/);
+});
+
+test('B12: a stored waiting_ped with its printed unit gives the calendar date in the setup summary', opts, async t => {
+  const w = await world(t, { pedValue: { days: 1095, original: [{ amount: 3, unit: 'year' }] }, startIso: '2026-06-17' });
+  let view = (await w.get()).data;
+  const post = async (step, answers) => {
+    const posted = await w.post({ step, answers, inputKind: 'tap', ifMatch: view.revision });
+    assert.equal(posted.status, 200, JSON.stringify(posted.data));
+    view = posted.data;
+  };
+  await post('confirm_policy', { choice: 'confirm', candidateId: view.items[0].candidateId });
+  const rowOf = name => view.items.find(item => item.displayName === name).rowId;
+  await post('confirm_people', { members: [
+    { rowId: rowOf('Ravi Tester'), action: 'confirm', relationToOwner: 'self' },
+    { rowId: rowOf('Sunita Tester'), action: 'confirm', relationToOwner: 'mother' },
+  ] });
+  await post('declared_conditions', { members: view.items.map(item => ({ rowId: item.rowId, keptListed: item.listed.map(listed => listed.conditionId), added: ['none'] })) });
+  assert.equal(view.step, 'ready');
+  assert.ok(view.summary.detailLines.includes('Mother (Sunita Tester) - Diabetes - listed in your policy - waiting period for existing conditions: 3 years, covered from 17 Jun 2029'), view.summary.detailLines.join('\n'));
 });

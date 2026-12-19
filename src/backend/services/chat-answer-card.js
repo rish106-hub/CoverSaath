@@ -52,6 +52,25 @@ export function quoteFrom(text, limit = ANSWER_CARD_LIMITS.quote) {
   return (space > limit / 2 ? cut.slice(0, space) : cut).trim();
 }
 
+/**
+ * The explanation window of an answer text. Same cut as quoteFrom; the one repair: a cut that falls mid-text and leaves a bare number at the end
+ * ("PED wait 1095" with " days" cut off) is trimmed back, because the guard reads a bare number as money and would drop the whole card (#736).
+ * Trim back to the last sentence end inside the window; with none, drop the number and the separator before it. Every other cut is unchanged.
+ */
+function explanationWindow(text) {
+  const limit = ANSWER_CARD_LIMITS.explanation;
+  const cut = quoteFrom(text, limit);
+  const full = squash(text);
+  const tail = cut.trimEnd();
+  // Only a cut ending on a bare unit-less number is repaired; a date ("17 Jun 2029") is a whole value and stays as cut.
+  if (full.length <= limit || !/\d[\d,]*(?:\.\d+)?$/.test(tail) || /\b\d{1,2} [A-Z][a-z]{2,8} \d{4}$/.test(tail)) return cut;
+  const sentenceEnd = Math.max(tail.lastIndexOf('. '), tail.lastIndexOf('\n'));
+  const repaired = sentenceEnd > 0 ? tail.slice(0, sentenceEnd + 1).trim() : tail.replace(/\d[\d,]*(?:\.\d+)?$/, '').replace(/[\s:,;-]+$/, '');
+  // A repair that leaves nothing, or a dangling currency marker ("Rs." from "Rs. 5000"), is worse than the original cut.
+  if (repaired === '' || /(?:Rs\.?|₹|INR)\s*$/.test(repaired)) return cut;
+  return repaired;
+}
+
 /** Headline = the first sentence (or the start of it), explanation = what follows, both within the card limits. */
 export function splitAnswerText(text) {
   const clean = squash(text);
@@ -60,9 +79,9 @@ export function splitAnswerText(text) {
   if (headline.length === ANSWER_CARD_LIMITS.headline && clean.length > headline.length) {
     const space = headline.lastIndexOf(' ', ANSWER_CARD_LIMITS.headline - 4);
     headline = `${headline.slice(0, space > 20 ? space : ANSWER_CARD_LIMITS.headline - 4).trim()}...`;
-    return { headline, explanation: quoteFrom(clean, ANSWER_CARD_LIMITS.explanation) };
+    return { headline, explanation: explanationWindow(clean) };
   }
-  return { headline: headline || "Your documents don't say.", explanation: quoteFrom(clean.slice(headline.length), ANSWER_CARD_LIMITS.explanation) };
+  return { headline: headline || "Your documents don't say.", explanation: explanationWindow(clean.slice(headline.length)) };
 }
 
 /**

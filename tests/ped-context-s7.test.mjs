@@ -299,3 +299,57 @@ test('694: a free-text declared condition links to a related question word (cata
   const unrelated = build({ message: 'knee surgery covered?', members, rows: [row('m-mother')], declarations });
   assert.equal(unrelated, null);
 });
+
+// #737 row A16: the two-case ends use the printed unit on the calendar; the values keep their kind and order.
+test('A16: pedUnknownCases counts printed years and days on the calendar', () => {
+  const cases = pedUnknownCases({
+    waitingPed: { days: 1095, original: [{ amount: 3, unit: 'year' }], factId: 'f-ped', status: 'extracted_unverified' },
+    waitingInitial: { days: 30, original: [{ amount: 30, unit: 'day' }], factId: 'f-init', status: 'extracted_unverified' },
+    start: { date: '2025-04-01', factId: 'f-start', status: 'extracted_unverified' },
+    key: 'a16',
+  });
+  assert.equal(cases.pedEnd, '2028-04-01');
+  assert.equal(cases.initialEnd, '2025-05-01');
+  assert.deepEqual(cases.values.map(v => v.kind), ['duration_days', 'duration_days', 'date', 'date', 'date']);
+  assert.deepEqual(cases.values.map(v => v.value), [1095, 30, '2025-04-01', '2028-04-01', '2025-05-01']);
+});
+
+// #737 rows B1-B8: the printed unit reaches the chat PED block and the member path.
+const PRINTED_FACTS = FACTS.map(fact => (fact.factKey === 'waiting_ped' ? { ...fact, value: { days: 1095, original: [{ amount: 3, unit: 'year' }] } } : fact));
+const SUNITA = [{ id: 'm-mother', relation: 'mother', names: ['Sunita Verma'] }];
+const SUNITA_QUESTION = 'Sunita ka diabetes admission covered hai?';
+
+test('B1-B2: waiting line words the printed unit and the calendar date; no unit keeps days and day math', () => {
+  const printed = build({ message: SUNITA_QUESTION, members: SUNITA, rows: [diabetesRow('m-mother')], facts: PRINTED_FACTS });
+  assert.equal(printed.lines[1].text, 'Mother (Sunita Verma): Diabetes Mellitus - PED wait 3 years, covered from 1 Apr 2028.');
+  const legacy = build({ message: SUNITA_QUESTION, members: SUNITA, rows: [diabetesRow('m-mother')] });
+  assert.equal(legacy.lines[1].text, 'Mother (Sunita Verma): Diabetes Mellitus - PED wait 1095 days, covered from 31 Mar 2028.');
+});
+
+test('B3-B4: conflicting and start-missing lines word the printed unit', () => {
+  const dispute = { id: 'fact-d', factKey: 'listed_condition_disputed', scopeKey: 'listed', tier: 'user_declaration', memberId: 'm-mother', holdingId: HOLDING, value: encodeDisputes(['diabetes']) };
+  const conflicting = build({ message: SUNITA_QUESTION, members: SUNITA, rows: [diabetesRow('m-mother')], facts: PRINTED_FACTS, disputeFacts: [dispute] });
+  assert.equal(conflicting.lines[1].text, 'Mother (Sunita Verma): Diabetes Mellitus - listed on the policy schedule, but you said it does not apply - if the insurer has it on record, PED wait 3 years.');
+  const noStart = PRINTED_FACTS.filter(fact => fact.factKey !== 'start_date' && fact.factKey !== 'policy_period');
+  const missing = build({ message: SUNITA_QUESTION, members: SUNITA, rows: [diabetesRow('m-mother')], facts: noStart });
+  assert.equal(missing.lines[1].text, 'Mother (Sunita Verma): Diabetes Mellitus - PED wait 3 years from the policy start date, which was not found.');
+});
+
+test('B5-B6: the two-case text words the printed unit and counts the end on the calendar', () => {
+  const two = build({ message: 'Is cancer treatment covered?', members: SUNITA, rows: [row('m-mother')], facts: PRINTED_FACTS, holdingIds: [HOLDING, 'hold-2'] });
+  assert.ok(two.lines.some(line => line.text.startsWith('If it started before the policy start date, the pre-existing disease wait of 3 years applies.')), two.lines.map(line => line.text).join('|'));
+  const one = build({ message: 'Is cancer treatment covered?', members: SUNITA, rows: [row('m-mother')], facts: PRINTED_FACTS });
+  assert.ok(one.lines.some(line => line.text.startsWith('If it started before 1 Apr 2025, the pre-existing disease wait applies: covered from 1 Apr 2028.')), one.lines.map(line => line.text).join('|'));
+});
+
+test('B7-B8: the member path words the same phrases as the PED block when the unit is printed', () => {
+  const memberQuestion = 'mummy ka diabetes kab se cover hai?';
+  const dispute = { id: 'fact-d', factKey: 'listed_condition_disputed', scopeKey: 'listed', tier: 'user_declaration', memberId: 'm-mother', holdingId: HOLDING, value: encodeDisputes(['diabetes']) };
+  for (const disputeFacts of [[], [dispute]]) {
+    const plan = classifyMemberQuestion(memberQuestion, resolveMembers(memberQuestion, SUNITA), SUNITA);
+    const memberAnswer = buildMemberAnswer({ plan, members: SUNITA.map(member => ({ id: member.id, relation: member.relation, name: member.names[0] })), rows: [diabetesRow('m-mother')], declarations: [], facts: PRINTED_FACTS, today: TODAY, disputeFacts });
+    const ctx = build({ message: 'mummy ka diabetes admission covered hai?', members: SUNITA, rows: [diabetesRow('m-mother')], facts: PRINTED_FACTS, disputeFacts });
+    assert.equal(ctx.lines[1].text, memberAnswer.lines[0].text);
+    assert.match(ctx.lines[1].text, /PED wait 3 years/);
+  }
+});
