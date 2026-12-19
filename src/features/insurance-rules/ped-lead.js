@@ -15,7 +15,7 @@ const FULL_MONTH = /\b(january|february|march|april|june|july|august|september|o
 const SHORT_MONTH_WITH_NUMBER = /\b\d{1,2}\s*(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\w*\s*\d{1,4}\b/;
 const COUNTED_PERIOD = /\b\d+\s*(days?|weeks?|months?|years?|yrs?|din|mahine|saal)\b/;
 const LATER_WORD = /\b(after|baad|later|next\s+year|agle\s+saal|future)\b/;
-const ACCIDENT_WORD = /\b(accident\w*|injur\w*|durghatna|chot|fell|fall(en)?|fracture\w*)\b/;
+const ACCIDENT_WORD = /\b(accident\w*|injur\w*|durghatna|chot|fell|fall(en)?|fracture\w*|slip(?:s|ped|ping)?|broke|broken|breaks|hit|burn(?:s|ed|t)?)\b/;
 
 /**
  * True when the question must keep Depends instead of the PED No lead.

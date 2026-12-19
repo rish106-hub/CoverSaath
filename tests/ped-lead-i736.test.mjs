@@ -174,3 +174,22 @@ test('P7: the lead lines pass the banned-phrase lists', () => {
     assert.equal(firstMatch(ADVICE_PHRASES, line), null, line);
   }
 });
+
+// #743 review round 1.
+test('C23: slipped, broke and hit accident wording keeps Depends with no lead', () => {
+  for (const message of [
+    'If mum slips and breaks her hip, is her diabetes treatment covered?',
+    'Dad got hit by a bike and has diabetes, is it covered?',
+    'Mother was burnt in the kitchen and has diabetes, is it covered?',
+  ]) {
+    const ctx = build({ message });
+    assert.equal(ctx.turnRule.verdict, 'depends', message);
+    assert.deepEqual(ctx.leadLines, [], message);
+  }
+});
+
+test('C24: a PED lead turn saves the facts shown on the card as facts_used', async () => {
+  const reply = await harnessAnswer(C1_QUESTION);
+  assert.ok(reply.answer.includes(C1_BODY), reply.answer);
+  assert.ok((reply.facts_used ?? []).length > 0, JSON.stringify(reply.facts_used));
+});

@@ -149,7 +149,7 @@ test('R7 no fire: the printed row is an add-on list row', async () => {
 
 test('R8 no fire: a verdict question keeps the base reply', async () => {
   const reply = await run({ pages: R1_PAGES }, 'Is cataract surgery covered?');
-  assert.equal(reply.answer, "Depends - check with your insurer. Your policy has a 730-day waiting period for the named diseases and procedures. From the insurer's published terms, page 5.");
+  assert.equal(reply.answer, "Depends - check with your insurer. Your policy has a waiting period of 24 months for the named diseases and procedures. From the insurer's published terms, page 5.");
 });
 
 test('R9 no fire: two topics in one question', async () => {

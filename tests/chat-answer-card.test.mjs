@@ -308,3 +308,39 @@ test('R4: a made-up number earlier in the kept text still fails number_grounded'
   const r = guardTurnAnswer({ status: 'evidence_found', text, wording });
   assert.equal(r.released, false);
 });
+
+// #743 review round 1: the repair touches only cuts that end on a bare number; dates and money stay as cut.
+// Builds a text whose explanation window (after the headline) ends exactly after `ending`, with `rest` following.
+const cutEndingWith = (ending, rest) => {
+  const headline = 'Headline sentence here.';
+  // quoteFrom drops the last, partial word of the window, so the window is made to end inside the word "and" that follows `ending`.
+  const room = ANSWER_CARD_LIMITS.explanation - ending.length - 4;
+  // Words of 4 letters, the last one padded with letters so the filler is exactly `room` long and never ends on a space.
+  const filler = 'word '.repeat(Math.ceil(room / 5)).slice(0, room).replace(/ $/, 'x');
+  return `${headline} ${filler} ${ending} and${rest}`;
+};
+
+test('R5: a cut that ends right after a full date with its period is unchanged', () => {
+  const text = cutEndingWith('Cover starts on 17 Jun 2029.', ' more text follows here.');
+  assert.match(splitAnswerText(text).explanation, /17 Jun 2029\.$/);
+});
+
+test('R6: a cut that ends on a date with no period and no earlier sentence is unchanged', () => {
+  const text = cutEndingWith('cover starts on 17 Jun 2029', ' more words follow.');
+  assert.match(splitAnswerText(text).explanation, /17 Jun 2029$/);
+});
+
+test('R7: a cut ending on "Rs. 5000" with no better boundary is left as cut', () => {
+  const text = cutEndingWith('Paid up to Rs. 5000', ' more words follow.');
+  assert.match(splitAnswerText(text).explanation, /Rs\. 5000$/);
+});
+
+test('R8: an explanation that is only a bare number is not emptied', () => {
+  const text = `Headline sentence here. ${'1095'}`;
+  assert.equal(splitAnswerText(text).explanation, '1095');
+});
+
+test('R9: the PED wait cut still repairs to the last sentence end', () => {
+  const text = `${PED_LEAD}\n\n${PED_BLOCK}`;
+  assert.match(splitAnswerText(text).explanation, /2028\.$/);
+});

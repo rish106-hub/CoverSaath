@@ -61,11 +61,14 @@ function explanationWindow(text) {
   const limit = ANSWER_CARD_LIMITS.explanation;
   const cut = quoteFrom(text, limit);
   const full = squash(text);
-  if (full.length <= limit || !/\d[\d,.]*$/.test(cut.trimEnd())) return cut;
   const tail = cut.trimEnd();
+  // Only a cut ending on a bare unit-less number is repaired; a date ("17 Jun 2029") is a whole value and stays as cut.
+  if (full.length <= limit || !/\d[\d,]*(?:\.\d+)?$/.test(tail) || /\b\d{1,2} [A-Z][a-z]{2,8} \d{4}$/.test(tail)) return cut;
   const sentenceEnd = Math.max(tail.lastIndexOf('. '), tail.lastIndexOf('\n'));
-  if (sentenceEnd > 0) return tail.slice(0, sentenceEnd + 1).trim();
-  return tail.replace(/\d[\d,.]*$/, '').replace(/[\s:,;-]+$/, '');
+  const repaired = sentenceEnd > 0 ? tail.slice(0, sentenceEnd + 1).trim() : tail.replace(/\d[\d,]*(?:\.\d+)?$/, '').replace(/[\s:,;-]+$/, '');
+  // A repair that leaves nothing, or a dangling currency marker ("Rs." from "Rs. 5000"), is worse than the original cut.
+  if (repaired === '' || /(?:Rs\.?|₹|INR)\s*$/.test(repaired)) return cut;
+  return repaired;
 }
 
 /** Headline = the first sentence (or the start of it), explanation = what follows, both within the card limits. */
