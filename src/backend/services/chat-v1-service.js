@@ -2068,12 +2068,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const evidenceFacts = [...usedFacts, ...context.facts.filter(fact => checkDetail.has(fact.sourceIds[0]) && !usedFacts.includes(fact))];
               const factEvidence = [];
               const asPrintedFactIds = new Set((codeVerdict?.ruleResult.inputs ?? []).filter(input => input.basis === 'as_printed').map(input => input.factId));
-              for (const fact of evidenceFacts) {
+              const factEvidenceOf = async fact => {
                 const place = context.places.get(fact.sourceIds[0]);
                 const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
-                factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, // A fact backing an as-printed code verdict carries the "not yet confirmed by you" chip (guard C9 needs it); every other source keeps today's label.
-                notConfirmed: fact.checkWithInsurer === true && !asPrintedFactIds.has(fact.sourceIds[0]), holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page), ...(isReviewedTermSourceId(fact.sourceIds[0]) ? { label: INSURER_REVIEWED_LABEL } : {}) });
-              }
+                return { factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(answerSource === 'model' ? model : null, householdId, fact)?.quote || place?.quote || '', valueText, // A fact backing an as-printed code verdict carries the "not yet confirmed by you" chip (guard C9 needs it); every other source keeps today's label.
+                notConfirmed: fact.checkWithInsurer === true && !asPrintedFactIds.has(fact.sourceIds[0]), holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page), ...(isReviewedTermSourceId(fact.sourceIds[0]) ? { label: INSURER_REVIEWED_LABEL } : {}) };
+              };
+              for (const fact of evidenceFacts) factEvidence.push(await factEvidenceOf(fact));
               // EXCL9 (owner order 2026-12-03): a coverage question answered from one printed wording clause gets a code-read Yes or No (clause-verdict.js). The verdict
               // reads only printed clause text the answer rests on: the passages the model cited, the insurer lines shown, the own clauses shown and the quotes of the facts
               // used. Model text never sets it; it can only make code show its own body instead of the model's (a contrary model claim is never shown under a code lead).
@@ -2180,7 +2181,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const checklist = clarifyOn() && caseAnswer && classifyCaseKind(asked) !== 'other'
                 ? buildClarifications({ message: asked, members: checklistMembers, known: { member: resolved.hits.length === 1 && !resolved.ambiguous } })
                 : null;
-              const shouldClarify = clarifyOn() && gateway?.enabled && membersLoaded && holdingLines.length === 0 && memoryAnswer === null
+              // #736: a plain PED question whose lines are all still inside their wait gets a code reason body with the covered-from date, never a not-found or a clarify ask.
+              // A code or printed-clause No keeps its own body (the PED turn rule is then not used, as below).
+              const pedLead = pedContext?.leadLines?.length > 0 && !digestAnswer && (codeVerdict?.ruleResult ?? clauseRule)?.verdict !== 'not_covered';
+              const shouldClarify = !pedLead && clarifyOn() && gateway?.enabled && membersLoaded && holdingLines.length === 0 && memoryAnswer === null
                 && !digestAnswer && intent !== 'procedure_planning' && !codeVerdict && !factsAnswerAll
                 && !(clauseHit && (clauseHit.verdict === 'covered' || clauseHit.verdict === 'not_covered'))
                 && (modelSaidUnknown || caseIrrelevant || nothingRelevant || (caseAnswer && checklist !== null))
@@ -2215,16 +2219,20 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // A code `not_covered` keeps its own verdict. The turn rule also carries the code verdict's values and inputs so those numbers stay grounded.
               let pedTurn = null;
               if (pedContext && pedContext.lines.length > 0 && !digestAnswer) {
-                text = `${text}\n\n${pedContext.lines.map(line => line.text).join('\n')}`;
+                const pedBlock = pedContext.lines.map(line => line.text).join('\n');
+                if (pedLead) { text = `${pedContext.leadLines.join('\n')}\n\n${pedBlock}`; usedFacts = []; sources = []; } else text = `${text}\n\n${pedBlock}`;
                 status = 'evidence_found';
                 // REV404 F4: a printed-clause No stands like a fact No; a clause Yes still falls to Depends under the PED turn rule.
                 pedTurn = pedContext.turnRule && (codeVerdict?.ruleResult ?? clauseRule)?.verdict !== 'not_covered'
                   ? { ...pedContext.turnRule, values: [...pedContext.turnRule.values, ...(codeVerdict?.ruleResult.values ?? [])], inputs: [...pedContext.turnRule.inputs, ...(codeVerdict?.ruleResult.inputs ?? [])] } : null;
-                try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
+                try { onEvent?.({ event: 'chat_ped_context', state: pedContext.kind, count: pedContext.conditionLines, outcome: pedLead ? 'not_covered' : pedTurn !== null ? 'depends' : 'unchanged' }); } catch { /* logging never breaks a turn */ }
               }
               const pedApplied = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
+              // The card of a PED lead rests on the PED block and the PED input facts only (guard C9 verifies a reviewed waiting_ped through them); the model's own wording and facts are not shown.
+              const pedInputFactIds = new Set((pedTurn?.inputs ?? []).map(input => input.factId));
+              const pedLeadFacts = pedLead ? await Promise.all(context.facts.filter(fact => pedInputFactIds.has(fact.sourceIds[0])).map(fact => factEvidenceOf(fact))) : [];
               const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule);
-              const guardTurn = { status, text, headline: verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
+              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
               if (!guarded.released && clarifications) {
                 try { onEvent?.({ event: 'chat_clarify_failed', code: 'CLARIFY_GUARD_DROPPED', checks: guarded.failedChecks, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }

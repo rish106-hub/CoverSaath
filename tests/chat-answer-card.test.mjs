@@ -257,3 +257,54 @@ test('lead and claim line pass the guard and reach the released card', () => {
   assert.ok(retried.card.answer.startsWith('Depends - check with your insurer. '));
   assert.equal(retried.card.claimNote, FINAL_CLAIM_DECISION_LINE);
 });
+
+// #736: the explanation cut never leaves a bare number (its unit cut off), which the guard would read as money and drop the card for.
+const PED_LEAD = 'Mother (Sunita Verma): Diabetes Mellitus is listed on your policy schedule as a pre-existing condition. Its waiting period has not ended: cover for it starts on 31 Mar 2028.';
+const PED_BLOCK = 'What we know about this illness on your policy:\nMother (Sunita Verma): Diabetes Mellitus - PED wait 1095 days, covered from 31 Mar 2028.';
+const cardSourceBase = async () => {
+  // Base copy of the module (before the repair) with its imports made absolute, so R2 and R3 compare against real base output.
+  const { execFileSync } = await import('node:child_process');
+  const { mkdtempSync, writeFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join, resolve } = await import('node:path');
+  const { pathToFileURL } = await import('node:url');
+  const source = execFileSync('git', ['show', 'ad3f86f8:src/backend/services/chat-answer-card.js'], { encoding: 'utf8' });
+  const dir = mkdtempSync(join(tmpdir(), 'card-base-'));
+  const fixed = source.replace(/from '(\.\.?\/[^']+)'/g, (_, rel) => `from '${pathToFileURL(resolve('src/backend/services', rel)).href}'`);
+  const file = join(dir, 'chat-answer-card-base.mjs');
+  writeFileSync(file, fixed);
+  return import(pathToFileURL(file).href);
+};
+
+test('R1: the PED lead shape is cut at a sentence end, with no bare trailing number, and the card is released', () => {
+  const text = `${PED_LEAD}\n\n${PED_BLOCK}`;
+  const { explanation } = splitAnswerText(text);
+  assert.ok(explanation.length <= ANSWER_CARD_LIMITS.explanation);
+  assert.match(explanation, /2028\.$/);
+  assert.doesNotMatch(explanation, /\d$/);
+  const r = guardTurnAnswer({ status: 'evidence_found', text, wording: [{ documentId: 'household-memory', page: null, ref: 'ped:1', tier: 'user_declaration', text }] });
+  assert.equal(r.released, true, JSON.stringify(r.failedChecks));
+});
+
+test('R2/R3: a cut that does not end in a number, and a short text ending in a number, equal the base output', async () => {
+  const base = await cardSourceBase();
+  const words = 'Listed surgeries are covered only after the waiting period named in the policy schedule has ended for the insured person. '.repeat(5);
+  for (const text of [`First sentence here. ${words}`, 'Wait is stated. The limit is 5000', 'Short. Plan year 2028']) {
+    assert.equal(splitAnswerText(text).explanation, base.splitAnswerText(text).explanation, text);
+    assert.equal(splitAnswerText(text).headline, base.splitAnswerText(text).headline, text);
+  }
+});
+
+test('R1b: without a sentence end in the window the dangling number and its separator are dropped', () => {
+  const text = `Headline sentence here. ${'word '.repeat(54)}PED wait 1095 days`;
+  const { explanation } = splitAnswerText(text);
+  assert.doesNotMatch(explanation, /\d$/);
+  assert.ok(explanation.length <= ANSWER_CARD_LIMITS.explanation);
+});
+
+test('R4: a made-up number earlier in the kept text still fails number_grounded', () => {
+  const text = `${PED_LEAD.replace('31 Mar 2028', '31 Mar 2031')}\n\n${PED_BLOCK}`;
+  const wording = [{ documentId: 'household-memory', page: null, ref: 'ped:1', tier: 'user_declaration', text: `${PED_LEAD}\n${PED_BLOCK}` }];
+  const r = guardTurnAnswer({ status: 'evidence_found', text, wording });
+  assert.equal(r.released, false);
+});

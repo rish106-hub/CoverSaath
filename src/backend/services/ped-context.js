@@ -7,13 +7,16 @@
 // fixed line about declaring it, because code cannot know when it began.
 // Lives in the service layer, like listed-disputes-join.js: the join needs holding setup (condition ids, disputes) and policy members (printed-label
 // reader), and features never import each other.
-// Verdict rule: every per-line rule result is handed to the card as `unknown`; the only decided result is the turn rule `depends`, so this block
-// can lower a Yes to Depends but never produces covered or not_covered.
+// Verdict rule: every per-line rule result is handed to the card as `unknown`; the only decided result is the turn rule. It is `depends`, except
+// the #736 case: a plain "is it covered now" question where every line is a known condition still inside its wait (ped-lead.js P5). Then it is
+// `not_covered` and `leadLines` hold the reason with the covered-from date, which the chat service shows instead of the body. Guard C9 still
+// downgrades it to Depends when its inputs are unverified.
 // FOR LEGAL REVIEW: every sentence below that is shown to the person. Wording is policy voice: never "you have", "diagnosed", "suffers from",
 // and never an outcome promise.
 
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
 import { waitText } from '../../features/insurance-rules/ped-waiting.js';
+import { PED_NO_LEAD_MIN_DAYS, pedNoLeadBlocked } from '../../features/insurance-rules/ped-lead.js';
 import { chronicConditionIdsIn, pedUnknownCases } from '../../features/insurance-rules/ped-unknown.js';
 import { conditionLinkedToQuestion } from '../../features/insurance-rules/condition-link.js';
 import { parseListedConditions } from '../../features/policy-members/index.js';
@@ -104,13 +107,16 @@ function twoCaseText(result, waitingPed = null) {
   return `${first} ${second}`;
 }
 
+const DAY_MS = 86_400_000;
+const dayNumber = iso => (/^\d{4}-\d{2}-\d{2}$/.test(String(iso ?? '')) ? Date.parse(`${iso}T00:00:00Z`) / DAY_MS : null);
+
 function dedupeInputs(inputs) {
   const seen = new Set();
   return inputs.filter(input => (seen.has(input.factId) ? false : seen.add(input.factId)));
 }
 
 /**
- * @returns {null | { lines, evidence, conditions, lineRules, turnRule, kind, trace }}
+ * @returns {null | { lines, evidence, conditions, lineRules, turnRule, leadLines, kind, trace }}
  *   members: [{ id, relation, names }]   rows: holding_members rows of holdingIds   declarations: owner declarations   disputeFacts: current dispute facts
  *   facts: resolved facts with holdingId   conflictKeys: Set of fact keys in conflict   today: ISO day
  */
@@ -145,6 +151,8 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
   const conditionItems = [];
   const trace = { memberIds: new Set(), holdingIds: new Set(), factIds: new Set(), chunkIds: new Set([PED_TRACE_ID]) };
   const flags = { unknown: false, known: false, notServed: false, needsLegal: false };
+  // One entry per known condition line: what the #736 No lead needs (state, date, label, whether the schedule prints it).
+  const knownLines = [];
   let conditionLineCount = 0;
   let serial = 0;
   const addLine = (text, extra = {}) => { serial += 1; const line = { id: `${PED_TRACE_ID}:${serial}`, text, page: extra.page ?? null, holdingId: extra.holdingId ?? null }; lines.push(line); return line; };
@@ -184,6 +192,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
     const line = addLine(`${who(member)}: ${condition.label} - ${phrase}.`, { page: row?.page, holdingId: row?.holdingId });
     conditionItems.push({ kind: 'waiting_period', text: phrase, ref: line.id, ruleResultId: result.ruleResultId });
     lineRules.push({ result, asUnknown: asUnknown(result) });
+    knownLines.push({ result, label: condition.label, listed: condition.listedRow !== null, who: who(member) });
     flags.known = true;
     if (result.state !== 'served') flags.notServed = true;
     if (result.state === 'not_declared') flags.needsLegal = true;
@@ -275,9 +284,18 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
   }
 
   const results = lineRules.map(item => item.result);
+  // #736 (P5): the No needs a disease question, only known lines, every one still waiting with its date more than PED_NO_LEAD_MIN_DAYS away, and a
+  // question that names no later date, accident or other illness. Any miss keeps Depends.
+  const todayDay = dayNumber(today);
+  const noLead = !informational && diseaseAsked && flags.known && !flags.unknown && knownLines.length > 0 && todayDay !== null
+    && knownLines.every(line => line.result.state === 'waiting' && dayNumber(line.result.coveredFrom) !== null && dayNumber(line.result.coveredFrom) - todayDay > PED_NO_LEAD_MIN_DAYS)
+    && !pedNoLeadBlocked(message, knownLines.map(line => line.label));
+  const leadLines = noLead
+    ? knownLines.map(line => `${line.who}: ${line.label} ${line.listed ? 'is listed on your policy schedule' : 'was declared to the insurer'} as a pre-existing condition. Its waiting period has not ended: cover for it starts on ${formatDay(line.result.coveredFrom)}.`) // FOR LEGAL REVIEW
+    : [];
   const turnRule = !informational && flags.notServed
     ? {
-      ruleResultId: 'ped_context:turn', verdict: 'depends',
+      ruleResultId: 'ped_context:turn', verdict: noLead ? 'not_covered' : 'depends',
       values: results.flatMap(result => result.values),
       inputs: dedupeInputs(results.flatMap(result => result.inputs ?? [])),
     } : null;
@@ -288,6 +306,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
     conditions: conditionItems,
     lineRules: lineRules.map(item => item.asUnknown),
     turnRule,
+    leadLines,
     kind,
     conditionLines: conditionLineCount,
     trace: { memberIds: [...trace.memberIds], holdingIds: [...trace.holdingIds], factIds: [...trace.factIds], chunkIds: [...trace.chunkIds] },
