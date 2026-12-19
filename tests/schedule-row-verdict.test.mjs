@@ -71,3 +71,8 @@ test('another topic or bad input gives no hit', () => {
   assert.equal(scheduleNotCoveredRow({ topic: 'bonus', clauses: null }), null);
   assert.equal(scheduleNotCoveredRow(), null);
 });
+
+test('conflict inside one page: a Not Covered row and a percentage row of the same label give no hit', () => {
+  assert.equal(read('Cumulative Bonus: Not Covered\nNo Claim Bonus: 10% per year'), null);
+  assert.equal(read('Cumulative Bonus: Not Covered | Cumulative Bonus: 25%'), null);
+});

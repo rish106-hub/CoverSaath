@@ -210,3 +210,9 @@ test('C05: a bonus-protection question (other topic) keeps today\'s answer', asy
   const got = await askBonus({ ownClauses: [{ ...BONUS_ROW_CLAUSE, text: 'No claim bonus protection: Not Covered' }], question: 'Is there no-claim bonus protection?' });
   assert.notEqual(got.verdict, 'not_covered', flat(got.reply));
 });
+
+test('C05: with the clause verdict flag off, an own "Not Covered" row keeps today\'s answer', async () => {
+  const got = await askBonus({ ownClauses: [BONUS_ROW_CLAUSE], env: {} });
+  assert.notEqual(got.verdict, 'not_covered', flat(got.reply));
+  assert.ok(!String(got.rule ?? '').startsWith('clause_verdict:'), String(got.rule));
+});

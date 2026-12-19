@@ -1843,7 +1843,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
             // must not settle this one. WHY the fact check: an own bonus fact above zero next to a "Not Covered" row is two readings of the page, and code does not pick.
             let scheduleRowHit = null;
-            if (verdictAsk && !codeVerdict && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer && intent !== 'procedure_planning'
+            if (clauseVerdictOn() && verdictAsk && !codeVerdict && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer && intent !== 'procedure_planning'
               && context.holdingIds.length === 1 && primaryKeys.length > 0 && primaryKeys.every(key => key.startsWith('ncb_'))
               && !context.facts.some(fact => fact.factKey.startsWith('ncb_') && fact.sourceTier === 'own_pdf' && fact.value?.bp > 0)) {
               scheduleRowHit = scheduleNotCoveredRow({ topic: 'bonus', clauses: await keywordClauses({ householdId, documents: context.documents, message: 'cumulative bonus no claim bonus' }) });
