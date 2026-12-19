@@ -9,7 +9,7 @@
 
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { DAY_ONE_QUESTION } from './fact-answer-phrases.js';
-import { addCalendarDays } from './ped-waiting.js';
+import { addWait } from './ped-waiting.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 import { FULL_ASK, isVerdictQuestion } from './verdict-question.js';
 import { isReviewedTermSourceId } from './reviewed-overlay.js';
@@ -320,15 +320,15 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     const fact = isoOf(startFact?.value, 'iso') ? startFact : held('policy_period');
     return { iso, fact };
   };
-  const waitEnd = days => { const start = startOf(); const endIso = start ? addCalendarDays(start.iso, days) : null; return endIso ? { start, endIso } : null; };
-  const endsClause = days => {
-    const end = waitEnd(days);
+  const waitEnd = fact => { const start = startOf(); const endIso = start ? addWait(start.iso, { days: daysOf(fact), original: fact?.value?.original }) : null; return endIso ? { start, endIso } : null; };
+  const endsClause = fact => {
+    const end = waitEnd(fact);
     const written = end ? monthDay(end.endIso) : null;
     if (!written) return '';
     values.push({ kind: 'date', iso: end.endIso });
     return `; counted from the policy start on your schedule, it ${todayIso !== null && end.endIso <= todayIso ? 'ended' : 'ends'} on ${written}`;
   };
-  const waitEnded = days => { const end = waitEnd(days); return end !== null && todayIso !== null && end.endIso <= todayIso; };
+  const waitEnded = fact => { const end = waitEnd(fact); return end !== null && todayIso !== null && end.endIso <= todayIso; };
   const daysOf = fact => (Number.isInteger(fact?.value?.days) ? fact.value.days : 0);
 
   const years = days => (days > 0 && days % DAYS_PER_YEAR === 0 ? days / DAYS_PER_YEAR : null);
@@ -434,7 +434,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     const days = daysOf(fact);
     needs(fact, holdsValue(fact));
     addValue(fact);
-    return decided('depends', `Your policy has a ${days}-day waiting period for ${WAIT_TOPICS[key]}${endsClause(days)}`);
+    return decided('depends', `Your policy has a ${days}-day waiting period for ${WAIT_TOPICS[key]}${endsClause(fact)}`);
   }
 
   function maternity() {
@@ -443,7 +443,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     if (!coveredFact && !waitFact) return null;
     if (!coveredFact) {
       needs(waitFact, holdsValue(waitFact)); addValue(waitFact);
-      return decided('depends', `Your policy has a ${daysOf(waitFact)}-day waiting period for maternity${endsClause(daysOf(waitFact))}`);
+      return decided('depends', `Your policy has a ${daysOf(waitFact)}-day waiting period for maternity${endsClause(waitFact)}`);
     }
     const flag = coveredFact.value?.value;
     if (typeof flag !== 'boolean') return null;
@@ -453,7 +453,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     if (!waitFact) return beyondFacts ? decided('depends', beyond) : decided('covered', 'Your policy schedule lists maternity as covered');
     needs(waitFact, holdsValue(waitFact)); addValue(waitFact);
     const days = daysOf(waitFact);
-    if (!waitEnded(days)) return decided('depends', `Your policy schedule lists maternity as covered after a ${days}-day waiting period${endsClause(days)}`);
+    if (!waitEnded(waitFact)) return decided('depends', `Your policy schedule lists maternity as covered after a ${days}-day waiting period${endsClause(waitFact)}`);
     // The wait has ended on the policy start the schedule prints, so that start date is an input too.
     const start = startOf();
     if (start) { const year = start.iso.slice(0, 4); needs(start.fact, quote => String(quote ?? '').includes(year)); }

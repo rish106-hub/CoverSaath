@@ -299,3 +299,17 @@ test('694: a free-text declared condition links to a related question word (cata
   const unrelated = build({ message: 'knee surgery covered?', members, rows: [row('m-mother')], declarations });
   assert.equal(unrelated, null);
 });
+
+// #737 row A16: the two-case ends use the printed unit on the calendar; the values keep their kind and order.
+test('A16: pedUnknownCases counts printed years and days on the calendar', () => {
+  const cases = pedUnknownCases({
+    waitingPed: { days: 1095, original: [{ amount: 3, unit: 'year' }], factId: 'f-ped', status: 'extracted_unverified' },
+    waitingInitial: { days: 30, original: [{ amount: 30, unit: 'day' }], factId: 'f-init', status: 'extracted_unverified' },
+    start: { date: '2025-04-01', factId: 'f-start', status: 'extracted_unverified' },
+    key: 'a16',
+  });
+  assert.equal(cases.pedEnd, '2028-04-01');
+  assert.equal(cases.initialEnd, '2025-05-01');
+  assert.deepEqual(cases.values.map(v => v.kind), ['duration_days', 'duration_days', 'date', 'date', 'date']);
+  assert.deepEqual(cases.values.map(v => v.value), [1095, 30, '2025-04-01', '2028-04-01', '2025-05-01']);
+});

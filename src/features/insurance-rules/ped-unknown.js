@@ -6,7 +6,7 @@
 // Why a lexicon here and not the member-path groups: setup stores condition ids (diabetes, heart_disease, kidney, ...), and the member-path
 // groups miss several of them; the closed lexicon below maps question words to the same ids.
 
-import { addCalendarDays } from './ped-waiting.js';
+import { addCalendarDays, addWait } from './ped-waiting.js';
 import { splitTopics } from './clause-answer.js';
 import { PED_PART } from './story-focus.js';
 
@@ -52,15 +52,15 @@ const inputOf = fact => (usable(fact) && typeof fact.factId === 'string' ? { fac
 /**
  * Two-case result for a condition with no known history. Verdict is always `depends`: before the start date the PED wait applies, after it the
  * initial wait applies. Each missing input drops exactly its own values.
- * @param {{waitingPed:{days:number,factId?:string,status?:string}|null, waitingInitial:{days:number,factId?:string,status?:string}|null,
+ * @param {{waitingPed:{days:number,original?:{amount:number,unit:string}[],factId?:string,status?:string}|null, waitingInitial:{days:number,original?:{amount:number,unit:string}[],factId?:string,status?:string}|null,
  *   start:{date:string,factId?:string,status?:string}|null, key:string}} args
  */
 export function pedUnknownCases({ waitingPed = null, waitingInitial = null, start = null, key = 'none' } = {}) {
   const pedDays = Number.isInteger(waitingPed?.days) && waitingPed.days >= 0 ? waitingPed.days : null;
   const initialDays = Number.isInteger(waitingInitial?.days) && waitingInitial.days >= 0 ? waitingInitial.days : null;
   const startDay = typeof start?.date === 'string' && addCalendarDays(start.date, 0) !== null ? start.date : null;
-  const pedEnd = startDay !== null && pedDays !== null ? addCalendarDays(startDay, pedDays) : null;
-  const initialEnd = startDay !== null && initialDays !== null ? addCalendarDays(startDay, initialDays) : null;
+  const pedEnd = startDay !== null && pedDays !== null ? addWait(startDay, waitingPed) : null;
+  const initialEnd = startDay !== null && initialDays !== null ? addWait(startDay, waitingInitial) : null;
   const values = [];
   if (pedDays !== null) values.push({ kind: 'duration_days', value: pedDays });
   if (initialDays !== null) values.push({ kind: 'duration_days', value: initialDays });
