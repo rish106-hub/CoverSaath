@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { structuringFailureCode } from '../src/backend/services/policy-structuring-service.js';
+import { finishFieldsFor, structuringFailureCode } from '../src/backend/services/policy-structuring-service.js';
 import { errorResponse } from '../src/server/routes/v1-backend-routes.js';
 
 test('model-path failures map to distinct stable codes, never text', () => {
@@ -32,4 +32,17 @@ test('restart-required response carries only a pattern-valid priorErrorCode', ()
     assert.equal('priorErrorCode' in errorResponse(raise(bad)).body.error, false);
   }
   assert.equal('priorErrorCode' in errorResponse(Object.assign(new Error('x'), { code: 'OTHER_ERROR', priorErrorCode: 'STRUCTURING_FAILED' })).body.error, false);
+});
+
+test('finishFieldsFor: a budget stop gets the budget code, a real evidence failure keeps its code', () => {
+  const budget = finishFieldsFor({ outcome: { evidenceOutcome: 'failed' }, extraction: { budgetStopped: true } });
+  assert.deepEqual(budget, { status: 'failed', errorCode: 'STRUCTURING_BUDGET_REFUSED' });
+  assert.equal('evidenceOutcome' in budget, false);
+  const insufficient = { status: 'failed', evidenceOutcome: 'failed', errorCode: 'STRUCTURING_EVIDENCE_INSUFFICIENT' };
+  assert.deepEqual(finishFieldsFor({ outcome: { evidenceOutcome: 'failed' }, extraction: { budgetStopped: false } }), insufficient);
+  assert.deepEqual(finishFieldsFor({ outcome: { evidenceOutcome: 'failed' } }), insufficient);
+  assert.deepEqual(
+    finishFieldsFor({ outcome: { evidenceOutcome: 'partial_review_required' }, extraction: { budgetStopped: true }, commit: { structuringRunId: 'run-x' } }),
+    { status: 'committed', evidenceOutcome: 'partial_review_required', structuringRunId: 'run-x' },
+  );
 });
