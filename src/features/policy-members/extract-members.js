@@ -504,7 +504,7 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
   function processKeyValue(key, value, page, blockIndex, lineIndex) {
     // A schedule line "<plan> <NAME> Pre Existing Disease Loading:<condition>" has the name inside the key, so it belongs to no record;
     // it is kept aside and attached to the one member whose name it prints. It changes neither the section nor the open record.
-    if (!kvRecord && PED_LOADING_LINE.test(`${key}:`) && value.trim()) { pedLines.push({ keyText: key, value: value.trim() }); return; }
+    if (PED_LOADING_LINE.test(`${key}:`) && value.trim()) { pedLines.push({ keyText: key, value: value.trim() }); return; }
     // "Nominee Details:" is a heading that happens to end in a colon: the key names a party and nothing follows it on the line,
     // so it guards the next table and key-value lines exactly like the same heading without the colon.
     const headingParty = value.trim() === '' ? partyOfBlankKey(key) : null;
