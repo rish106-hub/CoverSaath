@@ -34,7 +34,48 @@ export const CONDITION_STRICT_NAMES = Object.freeze({
   eye: /\bcataract|\bmotiyabind|\bglaucoma/,
   spine: /\bslip(?:ped)?\s*-?\s*discs?\b|\bpivd\b|\bintervertebral|\bprolaps\w*\s+(?:intervertebral\s+)?disc|\bdisc\s+(?:prolapse|bulge|herniat\w*)|\bherniat\w*\s+disc|\bsciatica|\bspondyl\w*/,
 });
+// Review R4: a negated mention ("it is not slip disc", "slip disc nahi hai") must never back a No lead for the declared condition.
+const NEGATION_BEFORE = new Set(['not', 'no', "isn't", 'isnt', 'nahi', 'nahin', 'nhi', 'na']);
+const NEGATION_AFTER = new Set(['nahi', 'nahin', 'nhi']);
+const NEGATION_WINDOW = 3;
+const wordTokens = text => text.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+
+function tokensAroundAreNegated(message, index, length) {
+  const before = wordTokens(message.slice(0, index)).slice(-NEGATION_WINDOW);
+  const after = wordTokens(message.slice(index + length)).slice(0, NEGATION_WINDOW);
+  return before.some(token => NEGATION_BEFORE.has(token)) || after.some(token => NEGATION_AFTER.has(token));
+}
+
+function strictNameIsNegated(message, pattern) {
+  const flags = pattern.flags.includes('g') ? pattern.flags : `${pattern.flags}g`;
+  for (const found of message.matchAll(new RegExp(pattern.source, flags))) {
+    if (!tokensAroundAreNegated(message, found.index, found[0].length)) return false;
+  }
+  return true;
+}
+
+/**
+ * True when the question mentions the declared condition label only in negated form ("it is not slip disc", "slip disc nahi hai").
+ * Occurrences of the whole label are checked (spaces or hyphens between its words); with none, occurrences of the label's first word of 4+ letters.
+ * Every occurrence must be negated; no occurrence at all is not "negated".
+ */
+export function mentionNegated(label, message) {
+  const l = normalise(label); const m = normalise(message);
+  const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const looseWords = words => new RegExp(words.map(escape).join('[\\s-]+'), 'gu');
+  const labelWords = wordTokens(l);
+  let occurrences = labelWords.length > 0 ? [...m.matchAll(looseWords(labelWords))] : [];
+  if (occurrences.length === 0) {
+    const first = labelWords.find(word => word.length >= 4);
+    occurrences = first ? [...m.matchAll(looseWords([first]))] : [];
+  }
+  return occurrences.length > 0 && occurrences.every(found => tokensAroundAreNegated(m, found.index, found[0].length));
+}
+
 export function conditionNamedInQuestion(label, message) {
   const l = normalise(label); const m = normalise(message);
-  return CONDITION_FAMILIES.some(([id, labelPattern]) => labelPattern.test(l) && CONDITION_STRICT_NAMES[id]?.test(m));
+  return CONDITION_FAMILIES.some(([id, labelPattern]) => {
+    const strict = CONDITION_STRICT_NAMES[id];
+    return labelPattern.test(l) && strict?.test(m) && !strictNameIsNegated(m, strict);
+  });
 }

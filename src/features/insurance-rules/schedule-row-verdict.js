@@ -11,7 +11,8 @@ const TOPIC_LABELS = {
 };
 
 // Whole-cell values that print "this benefit is not part of the policy".
-const NOT_COVERED_VALUES = new Set(['not covered', 'not applicable', 'not opted', 'nil', 'n.a.', 'n.a', 'na']);
+// Review R1: "Nil" and "NA" are deliberately absent. "Cumulative Bonus: Nil" can mean "no bonus earned yet", which is not "not part of the policy".
+const NOT_COVERED_VALUES = new Set(['not covered', 'not opted', 'not applicable']);
 
 // The anchor shown on the card must be a real printed word (guard C9 needs 4 or more characters), so a 3-letter "NCB" label gives no hit.
 const MIN_ANCHOR_LENGTH = 4;
@@ -21,8 +22,9 @@ const squashSpaces = text => String(text).replace(/\s+/g, ' ').trim();
 export function scheduleNotCoveredRow({ topic, clauses } = {}) {
   const labels = TOPIC_LABELS[topic];
   if (!labels || !Array.isArray(clauses)) return null;
-  // A label opens a cell (line start or after "|"), then ":" "|" or "-", then the value up to the next "|" cell or the line end.
-  const cell = new RegExp(`(?:^|\\|)\\s*(${labels.join('|')})\\s*[:|-]\\s*([^|]*)`, 'gi');
+  // A label opens a cell (line start or after "|"), then ":" or " - " (never "|": "A | Cumulative Bonus | Not Opted" is a table heading row, not a label:value pair),
+  // then the value up to the next "|" cell or the line end. Text between the label and the separator ("Cumulative Bonus Super: Opted") is captured as `extra`.
+  const cell = new RegExp(`(?:^|\\|)\\s*(${labels.join('|')})\\b([^:|]*?)\\s*(?::|\\s-\\s)\\s*([^|]*)`, 'gi');
   let hit = null;
   for (const clause of clauses) {
     const page = clause?.page;
@@ -30,7 +32,13 @@ export function scheduleNotCoveredRow({ topic, clauses } = {}) {
       const line = squashSpaces(rawLine);
       for (const match of line.matchAll(cell)) {
         const label = squashSpaces(match[1]);
-        const value = squashSpaces(match[2]);
+        const extra = squashSpaces(match[2]);
+        const value = squashSpaces(match[3]);
+        // A different label that merely starts with the bonus label ("Cumulative Bonus Super: Opted") may sit beside a "Not Covered" row: two readings, no hit.
+        if (extra) return null;
+        // After the value only the line end or a next "Label: value" cell may follow; a bare cell ("| 50%") is an unread value of the same row.
+        const rest = line.slice(match.index + match[0].length).trim();
+        if (rest !== '' && !/^\|\s*[^|]*:/.test(rest)) return null;
         // Any other printed value for the same label (a percentage, "Not Covered under section 3") means the page is not a plain "not covered": no hit.
         if (!NOT_COVERED_VALUES.has(value.toLowerCase())) return null;
         if (hit || !Number.isInteger(page) || page < 1 || label.length < MIN_ANCHOR_LENGTH) continue;

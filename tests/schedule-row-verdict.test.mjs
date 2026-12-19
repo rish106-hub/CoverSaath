@@ -33,11 +33,38 @@ test('a printed percentage keeps today path', () => {
   assert.equal(read('Cumulative Bonus: 10% per year, max 100%'), null);
 });
 
-test('"No Claim Bonus - Nil" and table-bar separators hit', () => {
-  assert.equal(read('No Claim Bonus - Nil').anchor, 'No Claim Bonus');
-  assert.equal(read('No-Claim Bonus | Not Applicable').verdict, 'not_covered');
-  assert.equal(read('Cumulative Bonus: N.A.').verdict, 'not_covered');
+test('"label - value" and "label: value" separators hit for the closed value set', () => {
+  assert.equal(read('No Claim Bonus - Not Applicable').anchor, 'No Claim Bonus');
+  assert.equal(read('No-Claim Bonus: Not Applicable').verdict, 'not_covered');
   assert.equal(read('Cumulative Bonus: Not opted').verdict, 'not_covered');
+  assert.equal(read('Cumulative Bonus - Not Covered').verdict, 'not_covered');
+});
+
+// Review R1: Nil / NA can mean "no bonus earned yet", so they are not "not part of the policy".
+test('review R1: "Nil", "NA" and "N.A." values give no hit', () => {
+  assert.equal(read('Cumulative Bonus: Nil'), null);
+  assert.equal(read('Cumulative Bonus: NA'), null);
+  assert.equal(read('Cumulative Bonus: N.A.'), null);
+  assert.equal(read('No Claim Bonus - Nil'), null);
+});
+
+// Review R2 (a): the separator is ":" or " - " only, never "|".
+test('review R2a: a bar between label and value is not a label:value pair', () => {
+  assert.equal(read('Cumulative Bonus | Not Applicable | 50%'), null);
+  assert.equal(read('Opted covers | Cumulative Bonus | Not Opted'), null);
+  assert.equal(read('No-Claim Bonus | Not Applicable'), null);
+});
+
+// Review R2 (b): after the value only the line end or a next "Label: value" cell may follow.
+test('review R2b: a bare trailing cell gives no hit, a next label:value cell keeps the hit', () => {
+  assert.equal(read('Cumulative Bonus: Not Covered | 50%'), null);
+  assert.equal(read('Cumulative Bonus: Not Covered | Plus: Covered').verdict, 'not_covered');
+});
+
+// Review R2 (d): any label that starts with the bonus label is a possible second reading.
+test('review R2d: "Cumulative Bonus Super: Opted" beside a Not Covered row gives no hit', () => {
+  assert.equal(read('Cumulative Bonus: Not Covered\nCumulative Bonus Super: Opted'), null);
+  assert.equal(read('Cumulative Bonus Super: Opted | Cumulative Bonus: Not Covered'), null);
 });
 
 test('a value that is not the whole cell gives no hit', () => {

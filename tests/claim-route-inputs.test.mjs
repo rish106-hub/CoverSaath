@@ -327,13 +327,22 @@ test('f4: two holdings never give single_cover', () => {
   assert.equal(run(input).kind, 'needs_answers');
 });
 
-test('f4: a critical-illness second holding is left out, so one indemnity cover gives single_cover', () => {
+// review R8: a second (critical-illness) holding is a parallel claim, so not 'the only policy'.
+test('f4: a critical-illness second holding is left out of the cover list but still a second policy, so not single_cover', () => {
   const input = baseInput();
   input.answers.covers['h-group'].kind = 'critical_illness';
   delete input.answers.covers['h-retail'].cashlessHere;
   const out = run(input);
-  assert.equal(out.kind, 'single_cover');
-  assert.equal(out.holdingId, 'h-retail');
+  assert.notEqual(out.kind, 'single_cover');
+  assert.equal(out.kind, 'needs_answers');
+});
+
+test('review R8: a sole top-up holding is not single_cover and keeps its questions', () => {
+  const input = oneCover();
+  input.answers = { covers: { 'h-retail': { kind: 'top_up' } } };
+  const out = run(input);
+  assert.notEqual(out.kind, 'single_cover');
+  assert.equal(out.kind, 'needs_answers');
 });
 
 test('f4: one cover with complete answers still builds the route scenario', () => {

@@ -216,3 +216,28 @@ test('C05: with the clause verdict flag off, an own "Not Covered" row keeps toda
   assert.notEqual(got.verdict, 'not_covered', flat(got.reply));
   assert.ok(!String(got.rule ?? '').startsWith('clause_verdict:'), String(got.rule));
 });
+
+// Review R3: the schedule-row seed carries the same turn exclusions as the clause-verdict block (a member-prefixed or case turn has its own answer).
+// Runs on the family harness, where "Dad" resolves to a household member (the plain harness has no members, so the member prefix never applies there).
+const askBonusFamily = question => createOfflineChat({ mode: 'ok', env: { ...PROD_FLAGS, CHAT_ROUTER_ENABLED: 'true', CHAT_VERDICT_ENABLED: 'true', ...ON }, householdMemory: true, family: true, pedFamily: true,
+  pack: packOf([GENERIC_BONUS_PAGE]), versionId: 'ver_q', ownFacts: [], ownClauses: [BONUS_ROW_CLAUSE], agent: null }).ask(question)
+  .then(r => ({ verdict: r.answer?.card?.verdict ?? null, rule: r.answer?.card?.ruleResultId ?? null, reply: String(r.answer?.answer ?? '') }));
+
+test('review R3: a member-prefixed bonus question ("Is dad covered for the no-claim bonus?") gets no schedule-row No', async () => {
+  const got = await askBonusFamily('Is dad covered for the no-claim bonus?');
+  assert.ok(!got.reply.includes('Your policy schedule shows'), flat(got.reply));
+  assert.ok(!String(got.rule ?? '').startsWith('clause_verdict:'), String(got.rule));
+});
+
+test('review R3 control: the same family harness with no person named keeps the schedule-row No', async () => {
+  const got = await askBonusFamily('Do I get a no-claim bonus?');
+  assert.equal(got.verdict, 'not_covered', flat(got.reply));
+});
+
+// Review R1 / R2 through the service: Nil and a bar-separated heading row never back a No.
+test('review R1/R2: "Cumulative Bonus: Nil" and a bar-separated row keep today\'s answer', async () => {
+  for (const text of ['Cumulative Bonus: Nil', 'Cumulative Bonus | Not Applicable | 50%']) {
+    const got = await askBonus({ ownClauses: [{ ...BONUS_ROW_CLAUSE, text }] });
+    assert.notEqual(got.verdict, 'not_covered', `${text}: ${flat(got.reply)}`);
+  }
+});

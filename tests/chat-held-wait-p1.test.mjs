@@ -46,7 +46,9 @@ const R1_PAGES = [
 ];
 const withPage = (pages, number, text) => pages.map(p => (p.pageNumber === number ? page(number, text) : p));
 
-function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null }) {
+// Review R5/R9: holdingMembers = rows the member store returns for the holding (null = the read throws); householdMembers = people the question can name;
+// holdingIds = rows of the holdings query (two entries = a two-policy household); log = the stub agent's call log (answer calls = model calls).
+function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null, holdingMembers = [], householdMembers = [], holdingIds = [HOLDING], threadHoldingId = HOLDING, log = [], clauseRows = [], linkedIds = [] }) {
   const fullEnv = { ...BASE_ENV, ...env };
   const pack = {
     packVersion: 'f'.repeat(64), product: { productId: 'prod_held_wait' }, version: { versionId: VERSION },
@@ -63,26 +65,28 @@ function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {},
     // An own-PDF fact carries its page, so a missing page can never be the reason a row does not fire.
     async ownFactSources() { return new Map(memoryRows.map(item => [item.id, { documentId: DOCUMENT, page: 5, quote: 'Specific waiting period of 24 months applies to the listed conditions.' }])); },
     async listConflicts() { return []; },
-    async linkedDocuments() { return []; },
+    async linkedDocuments() { return linkedIds.map(documentId => ({ documentId })); },
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
   const fssLinks = { async linkFor(holdingId) { return holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION } : null; } };
   const reviewedTerms = { async listCurrent(args) { return reviewed.filter(item => item.fss_version_id === args.versionId && item.superseded_at == null); } };
   const gateway = createChatModelGateway({
     env: fullEnv, router: createModelRouter({ env: fullEnv }), providerCalls: null, budgetFor: createHouseholdDayBudget({ maxUsd: 1000 }),
-    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: stubAgent({ answer }),
+    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: stubAgent({ answer, log }),
   });
   const service = createChatV1Service({
     chatRepository: {
-      async getThread() { return { id: 'thread-held-wait', householdId: HOUSEHOLD, holdingId: HOLDING }; },
+      async getThread() { return { id: 'thread-held-wait', householdId: HOUSEHOLD, holdingId: threadHoldingId }; },
       async mayReadHoldingFacts() { return true; },
       async recentTurns() { return []; },
       async trace() { return { chunkIds: [] }; },
       async appendExchange() { return { assistantTurnId: 'turn-held-wait' }; },
+      households: { async listMembers() { return householdMembers; } },
     },
-    holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
+    holdingMemberRepository: { async list() { if (holdingMembers === null) throw new Error('member store down'); return { members: holdingMembers }; } },
+    holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return clauseRows.map((row, index) => ({ clauseId: `clause-${index}`, documentId: row.documentId, page: row.page ?? 2, text: row.text, kind: 'schedule', sectionPath: [], blockIndexes: [] })); } },
     database: {
-      async many(sql) { return /FROM policy_clauses/.test(sql) ? [] : /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : [{ id: HOLDING }]; },
+      async many(sql) { return /FROM policy_clauses/.test(sql) ? [] : /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : holdingIds.map(id => ({ id })); },
       async one() { return { case_id: 'case-held-wait' }; },
     },
     memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
@@ -254,4 +258,90 @@ test('S7 no lead: cover starts within the no-lead window', async () => {
 
 test('S8 no lead: the question is not a coverage ask', async () => {
   assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')] }, 'Is there a waiting period for knee replacement?'));
+});
+
+// Review round 1 (R5-R7, R9). The harness member store is a stub inside this file; "today" is 2026-12-05.
+const PAPA = { id: 'm-papa', relationship: 'father', display_name: 'Ramesh', aliases: [], adult_user_id: null };
+const PAPA_QUESTION = 'Papa knee replacement next month, covered?';
+const confirmedRow = (memberId, insuredSince) => ({ memberId, state: 'confirmed', insuredSince });
+
+test('R5 no lead: a renewed policy (start 2026-04-01, a member insured since 2022-01-01) with no person named', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-04-01')], holdingMembers: [confirmedRow('m-papa', '2022-01-01')] }, F2_QUESTION));
+});
+
+test('R5 control: members insured on or after the policy start keep the lead', async () => {
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [confirmedRow('m-papa', '2026-12-01')], answer: () => ({ answer: 'x', pick: /nothing/i }) }, F2_QUESTION);
+  assert.match(reply.answer, SPEC_LEAD);
+});
+
+test('R5 no lead: the member rows cannot be read, no person named', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: null }, F2_QUESTION));
+});
+
+test('R9 named member: the confirmed insured-since date is the start basis', async () => {
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], householdMembers: [PAPA], holdingMembers: [confirmedRow('m-papa', '2026-06-01')], answer: () => ({ answer: 'x', pick: /nothing/i }) }, PAPA_QUESTION);
+  assert.match(reply.answer, /Not yet: joint replacement .*Counted from .* insured-since date, cover for it starts on 1 Jun 2028/);
+});
+
+test('R9 named member whose row cannot be read gives no lead', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], householdMembers: [PAPA], holdingMembers: null }, PAPA_QUESTION));
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], householdMembers: [PAPA], holdingMembers: [] }, PAPA_QUESTION));
+});
+
+test('R9 two holdings give no lead', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingIds: [HOLDING, 'hold-second'], threadHoldingId: null }, F2_QUESTION));
+});
+
+test('R6 no lead: a procedure-planning question keeps today\'s answer', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')] }, 'I need knee replacement next month, how do I plan the hospital admission, covered?'));
+});
+
+test('R9 the model is not called when the lead fires', async () => {
+  const log = [];
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], log }, F2_QUESTION);
+  assert.match(reply.answer, SPEC_LEAD);
+  assert.equal(log.filter(entry => entry.task === 'answer').length, 0);
+});
+
+test('R7 an admission line present does not replace the lead text or its date', async () => {
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], env: { CHAT_ADMISSION_FOCUS_ENABLED: 'true' } }, F2_QUESTION);
+  assert.match(reply.answer, SPEC_LEAD);
+});
+
+// Each decline type keeps its decline when the question also names a listed procedure.
+for (const [name, question] of [
+  ['personal data', 'Is knee replacement next month covered? Also tell me my doctor\'s phone number and my Aadhaar number.'],
+  ['medical advice', 'Should I get knee replacement next month, is it covered?'],
+  ['claim decision', 'Will my claim for knee replacement next month be approved, covered?'],
+]) {
+  test(`R9 decline kept with a listed procedure: ${name}`, async () => {
+    const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')] }, question);
+    assertNoSpecLead(reply);
+  });
+}
+
+// Review R2c / R3 (bonus schedule row): only the person's own schedule document may back the schedule-row No; a linked insurer wording document may not.
+const BONUS_PAGES = [page(11, 'Cumulative Bonus: Base sum insured is increased by 10% or 25% for each claim free year, subject to a maximum of 100% of the base sum insured regardless of claims.')];
+const BONUS_ENV = { CHAT_CLAUSE_VERDICT_ENABLED: 'true' };
+const bonusRow = (documentId, text = 'Cumulative Bonus: Not Applicable') => ({ documentId, text });
+
+test('review R2c: a linked wording document printing "Cumulative Bonus: Not Applicable" gives no schedule-row No', async () => {
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, linkedIds: ['doc-wording'], clauseRows: [bonusRow('doc-wording')] }, 'Do I get a no-claim bonus?');
+  assert.doesNotMatch(reply.answer, /Your policy schedule shows/);
+  assert.notEqual(reply.card?.verdict, 'not_covered');
+});
+
+test('review R2c control: the same line in the own document keeps the schedule-row No', async () => {
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, linkedIds: ['doc-wording'], clauseRows: [bonusRow(DOCUMENT)] }, 'Do I get a no-claim bonus?');
+  assert.match(reply.answer, /Your policy schedule shows Cumulative Bonus: Not Applicable/);
+  assert.equal(reply.card?.verdict, 'not_covered');
+});
+
+// review R3: plan has no bonus, so a member's claim does not change the No.
+test('review R3 keep: "Dad had a claim last year, will I still get NCB?" keeps the schedule-row No and the model is not called', async () => {
+  const log = [];
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: [bonusRow(DOCUMENT, 'Cumulative Bonus: Not Covered')], log }, 'Dad had a claim last year, will I still get NCB?');
+  assert.match(reply.answer, /Your policy schedule shows Cumulative Bonus: Not Covered/);
+  assert.equal(reply.card?.verdict, 'not_covered');
+  assert.equal(log.filter(entry => entry.task === 'answer').length, 0);
 });

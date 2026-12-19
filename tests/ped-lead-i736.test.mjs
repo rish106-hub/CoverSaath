@@ -220,6 +220,10 @@ const F1_ROWS = [
   ['pivd / cervical cancer surgery', 'PIVD', 'Is mom cervical cancer surgery covered?', 'depends'],
   ['slip disc / slipped and needs disc surgery', 'Slip disc', 'Mom slipped and needs disc surgery, covered?', 'depends'],
   ['slip disc / fell then slip disc surgery', 'Slip disc', 'Mom fell, slip disc surgery covered?', 'depends'],
+  // Review R4: a negated mention of the declared condition never backs a No lead (the all-words path and the strict-name path both negate).
+  ['slip disc / negated English', 'Slip disc', 'Mom says it is not slip disc, just back pain. Covered?', 'depends'],
+  ['slip disc / negated Hinglish', 'Slip disc', 'Mom ko slip disc nahi hai, back pain hai, covered?', 'depends'],
+  ['slip disc / positive keeps the lead', 'Slip disc', 'Is slip disc surgery covered for mom?', 'lead'],
 ];
 
 for (const [name, label, message, expected] of F1_ROWS) {

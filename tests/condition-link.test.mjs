@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONDITION_FAMILIES, conditionLinkedToQuestion, conditionNamedInQuestion } from '../src/features/insurance-rules/condition-link.js';
+import { CONDITION_FAMILIES, conditionLinkedToQuestion, conditionNamedInQuestion, mentionNegated } from '../src/features/insurance-rules/condition-link.js';
 
 // 694-T1 rows: a free-text declared condition links to related question words (cataract -> eye operation). Synthetic text only.
 
@@ -66,4 +66,19 @@ test('conditionNamedInQuestion: a related body part or symptom is not enough', (
 
 test('PIVD and its medical names join the spine family link', () => {
   for (const label of ['PIVD', 'Prolapsed intervertebral disc', 'herniated disc']) assert.equal(conditionLinkedToQuestion(label, 'kamar dard surgery'), true, label);
+});
+
+// Review R4: a negated strict name never counts as the question naming the declared condition.
+test('conditionNamedInQuestion: negated mention is not a name (review R4)', () => {
+  assert.equal(conditionNamedInQuestion('Slip disc', 'It is not slip disc, just back pain, covered?'), false);
+  assert.equal(conditionNamedInQuestion('Slip disc', 'slip disc nahi hai, back pain hai, cover hoga?'), false);
+  assert.equal(conditionNamedInQuestion('Slip disc', 'Mom needs slip disc surgery, will insurance pay?'), true);
+});
+
+test('mentionNegated: negated mentions count, a positive or distant negation does not (review R4)', () => {
+  assert.equal(mentionNegated('Slip disc', 'It is not slip disc, just back pain. Covered?'), true);
+  assert.equal(mentionNegated('Slip disc', 'slip-disc nahi hai, back pain hai, covered?'), true);
+  assert.equal(mentionNegated('Slip disc', 'Is slip disc surgery covered for mom?'), false);
+  assert.equal(mentionNegated('Slip disc', 'Not sure what the plan wants me to ask, but is slip disc surgery covered?'), false);
+  assert.equal(mentionNegated('Slip disc', 'Is back pain covered?'), false);
 });

@@ -593,7 +593,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // Audit F7: holding facts and conflicts are owner-only (holding-facts-routes.js); a non-owner member gets neither here.
       if (!mayReadFacts) {
         const holding = await holdingRepository.getHolding({ householdId, holdingId });
-        if (holding?.documentId) documents.push({ holdingId, documentId: holding.documentId });
+        if (holding?.documentId) documents.push({ holdingId, documentId: holding.documentId, own: true });
         continue;
       }
       const rows = await holdingRepository.currentMemory({ householdId, holdingId });
@@ -653,9 +653,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         conflicts.push({ id: conflict.id, factKey: conflict.factKey, holdingId, choices: choices.length >= 2 ? choices.slice(0, ANSWER_CARD_LIMITS.choices) : [] });
       }
       const holding = await holdingRepository.getHolding({ householdId, holdingId });
-      if (holding?.documentId) documents.push({ holdingId, documentId: holding.documentId });
+      if (holding?.documentId) documents.push({ holdingId, documentId: holding.documentId, own: true });
       // Documents linked to the holding (its wording, endorsements) are searched too.
-      for (const linked of await holdingRepository.linkedDocuments({ householdId, holdingId })) documents.push({ holdingId, documentId: linked.documentId });
+      for (const linked of await holdingRepository.linkedDocuments({ householdId, holdingId })) documents.push({ holdingId, documentId: linked.documentId, own: false });
     }
     // A holding whose plan the person has not confirmed yet has no facts in scope: chat says so instead of searching passages (a heading is not an answer).
     // A plan the owner already confirmed is not awaiting: the holding stays product_reported until the insurer pack lands, and that window is the
@@ -1849,8 +1849,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let scheduleRowHit = null;
             if (clauseVerdictOn() && verdictAsk && !codeVerdict && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer && intent !== 'procedure_planning'
               && context.holdingIds.length === 1 && primaryKeys.length > 0 && primaryKeys.every(key => key.startsWith('ncb_'))
+              // Review R3: the same turn exclusions as the clause-verdict block below (a case, member-prefixed, conflicting or admission-fallback turn has its own answer).
+              && !caseQuestion && !memberPrefix && ![...conflictKeys].some(key => key.startsWith('ncb_')) && !admissionFallback
               && !context.facts.some(fact => fact.factKey.startsWith('ncb_') && fact.sourceTier === 'own_pdf' && fact.value?.bp > 0)) {
-              scheduleRowHit = scheduleNotCoveredRow({ topic: 'bonus', clauses: await keywordClauses({ householdId, documents: context.documents, message: 'cumulative bonus no claim bonus' }) });
+              // Review R2c: only the person's own schedule document may back a No. A linked insurer wording document (own: false) is generic text, not this person's printed row.
+              const ownDocumentIds = new Set(context.documents.filter(item => item.own === true).map(item => item.documentId));
+              const bonusCandidates = ownDocumentIds.size > 0 ? await keywordClauses({ householdId, documents: context.documents, message: 'cumulative bonus no claim bonus' }) : [];
+              scheduleRowHit = scheduleNotCoveredRow({ topic: 'bonus', clauses: bonusCandidates.filter(clause => ownDocumentIds.has(clause.documentId)) });
               if (scheduleRowHit) {
                 // The row is the wording evidence the card shows (guard C9 needs the shown clause to contain the row), so it replaces the keyword picks.
                 clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause }];
@@ -1864,7 +1869,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const specCondition = COVERAGE_ASK.test(declineMessage) ? askedListedCondition(declineMessage) : null;
             const specHeld = specCondition ? context.facts.find(fact => fact.factKey === 'waiting_specific' && ['extracted_unverified', 'reviewed_reference', 'user_confirmed'].includes(fact.status) && typeof fact.sourceIds?.[0] === 'string') : null;
             const specHeldPage = specHeld ? context.places.get(specHeld.sourceIds[0])?.page : null;
-            if (specCondition && specHeld && Number.isInteger(specHeldPage) && !codeVerdict && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
+            if (specCondition && specHeld && Number.isInteger(specHeldPage) && !codeVerdict && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer && intent !== 'procedure_planning'
               && context.holdingIds.length === 1 && !(pedContext?.leadLines?.length > 0) && !conflictKeys.has('waiting_specific') && !pedNoLeadBlocked(declineMessage, [specCondition.label, ...specCondition.asked])) {
               const todayIso = clock().toISOString().slice(0, 10);
               // Start date: the one named member's confirmed insured-since date (continuity), else the policy start. A named person whose row cannot be read gives no lead,
@@ -1886,6 +1891,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const periodFact = servedFact('policy_period');
                 startIso = (typeof startFact?.value?.iso === 'string' ? startFact.value.iso : null) ?? (typeof periodFact?.value?.startIso === 'string' ? periodFact.value.startIso : null);
                 startBasis = startIso ? 'your policy start date' : null;
+                // Review R5: with no person named the policy start is only safe when no insured person has continuity from before it (a renewed policy lists members
+                // insured since an earlier date, whose wait ends sooner). The member rows must be readable and none may start earlier than the policy, else no lead.
+                if (startIso) {
+                  let continuityKnownAbsent = false;
+                  if (holdingMemberRepository) {
+                    try {
+                      const { members: holdingRows } = await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId: context.holdingIds[0] });
+                      continuityKnownAbsent = Array.isArray(holdingRows) && !holdingRows.some(row => row?.state === 'confirmed' && typeof row.insuredSince === 'string'
+                        && !(/^\d{4}-\d{2}-\d{2}/.test(row.insuredSince) && row.insuredSince.slice(0, 10) >= startIso));
+                    } catch { continuityKnownAbsent = false; }
+                  }
+                  if (!continuityKnownAbsent) { startIso = null; startBasis = null; }
+                }
               }
               const candidate = startIso ? specifiedWaitVerdict({ label: specCondition.label, heldFact: specHeld, startIso, startBasis, today: todayIso }) : null;
               const daysToCover = candidate ? (Date.parse(candidate.coveredFrom) - Date.parse(todayIso)) / 86400000 : 0;
@@ -1995,7 +2013,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 showInsurerDeterministic = true; insurerLines = listed.lines; admissionFallback = true;
               }
               // #393 F3 fallback: the model did not answer an admission question for an unnamed illness; code quotes the in-patient line.
-              if (admissionLines.length > 0 && answerSource === 'deterministic' && !codeVerdict && holdingLines.length === 0) {
+              if (admissionLines.length > 0 && answerSource === 'deterministic' && !codeVerdict && !specLead && holdingLines.length === 0) {
                 text = `${ADMISSION_LEAD}\n\n${insurerPassageAnswer(admissionLines, { focus: [], question: asked, verdictLead: verdictAsk })}`; usedFacts = []; declinedAfterUnknown = false;
                 showInsurerDeterministic = true; insurerLines = admissionLines; admissionFallback = true;
               }
@@ -2139,7 +2157,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY these exclusions: a planner, decline, memory, case, member, fallback or multi-holding turn has its own answer or two contracts could differ, and an own
               // fact on the topic that fact-verdict.js left undecided (a maternity fact next to Excl18) must not be overridden by general wording.
               let clauseHit = null;
-              if (clauseVerdictOn() && verdictAsk && !codeVerdict && memoryAnswer === null && holdingLines.length === 0 && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix
+              if (clauseVerdictOn() && verdictAsk && !codeVerdict && !specLead && memoryAnswer === null && holdingLines.length === 0 && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix
                 && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback && !declinedAfterUnknown && status === 'evidence_found'
                 && !context.facts.some(fact => primaryKeys.includes(fact.factKey) && !usedFacts.includes(fact))
                 // REV404 F5: the person's own document reads the asked fact two ways; the insurer's general wording must not settle it.
@@ -2160,7 +2178,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 clauseHit = clauseVerdict({ question: asked, message, evidence: clauseEvidence, context: clauseContext, excl08Filler: env.CHAT_EXCL08_FILLER_ENABLED === 'true', topicCore: env.CHAT_TOPIC_CORE_ENABLED === 'true' });
               }
               // I513-Q04: a room-rent limit question answered from a printed "Actuals up to Sum Insured" line or reviewed room_rent_text fact gets a code "No." verdict.
-              if (!clauseHit && clauseVerdictOn() && !verdictAsk && !codeVerdict && !limitDepends && memoryAnswer === null && holdingLines.length === 0
+              if (!clauseHit && clauseVerdictOn() && !verdictAsk && !codeVerdict && !specLead && !limitDepends && memoryAnswer === null && holdingLines.length === 0
                 && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
                 && !declinedAfterUnknown && status === 'evidence_found' && limitTopic === 'room' && !primaryKeys.some(key => conflictKeys.has(key))) {
                 const roomEvidence = [
@@ -2177,7 +2195,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // R28-1b: an unconditional printed cap on a room-rent or co-payment limit question gets a code "Yes.". WHY here: R28-1 removed the model's Yes lead,
               // and the Depends / No rules above and below have already had their turn; limitCapYes fails closed on any condition word or conflicting line.
-              if (!clauseHit && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && clauseVerdictOn() && !verdictAsk && !codeVerdict && !limitDepends && memoryAnswer === null && holdingLines.length === 0
+              if (!clauseHit && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && clauseVerdictOn() && !verdictAsk && !codeVerdict && !specLead && !limitDepends && memoryAnswer === null && holdingLines.length === 0
                 && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
                 && !declinedAfterUnknown && status === 'evidence_found' && (limitTopic === 'room' || limitTopic === 'copay') && !voluntaryCopayHit && !primaryKeys.some(key => conflictKeys.has(key))) {
                 const capEvidence = [
@@ -2192,7 +2210,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 ];
                 clauseHit = limitCapYes({ topic: limitTopic, evidence: capEvidence, context: capContext });
               }
-              if (!clauseHit && voluntaryCopayHit && status === 'evidence_found') {
+              if (!clauseHit && voluntaryCopayHit && !specLead && status === 'evidence_found') {
                 clauseHit = voluntaryCopayHit;
               }
               // Seeded after the EXCL9 block above: that block has no `!clauseHit` guard and would overwrite an earlier hit with its own (null) result.

@@ -336,7 +336,9 @@ export function buildClaimRouteScenario({
     // With one cover in play there is nothing to route between, so cover-comparison questions (kind, cashless, bill) are noise. This applies only
     // where the builder would otherwise ask them: complete answers still build a scenario. The patient must be unresolved or confirmed on that
     // cover (same confirmed-row rule as `onCover`); otherwise member_on_cover is asked as before.
-    if (includedIds.length === 1) {
+    // Review R8: "the only policy" needs ONE holding in total. A left-out holding (critical illness, a parallel claim) is still a second policy, so the raw
+    // list must hold exactly one; and a sole top-up is not a cover that can be claimed alone (its deductible has to be crossed first), so it keeps its questions.
+    if (includedIds.length === 1 && holdingIds.length === 1 && kindByHolding.get(includedIds[0]) !== 'top_up') {
       const soleHoldingId = includedIds[0];
       const patientOnSoleCover = patientId === null || covers.some((c) => c.id === soleHoldingId && c.memberIds.includes(patientId));
       if (patientOnSoleCover) return { kind: 'single_cover', holdingId: soleHoldingId, labels };
