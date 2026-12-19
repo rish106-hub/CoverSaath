@@ -4,6 +4,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { createApiServer } from '../src/server/server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { MemoryDocumentRepository } from '../src/backend/repositories/memory-document-repository.js';
+import { createMemoryService } from '../src/backend/services/memory-service.js';
 import { createHouseholdMemoryService } from '../src/backend/services/household-memory-service.js';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { at, hex } from './support/postgres-fixtures.mjs';
@@ -322,4 +323,59 @@ test('cover memory sync: a real served digest gives the linked version and "Dige
   assert.match(md.text, /\[own_pdf, p\.14\] \^digest:dl_00000000000000f1/);
   assert.ok(md.text.includes("[Policy B] Insurer wording summary: not available, this policy is not linked to the insurer's published wording."), md.text);
   noLeaks(md.text);
+});
+
+// F5: no embed call, and no consent lookup, when the gateway has no ready embed provider route. Stubs only; no database.
+function embedStubs({ candidates, revoked = false }) {
+  const calls = { gateway: 0, resolve: 0, require: 0 };
+  const gateway = {
+    enabled: true,
+    ...(candidates === undefined ? {} : { candidates: () => candidates }),
+    call: async () => { calls.gateway += 1; return { output: { status: 'ok', vectors: [[0.1, 0.2]] }, metadata: { inputTokens: 3, model: 'stub-embed' } }; },
+  };
+  const providerConsent = {
+    resolve: async () => { calls.resolve += 1; return 'grant-1'; },
+    require: async () => { calls.require += 1; if (revoked) { const error = new Error('revoked'); error.code = 'CONSENT_REQUIRED'; throw error; } },
+  };
+  const service = createMemoryService({
+    holdingRepository: {}, chunks: {}, database: {}, gateway, providerConsent, loadKnownIdentifiers: async () => [],
+    env: { MEMORY_ENABLED: 'true' },
+  });
+  return { service, calls };
+}
+
+test('embedQuery with no embed candidates returns null and makes no gateway or consent call', async () => {
+  for (const candidates of [[]]) {
+    const { service, calls } = embedStubs({ candidates });
+    assert.equal(await service.embedQuery({ householdId: 'h1', adultId: 'a1', text: 'room rent limit' }), null);
+    assert.deepEqual(calls, { gateway: 0, resolve: 0, require: 0 });
+  }
+});
+
+test('embedQuery with a ready embed route still embeds after the grant and the privacy gate', async () => {
+  const { service, calls } = embedStubs({ candidates: [{ provider: 'stub', model: 'stub-embed' }] });
+  assert.deepEqual(await service.embedQuery({ householdId: 'h1', adultId: 'a1', text: 'room rent limit' }), [0.1, 0.2]);
+  assert.equal(calls.gateway, 1);
+  assert.equal(calls.resolve, 1);
+  assert.equal(calls.require, 1);
+});
+
+test('embedQuery returns null when consent was revoked after the grant was resolved', async () => {
+  const { service, calls } = embedStubs({ candidates: [{ provider: 'stub', model: 'stub-embed' }], revoked: true });
+  assert.equal(await service.embedQuery({ householdId: 'h1', adultId: 'a1', text: 'room rent limit' }), null);
+  assert.equal(calls.gateway, 0);
+});
+
+test('embedHolding with no embed candidates skips with embeddings_unavailable and no gateway call', async () => {
+  const { service, calls } = embedStubs({ candidates: [] });
+  const result = await service.embedHolding({ householdId: 'h1', holdingId: 'hold-1' });
+  assert.equal(result.skipped, 'embeddings_unavailable');
+  assert.equal(calls.gateway, 0);
+  assert.equal(calls.resolve, 0);
+});
+
+test('embedQuery with a gateway that has no candidates function keeps today\'s embed path', async () => {
+  const { service, calls } = embedStubs({ candidates: undefined });
+  assert.deepEqual(await service.embedQuery({ householdId: 'h1', adultId: 'a1', text: 'room rent limit' }), [0.1, 0.2]);
+  assert.equal(calls.gateway, 1);
 });

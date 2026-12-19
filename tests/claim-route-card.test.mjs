@@ -6,7 +6,7 @@ import { CLAIM_ROUTE_KINDS } from '../src/features/insurance-rules/claim-route.j
 import { MISSING_KEYS } from '../src/features/insurance-rules/claim-route-inputs.js';
 import {
   EXCLUSIONS_NOT_CHECKED, HOSPITAL_LINE, NEEDS_LEAD, NEEDS_QUESTIONS, REASON_SENTENCES, ROUTE_LINES, SHOW_VALUE_PHRASES,
-  buildClaimRouteCard, buildNeedsAnswersCard,
+  buildClaimRouteCard, buildNeedsAnswersCard, buildSingleCoverCard,
 } from '../src/features/insurance-rules/claim-route-card.js';
 import { buildTurnCardDraft } from '../src/backend/services/chat-answer-card.js';
 import { containsIdentifier, guardAnswerCard } from '../src/features/chat-answer-guard/index.js';
@@ -212,4 +212,17 @@ test('R19 hospital line: no hospital (0 or 2+ stored refs) -> no hospital line, 
     assert.deepEqual(card, base, String(hospital));
     assert.equal(card.lines.some((line) => line.id === 'hospital'), false);
   }
+});
+
+test('single cover card: four fixed lines, no numerals, no rule result, no wording', () => {
+  const card = buildSingleCoverCard({ labels: new Map([['h1', 'your personal policy']]), holdingId: 'h1' });
+  assert.deepEqual(card.lines.map((line) => line.text), [
+    'This is the only policy on file, so the claim goes to it.',
+    'For a planned stay, ask the hospital if it is cashless with your insurer and get pre-authorisation before admission.',
+    'Otherwise pay the hospital and claim reimbursement within the time limit in your policy.',
+    'If you hold another cover (for example from work) that is not added here, add it to compare.',
+  ]);
+  assert.equal(card.ruleResult, null);
+  assert.deepEqual(card.wording, []);
+  assert.ok(card.lines.every((line) => !/\d/.test(line.text)));
 });

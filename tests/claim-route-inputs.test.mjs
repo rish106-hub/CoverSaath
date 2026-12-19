@@ -282,3 +282,60 @@ test('r1: an absent copay_percent keeps the default and builds a scenario', () =
   assert.equal(out.kind, 'scenario');
   assert.equal(out.scenario.covers[0].copayPct, 0);
 });
+
+// F4: one cover in play -> a direct single_cover answer, no cover-comparison questions.
+const oneCover = () => {
+  const input = baseInput();
+  input.holdingIds = ['h-retail'];
+  return input;
+};
+
+test('f4: one cover, patient confirmed on it, answers missing gives single_cover with no questions', () => {
+  const input = oneCover();
+  input.answers = {};
+  const out = run(input);
+  assert.equal(out.kind, 'single_cover');
+  assert.equal(out.holdingId, 'h-retail');
+  assert.equal(out.labels.get('h-retail'), 'Policy A');
+});
+
+test('f4: one cover with empty answers (nothing asked yet) still gives single_cover', () => {
+  const input = oneCover();
+  input.answers = {};
+  input.message = 'Which policy should I claim from for papa?';
+  assert.equal(run(input).kind, 'single_cover');
+});
+
+test('f4: one cover and an unresolved patient gives single_cover', () => {
+  const input = oneCover();
+  input.answers = {};
+  input.resolved = null;
+  assert.equal(run(input).kind, 'single_cover');
+});
+
+test('f4: one cover but the patient is not on it keeps member_on_cover', () => {
+  const input = oneCover();
+  input.memberRows = { 'h-retail': [{ memberId: 'm-asha', state: 'not_on_policy' }] };
+  const out = run(input);
+  assert.equal(out.kind, 'needs_answers');
+  assert.ok(keysOf(out).includes('member_on_cover'));
+});
+
+test('f4: two holdings never give single_cover', () => {
+  const input = baseInput();
+  input.answers = {};
+  assert.equal(run(input).kind, 'needs_answers');
+});
+
+test('f4: a critical-illness second holding is left out, so one indemnity cover gives single_cover', () => {
+  const input = baseInput();
+  input.answers.covers['h-group'].kind = 'critical_illness';
+  delete input.answers.covers['h-retail'].cashlessHere;
+  const out = run(input);
+  assert.equal(out.kind, 'single_cover');
+  assert.equal(out.holdingId, 'h-retail');
+});
+
+test('f4: one cover with complete answers still builds the route scenario', () => {
+  assert.equal(run(oneCover()).kind, 'scenario');
+});

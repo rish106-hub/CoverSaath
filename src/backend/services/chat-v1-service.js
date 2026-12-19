@@ -60,7 +60,7 @@ import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
 import { isClaimRouteQuestion } from '../../features/insurance-rules/claim-route-question.js';
 import { buildClaimRouteScenario } from '../../features/insurance-rules/claim-route-inputs.js';
-import { buildClaimRouteCard, buildNeedsAnswersCard } from '../../features/insurance-rules/claim-route-card.js';
+import { buildClaimRouteCard, buildNeedsAnswersCard, buildSingleCoverCard } from '../../features/insurance-rules/claim-route-card.js';
 import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 
 // Chat v1 (complete.md 3.3): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
@@ -1376,7 +1376,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   let routeState = 'none';
                   let routeCount;
                   let patientId = null;
-                  if (loaded.kind === 'needs_answers') {
+                  if (loaded.kind === 'single_cover') {
+                    routeCard = buildSingleCoverCard({ labels: loaded.labels, holdingId: loaded.holdingId });
+                    outcome = 'route'; routeState = 'single_cover'; routeCount = 1;
+                  } else if (loaded.kind === 'needs_answers') {
                     routeCard = buildNeedsAnswersCard({ missing: loaded.missing, labels: loaded.labels });
                     outcome = 'needs_answers'; routeCount = loaded.missing.length;
                   } else {

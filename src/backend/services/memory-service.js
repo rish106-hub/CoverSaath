@@ -112,7 +112,8 @@ export function createMemoryService({ holdingRepository, chunks, clauses, ocr = 
      * adult holds no current embedding-provider grant (audit F1: nothing is sent without one, and the grant is re-checked at dispatch).
      */
     async embedQuery({ householdId, adultId, text }) {
-      if (!memoryEnabled(env) || !gateway?.enabled) return null;
+      // No ready embed route: skip before any consent lookup or gateway call (no provider_unavailable noise per turn).
+      if (!memoryEnabled(env) || !gateway?.enabled || (typeof gateway.candidates === 'function' && gateway.candidates('embed').length === 0)) return null;
       const grantId = await providerConsent.resolve({ householdId, adultId, kind: 'embed' });
       if (!grantId) return null;
       const gated = await gatePassage(text, householdId);
@@ -133,7 +134,7 @@ export function createMemoryService({ holdingRepository, chunks, clauses, ocr = 
       if (!memoryEnabled(env)) return result({ skipped: 'memory_disabled' });
       // Keyword retrieval needs the clauses whether or not embeddings run. A failure here never fails the memorise step.
       try { await ensureHoldingClauses({ householdId, holdingId }); } catch { /* chat derives them again on first use */ }
-      if (!gateway?.enabled) return result({ skipped: 'embeddings_unavailable' });
+      if (!gateway?.enabled || (typeof gateway.candidates === 'function' && gateway.candidates('embed').length === 0)) return result({ skipped: 'embeddings_unavailable' });
       const holding = await holdingRepository.getHolding({ householdId, holdingId });
       if (!holding) return result({ skipped: 'holding_not_found' });
       const document = await holdingRepository.holdingDocument({ householdId, documentId: holding.documentId });

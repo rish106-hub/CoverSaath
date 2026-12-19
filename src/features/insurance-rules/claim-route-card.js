@@ -208,3 +208,22 @@ export function buildNeedsAnswersCard({ missing, labels }) {
   }
   return { lines: [{ id: 'lead', text: NEEDS_LEAD }, ...questions.map((text, index) => ({ id: `question_${index + 1}`, text: `- ${text}` }))] };
 }
+
+// FOR LEGAL REVIEW: the answer for a household with exactly one cover in play: no cover comparison is asked.
+export const SINGLE_COVER_LINES = Object.freeze([
+  'This is the only policy on file, so the claim goes to it.', // FOR LEGAL REVIEW
+  'For a planned stay, ask the hospital if it is cashless with your insurer and get pre-authorisation before admission.', // FOR LEGAL REVIEW
+  'Otherwise pay the hospital and claim reimbursement within the time limit in your policy.', // FOR LEGAL REVIEW
+  'If you hold another cover (for example from work) that is not added here, add it to compare.', // FOR LEGAL REVIEW
+]);
+
+/**
+ * @param {{labels:Map<string,string>|object, holdingId:string}} input  labels and holdingId are kept for the caller's trace; the lines are fixed.
+ * @returns {{lines:{id:string,text:string}[], ruleResult:null, wording:object[], codeRuleId:null, memberIds:string[]}}
+ */
+export function buildSingleCoverCard({ labels, holdingId }) { // eslint-disable-line no-unused-vars
+  return {
+    lines: SINGLE_COVER_LINES.map((text, index) => ({ id: index === 0 ? 'route' : `single_cover_${index}`, text })),
+    ruleResult: null, wording: [], codeRuleId: null, memberIds: [],
+  };
+}
