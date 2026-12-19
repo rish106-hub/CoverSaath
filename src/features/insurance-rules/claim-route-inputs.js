@@ -196,6 +196,7 @@ function conditionsOf({ memberId, holdingIds, memberRows, declarations }) {
 
 /**
  * @returns {{kind:'scenario', scenario:object, asOf:string, wording:object[], labels:Map<string,string>, exclusionsRead:false}
+ *   | {kind:'single_cover', holdingId:string, labels:Map<string,string>}
  *   | {kind:'needs_answers', missing:{key:string, coverId:string|null}[], labels:Map<string,string>}}
  */
 export function buildClaimRouteScenario({
@@ -331,7 +332,19 @@ export function buildClaimRouteScenario({
   const order = (key) => MISSING_KEYS.indexOf(key);
   // Array.prototype.sort is stable, so the cover order inside a key is kept.
   const ordered = missing.map((item, index) => ({ item, index })).sort((a, b) => (order(a.item.key) - order(b.item.key)) || (a.index - b.index)).map(({ item }) => item);
-  if (ordered.some((item) => !NON_BLOCKING_KEYS.includes(item.key))) return { kind: 'needs_answers', missing: ordered, labels };
+  if (ordered.some((item) => !NON_BLOCKING_KEYS.includes(item.key))) {
+    // With one cover in play there is nothing to route between, so cover-comparison questions (kind, cashless, bill) are noise. This applies only
+    // where the builder would otherwise ask them: complete answers still build a scenario. The patient must be unresolved or confirmed on that
+    // cover (same confirmed-row rule as `onCover`); otherwise member_on_cover is asked as before.
+    // Review R8: "the only policy" needs ONE holding in total. A left-out holding (critical illness, a parallel claim) is still a second policy, so the raw
+    // list must hold exactly one; and a sole top-up is not a cover that can be claimed alone (its deductible has to be crossed first), so it keeps its questions.
+    if (includedIds.length === 1 && holdingIds.length === 1 && kindByHolding.get(includedIds[0]) !== 'top_up') {
+      const soleHoldingId = includedIds[0];
+      const patientOnSoleCover = patientId === null || covers.some((c) => c.id === soleHoldingId && c.memberIds.includes(patientId));
+      if (patientOnSoleCover) return { kind: 'single_cover', holdingId: soleHoldingId, labels };
+    }
+    return { kind: 'needs_answers', missing: ordered, labels };
+  }
 
   return {
     kind: 'scenario',

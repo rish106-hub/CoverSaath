@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { SCENARIOS, AS_OF } from './fixtures/claims-expert/scenarios.mjs';
 import { routeClaim } from '../src/features/insurance-rules/claim-route.js';
-import { buildClaimRouteCard, NEEDS_LEAD } from '../src/features/insurance-rules/claim-route-card.js';
+import { buildClaimRouteCard, buildSingleCoverCard, NEEDS_LEAD } from '../src/features/insurance-rules/claim-route-card.js';
 import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, REGISTRY_ID_ANSWER } from '../src/features/insurance-rules/chat-intent.js';
 import { PRODUCT_ADVICE_ANSWER } from '../src/features/insurance-rules/chat-router.js';
 import { serviceEventLevel } from '../src/shared/logging/logger.js';
@@ -93,14 +93,15 @@ test('2: needs-answers card through the real loader (family household, no stub)'
   const { chat, routeEvents, sent } = chatWith({ env: ENV_ON, family: true });
   const { answer, error } = await chat.ask('Which policy should I claim from for mum\'s surgery, bill 2 lakh?');
   assert.equal(error, null);
-  assert.ok(answer.answer.startsWith(NEEDS_LEAD), answer.answer);
-  assert.ok(answer.answer.includes('Is Policy A from your employer'), answer.answer);
-  assert.ok(answer.answer.includes('Is this hospital cashless on Policy A?'), answer.answer);
+  // R3 fix 2026-12-20: one cover answers 'which policy' directly
+  assert.ok(answer.answer.startsWith('This is the only policy on file'), answer.answer);
+  assert.equal(answer.answer.includes(NEEDS_LEAD), false);
   assert.equal(answer.card.status, 'unknown');
-  assert.equal(/\d/.test(answer.answer), false, 'no digits on the questions card');
+  assert.equal(/\d/.test(answer.answer), false, 'no digits on the single-cover card');
   assert.equal(sent.length, 0);
   assert.equal(routeEvents().length, 1);
-  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+  assert.equal(routeEvents()[0].outcome, 'route');
+  assert.equal(routeEvents()[0].state, 'single_cover');
 });
 
 test('3: flag off is byte-equal: unset, "false" and a throwing port all give today\'s answer for all 57 rows', async () => {
@@ -234,7 +235,8 @@ test('12: a treatment decision joined to a route question keeps today\'s answer;
     const matched = chatWith({ env: ENV_ON, family: true });
     const { answer, error } = await matched.chat.ask(row);
     assert.equal(error, null, row);
-    assert.ok(answer.answer.startsWith(NEEDS_LEAD), row);
+    // R3 fix 2026-12-20: one cover answers 'which policy' directly
+    assert.ok(answer.answer.startsWith('This is the only policy on file'), row);
     assert.equal(matched.routeEvents().length, 1, row);
   }
 });
@@ -281,7 +283,11 @@ const r19Port = (cashlessList, { extraHoldings = [], fail = null } = {}) => {
   };
   const holdingMemberRepository = { async list({ holdingId }) { return { truncated: false, members: r19Members.map((memberId, index) => ({ id: `hmem-${index}`, holdingId, memberId, state: 'confirmed', page: 2, insuredSince: null, listedConditions: null })) }; } };
   const getDeclarations = () => ({ async list() { return { truncated: false, declarations: [] }; } });
-  return { reads, port: createClaimRoutePort({ claimInputs, holdingMemberRepository, getDeclarations, clock: () => new Date(`${R19_TODAY}T10:00:00.000Z`) }) };
+  const port = createClaimRoutePort({ claimInputs, holdingMemberRepository, getDeclarations, clock: () => new Date(`${R19_TODAY}T10:00:00.000Z`) });
+  // In production every holding of the household comes from the chat context; the harness context holds one, so the extra holdings are added here.
+  const extraIds = extraHoldings.map(holding => holding.id);
+  const seen = extraIds.length === 0 ? port : { load: input => port.load({ ...input, context: { ...input.context, holdingIds: [...input.context.holdingIds, ...extraIds] } }) };
+  return { reads, port: seen };
 };
 const R19_ASK = 'Which policy should I claim from for mum\'s cataract surgery, bill 2 lakh?';
 
@@ -307,9 +313,12 @@ test('16 (R19): TWO stored hospitals -> the needs-answers card asks only the cas
   const { answer, error } = await chat.ask(R19_ASK);
   assert.equal(error, null);
   // Kind, SI left and the household taps came from the stored answers, so the one question left is cashless-here.
-  assert.deepEqual(answer.answer.split('\n'), [NEEDS_LEAD, '- Is this hospital cashless on your personal policy?']);
-  assert.equal(answer.answer.includes('For '), false);
-  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+  // R3 fix 2026-12-20: one cover answers 'which policy' directly
+  assert.ok(answer.answer.startsWith('This is the only policy on file, so the claim goes to it.'), answer.answer);
+  assert.equal(answer.answer.includes('Is this hospital cashless'), false);
+  assert.equal(answer.answer.includes('For city care hospital.'), false);
+  assert.equal(routeEvents()[0].outcome, 'route');
+  assert.equal(routeEvents()[0].state, 'single_cover');
 });
 
 test('17 (R19c F1): a failed stored-answers read gives the needs-answers card, never the model path', async () => {
@@ -318,11 +327,13 @@ test('17 (R19c F1): a failed stored-answers read gives the needs-answers card, n
   const { answer, error } = await chat.ask(R19_ASK);
   assert.equal(error, null);
   assert.deepEqual(reads, [R19_TODAY], 'the read was tried');
-  assert.ok(answer.answer.startsWith(NEEDS_LEAD), answer.answer);
+  // R3 fix 2026-12-20: one cover answers 'which policy' directly
+  assert.ok(answer.answer.startsWith('This is the only policy on file'), answer.answer);
   assert.notEqual(answer.answer_source, 'model');
   assert.equal(sent.length, 0, 'no router or model call');
   assert.equal(routeEvents().length, 1);
-  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+  assert.equal(routeEvents()[0].outcome, 'route');
+  assert.equal(routeEvents()[0].state, 'single_cover');
 });
 
 test('18 (R19c F3): a hospital named in the question never shows the stored hospital; the answer equals flag off', async () => {
@@ -336,7 +347,8 @@ test('18 (R19c F3): a hospital named in the question never shows the stored hosp
 });
 
 test('19 (R19c F3): a second cover without the stored hospital keeps the cashless question', async () => {
-  const other = { ...r19Holding([]), id: 'h-other-r19c' };
+  // A different kind keeps the two covers' labels distinct (no letter suffix), as for a real personal plus group household.
+  const other = { ...r19Holding([]), id: 'h-other-r19c', kind: 'group_health' };
   const { port } = r19Port([{ ref: 'name:city care hospital', cashless: true }], { extraHoldings: [other] });
   const { chat, routeEvents } = chatWith({ env: ENV_ON, family: true, port });
   const { answer, error } = await chat.ask(R19_ASK);
@@ -344,4 +356,34 @@ test('19 (R19c F3): a second cover without the stored hospital keeps the cashles
   assert.ok(answer.answer.includes('- Is this hospital cashless on your personal policy?'), answer.answer);
   assert.equal(answer.answer.includes('For city care hospital.'), false);
   assert.equal(routeEvents()[0].outcome, 'needs_answers');
+});
+
+// F4: one indemnity cover on file -> the single-cover card, served by code with one event and no router or model call.
+const singleCoverPort = () => {
+  const calls = [];
+  return { calls, port: { async load(input) { calls.push(input); return { kind: 'single_cover', holdingId: HOLDING, labels: new Map([[HOLDING, 'your personal policy']]) }; } } };
+};
+
+test('20 (F4): one cover and "which policy should I claim from for papa" gets the single-cover card, no questions', async () => {
+  const { port } = singleCoverPort();
+  const { chat, sent, routeEvents } = chatWith({ env: ENV_ON, port });
+  const { answer, error } = await chat.ask('Which policy should I claim from for papa?');
+  assert.equal(error, null);
+  assert.equal(answer.answer, buildSingleCoverCard({ labels: new Map(), holdingId: HOLDING }).lines.map(line => line.text).join('\n'));
+  assert.equal(answer.answer.includes(NEEDS_LEAD), false);
+  assert.equal(answer.answer.includes('?'), false, 'no question on the single-cover card');
+  assert.equal(answer.answer_source, 'deterministic');
+  assert.equal(sent.length, 0, 'no router or model call');
+  assert.equal(routeEvents().length, 1);
+  assert.equal(routeEvents()[0].outcome, 'route');
+  assert.equal(routeEvents()[0].state, 'single_cover');
+});
+
+test('21 (F4): "will my claim be approved" keeps the claim-decision decline and never calls the port', async () => {
+  const guarded = throwingPort();
+  const on = chatWith({ env: ENV_ON, port: guarded.port });
+  const off = chatWith({ env: ENV_UNSET });
+  const question = 'Will my claim be approved?';
+  assert.deepEqual(shape(await on.chat.ask(question)), shape(await off.chat.ask(question)));
+  assert.equal(guarded.calls.length, 0);
 });

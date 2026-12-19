@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../src/contracts/answer-card.js';
 import { getPolicyFactKey } from '../src/contracts/policy-facts.js';
 import { guardTurnAnswer } from '../src/backend/services/chat-answer-card.js';
-import { askedEventAmountMinor, askedPerDayAmountMinor, factVerdict } from '../src/features/insurance-rules/fact-verdict.js';
+import { askedEventAmountMinor, askedPerDayAmountMinor, factVerdict, specifiedWaitVerdict } from '../src/features/insurance-rules/fact-verdict.js';
 import { DAY_ONE_QUESTION } from '../src/features/insurance-rules/fact-answer-phrases.js';
 import { formatFactValue } from '../src/features/insurance-rules/fact-format.js';
 import { quoteHoldsValue } from '../src/features/insurance-rules/quote-holds-value.js';
@@ -375,4 +375,36 @@ test('A18: a wait printed in months ends on the same calendar date as the PED wa
   assert.match(printed.text, /it ends on 1 Apr 2029\./);
   const legacy = run({ question, groups, today: '2027-06-01', facts: [mk('waiting_specific', days(730)), start] });
   assert.match(legacy.text, /it ends on 31 Mar 2029\./);
+});
+
+// F2b (C08): specifiedWaitVerdict turns a held specific wait and a start date into a Depends lead with the covered-from date. Pure.
+const specArgs = (overrides = {}) => ({
+  label: 'joint replacement', heldFact: mk('waiting_specific', { days: 730, original: [{ amount: 24, unit: 'month' }] }, { status: 'reviewed_reference', tier: 'ida_wording' }),
+  startIso: '2026-12-01', startBasis: 'your policy start date', today: TODAY, ...overrides,
+});
+
+test('F2b-1: a printed 24-month wait counts on the calendar and names the covered-from date; the verdict is Depends', () => {
+  const result = specifiedWaitVerdict(specArgs());
+  assert.equal(result.coveredFrom, '2028-12-01');
+  assert.equal(result.text, "Not yet: joint replacement is on your plan's list of named procedures with a waiting period of 24 months. Counted from your policy start date, cover for it starts on 1 Dec 2028, unless the treatment is needed because of an accident.");
+  assert.equal(result.ruleResult.verdict, 'depends');
+  assert.equal(result.ruleResult.ruleResultId, 'fact_verdict:spec_wait:id-waiting_specific');
+  assert.deepEqual(result.ruleResult.values, [{ kind: 'duration', days: 730 }, { kind: 'date', iso: '2028-12-01' }]);
+  assert.deepEqual(result.ruleResult.inputs, [{ factId: 'id-waiting_specific', status: 'reviewed_reference', tier: 'ida_wording' }]);
+});
+
+test('F2b-2: a member start basis is named in the text; a wait with no printed unit counts days and prints days', () => {
+  const result = specifiedWaitVerdict(specArgs({ heldFact: mk('waiting_specific', days(730), { status: 'user_confirmed' }), startIso: '2026-03-01', startBasis: "Father's insured-since date" }));
+  assert.equal(result.coveredFrom, '2028-02-29');
+  assert.match(result.text, /waiting period of 730 days\. Counted from Father's insured-since date, cover for it starts on 29 Feb 2028,/);
+});
+
+test('F2b-3: no lead when the wait or the start cannot give a future date', () => {
+  assert.equal(specifiedWaitVerdict(specArgs({ startIso: '2020-01-01' })), null, 'wait already ended');
+  assert.equal(specifiedWaitVerdict(specArgs({ startIso: 'not-a-date' })), null);
+  assert.equal(specifiedWaitVerdict(specArgs({ startIso: null })), null);
+  assert.equal(specifiedWaitVerdict(specArgs({ heldFact: mk('waiting_specific', days(0)) })), null);
+  assert.equal(specifiedWaitVerdict(specArgs({ heldFact: mk('waiting_specific', days(730), { status: 'conflicting' }) })), null);
+  assert.equal(specifiedWaitVerdict(specArgs({ startBasis: '' })), null);
+  assert.equal(specifiedWaitVerdict(specArgs({ today: null })), null);
 });

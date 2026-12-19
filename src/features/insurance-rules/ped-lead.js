@@ -26,7 +26,8 @@ export function pedNoLeadBlocked(message, labels = []) {
   const text = String(message ?? '').normalize('NFKC').toLowerCase();
   if (EXPLICIT_YEAR.test(text) || NUMERIC_DATE.test(text) || FULL_MONTH.test(text) || SHORT_MONTH_WITH_NUMBER.test(text)
     || COUNTED_PERIOD.test(text) || LATER_WORD.test(text)) return true;
-  if (ACCIDENT_WORD.test(text)) return true;
+  // a slipped disc is a condition name, not a fall
+  if (ACCIDENT_WORD.test(text.replace(/\bslip\s*-?\s*discs?\b/g, ' '))) return true;
   const labelWords = new Set((Array.isArray(labels) ? labels : [])
     .flatMap(label => String(label ?? '').normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
     .filter(word => word.length >= 4));

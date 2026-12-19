@@ -370,3 +370,20 @@ test('B7-B8: the member path words the same phrases as the PED block when the un
     assert.match(ctx.lines[1].text, /PED wait 3 years/);
   }
 });
+
+// F2a (chat fix 2026-12-20): a question naming a specific illness or procedure that links to no declared condition gets no PED block;
+// questions naming no illness word stay informational.
+test('F2a: a named procedure unrelated to the declared condition gets no informational block', () => {
+  const members = [{ id: 'm-father', relation: 'father', names: ['Ramesh Verma'] }];
+  const ctx = build({ message: 'Papa ka knee replacement next month, covered?', members, rows: [diabetesRow('m-father')] });
+  assert.notEqual(ctx?.kind, 'informational');
+  assert.ok(!ctx || ctx.lines.length === 0, JSON.stringify(ctx?.lines));
+});
+
+test('F2a: a question naming no illness word stays informational', () => {
+  const members = [{ id: 'm-father', relation: 'father', names: ['Ramesh Verma'] }];
+  for (const message of ['Is papa covered for hospitalisation?', 'Is dad covered?']) {
+    const ctx = build({ message, members, rows: [diabetesRow('m-father')] });
+    assert.equal(ctx.kind, 'informational', message);
+  }
+});

@@ -43,7 +43,9 @@ export function askedListedCondition(question) {
   const named = new Set(CONDITIONS.filter(([, pattern]) => pattern.test(String(question ?? ''))).map(([, , printedWord]) => printedWord));
   if (named.size !== 1) return null;
   const [printedWord] = named;
-  return { label: printedWord, pattern: new RegExp(`\\b${printedWord.replace(/\s+/g, '\\s*')}`, 'i') };
+  // `asked`: the person's own words that named the condition ("knee" for the printed "joint replacement"), so a later "another illness" check can tell them from a second illness.
+  const asked = CONDITIONS.filter(([, , word]) => word === printedWord).map(([, pattern]) => String(question ?? '').match(pattern)?.[0]).filter(Boolean);
+  return { label: printedWord, asked, pattern: new RegExp(`\\b${printedWord.replace(/\s+/g, '\\s*')}`, 'i') };
 }
 // P1: a printed list row that names a condition, not a sub-limit, claim-document or amount line ("Cataract ... 25,000 per eye", "IOL sticker").
 // Item labels ("2.", "xviii.", "b)") are removed first, so a list's own numbering is not read as an amount.
@@ -54,3 +56,13 @@ export const conditionListRow = line => { const text = String(line ?? '').replac
 const WAIT_TIER = /\b\d{1,2}\s*\/\s*\d{1,2}\s*months?\b|^\s*\(?(?:[a-z]|[ivx]{1,4}|\d{1,2})[.)]\s*\d{1,2}\s*months?\s+waiting\s+period\b/i;
 export const waitTierLine = line => WAIT_TIER.test(String(line ?? ''));
 export const listedWaitLead = label => `Your plan's wording lists ${label} under a waiting period:`; // FOR LEGAL REVIEW
+// The printed list row that proves a named condition sits on the held wait's list, plus whether a tier split on the held page (or the next one) means one
+// held wait may not apply to that row. Shared by P1 (not-found replacement) and the F2b specified-wait lead so both read the wording the same way.
+// Returns { printed, tiers }: `printed` is the wording line or null; `tiers` is only looked up once a row is found.
+export async function printedListedWaitRow({ insurerWording, householdId, holdingIds, condition, heldPage }) {
+  const printed = (await insurerWording.linesFor({ householdId, holdingIds, question: condition.label, rawQuestion: condition.label, limit: 10, mode: 'ranked' }))
+    .find(item => condition.pattern.test(item.line) && conditionListRow(item.line) && !item.conditional && !item.excluded && (item.page === heldPage || item.page === heldPage + 1)) ?? null;
+  const tiers = printed ? (await insurerWording.linesFor({ householdId, holdingIds, question: 'months waiting period', rawQuestion: 'months waiting period', limit: 20, mode: 'ranked' }))
+    .some(item => (item.page === heldPage || item.page === heldPage + 1) && waitTierLine(item.line)) : false;
+  return { printed, tiers };
+}

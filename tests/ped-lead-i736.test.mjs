@@ -193,3 +193,55 @@ test('C24: a PED lead turn saves the facts shown on the card as facts_used', asy
   assert.ok(reply.answer.includes(C1_BODY), reply.answer);
   assert.ok((reply.facts_used ?? []).length > 0, JSON.stringify(reply.facts_used));
 });
+
+// Chat fix 2026-12-20 (F1 / C09 and base false-No class B1): a code No lead needs the condition named in the question; "slip disc" is a condition, not an accident.
+// Mother's condition wait ends 28 Feb 2029 (start 2026-03-01, 1095 days); today 2026-12-20. Synthetic names only.
+const F1_FACTS = [
+  { id: 'g1', factKey: 'waiting_ped', holdingId: HOLDING, status: 'extracted_unverified', value: { days: 1095 }, sourceIds: ['src-ped'] },
+  { id: 'g3', factKey: 'start_date', holdingId: HOLDING, status: 'extracted_unverified', value: { iso: '2026-03-01' }, sourceIds: ['src-start'] },
+];
+const f1Build = (label, message) => build({
+  message, rows: [row('m-mother')], facts: F1_FACTS, today: '2026-12-20',
+  declarations: [{ id: 'decl-f1', memberId: 'm-mother', kind: 'pre_existing_disease', label, declaredToInsurer: true }],
+});
+const F1_ROWS = [
+  ['pivd', 'PIVD', 'Mom needs slip disc surgery, will insurance pay?', 'lead'],
+  ['slip disc', 'Slip disc', 'Mom needs slip disc surgery, will insurance pay?', 'lead'],
+  ['slip disc / neck lump', 'Slip disc', 'Mom neck lump operation, will insurance pay?', 'depends'],
+  ['slip disc / spine surgery', 'Slip disc', 'Is mom spine surgery covered?', 'depends'],
+  ['slip disc / back pain', 'Slip disc', 'Will insurance pay for mom back pain physiotherapy?', 'depends'],
+  ['cataract / eye checkup', 'Cataract', 'Is mom eye checkup covered?', 'depends'],
+  ['cataract / lens for glasses', 'Cataract', 'Mom lens for glasses, covered?', 'depends'],
+  ['cataract / cataract surgery', 'Cataract', 'Is mom cataract surgery covered?', 'lead'],
+  ['pivd / back injury after a fall', 'PIVD', 'Mom back injury after a fall, covered?', 'depends'],
+  ['pivd / disc slipped while lifting', 'PIVD', 'Mom disc slipped while lifting, is surgery covered?', 'depends'],
+  ['pivd / slipped disc in the bathroom', 'PIVD', 'Mom slipped disc in the bathroom, covered?', 'depends'],
+  ['pivd / slipped disc surgery (cautious miss)', 'PIVD', 'Is mom slipped disc surgery covered?', 'depends'],
+  ['pivd / cervical cancer surgery', 'PIVD', 'Is mom cervical cancer surgery covered?', 'depends'],
+  ['slip disc / slipped and needs disc surgery', 'Slip disc', 'Mom slipped and needs disc surgery, covered?', 'depends'],
+  ['slip disc / fell then slip disc surgery', 'Slip disc', 'Mom fell, slip disc surgery covered?', 'depends'],
+  // Review R4: a negated mention of the declared condition never backs a No lead (the all-words path and the strict-name path both negate).
+  ['slip disc / negated English', 'Slip disc', 'Mom says it is not slip disc, just back pain. Covered?', 'depends'],
+  ['slip disc / negated Hinglish', 'Slip disc', 'Mom ko slip disc nahi hai, back pain hai, covered?', 'depends'],
+  ['slip disc / positive keeps the lead', 'Slip disc', 'Is slip disc surgery covered for mom?', 'lead'],
+];
+
+for (const [name, label, message, expected] of F1_ROWS) {
+  test(`F1: ${name} -> ${expected}`, () => {
+    const ctx = f1Build(label, message);
+    if (expected === 'lead') {
+      assert.equal(ctx.turnRule?.verdict, 'not_covered', message);
+      assert.equal(ctx.leadLines.length, 1, message);
+      assert.ok(ctx.leadLines[0].includes('28 Feb 2029'), ctx.leadLines[0]);
+    } else {
+      assert.notEqual(ctx.turnRule?.verdict, 'not_covered', message);
+      assert.deepEqual(ctx.leadLines, [], message);
+    }
+  });
+}
+
+test('F1: pedNoLeadBlocked treats the condition name "slip disc" as no accident but "slipped" still blocks', () => {
+  assert.equal(pedNoLeadBlocked('Mom needs slip disc surgery, will insurance pay?'), false);
+  assert.equal(pedNoLeadBlocked('Mom slipped disc in the bathroom, covered?'), true);
+  assert.equal(pedNoLeadBlocked('Mom slipped and needs disc surgery, covered?'), true);
+});
