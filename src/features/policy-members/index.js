@@ -3,4 +3,5 @@
 export { extractInsuredMembers } from './extract-members.js';
 export { proposeMatches } from './match.js';
 export { isKnownRelationWord, mapPrintedRelation, normalizeRelationWord } from './relation-map.js';
-export { isNoConditionText, parseListedConditions } from './condition-lexicon.js';
+export { readAnnexureConditions } from './annexure-conditions.js';
+export { conditionIdsOf, isNoConditionText, parseListedConditions } from './condition-lexicon.js';

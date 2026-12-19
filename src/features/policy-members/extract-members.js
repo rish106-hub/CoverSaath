@@ -32,7 +32,8 @@
 // Pure: no I/O, no logging, input is never mutated. Warnings are codes only, never a printed name.
 import { tableRows } from '../ai-analysis/eval-extractor.js';
 import { isKnownRelationWord, mapPrintedRelation } from './relation-map.js';
-import { parseListedConditions } from './condition-lexicon.js';
+import { PED_LOADING_LINE, conditionIdsOf, isGenericPed, parseListedConditions, stripPedPrefix } from './condition-lexicon.js';
+import { readAnnexureConditions } from './annexure-conditions.js';
 import { ageBandForYears, ageInYears } from '../../contracts/capture-registry.js';
 
 const SKIPPED_TAGS = new Set(['image', 'image-caption']);
@@ -275,6 +276,7 @@ function* blocksOf(pages) {
 export function extractInsuredMembers(pages, { now = null } = {}) {
   const found = [];
   const medical = [];
+  const pedLines = [];
   const warnings = new Set();
   let proposer = null;
   let section = null;
@@ -386,21 +388,55 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
     return true;
   }
 
-  function readMedicalTable(rows, page, blockIndex) {
-    for (let headerIndex = 0; headerIndex < Math.min(HEADER_SCAN_ROWS, rows.length); headerIndex += 1) {
+  // Finds the header of a separate medical-history (or special-conditions) table. A header printed over two rows ("Declared Pre-" over
+  // "existing Disease") is merged only when row h+1 is plainly a header continuation: same cell count, no colon or digit and at most 3
+  // words per cell, and the joined name cell must read as a name label. A data row such as "Plan A | ANITA RAO | | Pre Existing Disease
+  // Loading:X" fails the colon test, and one such as "Plan A | ANITA RAO | | |" fails the name-label test, so a member row is never
+  // swallowed into the header. The merge also has to change the outcome: it is tried only when no single row gave a PED column.
+  function medicalHeaderOf(rows) {
+    const limit = Math.min(HEADER_SCAN_ROWS, rows.length);
+    const qualifies = spec => spec.ped !== null && spec.relation === null && (spec.number !== null || spec.name !== null);
+    for (let headerIndex = 0; headerIndex < limit; headerIndex += 1) {
       const spec = specFromRow(rows[headerIndex]);
-      if (spec.ped === null || spec.relation !== null || (spec.number === null && spec.name === null)) continue;
-      for (const cells of rows.slice(headerIndex + 1)) {
-        const number = spec.number === null ? '' : (cells[spec.number] ?? '').trim();
-        medical.push({
-          memberNumber: /^\d{1,3}$/.test(number) ? String(Number(number)) : null,
-          nameKey: spec.name === null ? null : nameKey(cells[spec.name] ?? ''),
-          pedText: cells[spec.ped] ?? '', page, blockIndex,
-        });
-      }
-      return true;
+      if (qualifies(spec)) return { cells: rows[headerIndex], spec, firstData: headerIndex + 1 };
     }
-    return false;
+    for (let headerIndex = 0; headerIndex < limit && headerIndex + 1 < rows.length; headerIndex += 1) {
+      const top = rows[headerIndex];
+      const bottom = rows[headerIndex + 1];
+      if (top.length !== bottom.length) continue;
+      if (bottom.some(cell => /[:\d]/.test(cell) || cell.split(/\s+/).filter(Boolean).length > 3)) continue;
+      const cells = top.map((cell, index) => [cell, bottom[index]].filter(Boolean).join(' '));
+      const spec = specFromRow(cells);
+      if (!qualifies(spec) || spec.name === null || classifyLabel(cells[spec.name])?.kind !== 'name') continue;
+      return { cells, spec, firstData: headerIndex + 2 };
+    }
+    return null;
+  }
+
+  // The declared-PED cell wins; when it is empty or generic, the "Loading Reason" cell is read, but only when it is a pre-existing
+  // disease loading line ("Premium Loading:10%" is not). The Exclusion column is never read: an exclusion is not a declared condition.
+  function readMedicalTable(rows, page, blockIndex) {
+    const header = medicalHeaderOf(rows);
+    if (!header) return false;
+    const { spec, cells: headerCells, firstData } = header;
+    const loadingIndex = headerCells.findIndex(cell => wordsOf(normalizeLabel(cell)).includes('loading'));
+    for (const cells of rows.slice(firstData)) {
+      const number = spec.number === null ? '' : (cells[spec.number] ?? '').trim();
+      const printedName = spec.name === null ? '' : (cells[spec.name] ?? '');
+      // A plan-name stub row ("s" under "OptimaSecurePlu") has no person on it.
+      if (spec.name !== null && !looksLikeName(printedName) && !/^\d{1,3}$/.test(number)) continue;
+      let pedText = stripPedPrefix(cells[spec.ped] ?? '').trim();
+      if (!pedText || isGenericPed(pedText)) {
+        const loading = loadingIndex === -1 ? '' : (cells[loadingIndex] ?? '');
+        pedText = PED_LOADING_LINE.test(loading) ? stripPedPrefix(loading).trim() : '';
+      }
+      medical.push({
+        memberNumber: /^\d{1,3}$/.test(number) ? String(Number(number)) : null,
+        nameKey: spec.name === null ? null : nameKey(printedName),
+        pedText, page, blockIndex,
+      });
+    }
+    return true;
   }
 
   function processTable(rows, page, blockIndex) {
@@ -466,6 +502,9 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
   }
 
   function processKeyValue(key, value, page, blockIndex, lineIndex) {
+    // A schedule line "<plan> <NAME> Pre Existing Disease Loading:<condition>" has the name inside the key, so it belongs to no record;
+    // it is kept aside and attached to the one member whose name it prints. It changes neither the section nor the open record.
+    if (!kvRecord && PED_LOADING_LINE.test(`${key}:`) && value.trim()) { pedLines.push({ keyText: key, value: value.trim() }); return; }
     // "Nominee Details:" is a heading that happens to end in a colon: the key names a party and nothing follows it on the line,
     // so it guards the next table and key-value lines exactly like the same heading without the colon.
     const headingParty = value.trim() === '' ? partyOfBlankKey(key) : null;
@@ -552,8 +591,30 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
   let rows = [...merged.values()];
   if (rows.length > MAX_MEMBERS) { rows = rows.slice(0, MAX_MEMBERS); warnings.add('member_limit_reached'); }
 
-  // A separate medical-history table is matched by member number (or by name), never by row order.
+  // A text line that prints a member's name before "Pre Existing Disease" attaches to that one member; no match or 2+ matches drops it.
+  for (const { keyText, value } of pedLines) {
+    const label = normalizeLabel(keyText);
+    const cut = label.search(/pre ?existing/);
+    const before = ` ${cut === -1 ? label : label.slice(0, cut)} `;
+    const hits = rows.filter(row => { const key = nameKey(row.printedName); return wordsOf(key).length >= 2 && before.includes(` ${key} `); });
+    if (hits.length === 1) hits[0].pedText = [hits[0].pedText, value].filter(Boolean).join('; ');
+  }
+
+  // The annexure adds detail by exact name only, and only when the name is unique among the members.
+  for (const { nameKey: annexureName, details } of readAnnexureConditions(pages)) {
+    const hits = rows.filter(row => nameKey(row.printedName) === annexureName);
+    if (hits.length === 1 && !hits[0].details) hits[0].details = details;
+  }
+
+  // A separate medical-history table is matched by member number (or by name), never by row order. A member printed on several rows
+  // has the rows joined first.
+  const medicalByPerson = [];
   for (const entry of medical) {
+    const same = medicalByPerson.find(item => (entry.memberNumber !== null && item.memberNumber === entry.memberNumber) || (entry.nameKey && item.nameKey === entry.nameKey));
+    if (same) same.pedText = [same.pedText, entry.pedText].filter(Boolean).join('; ');
+    else medicalByPerson.push({ ...entry });
+  }
+  for (const entry of medicalByPerson) {
     const target = rows.find(row => !row.pedMatched && (
       (entry.memberNumber !== null && row.memberNumber === entry.memberNumber)
       || (entry.nameKey && nameKey(row.printedName) === entry.nameKey)));
@@ -561,7 +622,13 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
   }
 
   const members = rows.map(row => {
-    const { ids, raw } = parseListedConditions(row.pedText);
+    let { ids, raw } = parseListedConditions(row.pedText);
+    const details = row.details ?? [];
+    // The annexure says "Pre Existing Disease" outright, so with no condition printed elsewhere each described item is a reading.
+    if (!raw.length && details.length) {
+      raw = details.map(detail => detail.text || detail.code);
+      ids = [...new Set(raw.flatMap(conditionIdsOf))];
+    }
     return {
       rowKey: row.rowKey,
       printedName: row.printedName,
@@ -569,6 +636,7 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
       relation: mapPrintedRelation(row.relationPrinted),
       listedConditions: ids,
       listedConditionsRaw: raw,
+      listedConditionsDetails: details,
       insuredSince: parseScheduleDate(row.sinceText),
       ageBand: ageBandOf(row.ageText, row.dobText, now),
       page: row.page,
