@@ -509,7 +509,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // Verdict switch, exactly "true": code-owned Yes. / No. / Depends lead on coverage yes/no answers. Anything else is off, byte for byte.
   const verdictOn = () => env.CHAT_VERDICT_ENABLED === 'true';
   // #503: code-written claim-route card (which cover to claim, or claim versus cash). Off unless exactly 'true'; off is byte-identical to before.
-  const claimRouteOn = () => env.CHAT_CLAIM_ROUTE_ENABLED === 'true';
+  // #504: or on for a household listed in CHAT_CLAIM_ROUTE_HOUSEHOLDS (comma-separated ids, exact match after trim; unset or empty lists none).
+  const claimRouteHouseholds = () => new Set(String(env.CHAT_CLAIM_ROUTE_HOUSEHOLDS ?? '').split(',').map(id => id.trim()).filter(Boolean));
+  const claimRouteOn = householdId => env.CHAT_CLAIM_ROUTE_ENABLED === 'true' || (typeof householdId === 'string' && claimRouteHouseholds().has(householdId));
   // EXCL9: code-read Yes / No from one printed wording clause (clause-verdict.js). Needs the verdict switch too. Off unless exactly 'true'; off is byte-identical.
   const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
   // dep-contact: the insurer contact card on a Depends answer. Off unless exactly "true"; off, every card is byte-identical to before.
@@ -1348,7 +1350,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // from, office or personal?" is a route question that product advice would otherwise refuse. Every other decline must still be clear (same rule as
             // memberEligible). The raw claim-decision predicate is used, never the S2 lift: an insurer-outcome ask keeps its decline.
             const routeSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); const kind = scopeDecline(stripped); return (kind !== null && kind !== 'product_advice') || SAFE_TO_STOP_ASK.test(stripped) || ROUTE_MEDICINE_ASK.test(stripped) || ROUTE_TREATMENT_DECISION.test(stripped); };
-            const claimRouteEligible = text => claimRouteOn() && mayReadFacts && membersLoaded && procedure === null && isClaimRouteQuestion(text) && !routeSmuggled(text)
+            const claimRouteEligible = text => claimRouteOn(householdId) && mayReadFacts && membersLoaded && procedure === null && isClaimRouteQuestion(text) && !routeSmuggled(text)
               && !isRegistryIdQuestion(text) && !isClaimDecisionQuestion(text) && !isPersonalDataQuestion(text)
               && (scopeDecline(text) === null || scopeDecline(text) === 'product_advice') && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text);
             if (memoryAnswer === null && (claimRouteInputs || (holdingMemberRepository && getDeclarations)) && claimRouteEligible(declineMessage)) {

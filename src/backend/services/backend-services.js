@@ -228,7 +228,7 @@ export function createBackendServices(database, options = {}) {
   const reviewedTerms = new ReviewedTermsRepository(database, { clock: options.clock });
   const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, reviewedTerms, fssLinks: fssHandoffs, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, insurerContactLookup: { forHolding: args => holdingContactLookup.forHolding(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock, limitStore, analytics,
     // #501/#503 R19: the claim-route card reads the owner's stored claim answers through this port; built below, after its stores (same late-binding
-    // closure as householdMemory). Used only under CHAT_CLAIM_ROUTE_ENABLED exactly "true".
+    // closure as householdMemory). Used only under CHAT_CLAIM_ROUTE_ENABLED exactly "true". Or for a household listed in CHAT_CLAIM_ROUTE_HOUSEHOLDS (#504).
     claimRouteInputs: { load: args => claimRoutePort.load(args) } });
   const chatTurnRecovery = createChatTurnRecovery({ chatRepository, env });
   // Adult attestation (B21). Recording is always on. Enforcement is off unless the flag is exactly "true", so with the flag unset every
