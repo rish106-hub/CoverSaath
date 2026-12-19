@@ -413,6 +413,19 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
     return null;
   }
 
+  // #749: some schedules split the loading line over two cells of the same row: "Pre Existing Disease" in the Exclusion cell and
+  // "Loading:X" in the Loading Reason cell. The plain "Loading:X" cell is read only when another cell of that row (not the name)
+  // is exactly a generic pre-existing-disease marker, and X has no digit or percent sign, so "Loading:25%" stays a premium loading.
+  // The Exclusion cell is only the marker here; its text is never read as a condition.
+  function isSplitPedLoading(cells, loadingIndex, nameIndex) {
+    if (loadingIndex === -1) return false;
+    const loading = cells[loadingIndex] ?? '';
+    const match = /^\s*loading\s*[:：]\s*(.*)$/i.exec(loading);
+    if (!match || !match[1].trim() || /[\d%]/.test(match[1])) return false;
+    return cells.some((cell, index) => index !== loadingIndex && index !== nameIndex
+      && /pre[\s-]?existing/i.test(cell ?? '') && isGenericPed(cell));
+  }
+
   // The declared-PED cell wins; when it is empty or generic, the "Loading Reason" cell is read, but only when it is a pre-existing
   // disease loading line ("Premium Loading:10%" is not). The Exclusion column is never read: an exclusion is not a declared condition.
   function readMedicalTable(rows, page, blockIndex) {
@@ -428,7 +441,7 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
       let pedText = stripPedPrefix(cells[spec.ped] ?? '').trim();
       if (!pedText || isGenericPed(pedText)) {
         const loading = loadingIndex === -1 ? '' : (cells[loadingIndex] ?? '');
-        pedText = PED_LOADING_LINE.test(loading) ? stripPedPrefix(loading).trim() : '';
+        pedText = PED_LOADING_LINE.test(loading) || isSplitPedLoading(cells, loadingIndex, spec.name) ? stripPedPrefix(loading).trim() : '';
       }
       medical.push({
         memberNumber: /^\d{1,3}$/.test(number) ? String(Number(number)) : null,

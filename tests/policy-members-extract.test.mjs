@@ -469,6 +469,41 @@ test('I504 E10 E11 E12 E13 exclusions, premium loadings, generic and empty cells
   for (const cells of cases) assert.deepEqual(rawOf(extractInsuredMembers(pagesOf(table([PED_HEADER, cells]))), 'MIRA RAO'), [], cells.join('|'));
 });
 
+// #749: the real schedule shape puts "Pre Existing Disease" in the Exclusion cell and "Loading:X" in the Loading Reason cell.
+const splitRow = (name, loading, exclusion = 'Pre Existing Disease') => ['Plan A', name, exclusion, loading, ''];
+
+test('I749 S1 a split loading line (PED in Exclusion, Loading:X in Loading Reason) reads X, one-row and wrapped header', () => {
+  const one = extractInsuredMembers(pagesOf(table([PED_HEADER, splitRow('ANITA RAO', 'Loading:Glimmerosis'), splitRow('VIKRAM RAO', 'Loading:Diabetes')])));
+  assert.deepEqual(rawOf(one, 'ANITA RAO'), ['Glimmerosis']);
+  assert.deepEqual(one.members.find(member => member.printedName === 'VIKRAM RAO').listedConditions, ['diabetes']);
+  assert.deepEqual(rawOf(one, 'MIRA RAO'), []);
+  assert.deepEqual(one.warnings, []);
+  const wrapped = extractInsuredMembers(pagesOf(table([...WRAPPED_HEADER, splitRow('VIKRAM RAO', 'Loading : Fernitis')])));
+  assert.deepEqual(rawOf(wrapped, 'VIKRAM RAO'), ['Fernitis']);
+  const hyphen = extractInsuredMembers(pagesOf(table([PED_HEADER, splitRow('ANITA RAO', 'Loading:Fernitis', 'Pre-existing Diseases')])));
+  assert.deepEqual(rawOf(hyphen, 'ANITA RAO'), ['Fernitis']);
+});
+
+test('I749 S2 must-not-read: a plain Loading:X without a PED marker, a numeric loading, NIL, or a named exclusion adds nothing', () => {
+  const cases = [
+    splitRow('MIRA RAO', 'Loading:Fernitis', ''),
+    splitRow('MIRA RAO', 'Loading:25%'),
+    splitRow('MIRA RAO', 'Loading:10'),
+    splitRow('MIRA RAO', 'Loading:NIL'),
+    splitRow('MIRA RAO', 'Loading:'),
+    splitRow('MIRA RAO', 'Loading:Fernitis', 'Exclusion:Tolbin'),
+    splitRow('MIRA RAO', 'Loading:Fernitis', 'Pre Existing Disease Waiver'),
+    splitRow('MIRA RAO', 'Premium Loading:Fernitis'),
+    splitRow('MIRA RAO', 'Age Loading'),
+  ];
+  for (const cells of cases) assert.deepEqual(rawOf(extractInsuredMembers(pagesOf(table([PED_HEADER, cells]))), 'MIRA RAO'), [], cells.join('|'));
+});
+
+test('I749 S3 the declared-PED cell still wins over a split loading line', () => {
+  const result = extractInsuredMembers(pagesOf(table([PED_HEADER, ['Plan A', 'ANITA RAO', 'Pre Existing Disease', 'Loading:Fernitis', 'Glimmerosis']])));
+  assert.deepEqual(rawOf(result, 'ANITA RAO'), ['Glimmerosis']);
+});
+
 test('I504 E17 a member-table PED text wins over the special-conditions table', () => {
   const memberTable = table([['Name', 'Relation', 'Pre-existing disease'], ['ANITA RAO', 'Self', 'Asthma']]);
   const result = extractInsuredMembers([{ page: 1, blocks: [memberTable, table([PED_HEADER, loadingRow('ANITA RAO', 'Fernitis')])] }]);
