@@ -208,3 +208,50 @@ test('R18 precedence: with admission focus on, the F1 reviewed text wins over th
   assertFires(reply);
   assert.doesNotMatch(reply.answer, /24 months/);
 });
+
+// F2b (C08): a named procedure on the printed specified-wait list, a held wait and a policy start date give a Depends lead with the covered-from date,
+// never a clarify card. Synthetic data only. Today in this harness is 2026-12-05.
+const F2_QUESTION = 'Knee replacement next month, covered?';
+const SPEC_PAGES = withPage(withPage(R1_PAGES, 6, 'c. Joint replacement due to degenerative condition'), 9, JOINT_FLOOR_LINE);
+const startFact = iso => ({ factKey: 'start_date', value: { iso } });
+const SPEC_LEAD = /^Depends - check with your insurer\. Not yet: joint replacement is on your plan's list of named procedures with a waiting period of 24 months\. Counted from your policy start date, cover for it starts on 1 Dec 2028, unless the treatment is needed because of an accident\./;
+const assertNoSpecLead = reply => { assert.doesNotMatch(reply.answer, /Not yet: /); };
+
+test('S1 fires: printed row + held 730-day wait + policy start gives a Depends lead with the covered-from date and the row shown', async () => {
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], answer: () => ({ answer: 'x', pick: /nothing/i }) }, F2_QUESTION);
+  assert.match(reply.answer, SPEC_LEAD);
+  assert.equal(reply.status, 'evidence_found');
+  assert.equal(reply.clarifications ?? null, null);
+  assert.ok(reply.sources.some(source => source.page === 6 && /Joint replacement/.test(source.quote)), 'printed row shown');
+});
+
+test('S2 no lead: an accident in the question keeps today\'s answer', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')] }, 'Knee replacement after an accident, covered?'));
+});
+
+test('S3 no lead: an explicit year in the question keeps today\'s answer', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')] }, 'Knee replacement in 2029, covered?'));
+});
+
+test('S4 no lead: a tier split on the held page keeps today\'s answer', async () => {
+  const pages = withPage(SPEC_PAGES, 5, 'Specific conditions are excluded until the expiry of 24/36 months from the policy start date.');
+  assertNoSpecLead(await run({ pages, ownFacts: [startFact('2026-12-01')] }, F2_QUESTION));
+});
+
+test('S5 no lead: the condition is not a printed list row', async () => {
+  const pages = withPage(SPEC_PAGES, 6, 'Knee braces are listed in the annexure of non-payable items');
+  assertNoSpecLead(await run({ pages, ownFacts: [startFact('2026-12-01')] }, F2_QUESTION));
+});
+
+test('S6 no lead: no start date is held', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES }, F2_QUESTION));
+});
+
+test('S7 no lead: cover starts within the no-lead window', async () => {
+  // 730 days from 2025-01-10 is 2027-01-10, 36 days after today.
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2025-01-10')] }, F2_QUESTION));
+});
+
+test('S8 no lead: the question is not a coverage ask', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')] }, 'Is there a waiting period for knee replacement?'));
+});

@@ -525,6 +525,37 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   };
 }
 
+/**
+ * F2b (C08): a named procedure on the insurer's printed specified-wait list, with a held specific-disease wait and a start date, gets a Depends lead
+ * that states the covered-from date. Pure. The caller proves the printed list row, the single holding and the question shape before calling.
+ * Why it is here: this module is the only producer of `fact_verdict:` rule results, so the date in the text rides on a rule result the guard accepts.
+ * The verdict is always `depends`: a waiting period never gives a code No (accident cover, continuity and later dates can change it).
+ * Returns null when the wait or the start cannot give a future covered-from date; the caller then keeps today's answer.
+ * @param {{label:string, heldFact:object, startIso:string, startBasis:string, today:string}} args
+ */
+export function specifiedWaitVerdict({ label, heldFact, startIso, startBasis, today } = {}) {
+  const days = heldFact?.value?.days;
+  const factId = heldFact?.sourceIds?.[0];
+  if (!SERVED_STATUSES.has(heldFact?.status) || typeof factId !== 'string' || !Number.isInteger(days) || days <= 0) return null;
+  if (typeof label !== 'string' || label === '' || typeof startBasis !== 'string' || startBasis === '' || typeof today !== 'string') return null;
+  const coveredFrom = addWait(startIso, { days, original: heldFact.value.original });
+  const written = monthDay(coveredFrom);
+  if (!coveredFrom || !written || coveredFrom <= today) return null;
+  const printedWait = waitText({ days, original: heldFact.value.original }) ?? `${days} days`;
+  // FOR LEGAL REVIEW
+  const text = `Not yet: ${label} is on your plan's list of named procedures with a waiting period of ${printedWait}. Counted from ${startBasis}, cover for it starts on ${written}, unless the treatment is needed because of an accident.`;
+  return {
+    coveredFrom,
+    text,
+    ruleResult: {
+      ruleResultId: `fact_verdict:spec_wait:${factId}`,
+      verdict: 'depends',
+      values: [{ kind: 'duration', days }, { kind: 'date', iso: coveredFrom }],
+      inputs: [{ factId, status: heldFact.status, tier: heldFact.sourceTier }],
+    },
+  };
+}
+
 // The source sentence, chosen by the status and tier of the first input (FOR LEGAL REVIEW).
 function sourceSentence(fact, ownPages, leadPage, unconfirmed = false) {
   const withPage = (text, page) => (Number.isInteger(page) && page >= 1 ? `${text}, page ${page}` : text);

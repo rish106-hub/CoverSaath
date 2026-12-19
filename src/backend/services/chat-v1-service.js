@@ -40,13 +40,14 @@ import { scheduleNotCoveredRow } from '../../features/insurance-rules/schedule-r
 import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
-import { factVerdict } from '../../features/insurance-rules/fact-verdict.js';
+import { factVerdict, specifiedWaitVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
 import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
 import { PED_BLOCK_HEADING, buildPedContext } from './ped-context.js';
 import { ADMISSION_LEAD, INPATIENT_LINE, INPATIENT_QUERY, admissionIllnessWords, isAdmissionCoverageAsk } from '../../features/insurance-rules/admission-focus.js';
-import { askedListedCondition, conditionListRow, listedConditionWait, listedWaitLead, waitTierLine } from '../../features/insurance-rules/listed-wait.js';
+import { askedListedCondition, listedConditionWait, listedWaitLead, printedListedWaitRow } from '../../features/insurance-rules/listed-wait.js';
+import { PED_NO_LEAD_MIN_DAYS, pedNoLeadBlocked } from '../../features/insurance-rules/ped-lead.js';
 import { copayEntryAge, isLimitAsk, limitCapYes, limitDependsReason, roomRentNoLimit, voluntaryCopayNo } from '../../features/insurance-rules/limit-depends.js';
 import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '../../features/insurance-rules/over-cap.js';
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
@@ -1852,13 +1853,51 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause }];
               }
             }
+            // F2b (C08): a named procedure on the printed specified-wait list, one held specific-disease wait and a start date give a Depends lead with the covered-from
+            // date (never a clarify card). Every gate below must hold; any doubt leaves today's answer. The verdict is only ever `depends`: a waiting period never gives a code No.
+            let specLead = null;
+            let specLeadRow = null;
+            let specLeadFact = null;
+            const specCondition = COVERAGE_ASK.test(declineMessage) ? askedListedCondition(declineMessage) : null;
+            const specHeld = specCondition ? context.facts.find(fact => fact.factKey === 'waiting_specific' && ['extracted_unverified', 'reviewed_reference', 'user_confirmed'].includes(fact.status) && typeof fact.sourceIds?.[0] === 'string') : null;
+            const specHeldPage = specHeld ? context.places.get(specHeld.sourceIds[0])?.page : null;
+            if (specCondition && specHeld && Number.isInteger(specHeldPage) && !codeVerdict && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
+              && context.holdingIds.length === 1 && !(pedContext?.leadLines?.length > 0) && !conflictKeys.has('waiting_specific') && !pedNoLeadBlocked(declineMessage, [specCondition.label, ...specCondition.asked])) {
+              const todayIso = clock().toISOString().slice(0, 10);
+              // Start date: the one named member's confirmed insured-since date (continuity), else the policy start. A named person whose row cannot be read gives no lead,
+              // because the policy start could then overstate the wait (continuity from an earlier policy would end it sooner).
+              let startIso = null; let startBasis = null;
+              const personNamed = resolved.hits.length > 0 || resolved.ambiguous;
+              if (personNamed) {
+                const [onlyHit] = resolved.hits;
+                if (membersLoaded && holdingMemberRepository && !resolved.ambiguous && resolved.hits.length === 1 && typeof onlyHit.memberId === 'string') {
+                  try {
+                    const { members: holdingRows } = await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId: context.holdingIds[0] });
+                    const memberRow = holdingRows.find(row => row?.state === 'confirmed' && row.memberId === onlyHit.memberId && typeof row.insuredSince === 'string');
+                    if (memberRow) { startIso = memberRow.insuredSince; startBasis = `${labelOfRelation(onlyHit.relation)}'s insured-since date`; }
+                  } catch { startIso = null; }
+                }
+              } else {
+                const servedFact = key => context.facts.find(fact => fact.factKey === key && ['extracted_unverified', 'reviewed_reference', 'user_confirmed'].includes(fact.status) && typeof fact.sourceIds?.[0] === 'string');
+                const startFact = servedFact('start_date');
+                const periodFact = servedFact('policy_period');
+                startIso = (typeof startFact?.value?.iso === 'string' ? startFact.value.iso : null) ?? (typeof periodFact?.value?.startIso === 'string' ? periodFact.value.startIso : null);
+                startBasis = startIso ? 'your policy start date' : null;
+              }
+              const candidate = startIso ? specifiedWaitVerdict({ label: specCondition.label, heldFact: specHeld, startIso, startBasis, today: todayIso }) : null;
+              const daysToCover = candidate ? (Date.parse(candidate.coveredFrom) - Date.parse(todayIso)) / 86400000 : 0;
+              if (candidate && daysToCover > PED_NO_LEAD_MIN_DAYS) {
+                const { printed, tiers } = await printedListedWaitRow({ insurerWording, householdId, holdingIds: context.holdingIds, condition: specCondition, heldPage: specHeldPage });
+                if (printed && !tiers) { specLead = candidate; specLeadRow = printed; specLeadFact = specHeld; }
+              }
+            }
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
               model = digestAnswer.model;
             } else {
-              model = !codeVerdict && !scheduleRowHit && !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+              model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await (stage('model'), modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded })) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
@@ -1930,17 +1969,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const held = deterministicBase.usedFacts.find(fact => fact.factKey === 'waiting_specific' && ['reviewed_reference', 'user_confirmed'].includes(fact.status));
                 const heldPage = held ? context.places.get(held.sourceIds[0])?.page : null;
                 if (condition && held && Number.isInteger(heldPage)) {
-                  const printed = (await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: condition.label, rawQuestion: condition.label, limit: 10, mode: 'ranked' }))
-                    .find(item => condition.pattern.test(item.line) && conditionListRow(item.line) && !item.conditional && !item.excluded && (item.page === heldPage || item.page === heldPage + 1));
-                  // P1 tier guard: a list split into tiers ("24/36 months", "ii. 36 Months waiting period") on the held page or the next one means one held
+                  // P1 tier guard (inside the helper): a list split into tiers ("24/36 months", "ii. 36 Months waiting period") on the held page or the next one means one held
                   // wait may not apply to this row, so code keeps the not-found text.
-                  const tiers = printed ? (await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: 'months waiting period', rawQuestion: 'months waiting period', limit: 20, mode: 'ranked' }))
-                    .some(item => (item.page === heldPage || item.page === heldPage + 1) && waitTierLine(item.line)) : false;
+                  const { printed, tiers } = await printedListedWaitRow({ insurerWording, householdId, holdingIds: context.holdingIds, condition, heldPage });
                   if (printed && !tiers) {
                     text = `${listedWaitLead(condition.label)}\n\n${deterministicBase.text}`; usedFacts = deterministicBase.usedFacts; declinedAfterUnknown = false;
                     insurerLines = [printed]; showInsurerDeterministic = true;
                   }
                 }
+              }
+              // F2b: the code specified-wait lead replaces the body; the printed list row is the wording evidence (as P1 shows it).
+              if (specLead) {
+                text = specLead.text; usedFacts = [specLeadFact]; insurerLines = [specLeadRow]; showInsurerDeterministic = true;
+                status = 'evidence_found'; answerSource = 'deterministic';
               }
               // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
               // The own-and-insurer source line is used because the answer rests on the person's own facts as well as the wording.
@@ -2171,6 +2212,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const clauseRule = clauseHit ? { ruleResultId: `clause_verdict:${createHash('sha256').update(clauseHit.clause).digest('hex').slice(0, 16)}`, verdict: clauseHit.verdict, ...(clauseHit.limit ? { limit: clauseHit.limit } : {}), values: [],
                 inputs: [{ ...(clauseHit.factId ? { factId: clauseHit.factId } : {}), tier: clauseHit.tier, status: 'extracted_unverified', basis: 'printed_clause', page: clauseHit.page, anchor: clauseHit.anchor, clause: clauseHit.clause }] } : null;
               const verdictRules = codeVerdict ? [codeVerdict.ruleResult] : clauseRule ? [clauseRule]
+                : specLead && !clauseRule ? [specLead.ruleResult]
                 : (verdictAsk || limitDepends) && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
               // A fixed decline reply (holdingLines) never gets the case line.
               const caseAnswer = caseQuestion && holdingLines.length === 0;
@@ -2200,7 +2242,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // #736: a plain PED question whose lines are all still inside their wait gets a code reason body with the covered-from date, never a not-found or a clarify ask.
               // A code or printed-clause No keeps its own body (the PED turn rule is then not used, as below).
               const pedLead = pedContext?.leadLines?.length > 0 && !digestAnswer && (codeVerdict?.ruleResult ?? clauseRule)?.verdict !== 'not_covered';
-              const shouldClarify = !pedLead && clarifyOn() && gateway?.enabled && membersLoaded && holdingLines.length === 0 && memoryAnswer === null
+              const shouldClarify = !pedLead && !specLead && clarifyOn() && gateway?.enabled && membersLoaded && holdingLines.length === 0 && memoryAnswer === null
                 && !digestAnswer && intent !== 'procedure_planning' && !codeVerdict && !factsAnswerAll
                 && !(clauseHit && (clauseHit.verdict === 'covered' || clauseHit.verdict === 'not_covered'))
                 && (modelSaidUnknown || caseIrrelevant || nothingRelevant || (caseAnswer && checklist !== null))
@@ -2250,7 +2292,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const pedLeadFacts = await Promise.all(pedLeadFactRows.map(fact => factEvidenceOf(fact)));
               // The saved facts_used must match the facts the card shows (#743); a guard drop below resets it with the card.
               if (pedLead) usedFacts = pedLeadFactRows;
-              const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule);
+              const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead);
               const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
               if (!guarded.released && clarifications) {
@@ -2274,7 +2316,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (withContact) guarded = withContact;
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if ((verdictAsk || caseAnswer || limitDepends || clauseRule) && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
