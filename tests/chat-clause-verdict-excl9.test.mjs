@@ -172,3 +172,41 @@ test('T1.4: a page that merged an Excl09 and an Excl18 clause gives no code verd
     assert.ok(!/professional/i.test(got.reply) || got.verdict !== 'not_covered', `${question}: ${flat(got.reply)}`);
   }
 });
+
+// C05 (F3): the person's own schedule row "Cumulative Bonus: Not Covered" answers the bonus question with No and shows the row.
+// Synthetic insurer wording page (the generic "10% or 25%" text that used to win with a Depends) and a synthetic own schedule clause.
+const GENERIC_BONUS_PAGE = { pageNumber: 11, text: 'Cumulative Bonus: Base sum insured is increased by 10% or 25% for each claim free year, subject to a maximum of 100% of the base sum insured regardless of claims.' };
+const BONUS_ROW_CLAUSE = { clauseId: 'clause-bonus-row', page: 2, kind: 'schedule', text: 'Cumulative Bonus: Not Covered' };
+const askBonus = ({ ownClauses = [], holdingIds = null, env = ON, question = 'Do I get a no-claim bonus?' } = {}) => {
+  const chat = tree.createChat({ pages: [GENERIC_BONUS_PAGE], ownFacts: [], ownClauses, env, holdingIds });
+  return chat.ask(question).then(r => ({ verdict: r.answer?.card?.verdict ?? null, rule: r.answer?.card?.ruleResultId ?? null, reply: String(r.answer?.answer ?? ''), card: r.answer?.card }));
+};
+
+test('C05: an own schedule "Cumulative Bonus: Not Covered" row gives a not_covered card that shows the row', async () => {
+  const got = await askBonus({ ownClauses: [BONUS_ROW_CLAUSE] });
+  assert.equal(got.verdict, 'not_covered', flat(got.reply));
+  assert.ok(got.rule.startsWith('clause_verdict:'), got.rule);
+  assert.ok(got.reply.includes('Cumulative Bonus: Not Covered'), flat(got.reply));
+  assert.ok(!/10% or 25%/.test(got.reply), flat(got.reply));
+});
+
+test('C05: the same question without the schedule row keeps today\'s Depends', async () => {
+  const got = await askBonus({ ownClauses: [] });
+  assert.equal(got.verdict, 'depends', flat(got.reply));
+  assert.ok(!String(got.rule).startsWith('clause_verdict:'), got.rule);
+});
+
+test('C05: a schedule row that prints a percentage keeps today\'s answer', async () => {
+  const got = await askBonus({ ownClauses: [{ ...BONUS_ROW_CLAUSE, text: 'Cumulative Bonus: 10% per year, max 100%' }] });
+  assert.notEqual(got.verdict, 'not_covered', flat(got.reply));
+});
+
+test('C05: two holdings keep today\'s answer', async () => {
+  const got = await askBonus({ ownClauses: [BONUS_ROW_CLAUSE], holdingIds: ['holding-a', 'holding-b'] });
+  assert.notEqual(got.verdict, 'not_covered', flat(got.reply));
+});
+
+test('C05: a bonus-protection question (other topic) keeps today\'s answer', async () => {
+  const got = await askBonus({ ownClauses: [{ ...BONUS_ROW_CLAUSE, text: 'No claim bonus protection: Not Covered' }], question: 'Is there no-claim bonus protection?' });
+  assert.notEqual(got.verdict, 'not_covered', flat(got.reply));
+});

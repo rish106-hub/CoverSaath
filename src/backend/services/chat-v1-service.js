@@ -36,6 +36,7 @@ import { ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ASK_FOLLOWUP_LABEL, SHOW
 import { displayQuote, quoteAround } from '../../features/insurance-rules/quote-window.js';
 import { polarityLine } from '../../features/insurance-rules/yes-no-polarity.js';
 import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js';
+import { scheduleNotCoveredRow } from '../../features/insurance-rules/schedule-row-verdict.js';
 import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
@@ -1838,13 +1839,26 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }
             const codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
               ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds }) : null;
+            // C05: the person's own schedule prints "Cumulative Bonus: Not Covered" (the extractor stores no fact for it), so that printed row answers a bonus
+            // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
+            // must not settle this one. WHY the fact check: an own bonus fact above zero next to a "Not Covered" row is two readings of the page, and code does not pick.
+            let scheduleRowHit = null;
+            if (verdictAsk && !codeVerdict && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer && intent !== 'procedure_planning'
+              && context.holdingIds.length === 1 && primaryKeys.length > 0 && primaryKeys.every(key => key.startsWith('ncb_'))
+              && !context.facts.some(fact => fact.factKey.startsWith('ncb_') && fact.sourceTier === 'own_pdf' && fact.value?.bp > 0)) {
+              scheduleRowHit = scheduleNotCoveredRow({ topic: 'bonus', clauses: await keywordClauses({ householdId, documents: context.documents, message: 'cumulative bonus no claim bonus' }) });
+              if (scheduleRowHit) {
+                // The row is the wording evidence the card shows (guard C9 needs the shown clause to contain the row), so it replaces the keyword picks.
+                clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause }];
+              }
+            }
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
               model = digestAnswer.model;
             } else {
-              model = !codeVerdict && !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+              model = !codeVerdict && !scheduleRowHit && !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await (stage('model'), modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded })) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
@@ -1858,7 +1872,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // A procedure turn with plan checks answers from the planner; the insurer's wording is added after it, never in place of it.
               const planKept = intent === 'procedure_planning' && (plan?.checks.length ?? 0) > 0;
               const modelSaidUnknown = model?.failed === 'model_unknown' && (model.calls ?? 0) > 0;
-              let showInsurerDeterministic = insurerLines.length > 0 && ownEmpty && (!modelSaidUnknown || intent === 'procedure_planning');
+              let showInsurerDeterministic = !scheduleRowHit && insurerLines.length > 0 && ownEmpty && (!modelSaidUnknown || intent === 'procedure_planning');
               text = showInsurerDeterministic ? insurerDeterministic.text : deterministicBase.text;
               answerSource = 'deterministic';
               usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
@@ -2137,6 +2151,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (!clauseHit && voluntaryCopayHit && status === 'evidence_found') {
                 clauseHit = voluntaryCopayHit;
               }
+              // Seeded after the EXCL9 block above: that block has no `!clauseHit` guard and would overwrite an earlier hit with its own (null) result.
+              if (!clauseHit && scheduleRowHit) clauseHit = scheduleRowHit;
               if (clauseHit) {
                 // REV404 F3: on the model path the body is always code's: the reason, then the printed clause the verdict was read from. Model text never sits
                 // under a code verdict (an obeyed injection in any wording cannot reach the card).
