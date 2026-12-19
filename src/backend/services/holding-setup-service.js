@@ -19,6 +19,7 @@ import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { findCollectionGrant, requireCollectionGrant } from '../repositories/holdings-common.js';
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
+import { waitText } from '../../features/insurance-rules/ped-waiting.js';
 import { proposeMatches } from '../../features/policy-members/index.js';
 import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, checkSetupAnswer, describeStep, displayNameCase, encodeDisputes, nextStep, setupRevision, waitDurationText } from '../../features/holding-setup/index.js';
 import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, OTHER_CONDITIONS_FLAG, RELATION_LABELS, SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
@@ -63,15 +64,18 @@ const USABLE_FACT_STATUSES = new Set(['extracted_unverified', 'user_confirmed', 
 const GRANT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
 const BODY_KEYS = ['step', 'answers', 'inputKind', 'ifMatch', 'consentGrantId'];
 
+const waitLengthText = wait => waitText(wait) ?? waitDurationText(wait?.days);
+
 // FOR LEGAL REVIEW.
 const READY_WORDING = Object.freeze({
   listedInPolicy: 'listed in your policy',
   listedDisputed: 'listed in your policy, you said it does not apply',
   declaredByYou: 'you told us',
   notDeclaredToInsurer: 'not declared to the insurer',
-  pedWait: (days, coveredFrom) => (waitDurationText(days) ? `waiting period for existing conditions: ${waitDurationText(days)}, covered from ${coveredFrom}` : `covered from ${coveredFrom}`),
+  // `wait` is { days, original? }: the printed unit when the fact kept one, else the day count worded by waitDurationText.
+  pedWait: (wait, coveredFrom) => (waitLengthText(wait) ? `waiting period for existing conditions: ${waitLengthText(wait)}, covered from ${coveredFrom}` : `covered from ${coveredFrom}`),
   pedUnknown: 'waiting period cannot be worked out yet',
-  pedDepends: days => (waitDurationText(days) ? `if the insurer has it on record, waiting period for existing conditions: ${waitDurationText(days)}` : 'waiting period depends on what the insurer has on record'),
+  pedDepends: wait => (waitLengthText(wait) ? `if the insurer has it on record, waiting period for existing conditions: ${waitLengthText(wait)}` : 'waiting period depends on what the insurer has on record'),
   noConditions: 'no conditions declared',
 });
 
@@ -115,8 +119,9 @@ export function readySummary({ state, waitingPed, coverStart, today }) {
         declaration: { declaredToInsurer: declaration.declaredToInsurer, listed: declaration.listed, declarationId: declaration.declarationId, disputedListed: declaration.disputedListed === true },
       });
       const days = ped.values.find(value => value.kind === 'duration_days')?.value ?? null;
-      const pedText = ped.coveredFrom ? READY_WORDING.pedWait(days, formatDay(ped.coveredFrom))
-        : ped.state === 'conflicting' ? READY_WORDING.pedDepends(days)
+      const pedWait = days === null ? null : { days, original: waitingPed?.original };
+      const pedText = ped.coveredFrom ? READY_WORDING.pedWait(pedWait, formatDay(ped.coveredFrom))
+        : ped.state === 'conflicting' ? READY_WORDING.pedDepends(pedWait)
           : ped.state === 'not_declared' ? READY_WORDING.notDeclaredToInsurer : READY_WORDING.pedUnknown;
       const source = declaration.listed ? (declaration.disputedListed === true ? READY_WORDING.listedDisputed : READY_WORDING.listedInPolicy) : READY_WORDING.declaredByYou;
       conditions.push({
@@ -245,7 +250,7 @@ export function createHoldingSetupService({
       const startIso = unwrapped(usableStart)?.iso ?? unwrapped(usablePeriod)?.startIso ?? null;
       const startFact = unwrapped(usableStart)?.iso ? usableStart : usablePeriod;
       return {
-        waitingPed: Number.isInteger(days) ? { days, factId: usableWaiting.sourceIds?.[0] ?? 'waiting_ped', status: usableWaiting.status } : null,
+        waitingPed: Number.isInteger(days) ? { days, ...(Array.isArray(unwrapped(usableWaiting)?.original) ? { original: unwrapped(usableWaiting).original } : {}), factId: usableWaiting.sourceIds?.[0] ?? 'waiting_ped', status: usableWaiting.status } : null,
         coverStart: startIso && startFact ? { date: startIso, factId: startFact.sourceIds?.[0] ?? 'start_date', status: startFact.status } : null,
       };
     } catch {

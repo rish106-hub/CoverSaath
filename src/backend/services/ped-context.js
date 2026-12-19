@@ -13,6 +13,7 @@
 // and never an outcome promise.
 
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
+import { waitText } from '../../features/insurance-rules/ped-waiting.js';
 import { chronicConditionIdsIn, pedUnknownCases } from '../../features/insurance-rules/ped-unknown.js';
 import { conditionLinkedToQuestion } from '../../features/insurance-rules/condition-link.js';
 import { parseListedConditions } from '../../features/policy-members/index.js';
@@ -43,7 +44,7 @@ function policyTermsOf(facts, holdingId, conflictKeys) {
   const start = find('start_date');
   const period = find('policy_period');
   const startIso = start?.value?.iso ?? period?.value?.startIso ?? null;
-  const asDays = fact => (Number.isInteger(fact?.value?.days) && fact.value.days >= 0 ? { days: fact.value.days, factId: fact.sourceIds?.[0], status: fact.status } : null);
+  const asDays = fact => (Number.isInteger(fact?.value?.days) && fact.value.days >= 0 ? { days: fact.value.days, ...(Array.isArray(fact.value.original) ? { original: fact.value.original } : {}), factId: fact.sourceIds?.[0], status: fact.status } : null);
   return {
     waitingPed: asDays(ped),
     waitingInitial: asDays(initial),
@@ -86,10 +87,10 @@ export function conditionsOfMember(memberId, { rows, declarations, disputeFacts 
 }
 
 // Day arithmetic for the unknown case: the member's own insured-since date first, else the holding's cover start.
-function twoCaseText(result) {
+function twoCaseText(result, waitingPed = null) {
   const { startDay, pedEnd, initialEnd, pedDays, initialDays } = result;
   if (startDay === null) {
-    const ped = `the pre-existing disease wait${pedDays !== null ? ` of ${pedDays} days` : ''} applies`;
+    const ped = `the pre-existing disease wait${pedDays !== null ? ` of ${waitText(waitingPed) ?? `${pedDays} days`}` : ''} applies`;
     const initial = `the initial waiting period${initialDays !== null ? ` of ${initialDays} days` : ''} applies`;
     return `If it started before the policy start date, ${ped}. If it started after, ${initial}; other waiting periods in the policy may still apply.`;
   }
@@ -171,11 +172,11 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
     const days = result.values.find(item => item.kind === 'duration_days')?.value;
     const date = formatDay(result.coveredFrom);
     let phrase;
-    if (result.state === 'waiting') phrase = `PED wait ${days} days, covered from ${date}`;
+    if (result.state === 'waiting') phrase = `PED wait ${waitText(terms.waitingPed) ?? `${days} days`}, covered from ${date}`;
     else if (result.state === 'served') phrase = `PED wait ended, covered since ${date}`;
-    else if (result.state === 'conflicting') phrase = Number.isInteger(days) ? `if the insurer has it on record, PED wait ${days} days` : 'waiting period depends on what the insurer has on record';
+    else if (result.state === 'conflicting') phrase = Number.isInteger(days) ? `if the insurer has it on record, PED wait ${waitText(terms.waitingPed) ?? `${days} days`}` : 'waiting period depends on what the insurer has on record';
     else if (result.state === 'not_declared') phrase = 'not declared to the insurer';
-    else if (terms.waitingPed !== null && terms.coverStart === null && typeof row?.insuredSince !== 'string') phrase = `PED wait ${terms.waitingPed.days} days from the policy start date, which was not found`;
+    else if (terms.waitingPed !== null && terms.coverStart === null && typeof row?.insuredSince !== 'string') phrase = `PED wait ${waitText(terms.waitingPed) ?? `${terms.waitingPed.days} days`} from the policy start date, which was not found`;
     else phrase = 'waiting period not found';
     if (condition.disputedFactId !== null) { phrase = `${DISPUTED_PREFIX}${phrase}`; trace.factIds.add(condition.disputedFactId); }
     noteInputs(result);
@@ -194,7 +195,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
     const start = startDate ? { date: startDate, factId: startFact?.factId, status: startFact?.status } : null;
     const result = pedUnknownCases({ waitingPed: terms.waitingPed, waitingInitial: terms.waitingInitial, start, key });
     noteInputs(result);
-    const line = addLine(twoCaseText(result), { holdingId });
+    const line = addLine(twoCaseText(result, terms.waitingPed), { holdingId });
     lineRules.push({ result, asUnknown: asUnknown(result) });
     flags.notServed = true;
     return { line, result };
