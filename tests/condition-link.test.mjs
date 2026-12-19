@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONDITION_FAMILIES, conditionLinkedToQuestion, conditionNamedInQuestion, mentionNegated } from '../src/features/insurance-rules/condition-link.js';
+import { CONDITION_FAMILIES, conditionLinkedToQuestion, conditionNamedInQuestion, mentionNegated, messageNegated } from '../src/features/insurance-rules/condition-link.js';
 
 // 694-T1 rows: a free-text declared condition links to related question words (cataract -> eye operation). Synthetic text only.
 
@@ -81,4 +81,25 @@ test('mentionNegated: negated mentions count, a positive or distant negation doe
   assert.equal(mentionNegated('Slip disc', 'Is slip disc surgery covered for mom?'), false);
   assert.equal(mentionNegated('Slip disc', 'Not sure what the plan wants me to ask, but is slip disc surgery covered?'), false);
   assert.equal(mentionNegated('Slip disc', 'Is back pain covered?'), false);
+});
+
+// Review round 2 (R4 fail safe): any negation word in the question cancels a strict name match, so no wrong No lead can come from a negated mention.
+test('N1-N5: a negation anywhere in the question (English, Hinglish, curly apostrophe) means the condition is not named', () => {
+  for (const message of [
+    "dad doesn't have slip disc, surgery covered?",
+    'Dad never had slip disc, is back surgery covered?',
+    'back pain not related to his slip disc, covered?',
+    'slip disc ki wajah se nahi hai dard',
+    'dad doesn\u2019t have slip disc',
+  ]) {
+    assert.equal(conditionNamedInQuestion('Slip disc', message), false, message);
+    assert.equal(messageNegated(message), true, message);
+  }
+});
+
+test('K1-K3 keep: a plain question names the condition; "no claim bonus" is not a negation', () => {
+  assert.equal(conditionNamedInQuestion('Slip disc', 'Mom needs slip disc surgery, will insurance pay?'), true);
+  assert.equal(conditionNamedInQuestion('Slip disc', 'slip disc surgery covered under no claim bonus plan?'), true);
+  assert.equal(conditionNamedInQuestion('Slip disc', 'slip disc surgery covered under no-claim bonus plan?'), true);
+  assert.equal(messageNegated('Is diabetes treatment for mum covered next month?'), false);
 });

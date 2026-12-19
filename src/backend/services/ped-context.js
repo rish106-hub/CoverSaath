@@ -19,7 +19,7 @@ import { admissionIllnessWords } from '../../features/insurance-rules/admission-
 import { waitText } from '../../features/insurance-rules/ped-waiting.js';
 import { PED_NO_LEAD_MIN_DAYS, pedNoLeadBlocked } from '../../features/insurance-rules/ped-lead.js';
 import { chronicConditionIdsIn, pedUnknownCases } from '../../features/insurance-rules/ped-unknown.js';
-import { conditionLinkedToQuestion, conditionNamedInQuestion, mentionNegated } from '../../features/insurance-rules/condition-link.js';
+import { conditionLinkedToQuestion, conditionNamedInQuestion, messageNegated } from '../../features/insurance-rules/condition-link.js';
 import { listedItemKey, parseListedConditions } from '../../features/policy-members/index.js';
 import { CONDITIONS, CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { formatDay, labelOfRelation } from './member-answer.js';
@@ -134,11 +134,11 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
 
   // Questions words -> setup ids; a free-text ("other") condition matches when all its words of 4+ letters appear in the question, or when condition-link.js links its label to a related question word (eye -> cataract).
   const questionWords = new Set(words(message));
-  const asked = chronicConditionIdsIn(message).map(id => ({ key: id, id, label: CONDITION_LABELS[id], strict: true }));
+  const asked = chronicConditionIdsIn(message).map(id => ({ key: id, id, label: CONDITION_LABELS[id], strict: !messageNegated(message) }));
   for (const list of conditionsByMember.values()) {
     for (const condition of list) {
       const significant = words(condition.label).filter(word => word.length >= 4);
-      if (condition.id === 'other' && ((significant.length > 0 && significant.every(word => questionWords.has(word))) || conditionLinkedToQuestion(condition.label, message)) && !asked.some(item => item.key === condition.key)) asked.push({ key: condition.key, id: 'other', label: condition.label, strict: (significant.length > 0 && significant.every(word => questionWords.has(word)) && !mentionNegated(condition.label, message)) || conditionNamedInQuestion(condition.label, message) });
+      if (condition.id === 'other' && ((significant.length > 0 && significant.every(word => questionWords.has(word))) || conditionLinkedToQuestion(condition.label, message)) && !asked.some(item => item.key === condition.key)) asked.push({ key: condition.key, id: 'other', label: condition.label, strict: (significant.length > 0 && significant.every(word => questionWords.has(word)) && !messageNegated(message)) || conditionNamedInQuestion(condition.label, message) });
     }
   }
   const has = (memberId, key) => (conditionsByMember.get(memberId) ?? []).find(condition => condition.key === key) ?? null;

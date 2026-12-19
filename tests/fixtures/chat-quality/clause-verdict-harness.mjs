@@ -50,7 +50,7 @@ function stubAgent({ route = null, answer = null, log = [] }) {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: fact.tier ?? 'own_pdf', scopeKey: '', status: fact.status ?? 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [], ...(fact.reference ? { reference: fact.reference } : {}) }));
 
-function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history = [], agent = null, events = [], holdingIds = null }) {
+function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history = [], agent = null, events = [], holdingIds = null, holdingDocument = null }) {
   const fullEnv = { ...BASE_ENV, ...env };
   const pack = buildPack(pages);
   const row = { body: pack, signature: signatureFor(pack) };
@@ -63,6 +63,8 @@ function createChat({ pages, env = {}, ownFacts = [], ownClauses = [], history =
     // REV404 F5: a conflicting own fact comes with its pending conflict record, the way the holding repository returns it.
     async listConflicts() { return factRows(ownFacts).filter(row => row.status === 'conflicting').map(row => ({ id: `conflict-${row.id}`, factKey: row.factKey, candidateFactIds: [row.id] })); },
     async linkedDocuments() { return []; },
+    // Review round 2: the schedule-row No needs the row's document to be a policy schedule; an opt-in `holdingDocument` replaces this default (a wording booklet, a throw).
+    holdingDocument: holdingDocument ?? (async ({ documentId }) => ({ id: documentId, documentKind: 'policy_schedule' })),
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
   const fssHandoffs = { async linkFor(holdingId) { return holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION_ID } : null; } };
