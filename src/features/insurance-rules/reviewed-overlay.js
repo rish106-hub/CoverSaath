@@ -12,6 +12,7 @@
 //   no fact                                                     reviewed fact added
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { equalityKey } from '../policy-facts/fact-equality.js';
+import { valuesIn } from '../policy-facts/normalisers.js';
 
 /** Provenance prefix of a reviewed-term source id. The answer guard (C9) accepts a reviewed input with this prefix only when a card source cites it. */
 export const REVIEWED_SOURCE_PREFIX = 'rs:';
@@ -23,14 +24,26 @@ const parsedValue = value => {
   try { return JSON.parse(value); } catch { return null; }
 };
 
+// A reviewed duration imported with days only has lost its printed unit ("3 years"), and calendar dates need it (#737). Take it back from the row's own
+// printed quote, but only when exactly one distinct spelling of the same number of days is there; never change the days.
+function withPrintedUnit(entry, value, quote) {
+  if (entry.type !== 'duration' || Array.isArray(value.original)) return value;
+  const spellings = new Map();
+  for (const found of valuesIn('duration', quote)) {
+    if (found.days === value.days) spellings.set(JSON.stringify(found.original), found.original);
+  }
+  return spellings.size === 1 ? { ...value, original: [...spellings.values()][0] } : value;
+}
+
 function reviewedFactOf(row, holdingId) {
   const entry = getPolicyFactKey(row.fact_key);
-  const value = parsedValue(row.value_json);
+  let value = parsedValue(row.value_json);
   // Only insurer product terms are reviewed here; a personal value (sum insured, dates) is the person's own and is never served from a product table.
   if (entry?.factClass !== 'product_term' || !value || typeof value !== 'object' || equalityKey(entry.type, value) === null) return null;
   const sourceId = `${REVIEWED_SOURCE_PREFIX}${row.id}`;
   const quote = typeof row.quote === 'string' ? row.quote : '';
   if (!quote) return null;
+  value = withPrintedUnit(entry, value, quote);
   const fact = { factKey: row.fact_key, entry, status: 'reviewed_reference', value, sourceIds: [sourceId], sourceTier: 'ida_wording', checkWithInsurer: false, holdingId };
   const place = { documentId: null, page: Number.isInteger(row.page_number) ? row.page_number : null, quote: row.quote2 ? `${quote} … ${row.quote2}` : quote };
   return { fact, sourceId, place };

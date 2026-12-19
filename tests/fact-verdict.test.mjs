@@ -366,3 +366,13 @@ test('round 2 (14a): the bool token must sit right after the label', () => {
   assert.equal(covered('Day Care Procedures: Covered'), 'covered');
   assert.equal(covered('Day Care Procedures: Not covered'), 'depends');
 });
+
+test('A18: a wait printed in months ends on the same calendar date as the PED wait; no printed unit keeps day math', () => {
+  const groups = [group('waiting_specific')];
+  const start = mk('start_date', { iso: '2027-04-01' });
+  const question = 'Is cataract covered?';
+  const printed = run({ question, groups, today: '2027-06-01', facts: [mk('waiting_specific', { days: 730, original: [{ amount: 24, unit: 'month' }] }), start] });
+  assert.match(printed.text, /it ends on 1 Apr 2029\./);
+  const legacy = run({ question, groups, today: '2027-06-01', facts: [mk('waiting_specific', days(730)), start] });
+  assert.match(legacy.text, /it ends on 31 Mar 2029\./);
+});

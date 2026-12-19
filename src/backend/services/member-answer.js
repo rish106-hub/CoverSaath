@@ -9,7 +9,7 @@
 // FOR LEGAL REVIEW: every sentence below that is shown to the person. Wording is policy voice: never "you have", "diagnosed", "suffers from",
 // and never an outcome promise.
 
-import { pedWaitingFor } from '../../features/insurance-rules/ped-waiting.js';
+import { pedWaitingFor, waitText } from '../../features/insurance-rules/ped-waiting.js';
 import { disputesByMember, isDisputedLabel } from './listed-disputes-join.js';
 
 const MAX_HEADLINE = 90;
@@ -173,7 +173,7 @@ function waitingPedOf(facts, holdingId) {
   const period = own.find(fact => fact.factKey === 'policy_period');
   const startIso = start?.value?.iso ?? period?.value?.startIso ?? null;
   return {
-    waitingPed: Number.isInteger(ped?.value?.days) ? { days: ped.value.days, factId: ped.sourceIds[0], status: ped.status } : null,
+    waitingPed: Number.isInteger(ped?.value?.days) ? { days: ped.value.days, ...(Array.isArray(ped.value.original) ? { original: ped.value.original } : {}), factId: ped.sourceIds[0], status: ped.status } : null,
     coverStart: typeof startIso === 'string' ? { date: startIso, factId: (start ?? period).sourceIds[0], status: (start ?? period).status } : null,
   };
 }
@@ -230,9 +230,9 @@ export function buildMemberAnswer({ plan, members, rows, declarations, facts, to
     ruleResults.push(result);
     const days = result.values.find(item => item.kind === 'duration_days')?.value;
     const date = formatDay(result.coveredFrom);
-    const baseWaiting = result.state === 'waiting' ? `PED wait ${days} days, covered from ${date}`
+    const baseWaiting = result.state === 'waiting' ? `PED wait ${waitText(waitingPed) ?? `${days} days`}, covered from ${date}`
       : result.state === 'served' ? `PED wait ended, covered since ${date}`
-        : result.state === 'conflicting' ? (Number.isInteger(days) ? `if the insurer has it on record, PED wait ${days} days` : 'waiting period depends on what the insurer has on record')
+        : result.state === 'conflicting' ? (Number.isInteger(days) ? `if the insurer has it on record, PED wait ${waitText(waitingPed) ?? `${days} days`}` : 'waiting period depends on what the insurer has on record')
           : result.state === 'not_declared' ? 'not declared to the insurer' : 'waiting period not found';
     // FOR LEGAL REVIEW. A disputed condition always opens with the dispute, whatever the PED state, so it is never hidden or silently resolved.
     const phrase = condition.disputedFactId !== null ? `${DISPUTED_PREFIX}${baseWaiting}` : baseWaiting;

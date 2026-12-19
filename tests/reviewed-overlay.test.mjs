@@ -257,3 +257,17 @@ test('F3 a conflicting fact with an equal value and no pending conflict row is n
   assert.equal(kept.places.size, 0);
   assert.deepEqual(overlay([fact('waiting_ped', { days: 1095 })], [reviewedRow({ fact_key: 'waiting_ped', value_json: { days: 1095 } })]).facts.map(item => item.status), ['reviewed_reference']);
 });
+
+// #737 rows B13-B14: a reviewed duration regains its printed unit from its own quote, only when the quote spells it one way.
+test('B13: reviewed waiting_ped {days:1095} takes {amount:36, unit:month} from its quote; days never change', () => {
+  const { facts } = overlay([], [reviewedRow({ fact_key: 'waiting_ped', value_json: { days: 1095 }, quote: 'Pre-existing diseases are covered after 36 months of continuous cover.' })]);
+  assert.deepEqual(facts[0].value, { days: 1095, original: [{ amount: 36, unit: 'month' }] });
+});
+
+test('B14: no unit is taken when the quote disagrees, spells the number two ways, or the row already carries one', () => {
+  const serve = (value_json, quote) => overlay([], [reviewedRow({ fact_key: 'waiting_ped', value_json, quote })]).facts[0].value;
+  assert.deepEqual(serve({ days: 1095 }, 'Pre-existing diseases are covered after 30 days of continuous cover.'), { days: 1095 });
+  assert.deepEqual(serve({ days: 1095 }, 'Covered after 36 months (that is 3 years) of continuous cover.'), { days: 1095 });
+  const given = { days: 1095, original: [{ amount: 3, unit: 'year' }] };
+  assert.deepEqual(serve(given, 'Pre-existing diseases are covered after 36 months of continuous cover.'), given);
+});
