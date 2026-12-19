@@ -2,7 +2,7 @@
 // the chat member answer, the household cover memory and the memory document print. It exists in the service layer because the join needs
 // both features (holding setup owns the dispute encoding, policy members own the printed-label reader) and features never import each other.
 // Why a label is matched by parsing: chat prints the raw schedule label ("Diabetes Mellitus") while setup keys conditions by id ("diabetes").
-import { parseListedConditions } from '../../features/policy-members/index.js';
+import { listedItemKey, parseListedConditions } from '../../features/policy-members/index.js';
 import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, disputedIdsOf } from '../../features/holding-setup/index.js';
 
 /**
@@ -22,8 +22,11 @@ export function disputesByMember(facts, { holdingId = null } = {}) {
   return found;
 }
 
-/** True when the printed schedule label names a condition the person disputes. */
+/**
+ * True when the printed schedule label names a condition the person disputes: its own `other:<words>` key is disputed, or (stored rows from
+ * before #504) a condition id it parses to is, where a bare 'other' covers every unknown label.
+ */
 export function isDisputedLabel(label, ids) {
   if (!ids || ids.size === 0 || typeof label !== 'string') return false;
-  return parseListedConditions(label).ids.some(id => ids.has(id));
+  return ids.has(listedItemKey(label)) || parseListedConditions(label).ids.some(id => ids.has(id));
 }

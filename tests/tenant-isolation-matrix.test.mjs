@@ -194,6 +194,8 @@ test('holding setup routes refuse another household\'s holding like a missing on
     // RM2.4: the v2 declared_conditions answer (which may record a listed-condition dispute) is refused the same way.
     ['POST', `/api/v1/holdings/${holdingB.id}/setup/answers`, { step: 'declared_conditions', answers: { members: [{ rowId: 'row-b', keptListed: [], added: ['none'] }] }, inputKind: 'tap', ifMatch: 0 }],
     ['POST', `/api/v1/holdings/${holdingB.id}/setup/answers`, { step: 'other_conditions', answers: { choice: 'skip' }, inputKind: 'tap', ifMatch: 0 }],
+    // #504: reopening the declared-conditions step of another household's holding is refused the same way.
+    ['POST', `/api/v1/holdings/${holdingB.id}/setup/reopen`, { rowId: 'row-b', ifMatch: 0 }],
   ];
   for (const [method, path, body] of routes) {
     const result = await call(db, services, method, path, { token, body });

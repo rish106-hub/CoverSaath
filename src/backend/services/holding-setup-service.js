@@ -19,9 +19,9 @@ import { householdLock } from '../database/postgres/locks.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { findCollectionGrant, requireCollectionGrant } from '../repositories/holdings-common.js';
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
-import { proposeMatches } from '../../features/policy-members/index.js';
+import { conditionIdsOf, listedItemKey, proposeMatches } from '../../features/policy-members/index.js';
 import { DISPUTE_FACT_KEY, DISPUTE_SCOPE_KEY, checkSetupAnswer, describeStep, displayNameCase, encodeDisputes, nextStep, setupRevision, waitDurationText } from '../../features/holding-setup/index.js';
-import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, OTHER_CONDITIONS_FLAG, RELATION_LABELS, SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST, SETUP_JOB_STATES, SETUP_RESULT_CODES } from '../../contracts/holding-setup.js';
+import { CONDITIONS, CONDITION_LABELS, NO_CONDITION_VALUE, OTHER_CONDITIONS_FLAG, RELATION_LABELS, SETUP_CONSENT_PURPOSE, SETUP_CONSENT_REQUEST, SETUP_JOB_STATES, SETUP_RESULT_CODES, SETUP_WORDING } from '../../contracts/holding-setup.js';
 import { disputesByMember } from './listed-disputes-join.js';
 
 // Job states of the setup view (RM2.2). Reading = the policy PDF read and the insured members stored; wording = the insurer terms.
@@ -198,6 +198,8 @@ export function createHoldingSetupService({
       insurerCheckAnsweredAt: row.insurerCheckAnsweredAt,
       insuredSince: row.insuredSince,
       listedConditions: row.listedConditions,
+      listedDetails: row.listedConditions?.details ?? [],
+      revision: row.revision,
       ageBand: row.ageBand ?? null,
     }));
 
@@ -205,13 +207,27 @@ export function createHoldingSetupService({
     for (const member of members.filter(item => item.state === 'confirmed' && item.memberId)) {
       const listedIds = new Set(member.listedConditions?.ids ?? []);
       const listedRaw = member.listedConditions?.raw ?? [];
+      const disputedKeys = disputes.get(member.memberId)?.ids;
       // A listed condition is a document reading, never the person's statement, so it has no declared_to_insurer of its own.
-      // The reader maps every printed item to a known id or to 'other'; a lone printed item names the 'other' one.
+      // Each printed item is one chip: a known condition by its id (one chip however many items name it), an unknown one by
+      // `other:<printed words>` with the printed words as its label (#504). A bare 'other' dispute stored before that still covers them all.
+      const listedChips = new Map();
+      for (const item of listedRaw) {
+        for (const conditionId of conditionIdsOf(item)) {
+          const key = conditionId === 'other' ? listedItemKey(item) : conditionId;
+          if (!listedChips.has(key)) listedChips.set(key, { conditionId, key, ...(conditionId === 'other' ? { conditionLabel: item } : {}) });
+        }
+      }
+      // An id the stored listing holds without a printed item (a legacy row) keeps the old single chip.
       for (const conditionId of listedIds) {
+        if (![...listedChips.values()].some(chip => chip.conditionId === conditionId)) {
+          listedChips.set(conditionId, { conditionId, key: conditionId, ...(conditionId === 'other' && listedRaw.length === 1 ? { conditionLabel: listedRaw[0] } : {}) });
+        }
+      }
+      for (const chip of listedChips.values()) {
         machineDeclarations.push({
-          memberId: member.memberId, conditionId, ...(conditionId === 'other' && listedRaw.length === 1 ? { conditionLabel: listedRaw[0] } : {}),
-          listed: true, declaredToInsurer: null, declarationId: `listed:${member.rowId}:${conditionId}`,
-          disputedListed: disputes.get(member.memberId)?.ids.has(conditionId) === true,
+          memberId: member.memberId, ...chip, listed: true, declaredToInsurer: null, declarationId: `listed:${member.rowId}:${chip.key}`,
+          disputedListed: disputedKeys?.has(chip.key) === true || (chip.conditionId === 'other' && disputedKeys?.has('other') === true),
         });
       }
       for (const declaration of own.filter(item => item.memberId === member.memberId)) {
@@ -308,7 +324,8 @@ export function createHoldingSetupService({
     }));
     if (view.step === 'ready') {
       const people = await readySummaryFor({ holding, state });
-      view.summary = { ...view.summary, people, detailLines: people.map(person => person.line) };
+      // Each person's line can open their conditions again (POST .../setup/reopen with this rowId).
+      view.summary = { ...view.summary, people: people.map(person => ({ ...person, reviewLabel: SETUP_WORDING.ready.reviewLabel })), detailLines: people.map(person => person.line) };
     }
     return view;
   }
@@ -391,8 +408,8 @@ export function createHoldingSetupService({
         if (conditionId === NO_CONDITION_VALUE) continue;
         await declareOnce({ holding, adultId, grantId, state, memberId: row.memberId, label: conditionId === 'other' ? entry.otherLabel : conditionId, declaredToInsurer: entry.notSure ? null : true });
       }
-      const listedIds = row.listedConditions?.ids ?? [];
-      const dropped = listedIds.filter(id => !entry.keptListed.includes(id));
+      const listedKeys = state.declarations.filter(declaration => declaration.memberId === row.memberId && declaration.listed === true).map(declaration => declaration.key);
+      const dropped = listedKeys.filter(key => !entry.keptListed.includes(key));
       const hadDispute = (state.disputes.get(row.memberId)?.ids.size ?? 0) > 0;
       // Only a row with its own listing and document can carry a dispute; an owner-added row has neither and never writes one.
       if (row.documentId && (dropped.length > 0 || hadDispute)) {
@@ -456,6 +473,39 @@ export function createHoldingSetupService({
     async view({ holding, principal, products = null }) {
       const setup = await policyHoldings.getSetup({ householdId: holding.householdId, holdingId: holding.id });
       return buildView({ holding: await withCurrentProfile(holding), principal, revision: setup?.revision ?? 0, products });
+    },
+
+    /**
+     * Opens the declared-conditions step again for one person who already answered it, so the owner can review, edit and add (#504).
+     * `body` is { rowId, ifMatch } and nothing else. It collects nothing, so it needs no consent grant; it records a new setup revision so a
+     * stale screen cannot answer against the reopened step. Resolves the view of the step that follows (declared_conditions).
+     */
+    async reopen({ holding, principal, body }) {
+      if (body === null || typeof body !== 'object' || Array.isArray(body) || Object.keys(body).some(key => !['rowId', 'ifMatch'].includes(key))) throw answerInvalid();
+      if (!Number.isInteger(body.ifMatch) || typeof body.rowId !== 'string' || body.rowId === '' || body.rowId.length > 200) throw answerInvalid();
+      const { householdId } = holding;
+      const adultId = principal.adultId;
+      const answerHash = hashAnswer({ step: 'reopen', ifMatch: body.ifMatch, answers: { rowId: body.rowId }, inputKind: 'tap' });
+      return database.transaction(async () => {
+        const setup = await policyHoldings.getSetup({ householdId, holdingId: holding.id, lock: true });
+        if (!setup) throw coded('HOLDING_NOT_FOUND', 'The holding was not found.', 404);
+        const fresh = await withCurrentProfile(holding);
+        // Replay: the same reopen for the revision it was accepted at returns the current step and writes nothing.
+        if (setup.lastAnswerHash === answerHash && body.ifMatch === setup.revision - 1) return buildView({ holding: fresh, principal, revision: setup.revision });
+        if (body.ifMatch !== setup.revision) throw STEP_FAILURES[SETUP_RESULT_CODES.revisionConflict]();
+        const state = await loadState({ holding: fresh, principal });
+        const row = state.members.find(item => item.rowId === body.rowId);
+        // A row of another holding or household is not in this holding's list, so it answers the same 404 as an unknown row.
+        if (!row) throw coded('MEMBER_NOT_FOUND', 'Member not found.', 404);
+        if (row.state !== 'confirmed' || !row.conditionsAnsweredAt) {
+          emit({ event: 'holding_setup.rejected', step: 'reopen', code: SETUP_RESULT_CODES.stepInvalid });
+          throw STEP_FAILURES[SETUP_RESULT_CODES.stepInvalid]();
+        }
+        await memberRepository.reopenConditions({ householdId, adultId, holdingId: holding.id, rowId: row.rowId });
+        const revision = await policyHoldings.recordSetupAnswer({ householdId, holdingId: holding.id, answerHash });
+        emit({ event: 'holding_setup.reopened', step: 'declared_conditions', outcome: 'accepted' });
+        return buildView({ holding: fresh, principal, revision });
+      }, { locks: [householdLock(householdId)] });
     },
 
     /**

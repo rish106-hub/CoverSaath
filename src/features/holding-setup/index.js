@@ -39,6 +39,10 @@ function membersNeedingInsurerCheck(state) {
 }
 
 const listedOf = (state, member) => declarationsOf(state).filter(declaration => declaration.memberId === member.memberId && declaration.listed === true);
+// The chip key of a listed condition: the service sets it per printed item (`other:<words>` for an unknown one); a state without keys falls back to the id.
+const keyOfListed = declaration => declaration.key ?? declaration.conditionId;
+// What the person already declared themselves (not the schedule's listing): shown read-only when the step is reopened.
+const toldOf = (state, member) => declarationsOf(state).filter(declaration => declaration.memberId === member.memberId && declaration.listed !== true);
 
 /** The first unanswered step. Same state in, same step out; steps cannot be skipped because each one tests its own data in order. */
 export function nextStep(state) {
@@ -57,7 +61,10 @@ export function setupRevision(state) {
   const decidedMembers = membersOf(state).filter(member => member.state === 'confirmed' || member.state === 'not_on_policy').length;
   const conditionAnswers = membersOf(state).filter(member => member.conditionsAnsweredAt).length;
   const insurerAnswers = membersOf(state).filter(member => member.insurerCheckAnsweredAt).length;
-  return (state?.profileConfirmed ? 1 : 0) + decidedMembers + conditionAnswers + insurerAnswers + declarationsOf(state).length;
+  // A reopened conditions step clears an answer (-1 above) and raises the row revision (+1 or more), so the sum never falls back to an
+  // earlier value. The row revision only grows, which is why it is added whole.
+  const rowRevisions = membersOf(state).reduce((sum, member) => sum + (Number.isInteger(member.revision) ? member.revision : 0), 0);
+  return (state?.profileConfirmed ? 1 : 0) + decidedMembers + conditionAnswers + insurerAnswers + declarationsOf(state).length + rowRevisions;
 }
 
 function declaredConditionText(state, member) {
@@ -112,6 +119,9 @@ function declaredView(state) {
     why: wording.why,
     items: membersNeedingConditions(state).map(member => {
       const listed = listedOf(state, member);
+      const told = toldOf(state, member);
+      const toldIds = new Set(told.map(declaration => declaration.conditionId).filter(id => id !== 'other'));
+      const details = Array.isArray(member.listedDetails) ? member.listedDetails : [];
       return {
         rowId: member.rowId,
         memberId: member.memberId,
@@ -119,8 +129,15 @@ function declaredView(state) {
         relationToOwner: member.relationToOwner,
         question: listed.length > 0 ? wording.prompt(member.displayName) : wording.promptNothingListed(member.displayName),
         kind: 'choose_many',
-        listed: listed.map(declaration => ({ conditionId: declaration.conditionId, label: conditionLabelOf(declaration), page: Number.isInteger(member.page) ? member.page : null })),
-        buttons: conditionChips(),
+        listed: listed.map(declaration => ({
+          conditionId: declaration.conditionId, key: keyOfListed(declaration), label: conditionLabelOf(declaration), kept: declaration.disputedListed !== true,
+          page: Number.isInteger(member.page) ? member.page : null,
+        })),
+        // Extra detail printed in the schedule's annexure (an ICD code and its description); it never becomes a chip of its own.
+        ...(details.length > 0 ? { listedDetail: details.map(({ code, text }) => ({ code, text })) } : {}),
+        // Conditions the person already declared are read-only here (edit or delete them in the declarations list) and are not offered as chips again.
+        ...(told.length > 0 ? { alreadyTold: told.map(declaration => ({ conditionId: declaration.conditionId, label: conditionLabelOf(declaration) })), alreadyToldLabel: wording.alreadyToldLabel } : {}),
+        buttons: conditionChips().filter(chip => !toldIds.has(chip.value)),
         edgeOptions: [{ value: 'other', label: wording.otherLabel, typedInput: 'other_condition_label' }, { value: 'not_sure', label: wording.notSureLabel }],
       };
     }),
@@ -250,8 +267,10 @@ function normaliseDeclared(state, answers) {
     if (!hasOnlyKeys(answer, ['rowId', 'keptListed', 'added', 'otherLabel', 'notSure'])) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
     const member = offered.find(row => row.rowId === answer.rowId);
     const listedIds = new Set(listedOf(state, member).map(declaration => declaration.conditionId));
+    const listedKeys = new Set(listedOf(state, member).map(keyOfListed));
     // keptListed is required, never defaulted: leaving it out would read as "every listed condition was unticked" and write a dispute.
-    if (!isUniqueList(answer.keptListed) || !answer.keptListed.every(id => listedIds.has(id))) return reject(SETUP_RESULT_CODES.answerInvalid, 'kept_listed_invalid');
+    // It names listed chips by key, so one unknown condition can be kept while another is unticked.
+    if (!isUniqueList(answer.keptListed) || !answer.keptListed.every(key => listedKeys.has(key))) return reject(SETUP_RESULT_CODES.answerInvalid, 'kept_listed_invalid');
     if (!isUniqueList(answer.added) || answer.added.length === 0 || !answer.added.every(value => value === NO_CONDITION_VALUE || CONDITIONS.includes(value))) return reject(SETUP_RESULT_CODES.answerInvalid, 'conditions_invalid');
     // "None" excludes every other chip: a person cannot have no further conditions and one at the same time.
     if (answer.added.includes(NO_CONDITION_VALUE) && answer.added.length > 1) return reject(SETUP_RESULT_CODES.answerInvalid, 'none_not_alone');

@@ -34,6 +34,13 @@ export function isNoConditionText(text) {
   return NO_CONDITION.has(normalize(text));
 }
 
+// The dispute and chip key of one printed item that maps to `other`: the printed words, so two unknown conditions on one schedule are two
+// separate chips and a person can untick one without the other. 40 characters of the normalised words keep the key short and stable.
+export function listedItemKey(item) {
+  const slug = normalize(item).slice(0, 40).trim();
+  return slug ? `other:${slug}` : 'other';
+}
+
 // The condition ids one printed item maps to; an item that matches no phrase is `other`. No splitting: the caller owns the item.
 export function conditionIdsOf(item) {
   const padded = ` ${normalize(item)} `;
