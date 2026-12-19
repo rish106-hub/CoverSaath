@@ -37,6 +37,18 @@ const GATEWAY_CODE_MAP = Object.freeze({
 const SAFE_CODE = /^[A-Z][A-Z0-9_]{1,63}$/;
 
 export { clientCode as structuringFailureCode };
+
+// Fields stored on the job for a finished, non-replayed run. A run that stopped on our own spend cap
+// (extractor budgetStopped) is a processing stop, not a verdict on the document: it gets the budget code and
+// no evidence outcome, so the owner sees "check back later" instead of "your document lacks evidence".
+export function finishFieldsFor(result) {
+  const evidenceOutcome = result?.outcome?.evidenceOutcome;
+  if (evidenceOutcome === 'failed') {
+    if (result?.extraction?.budgetStopped === true) return { status: 'failed', errorCode: 'STRUCTURING_BUDGET_REFUSED' };
+    return { status: 'failed', evidenceOutcome: 'failed', errorCode: 'STRUCTURING_EVIDENCE_INSUFFICIENT' };
+  }
+  return { status: 'committed', evidenceOutcome: evidenceOutcome ?? null, structuringRunId: result?.commit?.structuringRunId ?? null };
+}
 function clientCode(error) {
   const code = error?.code;
   if (typeof code === 'string' && Object.hasOwn(GATEWAY_CODE_MAP, code)) return GATEWAY_CODE_MAP[code];
@@ -219,10 +231,10 @@ export function createPolicyStructuringService({
           if (result?.replayed) {
             const run = await services.policyStructuring.getStructuringRun(scope);
             await finish({ status: 'committed', structuringRunId: run?.id ?? null, evidenceOutcome: run ? storedOutcome(run.counts).evidenceOutcome : null });
-          } else if (result?.outcome?.evidenceOutcome === 'failed') {
-            await finish({ status: 'failed', evidenceOutcome: 'failed', errorCode: 'STRUCTURING_EVIDENCE_INSUFFICIENT' });
           } else {
-            await finish({ status: 'committed', evidenceOutcome: result?.outcome?.evidenceOutcome ?? null, structuringRunId: result?.commit?.structuringRunId ?? null });
+            const fields = finishFieldsFor(result);
+            await finish(fields);
+            if (fields.errorCode === 'STRUCTURING_BUDGET_REFUSED') onError({ code: fields.errorCode, gatewayCode: 'budget_refused' });
           }
         })
         .catch(async error => {

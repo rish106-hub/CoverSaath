@@ -45,6 +45,7 @@ function fakeModel(mode = 'answer', { gate } = {}) {
     calls.push(payload.chunks ? 'extract' : 'reconcile');
     if (gate) await gate;
     if (mode === 'hang') return new Promise(() => {});
+    if (mode === 'budget') throw Object.assign(new Error('synthetic'), { code: 'budget_refused' });
     if (mode === 'fail') throw Object.assign(new Error('synthetic provider failure'), { code: 'PROVIDER_FAILED' });
     if (!payload.chunks) return { json: { conflicts: [] }, usage: { inputTokens: 1, outputTokens: 1 } };
     const items = payload.chunks.filter(chunk => chunk.text.includes(LINE)).map(chunk => ({
@@ -142,6 +143,19 @@ test('a failed attempt is recorded with codes only and needs restart: true', pgO
   // Job rows carry identifiers, statuses and codes only.
   const stored = JSON.stringify(await jobRows(database));
   for (const text of ['Sum insured', '5,00,000', 'Schedule']) assert.equal(stored.includes(text), false, `job rows hold no ${text}`);
+});
+
+test('a run stopped by the run cap stores the budget code and no evidence outcome', pgOptions, async t => {
+  const { database, services } = await open(t);
+  const structuring = service(services, fakeModel('budget'));
+  await structuring.start(startInput());
+  await structuring.settle(document, run);
+  const [row] = await jobRows(database);
+  assert.deepEqual([row.status, row.evidence_outcome, row.error_code, row.structuring_run_id], ['failed', null, 'STRUCTURING_BUDGET_REFUSED', null]);
+  const shown = await structuring.result({ document: owned, workflowRunId: run });
+  assert.deepEqual([shown.status, shown.errorCode], ['failed_processing', 'STRUCTURING_BUDGET_REFUSED']);
+  await assert.rejects(() => structuring.start(startInput()), error => error.code === 'STRUCTURING_RESTART_REQUIRED'
+    && error.priorErrorCode === 'STRUCTURING_BUDGET_REFUSED');
 });
 
 test('revocation stamps the jobs of the document erased, keeps their status and needs no restart', pgOptions, async t => {
