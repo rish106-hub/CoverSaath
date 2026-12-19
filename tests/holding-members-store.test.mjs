@@ -499,3 +499,101 @@ test('S6 a re-confirm never refills a band the owner cleared', opts, async t => 
   await confirm();
   assert.equal(await band(), null);
 });
+
+// ---- I504 (T2): a re-read refreshes the listing of a decided row and reopens its conditions step; reopenConditions ----
+const WORD_A = 'Glimmerosis';
+const WORD_B = 'Zarvox Syndrome';
+
+async function decidedWorld(t, { listing = null } = {}) {
+  const w = await world(t);
+  const { store, a } = w;
+  const call = members => store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members });
+  const first = await call([readMember('k1', NAME_A, { listedConditions: listing })]);
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: first.rows[0].id, memberId: a.member, relationToOwner: 'self', state: 'confirmed' });
+  await store.markSetupAnswered({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: first.rows[0].id, step: 'conditions' });
+  const row = async () => (await store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding })).members[0];
+  return { ...w, call, row, rowId: first.rows[0].id };
+}
+
+test('I504 E23 E27 a decided row with no listing takes a new listing, reopens the step and keeps the decision', opts, async t => {
+  const { call, row, pool, a } = await decidedWorld(t);
+  const before = await row();
+  assert.equal(before.listedConditions, null);
+  assert.ok(before.conditionsAnsweredAt);
+  const listing = { ids: ['other'], raw: [WORD_A], details: [{ code: 'M25.9', text: 'Joint disorder, unspecified' }] };
+  const result = await call([readMember('k1', NAME_A, { listedConditions: listing })]);
+  const after = await row();
+  assert.deepEqual(after.listedConditions, listing);
+  assert.equal(after.conditionsAnsweredAt, null);
+  assert.equal(after.revision, before.revision + 1);
+  assert.equal(result.rows[0].revision, after.revision);
+  assert.deepEqual([after.state, after.memberId, after.relationToOwner, after.insuredSince], [before.state, before.memberId, before.relationToOwner, before.insuredSince]);
+  const raw = (await pool.query('SELECT listed_conditions_enc FROM holding_members WHERE household_id = $1', [a.household])).rows[0].listed_conditions_enc;
+  assert.match(raw, /^enc2[.]/);
+  for (const text of [WORD_A, 'M25.9', 'Joint']) assert.equal(raw.includes(text), false);
+});
+
+test('I504 E26 an identical re-read of a decided row writes nothing', opts, async t => {
+  const listing = { ids: ['other'], raw: [WORD_A] };
+  const { call, row } = await decidedWorld(t, { listing });
+  const before = await row();
+  await call([readMember('k1', NAME_A, { listedConditions: { ids: ['other'], raw: [WORD_A] } })]);
+  const after = await row();
+  assert.equal(after.revision, before.revision);
+  assert.ok(after.conditionsAnsweredAt);
+});
+
+test('I504 E24 a re-read with no listing or fewer items never replaces a stored listing on a decided row', opts, async t => {
+  const listing = { ids: ['other'], raw: [WORD_A, WORD_B] };
+  const { call, row } = await decidedWorld(t, { listing });
+  const before = await row();
+  for (const lost of [null, { ids: ['other'], raw: [WORD_A] }]) {
+    await call([readMember('k1', NAME_A, { listedConditions: lost })]);
+    const after = await row();
+    assert.deepEqual(after.listedConditions, listing);
+    assert.equal(after.revision, before.revision);
+    assert.ok(after.conditionsAnsweredAt);
+  }
+});
+
+test('I504 E25 a re-read printing another person at a decided key leaves the owner row untouched', opts, async t => {
+  const { call, row, store, a } = await decidedWorld(t);
+  const before = await row();
+  await call([readMember('k1', NAME_B, { listedConditions: { ids: ['other'], raw: [WORD_A] } })]);
+  const after = await row();
+  assert.equal(after.listedConditions, null);
+  assert.equal(after.revision, before.revision);
+  assert.ok(after.conditionsAnsweredAt);
+  const all = (await store.list({ householdId: a.household, adultId: a.adult, holdingId: a.holding })).members;
+  assert.deepEqual(all.map(member => member.rowKey).sort(), ['k1', 'k1#1']);
+});
+
+test('I504 E28 details with a bad code or a too long text are refused', opts, async t => {
+  const { store, a } = await world(t);
+  const call = details => store.replaceRead({ householdId: a.household, holdingId: a.holding, documentId: a.document, consentGrantId: a.consent, members: [readMember('k1', NAME_A, { listedConditions: { ids: ['other'], raw: [WORD_A], details } })] });
+  for (const details of [[{ code: 'ABC', text: 'x' }], [{ code: 'M25.9', text: 'x'.repeat(161) }], 'M25.9', Array.from({ length: 21 }, () => ({ code: 'M25.9', text: 'x' }))]) {
+    await assert.rejects(call(details), code('INVALID_REQUEST'));
+  }
+  await call([{ code: 'M25.9', text: 'x'.repeat(160) }]);
+});
+
+test('I504 reopenConditions clears the answer for an answered confirmed row only, with a higher revision, and writes nothing else', opts, async t => {
+  const { store, a, b, row, rowId, call } = await decidedWorld(t);
+  const before = await row();
+  const scope = { householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId };
+  const reopened = await store.reopenConditions(scope);
+  assert.equal(reopened.conditionsAnsweredAt, null);
+  assert.equal(reopened.revision, before.revision + 1);
+  // Not answered any more: a second reopen is invalid and writes nothing.
+  await assert.rejects(store.reopenConditions(scope), code('SETUP_STEP_INVALID'));
+  assert.equal((await row()).revision, reopened.revision);
+  // Another household's request and an unknown row are refused.
+  await assert.rejects(store.reopenConditions({ householdId: b.household, adultId: b.adult, holdingId: a.holding, rowId }));
+  assert.equal((await row()).revision, reopened.revision);
+  await assert.rejects(store.reopenConditions({ ...scope, rowId: 'hmem-unknown' }), code('MEMBER_NOT_FOUND'));
+  // A not_on_policy row is not reopenable.
+  const second = await call([readMember('k1', NAME_A), readMember('k2', NAME_B, { page: 2 })]);
+  const other = second.rows.find(item => item.rowKey === 'k2');
+  await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: a.holding, rowId: other.id, state: 'not_on_policy' });
+  await assert.rejects(store.reopenConditions({ ...scope, rowId: other.id }), code('SETUP_STEP_INVALID'));
+});
