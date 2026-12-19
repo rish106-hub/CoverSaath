@@ -150,7 +150,8 @@ test('unticking a listed chip writes one sealed member-scoped dispute and leaves
     assert.equal(dispute.value_enc.includes(conditionId), false, 'the raw column holds no condition id');
     assert.equal(dispute.scope_key.includes(conditionId) || dispute.scope_key.includes(await sunitaMemberId(w)), false, 'the plain scope key names neither a member nor a condition');
     const [stored] = await w.current();
-    assert.deepEqual([...disputedIdsOf(stored)], [conditionId]);
+    // An unknown listed item is disputed by its own key (#504), a known one by its id.
+    assert.deepEqual([...disputedIdsOf(stored)], [conditionId === 'other' ? 'other:synthetic rare condition' : conditionId]);
     // The reading is byte-identical and nothing was declared for the dropped chip.
     assert.equal((await w.rows("SELECT listed_conditions_enc FROM holding_members WHERE row_key = 'r4'"))[0].listed_conditions_enc, listingBefore, 'the reading was changed');
     assert.equal(await w.count('member_declarations'), 0);
@@ -343,7 +344,7 @@ test('declared step over HTTP: the view, every 400 rule, the true/null/kept writ
   assert.equal(view.version, 'holding-setup/v2');
   assert.deepEqual(view.items.map(item => item.displayName), ['Ravi Verma', 'Asha Verma', 'Kabir Verma', 'Sunita Verma'], 'one item per confirmed person');
   const sunita = rowOf(view, 'Sunita Verma');
-  assert.deepEqual(sunita.listed, [{ conditionId: 'diabetes', label: 'Diabetes', page: 1 }]);
+  assert.deepEqual(sunita.listed, [{ conditionId: 'diabetes', key: 'diabetes', label: 'Diabetes', kept: true, page: 1 }]);
   assert.deepEqual(sunita.buttons.map(button => button.value), [...CONDITIONS, 'none']);
   assert.deepEqual(sunita.edgeOptions, [{ value: 'other', label: 'Other condition', typedInput: 'other_condition_label' }, { value: 'not_sure', label: 'Not sure' }]);
   const base = () => declaredAnswers(view);

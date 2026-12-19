@@ -204,7 +204,9 @@
         "listed": [
           {
             "conditionId": "diabetes",
+            "key": "diabetes",
             "label": "Diabetes",
+            "kept": true,
             "page": 1
           }
         ],

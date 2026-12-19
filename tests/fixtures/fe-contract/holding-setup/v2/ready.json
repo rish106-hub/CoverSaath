@@ -26,7 +26,8 @@
           "displayName": "Ravi Verma",
           "relationToOwner": "self",
           "conditions": [],
-          "line": "Me (Ravi Verma) - no conditions declared"
+          "line": "Me (Ravi Verma) - no conditions declared",
+          "reviewLabel": "Review conditions"
         },
         {
           "rowId": "<rowId:r2>",
@@ -34,7 +35,8 @@
           "displayName": "Asha Verma",
           "relationToOwner": "spouse",
           "conditions": [],
-          "line": "Spouse (Asha Verma) - no conditions declared"
+          "line": "Spouse (Asha Verma) - no conditions declared",
+          "reviewLabel": "Review conditions"
         },
         {
           "rowId": "<rowId:r3>",
@@ -42,7 +44,8 @@
           "displayName": "Kabir Verma",
           "relationToOwner": "son",
           "conditions": [],
-          "line": "Son (Kabir Verma) - no conditions declared"
+          "line": "Son (Kabir Verma) - no conditions declared",
+          "reviewLabel": "Review conditions"
         },
         {
           "rowId": "<rowId:r4>",
@@ -75,7 +78,8 @@
               "line": "Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, waiting period for existing conditions: 3 years"
             }
           ],
-          "line": "Mother (Sunita Verma) - Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, waiting period for existing conditions: 3 years"
+          "line": "Mother (Sunita Verma) - Diabetes - listed in your policy, you said it does not apply - if the insurer has it on record, waiting period for existing conditions: 3 years",
+          "reviewLabel": "Review conditions"
         }
       ],
       "detailLines": [

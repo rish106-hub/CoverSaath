@@ -8,6 +8,7 @@ import { createBackendServices } from '../src/backend/services/index.js';
 import { SETUP_STEPS } from '../src/contracts/holding-setup.js';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { eraseMemoryForMember } from '../src/backend/repositories/memory-erasure.js';
+import { DISPUTE_FACT_KEY, disputedIdsOf } from '../src/features/holding-setup/index.js';
 
 // Setup steps over HTTP (chat-quality plan T2.2): GET /api/v1/holdings/{id}/setup and POST .../setup/answers on the synthetic family
 // L-S2 (Ravi Verma self/owner, Asha Verma spouse with Hypertension declared and not listed, Kabir Verma son, Sunita Verma mother with
@@ -148,7 +149,7 @@ test('walk: every step with taps only (step 5 on); the ready step names each per
   view = await toConditions(w);
   assert.equal(w.confirmCalls(), 1);
   assert.equal(view.step, 'declared_conditions');
-  assert.deepEqual(rowOf(view, 'Sunita Verma').listed, [{ conditionId: 'diabetes', label: 'Diabetes', page: 1 }]);
+  assert.deepEqual(rowOf(view, 'Sunita Verma').listed, [{ conditionId: 'diabetes', key: 'diabetes', label: 'Diabetes', kept: true, page: 1 }]);
   view = await advance(w, view, tap('declared_conditions', declaredAnswers(view), view));
   assert.equal(view.step, 'other_conditions');
   assert.equal(view.items.length, 4, 'every confirmed person is asked in step 5');
@@ -579,4 +580,80 @@ test('H6 a schedule with no band writes nothing extra to household members', opt
   const after = new Map((await snapshot()).map(row => [row.id, row]));
   for (const row of before) assert.deepEqual(after.get(row.id), row, row.id);
   assert.equal(await w.count('audit_events', bandAudits), 0);
+});
+
+// ---- I504: one chip per unknown listed condition, keyed disputes, and reopening an answered conditions step ----
+const GLIM = 'Glimmerosis';
+const ZARVOX = 'Zarvox Syndrome';
+const ANNEXURE_DETAIL = [{ code: 'M25.9', text: 'Joint disorder, unspecified' }];
+const SCHEDULE_TWO_UNKNOWN = SCHEDULE.map(row => (row.rowKey === 'r1'
+  ? { ...row, listedConditions: { ids: ['other'], raw: [GLIM, ZARVOX], details: ANNEXURE_DETAIL } } : row));
+
+test('I504 E19 E21 E29 E30 two unknown listed conditions, a keyed dispute, then a reopened step for one person', opts, async t => {
+  const w = await world(t, { schedule: SCHEDULE_TWO_UNKNOWN });
+  const reopen = (body, { token = w.tokenA, id = w.holding.id } = {}) => w.app.call(`/api/v1/holdings/${id}/setup/reopen`, { method: 'POST', token, body });
+  let view = await toConditions(w);
+  const ravi = rowOf(view, 'Ravi Verma');
+  assert.deepEqual(ravi.listed.map(chip => [chip.key, chip.conditionId, chip.label, chip.kept]), [['other:glimmerosis', 'other', GLIM, true], ['other:zarvox syndrome', 'other', ZARVOX, true]]);
+  assert.deepEqual(ravi.listedDetail, ANNEXURE_DETAIL);
+
+  // A made-up or truncated key is refused and writes nothing.
+  for (const bad of [['other:Glim'], ['other:'], ['other']]) {
+    const refused = await w.post(tap('declared_conditions', declaredAnswers(view, { 'Ravi Verma': { keptListed: bad } }), view));
+    assert.equal(refused.status, 400);
+    assert.equal(refused.data.error?.code ?? refused.data.code, 'SETUP_ANSWER_INVALID');
+  }
+  assert.equal(await w.count('household_memory_facts', `fact_key = '${DISPUTE_FACT_KEY}'`), 0);
+
+  // Zarvox is unticked: one dispute fact whose sealed value names only that item, and no declaration row for any listed item.
+  view = await advance(w, view, tap('declared_conditions', declaredAnswers(view, { 'Ravi Verma': { keptListed: ['other:glimmerosis'] } }), view));
+  assert.equal(view.step, 'ready');
+  const facts = (await w.services.memoryFacts.listCurrent({ householdId: w.a.household, adultId: w.a.adult, holdingId: w.holding.id, factKeys: [DISPUTE_FACT_KEY], tier: 'user_declaration' })).facts;
+  assert.equal(facts.length, 1);
+  assert.deepEqual([...disputedIdsOf(facts[0])], ['other:zarvox syndrome']);
+  assert.equal(await w.count('member_declarations'), 0);
+  const person = view.summary.people.find(item => item.displayName === 'Ravi Verma');
+  assert.equal(person.reviewLabel, 'Review conditions');
+  assert.ok(person.conditions.find(condition => condition.label === ZARVOX).line.includes('you said it does not apply'));
+
+  // Reopen: stale ifMatch, a foreign household, a missing row and a non-owner are refused and write nothing.
+  const before = await w.count('holding_members', 'conditions_answered_at IS NOT NULL');
+  assert.equal((await reopen({ rowId: person.rowId, ifMatch: view.revision - 1 })).status, 409);
+  assert.equal((await reopen({ rowId: 'hmem-unknown', ifMatch: view.revision })).status, 404);
+  assert.equal((await reopen({ rowId: person.rowId, ifMatch: view.revision }, { token: w.tokenB })).status, 404);
+  assert.equal((await reopen({ rowId: person.rowId, ifMatch: view.revision }, { token: w.tokenA2 })).status, 404);
+  assert.equal((await reopen({ rowId: person.rowId, ifMatch: view.revision, extra: 1 })).status, 400);
+  assert.equal(await w.count('holding_members', 'conditions_answered_at IS NOT NULL'), before);
+
+  const reopened = await reopen({ rowId: person.rowId, ifMatch: view.revision });
+  assert.equal(reopened.status, 200, reopened.text);
+  assert.equal(reopened.data.step, 'declared_conditions');
+  assert.ok(reopened.data.revision > view.revision, 'a reopen never repeats an earlier revision');
+  assert.deepEqual(reopened.data.items.map(item => item.displayName), ['Ravi Verma']);
+  assert.deepEqual(reopened.data.items[0].listed.map(chip => [chip.key, chip.kept]), [['other:glimmerosis', true], ['other:zarvox syndrome', false]]);
+  assert.equal(await w.count('holding_members', 'conditions_answered_at IS NOT NULL'), before - 1);
+  // Replay of the same reopen returns the current step and writes nothing; reopening a person with no answer is refused.
+  assert.equal((await reopen({ rowId: person.rowId, ifMatch: view.revision })).data.revision, reopened.data.revision);
+  const again = await reopen({ rowId: person.rowId, ifMatch: reopened.data.revision });
+  assert.equal(again.status, 409);
+  assert.equal(again.data.error?.code ?? again.data.code, 'SETUP_STEP_INVALID');
+
+  // The owner ticks Zarvox again and adds a condition: the dispute is cleared, the declaration is written once.
+  const done = await advance(w, reopened.data, tap('declared_conditions', declaredAnswers(reopened.data, { 'Ravi Verma': { keptListed: ['other:glimmerosis', 'other:zarvox syndrome'], added: ['asthma'] } }), reopened.data));
+  assert.equal(done.step, 'ready');
+  const after = (await w.services.memoryFacts.listCurrent({ householdId: w.a.household, adultId: w.a.adult, holdingId: w.holding.id, factKeys: [DISPUTE_FACT_KEY], tier: 'user_declaration' })).facts;
+  assert.equal(after.length, 1);
+  assert.equal(disputedIdsOf(after[0]).size, 0);
+  assert.equal(await w.count('member_declarations'), 1);
+  // Reopened again, the declared condition is shown read-only and is not offered as a chip.
+  const third = await reopen({ rowId: person.rowId, ifMatch: done.revision });
+  assert.deepEqual(third.data.items[0].alreadyTold, [{ conditionId: 'asthma', label: 'Asthma' }]);
+  assert.equal(third.data.items[0].buttons.some(button => button.value === 'asthma'), false);
+});
+
+test('I504 E32 a schedule with one unknown listed item keeps one chip, keyed by its printed words', opts, async t => {
+  const w = await world(t, { schedule: SCHEDULE.map(row => (row.rowKey === 'r2' ? { ...row, listedConditions: { ids: ['other'], raw: [GLIM] } } : row)) });
+  const view = await toConditions(w);
+  assert.deepEqual(rowOf(view, 'Asha Verma').listed.map(chip => [chip.conditionId, chip.key, chip.label, chip.kept]), [['other', 'other:glimmerosis', GLIM, true]]);
+  assert.equal('listedDetail' in rowOf(view, 'Asha Verma'), false);
 });
