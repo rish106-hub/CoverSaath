@@ -24,7 +24,7 @@ const DOCUMENT = 'doc-procedure-a';
 const KNEE_LINE = 'Joint replacement surgery, including knee replacement, is covered';
 // The cashless wording only matches the ranked model lines; this one also clears the code floor, so code can quote it with no model.
 const FLOOR_QUESTION = 'I am planning a knee replacement surgery, is it covered?';
-const PROCEDURE_QUESTION = 'I am planning a knee replacement surgery, how do I get it covered cashless?';
+const PROCEDURE_QUESTION = 'I am planning a knee replacement surgery, how much will the policy pay?';
 
 // One confirmed fact reaches the planner; one unchecked insurer-tier fact must never reach it.
 const CONFIRMED_FACTS = [

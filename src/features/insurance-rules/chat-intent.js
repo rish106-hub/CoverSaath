@@ -42,6 +42,13 @@ export const TOPIC_RULES = Object.freeze(rules(
 ));
 
 const PLANNING = /\b(plan(ning|ned)?|schedul(e|ed|ing)|upcoming|book(ed|ing)?|going\s*to\s*(have|get|be\s*admitted|undergo)|need\s*to\s*(have|get|undergo)|will\s*(be\s*admitted|undergo))\b/;
+// I740: a claim-process ask (cashless, reimbursement, pre-authorisation, telling the insurer, filing a claim) that also names a planned
+// procedure is a claim-process question: the claim facts lead and any wait the question names follows. WHY a closed cue and only with no
+// structured procedure block: the planner keeps every other planning question and every turn that sent a procedure block.
+const CLAIM_PROCESS_ASK = /\b(?:cashless|reimburs\w*|pre-?auth\w*|intimat\w*)\b|\b(?:make|file|raise|submit|lodge|start)\s+(?:a\s+|the\s+|my\s+)?(?:cashless\s+|reimbursement\s+)?claim\b|\bclaim\s+(?:process|procedure|kaise)\b|\bhow\s+(?:do|can|should)\s+(?:i|we)\s+claim\b/;
+const CLAIM_PROCESS_KEYS = ['network_type', 'cashless_non_network', 'pre_authorisation_required', 'claim_intimation_window', 'claim_submission_deadline'];
+// The claim keys the question itself names come first (so a not-found line names the asked topic), then the other claim keys, then the rest.
+const claimKeysFirst = keys => { const asked = CLAIM_PROCESS_KEYS.filter(key => keys.includes(key)); return [...asked, ...CLAIM_PROCESS_KEYS.filter(key => !asked.includes(key)), ...keys.filter(key => !CLAIM_PROCESS_KEYS.includes(key))]; };
 const PROCEDURE = /\b(surgery|operation|procedure|admit(ted)?|admission|hospitali[sz]ation|cataract|knee|hernia|angioplasty|bypass|appendix|appendectomy|delivery|c-?section|transplant)\b/;
 
 /** { intent, factKeys } for one message. `hasProcedure` is true when the caller sent a structured procedure block. */
@@ -57,6 +64,7 @@ export function classifyChatMessage(message, { hasProcedure = false } = {}) {
   // several topics ("room rent and co-pay") keeps all of them: its keys are all primary.
   const primaryKeys = [...factKeys];
   let intent;
+  if (!hasProcedure && PLANNING.test(text) && PROCEDURE.test(text) && CLAIM_PROCESS_ASK.test(text)) return { intent: 'claim_process', factKeys: claimKeysFirst(factKeys), primaryKeys: claimKeysFirst(primaryKeys) };
   if (hasProcedure || (PLANNING.test(text) && PROCEDURE.test(text))) intent = 'procedure_planning';
   else if (/waiting/.test(text)) intent = 'waiting_period';
   else if (/sub-?\s?limit/.test(text)) intent = 'sub_limit';
