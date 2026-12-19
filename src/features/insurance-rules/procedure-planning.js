@@ -7,6 +7,8 @@
 // Money is integer paise. Resolves { checks, summary, missingInputs, factIds }. A check is { id, status, detail, factIds, values }
 // with status ok | attention | info | unknown.
 
+import { addWait, waitText } from './ped-waiting.js';
+
 export const PLANNING_VERSION = 'procedure-planning.1';
 const DAY_MS = 86_400_000;
 
@@ -32,7 +34,9 @@ function policyStartMs(facts) {
   return { ms: null, fact: null };
 }
 
-export function planProcedure({ facts = {}, procedure = {} } = {}) {
+// insuredSince: { date } the member's printed continuous-cover date. Like the PED rule (ped-waiting.js), only the pre-existing wait counts from it;
+// the initial and procedure-specific waits always count from the policy start.
+export function planProcedure({ facts = {}, procedure = {}, insuredSince = null } = {}) {
   const checks = [];
   const missing = new Set();
   const used = new Set();
@@ -41,23 +45,30 @@ export function planProcedure({ facts = {}, procedure = {} } = {}) {
   const estimate = Number.isSafeInteger(procedure.estimatedCostMinor) && procedure.estimatedCostMinor >= 0 ? procedure.estimatedCostMinor : null;
 
   // 1. Waiting periods against the policy start.
-  const { ms: startMs, fact: startFact } = policyStartMs(facts);
+  const policyStart = policyStartMs(facts);
+  const continuityMs = parseDay(insuredSince?.date);
   for (const [id, label] of [['waiting_initial', 'initial waiting period'], ['waiting_specific', 'waiting period for this procedure'], ['waiting_ped', 'waiting period for pre-existing conditions']]) {
     const waiting = days(facts[id]);
     if (waiting === null) continue;
+    const { ms: startMs, fact: startFact } = id === 'waiting_ped' && continuityMs !== null ? { ms: continuityMs, fact: null } : policyStart;
+    const wait = { days: waiting, original: facts[id]?.value?.original };
+    const length = waitText(wait) ?? `${waiting} days`;
+    const waitFactIds = [facts[id].id, startFact?.id].filter(Boolean);
     cite(facts[id], startFact);
-    if (startMs === null) { checks.push({ id: `waiting:${id}`, status: 'unknown', detail: `The ${label} is ${waiting} days, but the policy start date is not on record.`, factIds: [facts[id].id], values: { waitingDays: waiting } }); missing.add('policy_start_date'); continue; }
-    const eligible = startMs + waiting * DAY_MS;
-    const values = { waitingDays: waiting, policyStart: isoOf(startMs), eligibleFrom: isoOf(eligible) };
+    if (startMs === null) { checks.push({ id: `waiting:${id}`, status: 'unknown', detail: `The ${label} is ${length}, but the policy start date is not on record.`, factIds: [facts[id].id], values: { waitingDays: waiting } }); missing.add('policy_start_date'); continue; }
+    // Calendar months/years when the policy printed them (#737), the same date the PED answer gives.
+    const eligibleIso = addWait(isoOf(startMs), wait);
+    const eligible = parseDay(eligibleIso);
+    const values = { waitingDays: waiting, policyStart: isoOf(startMs), eligibleFrom: eligibleIso };
     // The pre-existing waiting period only applies when the condition is pre-existing, so it is information, not a block.
-    if (plannedMs === null) { checks.push({ id: `waiting:${id}`, status: 'unknown', detail: `The ${label} of ${waiting} days ends on ${values.eligibleFrom}. Tell me the planned date to compare.`, factIds: [facts[id].id, startFact.id], values }); missing.add('planned_date'); continue; }
+    if (plannedMs === null) { checks.push({ id: `waiting:${id}`, status: 'unknown', detail: `The ${label} of ${length} ends on ${values.eligibleFrom}. Tell me the planned date to compare.`, factIds: waitFactIds, values }); missing.add('planned_date'); continue; }
     const over = plannedMs >= eligible;
     const applies = id === 'waiting_ped' ? ' (this applies only if the condition is pre-existing)' : '';
     checks.push({
       id: `waiting:${id}`, status: over ? 'ok' : (id === 'waiting_ped' ? 'info' : 'attention'),
-      detail: over ? `The ${label} of ${waiting} days ended on ${values.eligibleFrom}, before the planned date ${procedure.plannedDate}${applies}.`
-        : `The ${label} of ${waiting} days ends on ${values.eligibleFrom}, after the planned date ${procedure.plannedDate}${applies}.`,
-      factIds: [facts[id].id, startFact.id], values: { ...values, plannedDate: procedure.plannedDate, daysShort: over ? 0 : Math.ceil((eligible - plannedMs) / DAY_MS) },
+      detail: over ? `The ${label} of ${length} ended on ${values.eligibleFrom}, before the planned date ${procedure.plannedDate}${applies}.`
+        : `The ${label} of ${length} ends on ${values.eligibleFrom}, after the planned date ${procedure.plannedDate}${applies}.`,
+      factIds: waitFactIds, values: { ...values, plannedDate: procedure.plannedDate, daysShort: over ? 0 : Math.ceil((eligible - plannedMs) / DAY_MS) },
     });
   }
 

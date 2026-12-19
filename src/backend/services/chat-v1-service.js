@@ -1567,8 +1567,22 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const awaitingPlan = mayReadFacts && context.facts.length === 0 && context.awaiting === true && intent !== 'procedure_planning';
             const byKey = new Set(factKeys);
             const relevant = intent === 'procedure_planning' ? procedureInputFacts(context.facts) : [...context.facts.filter(fact => byKey.has(fact.factKey)), ...context.facts.filter(fact => !byKey.has(fact.factKey))];
+            // Procedure wait: when the question names exactly one member of a single policy, that member's printed insured-since date starts the
+            // pre-existing wait, the same continuity date the PED answer uses (#740). Any load failure leaves the turn as it was (no continuity date).
+            let procedureInsuredSince = null;
+            const namedMemberIds = new Set(resolved.hits.map(hit => hit.memberId).filter(memberId => typeof memberId === 'string'));
+            if (intent === 'procedure_planning' && mayReadFacts && membersLoaded && holdingMemberRepository && !resolved.ambiguous && namedMemberIds.size === 1 && context.holdingIds.length === 1) {
+              try {
+                const [namedMemberId] = namedMemberIds;
+                const { members: holdingRows } = await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId: context.holdingIds[0] });
+                const memberRow = holdingRows.find(row => row?.state === 'confirmed' && row.memberId === namedMemberId && typeof row.insuredSince === 'string');
+                if (memberRow) procedureInsuredSince = { date: memberRow.insuredSince };
+              } catch {
+                procedureInsuredSince = null;
+              }
+            }
             const plan = intent === 'procedure_planning'
-              ? planProcedure({ facts: Object.fromEntries(procedureInputFacts(context.facts).map(fact => [fact.factKey, { id: fact.sourceIds[0], status: fact.status, value: fact.value }])), procedure: procedure ?? {} }) : null;
+              ? planProcedure({ facts: Object.fromEntries(procedureInputFacts(context.facts).map(fact => [fact.factKey, { id: fact.sourceIds[0], status: fact.status, value: fact.value }])), procedure: procedure ?? {}, insuredSince: procedureInsuredSince }) : null;
 
             // Retrieval beyond facts: vector top-k, else a keyword match over clauses (only when no confirmed fact answers the topic).
             let mode = 'facts_only';
