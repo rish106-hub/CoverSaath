@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { CONDITION_FAMILIES, conditionLinkedToQuestion } from '../src/features/insurance-rules/condition-link.js';
+import { CONDITION_FAMILIES, conditionLinkedToQuestion, conditionNamedInQuestion } from '../src/features/insurance-rules/condition-link.js';
 
 // 694-T1 rows: a free-text declared condition links to related question words (cataract -> eye operation). Synthetic text only.
 
@@ -50,4 +50,20 @@ test('every family has at least one must-link row', () => {
 test('empty or missing input never links', () => {
   assert.equal(conditionLinkedToQuestion(undefined, 'eye operation'), false);
   assert.equal(conditionLinkedToQuestion('cataract', null), false);
+});
+
+// Chat fix 2026-12-20: only a question that names the condition itself may back a code No through a link.
+test('conditionNamedInQuestion: the condition itself named', () => {
+  assert.equal(conditionNamedInQuestion('PIVD', 'Mom needs slip disc surgery, will insurance pay?'), true);
+  assert.equal(conditionNamedInQuestion('Cataract', 'Is mom cataract surgery covered?'), true);
+});
+
+test('conditionNamedInQuestion: a related body part or symptom is not enough', () => {
+  assert.equal(conditionNamedInQuestion('Slip disc', 'Mom neck lump operation, will insurance pay?'), false);
+  assert.equal(conditionNamedInQuestion('Cataract', 'Is mom eye checkup covered?'), false);
+  assert.equal(conditionNamedInQuestion(undefined, 'cataract surgery'), false);
+});
+
+test('PIVD and its medical names join the spine family link', () => {
+  for (const label of ['PIVD', 'Prolapsed intervertebral disc', 'herniated disc']) assert.equal(conditionLinkedToQuestion(label, 'kamar dard surgery'), true, label);
 });

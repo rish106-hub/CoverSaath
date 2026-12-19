@@ -15,10 +15,11 @@
 // and never an outcome promise.
 
 import { pedWaitingFor } from '../../features/insurance-rules/index.js';
+import { admissionIllnessWords } from '../../features/insurance-rules/admission-focus.js';
 import { waitText } from '../../features/insurance-rules/ped-waiting.js';
 import { PED_NO_LEAD_MIN_DAYS, pedNoLeadBlocked } from '../../features/insurance-rules/ped-lead.js';
 import { chronicConditionIdsIn, pedUnknownCases } from '../../features/insurance-rules/ped-unknown.js';
-import { conditionLinkedToQuestion } from '../../features/insurance-rules/condition-link.js';
+import { conditionLinkedToQuestion, conditionNamedInQuestion } from '../../features/insurance-rules/condition-link.js';
 import { listedItemKey, parseListedConditions } from '../../features/policy-members/index.js';
 import { CONDITIONS, CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { formatDay, labelOfRelation } from './member-answer.js';
@@ -133,11 +134,11 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
 
   // Questions words -> setup ids; a free-text ("other") condition matches when all its words of 4+ letters appear in the question, or when condition-link.js links its label to a related question word (eye -> cataract).
   const questionWords = new Set(words(message));
-  const asked = chronicConditionIdsIn(message).map(id => ({ key: id, id, label: CONDITION_LABELS[id] }));
+  const asked = chronicConditionIdsIn(message).map(id => ({ key: id, id, label: CONDITION_LABELS[id], strict: true }));
   for (const list of conditionsByMember.values()) {
     for (const condition of list) {
       const significant = words(condition.label).filter(word => word.length >= 4);
-      if (condition.id === 'other' && ((significant.length > 0 && significant.every(word => questionWords.has(word))) || conditionLinkedToQuestion(condition.label, message)) && !asked.some(item => item.key === condition.key)) asked.push({ key: condition.key, id: 'other', label: condition.label });
+      if (condition.id === 'other' && ((significant.length > 0 && significant.every(word => questionWords.has(word))) || conditionLinkedToQuestion(condition.label, message)) && !asked.some(item => item.key === condition.key)) asked.push({ key: condition.key, id: 'other', label: condition.label, strict: (significant.length > 0 && significant.every(word => questionWords.has(word))) || conditionNamedInQuestion(condition.label, message) });
     }
   }
   const has = (memberId, key) => (conditionsByMember.get(memberId) ?? []).find(condition => condition.key === key) ?? null;
@@ -169,7 +170,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
   const noteInputs = result => { for (const input of result.inputs ?? []) if (input.factId) trace.factIds.add(input.factId); };
   const asUnknown = result => ({ ...result, verdict: 'unknown' });
 
-  const knownLine = (member, condition) => {
+  const knownLine = (member, condition, strict = false) => {
     const row = condition.listedRow ?? rows.find(item => isConfirmedRow(item) && item.memberId === member.id) ?? null;
     const terms = policyTermsOf(facts, holdingOfRow(row), conflictKeys);
     const declaration = condition.declaration;
@@ -194,7 +195,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
     const line = addLine(`${who(member)}: ${condition.label} - ${phrase}.`, { page: row?.page, holdingId: row?.holdingId });
     conditionItems.push({ kind: 'waiting_period', text: phrase, ref: line.id, ruleResultId: result.ruleResultId });
     lineRules.push({ result, asUnknown: asUnknown(result) });
-    knownLines.push({ result, label: condition.label, listed: condition.listedRow !== null, who: who(member) });
+    knownLines.push({ strict, result, label: condition.label, listed: condition.listedRow !== null, who: who(member) });
     flags.known = true;
     if (result.state !== 'served') flags.notServed = true;
     if (result.state === 'not_declared') flags.needsLegal = true;
@@ -251,7 +252,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
         if (condition === null) { unknownLine(member, { key: item.key, label: item.label }); continue; }
         // Declared, not listed, and the person was not sure the insurer was told: no wait can be applied, so both cases are shown.
         if (condition.listedRow === null && condition.declaration && (condition.declaration.declaredToInsurer ?? null) === null) unknownLine(member, { key: item.key, label: condition.label, declaration: condition.declaration, notSure: true });
-        else knownLine(member, condition);
+        else knownLine(member, condition, item.strict === true);
       }
     }
     if (conditionLineCount === 0) {
@@ -268,7 +269,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
       flags.needsLegal = true;
       conditionLineCount += 1;
     }
-  } else if (named.length > 0) {
+  } else if (named.length > 0 && admissionIllnessWords(message).length === 0) {
     informational = true;
     outerInfo: for (const memberId of named) {
       for (const condition of conditionsByMember.get(memberId) ?? []) {
@@ -290,7 +291,7 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
   // question that names no later date, accident or other illness. Any miss keeps Depends.
   const todayDay = dayNumber(today);
   const noLead = !informational && diseaseAsked && flags.known && !flags.unknown && knownLines.length > 0 && todayDay !== null
-    && knownLines.every(line => line.result.state === 'waiting' && dayNumber(line.result.coveredFrom) !== null && dayNumber(line.result.coveredFrom) - todayDay > PED_NO_LEAD_MIN_DAYS)
+    && knownLines.every(line => line.strict && line.result.state === 'waiting' && dayNumber(line.result.coveredFrom) !== null && dayNumber(line.result.coveredFrom) - todayDay > PED_NO_LEAD_MIN_DAYS)
     && !pedNoLeadBlocked(message, knownLines.map(line => line.label));
   const leadLines = noLead
     ? knownLines.map(line => `${line.who}: ${line.label} ${line.listed ? 'is listed on your policy schedule' : 'was declared to the insurer'} as a pre-existing condition. Its waiting period has not ended: cover for it starts on ${formatDay(line.result.coveredFrom)}.`) // FOR LEGAL REVIEW

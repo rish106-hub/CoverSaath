@@ -152,7 +152,8 @@ test('BE-02: CHAT_CLARIFY_ENABLED=true runs chat_clarify with bounded hints, rep
 
   assert.ok(res.answer.answer.startsWith(VALID_CLARIFY_OUTPUT.intro));
   assert.equal(res.answer.answer.includes(NOT_FOUND_TEXT), false);
-  assert.ok(res.answer.answer.includes(PED_BLOCK_HEADING));
+  // F2a: an unrelated declared condition is not shown under 'this illness' (chat fix 2026-12-20)
+  assert.doesNotMatch(res.answer.answer, new RegExp(PED_BLOCK_HEADING.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.ok(events.some(e => e.event === 'chat_clarify_asked'));
 });
 
@@ -499,7 +500,8 @@ test('BE-08: chat_clarify timeout or rejection falls back gracefully to NOT_FOUN
   const rThrowBaseline = await createOfflineChat({ mode: 'unknown', env: { ...BASE_FLAGS, CHAT_PED_CONTEXT_ENABLED: 'true' }, family: true, pedFamily: true, agent: clarifyAgent() }).ask('Is robotic knee surgery covered for Sunita?');
   assert.equal(rThrow.answer.card.clarifications, undefined);
   assert.equal(rThrow.answer.answer, rThrowBaseline.answer.answer);
-  assert.ok(rThrow.answer.answer.includes(PED_BLOCK_HEADING));
+  // F2a: an unrelated declared condition is not shown under 'this illness' (chat fix 2026-12-20)
+  assert.doesNotMatch(rThrow.answer.answer, new RegExp(PED_BLOCK_HEADING.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
   assert.ok(eventsThrow.some(e => e.event === 'chat_clarify_failed'));
 
   // Budget timeout check (CLARIFY_BUDGET_MS === 6000)

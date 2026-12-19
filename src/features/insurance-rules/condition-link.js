@@ -10,7 +10,7 @@ const normalise = text => String(text ?? '').normalize('NFKC').toLowerCase();
 export const CONDITION_FAMILIES = Object.freeze([
   ['eye', /\bcataract|\bmotiyabind|\bglaucoma/, /\bcataract|\bmotiyabind|\bglaucoma|\beyes?\b|\baankh|\bankh\b|\blens\b|\biol\b|\bvision\b|\bphaco\w*/],
   ['cholesterol', /\bcholesterol|\bhyperlipid\w*|\bdyslipid\w*|\blipid|\btriglycerid/, /\bcholesterol|\blipid|\bheart\b|\bcardiac\b|\bstent|\bangioplast\w*|\bbypass\b|\bcabg\b|\bangiogra\w*|\bchest\s+pain|\bdil\b|\bstroke\b|\bstatin/],
-  ['spine', /\bsciatica|\bslip(?:ped)?\s*disc|\bdisc\s+(?:prolapse|bulge)|\bspondyl\w*|\bback\s*pain|\bspine|\bspinal|\blumbar|\bcervical/, /\bsciatica|\bspine|\bspinal|\bback\b|\bdisc\b|\bkamar\b|\bslip|\blumbar|\bcervical|\bspondyl|\bneck\b/],
+  ['spine', /\bpivd\b|\bintervertebral|\bprolaps\w*\s+(?:intervertebral\s+)?disc|\bherniat\w*\s+disc|\bdisc\s+herniat\w*|\bsciatica|\bslip(?:ped)?\s*disc|\bdisc\s+(?:prolapse|bulge)|\bspondyl\w*|\bback\s*pain|\bspine|\bspinal|\blumbar|\bcervical/, /\bsciatica|\bspine|\bspinal|\bback\b|\bdisc\b|\bkamar\b|\bslip|\blumbar|\bcervical|\bspondyl|\bneck\b/],
   ['joint', /\barthrit\w*|\bosteoarthrit\w*|\bknee|\bjoint|\bgout/, /\bknee|\bjoint|\barthrit|\bghut\w*|\breplacement\b|\bgout/],
   ['hernia', /\bhernia/, /\bhernia/],
   ['piles', /\bpiles\b|\bhaemorrhoid|\bhemorrhoid|\bfissure|\bfistula/, /\bpiles\b|\bhaemorrhoid|\bhemorrhoid|\bfissure|\bfistula|\bbawaseer/],
@@ -27,4 +27,14 @@ export function conditionLinkedToQuestion(label, message) {
   const lowerLabel = normalise(label);
   const lowerMessage = normalise(message);
   return CONDITION_FAMILIES.some(([, labelPattern, questionPattern]) => labelPattern.test(lowerLabel) && questionPattern.test(lowerMessage));
+}
+
+// Strict names: the question names the condition itself (not a body part or symptom). Only these may back a PED "No" lead.
+export const CONDITION_STRICT_NAMES = Object.freeze({
+  eye: /\bcataract|\bmotiyabind|\bglaucoma/,
+  spine: /\bslip(?:ped)?\s*-?\s*discs?\b|\bpivd\b|\bintervertebral|\bprolaps\w*\s+(?:intervertebral\s+)?disc|\bdisc\s+(?:prolapse|bulge|herniat\w*)|\bherniat\w*\s+disc|\bsciatica|\bspondyl\w*/,
+});
+export function conditionNamedInQuestion(label, message) {
+  const l = normalise(label); const m = normalise(message);
+  return CONDITION_FAMILIES.some(([id, labelPattern]) => labelPattern.test(l) && CONDITION_STRICT_NAMES[id]?.test(m));
 }
