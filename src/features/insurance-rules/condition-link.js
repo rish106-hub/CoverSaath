@@ -38,7 +38,7 @@ export const CONDITION_STRICT_NAMES = Object.freeze({
 const NEGATION_BEFORE = new Set(['not', 'no', "isn't", 'isnt', 'nahi', 'nahin', 'nhi', 'na']);
 const NEGATION_AFTER = new Set(['nahi', 'nahin', 'nhi']);
 const NEGATION_WINDOW = 3;
-const wordTokens = text => text.split(/[^\p{L}\p{N}']+/u).filter(Boolean);
+const wordTokens = text => text.split(/[^\p{L}\p{N}'\u2019]+/u).filter(Boolean);
 
 function tokensAroundAreNegated(message, index, length) {
   const before = wordTokens(message.slice(0, index)).slice(-NEGATION_WINDOW);
@@ -72,7 +72,15 @@ export function mentionNegated(label, message) {
   return occurrences.length > 0 && occurrences.every(found => tokensAroundAreNegated(m, found.index, found[0].length));
 }
 
+// Review round 2 (fail safe): any negation word anywhere in the question cancels a strict PED match. Cautious misses are accepted in writing; a wrong No is not.
+const MESSAGE_NEGATION_WORDS = new Set(['not', 'no', 'never', 'without', 'nor', 'none', 'isnt', 'doesnt', 'dont', 'didnt', 'hasnt', 'havent', 'hadnt', 'wasnt', 'werent', 'arent', 'cant', 'cannot', 'wont', 'unrelated', 'nahi', 'nahin', 'nhi', 'na', 'mat', 'bina']);
+export function messageNegated(message) {
+  const text = normalise(message).replace(/\bno[\s-]*claims?\b/g, ' ');
+  return wordTokens(text).some(token => MESSAGE_NEGATION_WORDS.has(token.replace(/['\u2019]/g, '')));
+}
+
 export function conditionNamedInQuestion(label, message) {
+  if (messageNegated(message)) return false;
   const l = normalise(label); const m = normalise(message);
   return CONDITION_FAMILIES.some(([id, labelPattern]) => {
     const strict = CONDITION_STRICT_NAMES[id];

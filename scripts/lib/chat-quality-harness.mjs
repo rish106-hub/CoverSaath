@@ -126,7 +126,7 @@ export function stubHouseholdMemory() {
 
 const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null, knownIdentifiers = [] } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null, knownIdentifiers = [], holdingDocument = null } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
@@ -147,6 +147,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async ownFactSources() { return new Map(ownFacts.flatMap((fact, index) => (fact.page === undefined ? [] : [[`fact-${index}`, { documentId: DOCUMENT, page: fact.page, quote: fact.quote }]]))); },
     async listConflicts() { return []; },
     async linkedDocuments() { return []; },
+    // Review round 2: the schedule-row No needs the row's document to be a policy schedule; an opt-in `holdingDocument` replaces this default (a wording booklet, a throw).
+    holdingDocument: holdingDocument ?? (async ({ documentId }) => ({ id: documentId, documentKind: 'policy_schedule' })),
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
   const fssHandoffs = { async linkFor(holdingId) {

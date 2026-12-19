@@ -48,7 +48,7 @@ const withPage = (pages, number, text) => pages.map(p => (p.pageNumber === numbe
 
 // Review R5/R9: holdingMembers = rows the member store returns for the holding (null = the read throws); householdMembers = people the question can name;
 // holdingIds = rows of the holdings query (two entries = a two-policy household); log = the stub agent's call log (answer calls = model calls).
-function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null, holdingMembers = [], householdMembers = [], holdingIds = [HOLDING], threadHoldingId = HOLDING, log = [], clauseRows = [], linkedIds = [] }) {
+function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null, holdingMembers = [], householdMembers = [], holdingIds = [HOLDING], threadHoldingId = HOLDING, log = [], clauseRows = [], linkedIds = [], holdingDocument = null }) {
   const fullEnv = { ...BASE_ENV, ...env };
   const pack = {
     packVersion: 'f'.repeat(64), product: { productId: 'prod_held_wait' }, version: { versionId: VERSION },
@@ -66,6 +66,8 @@ function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {},
     async ownFactSources() { return new Map(memoryRows.map(item => [item.id, { documentId: DOCUMENT, page: 5, quote: 'Specific waiting period of 24 months applies to the listed conditions.' }])); },
     async listConflicts() { return []; },
     async linkedDocuments() { return linkedIds.map(documentId => ({ documentId })); },
+    // Review round 2: the schedule-row No needs a policy_schedule document.
+    holdingDocument: holdingDocument ?? (async ({ documentId }) => ({ id: documentId, documentKind: 'policy_schedule' })),
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
   };
   const fssLinks = { async linkFor(holdingId) { return holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION } : null; } };
@@ -222,7 +224,7 @@ const SPEC_LEAD = /^Depends - check with your insurer\. Not yet: joint replaceme
 const assertNoSpecLead = reply => { assert.doesNotMatch(reply.answer, /Not yet: /); };
 
 test('S1 fires: printed row + held 730-day wait + policy start gives a Depends lead with the covered-from date and the row shown', async () => {
-  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], answer: () => ({ answer: 'x', pick: /nothing/i }) }, F2_QUESTION);
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [confirmedRow('m-papa', '2026-12-01')], answer: () => ({ answer: 'x', pick: /nothing/i }) }, F2_QUESTION);
   assert.match(reply.answer, SPEC_LEAD);
   assert.equal(reply.status, 'evidence_found');
   assert.equal(reply.clarifications ?? null, null);
@@ -278,6 +280,26 @@ test('R5 no lead: the member rows cannot be read, no person named', async () => 
   assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: null }, F2_QUESTION));
 });
 
+// Review round 2 (R5 hot fix): a lead needs at least one confirmed row, every confirmed row dated on or after the start, and no row of any state dated earlier.
+test('H1 no lead: one confirmed member with an unreadable insured-since date (null)', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [confirmedRow('m-papa', null)] }, F2_QUESTION));
+});
+
+test('H2 no lead: an empty member list', async () => {
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [] }, F2_QUESTION));
+});
+
+test('H3 no lead: a confirmed member on the start date next to an unconfirmed member dated earlier', async () => {
+  const earlier = { memberId: 'm-mum', state: 'suggested', insuredSince: '2022-01-01' };
+  assertNoSpecLead(await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [confirmedRow('m-papa', '2026-12-01'), earlier] }, F2_QUESTION));
+});
+
+test('H4 keep: one confirmed member dated exactly on the policy start gives the lead with the policy-start date', async () => {
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [confirmedRow('m-papa', '2026-12-01')], answer: () => ({ answer: 'x', pick: /nothing/i }) }, F2_QUESTION);
+  assert.match(reply.answer, SPEC_LEAD);
+  assert.match(reply.answer, /your policy start date/);
+});
+
 test('R9 named member: the confirmed insured-since date is the start basis', async () => {
   const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], householdMembers: [PAPA], holdingMembers: [confirmedRow('m-papa', '2026-06-01')], answer: () => ({ answer: 'x', pick: /nothing/i }) }, PAPA_QUESTION);
   assert.match(reply.answer, /Not yet: joint replacement .*Counted from .* insured-since date, cover for it starts on 1 Jun 2028/);
@@ -298,13 +320,13 @@ test('R6 no lead: a procedure-planning question keeps today\'s answer', async ()
 
 test('R9 the model is not called when the lead fires', async () => {
   const log = [];
-  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], log }, F2_QUESTION);
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [confirmedRow('m-papa', '2026-12-01')], log }, F2_QUESTION);
   assert.match(reply.answer, SPEC_LEAD);
   assert.equal(log.filter(entry => entry.task === 'answer').length, 0);
 });
 
 test('R7 an admission line present does not replace the lead text or its date', async () => {
-  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], env: { CHAT_ADMISSION_FOCUS_ENABLED: 'true' } }, F2_QUESTION);
+  const reply = await run({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01')], holdingMembers: [confirmedRow('m-papa', '2026-12-01')], env: { CHAT_ADMISSION_FOCUS_ENABLED: 'true' } }, F2_QUESTION);
   assert.match(reply.answer, SPEC_LEAD);
 });
 
@@ -344,4 +366,26 @@ test('review R3 keep: "Dad had a claim last year, will I still get NCB?" keeps t
   assert.match(reply.answer, /Your policy schedule shows Cumulative Bonus: Not Covered/);
   assert.equal(reply.card?.verdict, 'not_covered');
   assert.equal(log.filter(entry => entry.task === 'answer').length, 0);
+});
+
+// Review round 2 (W1-W3): the schedule-row No needs the row's document to be a policy_schedule upload (a holding can be built from a wording booklet).
+test('W1 no schedule-row No: the own document is a policy_wording upload', async () => {
+  const holdingDocument = async ({ documentId }) => ({ id: documentId, documentKind: 'policy_wording' });
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: [bonusRow(DOCUMENT, 'Cumulative Bonus: Not Covered')], holdingDocument }, 'Do I get a no-claim bonus?');
+  assert.doesNotMatch(reply.answer, /Your policy schedule shows/);
+  assert.notEqual(reply.card?.verdict, 'not_covered');
+});
+
+test('W2 no schedule-row No: the document lookup throws', async () => {
+  const holdingDocument = async () => { throw new Error('document store down'); };
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: [bonusRow(DOCUMENT, 'Cumulative Bonus: Not Covered')], holdingDocument }, 'Do I get a no-claim bonus?');
+  assert.doesNotMatch(reply.answer, /Your policy schedule shows/);
+  assert.notEqual(reply.card?.verdict, 'not_covered');
+});
+
+test('W3 keep: a policy_schedule document keeps the schedule-row No', async () => {
+  const holdingDocument = async ({ documentId }) => ({ id: documentId, documentKind: 'policy_schedule' });
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: [bonusRow(DOCUMENT, 'Cumulative Bonus: Not Covered')], holdingDocument }, 'Do I get a no-claim bonus?');
+  assert.match(reply.answer, /Your policy schedule shows Cumulative Bonus: Not Covered/);
+  assert.equal(reply.card?.verdict, 'not_covered');
 });

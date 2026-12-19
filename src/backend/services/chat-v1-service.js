@@ -1856,6 +1856,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const ownDocumentIds = new Set(context.documents.filter(item => item.own === true).map(item => item.documentId));
               const bonusCandidates = ownDocumentIds.size > 0 ? await keywordClauses({ householdId, documents: context.documents, message: 'cumulative bonus no claim bonus' }) : [];
               scheduleRowHit = scheduleNotCoveredRow({ topic: 'bonus', clauses: bonusCandidates.filter(clause => ownDocumentIds.has(clause.documentId)) });
+              // Review round 2: a holding can be built from a wording booklet upload, so "own" is not enough; the row must come from a policy_schedule document.
+              if (scheduleRowHit) {
+                let kind = null;
+                try { kind = typeof holdingRepository?.holdingDocument === 'function' ? (await holdingRepository.holdingDocument({ householdId, documentId: scheduleRowHit.documentId }))?.documentKind ?? null : null; } catch { kind = null; }
+                if (kind !== 'policy_schedule') scheduleRowHit = null;
+              }
               if (scheduleRowHit) {
                 // The row is the wording evidence the card shows (guard C9 needs the shown clause to contain the row), so it replaces the keyword picks.
                 clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause }];
@@ -1892,14 +1898,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 startIso = (typeof startFact?.value?.iso === 'string' ? startFact.value.iso : null) ?? (typeof periodFact?.value?.startIso === 'string' ? periodFact.value.startIso : null);
                 startBasis = startIso ? 'your policy start date' : null;
                 // Review R5: with no person named the policy start is only safe when no insured person has continuity from before it (a renewed policy lists members
-                // insured since an earlier date, whose wait ends sooner). The member rows must be readable and none may start earlier than the policy, else no lead.
+                // insured since an earlier date, whose wait ends sooner). A lead needs at least one confirmed row, every confirmed row with a readable insured-since date
+                // on or after the policy start, and no row of any state dated earlier.
                 if (startIso) {
                   let continuityKnownAbsent = false;
                   if (holdingMemberRepository) {
                     try {
                       const { members: holdingRows } = await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId: context.holdingIds[0] });
-                      continuityKnownAbsent = Array.isArray(holdingRows) && !holdingRows.some(row => row?.state === 'confirmed' && typeof row.insuredSince === 'string'
-                        && !(/^\d{4}-\d{2}-\d{2}/.test(row.insuredSince) && row.insuredSince.slice(0, 10) >= startIso));
+                      const iso = value => (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null);
+                      const rows = Array.isArray(holdingRows) ? holdingRows : [];
+                      const confirmed = rows.filter(row => row?.state === 'confirmed');
+                      continuityKnownAbsent = confirmed.length > 0
+                        && confirmed.every(row => iso(row.insuredSince) !== null && iso(row.insuredSince) >= startIso)
+                        && !rows.some(row => iso(row?.insuredSince) !== null && iso(row.insuredSince) < startIso);
                     } catch { continuityKnownAbsent = false; }
                   }
                   if (!continuityKnownAbsent) { startIso = null; startBasis = null; }

@@ -73,9 +73,9 @@ export class HoldingPipelineRepository {
 
   /** The active document behind a holding with its processing grant, or null. */
   async holdingDocument({ householdId, documentId }) {
-    const row = await this.database.one(`SELECT id, source_version, consent_grant_id FROM document_uploads
+    const row = await this.database.one(`SELECT id, source_version, consent_grant_id, document_kind FROM document_uploads
       WHERE id = ? AND household_id = ? AND lifecycle_state = 'active'`, [documentId, householdId]);
-    return row ? Object.freeze({ id: row.id, sourceVersion: row.source_version, consentGrantId: row.consent_grant_id }) : null;
+    return row ? Object.freeze({ id: row.id, sourceVersion: row.source_version, consentGrantId: row.consent_grant_id, documentKind: row.document_kind }) : null;
   }
 
   /** The documents linked to a holding (migration 065): [{ documentId, kind, sourceVersion, consentGrantId }], active documents only. */

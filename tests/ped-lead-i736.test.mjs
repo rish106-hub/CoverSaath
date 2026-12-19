@@ -245,3 +245,21 @@ test('F1: pedNoLeadBlocked treats the condition name "slip disc" as no accident 
   assert.equal(pedNoLeadBlocked('Mom slipped disc in the bathroom, covered?'), true);
   assert.equal(pedNoLeadBlocked('Mom slipped and needs disc surgery, covered?'), true);
 });
+
+// Review round 2 (R4 fail safe, N6/K3): a negation word anywhere in the question keeps the chronic-condition question at Depends with no No lead.
+test('N6: a negated chronic mention ("not diabetes related") gives no No lead', () => {
+  for (const message of [
+    'Mother has diabetes but it is not diabetes related, just a fracture; hospital treatment next month covered?',
+    'If my mother needs hospital treatment for her diabetes next month, will it not be covered?',
+  ]) {
+    const ctx = build({ message });
+    assert.deepEqual(ctx.leadLines, [], message);
+    assert.equal(ctx.turnRule.verdict, 'depends', message);
+  }
+});
+
+test('K3 keep: the same diabetes question with no negation keeps the No lead', () => {
+  const ctx = build({ message: C1_QUESTION });
+  assert.equal(ctx.turnRule.verdict, 'not_covered');
+  assert.deepEqual(ctx.leadLines, [C1_BODY]);
+});
