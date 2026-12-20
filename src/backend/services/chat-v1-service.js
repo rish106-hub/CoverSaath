@@ -53,7 +53,8 @@ import { OVER_CAP_FACT_KEYS, OVER_CAP_RANKED_TERMS, isOverCapQuestion } from '..
 import { memoryEnabled, resolvedConfirmedFacts } from './memory-service.js';
 import { insurerFactPlaces } from './fss-reference-facts.js';
 import { isValidContact, pickInsurerContact } from '../../features/chat-answer-guard/insurer-contact.js';
-import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
+import { containsContactValue, containsIdentifier, guardAnswerCard } from '../../features/chat-answer-guard/index.js';
+import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from '../../features/chat-answer-guard/banned-phrases.js';
 import { DEPENDS_CARD_VERDICTS } from '../../features/chat-answer-guard/depends-contact.js';
 import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
 import { selectDigestLines } from './digest-retrieval.js';
@@ -284,6 +285,11 @@ export const INSURER_AND_OWN_SOURCE_LINE = "Source: your uploaded documents and 
 // #740: heading and not-found line for the claim part that follows the specified-wait lead.
 const CLAIM_AFTER_WAIT_LEAD = 'How the claim works for your plan:';
 const CLAIM_AFTER_WAIT_NOT_FOUND = "I could not find how cashless or reimbursement claims work in your documents or the insurer's wording for your plan.";
+// WHY: an insurer line shown as "how the claim works" must name the cashless route itself: cashless, reimbursement and network on one line, no number,
+// no other-benefit scope, nothing the answer guard rejects. Any doubt shows the not-found line instead of a wrong or unrelated quote.
+const CLAIM_WAIT_SCOPE_VETO = /\b(?:ambulance|opd|out-?patient|domiciliary|day\s*care|outside\s+india|abroad|overseas|dental|maternity|vaccinat\w*|health\s*check\w*|ayush|organ\s+donor|home\s+(?:care|treatment)|members?\s+only)\b/i;
+const claimRouteLine = line => /\bcashless\b/i.test(line) && /\breimburs/i.test(line) && /\bnetwork\b/i.test(line) && !/\d/.test(line) && !CLAIM_WAIT_SCOPE_VETO.test(line)
+  && firstMatch(OUTCOME_PROMISE_PHRASES, line) === null && firstMatch(ADVICE_PHRASES, line) === null && !containsIdentifier(line) && !containsContactValue(line) && !OWN_DOCUMENT_CLAIM.test(line);
 // FOR LEGAL REVIEW: draft wording, not final. Shown when the insurer's wording has a line that covers and a line that excludes the same thing (G9).
 export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this.';
 // (2026-11-23): the label of an insurer line sent to the model. It tells the model the text is the insurer's general product text,
@@ -1948,21 +1954,22 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               && claimLeadWords(asked) && claimLeadWords(message) && primaryKeys.filter(key => !CLAIM_PROCESS_KEYS.includes(key)).every(key => citedKeys.has(key)) && context.holdingIds.length <= 1;
             // #740 live check 2026-12-20: on a planned-claim ask ("planned knee surgery next month, cashless or reimbursement?") the specified-wait lead
             // answered alone and the cashless/reimbursement half went unanswered. The wait lead stays first and unchanged; code adds the claim part
-            // (own claim facts, else the insurer's cashless wording, else a fixed not-found line). Same whole-question rules as claimLead, so no other turn changes.
+            // (own claim facts, else one insurer line naming the cashless route, else a fixed not-found line). The gate: specLead fired, claim-process intent with no named
+            // procedure, claim key first and no claim-key conflict, no yes/no opener, no medical smuggling, every content word a claim word, one policy, not an over-cap ask.
             const claimAfterWait = Boolean(specLead) && intent === 'claim_process' && procedure === null && primaryKeys.length > 0 && CLAIM_PROCESS_KEYS.includes(primaryKeys[0])
               && !CLAIM_PROCESS_KEYS.some(key => conflictKeys.has(key)) && ![asked, message, declineMessage].some(text => YES_NO_OPENER.test(String(text ?? ''))) && !medicalSmuggled(declineMessage)
-              && claimLeadWords(asked) && claimLeadWords(message) && context.holdingIds.length <= 1;
+              && claimLeadWords(asked) && claimLeadWords(message) && context.holdingIds.length <= 1 && !overCap;
             let claimWaitText = null; let claimWaitFacts = []; let claimWaitLines = [];
             if (claimAfterWait) {
               const claimKeys = CLAIM_PROCESS_KEYS.filter(key => primaryKeys.includes(key));
               const claimOnly = buildDeterministicAnswer({ intent, factKeys: claimKeys, primaryKeys: claimKeys, facts: relevant, conflictKeys, plan: null, clauses: [], searchedClauses: false, awaitingPlan: false, wordingPending: false, wordingUnavailable: false, missingTopics: [], holdingLines, generalWaiting: false, insurerSearched: false, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
               const held = claimOnly.usedFacts.filter(fact => CLAIM_PROCESS_KEYS.includes(fact.factKey));
-              if (claimOnly.status === 'evidence_found' && held.length > 0) { claimWaitText = claimOnly.text; claimWaitFacts = claimOnly.usedFacts; }
+              if (claimOnly.status === 'evidence_found' && held.some(fact => fact.factKey === 'cashless_non_network')) { claimWaitText = claimOnly.text; claimWaitFacts = claimOnly.usedFacts; }
               else if (insurerWording) {
                 let found = [];
                 try { found = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: 'cashless reimbursement network hospital pre-authorisation claim', limit: 3 }); } catch { found = []; }
-                claimWaitLines = found.filter(item => !item.excluded && !item.addOn && /\bcashless\b|\breimburs/i.test(String(item.line ?? ''))).slice(0, 2);
-                if (claimWaitLines.length > 0) claimWaitText = insurerPassageAnswer(claimWaitLines, { focus: ['cashless', 'reimbursement'], question: asked, verdictLead: false });
+                claimWaitLines = found.filter(item => !item.excluded && !item.addOn && !item.conditional && !item.variantPage && claimRouteLine(String(item.line ?? ''))).slice(0, 1);
+                if (claimWaitLines.length > 0) claimWaitText = insurerPassageAnswer(claimWaitLines, { focus: ['cashless', 'reimbursement'], question: asked, verdictLead: false }).replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE);
               }
               if (claimWaitText === null) claimWaitText = CLAIM_AFTER_WAIT_NOT_FOUND;
             }

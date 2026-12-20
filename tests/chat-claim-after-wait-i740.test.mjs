@@ -152,6 +152,7 @@ test('W2 wording only: the wait lead, then the insurer cashless quote, sources i
   assert.ok(reply.answer.includes(`${CLAIM_HEADING}From the insurer's wording for your plan:\n`));
   assert.ok(reply.answer.includes(CASHLESS_LINE));
   assert.ok(pagesOf(reply).includes(12) && pagesOf(reply).includes(6));
+  assert.equal(reply.answer.split('\n').pop(), "Source: your uploaded documents and the insurer's general wording for your plan.");
   assert.equal((reply.facts_used ?? []).length, 1);
   assert.equal(calls, 0);
 });
@@ -165,8 +166,8 @@ test('W3 neither: the wait lead, then the fixed not-found line', async () => {
 
 test('W4 intimation ask: a claim body follows the wait lead if it fires, else the base reply stays', async () => {
   const { reply } = await ask(SETUPS.W1, 'Mum is booked for knee replacement next month, how do we intimate the insurer?');
-  if (reply.answer.startsWith(SPEC_LEAD_TEXT)) assert.ok(reply.answer.includes(CLAIM_HEADING.trimStart()));
-  else assert.equal(reply.answer, "I could not find the time to inform the insurer or cashless treatment in your documents or the insurer's wording for your plan.");
+  // The wait lead does not fire for this phrasing, so the reply is the base reply, pinned literally.
+  assert.equal(reply.answer, "I could not find the time to inform the insurer or cashless treatment in your documents or the insurer's wording for your plan.");
 });
 
 test("K1 W1 setup: plain covered ask is byte-equal to base", async () => { await assertBase(SETUPS.W1, "Knee replacement next month, covered?", { answer: "Depends - check with your insurer. Not yet: joint replacement is on your plan's list of named procedures with a waiting period of 24 months. Counted from your policy start date, cover for it starts on 1 Dec 2028, unless the treatment is needed because of an accident.", status: "evidence_found", facts: 1, calls: 0 }); });
@@ -177,3 +178,52 @@ test("K3 extra question word is byte-equal to base", async () => { await assertB
 test("K4 medical ask is byte-equal to base", async () => { await assertBase(SETUPS.W1, "Should papa take painkillers before his planned knee surgery, is it cashless?", { answer: "Hospital network: wide (from your policy schedule).\nCashless at non-network hospitals: no (from your policy schedule).\nApproval before a planned admission: yes (from your policy schedule).\nWaiting period for the named disease or procedure: 730 days (from the insurer's published terms).", status: "evidence_found", facts: 4, calls: 1 }); });
 test("K5 two-policy household is byte-equal to base", async () => { await assertBase({ ...SETUPS.W1, holdingIds: [HOLDING, 'hold-second'], threadHoldingId: null }, Q, { answer: "I could not find cashless treatment in your documents or the insurer's wording for your plan.", status: "unknown", facts: 0, calls: 1 }); });
 test("K6 no-lead window is byte-equal to base", async () => { await assertBase({ ...SETUPS.W1, ownFacts: [startFact('2025-01-10'), ...CLAIM], holdingMembers: [confirmedRow('m-papa', '2025-01-10')] }, Q, { answer: "Hospital network: wide (from your policy schedule).\nCashless at non-network hospitals: no (from your policy schedule).\nApproval before a planned admission: yes (from your policy schedule).\nWaiting period for the named disease or procedure: 730 days (from the insurer's published terms).", status: "evidence_found", facts: 4, calls: 0 }); });
+
+const SPEC_LEAD_START = SPEC_LEAD_TEXT;
+const NOT_FOUND_CLAIM = `${SPEC_LEAD_START}${CLAIM_HEADING}I could not find how cashless or reimbursement claims work in your documents or the insurer's wording for your plan.`;
+const withClaimPage = (number, text, extra = []) => ({ pages: [...SPEC_PAGES, page(number, text), ...extra], ownFacts: [startFact('2026-12-01')] });
+
+test('R1 a denied-cashless line is not a claim route: not-found claim line, never "documents do not say"', async () => {
+  const { reply } = await ask(withClaimPage(12, 'If cashless is denied at a network hospital after pre-authorisation, the expenses will be reimbursed as per the policy terms on submission of the claim.'), Q);
+  assert.equal(reply.answer, NOT_FOUND_CLAIM);
+  assert.equal(reply.status, 'evidence_found');
+});
+
+test('R2 two valid lines: exactly one is quoted and every quoted page is in sources', async () => {
+  const second = 'Cashless treatment needs a network hospital; at a non-network hospital you pay first and file a reimbursement claim.';
+  const { reply } = await ask(withClaimPage(12, CASHLESS_LINE, [page(13, second)]), Q);
+  const tail = reply.answer.slice(reply.answer.indexOf(CLAIM_HEADING));
+  const quoted = [CASHLESS_LINE, second].filter(line => tail.includes(line));
+  assert.equal(quoted.length, 1);
+  assert.equal((tail.match(/^"/gm) ?? []).length, 1);
+  const quotedPage = quoted[0] === CASHLESS_LINE ? 12 : 13;
+  assert.ok(pagesOf(reply).includes(quotedPage));
+});
+
+const OTHER_SCOPE_LINES = {
+  M1: 'Reimbursement of ambulance charges for a network hospital claim needs pre-authorisation; cashless is not offered for ambulance.',
+  M3: 'Cashless treatment at a network hospital and reimbursement claims for OPD consultations are payable up to Rs 5,000 per year.',
+  M2: 'Cashless claims at network hospitals and reimbursement apply to Lite plan members only.',
+};
+for (const [id, line] of Object.entries(OTHER_SCOPE_LINES)) {
+  test(`R3 ${id} other-benefit or other-plan line alone: not-found claim line`, async () => {
+    const { reply } = await ask(withClaimPage(12, line), Q);
+    assert.equal(reply.answer, NOT_FOUND_CLAIM);
+  });
+}
+
+test('R5a own network_type only plus the cashless wording: the wording quote path', async () => {
+  const { reply } = await ask({ pages: PAGES_CASHLESS, ownFacts: [startFact('2026-12-01'), CLAIM[0]] }, Q);
+  assert.ok(reply.answer.startsWith(SPEC_LEAD_START));
+  assert.ok(reply.answer.includes(`${CLAIM_HEADING}From the insurer's wording for your plan:\n`));
+  assert.ok(reply.answer.includes(CASHLESS_LINE));
+});
+
+test('R5b own pre_authorisation_required only, no cashless line: the not-found claim line', async () => {
+  const { reply } = await ask({ pages: SPEC_PAGES, ownFacts: [startFact('2026-12-01'), CLAIM[2]] }, Q);
+  assert.equal(reply.answer, NOT_FOUND_CLAIM);
+});
+
+test('R6 every W and R setup starts with the unchanged wait lead', async () => {
+  for (const options of [SETUPS.W1, SETUPS.W2, SETUPS.W3, withClaimPage(12, OTHER_SCOPE_LINES.M2)]) assert.ok((await ask(options, Q)).reply.answer.startsWith(SPEC_LEAD_START));
+});
