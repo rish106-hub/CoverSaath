@@ -1861,6 +1861,8 @@ export function joinIdentifierCopula(text) { return text.replace(IDENTIFIER_COPU
 // Non-Latin person names (Devanagari, Tamil, Bengali, Gujarati and other scripts) cannot be recognised by shape the way capitalised Latin names are, so
 // they are masked only where their position proves they are a name: after a name label, after a relation word and a colon, or filling a table cell
 // that sits before a relation cell. A non-Latin run with no such neighbour is policy wording and stays, which keeps memory and digest text usable.
+// Known over-mask, accepted on the safe side (A-F1): any run in one of these positions is masked even when it is ordinary wording, so
+// "पति: कोई प्रतीक्षा अवधि नहीं" and the header "| नाम | संबंध |" lose their words. This applies to every text, insurer wording and questions too.
 // Rejected on purpose: a dash or hyphen separator, a bracket or comma form, and a whitespace-only gap after a relation word, because ordinary wording
 // ("पति या पत्नी के लिए ...", "Spouse - waiting period ...", "कैंसर हृदय रोग, son के लिए") has the same shape as a name next to a relation.
 const NL_WORD = '(?=\\p{L})(?:(?!\\p{Script=Latin})[\\p{L}\\p{M}\\u200C\\u200D])+';
