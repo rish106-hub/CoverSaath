@@ -257,12 +257,18 @@ test('R6: non-Latin names after a label, relation word or beside a relation are 
   const cases = [
     ['Nominee: सुनीता शर्मा', 'सुनीता शर्मा'],
     ['नाम: रमेश शर्मा', 'रमेश शर्मा'],
-    ['पत्नी सुनीता शर्मा', 'सुनीता शर्मा'],
     ['रमेश शर्मा | स्वयं', 'रमेश शर्मा'],
-    ['सुनीता शर्मा (Spouse)', 'सुनीता शर्मा'],
+    ['Nominee: सुनीता शर्मा (Spouse)', 'सुनीता शर्मा'],
     ['Insured person रमेश शर्मा', 'रमेश शर्मा'],
     ['பெயர்: மீனா சுந்தரம்', 'மீனா சுந்தரம்'],
     ['கவிதா ஐயர் | மகள்', 'கவிதா ஐயர்'],
+    ['पत्नी: सुनीता', 'सुनीता'],
+    ['सुनीता | पत्नी', 'सुनीता'],
+    ['பெயர் : மீனா', 'மீனா'],
+    ['নাম: সুনীতা শর্মা', 'সুনীতা শর্মা'],
+    ['નામ: સુનીતા શર્મા', 'સુનીતા શર્મા'],
+    ['नॉमिनी: सुनीता', 'सुनीता'],
+    ['Nominee: रमेश कुमार शर्मा वर्मा सिंह', 'रमेश कुमार शर्मा वर्मा सिंह'],
   ];
   for (const [input, run] of cases) {
     const out = gateText(input, { knownIdentifiers: [] }).text;
@@ -272,7 +278,10 @@ test('R6: non-Latin names after a label, relation word or beside a relation are 
 });
 
 test('R7: non-Latin wording without a label or relation neighbour is left as it is', () => {
-  for (const input of ['बीमा पॉलिसी अनुसूची', 'प्रतीक्षा अवधि 36 महीने है', 'Relationship | संबंध', 'नाम बदलने के लिए फॉर्म भरें', 'स्वयं | मधुमेह']) {
+  for (const input of ['बीमा पॉलिसी अनुसूची', 'प्रतीक्षा अवधि 36 महीने है', 'Relationship | संबंध', 'नाम बदलने के लिए फॉर्म भरें', 'स्वयं | मधुमेह',
+    'पति या पत्नी के लिए प्रतीक्षा अवधि लागू है', 'माता पिता को कवर किया जाता है', 'மனைவி மற்றும் குழந்தைகள் காப்பீடு செய்யப்படுவர்',
+    'कैंसर हृदय रोग, son के लिए', 'मधुमेह और उच्च रक्तचाप (Self)', 'Self | मधुमेह उच्च रक्तचाप',
+    'बीमित व्यक्ति - अस्पताल में भर्ती होने पर']) {
     assert.equal(gateText(input, { knownIdentifiers: [] }).text, input);
   }
 });
@@ -298,6 +307,7 @@ test('R11: keyword windows of every layout leak nothing and are refused when no 
       let sent = null;
       try { sent = (await gateTextForHousehold(window, { householdId: 'hh-synthetic', loadKnownIdentifiers: loader, tokenScope: createChatTokenScope(), documentText: true })).gated.text; } catch (error) {
         assert.equal(error.code, 'RESTRICTED_EVIDENCE', `${householdName} ${layoutName}`);
+        assert.ok(!MUST_STILL_SEND.includes(layoutName), `${householdName} ${layoutName}: the window must be sent, not refused`);
       }
       if (sent !== null) assert.deepEqual(ALL_SENSITIVE.filter(value => sent.includes(value)), [], `${householdName} ${layoutName} window leaked`);
     }

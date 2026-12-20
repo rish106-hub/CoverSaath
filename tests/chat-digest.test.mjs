@@ -150,6 +150,7 @@ test('A-F1 own digest line of a holding with no printed member never reaches a m
   await s.seed([own]);
   const out = await s.turn();
   assert.ok(answerOf(out), 'the turn still answers (a code answer is fine)');
+  assert.ok(s.sent.length >= 1, 'a model request was made, so the absence check is not vacuous');
   assert.ok(s.sent.every(request => !request.includes(OWN_QUOTE) && !request.includes(own.statement)), 'the own digest line text is in no model request');
 });
 

@@ -1858,28 +1858,32 @@ function absorbHouseNumberLines(text, swap) {
 export const IDENTIFIER_COPULA = /\b(policy\s*(?:no\.?|num(?:ber)?|#)|member(?:ship)?\s*(?:id|no\.?|number)|customer\s*id|client\s*id|ip\s*(?:no\.?|number)|(?:bank\s*)?account\s*(?:no\.?|number)|bank\s*account|employee\s*(?:id|code|no\.?|number)|emp\s*(?:id|code)|registration\s*(?:no\.?|number)|certificate\s*(?:no\.?|number)|claim\s*(?:id|no\.?|number)|aadhaa?r(?:\s*(?:no\.?|number))?|uid|pan(?:\s*(?:no\.?|number))?|mobile(?:\s*(?:no\.?|number))?|phone(?:\s*(?:no\.?|number))?|e-?mail(?:\s*id)?|uhid|mrn|tpa\s*card(?:\s*(?:no\.?|number))?|ration\s*card(?:\s*(?:no\.?|number))?|bill\s*(?:no\.?|number)|dob|d\.o\.b\.?|date\s+of\s+birth|birth\s*date)\s+(?:is|was|hai|tha)(?:\s*[:\-]\s*|\s+)(?=(?=\S{0,24}\d)\S{4,}|\S+@|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*\.?\s+\d{1,2}\b)/giu;
 export function joinIdentifierCopula(text) { return text.replace(IDENTIFIER_COPULA, '$1: '); }
 
-// Non-Latin person names (Devanagari, Tamil and other scripts) cannot be recognised by shape the way capitalised Latin names are, so they are masked
-// only where their position proves they are a name: right after a name label or a relation word, or right before a relation word in a table row or
-// brackets. A non-Latin run with no such neighbour is policy wording and stays, which keeps memory and digest text usable.
+// Non-Latin person names (Devanagari, Tamil, Bengali, Gujarati and other scripts) cannot be recognised by shape the way capitalised Latin names are, so
+// they are masked only where their position proves they are a name: after a name label, after a relation word and a colon, or filling a table cell
+// that sits before a relation cell. A non-Latin run with no such neighbour is policy wording and stays, which keeps memory and digest text usable.
+// Rejected on purpose: a dash or hyphen separator, a bracket or comma form, and a whitespace-only gap after a relation word, because ordinary wording
+// ("पति या पत्नी के लिए ...", "Spouse - waiting period ...", "कैंसर हृदय रोग, son के लिए") has the same shape as a name next to a relation.
 const NL_WORD = '(?=\\p{L})(?:(?!\\p{Script=Latin})[\\p{L}\\p{M}\\u200C\\u200D])+';
-// 2 to 4 tokens, spaces only: never crosses a newline, pipe, comma, bracket, digit or Latin letter.
-const NL_RUN = `${NL_WORD}(?:[ \\u00A0]+${NL_WORD}){1,3}`;
+// Spaces only: a run never crosses a newline, pipe, comma, bracket, digit or Latin letter.
+const NL_RUN1 = `${NL_WORD}(?:[ \\u00A0]+${NL_WORD}){0,5}`;
+const NL_RUN2 = `${NL_WORD}(?:[ \\u00A0]+${NL_WORD}){1,5}`;
 const INDIC_PARTY_LABELS = ['नाम', 'पॉलिसीधारक', 'पालिसीधारक', 'प्रस्तावक', 'बीमित\\s+व्यक्ति', 'बीमित', 'बीमाधारक', 'नामांकित\\s+व्यक्ति', 'नामांकित', 'नॉमिनी',
-  'பெயர்', 'பாலிசிதாரர்', 'காப்பீட்டாளர்', 'நாமினி'].join('|');
+  'பெயர்', 'பாலிசிதாரர்', 'காப்பீட்டாளர்', 'நாமினி', 'নাম', 'বীমাকৃত', 'মনোনীত', 'નામ', 'વીમાધારક', 'નોમિની'].join('|');
 const RELATION_WORDS = ['self', 'spouse', 'wife', 'husband', 'son', 'daughter', 'father', 'mother', 'brother', 'sister', 'child', 'स्वयं', 'पति', 'पत्नी', 'पुत्र', 'पुत्री',
   'बेटा', 'बेटी', 'पिता', 'माता', 'माँ', 'मां', 'भाई', 'बहन', 'சுயம்', 'மனைவி', 'கணவர்', 'மகன்', 'மகள்', 'தந்தை', 'தாய்'].join('|');
-const NL_EXPLICIT_SEP = '\\s*[:=|\\u2013\\u2014-]\\s*';
-const NL_NAME_AFTER_LABEL = new RegExp(`${LABEL_START}(${NAME_LABELS})${LABEL_END}(?:${NL_EXPLICIT_SEP}|\\s+)(${NL_RUN})`, 'giu');
-const NL_NAME_AFTER_BARE_LABEL = new RegExp(`${LABEL_START}(${BARE_NAME_LABELS}|${INDIC_PARTY_LABELS})${LABEL_END}${NL_EXPLICIT_SEP}(${NL_RUN})`, 'giu');
-const NL_NAME_AFTER_RELATION = new RegExp(`${LABEL_START}(${RELATION_WORDS})${LABEL_END}(?:${NL_EXPLICIT_SEP}|\\s+)(${NL_RUN})`, 'giu');
-const NL_NAME_BEFORE_RELATION = new RegExp(`(${NL_RUN})(\\s*(?:\\||\\(|,|[\\u2013\\u2014-])\\s*(?:${RELATION_WORDS})${LABEL_END})`, 'giu');
+const NL_COLON_SEP = '\\s*[:=|]\\s*';
+const NL_NAME_AFTER_LABEL = new RegExp(`${LABEL_START}(${NAME_LABELS})${LABEL_END}(?:${NL_COLON_SEP}(${NL_RUN1})|\\s+(${NL_RUN2}))`, 'giu');
+const NL_NAME_AFTER_BARE_LABEL = new RegExp(`${LABEL_START}(${BARE_NAME_LABELS}|${INDIC_PARTY_LABELS})${LABEL_END}${NL_COLON_SEP}(${NL_RUN1})`, 'giu');
+const NL_NAME_AFTER_RELATION = new RegExp(`${LABEL_START}(${RELATION_WORDS})${LABEL_END}\\s*[:=]\\s*(${NL_RUN1})`, 'giu');
+const NL_NAME_BEFORE_RELATION_CELL = new RegExp(`(^|\\|[ ]*)(${NL_RUN1})(\\s*\\|\\s*(?:${RELATION_WORDS})${LABEL_END})`, 'gimu');
 
 function redactNonLatinNamePositions(segment, swap) {
   const mask = run => swap('NAME', 'DIRECT_IDENTIFIER_PERSON_NAME', run);
-  let out = segment.replace(NL_NAME_AFTER_LABEL, (match, _label, run) => match.slice(0, match.length - run.length) + mask(run));
+  const afterLabel = (match, _label, colonRun, spaceRun) => { const run = colonRun ?? spaceRun; return match.slice(0, match.length - run.length) + mask(run); };
+  let out = segment.replace(NL_NAME_AFTER_LABEL, afterLabel);
   out = out.replace(NL_NAME_AFTER_BARE_LABEL, (match, _label, run) => match.slice(0, match.length - run.length) + mask(run));
   out = out.replace(NL_NAME_AFTER_RELATION, (match, _label, run) => match.slice(0, match.length - run.length) + mask(run));
-  return out.replace(NL_NAME_BEFORE_RELATION, (_match, run, tail) => mask(run) + tail);
+  return out.replace(NL_NAME_BEFORE_RELATION_CELL, (_match, cellStart, run, tail) => cellStart + mask(run) + tail);
 }
 
 function redactText(value, state) {
