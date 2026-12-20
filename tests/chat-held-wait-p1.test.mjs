@@ -48,7 +48,7 @@ const withPage = (pages, number, text) => pages.map(p => (p.pageNumber === numbe
 
 // Review R5/R9: holdingMembers = rows the member store returns for the holding (null = the read throws); householdMembers = people the question can name;
 // holdingIds = rows of the holdings query (two entries = a two-policy household); log = the stub agent's call log (answer calls = model calls).
-function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null, holdingMembers = [], householdMembers = [], holdingIds = [HOLDING], threadHoldingId = HOLDING, log = [], clauseRows = [], linkedIds = [], holdingDocument = null, declarations = null }) {
+function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null, holdingMembers = [], householdMembers = [], holdingIds = [HOLDING], threadHoldingId = HOLDING, log = [], clauseRows = [], clauseRowsFor = null, linkedIds = [], holdingDocument = null, declarations = null }) {
   const fullEnv = { ...BASE_ENV, ...env };
   const pack = {
     packVersion: 'f'.repeat(64), product: { productId: 'prod_held_wait' }, version: { versionId: VERSION },
@@ -88,7 +88,7 @@ function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {},
     holdingMemberRepository: { async list() { if (holdingMembers === null) throw new Error('member store down'); return { members: holdingMembers }; } },
     // Round 3 (C08): the PED context needs the declarations and dispute-fact ports; wired only when a test passes declarations, so every older row is unchanged.
     ...(declarations === null ? {} : { getDeclarations: () => ({ async list() { return { declarations }; } }), memoryFacts: { async listCurrent() { return { facts: [] }; } } }),
-    holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return clauseRows.map((row, index) => ({ clauseId: `clause-${index}`, documentId: row.documentId, page: row.page ?? 2, text: row.text, kind: 'schedule', sectionPath: [], blockIndexes: [] })); } },
+    holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses({ query } = {}) { return (clauseRowsFor ? clauseRowsFor(query) : clauseRows).map((row, index) => ({ clauseId: `clause-${index}`, documentId: row.documentId, page: row.page ?? 2, text: row.text, kind: 'schedule', sectionPath: [], blockIndexes: [] })); } },
     database: {
       async many(sql) { return /FROM policy_clauses/.test(sql) ? [] : /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : holdingIds.map(id => ({ id })); },
       async one() { return { case_id: 'case-held-wait' }; },
@@ -431,6 +431,27 @@ test('C05a: a numbered schedule row beats the wording benefit row: the schedule 
 
 test('C05b: the same rows with a percentage in the numbered row give no schedule No', async () => {
   const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: scheduleClauses('9 | Cumulative Bonus | 10%') }, 'Do I get a no-claim bonus?');
+  assert.doesNotMatch(reply.answer, /Your policy schedule shows/);
+  assert.notEqual(reply.card?.verdict, 'not_covered');
+});
+
+// Round 5 (C05): the question's own search ranks the wording row with percentages first and never returns the schedule row;
+// only the bonus search finds it. The body must quote the row alone, or the number check drops the card.
+const WORDING_ROW = '7 | Cumulative Bonus Benefit per year: 10% / 25% of the base Sum Insured for each claim free policy year, maximum 100% | Section C.1.4.';
+const rankedRows = serial => query => String(query).startsWith('cumulative bonus')
+  ? [{ documentId: DOCUMENT, page: 11, text: WORDING_ROW }, { documentId: DOCUMENT, page: 12, text: '4 six months of Cumulative Bonus: carried over on renewal' }, { documentId: DOCUMENT, page: 6, text: serial }]
+  : [{ documentId: DOCUMENT, page: 18, text: 'Renewal of the policy is subject to the terms of the plan' }, { documentId: DOCUMENT, page: 11, text: WORDING_ROW }, { documentId: DOCUMENT, page: 17, text: 'Claims made in a policy year are settled as per the plan' }];
+
+test('C05c: a wording row with percentages ranked first still gives the schedule No, quoting only the row', async () => {
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRowsFor: rankedRows('9.9 | Cumulative Bonus | Not Covered') }, 'Do I get a no-claim bonus?');
+  assert.match(reply.answer, /Your policy schedule shows Cumulative Bonus: Not Covered/);
+  assert.equal(reply.card?.verdict, 'not_covered');
+  assert.ok(pagesOf(reply).includes(6));
+  assert.doesNotMatch(reply.answer, /%/);
+});
+
+test('C05d: the same ranking with a percentage in the schedule row gives no schedule No', async () => {
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRowsFor: rankedRows('9.9 | Cumulative Bonus | 10%') }, 'Do I get a no-claim bonus?');
   assert.doesNotMatch(reply.answer, /Your policy schedule shows/);
   assert.notEqual(reply.card?.verdict, 'not_covered');
 });
