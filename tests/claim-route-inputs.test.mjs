@@ -348,3 +348,38 @@ test('review R8: a sole top-up holding is not single_cover and keeps its questio
 test('f4: one cover with complete answers still builds the route scenario', () => {
   assert.equal(run(oneCover()).kind, 'scenario');
 });
+
+// G2 F2: a first-person patient ("my bypass treatment", "for me") resolves to the one self member; a bare "my bill" or a bare "I" never does.
+const noNameHit = () => ({ hits: [], ambiguous: false });
+const withMessage = (message, resolved = noNameHit()) => ({ ...baseInput(), message, resolved });
+
+test('G2 F2: no name and no first-person treatment phrase still asks who it is for', () => {
+  for (const message of [
+    'Which policy should I claim from for the bypass? Bill 200000',
+    'Which policy should I claim from for my bill of 200000?',
+    'I want to know which policy I should claim from for bypass, 200000',
+  ]) {
+    const out = run(withMessage(message));
+    assert.ok(out.missing?.some((item) => item.key === 'member'), message);
+  }
+});
+
+test('G2 F2: "my <treatment>" and "for me" resolve to the self member', () => {
+  for (const message of [
+    'Which policy should I claim from for my bypass treatment? Bill 200000',
+    'Planned bypass for me, bill 200000, which cover should I use?',
+  ]) {
+    const out = run(withMessage(message));
+    assert.equal(out.kind, 'scenario', `${message}: ${JSON.stringify(out.missing)}`);
+    assert.equal(out.scenario.event.memberId, 'm-ravi', message);
+  }
+});
+
+test('G2 F2: a first-person phrase never overrides an ambiguous name hit, a second self member, or a named relation', () => {
+  const message = 'Which policy should I claim from for my bypass treatment? Bill 200000';
+  assert.ok(run(withMessage(message, { hits: [], ambiguous: true })).missing.some((item) => item.key === 'member'));
+  const twoSelves = { ...withMessage(message), members: [...MEMBERS.map((m) => ({ ...m })), { id: 'm-other', relation: 'self', names: ['Other'] }] };
+  assert.ok(run(twoSelves).missing.some((item) => item.key === 'member'));
+  const named = run(withMessage(message, structuredClone(ASHA)));
+  assert.equal(named.scenario.event.memberId, 'm-asha');
+});

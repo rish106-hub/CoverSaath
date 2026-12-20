@@ -162,12 +162,28 @@ function resolveKind(raw) {
   return { unknown: true };
 }
 
-function patientIdOf({ resolved, members }) {
+// WHY: "my <treatment>" and "for me" name the asker as the patient, and the asker is the household's one `self` member. A bare "I" is only the
+// speaker ("I want to know which policy...") and a bare "my bill" names no patient, so neither resolves; those still ask who it is for.
+const escapeForRegExp = (phrase) => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const SELF_TREATMENT_WORDS = [
+  ...Object.values(TREATMENT_CATEGORY).flat().map((phrase) => `${escapeForRegExp(phrase)}(?:s|es)?`),
+  'surgery', 'operation', 'treatment', 'admission', 'hospitalisation', 'hospitalization',
+].sort((a, b) => b.length - a.length);
+const SELF_PATIENT = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:for\\s+(?:me|myself)|(?:my|meri|mera|mere)(?:\\s+own)?(?:\\s+(?:emergency|planned|urgent))?\\s+(?:${SELF_TREATMENT_WORDS.join('|')}))(?![\\p{L}\\p{N}])`,
+  'iu',
+);
+
+function patientIdOf({ resolved, members, message }) {
   const hits = Array.isArray(resolved?.hits) ? resolved.hits : [];
   const ids = [...new Set(hits.map((hit) => hit?.memberId).filter((id) => typeof id === 'string'))];
   const unresolvedHit = hits.some((hit) => hit?.memberId == null) || resolved?.ambiguous === true;
   if (ids.length === 1 && !unresolvedHit) return members.some((m) => m.id === ids[0]) ? ids[0] : null;
   if (hits.length === 0 && members.length === 1) return members[0].id;
+  if (hits.length === 0 && resolved?.ambiguous !== true && SELF_PATIENT.test(String(message ?? ''))) {
+    const selves = members.filter((m) => m.relation === 'self');
+    if (selves.length === 1) return selves[0].id;
+  }
   return null;
 }
 
@@ -209,7 +225,7 @@ export function buildClaimRouteScenario({
   const need = (key, coverId = null) => missing.push({ key, coverId });
 
   // ---- the event: who, what, how much ----
-  const patientId = patientIdOf({ resolved, members });
+  const patientId = patientIdOf({ resolved, members, message });
   if (patientId === null) need('member');
   const categories = categoriesInQuestion(message);
   const category = categories.length === 1 ? categories[0] : null;
