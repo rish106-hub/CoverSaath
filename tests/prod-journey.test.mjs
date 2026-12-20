@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { postgresTestOptions } from './support/pg.mjs';
 import { startApp, scenario, fixture, uploadDocument, grantReading, readDocument } from './support/read-back-harness.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { createJobWorker } from '../src/backend/services/job-worker.js';
 import { JobQueueRepository, ProviderCallRepository } from '../src/backend/repositories/index.js';
 import { createModelRouter, createVoyageEmbedClient } from '../src/integrations/index.js';
@@ -179,6 +180,12 @@ async function journey(t) {
   const confirmed = await app.call(`/api/v1/holdings/${w.holdingId}/confirm-product`, { method: 'POST', token: s.token, headers: { 'Idempotency-Key': `confirm-${randomUUID()}` }, body: { candidateId: 'prod-shield', expectedVersion: candidates.data.profileVersion } });
   assert.equal(confirmed.status, 200, JSON.stringify(confirmed.data));
   w.outcomes = await drain();
+  // A read household: the holding has one printed member, so the privacy gate does not refuse its own-PDF text (A-F1 #655). The row is decided
+  // (not_on_policy), because a later member re-read hard deletes undecided rows.
+  const members = new HoldingMemberRepository(app.database, { households: w.services.households, columnCrypto: w.services.columnCrypto });
+  const seeded = await members.replaceRead({ householdId: s.householdId, holdingId: w.holdingId, documentId: scheduleId, consentGrantId: s.readingGrantId,
+    members: [{ rowKey: 'row-0', printedName: 'OWNER PLACEHOLDER', relationPrinted: 'self', listedConditions: null, insuredSince: null, page: 1, blockIndex: 0 }] });
+  await members.confirm({ householdId: s.householdId, adultId: s.adultId, holdingId: w.holdingId, rowId: seeded.rows[0].id, state: 'not_on_policy' });
   // The wording is linked to the schedule's holding (owner route); memorise then derives and embeds its clauses for that holding.
   w.link = await app.call(`/api/v1/holdings/${w.holdingId}/documents`, { method: 'POST', token: s.token, body: { documentId: wordingId, kind: 'wording' } });
   assert.equal(w.link.status, 200, JSON.stringify(w.link.data));

@@ -1,8 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
-import { seedWorld } from './support/postgres-fixtures.mjs';
+import { insert, seedWorld } from './support/postgres-fixtures.mjs';
+import { createHash } from 'node:crypto';
 import { createBackendServices } from '../src/backend/services/index.js';
+import { ProviderCallRepository } from '../src/backend/repositories/index.js';
+import { eraseMemoryForDocuments } from '../src/backend/repositories/memory-erasure.js';
+import { createModelRouter } from '../src/integrations/index.js';
+import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { createHouseholdIdentifierLoader } from '../src/backend/services/household-identifiers.js';
 import { createMemoryService } from '../src/backend/services/memory-service.js';
@@ -11,6 +16,8 @@ import { flattenBlock } from '../src/features/ai-analysis/eval-extractor.js';
 import { createChatTokenScope, gateText, gateTextForHousehold, markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { createOfflineChat, MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
+
+const opts = postgresTestOptions();
 
 // A-F1 (#655): printed insured people and non-Latin names in a policy PDF's own text must never reach a model. Why it exists: the household
 // gate only knew the people the household declared, so a dependent printed on the schedule (or a name in Devanagari or Tamil) went to the
@@ -319,7 +326,7 @@ test('R11: keyword windows of every layout leak nothing and are refused when no 
 // ---------------------------------------------------------------------------
 // R8: memory embedding refuses own-PDF clauses of a holding with an unread schedule (stubs, no database)
 // ---------------------------------------------------------------------------
-async function embedWith(unreadHoldings) {
+async function embedWith(unreadHoldings, { withFact = true } = {}) {
   const written = [];
   const gatewayCalls = [];
   const confirmedFact = { id: 'fact-1', factKey: 'sum_insured', tier: 'user_declaration', scopeKey: '', status: 'user_confirmed', value: { amountMinor: 100_000_000 }, alternatives: [], captureMethod: 'user', resolvesFactIds: [] };
@@ -327,7 +334,7 @@ async function embedWith(unreadHoldings) {
     holdingRepository: {
       getHolding: async () => ({ id: 'hold-1', documentId: 'doc-1' }),
       holdingDocument: async () => ({ consentGrantId: 'grant-doc' }),
-      currentMemory: async () => [confirmedFact],
+      currentMemory: async () => (withFact ? [confirmedFact] : []),
       linkedDocuments: async () => [],
     },
     chunks: {
@@ -341,7 +348,7 @@ async function embedWith(unreadHoldings) {
     gateway: {
       enabled: true,
       candidates: () => [{ provider: 'stub', model: 'stub-embed' }],
-      call: async () => { gatewayCalls.push(1); return { output: { status: 'ok', vectors: Array.from({ length: unreadHoldings === 0 ? 2 : 1 }, () => [0.1, 0.2]) }, metadata: { inputTokens: 4, model: 'stub-embed' } }; },
+      call: async () => { gatewayCalls.push(1); return { output: { status: 'ok', vectors: Array.from({ length: unreadHoldings === 0 && withFact ? 2 : 1 }, () => [0.1, 0.2]) }, metadata: { inputTokens: 4, model: 'stub-embed' } }; },
     },
     providerConsent: { resolve: async () => 'grant-embed', require: async () => {} },
     loadKnownIdentifiers: async () => markHouseholdIdentifiers([{ kind: 'NAME', value: 'Kavita Iyer' }], { unreadHoldings }),
@@ -366,6 +373,21 @@ test('R8: memory refuses the own-PDF clause of a holding with an unread schedule
 // ---------------------------------------------------------------------------
 // R9: the loader fails closed past its bound
 // ---------------------------------------------------------------------------
+// R8b: both directions of the memory write for a holding that has only own-PDF clauses. Unread: no chunk stored and no embed call at all. Read: the clause
+// chunk is stored (its removal on unlink and erasure is proved by tests/prod-journey.test.mjs 'unlinking a holding document ...' and the erasure rows of
+// tests/memory-chat.test.mjs, which run on a read holding).
+test('R8b: memorise of own-PDF clauses makes no embed call and stores nothing for an unread holding, and stores the chunk for a read one', async () => {
+  const unread = await embedWith(1, { withFact: false });
+  assert.equal(unread.result.refused, 1);
+  assert.equal(unread.written.length, 0);
+  assert.equal(unread.gatewayCalls.length, 0, 'no embed call for an unread holding');
+  const read = await embedWith(0, { withFact: false });
+  assert.equal(read.result.refused, 0);
+  assert.equal(read.written.length, 1);
+  assert.equal(read.written[0].scope, 'own_pdf');
+  assert.equal(read.gatewayCalls.length, 1);
+});
+
 test('R9: 201 printed rows or 201 holdings make the loader throw KNOWN_IDENTIFIERS_UNAVAILABLE', async () => {
   const rows = count => Array.from({ length: count }, (_, index) => ({ id: `row-${index}`, holding_id: `h-${index % 3}`, printed_name_enc: 'sealed' }));
   const loaderWith = ({ holdings, printed }) => createHouseholdIdentifierLoader({
@@ -642,9 +664,58 @@ test('H3: a history question answers the same from the stored turns whether the 
 });
 
 // ---------------------------------------------------------------------------
+// M1-M2: the memory write on a real database (real memorise, chunk repository, erasure). Required rows of the prod-journey fix.
+// ---------------------------------------------------------------------------
+const MEMORY_ENV = { HOLDINGS_ENABLED: 'true', MEMORY_ENABLED: 'true', CHAT_MODEL_ENABLED: 'true', MODEL_PROVIDERS: 'anthropic,voyage', ANTHROPIC_API_KEY: 'test-key-not-real',
+  ANTHROPIC_INPUT_USD_PER_MILLION: '3', ANTHROPIC_OUTPUT_USD_PER_MILLION: '15', VOYAGE_API_KEY: 'test-voyage-key-not-real', VOYAGE_INPUT_USD_PER_MILLION: '0.06' };
+const unitVector = text => { const digest = createHash('sha256').update(text).digest(); return Array.from({ length: 1024 }, (_, i) => ((digest[i % 32] - 127.5) / 127.5) + (i % 7) * 0.001); };
+
+async function memorise(t, { printed }) {
+  const { db, handle } = await freshDatabase(t);
+  const a = await seedWorld(handle.pool, 'a');
+  await insert(handle.pool, 'consent_grants', { id: 'cr-a', household_id: a.household, subject_adult_id: a.adult, purpose: 'coverage_reconstruction' });
+  for (const recipient of ['anthropic', 'voyage']) await insert(handle.pool, 'consent_scopes', { id: `scope-cr-a-${recipient}`, consent_grant_id: 'cr-a', resource_type: 'household', action: 'derive', data_category: 'insurance_question', recipient });
+  const embedded = [];
+  const env = { ...MEMORY_ENV };
+  const gateway = createChatModelGateway({
+    env, router: createModelRouter({ env }), providerCalls: new ProviderCallRepository(db), budgetFor: createHouseholdDayBudget({ maxUsd: 1 }),
+    loadModel: async ({ provider }) => ({ stub: true, provider }), createAgent: () => ({ async generate() { throw new Error('no chat call in this row'); } }),
+    embedClientFor: () => ({ model: 'voyage-3.5', async embed({ texts }) { embedded.push(...texts); return { vectors: texts.map(unitVector), totalTokens: texts.length * 10, model: 'voyage-3.5' }; } }),
+  });
+  const services = createBackendServices(db, { env, modelGateway: gateway });
+  const holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
+  await handle.pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+  if (printed) {
+    await new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto }).replaceRead({ householdId: a.household, holdingId: holding.id, documentId: a.document, consentGrantId: a.consent,
+      members: [{ rowKey: 'row-0', printedName: 'OWNER PLACEHOLDER', relationPrinted: 'self', listedConditions: null, insuredSince: null, page: 1, blockIndex: 0 }] });
+  }
+  const clauseText = 'Ambulance charges are paid up to INR 2,000 per trip.';
+  await insert(handle.pool, 'policy_clauses', { id: 'clause-m1', household_id: a.household, case_id: a.case, document_id: a.document, page: 1, text: services.columnCrypto.seal('policy_clauses', 'text', 'clause-m1', clauseText),
+    digest: createHash('sha256').update(clauseText).digest('hex') });
+  const result = await services.memory.embedHolding({ householdId: a.household, holdingId: holding.id });
+  const ownChunks = async () => Number((await db.one(`SELECT count(*) AS c FROM memory_chunks WHERE household_id = ? AND scope = 'own_pdf'`, [a.household])).c);
+  return { db, a, result, embedded, ownChunks };
+}
+
+test('M1: memorise of an unread holding stores no own_pdf chunk and makes no embed call', opts, async t => {
+  const { result, embedded, ownChunks } = await memorise(t, { printed: false });
+  assert.equal(result.refused, 1, JSON.stringify(result));
+  assert.equal(await ownChunks(), 0);
+  assert.equal(embedded.length, 0, 'no text reached the embedding provider');
+});
+
+test('M2: memorise of a read holding stores the own_pdf chunk, and document erasure removes it', opts, async t => {
+  const { db, a, result, embedded, ownChunks } = await memorise(t, { printed: true });
+  assert.equal(result.refused, 0, JSON.stringify(result));
+  assert.equal(await ownChunks(), 1);
+  assert.equal(embedded.length, 1);
+  await eraseMemoryForDocuments(db, { householdId: a.household, documentIds: [a.document] });
+  assert.equal(await ownChunks(), 0, 'erasure removed the chunk');
+});
+
+// ---------------------------------------------------------------------------
 // D1-D3: the real loader on a real database
 // ---------------------------------------------------------------------------
-const opts = postgresTestOptions();
 const DB_ENV = { HOLDINGS_ENABLED: 'true', MEMORY_ENABLED: 'true' };
 
 async function householdWithHolding(t) {
