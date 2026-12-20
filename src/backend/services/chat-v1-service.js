@@ -7,7 +7,7 @@ import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_TASK } from '../../features/ai-analysis/gateway-contract.js';
 import { createChatTokenScope, gateText, gateTextForHousehold, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
-import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
+import { NOT_FOUND_TEXT, PROVIDER_UNAVAILABLE_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { foldIndicDigits } from '../../features/insurance-rules/indic-digits.js';
 import { resolveMembers } from '../../features/household-reasoning/index.js';
@@ -81,6 +81,8 @@ import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 // Wording is DRAFT and FOR LEGAL REVIEW.
 
 const ID = /^[A-Za-z0-9_.:-]{1,100}$/;
+// #701: provider error classes that mean the provider is down. http_4xx, schema, aborted and unknown are not "provider down" and keep today's answer.
+export const PROVIDER_DOWN_CLASSES = Object.freeze(['http_408', 'http_429', 'http_5xx', 'timeout', 'network']);
 const MAX_FACTS_TO_MODEL = 25;
 const VECTOR_K = 5;
 const KEYWORD_K = 3;
@@ -2356,6 +2358,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
+              }
+              // #701: the provider was down and the turn would show the not-found text. That text is false (the model never read the documents),
+              // so code shows the honest retry text. A turn whose model call did not fail (a real not-found), a code memory answer and a code checklist ask are unchanged.
+              const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : undefined;
+              if (status === 'unknown' && declineKind === null && memoryAnswer === null && clarifyResult?.source !== 'checklist' && PROVIDER_DOWN_CLASSES.includes(providerDownClass)) {
+                clarifications = null; sources = []; usedFacts = []; factIds = [];
+                guarded = guardTurnAnswer({ ...guardTurn, status, text: PROVIDER_UNAVAILABLE_TEXT, headline: null, verdictLead: false, claimNote: false, caseQuestion: false, wording: [], facts: [], actions: [], codeRuleId: null, ruleResults: [], conditions: [], choices: [], clarifications: null }, { contacts: {} });
+                text = guarded.card.answer;
+                assistantMeta = { ...assistantMeta, modelStatus: 'provider_failure', modelErrorClass: providerDownClass };
+                try { onEvent?.({ event: 'chat_provider_unavailable', code: providerDownClass, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
               }
             }
             // A model call failed this turn (the fallback's, else the failed digest call's): its closed class rides on meta (digest on) and the answer event.

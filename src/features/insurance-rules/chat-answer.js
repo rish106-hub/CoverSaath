@@ -39,6 +39,8 @@ export const WORDING_UNAVAILABLE_TEXT = "I can't reach your insurer's wording fo
 
 // FOR LEGAL REVIEW: fixed not-found wording. Never interpolates user text (W4). The card offers the fixed follow-up action.
 export const NOT_FOUND_TEXT = "This isn't in your documents or the insurer's wording.";
+// #701: shown when the model provider failed (quota, server error, timeout, network); never the not-found text.
+export const PROVIDER_UNAVAILABLE_TEXT = "I can't answer this right now because the answer service is not responding. Please try again in a few minutes.";
 
 /**
  * facts: [{ factKey, entry, status, value, sourceIds, sourceTier, checkWithInsurer, holdingId }] (confirmed only).
