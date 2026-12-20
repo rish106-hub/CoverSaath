@@ -120,6 +120,7 @@ const CERTAINTY_ASK = /\b(?:guarantee|promise|definitely)\b/i;
 // at most one closed tail ("why", "what now", "what can I do"), is withheld from the lift; any other message keeps today's behaviour.
 // Round 4: past statements keep the extras (family words, a place, "by ..."); a present or future ask uses a tight shape, so "Will my reimbursement be paid by cheque?" and "Is my network hospital cashless approved?" keep today's answer.
 // Round 5: the words before the object come from a closed family and possessive list, so "My cashless card request was approved" and "My nearest hospital's cashless was approved" keep today's answer.
+// Round 6: "by ..." names only the insurer side (insurer, company, TPA, hospital, them, or an insurer name), so "approved by IRDAI" or "by the government" keeps today's answer.
 const OUTCOME_OWN = String.raw`(?:my|our|mera|meri|mere|hamara|hamari|hamare)`;
 const OUTCOME_WORD = String.raw`[a-z'-]+`;
 const OUTCOME_FILL = String.raw`(?:(?:father|mother|mom|mum|dad|papa|mummy|maa|wife|husband|son|daughter|brother|sister|parents?|family|grandfather|grandmother|grandpa|grandma|in|law|in-law|ji|ka|ki|ke|last|recent|latest|own|health|insurance|policy)(?:'s|s')?\s+){0,3}?`;
@@ -130,7 +131,7 @@ const OUTCOME_AUX = String.raw`(?:(?:was|is|got|gets|get|has\s+been|have\s+been|
 const OUTCOME_PAST_AUX = String.raw`(?:was|got|has\s+been|have\s+been|had\s+been)\s+`;
 const OUTCOME_HINGLISH_PAST = String.raw`(?:nahi\s+|nahin\s+)?(?:ho\s+gaya|ho\s+gayi|ho\s+gya|hua|hui|kar\s+di(?:ya)?(?:\s+gaya)?|kiya)(?:\s+(?:kya|hai))?`;
 const OUTCOME_HINGLISH_FUTURE = String.raw`(?:nahi\s+|nahin\s+)?(?:hoga|hogi)(?:\s+kya)?`;
-const OUTCOME_END = String.raw`(?:\s+(?:by\s+(?:the\s+)?${OUTCOME_WORD}(?:\s+${OUTCOME_WORD})?|for\s+(?:pre-?auth(?:ori[sz]ation)?|no\s+reason)|without\s+(?:any\s+)?reason))?(?:\s+(?:yesterday|today|twice|again))?`;
+const OUTCOME_END = String.raw`(?:\s+(?:by\s+(?:the\s+)?(?:insurer|insurance\s+company|company|tpa|hospital|them|${OUTCOME_WORD}\s+(?:health|insurance|ergo|general|allianz))|for\s+(?:pre-?auth(?:ori[sz]ation)?|no\s+reason)|without\s+(?:any\s+)?reason))?(?:\s+(?:yesterday|today|twice|again))?`;
 const OUTCOME_AGENT = String.raw`(?:the\s+)?(?:insurer|insurance\s+company|company|tpa|hospital|they)`;
 const OUTCOME_AGENT_PAST = String.raw`(?:rejected|denied|declined|approved|settled)`;
 const OUTCOME_MEMBER = String.raw`\s+(?:of|for)\s+${OUTCOME_OWN}\s+${OUTCOME_WORD}`;

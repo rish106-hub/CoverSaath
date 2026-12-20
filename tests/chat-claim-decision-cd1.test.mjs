@@ -49,6 +49,7 @@ const D_ROWS = [
   ['D37', "The TPA rejected my mother's cashless claim"],
   ['D38', 'Mere papa ka claim reject ho gaya'],
   ['D39', "My dad's reimbursement was denied"],
+  ['D40', 'My claim was rejected by HDFC Ergo'],
 ];
 // K rows another gate in the chat service declines on base too, in both envs; the lift under test does not change their reply.
 const BASE_DECLINED_K_IDS = ['K30', 'K45', 'K46'];
@@ -114,6 +115,10 @@ const K_ROWS = [
   ['K59', 'My e-card request for cashless was approved'],
   ['K60', 'My request to add cashless was approved'],
   ['K61', 'Our cashless empanelment request was approved'],
+  ['K62', "My policy's cashless request was approved by the regulator"],
+  ['K63', "My insurance policy's reimbursement was approved by IRDAI"],
+  ['K64', 'My cashless request at the network was approved by IRDAI'],
+  ['K65', 'My cashless at Apollo was approved by the government'],
 ];
 
 // Stub agent: the router task returns a canonical question that drops the outcome words; the answer task returns a fixed model answer.
