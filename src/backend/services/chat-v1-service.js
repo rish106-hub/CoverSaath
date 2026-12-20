@@ -281,6 +281,9 @@ function validateProcedure(raw) {
 export const INSURER_SOURCE_LINE = "Source: the insurer's general wording for your plan, not your uploaded documents.";
 // FOR LEGAL REVIEW: draft wording, not final. Used when an answer rests on the person's own document AND the insurer's wording.
 export const INSURER_AND_OWN_SOURCE_LINE = "Source: your uploaded documents and the insurer's general wording for your plan.";
+// #740: heading and not-found line for the claim part that follows the specified-wait lead.
+const CLAIM_AFTER_WAIT_LEAD = 'How the claim works for your plan:';
+const CLAIM_AFTER_WAIT_NOT_FOUND = "I could not find how cashless or reimbursement claims work in your documents or the insurer's wording for your plan.";
 // FOR LEGAL REVIEW: draft wording, not final. Shown when the insurer's wording has a line that covers and a line that excludes the same thing (G9).
 export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this.';
 // (2026-11-23): the label of an insurer line sent to the model. It tells the model the text is the insurer's general product text,
@@ -1943,6 +1946,26 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               && deterministicBase.status === 'evidence_found' && !CLAIM_PROCESS_KEYS.some(key => conflictKeys.has(key)) && !verdictAsk && !limitYesNoAsk && ![asked, message, declineMessage].some(text => YES_NO_OPENER.test(String(text ?? ''))) && !medicalSmuggled(declineMessage)
               && !digestAnswer && !codeVerdict && !scheduleRowHit && !specLead && holdingLines.length === 0 && memoryAnswer === null && admissionLines.length === 0 && !overCap
               && claimLeadWords(asked) && claimLeadWords(message) && primaryKeys.filter(key => !CLAIM_PROCESS_KEYS.includes(key)).every(key => citedKeys.has(key)) && context.holdingIds.length <= 1;
+            // #740 live check 2026-12-20: on a planned-claim ask ("planned knee surgery next month, cashless or reimbursement?") the specified-wait lead
+            // answered alone and the cashless/reimbursement half went unanswered. The wait lead stays first and unchanged; code adds the claim part
+            // (own claim facts, else the insurer's cashless wording, else a fixed not-found line). Same whole-question rules as claimLead, so no other turn changes.
+            const claimAfterWait = Boolean(specLead) && intent === 'claim_process' && procedure === null && primaryKeys.length > 0 && CLAIM_PROCESS_KEYS.includes(primaryKeys[0])
+              && !CLAIM_PROCESS_KEYS.some(key => conflictKeys.has(key)) && ![asked, message, declineMessage].some(text => YES_NO_OPENER.test(String(text ?? ''))) && !medicalSmuggled(declineMessage)
+              && claimLeadWords(asked) && claimLeadWords(message) && context.holdingIds.length <= 1;
+            let claimWaitText = null; let claimWaitFacts = []; let claimWaitLines = [];
+            if (claimAfterWait) {
+              const claimKeys = CLAIM_PROCESS_KEYS.filter(key => primaryKeys.includes(key));
+              const claimOnly = buildDeterministicAnswer({ intent, factKeys: claimKeys, primaryKeys: claimKeys, facts: relevant, conflictKeys, plan: null, clauses: [], searchedClauses: false, awaitingPlan: false, wordingPending: false, wordingUnavailable: false, missingTopics: [], holdingLines, generalWaiting: false, insurerSearched: false, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+              const held = claimOnly.usedFacts.filter(fact => CLAIM_PROCESS_KEYS.includes(fact.factKey));
+              if (claimOnly.status === 'evidence_found' && held.length > 0) { claimWaitText = claimOnly.text; claimWaitFacts = claimOnly.usedFacts; }
+              else if (insurerWording) {
+                let found = [];
+                try { found = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: 'cashless reimbursement network hospital pre-authorisation claim', limit: 3 }); } catch { found = []; }
+                claimWaitLines = found.filter(item => !item.excluded && !item.addOn && /\bcashless\b|\breimburs/i.test(String(item.line ?? ''))).slice(0, 2);
+                if (claimWaitLines.length > 0) claimWaitText = insurerPassageAnswer(claimWaitLines, { focus: ['cashless', 'reimbursement'], question: asked, verdictLead: false });
+              }
+              if (claimWaitText === null) claimWaitText = CLAIM_AFTER_WAIT_NOT_FOUND;
+            }
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
@@ -2034,6 +2057,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // F2b: the code specified-wait lead replaces the body; the printed list row is the wording evidence (as P1 shows it).
               if (specLead) {
                 text = specLead.text; usedFacts = [specLeadFact]; insurerLines = [specLeadRow]; showInsurerDeterministic = true;
+                if (claimAfterWait && claimWaitText) { text = `${text}\n\n${CLAIM_AFTER_WAIT_LEAD}\n${claimWaitText}`; usedFacts = [specLeadFact, ...claimWaitFacts.filter(fact => fact !== specLeadFact)]; insurerLines = [specLeadRow, ...claimWaitLines]; }
                 status = 'evidence_found'; answerSource = 'deterministic';
               }
               // Planner answer kept: the code text stays whatever the model did (off, failed, no citation, unknown) and the insurer quote block follows it.
