@@ -8,6 +8,7 @@ import { PDFDocument } from 'pdf-lib';
 import { LIVE_RUN_CEILING_USD, main, parseArgs, planRun } from '../scripts/smoke-test-gemini.mjs';
 import { SYNTHETIC_BANNER, SYNTHETIC_CANARIES, SYNTHETIC_POLICY_PAGES, buildSyntheticPolicyPdf, stripTags } from '../scripts/fixtures/synthetic-policy-pages.mjs';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
+import { TASK_OUTPUT_SCHEMAS } from '../src/features/ai-analysis/schemas.js';
 
 // B2 live-run preparation (docs/STATE.md). Everything here is stubbed: the model driver is a
 // local fake and global fetch is replaced so that any real network call fails the test. Synthetic data only.
@@ -26,7 +27,11 @@ const READINGS = [
 ];
 
 // Answers from the text it was sent, so every quote is a literal substring of the gated chunk.
-function stubDriver({ usage = { inputTokens: 200, outputTokens: 50 } } = {}) {
+// Input units as the gateway counts them for a reservation: system + evidence + output schema JSON + 512 bytes.
+const inputUnitsOf = (settings, prompt) => Buffer.byteLength(settings.instructions, 'utf8') + Buffer.byteLength(prompt, 'utf8')
+  + Buffer.byteLength(JSON.stringify(TASK_OUTPUT_SCHEMAS[settings.id.replace(/^knowvia-/, '')] ?? {}), 'utf8') + 512;
+
+function stubDriver({ usage: usageSpec = { inputTokens: 200, outputTokens: 50 } } = {}) {
   const prompts = [];
   const loaded = [];
   return {
@@ -36,6 +41,7 @@ function stubDriver({ usage = { inputTokens: 200, outputTokens: 50 } } = {}) {
     createAgent: settings => ({
       generate: async ({ prompt }) => {
         prompts.push({ agent: settings.id, prompt });
+        const usage = typeof usageSpec === 'function' ? usageSpec({ settings, prompt, units: inputUnitsOf(settings, prompt) }) : usageSpec;
         if (settings.id.endsWith('policy_structuring_reconcile')) return { output: { conflicts: [] }, totalUsage: usage };
         const items = [];
         for (const chunk of parseRenderedReference(prompt).payload.chunks) {
@@ -144,10 +150,12 @@ test('stubbed live run: the gate precedes every provider call, output stays unve
 });
 
 test('the run budget cap stops further paid calls', async () => {
-  // Reservation per call = (24000 + 8000) tokens-worth at 1 USD per million = 0.032. Cap 0.06 fits one reservation, but after
-  // the first call settles at 0.0288 a second one (0.0608 in all) is refused and no second call is dispatched.
-  const env = { ...liveEnv, ORCHESTRATION_RUN_BUDGET_USD: '0.06' };
-  const { exitCode, report, driver } = await run(['--live'], env, stubDriver({ usage: { inputTokens: 20_000, outputTokens: 8_800 } }));
+  // A call reserves the bytes it sends plus the 8000-token output cap, at 1 USD per million: the first extract call sends 18_002
+  // units, so r1 = 0.026002, and the next extract call (17_800 to 18_002 units) reserves about 0.0258. Their sum, about 0.0518, is above
+  // the 0.05 cap, which fits r1 and stays above the 0.0495 floor that planRun sets from the shared live-AI defaults (48_000 bytes + 1_500 tokens). The stub reports the worst case (every unit sent is
+  // billed, all 8000 output tokens used), so the first call settles at exactly r1 and the second reservation is refused, no second call dispatched.
+  const env = { ...liveEnv, ORCHESTRATION_RUN_BUDGET_USD: '0.05' };
+  const { exitCode, report, driver } = await run(['--live'], env, stubDriver({ usage: ({ units }) => ({ inputTokens: units, outputTokens: 8_000 }) }));
   assert.equal(driver.prompts.length, 1, 'only the first call reached the provider');
   assert.ok(report.run.callOutcomes.includes('budget_refused'));
   assert.ok(report.run.spentUsd <= 0.06);

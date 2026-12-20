@@ -1,7 +1,9 @@
-import { createAiSdkRunner, createProviderModelLoader } from './ai-sdk-runner.js';
+import { createAiSdkRunner, createProviderModelLoader, dispatchCeilingUsd } from './ai-sdk-runner.js';
 import { createModelGateway } from './model-gateway.js';
 import { createBudgetScope, createRunBudget, positive, readConfig } from './live-coverage-runtime.js';
 import { isStructuringTask } from './structuring-contract.js';
+import { buildPromptContract } from './prompts.js';
+import { TASK_OUTPUT_SCHEMAS } from './schemas.js';
 
 // Live model calls for policy structuring go only through the model gateway: task allowlist,
 // prompt contract, input cap, budget reservation per call, concurrency, timeout and output shape check.
@@ -17,12 +19,32 @@ function readStructuringConfig(env) {
   const maxInputBytes = positive(env.STRUCTURING_MAX_INPUT_BYTES ?? STRUCTURING_GATEWAY_LIMITS.maxInputBytes, 'STRUCTURING_MAX_INPUT_BYTES', { max: 96_000, integer: true });
   const maxOutputTokens = positive(env.STRUCTURING_MAX_OUTPUT_TOKENS ?? STRUCTURING_GATEWAY_LIMITS.maxOutputTokens, 'STRUCTURING_MAX_OUTPUT_TOKENS', { max: 32_000, integer: true });
   const timeoutMs = positive(env.STRUCTURING_TIMEOUT_MS ?? STRUCTURING_GATEWAY_LIMITS.timeoutMs, 'STRUCTURING_TIMEOUT_MS', { max: 300_000, integer: true });
-  // Bytes stand in for input tokens (one token is at least one byte), so the reservation is an upper bound.
+  // Bytes stand in for input tokens (one token is at least one byte), so this is an upper bound. It is the per-call ceiling
+  // (gateway maxReservationUsd and the startup check below); each call reserves structuringReservationUsd, never more than this.
   const reservationUsd = ((maxInputBytes * base.inputRate) + (maxOutputTokens * base.outputRate)) / 1_000_000;
   if (reservationUsd > base.runBudgetUsd) {
     throw Object.assign(new Error('Per-call reservation exceeds the run budget.'), { code: 'LIVE_AI_CONFIG_INVALID', statusCode: 503 });
   }
   return Object.freeze({ ...base, maxInputBytes, maxOutputTokens, timeoutMs, reservationUsd });
+}
+
+/**
+ * The per-call budget reservation: the bytes really sent x the input rate plus the output cap x the output rate. It is an upper
+ * bound of the cost the runner computes, because bytes >= tokens and thinking tokens sit inside maxOutputTokens (ai-sdk-runner.js).
+ * It is capped at the config amount. The gateway checks the seal before it reads this amount, so an unsealed input is still refused as ungated_model_input.
+ * Never throws.
+ */
+export function structuringReservationUsd({ task, input, config }) {
+  try {
+    const sized = dispatchCeilingUsd({
+      prompt: buildPromptContract(task, input), outputSchema: TASK_OUTPUT_SCHEMAS[task], maxOutputTokens: config.maxOutputTokens,
+      maxRetries: 0, thinkingAllowanceTokens: 0, inputUsdPerMillion: config.inputRate, outputUsdPerMillion: config.outputRate,
+    });
+    if (!Number.isFinite(sized) || sized <= 0) return config.reservationUsd;
+    return Math.min(config.reservationUsd, sized);
+  } catch {
+    return config.reservationUsd;
+  }
 }
 
 /**
@@ -66,7 +88,7 @@ export function createStructuringModelCallFactory({ env = process.env, loadModel
       let result;
       try {
         // `input` is the sealed { payload } envelope from sealModelInput, passed on untouched: re-wrapping would drop the seal.
-        result = await gateway.execute({ task, input, reservationUsd: config.reservationUsd });
+        result = await gateway.execute({ task, input, reservationUsd: structuringReservationUsd({ task, input, config }) });
       } catch (error) {
         onCall({ task, outcome: error?.code ?? 'error', inputTokens: 0, outputTokens: 0, costUsd: 0 });
         throw error;
