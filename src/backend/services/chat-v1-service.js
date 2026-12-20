@@ -1930,12 +1930,17 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // WHY YES_NO_OPENER: a yes/no ask ("Will my planned knee surgery be cashless?", "Is it covered under cashless?") wants a verdict on this
             // treatment, not the claim-process facts alone; it keeps today's path even when the verdict flag is off or its matcher misses the shape.
             const YES_NO_OPENER = /^\s*(?:is|are|was|will|would|does|do|did|can|could|shall|should|am|has|have)\b/i;
+            // WHY CLAIM_LEAD_TERMS: every content word must be a claim, planning, procedure, family or time word; any other word means the question asks
+            // something the claim facts do not answer, so the model path stays. Closed whole terms, never prefixes.
+            const CLAIM_LEAD_TERMS = new Set(['cashless', 'reimbursement', 'reimburs', 'pre', 'authorisation', 'preauthorisation', 'process', 'file', 'make', 'notify', 'plann', 'schedul', 'book', 'upcom', 'admitt', 'admission', 'hospitalisation', 'surgery', 'operation', 'procedur', 'cataract', 'knee', 'jointreplacement', 'hernia', 'son', 'daughter', 'dad', 'mum', 'mother', 'father', 'mummy', 'papa', 'wife', 'husband', 'spous', 'we', 'tomorrow', 'next', 'week', 'month', 'liye', 'kais', 'milega']);
+            const claimLeadWords = text => { const terms = contentTerms(text); return terms.length > 0 && terms.every(term => CLAIM_LEAD_TERMS.has(term)); };
             // #740 OPEN-6: with the model on, a planned-procedure claim-process ask takes the insurer-only path, which sends the model no
             // household facts and lets it lead the answer; the household's own claim facts were dropped. When the code answer already cites
             // the asked claim fact, code owns the lead and no model call is made.
             const claimLead = intent === 'claim_process' && procedure === null && primaryKeys.length > 0 && CLAIM_PROCESS_KEYS.includes(primaryKeys[0]) && citedKeys.has(primaryKeys[0])
-              && deterministicBase.status === 'evidence_found' && !CLAIM_PROCESS_KEYS.some(key => conflictKeys.has(key)) && !verdictAsk && !limitYesNoAsk && !YES_NO_OPENER.test(asked) && !medicalSmuggled(declineMessage)
-              && !digestAnswer && !codeVerdict && !scheduleRowHit && !specLead && holdingLines.length === 0 && memoryAnswer === null && admissionLines.length === 0 && !overCap;
+              && deterministicBase.status === 'evidence_found' && !CLAIM_PROCESS_KEYS.some(key => conflictKeys.has(key)) && !verdictAsk && !limitYesNoAsk && ![asked, message, declineMessage].some(text => YES_NO_OPENER.test(String(text ?? ''))) && !medicalSmuggled(declineMessage)
+              && !digestAnswer && !codeVerdict && !scheduleRowHit && !specLead && holdingLines.length === 0 && memoryAnswer === null && admissionLines.length === 0 && !overCap
+              && claimLeadWords(asked) && claimLeadWords(message) && primaryKeys.filter(key => !CLAIM_PROCESS_KEYS.includes(key)).every(key => citedKeys.has(key)) && context.holdingIds.length <= 1;
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {

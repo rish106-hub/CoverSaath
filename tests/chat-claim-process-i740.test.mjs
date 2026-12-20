@@ -194,3 +194,22 @@ test('T7: model failure mode: code still leads and no model call is made', async
   assert.equal(sent.length, 0);
   assert.match(lines(answer)[0], /^Hospital network: wide/);
 });
+
+test('T8: planned-claim questions that also ask something the claim facts do not answer keep the model path', async () => {
+  const questions = [
+    'Planned surgery: how to claim cashless? Also what is the room rent limit?',
+    'How much will I get in cashless for planned knee surgery, is there a sub-limit?',
+    'Planned delivery next month, how do I make a cashless claim?',
+    'What documents do I need for a cashless claim for my planned surgery?',
+    'Which TPA handles cashless for my planned surgery and what is their number?',
+    'How many hours before my planned surgery must I apply for cashless pre-authorisation?',
+    'Which hospital is best for my planned knee surgery cashless?',
+    'kya meri planned knee surgery cashless hogi?',
+    'dad ki planned surgery cashless hogi kya?',
+    'My planned knee surgery is cashless, right?',
+  ];
+  for (const question of questions) {
+    const { sent } = await askWith({ mode: 'cite', ownFacts: CLAIM_FACTS }, question);
+    assert.ok(sent.length >= 1, question);
+  }
+});
