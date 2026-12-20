@@ -306,3 +306,28 @@ test('score: per tier and phrasing, reached / route / reasons of 12, and the tie
   if (process.env.G1_WRITE_BASE) writeFileSync(`${process.env.G1_WRITE_BASE}/g1-base.json`, `${JSON.stringify(all.map(result => ({ ...result, failureClass: passes(result) ? null : classOf(result) })), null, 1)}\n`);
   for (const tier of TIERS) assert.ok(total[tier] >= BASE_FLOOR[tier], `tier ${tier} passes ${total[tier]} rows, below the measured base ${BASE_FLOOR[tier]}`);
 });
+
+// G2 must keep: look-alike questions that use a treatment word the route adapter knows must still get today's answer, never the card. The matcher
+// stays closed: sharing the adapter's treatment list lets routable asks in, but every other word of the question must still be accounted for.
+const ENV_ROUTE_OFF = Object.freeze({ ...PROD_FLAGS, CHAT_CLAIM_ROUTE_ENABLED: 'false' });
+const MUST_KEEP = [
+  'Which policy covers knee replacement?',
+  'Is cosmetic surgery covered?',
+  'Should I claim from group or retail for skin treatment lekin should papa take insulin',
+  'Will my knee replacement claim be approved?',
+  'Which policy should I claim from for skin treatment? Also what is my Aadhaar number?',
+  'Which plan should I buy for cosmetic treatment?',
+  'Should I do knee replacement surgery or physiotherapy, which policy should I claim from?',
+];
+const shapeOf = ({ answer, error }) => ({ error, status: answer?.status, intent: answer?.intent, text: answer?.answer, source: answer?.answer_source, card: answer?.card, sources: answer?.sources });
+for (const question of MUST_KEEP) {
+  test(`must keep: "${question}" gets today's answer and never calls the claim-route port`, async () => {
+    const calls = [];
+    const throwingPort = { async load() { calls.push(1); throw new Error('claim route port must not be called'); } };
+    const expected = shapeOf(await createOfflineChat({ mode: 'ok', taskAware: true, sent: [], exchanges: [], onEvent: () => {}, env: ENV_ROUTE_OFF }).ask(question));
+    const actual = shapeOf(await createOfflineChat({ mode: 'ok', taskAware: true, sent: [], exchanges: [], onEvent: () => {}, env: ENV, claimRouteInputs: throwingPort }).ask(question));
+    assert.deepEqual(actual, expected);
+    assert.equal(calls.length, 0);
+    assert.equal(isClaimRouteQuestion(question), false);
+  });
+}

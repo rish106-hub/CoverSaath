@@ -11,6 +11,7 @@
 // refused question falls back to today's reply.
 // Rejected alternative: widening the existing product-advice regex; broad intent regexes hid real answers before.
 import { FAMILY_RELATION_WORDS, treatmentWordsIn, isClaimDecisionQuestion } from './chat-intent.js';
+import { TREATMENT_CATEGORY } from './claim-route-inputs.js';
 
 const COVER = String.raw`(?:polic(?:y|ies)|covers?|insurance|plan|mediclaim|floater|top-?up)`;
 const COVER_KIND = String.raw`(?:group|office|company|employer'?s?|corporate|work|retail|personal|own|individual|family|floater|top-?up|base|govt|government|cghs|esi|echs|pmjay|ayushman|psu|mediclaim|apni|apna)`;
@@ -42,6 +43,13 @@ wali wala waali wale hai kya liye pehle baaki baki ab mera meri mere hum main ma
 const RELATION = new RegExp(String.raw`^(?:${FAMILY_RELATION_WORDS}|parents?|in-laws?)(?:'?s)?$`, 'i');
 const MONEY = /^(?:₹?\d[\d,]*(?:\.\d+)?(?:k|l)?|₹)$/i;
 
+// WHY one closed list shared with the adapter: a treatment word the route card can classify (TREATMENT_CATEGORY) must also be a word this
+// matcher accepts, otherwise "skin", "cosmetic" or "knee replacement" ask a routable question that is refused at the door. The list is still
+// closed (exact phrases with an optional plural), so there is no open slot and no fuzzy match.
+const escapeRegExp = (phrase) => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ADAPTER_TREATMENT_PHRASES = Object.values(TREATMENT_CATEGORY).flat()
+  .map((phrase) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(phrase)}(?:s|es)?(?![\\p{L}\\p{N}])`, 'giu'));
+
 export function isClaimRouteQuestion(message) {
   const text = String(message ?? '').normalize('NFKC').toLowerCase().trim();
   if ((text.match(/\?/g) ?? []).length > 1) return false;
@@ -50,6 +58,9 @@ export function isClaimRouteQuestion(message) {
   if (!SHAPES.some(shape => shape.test(text))) return false;
   if (!DECIDE.test(text) && !CLAIM_VS_CASH_SHAPE.test(text)) return false;
   const treatment = new Set(treatmentWordsIn(text).flatMap(word => word.split(/\s+/)));
+  for (const phrase of ADAPTER_TREATMENT_PHRASES) {
+    for (const match of text.matchAll(phrase)) for (const word of match[0].toLowerCase().split(/\s+/)) treatment.add(word);
+  }
   const tokens = text.replace(/[?!.,;:()"]/g, ' ').replace(/\b(\w+)'s\b/g, '$1').split(/\s+/).filter(Boolean);
   return tokens.every(token => VOCAB.has(token) || RELATION.test(token) || MONEY.test(token) || treatment.has(token));
 }
