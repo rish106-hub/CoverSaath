@@ -384,6 +384,22 @@ test('G2 F2: a first-person phrase never overrides an ambiguous name hit, a seco
   assert.equal(named.scenario.event.memberId, 'm-asha');
 });
 
+// #769 review R2: any other-person word or possessive anywhere in the message cancels the self rule; maternity words never name the asker.
+test('G2 R2: another person word, a possessive or a maternity word keeps asking who it is for', () => {
+  for (const message of [
+    'Should I claim from group or retail for my bypass for my spouse? Bill 200000',
+    'Should I claim from group or retail for my bypass for my sibling? Bill 200000',
+    'Should I claim from group or retail for my bypass for my relative? Bill 200000',
+    'Should I claim from group or retail for my bypass for my in-law? Bill 200000',
+    'Which policy should I claim from for my delivery? Bill 200000',
+    'Which policy should I claim from for my pregnancy? Bill 200000',
+    "Sunita's bypass, bill 200000, which policy should I claim from for my surgery?",
+  ]) {
+    const out = run(withMessage(message));
+    assert.ok(out.missing?.some((item) => item.key === 'member'), message);
+  }
+});
+
 test('G2 F3: a govt cover answered primary reaches the engine cover; otherwise primary stays false', () => {
   const build = (primary, kind = 'govt_scheme') => {
     const input = baseInput();
