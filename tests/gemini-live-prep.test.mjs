@@ -158,7 +158,7 @@ test('the run budget cap stops further paid calls', async () => {
   const { exitCode, report, driver } = await run(['--live'], env, stubDriver({ usage: ({ units }) => ({ inputTokens: units, outputTokens: 8_000 }) }));
   assert.equal(driver.prompts.length, 1, 'only the first call reached the provider');
   assert.ok(report.run.callOutcomes.includes('budget_refused'));
-  assert.ok(report.run.spentUsd <= 0.06);
+  assert.ok(report.run.spentUsd <= 0.05);
   assert.equal(report.run.pass.insideRunBudget, true);
   assert.equal(report.run.pass.allCallsOk, false);
   assert.notEqual(report.run.outcome.evidenceOutcome, 'complete', 'a budget-stopped run is never complete');
