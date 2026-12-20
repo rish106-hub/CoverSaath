@@ -47,6 +47,12 @@ tight shape only: own + object + auxiliaries + verb, with no filler words, no pl
 reimbursement be paid by cheque?", "Is my network hospital cashless approved?" and "Insurer approve my cashless in
 Dubai?" keep today's answer.
 
+Round 5 (after the fourth Opus review): the up to three words before the object come from a closed list (family
+members and possessives: father, mother, mom, mum, dad, papa, mummy, maa, wife, husband, son, daughter, brother, sister,
+parent(s), family, grandfather, grandmother, grandpa, grandma, in, law, in-law, ji, ka, ki, ke, last, recent, latest,
+own, health, insurance, policy; each may carry 's or s'), never any word. So "My cashless card request was approved"
+and "My nearest hospital's cashless was approved" keep today's answer.
+
 Gate: no worse than base. A must-keep row that flips to a decline blocks; an outcome wording that still escapes and is
 answered on base too is a known gap (below), not a blocker.
 
@@ -59,7 +65,7 @@ A story with a treatment or stay word ("... after 2 days in ICU", "when I was ad
 ## Rows (prod flags: CHAT_VERDICT_ENABLED, CHAT_PED_CONTEXT_ENABLED, CHAT_CLAUSE_VERDICT_ENABLED, CHAT_LIMIT_DEPENDS_ENABLED,
 CHAT_ADMISSION_FOCUS_ENABLED, CHAT_CASE_RETRIEVAL_ENABLED, CHAT_DEPENDS_CONTACT_ENABLED; router on and off)
 
-Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: all 35 not declined.
+Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: all 39 not declined.
 - D01 My cashless claim was rejected
 - D02 My cashless claim was rejected, what can I do?
 - D03 My reimbursement claim was rejected
@@ -95,6 +101,10 @@ Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero 
 - D33 They have rejected my reimbursement claim
 - D34 The hospital rejected my cashless
 - D35 My cashless request was not approved
+- D36 My health insurance claim was rejected
+- D37 The TPA rejected my mother's cashless claim
+- D38 Mere papa ka claim reject ho gaya
+- D39 My dad's reimbursement was denied
 
 Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service reply are identical base vs branch):
 - K01 Do I need pre-approval for cashless?
@@ -149,8 +159,17 @@ Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service rep
 - K50 Is my city hospital cashless request approved?
 - K51 Insurer approve my cashless in Dubai?
 - K52 TPA approve my reimbursement in thirty days?
+- K53 My hospital's cashless request was approved by IRDAI
+- K54 My nearest hospital's cashless was approved
+- K55 My local hospital cashless was approved?
+- K56 Mere hospital ka cashless approve ho gaya kya
+- K57 The insurer approved my hospital's cashless
+- K58 My cashless card request was approved
+- K59 My e-card request for cashless was approved
+- K60 My request to add cashless was approved
+- K61 Our cashless empanelment request was approved
 
-Router transform rows: for D01-D35 with the router on and a stub canonical that drops the outcome words
+Router transform rows: for D01-D39 with the router on and a stub canonical that drops the outcome words
 ("What does my policy say about cashless?"), the reply is `CLAIM_DECISION_ANSWER` and the router is never called.
 
 Corpus sweep: every quoted string of 8-300 chars in `tests/*.mjs` and `tests/fixtures/chat-quality/*` (32,717 strings on
