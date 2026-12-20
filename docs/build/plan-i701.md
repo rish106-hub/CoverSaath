@@ -86,3 +86,12 @@ Rows R1-R4 and H1, H3 fail on base.
 New rows in tests/chat-provider-unavailable-i701.test.mjs:
 | R11 | the setup of tests/chat-claim-route-i503.test.mjs (its env and createOfflineChat options, lines 14-60) with an agent that throws `{statusCode:429}`, question "Which policy should I claim from for mum's surgery, bill 2 lakh?" | answer !== PROVIDER_UNAVAILABLE_TEXT; answer deepEqual the same turn's answer text with the file's default (non-failing) setup; no `chat_provider_unavailable` event. Must fail on commit 5519c745. |
 | R12 | a case question that gets the #694 checklist (copy one from tests/chat-case-questions-s2.test.mjs with its env/options) with a 429 agent | answer includes the checklist intro the same question gets with mode 'ok'; no `chat_provider_unavailable` event |
+
+## Fix round 1, re-pin (R11 premise did not reproduce)
+- R11 premise: chat-v1-service.js:2126 marks a claim_route memory answer with no wording as `unknown`, but no harness input was found where that turn also
+  runs a failing model call (SCENARIOS[0] makes 0 model calls). Item 1's `memoryAnswer === null` stays as a defensive guard (a code memory answer
+  never depends on the provider). R11 stays as a keep-old row (passes before and after), named "R11 keep-old: claim-route card unchanged on a 429".
+- R12 concrete: chat-clarify D9a setup (CLARIFY_FLAGS, family: true), question "Mum is admitted for knee surgery, will the claim be paid?", mode 'cite'.
+  Run A: agent throws {statusCode:400}. Run B: agent throws {statusCode:429}. Assert Run A `answer.card.clarifications` is set (else STOP),
+  and Run B `answer.card.clarifications` deepEqual Run A's, Run B answer !== PROVIDER_UNAVAILABLE_TEXT, no `chat_provider_unavailable` event in Run B.
+  Must fail on 5519c745 (if it passes there, keep it as a keep-old row and say so).
