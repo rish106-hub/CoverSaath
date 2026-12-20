@@ -72,3 +72,17 @@ Agent stub: `() => ({ async generate() { calls++; throw <error>; } })`; `createO
 | H4 | the file's existing "every query is a SELECT and names no sealed column" test | still passes with the new query |
 
 Rows R1-R4 and H1, H3 fail on base.
+
+## Fix round 1 (Opus review, FIX-FIRST)
+1. MAJOR: a code-built claim-route / needs_answers memory answer has status `unknown` and was replaced on a 429. Condition becomes
+   `status === 'unknown' && declineKind === null && memoryAnswer === null && clarifyResult?.source !== 'checklist' && PROVIDER_DOWN_CLASSES.includes(providerDownClass)`.
+   The `clarifyResult?.source !== 'checklist'` part keeps the code-built #694 checklist ask (needs no provider).
+2. Digest branch dropped (no offline digest harness; a digest 429 runs the fallback model, which the model path covers; a skipped fallback is a code not-found):
+   `const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : undefined;`
+   Remove `let providerDown`, the `providerDown = true;` line, and restore line 2379 to base: `model: digestAnswer ? null : model`.
+   Update the block comment's second sentence to: "A turn whose model call did not fail (a real not-found), a code memory answer and a code checklist ask are unchanged."
+3. NIT: also reset `factIds = [];` with sources and usedFacts.
+4. monitoring.md PROVIDER_QUOTA row, append to the action cell: "Only chat calls write provider_calls rows, so structuring and OCR 429s are not counted; one 429 in the hour breaches, even if a retry recovered."
+New rows in tests/chat-provider-unavailable-i701.test.mjs:
+| R11 | the setup of tests/chat-claim-route-i503.test.mjs (its env and createOfflineChat options, lines 14-60) with an agent that throws `{statusCode:429}`, question "Which policy should I claim from for mum's surgery, bill 2 lakh?" | answer !== PROVIDER_UNAVAILABLE_TEXT; answer deepEqual the same turn's answer text with the file's default (non-failing) setup; no `chat_provider_unavailable` event. Must fail on commit 5519c745. |
+| R12 | a case question that gets the #694 checklist (copy one from tests/chat-case-questions-s2.test.mjs with its env/options) with a 429 agent | answer includes the checklist intro the same question gets with mode 'ok'; no `chat_provider_unavailable` event |
