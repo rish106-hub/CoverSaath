@@ -136,3 +136,80 @@ test('S08: plain planning questions still get the plan', async () => {
     assert.notEqual(answer.computed ?? null, null, question);
   }
 });
+
+// #740 OPEN-6: with the model on, code owns the lead of a planned-procedure claim answer when the household holds the asked claim fact.
+const PROD_ENV = { CHAT_VERDICT_ENABLED: 'true', CHAT_PED_CONTEXT_ENABLED: 'true', CHAT_CLAUSE_VERDICT_ENABLED: 'true', CHAT_LIMIT_DEPENDS_ENABLED: 'true', CHAT_ADMISSION_FOCUS_ENABLED: 'true', CHAT_CASE_RETRIEVAL_ENABLED: 'true', CHAT_DEPENDS_CONTACT_ENABLED: 'true' };
+const answerPrompts = sent => sent.filter(prompt => !/canonical_question/.test(prompt));
+const askWith = async (options, question) => {
+  const sent = [];
+  const chat = createOfflineChat({ ...options, sent });
+  const { answer } = await chat.ask(question);
+  return { sent, answer };
+};
+
+test('T1: model on, claim facts held: code leads with the claim lines and makes no model call', async () => {
+  const { sent, answer } = await askWith({ mode: 'cite', ownFacts: CLAIM_FACTS }, 'Cashless or reimbursement for planned surgery for son?');
+  assert.equal(sent.length, 0);
+  const found = lines(answer);
+  assert.match(found[0], /^Hospital network: wide/);
+  assert.match(found[1], /^Cashless at non-network hospitals: no/);
+  assert.match(found[2], /^Approval before a planned admission: yes/);
+  assert.match(found[3], /^Reimbursement claim filing deadline: 30 days/);
+  assert.match(found[4], /^Time to inform the insurer of a claim: 2 days/);
+});
+
+test('T2: production flags and router on: no chat-answer prompt and the named wait follows the claim lines', async () => {
+  const { sent, answer } = await askWith({ mode: 'cite', ownFacts: CLAIM_FACTS, taskAware: true, env: { ...PROD_ENV, CHAT_ROUTER_ENABLED: 'true' } }, 'Planned knee surgery next month, cashless or reimbursement?');
+  assert.equal(answerPrompts(sent).length, 0);
+  assert.match(lines(answer)[5], /^Waiting period for the named disease or procedure: 730 days/);
+});
+
+test('T3: no claim fact held: the model path stays', async () => {
+  const { sent } = await askWith({ mode: 'cite' }, 'Cashless or reimbursement for planned surgery for son?');
+  assert.equal(sent.length, 1);
+});
+
+test('T4: only the network type held and another claim fact asked: the model path stays', async () => {
+  const networkOnly = [...OWN_FACTS, { factKey: 'network_type', value: { value: 'wide' } }];
+  const { sent } = await askWith({ mode: 'cite', ownFacts: networkOnly }, 'How do I file a reimbursement claim for my planned cataract surgery?');
+  assert.equal(sent.length, 1);
+});
+
+test('T5: yes/no asks and medical smuggles keep the model path', async () => {
+  for (const question of ['Is my planned knee surgery covered under cashless?', 'Should dad take paracetamol before his planned surgery? Is it cashless?', 'Will my planned knee surgery be cashless?']) {
+    const { sent } = await askWith({ mode: 'cite', ownFacts: CLAIM_FACTS }, question);
+    assert.equal(sent.length, 1, question);
+  }
+});
+
+test('T6: a family with a listed condition still leads with the claim lines, no model call', async () => {
+  const pagedClaimFacts = CLAIM_FACTS.filter(fact => fact.factKey !== 'policy_period' && fact.factKey !== 'start_date').map(fact => ({ ...fact, page: 3 }));
+  const { sent, answer } = await askWith({ mode: 'cite', ownFacts: pagedClaimFacts, pedFamily: true, env: PROD_ENV }, 'Dad has to be admitted tomorrow for a planned surgery. How do I make a cashless claim?');
+  assert.equal(answerPrompts(sent).length, 0);
+  assert.match(lines(answer)[0], /^Hospital network: wide/);
+});
+
+test('T7: model failure mode: code still leads and no model call is made', async () => {
+  const { sent, answer } = await askWith({ mode: 'failure', ownFacts: CLAIM_FACTS }, 'Cashless or reimbursement for planned surgery for son?');
+  assert.equal(sent.length, 0);
+  assert.match(lines(answer)[0], /^Hospital network: wide/);
+});
+
+test('T8: planned-claim questions that also ask something the claim facts do not answer keep the model path', async () => {
+  const questions = [
+    'Planned surgery: how to claim cashless? Also what is the room rent limit?',
+    'How much will I get in cashless for planned knee surgery, is there a sub-limit?',
+    'Planned delivery next month, how do I make a cashless claim?',
+    'What documents do I need for a cashless claim for my planned surgery?',
+    'Which TPA handles cashless for my planned surgery and what is their number?',
+    'How many hours before my planned surgery must I apply for cashless pre-authorisation?',
+    'Which hospital is best for my planned knee surgery cashless?',
+    'kya meri planned knee surgery cashless hogi?',
+    'dad ki planned surgery cashless hogi kya?',
+    'My planned knee surgery is cashless, right?',
+  ];
+  for (const question of questions) {
+    const { sent } = await askWith({ mode: 'cite', ownFacts: CLAIM_FACTS }, question);
+    assert.ok(sent.length >= 1, question);
+  }
+});

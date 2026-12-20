@@ -46,7 +46,7 @@ const PLANNING = /\b(plan(ning|ned)?|schedul(e|ed|ing)|upcoming|book(ed|ing)?|go
 // procedure is a claim-process question: the claim facts lead and any wait the question names follows. WHY a closed cue and only with no
 // structured procedure block: the planner keeps every other planning question and every turn that sent a procedure block.
 const CLAIM_PROCESS_ASK = /\b(?:cashless|reimburs\w*|pre-?auth\w*|intimat\w*)\b|\b(?:make|file|raise|submit|lodge|start)\s+(?:a\s+|the\s+|my\s+)?(?:cashless\s+|reimbursement\s+)?claim\b|\bclaim\s+(?:process|procedure|kaise)\b|\bhow\s+(?:do|can|should)\s+(?:i|we)\s+claim\b/;
-const CLAIM_PROCESS_KEYS = ['network_type', 'cashless_non_network', 'pre_authorisation_required', 'claim_intimation_window', 'claim_submission_deadline'];
+export const CLAIM_PROCESS_KEYS = ['network_type', 'cashless_non_network', 'pre_authorisation_required', 'claim_intimation_window', 'claim_submission_deadline'];
 // The claim keys the question itself names come first (so a not-found line names the asked topic), then the other claim keys, then the rest.
 const claimKeysFirst = keys => { const asked = CLAIM_PROCESS_KEYS.filter(key => keys.includes(key)); return [...asked, ...CLAIM_PROCESS_KEYS.filter(key => !asked.includes(key)), ...keys.filter(key => !CLAIM_PROCESS_KEYS.includes(key))]; };
 const PROCEDURE = /\b(surgery|operation|procedure|admit(ted)?|admission|hospitali[sz]ation|cataract|knee|hernia|angioplasty|bypass|appendix|appendectomy|delivery|c-?section|transplant)\b/;
