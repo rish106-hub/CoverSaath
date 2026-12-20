@@ -93,6 +93,7 @@ Settings are documented in `.env.example`. Never read or print `.env*` or `.loca
 - **Local tests**: Node 25+, `npm ci`, PostgreSQL 17 with pgvector in `TEST_DATABASE_URL` (`docs/reference/runbooks/local-postgres.md`); set `REQUIRE_POSTGRES=1` or DB tests skip silently. Commands: `npm run check`, `npm run eval:safety`, `node scripts/eval-chat-quality.mjs` (offline), `git diff --check`, `gitleaks git .`. A privacy-scan timing test (200 ms) can fail under a loaded full run; rerun it alone first.
 - **Provider features** (`SARVAM_OCR_ENABLED`, `POLICY_EVIDENCE_ENABLED`, `POLICY_STRUCTURING_ENABLED`) cost money per call. Tests use local stubs; live tests (`test:sarvam-live`, `test:gnani-live`) are opt-in.
 - **Reviews**: migration, consent, security, money and AI changes get an independent Opus review. AI review bots (CodeRabbit and similar) never gate merges; the required CI check is `verify`.
+- **Health check** (#756): `.github/workflows/health-check.yml` runs hourly and SSHes to the API host with a forced-command key (secret `HEALTH_SSH_KEY`, pinned host key `HEALTH_SSH_KNOWN_HOSTS`, variable `HEALTH_SSH_HOST`). The key runs only `/opt/coversaath/health-check-remote.sh` (source `ops/aws/health-check-remote.sh`). Port 22 is open to 0.0.0.0/0 for it (owner decision 2026-12-20; key-only sshd, `AllowUsers ec2-user`). A failed run e-mails the owner. Replaces the Supabase-era set-up in `docs/reference/runbooks/monitoring.md` "Alert delivery".
 
 ## 6. Open gaps
 
