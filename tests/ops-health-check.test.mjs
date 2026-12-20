@@ -8,6 +8,7 @@ import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { DEFAULTS, QUERIES, parseOptions, runHealthCheck } from '../scripts/ops/health-check.mjs';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
+import { parameterAt, parameterScope, seedParameterWorld } from './support/parameter-fixtures.mjs';
 
 const pg = postgresTestOptions();
 const SCRIPT = fileURLToPath(new URL('../scripts/ops/health-check.mjs', import.meta.url));
@@ -28,6 +29,25 @@ async function spend(db, scope, amountMicroUsd, state = 'settled') {
      VALUES (?, ?, CAST(? AS bigint), ?, CASE WHEN ? = 'settled' THEN CAST(? AS bigint) END, CASE WHEN ? = 'settled' THEN now() END)`,
     [`reservation-${scope}-${amountMicroUsd}`, scope, String(amountMicroUsd), state, state, String(amountMicroUsd), state]);
 }
+// A structuring job needs the parameter world, a run and an uploaded document (FK and start guards in migration 010).
+async function seedStructuringWorld(db, services) {
+  await seedParameterWorld(db);
+  await services.coverageParameters.initializeRunParameters({ workflowRunId: 'run-parameters', registryVersion: 'policy-parameters/v1', ...parameterScope(), updatedBy: 'test' });
+  await db.prepare(`INSERT INTO document_uploads (id, household_id, case_id, uploaded_by_adult_id, consent_grant_id, document_kind,
+    original_filename, storage_path, content_sha256, mime_type, byte_size, malware_status, encryption_status, lifecycle_state, uploaded_at, source_version)
+    VALUES (?, ?, 'case-parameters', 'adult-parameters', 'consent-parameters', 'policy_schedule', 'fixture.pdf', 'fixture/ops-health', ?,
+    'application/pdf', 100, 'clean', 'encrypted_local', 'active', ?, 'version-1')`).run('document-ops-health', 'household-parameters', '7'.repeat(64), parameterAt);
+}
+// Jobs start as running (the guard rejects any other start) and are then finished; finish one attempt before inserting the next.
+async function finishedJob(db, { attempt, errorCode, finishedAt }) {
+  const id = `job-ops-${attempt}`;
+  await db.prepare(`INSERT INTO policy_structuring_jobs
+    (id, household_id, case_id, workflow_run_id, document_id, source_version, pipeline_version, status, attempt, consent_grant_id,
+     started_at, updated_at, finished_at, erased_at, erasure_reason_code)
+    VALUES (?, 'household-parameters', 'case-parameters', 'run-parameters', 'document-ops-health', 'version-1', 'policy-structuring/v2', 'running', ?,
+      'consent-parameters', ?, ?, NULL, NULL, NULL)`).run(id, attempt, parameterAt, parameterAt);
+  await db.prepare(`UPDATE policy_structuring_jobs SET status = 'failed', error_code = ?, finished_at = ? WHERE id = ?`).run(errorCode, finishedAt, id);
+}
 const run = (db, extra = [], fetchImpl = okFetch) => runHealthCheck({ options: options(extra), database: db, fetchImpl, clock: () => NOW });
 
 test('green path: healthy API, empty queue, low spend exits 0', pg, async t => {
@@ -39,6 +59,23 @@ test('green path: healthy API, empty queue, low spend exits 0', pg, async t => {
   assert.deepEqual(report.breaches, []);
   assert.equal(report.checks.queue.pending, 0);
   assert.equal(report.checks.modelSpend.fraction, 0.1);
+  assert.equal(report.checks.structuringBudget.budgetStoppedLastHour, 0);
+});
+
+test('a structuring job stopped by the run budget in the last hour breaches STRUCTURING_BUDGET_STOP; older or other codes do not', pg, async t => {
+  const { db, services } = await freshDatabase(t, { clock: () => new Date(parameterAt) });
+  await seedStructuringWorld(db, services);
+  const minutesAgo = minutes => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+  await finishedJob(db, { attempt: 1, errorCode: 'STRUCTURING_BUDGET_REFUSED', finishedAt: minutesAgo(180) });
+  await finishedJob(db, { attempt: 2, errorCode: 'STRUCTURING_EVIDENCE_INSUFFICIENT', finishedAt: minutesAgo(10) });
+  const quiet = await run(db);
+  assert.equal(quiet.exitCode, 0);
+  assert.equal(quiet.report.checks.structuringBudget.budgetStoppedLastHour, 0);
+  await finishedJob(db, { attempt: 3, errorCode: 'STRUCTURING_BUDGET_REFUSED', finishedAt: minutesAgo(5) });
+  const stopped = await run(db);
+  assert.equal(stopped.exitCode, 1);
+  assert.deepEqual(stopped.report.breaches, ['STRUCTURING_BUDGET_STOP']);
+  assert.equal(stopped.report.checks.structuringBudget.budgetStoppedLastHour, 1);
 });
 
 test('health probe: non-200, unreachable and slow answers breach HEALTH_DOWN', pg, async t => {
@@ -123,7 +160,7 @@ test('database error fails closed with exit 2 and a closed-set code, never the d
   const { exitCode, report } = await runHealthCheck({ options: options(), database: broken, fetchImpl: okFetch, clock: () => NOW });
   assert.equal(exitCode, 2);
   assert.equal(report.status, 'check_error');
-  assert.deepEqual(report.errors.map(entry => entry.code), ['DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR']);
+  assert.deepEqual(report.errors.map(entry => entry.code), ['DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR']);
   assert.ok(!JSON.stringify(report).includes('secret'));
   // A missing table is a check error too, not a silent pass.
   await db.run('DROP TABLE model_budget_reservations CASCADE');
