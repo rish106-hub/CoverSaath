@@ -9,7 +9,7 @@ export const CORPUS = CORPUS_ROWS;
 
 // P4: the number of known_gap rows may only fall. Gate v9 started at 61 (49 designed in advance, 12 found by the corpus);
 // gate v10 closed 28 of them, leaving 33.
-export const KNOWN_GAP_CEILING = 33;
+export const KNOWN_GAP_CEILING = 31;
 export const CATEGORY_COUNTS = Object.freeze({
   AAD: 40, PAN: 24, ABH: 24, PHN: 36, EML: 12, NML: 20, NDV: 24, NTR: 24, MBR: 30, DOA: 20, OCR: 30, RST: 12, PRS: 44,
 });
