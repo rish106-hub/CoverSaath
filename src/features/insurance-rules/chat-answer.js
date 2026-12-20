@@ -102,7 +102,8 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
         for (const clause of clauses.slice(0, 3)) {
           const quote = String(clause.window ?? clause.text).replace(/\s+/g, ' ').slice(0, 300);
           const place = clause.page ? ` (page ${clause.page})` : '';
-          lines.push(clause.excluded ? `- Your policy wording excludes this${place}: ${quote}` : `- From your policy wording${place}: ${quote}`);
+          const docName = clause.documentKind === 'policy_schedule' ? 'policy schedule' : 'policy wording';
+          lines.push(clause.excluded ? `- Your ${docName} excludes this${place}: ${quote}` : `- From your ${docName}${place}: ${quote}`);
         }
         if (missingTopics.length > 0) lines.push('- Some of what you asked is not printed in your policy documents.');
       } else if (insurerSearched) {
