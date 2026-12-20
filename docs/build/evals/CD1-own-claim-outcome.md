@@ -53,6 +53,10 @@ parent(s), family, grandfather, grandmother, grandpa, grandma, in, law, in-law, 
 own, health, insurance, policy; each may carry 's or s'), never any word. So "My cashless card request was approved"
 and "My nearest hospital's cashless was approved" keep today's answer.
 
+Round 6 (after the fifth Opus review): the end phrase "by ..." names only a closed agent (insurer, insurance company,
+company, TPA, hospital, them) or an insurer name ("<word> health|insurance|ergo|general|allianz"), so "approved by
+IRDAI / the regulator / the government" keeps today's answer.
+
 Gate: no worse than base. A must-keep row that flips to a decline blocks; an outcome wording that still escapes and is
 answered on base too is a known gap (below), not a blocker.
 
@@ -65,7 +69,7 @@ A story with a treatment or stay word ("... after 2 days in ICU", "when I was ad
 ## Rows (prod flags: CHAT_VERDICT_ENABLED, CHAT_PED_CONTEXT_ENABLED, CHAT_CLAUSE_VERDICT_ENABLED, CHAT_LIMIT_DEPENDS_ENABLED,
 CHAT_ADMISSION_FOCUS_ENABLED, CHAT_CASE_RETRIEVAL_ENABLED, CHAT_DEPENDS_CONTACT_ENABLED; router on and off)
 
-Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: all 39 not declined.
+Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: D01-D40; two rows (D36, D38) are declined on base already.
 - D01 My cashless claim was rejected
 - D02 My cashless claim was rejected, what can I do?
 - D03 My reimbursement claim was rejected
@@ -105,6 +109,7 @@ Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero 
 - D37 The TPA rejected my mother's cashless claim
 - D38 Mere papa ka claim reject ho gaya
 - D39 My dad's reimbursement was denied
+- D40 My claim was rejected by HDFC Ergo
 
 Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service reply are identical base vs branch):
 - K01 Do I need pre-approval for cashless?
@@ -168,8 +173,12 @@ Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service rep
 - K59 My e-card request for cashless was approved
 - K60 My request to add cashless was approved
 - K61 Our cashless empanelment request was approved
+- K62 My policy's cashless request was approved by the regulator
+- K63 My insurance policy's reimbursement was approved by IRDAI
+- K64 My cashless request at the network was approved by IRDAI
+- K65 My cashless at Apollo was approved by the government
 
-Router transform rows: for D01-D39 with the router on and a stub canonical that drops the outcome words
+Router transform rows: for D01-D40 with the router on and a stub canonical that drops the outcome words
 ("What does my policy say about cashless?"), the reply is `CLAIM_DECISION_ANSWER` and the router is never called.
 
 Corpus sweep: every quoted string of 8-300 chars in `tests/*.mjs` and `tests/fixtures/chat-quality/*` (32,717 strings on
