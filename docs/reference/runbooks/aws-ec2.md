@@ -26,13 +26,13 @@ From the repository root on a laptop:
 
 ```sh
 git archive --format=tar.gz HEAD | ssh coversaath-syd 'sudo mkdir -p /opt/coversaath/src && sudo tar -xzf - -C /opt/coversaath/src'
-COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh connect-db.sh local-db.sh init-db.mjs smoke.sh set-razorpay-webhook-secret.sh frontend.sh frontend.Dockerfile coversaath.service \
+COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh migrate.sh connect-db.sh local-db.sh init-db.mjs smoke.sh set-razorpay-webhook-secret.sh frontend.sh frontend.Dockerfile coversaath.service \
   | ssh coversaath-syd 'cd /tmp && tar -xzf - && sudo install -m 755 *.sh /opt/coversaath/ && sudo install -m 644 app.env init-db.mjs frontend.Dockerfile /opt/coversaath/ \
      && sudo install -m 644 coversaath.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable coversaath.service'
-ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-api . && sudo /opt/coversaath/start.sh'
+ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-api . && sudo /opt/coversaath/migrate.sh && sudo /opt/coversaath/start.sh && sudo /opt/coversaath/smoke.sh'
 ```
 
-`git archive` ships committed files only, so nothing git-ignored (such as `.env.local`) reaches the host. Migrations are not run by `start.sh`; after a code change that adds one, run `sudo /opt/coversaath/local-db.sh` (safe to repeat, keeps data and keys).
+`git archive` ships committed files only, so nothing git-ignored (such as `.env.local`) reaches the host. `migrate.sh` applies any new migration from the new image before `start.sh` restarts the API, so `/api/v1/ready` and `smoke.sh` see the current schema (#645); it is safe to repeat and never rewrites the secrets file. `start.sh` itself never migrates, because `coversaath.service` runs it at every boot.
 
 ## First database setup
 
@@ -61,7 +61,7 @@ curl -s https://<ip-with-dashes>.sslip.io/api/v1/ready
 ssh coversaath-syd sudo /opt/coversaath/smoke.sh
 ```
 
-`smoke.sh` runs on the host (the bootstrap token never leaves it) and goes through the public HTTPS address: health, ready, household, a bad-token 401, case, consent, a synthetic PDF upload and the ClamAV result (`clean`). It makes no paid call. Each run leaves one synthetic household behind.
+`smoke.sh` runs on the host (the bootstrap token never leaves it) and goes through the public HTTPS address: health, ready, household, a bad-token 401, case, an adult attestation, consent, a synthetic PDF upload and the ClamAV result (`clean`). It makes no paid call. Each run leaves one synthetic household behind.
 
 ## Stop, start, IP changes
 
