@@ -1,0 +1,51 @@
+# I740 OPEN-6 evals: code-owned claim lead for a planned-procedure cashless/reimbursement ask in model mode
+
+Base: origin/main c71298116b6244d8ad983398caefa6cd258bd358. Synthetic harness only (`scripts/lib/chat-quality-harness.mjs`), no database, no network, no paid call.
+
+## Defect (measured on base)
+
+With the model on (prod), a planned-procedure claim ask ("Cashless or reimbursement for planned surgery for son?") is classified `claim_process`
+(chat-intent.js:67, #748), but the service takes the insurer-only path (chat-v1-service.js:1823) and sends the model `relevant: []`
+(chat-v1-service.js:1937): the household's own claim facts (network, cashless at non-network, pre-authorisation, intimation window, filing
+deadline) are never in the model input, and the answer lead is the model's. Probe on base: every F row in every model variant has
+`claimFactInPrompt: false` and `answerCalls >= 1`; with the model off the same turns lead with the code claim lines (tests S03-S05).
+
+## Fix (pinned)
+
+`claimLead`: a `claim_process` turn whose first primary key is a claim key (only the #748 planned-claim route sets that), whose code answer
+cites that key, with no verdict ask, no medical smuggle, no decline/memory/digest/verdict/schedule-row/spec-lead/admission/over-cap answer and no
+open conflict on a claim key, is answered by code: no model call, text = the code answer (`deterministicBase.text`), no insurer quote block.
+
+## Rows
+
+Probe: `node docs/build/evals/I740-open6-probe.mjs <root>` on base (scratch copy of origin/main) and on the branch, same rows.
+
+| id | check | expected |
+| --- | --- | --- |
+| E1 | F rows (8) in variants `cite`, `citeProd`, `citeRouterProd`, `failure`, `pedFamilyProd` (claim facts held) | branch `answerCalls === 0`; first line of text starts with the first primary claim key's line (C01/C02/C04/C05/C08 `Hospital network: wide`, C03 `Reimbursement claim filing deadline: 30 days`, C06 `Approval before a planned admission: yes`, C07 `Time to inform the insurer of a claim: 2 days`) |
+| E2 | F rows in variant `cite` | branch text byte-equal to the variant `off` text of the same row (code-only answer) |
+| E3 | F rows in variant `citeNoClaimFacts` | byte-equal to base (no claim fact held: the model path stays) |
+| E4 | F rows C03, C06, C07 in variant `citeNetworkOnly` (only network_type held, asked key not held) | byte-equal to base |
+| E5 | every K row (14) in every variant | byte-equal to base (text, sources, calls) |
+| E6 | every row in variant `off` | byte-equal to base |
+| E7 | `pedFamilyProd` F rows | the PED block, when present, never leads: line 0 is a claim line |
+| E8 | no row in any variant | answer text contains "I could not find" on branch where base had none |
+
+Allowed base-vs-branch differences: E1/E2 F rows in model variants (and F rows C01/C02/C04/C05/C08 in `citeNetworkOnly`). Any other diff is a FAIL.
+
+## Tests to add (tests/chat-claim-process-i740.test.mjs)
+
+| id | test |
+| --- | --- |
+| T1 | `mode: 'cite'`, claim facts: C01 gives `sent.length === 0`, line 0 `^Hospital network: wide`, lines 0-4 equal the S03 order |
+| T2 | `mode: 'cite'`, claim facts, PROD env + `CHAT_ROUTER_ENABLED` + `taskAware`: C04 gives no chat-answer prompt (`sent.filter(p => !/canonical_question/.test(p)).length === 0`), line 5 `^Waiting period for the named disease or procedure: 730 days` |
+| T3 | `mode: 'cite'`, no claim facts: C01 still calls the model once (`sent.length === 1`) |
+| T4 | `mode: 'cite'`, only network_type held: C03 still calls the model once |
+| T5 | `mode: 'cite'`, claim facts: "Is my planned knee surgery covered under cashless?" and "Should dad take paracetamol before his planned surgery? Is it cashless?" still call the model once |
+| T6 | `mode: 'cite'`, claim facts, `pedFamily: true` + PROD env: C02 line 0 is `^Hospital network: wide` |
+| T7 | `mode: 'failure'`, claim facts: C01 gives `sent.length === 0` and line 0 `^Hospital network: wide` |
+
+## Test list (EVALS)
+
+`docs/build/evals/I740-open6-tests.txt` (every test file naming chat-v1-service, chat-quality-harness or chat-intent; 74 files) plus
+`npm run test:changed`, both with `REQUIRE_POSTGRES=1` and `TEST_DATABASE_URL` set.
