@@ -157,3 +157,58 @@ test('S11: a numbered row with no page, or a 3-letter label, gives no hit', () =
   assert.equal(scheduleNotCoveredRow({ topic: 'bonus', clauses: [{ text: SERIAL, page: null }] }), null);
   assert.equal(read('9 | NCB | Not Covered', 6), null);
 });
+
+// Round 4 (C05): real row shapes seen on a live schedule (masked shapes only, synthetic text).
+// Page 6 prints a dotted sub-item serial; the page 11 wording row ends with a lettered dotted section reference and a trailing dot.
+const DOTTED_SERIAL = '4.2 | Cumulative Bonus | Not Covered';
+const LETTERED_DESCRIPTION = '7 | Cumulative Bonus Benefit per year: 10% / 25% of the base Sum Insured for each claim free policy year | Section C.1.4.';
+
+test('R4-1: a dotted serial row "4.2 | Cumulative Bonus | Not Covered" gives a hit', () => {
+  const hit = read(DOTTED_SERIAL, 6);
+  assert.equal(hit.page, 6);
+  assert.equal(hit.anchor, 'Cumulative Bonus');
+  assert.equal(hit.clause, DOTTED_SERIAL);
+  assert.ok(read('1.2.3 | No Claim Bonus | Not Applicable', 6));
+});
+
+test('R4-2: a long wording row ending "| Section C.1.4." is skipped, not a clash', () => {
+  assert.equal(read(LETTERED_DESCRIPTION, 11), null);
+  const hit = readPages({ text: LETTERED_DESCRIPTION, page: 11 }, { text: DOTTED_SERIAL, page: 6 });
+  assert.equal(hit.page, 6);
+  assert.ok(readPages({ text: DESCRIPTION.replace('Section 4', 'Section 4.2'), page: 11 }, { text: SERIAL, page: 6 }));
+  assert.ok(readPages({ text: DESCRIPTION.replace('Section 4', 'Section IV'), page: 11 }, { text: SERIAL, page: 6 }));
+});
+
+test('R4-3: three candidate rows (dotted serial, lettered wording row, a bonus heading) give the serial hit', () => {
+  const hit = readPages(
+    { text: DOTTED_SERIAL, page: 6 },
+    { text: LETTERED_DESCRIPTION, page: 11 },
+    { text: 'Cumulative Bonus\nThe bonus is described in the policy wording.', page: 12 },
+  );
+  assert.equal(hit.page, 6);
+  assert.equal(hit.anchor, 'Cumulative Bonus');
+});
+
+test('R4-4: a short wording row with a lettered section ref stays a second reading', () => {
+  assert.equal(readPages({ text: '7 | Cumulative Bonus Super: 10% | Section C.1.4.', page: 11 }, { text: DOTTED_SERIAL, page: 6 }), null);
+});
+
+test('R4-5: a dotted serial with an unknown label gives no hit', () => {
+  assert.equal(read('4.2 | Room Rent | Not Covered', 6), null);
+  assert.equal(read('4.2 | Plus | Not Covered', 6), null);
+});
+
+test('R4-6: a four-level serial "1.2.3.4" gives no hit', () => {
+  assert.equal(read('1.2.3.4 | Cumulative Bonus | Not Covered', 6), null);
+});
+
+test('R4-7: a dotted serial row with another value or a fourth cell is null', () => {
+  assert.equal(read('4.2 | Cumulative Bonus | 10%', 6), null);
+  assert.equal(read('4.2 | Cumulative Bonus | Not Covered | 10%', 6), null);
+  assert.equal(readPages({ text: DOTTED_SERIAL, page: 6 }, { text: 'Cumulative Bonus: 10%', page: 7 }), null);
+});
+
+test('R4-8: a wording row whose last cell is not only a section reference stays a second reading', () => {
+  assert.equal(readPages({ text: LETTERED_DESCRIPTION.replace('Section C.1.4.', 'Section C.1.4. and Annexure'), page: 11 }, { text: DOTTED_SERIAL, page: 6 }), null);
+  assert.equal(readPages({ text: LETTERED_DESCRIPTION.replace('Section C.1.4.', 'Section ABCD.1'), page: 11 }, { text: DOTTED_SERIAL, page: 6 }), null);
+});
