@@ -9,7 +9,7 @@ import { buildTurnCardDraft, guardTurnAnswer } from '../src/backend/services/cha
 import { CLARIFY_BUDGET_MS, createChatV1Service } from '../src/backend/services/chat-v1-service.js';
 import { PED_BLOCK_HEADING } from '../src/backend/services/ped-context.js';
 import { CHAT_CLARIFY_TASK, unknownOutput } from '../src/features/ai-analysis/gateway-contract.js';
-import { gateText, gateTextForHousehold, sealModelInput } from '../src/features/ai-analysis/privacy-evidence-gate.js';
+import { gateText, gateTextForHousehold, markHouseholdIdentifiers, sealModelInput } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { parseRenderedReference, providerOptionsFor, purposePromptVersion, renderSystemPrompt } from '../src/features/ai-analysis/prompt-pack.js';
 import { AI_TASKS, GATEWAY_TASKS } from '../src/features/ai-analysis/responsibility-matrix.js';
 import { TASK_OUTPUT_SCHEMAS, validateTaskOutput } from '../src/features/ai-analysis/schemas.js';
@@ -87,7 +87,7 @@ function clarifyAgent({ chatMode = 'unknown', clarifyOutput = VALID_CLARIFY_OUTP
 }
 
 async function sampleClarifyInput() {
-  const loader = async () => [{ kind: 'NAME', value: 'Ravi Verma' }];
+  const loader = async () => markHouseholdIdentifiers([{ kind: 'NAME', value: 'Ravi Verma' }], { unreadHoldings: 0 });
   const q = (await gateTextForHousehold('Is robotic knee surgery covered?', { householdId: 'h1', loadKnownIdentifiers: loader })).gated.text;
   const hint = (await gateTextForHousehold('Policy schedule facts on file: Room rent limit', { householdId: 'h1', loadKnownIdentifiers: loader })).gated.text;
   return {
@@ -262,7 +262,7 @@ test('BE-04: trigger guard skips clarifyQuestion for decided/blocked/non-eligibl
         enabled: true,
         async callRouted({ task }) { sent.push(task); return { output: unknownOutput(task), metadata: { calls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0.0005 }, authorization: { grantId: "grant-1" } }; },
       },
-      loadKnownIdentifiers: async () => [],
+      loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }),
       env: CLARIFY_FLAGS,
     });
     const out = [];
@@ -318,7 +318,7 @@ test('BE-04: trigger guard skips clarifyQuestion for decided/blocked/non-eligibl
           return { output: unknownOutput(task), metadata: { calls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0.0005 }, authorization: { grantId: "grant-1" } };
         },
       },
-      loadKnownIdentifiers: async () => [],
+      loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }),
       env: { ...CLARIFY_FLAGS, CHAT_DIGEST_ENABLED: 'true' },
     });
     const out = [];
@@ -439,7 +439,7 @@ test('BE-06: PII asks and outcome/advice promises fail schema with unsupported_c
         return { output: unknownOutput(task), metadata: { calls: 1, inputTokens: 10, outputTokens: 5, costUsd: 0.0005 }, authorization: { grantId: "grant-1" } };
       },
     },
-    loadKnownIdentifiers: async () => [],
+    loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }),
     onEvent: event => events.push(event),
     env,
   });

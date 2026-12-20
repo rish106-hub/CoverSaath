@@ -4,6 +4,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { at, insert, seedWorld, hex } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { ProviderCallRepository, ClauseRepository } from '../src/backend/repositories/index.js';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { PolicyDigestRepository } from '../src/backend/repositories/policy-digest-repository.js';
 import { eraseMemoryForConsentGrant } from '../src/backend/repositories/memory-erasure.js';
 import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
@@ -54,7 +55,7 @@ const answerWith = (answer, ...needles) => ({ facts }) => ({ ...V6_FIELDS, statu
 const UNKNOWN = { ...V6_FIELDS, status: 'unknown', answer: 'No model answer.', factsUsed: [] };
 const isDigestPrompt = prompt => prompt.includes('Policy summary line');
 
-async function scenario(t, { lines = null, script = () => UNKNOWN, env: override = {}, digest = {}, budgetUsd = 1 } = {}) {
+async function scenario(t, { lines = null, script = () => UNKNOWN, env: override = {}, digest = {}, budgetUsd = 1, printed = true } = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -71,6 +72,11 @@ async function scenario(t, { lines = null, script = () => UNKNOWN, env: override
   const services = createBackendServices(db, { env, modelGateway: gateway, onWarn: event => events.push(event) });
   const holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
   await handle.pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+  // A read household: the holding has one printed member, so the privacy gate does not refuse its own-PDF text (A-F1 #655).
+  if (printed) {
+    await new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto }).replaceRead({ householdId: a.household, holdingId: holding.id, documentId: a.document, consentGrantId: a.consent,
+      members: [{ rowKey: 'row-0', printedName: 'OWNER PLACEHOLDER', relationPrinted: 'self', listedConditions: null, insuredSince: null, page: 1, blockIndex: 0 }] });
+  }
   await insert(handle.pool, 'policy_profiles', { id: 'profile-dg', household_id: a.household, case_id: a.case, document_id: a.document, source_version: '1', uin: 'ABCHLIP12345V012021', uin_state: 'reported',
     policy_name_enc: 'enc2.k1.AAAA.BBBB.CCCC', policy_name_state: 'reported', confirmation_source: 'user_statement', confirmed_at: at, confirmed_by_adult_id: a.adult });
   await handle.pool.query('UPDATE policy_holdings SET policy_profile_id = $1 WHERE id = $2', ['profile-dg', holding.id]);
@@ -136,6 +142,15 @@ test('served, own only: no insurer framing', opts, async t => {
   assert.equal(answer.answer_source, 'model', answer.model_status);
   assert.ok(!answer.answer.includes(INSURER_SOURCE_LINE) && !answer.answer.includes(INSURER_AND_OWN_SOURCE_LINE), answer.answer);
   assert.deepEqual(answer.sources.map(item => item.kind), ['wording']);
+});
+
+test('A-F1 own digest line of a holding with no printed member never reaches a model request, and the turn still answers', opts, async t => {
+  const s = await scenario(t, { lines: false, printed: false, script: ctx => (isDigestPrompt(ctx.prompt) ? answerWith('The document sets a 24 month waiting period.', OWN_QUOTE)(ctx) : UNKNOWN) });
+  const own = lineOf(s.a);
+  await s.seed([own]);
+  const out = await s.turn();
+  assert.ok(answerOf(out), 'the turn still answers (a code answer is fine)');
+  assert.ok(s.sent.every(request => !request.includes(OWN_QUOTE) && !request.includes(own.statement)), 'the own digest line text is in no model request');
 });
 
 test('fallback no_digest: a stale stored version is never served', opts, async t => {

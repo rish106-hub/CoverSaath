@@ -78,6 +78,7 @@ const LAYOUTS = {
       tb(t([['Proposer Details', ''], ['Name', 'Ms Meera Iyer'], ['Client ID', 'CID778899'], ['Mobile No', '98765 43210']])),
       tb(t([['Insured Name', 'Relationship', 'Gender', 'Date of Birth', 'Pre-Existing Disease'],
         ['Meera Iyer', 'Self', 'F', '1985-07-21', 'Nil'], ['Ishaan Iyer', 'Son', 'M', '05-11-1980', 'Nil']])),
+      tx('A waiting period of 30 days applies to Ishaan Iyer from the start of the policy.'),
     ]),
   ],
   hindi_schedule: [
@@ -111,6 +112,7 @@ const LAYOUTS = {
       tx('Star Health and Allied Insurance Co. Ltd.  UIN: SHAHLIP22028V042122'),
       tb(t([['Policy No.', '30987654'], ['Proposer Name', 'Mr. Farhan Qureshi']])),
       tb(t([['Sl. No', 'Name of the Insured Person(s)', 'Relationship to Proposer'], ['1', 'Farhan Qureshi', 'Self'], ['2', 'Meera Qureshi', 'Wife']])),
+      tx('Meera Qureshi is covered after a waiting period of 30 days.'),
     ]),
   ],
   tamil_in_latin: [
@@ -121,6 +123,7 @@ const LAYOUTS = {
       tx('Nominee: மீனா சுந்தரம் (Spouse)'),
       tx('மனைவி: லக்ஷ்மி ராமன்'),
       tb(t([['கவிதா ஐயர்', 'மகள்']])),
+      tx('Arjun Menon is covered; a waiting period of 30 days applies to Lakshmi Menon.'),
     ]),
   ],
   // Amendment 2: a member table merged into the holder table (the extractor reads no member), the care layout with a prose-only mention, and a
@@ -275,12 +278,15 @@ test('R7: non-Latin wording without a label or relation neighbour is left as it 
 });
 
 // R11: a keyword window cut from the joined text of a layout (what a clause window looks like) leaks nothing, and is refused on a zero-member layout.
-test('R11: keyword windows of every layout leak nothing and are refused when no member is printed', async () => {
+test('R11: keyword windows of every layout leak nothing and are refused when no member is printed', async t => {
+  const windowed = new Set();
+  const skipped = new Set();
   for (const [householdName, household] of Object.entries(HOUSEHOLDS)) {
     for (const [layoutName, pages] of Object.entries(LAYOUTS)) {
       const joined = pages.flatMap(page => page.blocks).map(flattenBlock).join('\n');
       const hit = /declared|covered|co-payment|waiting|loading/i.exec(joined);
-      if (!hit) continue;
+      if (!hit) { skipped.add(layoutName); continue; }
+      windowed.add(layoutName);
       const window = joined.slice(Math.max(0, hit.index - 140), Math.min(joined.length, hit.index + hit[0].length + 140));
       const printed = printedNamesOf(pages);
       const loader = loaderFor(household, printed);
@@ -296,6 +302,8 @@ test('R11: keyword windows of every layout leak nothing and are refused when no 
       if (sent !== null) assert.deepEqual(ALL_SENSITIVE.filter(value => sent.includes(value)), [], `${householdName} ${layoutName} window leaked`);
     }
   }
+  t.diagnostic(`R11 layouts without a keyword window: ${[...skipped].join(', ') || 'none'}`);
+  assert.ok(windowed.size >= 10, `only ${windowed.size} layouts produced a window`);
 });
 
 // ---------------------------------------------------------------------------
@@ -399,7 +407,7 @@ async function clarifyHintsFor(unreadHoldings) {
   const chat = createOfflineChat({
     mode: 'unknown', env: CLARIFY_FLAGS, family: true, pedFamily: true, agent: clarifyAgent({ sent }),
     ownClauses: [{ clauseId: 'c9', page: 1, kind: 'schedule_fact', text: CLARIFY_PASSAGE }],
-    knownIdentifiers: markHouseholdIdentifiers([{ kind: 'NAME', value: 'Ravi Verma' }], { unreadHoldings }),
+    knownIdentifiers: [{ kind: 'NAME', value: 'Ravi Verma' }], unreadHoldings,
   });
   await chat.ask('Is robotic knee surgery covered?');
   const clarifyCall = sent.find(call => call.id === 'knowvia-chat_clarify');
@@ -412,6 +420,27 @@ test('R10: clarify hints carry the own-PDF passage only when every holding has a
   assert.ok(!unread.some(text => text.includes('Robotic knee surgery needs prior approval')), 'unread holding: passage hint must be dropped');
   const read = await clarifyHintsFor(0);
   assert.ok(read.some(text => text.includes('Robotic knee surgery needs prior approval')), 'read holding: passage hint present');
+});
+
+// R12: the model request of a normal chat turn (not the clarify step) carries an own-PDF passage only when every holding has a printed member.
+async function modelRequestsFor(unreadHoldings) {
+  const sent = [];
+  const chat = createOfflineChat({
+    mode: 'cite_own', env: { ...MODEL_ENV, CHAT_ROUTER_ENABLED: 'true' }, sent,
+    ownClauses: [{ clauseId: 'c12', page: 1, kind: 'schedule_fact', text: 'Insured Kavita Iyer has a co-payment of 20% on every claim.' }],
+    knownIdentifiers: [{ kind: 'NAME', value: 'Kavita Iyer' }], unreadHoldings,
+  });
+  await chat.ask('What is my co-payment?');
+  return sent;
+}
+
+test('R12: own-PDF passage reaches the model request masked with a read household, and not at all with an unread holding', async () => {
+  const unread = await modelRequestsFor(1);
+  assert.ok(unread.every(request => !request.includes('co-payment of 20%') && !request.includes('Kavita')), 'unread holding: passage text absent from every request');
+  assert.ok(unread.some(request => request.includes('What is my co-payment?')), 'the question is still sent');
+  const read = await modelRequestsFor(0);
+  assert.ok(read.some(request => request.includes('co-payment of 20%')), 'read household: the passage is present');
+  assert.ok(read.every(request => !request.includes('Kavita')), 'read household: the name is masked');
 });
 
 // ---------------------------------------------------------------------------
