@@ -16,7 +16,7 @@ import { mapPrintedRelation } from '../../features/policy-members/relation-map.j
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { askTermsOf, clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
-import { CLAIM_DECISION_ANSWER, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, NOMINATION_TITLE, NOMINEE_ANSWER, nomineeWordingAnswer, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
+import { CLAIM_DECISION_ANSWER, CLAIM_PROCESS_KEYS, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, NOMINATION_TITLE, NOMINEE_ANSWER, nomineeWordingAnswer, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
@@ -1927,13 +1927,22 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (printed && !tiers) { specLead = candidate; specLeadRow = printed; specLeadFact = specHeld; }
               }
             }
+            // WHY YES_NO_OPENER: a yes/no ask ("Will my planned knee surgery be cashless?", "Is it covered under cashless?") wants a verdict on this
+            // treatment, not the claim-process facts alone; it keeps today's path even when the verdict flag is off or its matcher misses the shape.
+            const YES_NO_OPENER = /^\s*(?:is|are|was|will|would|does|do|did|can|could|shall|should|am|has|have)\b/i;
+            // #740 OPEN-6: with the model on, a planned-procedure claim-process ask takes the insurer-only path, which sends the model no
+            // household facts and lets it lead the answer; the household's own claim facts were dropped. When the code answer already cites
+            // the asked claim fact, code owns the lead and no model call is made.
+            const claimLead = intent === 'claim_process' && procedure === null && primaryKeys.length > 0 && CLAIM_PROCESS_KEYS.includes(primaryKeys[0]) && citedKeys.has(primaryKeys[0])
+              && deterministicBase.status === 'evidence_found' && !CLAIM_PROCESS_KEYS.some(key => conflictKeys.has(key)) && !verdictAsk && !limitYesNoAsk && !YES_NO_OPENER.test(asked) && !medicalSmuggled(declineMessage)
+              && !digestAnswer && !codeVerdict && !scheduleRowHit && !specLead && holdingLines.length === 0 && memoryAnswer === null && admissionLines.length === 0 && !overCap;
             let model = null;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
               model = digestAnswer.model;
             } else {
-              model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
+              model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !claimLead && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await (stage('model'), modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded })) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
@@ -1952,6 +1961,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               answerSource = 'deterministic';
               usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
               if (codeVerdict) { text = codeVerdict.text; usedFacts = codeVerdict.factsUsed; showInsurerDeterministic = false; }
+              if (claimLead) { text = deterministicBase.text; usedFacts = deterministicBase.usedFacts; showInsurerDeterministic = false; }
               let usedChunks = [];
               assistantMeta = {};
               // A model answer that rests on nothing it was given is not served. On the insurer-only path it must cite an insurer line and must not call that text
@@ -2067,7 +2077,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // code leads "No." with the printed voluntary clause as its C9 evidence, instead of Depends or not-found.
               let voluntaryCopayHit = null;
               if (clauseVerdictOn() && !verdictAsk && !codeVerdict && memoryAnswer === null && holdingLines.length === 0 && intent !== 'procedure_planning'
-                && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
+                && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !claimLead && !overCap && !admissionFallback
                 && isLimitAsk(asked) === 'copay') {
                 const seenLines = [];
                 const seenText = new Set();
@@ -2173,7 +2183,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // fact on the topic that fact-verdict.js left undecided (a maternity fact next to Excl18) must not be overridden by general wording.
               let clauseHit = null;
               if (clauseVerdictOn() && verdictAsk && !codeVerdict && !specLead && memoryAnswer === null && holdingLines.length === 0 && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix
-                && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback && !declinedAfterUnknown && status === 'evidence_found'
+                && context.holdingIds.length <= 1 && !planKept && !claimLead && !overCap && !admissionFallback && !declinedAfterUnknown && status === 'evidence_found'
                 && !context.facts.some(fact => primaryKeys.includes(fact.factKey) && !usedFacts.includes(fact))
                 // REV404 F5: the person's own document reads the asked fact two ways; the insurer's general wording must not settle it.
                 && !primaryKeys.some(key => conflictKeys.has(key))) {
@@ -2194,7 +2204,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // I513-Q04: a room-rent limit question answered from a printed "Actuals up to Sum Insured" line or reviewed room_rent_text fact gets a code "No." verdict.
               if (!clauseHit && clauseVerdictOn() && !verdictAsk && !codeVerdict && !specLead && !limitDepends && memoryAnswer === null && holdingLines.length === 0
-                && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
+                && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !claimLead && !overCap && !admissionFallback
                 && !declinedAfterUnknown && status === 'evidence_found' && limitTopic === 'room' && !primaryKeys.some(key => conflictKeys.has(key))) {
                 const roomEvidence = [
                   ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
@@ -2211,7 +2221,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // R28-1b: an unconditional printed cap on a room-rent or co-payment limit question gets a code "Yes.". WHY here: R28-1 removed the model's Yes lead,
               // and the Depends / No rules above and below have already had their turn; limitCapYes fails closed on any condition word or conflicting line.
               if (!clauseHit && env.CHAT_LIMIT_DEPENDS_ENABLED === 'true' && clauseVerdictOn() && !verdictAsk && !codeVerdict && !specLead && !limitDepends && memoryAnswer === null && holdingLines.length === 0
-                && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !overCap && !admissionFallback
+                && intent !== 'procedure_planning' && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !planKept && !claimLead && !overCap && !admissionFallback
                 && !declinedAfterUnknown && status === 'evidence_found' && (limitTopic === 'room' || limitTopic === 'copay') && !voluntaryCopayHit && !primaryKeys.some(key => conflictKeys.has(key))) {
                 const capEvidence = [
                   ...(answerSource === 'model' ? modelPassages.filter(item => usedChunks.includes(item.id)).map(item => (item.scope === 'ida_wording'
@@ -2279,7 +2289,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // A code or printed-clause No keeps its own body (the PED turn rule is then not used, as below).
               const pedLead = pedContext?.leadLines?.length > 0 && !digestAnswer && (codeVerdict?.ruleResult ?? clauseRule)?.verdict !== 'not_covered';
               const shouldClarify = !pedLead && !specLead && clarifyOn() && gateway?.enabled && membersLoaded && holdingLines.length === 0 && memoryAnswer === null
-                && !digestAnswer && intent !== 'procedure_planning' && !codeVerdict && !factsAnswerAll
+                && !digestAnswer && intent !== 'procedure_planning' && !codeVerdict && !factsAnswerAll && !claimLead
                 && !(clauseHit && (clauseHit.verdict === 'covered' || clauseHit.verdict === 'not_covered'))
                 && (modelSaidUnknown || caseIrrelevant || nothingRelevant || (caseAnswer && checklist !== null))
                 && !rawMessage.includes('(Details:') && (state.deadlineAt - Date.now()) >= 4000;
