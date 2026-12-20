@@ -469,11 +469,11 @@ const citingAgent = (sent, answerFor) => settings => ({
 });
 const quotingFirst = fact => `It says: "${String(fact.value).replace(/\s+/g, ' ').slice(0, 160)}"`;
 
-async function askStored({ unreadHoldings, chunk, chunks = null, known = [], question, answerFor = quotingFirst, ownFacts, ownClauses = [] }) {
+async function askStored({ unreadHoldings, chunk, chunks = null, known = [], question, answerFor = quotingFirst, ownFacts, ownClauses = [], history = null }) {
   const sent = [];
   const chat = createOfflineChat({
     mode: 'cite_own', env: { ...MODEL_ENV, CHAT_ROUTER_ENABLED: 'true' }, sent, agent: citingAgent(sent, answerFor), ownClauses, ...(ownFacts ? { ownFacts } : {}),
-    knownIdentifiers: known, unreadHoldings, storedChunks: chunks ?? (chunk ? [chunk] : null),
+    knownIdentifiers: known, unreadHoldings, storedChunks: chunks ?? (chunk ? [chunk] : null), history,
   });
   const res = await chat.ask(question);
   return { sent, res };
@@ -550,10 +550,10 @@ test('Q4: the PED line reaches the clarify request only when every holding has a
 });
 
 // Round 4: the clarify step and the stored-chunk re-gate (first names, allow-listed scopes).
-async function askClarifyStored({ unreadHoldings, chunks, known = [], question }) {
+async function askClarifyStored({ unreadHoldings, chunks, known = [], question, history = null }) {
   const sent = [];
   const chat = createOfflineChat({
-    mode: 'unknown', env: { ...CLARIFY_FLAGS }, sent, agent: clarifyAgent({ sent }), knownIdentifiers: known, unreadHoldings, storedChunks: chunks,
+    mode: 'unknown', env: { ...CLARIFY_FLAGS }, sent, agent: clarifyAgent({ sent }), knownIdentifiers: known, unreadHoldings, storedChunks: chunks, history,
   });
   await chat.ask(question);
   const clarify = sent.filter(item => item.id === 'knowvia-chat_clarify');
@@ -600,6 +600,45 @@ test('C4: only allow-listed stored scopes are sent while a holding is unread', a
   const { sent } = await askStored({ unreadHoldings: 1, chunks, question: 'What is my co-payment on claims?' });
   assert.ok(sent.every(request => !request.includes('Digest line about a co-payment')), 'digest_own is not in the allow-list');
   assert.ok(sent.some(request => request.includes('co-payment preference of 10%')), 'declaration is still sent');
+});
+
+// Round 5: earlier assistant answers reach a model as a stub line while a holding is unread. On main the turn text goes through unchanged (the probe
+// cell in a-f1-diff-probe.mjs covers base vs branch); the stored turns, the modelHistory builder and history answers keep the real text.
+const EARLIER_ANSWER = 'Your schedule lists Rohan Mehta as insured.';
+const EARLIER_TURNS = [{ role: 'user', text: 'Who is insured on my policy?' }, { role: 'assistant', text: EARLIER_ANSWER, answerSource: 'model' }];
+const STUB_LINE = 'Answered earlier from this policy.';
+
+test('H1a: an earlier answer naming an unknown dependent reaches chat_answer only as the stub while a holding is unread', async () => {
+  const { sent } = await askStored({ unreadHoldings: 1, chunk: storedChunk('Co-payment of 20% applies to every claim under this plan.'), question: 'What is my co-payment?', history: EARLIER_TURNS });
+  assert.ok(sent.some(request => request.includes(STUB_LINE)), 'the stub line is in the request, so the history reached the model');
+  assert.ok(sent.every(request => !request.includes('Rohan')), 'Rohan in no request');
+});
+
+test('H1b: the same in the clarify request', async () => {
+  const { clarify, sent } = await askClarifyStored({ unreadHoldings: 1, chunks: null, question: 'Is robotic knee surgery covered?', history: EARLIER_TURNS });
+  assert.ok(clarify.length > 0, 'chat_clarify runs');
+  assert.ok(clarify.some(call => call.prompt.includes(STUB_LINE)), 'the stub line is in the clarify request');
+  assert.ok(sent.every(request => !request.includes('Rohan')), 'Rohan in no request');
+});
+
+test('H2: with every holding read the earlier answer reaches chat_answer as today, with no stub', async () => {
+  const { sent } = await askStored({ unreadHoldings: 0, chunk: storedChunk('Co-payment of 20% applies to every claim under this plan.'), question: 'What is my co-payment?', history: EARLIER_TURNS });
+  assert.ok(sent.some(request => request.includes('Your schedule lists')), 'the earlier answer text is sent');
+  assert.ok(sent.every(request => !request.includes(STUB_LINE)), 'no stub');
+});
+
+// H3: routes that read the real history are untouched. The wait-lead "open state" lives in insurer-wording-service.js (it parses wording lines, not the
+// conversation), so the history-reading route used here is the history question, answered by code from the stored turns.
+test('H3: a history question answers the same from the stored turns whether the household is read or unread', async () => {
+  const ask = async unreadHoldings => {
+    const chat = createOfflineChat({ mode: 'cite_own', env: { ...MODEL_ENV, CHAT_ROUTER_ENABLED: 'true' }, unreadHoldings, history: EARLIER_TURNS });
+    return (await chat.ask('What did I ask before?')).answer;
+  };
+  const read = await ask(0);
+  const unread = await ask(1);
+  assert.equal(unread.answer_source, read.answer_source);
+  assert.equal(unread.answer, read.answer);
+  assert.ok(read.answer.includes('Who is insured'), 'the answer is built from the real stored turns');
 });
 
 // ---------------------------------------------------------------------------

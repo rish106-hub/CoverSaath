@@ -357,6 +357,8 @@ const OVER_CAP_LEAD = 'The bill you named is above your sum insured. What your p
 // Evidence tier by memory source; anything unknown is treated as insurer text so it never reads as the household's own.
 // Stands in, in a model's history, for an earlier answer that was read from the family member table (it holds names and declared conditions).
 const MEMBER_TURN_STUB = 'Answered from the family member list on this policy.';
+// WHY: a holding with no printed member may hold a dependent the gate cannot know, and an earlier answer may quote the household's own document, so a model sees this line instead.
+const UNREAD_ASSISTANT_TURN_STUB = 'Answered earlier from this policy.';
 // #263: two deterministic answers print the opened sealed plan name (the identity answer and the memory identity line). A stored assistant turn that
 // holds either goes to a model as this stub, never as its text. Model-only text, not shown to the user.
 export const CONFIRMED_PLAN_LINE = '- From the plan you confirmed: ';
@@ -790,10 +792,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) return null;
       throw error;
     }
+    const unread = hasUnreadHoldings(await loader());
     const historyGated = [];
     for (const turn of (history ?? []).slice(-8)) {
       try {
-        historyGated.push({ role: turn.role, text: (await gateTextForHousehold(turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
+        historyGated.push({ role: turn.role, text: (await gateTextForHousehold(unread && turn.role === 'assistant' ? UNREAD_ASSISTANT_TURN_STUB : turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
       } catch { /* a turn the gate refuses is omitted */ }
     }
     const rawHints = [];
@@ -803,7 +806,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         if (tokenised) rawHints.push({ kind: 'gated', text: tokenised, documentText: true });
       }
     }
-    const unread = hasUnreadHoldings(await loader());
     for (const passage of (passages ?? []).slice(0, 5)) {
       if (passage.unredacted) {
         const snippet = String(passage.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
@@ -993,7 +995,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     }
     const historyGated = [];
     for (const turn of history) {
-      try { historyGated.push({ role: turn.role, text: (await gateTextForHousehold(turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated }); } catch { /* a turn the gate refuses is left out */ }
+      try { historyGated.push({ role: turn.role, text: (await gateTextForHousehold(unread && turn.role === 'assistant' ? UNREAD_ASSISTANT_TURN_STUB : turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated }); } catch { /* a turn the gate refuses is left out */ }
     }
     const input = sealModelInput('chat_answer', { payload: { question: question.gated, history: historyGated, facts: slots } });
     const redactedPromptHash = sha256(JSON.stringify({ q: question.gated.text, h: historyGated.map(turn => turn.text.text), f: slots.map(slot => [slot.fact_id, slot.label.text, slot.value.text]) }));
