@@ -58,3 +58,13 @@ K diffs: only the accepted injection row; off and citeNoClaimFacts 0.
 
 `docs/build/evals/I740-open6-tests.txt` (every test file naming chat-v1-service, chat-quality-harness or chat-intent; 74 files) plus
 `npm run test:changed`, both with `REQUIRE_POSTGRES=1` and `TEST_DATABASE_URL` set.
+
+## Round 3 (2026-12-20, Opus review F1-F5)
+
+Review found the gate fired when the question also asks something the claim facts do not answer (room rent, sub-limit, delivery, documents, TPA,
+hours, best hospital) and served only the claim lines. Pinned fail-safe gate (build-lessons: whole-phrase allow-list, never a deny-list):
+every content term (`contentTerms`, clause-answer.js) of `asked` AND of `message` is in the closed set `CLAIM_LEAD_TERMS` (exact whole terms);
+every non-claim primary key is cited; `missingTopics` is empty; one holding only (`context.holdingIds.length <= 1`); `YES_NO_OPENER` is tested on
+`asked`, `message` and `declineMessage`. The 10 review phrasings are K rows in the probe (must stay byte-equal to base). Accepted: "Planned surgery -
+covered cashless?" (terms plann/surgery/cashless) gets the code claim lines, the same answer as C08 "how do I get it covered cashless?".
+F6 (claim-decision decline misses on the router canonical) is an existing base gap, out of scope, follow-up.
