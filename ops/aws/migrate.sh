@@ -13,7 +13,7 @@ IMAGE=coversaath-api
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 if [ ! -f "$SECRETS" ]; then
-  echo "Database not connected yet. Run: sudo $APP_DIR/local-db.sh" >&2
+  echo "Database not connected yet. Run: sudo $APP_DIR/local-db.sh (local database) or sudo $APP_DIR/connect-db.sh (hosted database)" >&2
   exit 1
 fi
 
