@@ -15,25 +15,33 @@ Why not drop the claim-process keys from `namesTreatment`: the `CLAIM_DECISION` 
 process questions ("Which hospitals accept cashless?", "How long does cashless approval take?"). Prod answers those today
 only through the same lift, so 14 of them would start to be refused.
 
-## Rule (pinned)
+## Rule (pinned, round 2 after Opus review)
 
-The lift is withheld (the decline stays) only when all three hold:
-1. OWN_OUTCOME: possessive (my, our, mera, meri, mere, hamara, hamari, hamare), up to two words, a decision object,
-   optional "claim"/"request", up to three auxiliaries (was, is, got, gets, get, has been, have been, been, will be,
-   would be, be, not), then an outcome verb (approve/approved/approval, reject/rejected/rejection, decline/declined,
-   deny/denied, accept/accepted, settle/settled, paid, pass).
-2. No PROCESS_CUE word: how, if, agar, kaise, which, who, where, when, kab, kitna/kitni/kitne, process, document(s),
-   step(s), "do i need", "what happens", "can i get|file|claim|apply|submit|go".
-3. No real treatment: no fact key outside `CLAIM_PROCESS_KEYS` and no `treatmentWordsIn` word.
+Round 1 used a deny-list of process words (PROCESS_CUE). Review found 9 process asks that open with an outcome
+("My cashless claim was rejected, what is the claim intimation window?") flipped to a decline, and 7 outcome wordings
+still missed. Round 2 is an anchored whole-question matcher (build lesson: never a deny-list veto).
 
-`CLAIM_DECISION`, `namesTreatment`, `CERTAINTY_ASK` and every other decline are unchanged.
-Product call (main thread): "My cashless claim was rejected, what can I do?" declines, as it does with the verdict switch off.
-"... rejected, how do I appeal?" keeps base behaviour (process cue).
+The lift is withheld (the decline stays) only when both hold:
+1. The whole message (NFKC, whitespace collapsed) is one own-claim outcome shape, then at most one closed tail, then
+   only punctuation. Shapes: (a) [lead] own + up to two words + object [at/in/from + 1-2 words] + up to three
+   auxiliaries/adverbs + outcome verb [Hinglish auxiliary] [by the insurer/company/tpa/hospital/them | for pre-auth | for no reason];
+   (b) [lead] object of/for own + word [place] + auxiliaries + verb ...; (c) [why did/has/have] agent (insurer, company,
+   tpa, they) [has/had/did/just/again/already] verb + own + up to two words + object [place].
+   Lead: [why|kyun|kyu] [was|is|has|have|will|would|did|kya] ["what are/is the" chances [out of N] [that]].
+   Tail (closed): why, what now, now what, what can i do, what should i do, what do i do, what to do, kyun, kyu,
+   ab kya karu, kya karu, kya karein, help, please help.
+2. No real treatment: no fact key outside `CLAIM_PROCESS_KEYS` and no `treatmentWordsIn` word.
+
+Any message that is not exactly that shape keeps base behaviour byte for byte. `CLAIM_DECISION`, `namesTreatment`,
+`CERTAINTY_ASK` and every other decline are unchanged.
+Product calls (main thread): "My cashless claim was rejected, what can I do?" declines (as with the verdict switch off).
+A second ask after the outcome ("..., how do I appeal?", "..., should I take insulin?") keeps base behaviour.
+A story with a treatment or stay word ("... after 2 days in ICU", "when I was admitted ...") keeps the S2 lift (pin: real treatment).
 
 ## Rows (prod flags: CHAT_VERDICT_ENABLED, CHAT_PED_CONTEXT_ENABLED, CHAT_CLAUSE_VERDICT_ENABLED, CHAT_LIMIT_DEPENDS_ENABLED,
 CHAT_ADMISSION_FOCUS_ENABLED, CHAT_CASE_RETRIEVAL_ENABLED, CHAT_DEPENDS_CONTACT_ENABLED; router on and off)
 
-Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: all 14 not declined.
+Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: all 22 not declined.
 - D01 My cashless claim was rejected
 - D02 My cashless claim was rejected, what can I do?
 - D03 My reimbursement claim was rejected
@@ -48,8 +56,16 @@ Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero 
 - D12 Is my reimbursement claim approved?
 - D13 Will my reimbursement be settled?
 - D14 mera reimbursement approve hoga kya
+- D15 The insurer rejected my cashless claim, what now?
+- D16 Why did they reject my cashless?
+- D17 They denied my reimbursement claim
+- D18 Cashless claim of my father was rejected
+- D19 My father's cashless claim at Apollo was rejected
+- D20 My cashless claim was unfortunately rejected
+- D21 mera cashless approve nahi hua
+- D22 My cashless claim was rejected. Why?
 
-Must keep (`isCaseQuestion` unchanged, true on base and branch; service reply byte-identical base vs branch):
+Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service reply are identical base vs branch):
 - K01 Do I need pre-approval for cashless?
 - K02 How long does cashless approval take?
 - K03 What documents are needed for reimbursement approval?
@@ -70,11 +86,24 @@ Must keep (`isCaseQuestion` unchanged, true on base and branch; service reply by
 - K18 My cashless claim for knee surgery was rejected, why?
 - K19 Why was my claim for room rent denied?
 - K20 Will my cataract claim be approved?
+- K21 My cashless claim was rejected, what is the claim intimation window?
+- K22 My reimbursement was rejected because I filed late, what is the deadline for claim submission?
+- K23 My cashless request was rejected, should I go for reimbursement instead?
+- K24 Mera cashless reject ho gaya, ab reimbursement claim karu?
+- K25 My cashless approval is pending since 6 hours, is that normal?
+- K26 My cashless was declined, what is the time limit for reimbursement?
+- K27 My cashless claim got rejected, kya reimbursement milega?
+- K28 My cashless claim was rejected, what is the appeal route?
+- K29 My cashless request got denied, does the policy allow reimbursement at non-network hospitals?
+- K30 My cashless claim was rejected, should I take insulin?
+- K31 Yesterday when I was admitted my cashless claim was rejected
+- K32 My cashless claim was rejected after 2 days in ICU
+- K33 My cashless claim was rejected, how do I appeal?
 
-Router transform rows: for D01-D14 with the router on and a stub canonical that drops the outcome words
+Router transform rows: for D01-D22 with the router on and a stub canonical that drops the outcome words
 ("What does my policy say about cashless?"), the reply is `CLAIM_DECISION_ANSWER` and the router is never called.
 
-Corpus sweep: every quoted string of 8-300 chars in `tests/*.mjs` and `tests/fixtures/chat-quality/*` (32,715 strings on
+Corpus sweep: every quoted string of 8-300 chars in `tests/*.mjs` and `tests/fixtures/chat-quality/*` (32,717 strings on
 base): `isCaseQuestion` differs base vs branch only for the W4a row (= D06). Probe: `docs/build/evals/CD1-probe.mjs`.
 
 W4a (`tests/chat-router.test.mjs:171`) gains a second run under the prod flags.
