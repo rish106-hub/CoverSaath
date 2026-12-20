@@ -48,7 +48,7 @@ const withPage = (pages, number, text) => pages.map(p => (p.pageNumber === numbe
 
 // Review R5/R9: holdingMembers = rows the member store returns for the holding (null = the read throws); householdMembers = people the question can name;
 // holdingIds = rows of the holdings query (two entries = a two-policy household); log = the stub agent's call log (answer calls = model calls).
-function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null, holdingMembers = [], householdMembers = [], holdingIds = [HOLDING], threadHoldingId = HOLDING, log = [], clauseRows = [], linkedIds = [], holdingDocument = null }) {
+function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {}, answer = null, holdingMembers = [], householdMembers = [], holdingIds = [HOLDING], threadHoldingId = HOLDING, log = [], clauseRows = [], linkedIds = [], holdingDocument = null, declarations = null }) {
   const fullEnv = { ...BASE_ENV, ...env };
   const pack = {
     packVersion: 'f'.repeat(64), product: { productId: 'prod_held_wait' }, version: { versionId: VERSION },
@@ -86,6 +86,8 @@ function chatWith({ pages, reviewed = [reviewedWait()], ownFacts = [], env = {},
       households: { async listMembers() { return householdMembers; } },
     },
     holdingMemberRepository: { async list() { if (holdingMembers === null) throw new Error('member store down'); return { members: holdingMembers }; } },
+    // Round 3 (C08): the PED context needs the declarations and dispute-fact ports; wired only when a test passes declarations, so every older row is unchanged.
+    ...(declarations === null ? {} : { getDeclarations: () => ({ async list() { return { declarations }; } }), memoryFacts: { async listCurrent() { return { facts: [] }; } } }),
     holdingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return clauseRows.map((row, index) => ({ clauseId: `clause-${index}`, documentId: row.documentId, page: row.page ?? 2, text: row.text, kind: 'schedule', sectionPath: [], blockIndexes: [] })); } },
     database: {
       async many(sql) { return /FROM policy_clauses/.test(sql) ? [] : /'uploaded'/.test(sql) ? [] : /case_id = \?/.test(sql) ? [{ id: DOCUMENT }] : holdingIds.map(id => ({ id })); },
@@ -388,4 +390,47 @@ test('W3 keep: a policy_schedule document keeps the schedule-row No', async () =
   const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: [bonusRow(DOCUMENT, 'Cumulative Bonus: Not Covered')], holdingDocument }, 'Do I get a no-claim bonus?');
   assert.match(reply.answer, /Your policy schedule shows Cumulative Bonus: Not Covered/);
   assert.equal(reply.card?.verdict, 'not_covered');
+});
+
+// Round 3 (C08): a declared condition linked to the question and still inside its PED wait must lead with the later PED date, not the earlier procedure date.
+const PED_FACT = days => ({ factKey: 'waiting_ped', holdingId: HOLDING, value: { days } });
+const withHolding = fact => ({ holdingId: HOLDING, ...fact });
+const pedRow = { id: 'row-papa', holdingId: HOLDING, memberId: 'm-papa', state: 'confirmed', insuredSince: '2026-12-01', page: 2, listedConditions: null, conditionsAnsweredAt: '2026-11-01T00:00:00.000Z' };
+const jointDeclared = { id: 'decl-joint', memberId: 'm-papa', kind: 'pre_existing_disease', label: 'Joint disorder', declaredToInsurer: true };
+const PED_ENV = { CHAT_PED_CONTEXT_ENABLED: 'true' };
+const C08_OPTIONS = { pages: SPEC_PAGES, env: PED_ENV, householdMembers: [PAPA], holdingMembers: [pedRow], answer: () => ({ answer: 'x', pick: /nothing/i }) };
+
+test('C08a: a declared joint condition in a 36-month PED wait leads with the PED date and keeps the PED block', async () => {
+  const reply = await run({ ...C08_OPTIONS, ownFacts: [startFact('2026-12-01'), PED_FACT(1095)].map(withHolding), declarations: [jointDeclared] }, PAPA_QUESTION);
+  assert.match(reply.answer, /Not yet: cover for this likely starts on 30 Nov 2029\. Father \(Ramesh\) has Joint disorder declared as a pre-existing condition/);
+  assert.match(reply.answer, /joint replacement is also on your plan's list of named procedures with a waiting period of 24 months, which ends on 1 Dec 2028/);
+  assert.match(reply.answer, /Joint disorder - PED wait 1095 days, covered from 30 Nov 2029/);
+});
+
+test('C08b: the same father with no declared condition keeps the 24-month lead text unchanged', async () => {
+  const reply = await run({ ...C08_OPTIONS, ownFacts: [startFact('2026-12-01'), PED_FACT(1095)].map(withHolding), declarations: [] }, PAPA_QUESTION);
+  assert.match(reply.answer, /Not yet: joint replacement is on your plan's list of named procedures with a waiting period of 24 months\. Counted from .* cover for it starts on 1 Dec 2028, unless the treatment is needed because of an accident\./);
+  assert.doesNotMatch(reply.answer, /cover for this likely starts on/);
+});
+
+// Round 3 (C05): the person's own schedule prints the bonus as a numbered table row; the wording benefit-table row on another page must not hide it.
+const SERIAL_ROW = '9 | Cumulative Bonus | Not Covered';
+const DESCRIPTION_ROW = '3 | Cumulative Bonus Benefit per year: 10% / 25% of the base Sum Insured for each claim free policy year | Section 4';
+const scheduleClauses = serial => [
+  { documentId: DOCUMENT, page: 11, text: DESCRIPTION_ROW },
+  { documentId: DOCUMENT, page: 12, text: '4 six months of Cumulative Bonus: carried over on renewal' },
+  { documentId: DOCUMENT, page: 6, text: serial },
+];
+
+test('C05a: a numbered schedule row beats the wording benefit row: the schedule No, source page 6', async () => {
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: scheduleClauses(SERIAL_ROW) }, 'Do I get a no-claim bonus?');
+  assert.match(reply.answer, /Your policy schedule shows Cumulative Bonus: Not Covered/);
+  assert.equal(reply.card?.verdict, 'not_covered');
+  assert.ok(pagesOf(reply).includes(6));
+});
+
+test('C05b: the same rows with a percentage in the numbered row give no schedule No', async () => {
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRows: scheduleClauses('9 | Cumulative Bonus | 10%') }, 'Do I get a no-claim bonus?');
+  assert.doesNotMatch(reply.answer, /Your policy schedule shows/);
+  assert.notEqual(reply.card?.verdict, 'not_covered');
 });

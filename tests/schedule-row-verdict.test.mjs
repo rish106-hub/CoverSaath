@@ -103,3 +103,57 @@ test('conflict inside one page: a Not Covered row and a percentage row of the sa
   assert.equal(read('Cumulative Bonus: Not Covered\nNo Claim Bonus: 10% per year'), null);
   assert.equal(read('Cumulative Bonus: Not Covered | Cumulative Bonus: 25%'), null);
 });
+
+// Round 3 (C05): numbered schedule table rows and wording benefit-table rows.
+const SERIAL = '9 | Cumulative Bonus | Not Covered';
+const DESCRIPTION = '3 | Cumulative Bonus Benefit per year: 10% / 25% of the base Sum Insured for each claim free policy year | Section 4';
+const readPages = (...clauses) => scheduleNotCoveredRow({ topic: 'bonus', clauses });
+
+test('S1: a numbered "<n> | Cumulative Bonus | Not Covered" row gives a hit', () => {
+  const hit = read(SERIAL, 6);
+  assert.equal(hit.page, 6);
+  assert.equal(hit.anchor, 'Cumulative Bonus');
+  assert.equal(hit.reason, 'Your policy schedule shows Cumulative Bonus: Not Covered');
+});
+
+test('S2: a numbered "No Claim Bonus | Not Applicable" row gives a hit', () => {
+  assert.ok(read('12 | No Claim Bonus | Not Applicable', 6));
+});
+
+test('S3: a lettered heading row stays null', () => {
+  assert.equal(read('A | Cumulative Bonus | Not Opted', 6), null);
+});
+
+test('S4: a numbered row with another value is null', () => {
+  assert.equal(read('9 | Cumulative Bonus | 10%', 6), null);
+});
+
+test('S5: a numbered row with a fourth cell is null', () => {
+  assert.equal(read('9 | Cumulative Bonus | Not Covered | 10%', 6), null);
+});
+
+test('S6: a numbered Not Covered row plus another clause printing a value is null', () => {
+  assert.equal(readPages({ text: SERIAL, page: 6 }, { text: 'Cumulative Bonus: 10%', page: 7 }), null);
+});
+
+test('S7: a wording description row listed first is skipped and the numbered row wins', () => {
+  const hit = readPages({ text: DESCRIPTION, page: 11 }, { text: SERIAL, page: 6 });
+  assert.equal(hit.page, 6);
+});
+
+test('S8: the description row without the section cell stays a second reading', () => {
+  assert.equal(readPages({ text: DESCRIPTION.replace(' | Section 4', ''), page: 11 }, { text: SERIAL, page: 6 }), null);
+});
+
+test('S9: a description row with a short value stays a second reading', () => {
+  assert.equal(readPages({ text: '3 | Cumulative Bonus Super: 10% | Section 4', page: 11 }, { text: SERIAL, page: 6 }), null);
+});
+
+test('S10: a value row with no extra words stays a second reading even with a section cell', () => {
+  assert.equal(readPages({ text: '3 | Cumulative Bonus: 10% / 25% of the base Sum Insured for each claim free year | Section 4', page: 11 }, { text: SERIAL, page: 6 }), null);
+});
+
+test('S11: a numbered row with no page, or a 3-letter label, gives no hit', () => {
+  assert.equal(scheduleNotCoveredRow({ topic: 'bonus', clauses: [{ text: SERIAL, page: null }] }), null);
+  assert.equal(read('9 | NCB | Not Covered', 6), null);
+});

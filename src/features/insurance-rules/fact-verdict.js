@@ -531,9 +531,10 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
  * Why it is here: this module is the only producer of `fact_verdict:` rule results, so the date in the text rides on a rule result the guard accepts.
  * The verdict is always `depends`: a waiting period never gives a code No (accident cover, continuity and later dates can change it).
  * Returns null when the wait or the start cannot give a future covered-from date; the caller then keeps today's answer.
- * @param {{label:string, heldFact:object, startIso:string, startBasis:string, today:string}} args
+ * `later` (round 3, C08): an optional {who, label, coveredFrom, values, inputs} for a declared condition whose own PED wait ends after the procedure date; the text then leads with that later date.
+ * @param {{label:string, heldFact:object, startIso:string, startBasis:string, today:string, later?:object|null}} args
  */
-export function specifiedWaitVerdict({ label, heldFact, startIso, startBasis, today } = {}) {
+export function specifiedWaitVerdict({ label, heldFact, startIso, startBasis, today, later = null } = {}) {
   const days = heldFact?.value?.days;
   const factId = heldFact?.sourceIds?.[0];
   if (!SERVED_STATUSES.has(heldFact?.status) || typeof factId !== 'string' || !Number.isInteger(days) || days <= 0) return null;
@@ -542,16 +543,20 @@ export function specifiedWaitVerdict({ label, heldFact, startIso, startBasis, to
   const written = monthDay(coveredFrom);
   if (!coveredFrom || !written || coveredFrom <= today) return null;
   const printedWait = waitText({ days, original: heldFact.value.original }) ?? `${days} days`;
+  const laterWritten = later && typeof later.coveredFrom === 'string' && later.coveredFrom > coveredFrom && typeof later.who === 'string' && later.who !== ''
+    && typeof later.label === 'string' && later.label !== '' ? monthDay(later.coveredFrom) : null;
   // FOR LEGAL REVIEW
-  const text = `Not yet: ${label} is on your plan's list of named procedures with a waiting period of ${printedWait}. Counted from ${startBasis}, cover for it starts on ${written}, unless the treatment is needed because of an accident.`;
+  const text = laterWritten
+    ? `Not yet: cover for this likely starts on ${laterWritten}. ${later.who} has ${later.label} declared as a pre-existing condition, with a waiting period until then, and treatment linked to it waits for that date. ${label} is also on your plan's list of named procedures with a waiting period of ${printedWait}, which ends on ${written} counted from ${startBasis}. Neither date applies if the treatment is needed because of an accident.`
+    : `Not yet: ${label} is on your plan's list of named procedures with a waiting period of ${printedWait}. Counted from ${startBasis}, cover for it starts on ${written}, unless the treatment is needed because of an accident.`;
   return {
-    coveredFrom,
+    coveredFrom: laterWritten ? later.coveredFrom : coveredFrom,
     text,
     ruleResult: {
       ruleResultId: `fact_verdict:spec_wait:${factId}`,
       verdict: 'depends',
-      values: [{ kind: 'duration', days }, { kind: 'date', iso: coveredFrom }],
-      inputs: [{ factId, status: heldFact.status, tier: heldFact.sourceTier }],
+      values: [{ kind: 'duration', days }, { kind: 'date', iso: coveredFrom }, ...(laterWritten ? [{ kind: 'date', iso: later.coveredFrom }, ...(later.values ?? [])] : [])],
+      inputs: [{ factId, status: heldFact.status, tier: heldFact.sourceTier }, ...(laterWritten ? (later.inputs ?? []) : [])],
     },
   };
 }
