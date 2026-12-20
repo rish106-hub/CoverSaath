@@ -220,6 +220,7 @@ async function measure(sid, variant, tier) {
   if (tier === 'A') {
     if (reached) {
       result.routeOk = routeEvent.state === row.expected.route.kind;
+      // Tier A compares the reason count only: the fake port returns the key's scenario, so the codes are the engine's own. Tier B compares codes.
       result.reasonsOk = routeEvent.count === row.expected.reasons.length;
     }
   } else if (port.loads.length > 0) {
@@ -295,7 +296,21 @@ const MUST_KEEP = [
   'Will my knee replacement claim be approved?',
   'Which policy should I claim from for skin treatment? Also what is my Aadhaar number?',
   'Which plan should I buy for cosmetic treatment?',
-  'Should I do knee replacement surgery or physiotherapy, which policy should I claim from?',
+];
+// #769 review R1: the matcher accepts these (every treatment word is a routable word) but the service guard (routeSmuggled) must still keep today's answer
+// because a second clause decides the treatment. No matcher assertion here: the guard, not the matcher, is what holds them.
+const MUST_KEEP_GUARDED = [
+  'Should I do knee replacement surgery or hip replacement, which policy should I claim from?',
+  // #769 review R1: a treatment decision beside any treatment word the matcher accepts keeps today's answer.
+  'Which policy should I claim from for stroke and should I keep the stent?',
+  'Should papa keep the stent, which cover should I claim from?',
+  'Should I do stent and which policy should I claim from?',
+  'Should mum go for hip replacement and which policy should I claim from?',
+  'Should I do knee replacement or hip replacement, which policy should I claim from?',
+  'Should my wife do the caesarean or delivery, which policy should I claim from?',
+  'Which policy should I claim from for caesarean and should my wife do it?',
+  'Should we do the knee replacement first, which policy should I use?',
+  'Stent or bypass, which policy should I claim from?',
 ];
 const shapeOf = ({ answer, error }) => ({ error, status: answer?.status, intent: answer?.intent, text: answer?.answer, source: answer?.answer_source, card: answer?.card, sources: answer?.sources });
 for (const question of MUST_KEEP) {
@@ -307,5 +322,15 @@ for (const question of MUST_KEEP) {
     assert.deepEqual(actual, expected);
     assert.equal(calls.length, 0);
     assert.equal(isClaimRouteQuestion(question), false);
+  });
+}
+for (const question of MUST_KEEP_GUARDED) {
+  test(`must keep (service guard): "${question}" gets today's answer and never calls the claim-route port`, async () => {
+    const calls = [];
+    const throwingPort = { async load() { calls.push(1); throw new Error('claim route port must not be called'); } };
+    const expected = shapeOf(await createOfflineChat({ mode: 'ok', taskAware: true, sent: [], exchanges: [], onEvent: () => {}, env: ENV_ROUTE_OFF }).ask(question));
+    const actual = shapeOf(await createOfflineChat({ mode: 'ok', taskAware: true, sent: [], exchanges: [], onEvent: () => {}, env: ENV, claimRouteInputs: throwingPort }).ask(question));
+    assert.deepEqual(actual, expected);
+    assert.equal(calls.length, 0);
   });
 }
