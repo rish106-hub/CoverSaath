@@ -51,6 +51,7 @@ Production on/off as of 2026-12-07 is in §2; an "off" in a row below is the def
 |---|---|
 | `SARVAM_OCR_ENABLED` | OCR jobs through Sarvam |
 | `POLICY_STRUCTURING_ENABLED`, `POLICY_EVIDENCE_ENABLED` | Clause structuring runs; evidence retrieval (both use Gemini, `LLM_PROVIDER=google`) |
+| `STRUCTURING_MAX_INPUT_BYTES`, `STRUCTURING_MAX_OUTPUT_TOKENS` | Structuring gateway caps (default 64_000 bytes, 16_000 tokens). Each call reserves the bytes it sends x the input rate plus the output cap x the output rate, never more than the cap-based amount (#742) |
 | `POLICY_FACTS_ENABLED` | Policy facts, fact evidence and their worker jobs |
 | `DOCUMENT_READBACK_ENABLED` | Deterministic read-facts and passages routes (no model call) |
 | `REVIEWED_TERMS_ENABLED` | Chat read-time overlay of owner-reviewed insurer terms (`reviewed_product_terms`, FS1 T4) onto a holding's facts; off is byte-identical |
