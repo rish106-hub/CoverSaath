@@ -55,6 +55,7 @@ import { createPaymentApplier } from './payment-apply.js';
 import { createPaymentWebhookService } from './payment-webhook-service.js';
 import { createRestoreLedger } from '../repositories/erasure-restore-ledger.js';
 import { PolicySlotRepository } from '../repositories/policy-slot-repository.js';
+import { ADULT_ATTESTATION_KIND, ADULT_ATTESTATION_VERSION } from '../../contracts/adult-attestation.js';
 
 // Document kinds that start a holding on upload (a policy wording or schedule).
 const HOLDING_DOCUMENT_KINDS = Object.freeze(['policy_wording', 'policy_schedule']);
@@ -239,7 +240,7 @@ export function createBackendServices(database, options = {}) {
     get: args => noticeAcceptanceRepository.isAccepted(args),
     async assertAdultAttested(adultId) {
       if ((options.env ?? process.env).ADULT_ATTESTATION_REQUIRED !== 'true') return;
-      const { accepted } = await noticeAcceptanceRepository.isAccepted({ adultId, kind: 'adult_attestation' });
+      const { accepted } = await noticeAcceptanceRepository.isAccepted({ adultId, kind: ADULT_ATTESTATION_KIND, version: ADULT_ATTESTATION_VERSION });
       if (accepted) return;
       throw Object.assign(new Error('Confirm that you are 18 or older before granting access.'), { code: 'ADULT_ATTESTATION_REQUIRED', statusCode: 403 });
     },
