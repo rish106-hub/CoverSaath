@@ -60,6 +60,26 @@ test('green path: healthy API, empty queue, low spend exits 0', pg, async t => {
   assert.equal(report.checks.queue.pending, 0);
   assert.equal(report.checks.modelSpend.fraction, 0.1);
   assert.equal(report.checks.structuringBudget.budgetStoppedLastHour, 0);
+  assert.equal(report.checks.providerQuota.quotaLastHour, 0);
+});
+
+// #701: a provider 429 (dead balance or quota) in the last hour breaches PROVIDER_QUOTA; older 429s and other failures do not.
+test('a provider HTTP 429 in the last hour breaches PROVIDER_QUOTA; older 429s and a 5xx do not', pg, async t => {
+  const { db } = await freshDatabase(t);
+  const minutesAgo = minutes => new Date(NOW.getTime() - minutes * 60_000).toISOString();
+  const providerCall = (id, status, createdAt) => db.run(
+    `INSERT INTO provider_calls (id, purpose, provider, model, redaction_report_json, status, created_at) VALUES (?, 'chat_answer', 'gemini', 'gemini-3-flash', '{}', ?, ?)`,
+    [id, status, createdAt]);
+  await providerCall('provider-call-old-429', 'provider_http_429', minutesAgo(180));
+  await providerCall('provider-call-recent-5xx', 'provider_http_5xx', minutesAgo(5));
+  const quiet = await run(db);
+  assert.equal(quiet.exitCode, 0);
+  assert.equal(quiet.report.checks.providerQuota.quotaLastHour, 0);
+  await providerCall('provider-call-recent-429', 'provider_http_429', minutesAgo(5));
+  const limited = await run(db);
+  assert.equal(limited.exitCode, 1);
+  assert.deepEqual(limited.report.breaches, ['PROVIDER_QUOTA']);
+  assert.equal(limited.report.checks.providerQuota.quotaLastHour, 1);
 });
 
 test('a structuring job stopped by the run budget in the last hour breaches STRUCTURING_BUDGET_STOP; older or other codes do not', pg, async t => {
@@ -160,7 +180,7 @@ test('database error fails closed with exit 2 and a closed-set code, never the d
   const { exitCode, report } = await runHealthCheck({ options: options(), database: broken, fetchImpl: okFetch, clock: () => NOW });
   assert.equal(exitCode, 2);
   assert.equal(report.status, 'check_error');
-  assert.deepEqual(report.errors.map(entry => entry.code), ['DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR']);
+  assert.deepEqual(report.errors.map(entry => entry.code), ['DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR', 'DATABASE_ERROR']);
   assert.ok(!JSON.stringify(report).includes('secret'));
   // A missing table is a check error too, not a silent pass.
   await db.run('DROP TABLE model_budget_reservations CASCADE');

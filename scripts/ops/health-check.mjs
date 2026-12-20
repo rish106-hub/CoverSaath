@@ -36,6 +36,8 @@ export const QUERIES = Object.freeze({
           WHERE state IN ('reserved', 'settled') AND created_at >= CAST(? AS timestamptz)`,
   // Structuring jobs our own run budget stopped (#742). finished_at is ISO text (migration 010), so it is compared with an ISO string.
   structuringBudget: `SELECT COUNT(*) AS refused_count FROM policy_structuring_jobs WHERE error_code = 'STRUCTURING_BUDGET_REFUSED' AND finished_at >= ?`,
+  // Provider 429s (#701): a dead model balance or quota. created_at is ISO text (migration 056).
+  providerQuota: `SELECT COUNT(*) AS quota_count FROM provider_calls WHERE status = 'provider_http_429' AND created_at >= ?`,
 });
 
 class UsageError extends Error {}
@@ -130,6 +132,13 @@ async function checkStructuringBudget({ database, options, now }) {
   return { breaches: budgetStopped > 0 ? ['STRUCTURING_BUDGET_STOP'] : [], detail: { budgetStoppedLastHour: budgetStopped } };
 }
 
+async function checkProviderQuota({ database, options, now }) {
+  const since = new Date(now.getTime() - 3600_000).toISOString();
+  const row = await withTimeout(database.one(QUERIES.providerQuota, [since]), options.databaseTimeoutMs, 'QUERY_TIMEOUT');
+  const quotaHits = Number(row.quota_count);
+  return { breaches: quotaHits > 0 ? ['PROVIDER_QUOTA'] : [], detail: { quotaLastHour: quotaHits } };
+}
+
 /**
  * Runs every check and returns { exitCode, report }. `database` needs `one(sql, params)`; `fetchImpl` is fetch-compatible.
  * Each check is isolated so one failure still reports the others; any check that cannot run makes the exit code 2.
@@ -141,7 +150,7 @@ export async function runHealthCheck({ options, database, fetchImpl = fetch, clo
   const health = await checkHealth(context);
   report.checks.health = health.detail;
   if (health.breach) report.breaches.push(health.breach);
-  for (const [name, run] of [['queue', checkQueue], ['failedJobs', checkFailed], ['modelSpend', checkSpend], ['structuringBudget', checkStructuringBudget]]) {
+  for (const [name, run] of [['queue', checkQueue], ['failedJobs', checkFailed], ['modelSpend', checkSpend], ['structuringBudget', checkStructuringBudget], ['providerQuota', checkProviderQuota]]) {
     try {
       const result = await run(context);
       report.checks[name] = result.detail;

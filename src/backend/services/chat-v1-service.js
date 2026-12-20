@@ -7,7 +7,7 @@ import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_TASK } from '../../features/ai-analysis/gateway-contract.js';
 import { createChatTokenScope, gateText, gateTextForHousehold, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
-import { NOT_FOUND_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
+import { NOT_FOUND_TEXT, PROVIDER_UNAVAILABLE_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { foldIndicDigits } from '../../features/insurance-rules/indic-digits.js';
 import { resolveMembers } from '../../features/household-reasoning/index.js';
@@ -81,6 +81,8 @@ import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 // Wording is DRAFT and FOR LEGAL REVIEW.
 
 const ID = /^[A-Za-z0-9_.:-]{1,100}$/;
+// #701: provider error classes that mean the provider is down. http_4xx, schema, aborted and unknown are not "provider down" and keep today's answer.
+export const PROVIDER_DOWN_CLASSES = Object.freeze(['http_408', 'http_429', 'http_5xx', 'timeout', 'network']);
 const MAX_FACTS_TO_MODEL = 25;
 const VECTOR_K = 5;
 const KEYWORD_K = 3;
@@ -1928,6 +1930,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
             }
             let model = null;
+            let providerDown = false;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
@@ -2357,6 +2360,17 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
               }
+              // #701: the provider was down and the turn would show the not-found text. That text is false (the model never read the documents),
+              // so code shows the honest retry text. A turn that made no model call and had no failed digest call (a real not-found) is unchanged.
+              const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : model === null ? digestErrorClass : undefined;
+              if (status === 'unknown' && declineKind === null && PROVIDER_DOWN_CLASSES.includes(providerDownClass)) {
+                providerDown = true;
+                clarifications = null; sources = []; usedFacts = [];
+                guarded = guardTurnAnswer({ ...guardTurn, status, text: PROVIDER_UNAVAILABLE_TEXT, headline: null, verdictLead: false, claimNote: false, caseQuestion: false, wording: [], facts: [], actions: [], codeRuleId: null, ruleResults: [], conditions: [], choices: [], clarifications: null }, { contacts: {} });
+                text = guarded.card.answer;
+                assistantMeta = { ...assistantMeta, modelStatus: 'provider_failure', modelErrorClass: providerDownClass };
+                try { onEvent?.({ event: 'chat_provider_unavailable', code: providerDownClass, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
+              }
             }
             // A model call failed this turn (the fallback's, else the failed digest call's): its closed class rides on meta (digest on) and the answer event.
             const modelErrorClass = digestAnswer ? undefined : assistantMeta.modelErrorClass ?? digestErrorClass;
@@ -2376,7 +2390,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const pedTraced = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
             const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id, ...candidateIds, ...(pedTraced ? pedContext.trace.memberIds : [])].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
             // S5a: how the turn ended, stored with it (migration 080). A digest answer ran no fallback model, so its model result is ignored.
-            const outcome = turnOutcome({ declineKind, guardReleased: guarded?.released !== false, model: digestAnswer ? null : model, modelStatus: assistantMeta.modelStatus, status });
+            const outcome = turnOutcome({ declineKind, guardReleased: guarded?.released !== false, model: digestAnswer ? null : model ?? (providerDown ? { failed: 'provider_failure' } : null), modelStatus: assistantMeta.modelStatus, status });
             const cardVerdict = ANSWER_CARD_VERDICTS.includes(guarded?.card?.verdict) ? guarded.card.verdict : 'unknown';
             state.committing = true;
             const stored = await chatRepository.appendExchange({
