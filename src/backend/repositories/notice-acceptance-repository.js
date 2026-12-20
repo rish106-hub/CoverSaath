@@ -20,13 +20,13 @@ export class NoticeAcceptanceRepository {
     );
   }
 
-  /** { accepted, version } from the newest acceptance that has not been withdrawn. */
-  async isAccepted({ adultId, kind }) {
+  /** { accepted, version } from the newest non-withdrawn acceptance of the given version. */
+  async isAccepted({ adultId, kind, version }) {
     const row = await this.database.one(
       `SELECT notice_version FROM notice_acceptances
-       WHERE adult_user_id = ? AND notice_kind = ? AND withdrawn_at IS NULL
+       WHERE adult_user_id = ? AND notice_kind = ? AND notice_version = ? AND withdrawn_at IS NULL
        ORDER BY accepted_at DESC, id DESC LIMIT 1`,
-      [adultId, kind],
+      [adultId, kind, version],
     );
     return row ? { accepted: true, version: row.notice_version } : { accepted: false, version: null };
   }

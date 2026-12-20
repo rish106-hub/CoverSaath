@@ -2,6 +2,7 @@
 // ADULT_ATTESTATION_REQUIRED is exactly "true". Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { postgresTestOptions } from './support/pg.mjs';
 import { startApp, bootstrapToken } from './support/household-api-harness.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
@@ -95,6 +96,7 @@ test('T6 any kind, version or surface outside the pinned set is 400', opts, asyn
     { ...ATTEST, kind: 'privacy' }, { ...ATTEST, kind: 'children_data' }, { ...ATTEST, kind: undefined },
     { ...ATTEST, version: 'bad version' }, { ...ATTEST, version: 'x'.repeat(41) }, { ...ATTEST, version: undefined },
     { ...ATTEST, surface: 'family' }, { ...ATTEST, surface: undefined }, { ...ATTEST, adultId: 'someone-else' },
+    { ...ATTEST, version: 'adult-v2' }, { ...ATTEST, version: 'adult-v0' }, { ...ATTEST, version: 'ADULT-V1' }, { ...ATTEST, version: ' adult-v1' },
   ];
   for (const body of bad) {
     const response = await attest(app, who, body);
@@ -103,7 +105,7 @@ test('T6 any kind, version or surface outside the pinned set is 400', opts, asyn
   }
   assert.equal((await attestationRows(app, who.adultId)).length, 0);
   for (const surface of ['signup', 'onboarding', 'settings']) {
-    assert.equal((await attest(app, who, { ...ATTEST, version: `adult-${surface}`, surface })).status, 200);
+    assert.equal((await attest(app, who, { ...ATTEST, version: 'adult-v1', surface })).status, 200);
   }
 });
 
@@ -139,4 +141,24 @@ test('T7b an adult who belongs to another household keeps the attestation after 
   assert.equal(erased.status, 200, JSON.stringify(erased.data));
   assert.equal((await attestationRows(app, a.adultId)).length, 1);
   assert.equal(Number((await app.database.one('SELECT count(*) AS n FROM adult_users WHERE id = ?', [a.adultId])).n), 1);
+});
+
+test('T9 an older attestation version row does not count', opts, async t => {
+  const app = await startApp(t, { env: { ADULT_ATTESTATION_REQUIRED: 'true' } });
+  const who = await soleAdultHousehold(app, 'T9');
+  await app.database.run(
+    "INSERT INTO notice_acceptances (id, adult_user_id, notice_kind, notice_version, accepted_at, surface) VALUES (?, ?, 'adult_attestation', 'adult-v0', ?, 'signup')",
+    [randomUUID(), who.adultId, new Date().toISOString()],
+  );
+  const before = await app.call('/api/v1/notice-acceptances?kind=adult_attestation', { token: who.token });
+  assert.equal(before.data.accepted, false);
+  assert.equal(before.data.version, null);
+  const refused = await grantConsent(app, who);
+  assert.equal(refused.status, 403);
+  assert.equal(refused.data.error.code, 'ADULT_ATTESTATION_REQUIRED');
+  assert.equal((await attest(app, who)).status, 200);
+  const after = await app.call('/api/v1/notice-acceptances?kind=adult_attestation', { token: who.token });
+  assert.equal(after.data.accepted, true);
+  assert.equal(after.data.version, 'adult-v1');
+  assert.equal((await grantConsent(app, who)).status, 201);
 });
