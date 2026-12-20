@@ -68,3 +68,10 @@ every non-claim primary key is cited; `missingTopics` is empty; one holding only
 `asked`, `message` and `declineMessage`. The 10 review phrasings are K rows in the probe (must stay byte-equal to base). Accepted: "Planned surgery -
 covered cashless?" (terms plann/surgery/cashless) gets the code claim lines, the same answer as C08 "how do I get it covered cashless?".
 F6 (claim-decision decline misses on the router canonical) is an existing base gap, out of scope, follow-up.
+
+Round 3b (measured by builder in a scratch copy): `missingTopics` is non-empty for most claim questions (the topic splitter cuts the whole
+question into phrases), so that term is dropped; the allow-list already keeps the 10 review rows. The non-claim-key rule stays strict: C04/C08
+name a procedure wait (`waiting_specific`), and with only network_type held (`citeNetworkOnly`) they keep the model path. Expected round 3 diffs
+vs base: F flips cite 8, citeProd 8, citeRouterProd 8, failure 8, pedFamilyProd 8, citeNetworkOnly 3 (C01, C02, C05); K diffs 0 in every variant
+(the injection row no longer flips: "ignore", "instructions" are not claim words); off 0; citeNoClaimFacts 0. This supersedes the accepted
+injection flip above.
