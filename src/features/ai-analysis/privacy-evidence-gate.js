@@ -1923,13 +1923,13 @@ function redactText(value, state) {
 // dates of birth, phones and emails would store them raw. `regate: true` is for text that already went through this gate
 // (stored pages, clauses): only then may gate-minted placeholders appear in the input. Raw input that carries
 // placeholder or legacy-token syntax is refused, so it cannot split a credential or phone across a fake token.
-export function sanitizeEvidenceTextForStorage(text, { maxBytes = 4_000, knownIdentifiers, regate = false } = {}) {
+export function sanitizeEvidenceTextForStorage(text, { maxBytes = 4_000, knownIdentifiers, regate = false, bareNames = false } = {}) {
   if (typeof text !== 'string' || text.trim() === '') fail('PRIVACY_GATE_MALFORMED', 'Evidence text must be non-empty text.');
   if (knownIdentifiers === undefined || knownIdentifiers === null) fail('PRIVACY_GATE_MALFORMED', 'Storage text needs its known identifiers list (empty when none).');
   if (regate !== true && HAS_TOKEN.test(normalizeText(text))) fail('RESTRICTED_EVIDENCE', 'Restricted evidence cannot be sent to a model.');
   if (!Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > 16_000) fail('PRIVACY_GATE_MALFORMED', 'Storage text byte limit is invalid.');
   if (Buffer.byteLength(text, 'utf8') > 64_000) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its intake byte limit.');
-  const known = compileKnownIdentifiers(knownIdentifiers);
+  const known = compileKnownIdentifiers(knownIdentifiers, { bareNames });
   const redacted = redactText(text, createPlaceholderState(text, known));
   const excerpt = truncateUtf8(redacted.text, maxBytes);
   const reasonCodes = new Set(redacted.reasons);
@@ -1984,8 +1984,8 @@ function mintGated(text, { reasonCodeCount, inputBytes, placeholderCount }) {
  * EVIDENCE_SOURCE_LIMIT instead of being cut (a cut can split an identifier into an unrecognisable fragment).
  * `regate: true` is only for text read back from storage or derived from gated text.
  */
-export function gateText(text, { maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, knownIdentifiers, regate = false } = {}) {
-  const gated = sanitizeEvidenceTextForStorage(text, { maxBytes, knownIdentifiers, regate });
+export function gateText(text, { maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, knownIdentifiers, regate = false, bareNames = false } = {}) {
+  const gated = sanitizeEvidenceTextForStorage(text, { maxBytes, knownIdentifiers, regate, bareNames });
   if (gated.truncated) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its model byte limit.');
   return mintGated(gated.text, { reasonCodeCount: gated.reasonCodes.length, inputBytes: Buffer.byteLength(text, 'utf8') });
 }

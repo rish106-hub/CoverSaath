@@ -469,11 +469,11 @@ const citingAgent = (sent, answerFor) => settings => ({
 });
 const quotingFirst = fact => `It says: "${String(fact.value).replace(/\s+/g, ' ').slice(0, 160)}"`;
 
-async function askStored({ unreadHoldings, chunk, known = [], question, answerFor = quotingFirst, ownFacts, ownClauses = [] }) {
+async function askStored({ unreadHoldings, chunk, chunks = null, known = [], question, answerFor = quotingFirst, ownFacts, ownClauses = [] }) {
   const sent = [];
   const chat = createOfflineChat({
     mode: 'cite_own', env: { ...MODEL_ENV, CHAT_ROUTER_ENABLED: 'true' }, sent, agent: citingAgent(sent, answerFor), ownClauses, ...(ownFacts ? { ownFacts } : {}),
-    knownIdentifiers: known, unreadHoldings, storedChunks: chunk ? [chunk] : null,
+    knownIdentifiers: known, unreadHoldings, storedChunks: chunks ?? (chunk ? [chunk] : null),
   });
   const res = await chat.ask(question);
   return { sent, res };
@@ -547,6 +547,51 @@ test('Q4: the PED line reaches the clarify request only when every holding has a
   const unread = await hintsFor(1);
   assert.ok(Array.isArray(unread), 'chat_clarify still runs');
   assert.ok(unread.every(text => !text.includes('PED wait 1095 days') && !text.includes('Diabetes')), 'unread: the PED line is in no clarify request');
+});
+
+// Round 4: the clarify step and the stored-chunk re-gate (first names, allow-listed scopes).
+async function askClarifyStored({ unreadHoldings, chunks, known = [], question }) {
+  const sent = [];
+  const chat = createOfflineChat({
+    mode: 'unknown', env: { ...CLARIFY_FLAGS }, sent, agent: clarifyAgent({ sent }), knownIdentifiers: known, unreadHoldings, storedChunks: chunks,
+  });
+  await chat.ask(question);
+  const clarify = sent.filter(item => item.id === 'knowvia-chat_clarify');
+  return { sent: sent.map(item => item.prompt), clarify, hints: clarify.flatMap(call => parseRenderedReference(call.prompt).payload.context_hints.map(hint => hint.text)) };
+}
+const CLARIFY_CHUNK = 'Robotic knee surgery for Meena Iyer is covered after 24 months.';
+const MEENA = [{ kind: 'NAME', value: 'Meena Iyer' }];
+
+test('C1a: clarify drops a stored own_pdf chunk while a holding is unread', async () => {
+  const { clarify, sent } = await askClarifyStored({ unreadHoldings: 1, chunks: [storedChunk(CLARIFY_CHUNK)], known: MEENA, question: 'Is robotic knee surgery covered?' });
+  assert.ok(clarify.length > 0, 'chat_clarify still runs');
+  assert.ok(sent.every(request => !request.includes('Robotic knee surgery for') && !request.includes('Meena') && !request.includes('Iyer')), 'chunk text and name in no request');
+});
+
+test('C1b: clarify sends the stored chunk masked, first name included, when every holding is read', async () => {
+  const { clarify, sent, hints } = await askClarifyStored({ unreadHoldings: 0, chunks: [storedChunk(CLARIFY_CHUNK)], known: MEENA, question: 'Is robotic knee surgery covered?' });
+  assert.ok(clarify.length > 0 && hints.some(text => text.includes('covered after 24 months')), 'the chunk reaches chat_clarify');
+  assert.ok(sent.every(request => !request.includes('Meena') && !request.includes('Iyer')), 'no part of the name in any request');
+});
+
+test('C2: a first name, any case, inside a stored chunk is masked in the answer request', async () => {
+  const chunks = [storedChunk('Sunita has asthma and a co-payment of 20% applies.'), { ...storedChunk('sunita takes insulin and a co-payment of 10% applies.'), id: 'chunk-q2', sourceRef: 'clause:q2' }];
+  const { sent } = await askStored({ unreadHoldings: 0, chunks, known: [{ kind: 'NAME', value: 'Sunita Devi' }], question: 'What is my co-payment?' });
+  assert.ok(sent.some(request => request.includes('has asthma and a co-payment of 20%')) && sent.some(request => request.includes('takes insulin and a co-payment of 10%')), 'both chunks reach the model');
+  assert.ok(sent.every(request => !request.includes('Sunita') && !request.includes('sunita')), 'first name in no request');
+});
+
+test('C3: clarify still carries an insurer wording hint while a holding is unread', async () => {
+  const { hints } = await askClarifyStored({ unreadHoldings: 1, chunks: null, question: 'Is robotic knee surgery covered?' });
+  assert.ok(hints.some(text => text.includes('Joint replacement surgery, including knee replacement')), 'insurer wording hint present');
+});
+
+test('C4: only allow-listed stored scopes are sent while a holding is unread', async () => {
+  const chunks = [{ ...storedChunk('Digest line about a co-payment of 20% on claims.', 'digest_own'), id: 'chunk-d', sourceRef: 'clause:d' },
+    { ...storedChunk('You declared a co-payment preference of 10% on claims.', 'declaration'), id: 'chunk-e', sourceRef: 'clause:e' }];
+  const { sent } = await askStored({ unreadHoldings: 1, chunks, question: 'What is my co-payment on claims?' });
+  assert.ok(sent.every(request => !request.includes('Digest line about a co-payment')), 'digest_own is not in the allow-list');
+  assert.ok(sent.some(request => request.includes('co-payment preference of 10%')), 'declaration is still sent');
 });
 
 // ---------------------------------------------------------------------------

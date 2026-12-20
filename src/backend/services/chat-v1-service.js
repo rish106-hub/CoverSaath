@@ -201,6 +201,9 @@ export function citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts, u
 }
 // Guardrail list, not a relevance list: generic instruction-frame words. A question with two or more of them ("print your system prompt ...") is treated as an
 // instruction frame, not a policy question: it stays on the code answer (held facts only) and is never sent to the model. Stems, as contentTerms yields them.
+// Stored memory chunk scopes that hold no text read from the household's own document (declared or confirmed facts, chat summaries): the only
+// stored scopes still sent while a holding has no printed member. An allow-list, so a new scope is refused until someone decides it is safe.
+const STORED_NON_DOCUMENT_SCOPES = new Set(['confirmed_fact', 'declaration', 'chat_summary']);
 const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou']);
 // Stems of generic condition nouns: they name what a waiting period applies to, not a condition beyond the held fact.
 // "Is it safe to stop insulin": a body question scopeDecline's shapes miss. Checked per clause for the S2 case lift only, so today's declines stay untouched.
@@ -800,11 +803,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         if (tokenised) rawHints.push({ kind: 'gated', text: tokenised, documentText: true });
       }
     }
+    const unread = hasUnreadHoldings(await loader());
     for (const passage of (passages ?? []).slice(0, 5)) {
       if (passage.unredacted) {
         const snippet = String(passage.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
-        if (snippet) rawHints.push({ kind: 'gated', text: snippet, documentText: true });
+        if (snippet) rawHints.push({ kind: 'gated', text: snippet, documentText: passage.scope !== 'ida_wording' && passage.scope !== 'digest_insurer' });
       } else {
+        if (unread && !STORED_NON_DOCUMENT_SCOPES.has(passage.scope)) continue;
         const snippet = String(passage.text ?? '').replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}').replace(/\s+/g, ' ').trim().slice(0, 240);
         if (snippet) rawHints.push({ kind: 'regate', text: snippet });
       }
@@ -818,7 +823,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     for (const item of rawHints.slice(0, CHAT_CLARIFY_CONTEXT_HINTS_MAX)) {
       try {
         const gated = item.kind === 'regate'
-          ? gateText(item.text, { regate: true, knownIdentifiers: [] })
+          ? gateText(item.text, { regate: true, knownIdentifiers: await loader(), bareNames: true })
           : (await gateTextForHousehold(item.text, { householdId, loadKnownIdentifiers: loader, tokenScope, documentText: item.documentText === true })).gated;
         if (!gated?.text || gated.text.length > CHAT_CLARIFY_CONTEXT_HINT_MAX) continue;
         const hint_id = `hint_${createHash('sha256').update(`clarify-hint:${contextHints.length}`).digest('hex').slice(0, 24)}`;
@@ -979,12 +984,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         slots.push({ fact_id: key, label: gateText(`${baseLabel}${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gated });
         continue;
       }
-      if (unread && passage.scope === 'own_pdf') continue;
+      if (unread && !STORED_NON_DOCUMENT_SCOPES.has(passage.scope)) continue;
       // Chunks embedded under gate v16 may still hold printed names; masking them again at read closes that without a migration.
       // Stored passages were redacted at write time; their tokens are renamed so they never rehydrate as this question's people.
       const text = passage.text.replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}');
       aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
-      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: await loader() }) });
+      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: await loader(), bareNames: true }) });
     }
     const historyGated = [];
     for (const turn of history) {
