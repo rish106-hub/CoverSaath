@@ -703,8 +703,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     let holdingByDocument = null;
     const holdingOfDocument = documentId => holdingByDocument.get(documentId);
     const pending = [];
-    const push = (documentId, page, ref, blockIndex = null) => { const key = `${documentId}|${page}|${ref}`; if (documentId && !seen.has(key)) { seen.add(key); const source = { kind: 'wording', document_id: documentId, page, ref, ...(Number.isInteger(blockIndex) ? { block_index: blockIndex } : {}) }; out.push(source); pending.push(source); } };
-    for (const clause of clauseList) push(clause.documentId, clause.page, `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, clause.blockIndex);
+    const push = (documentId, page, ref, blockIndex = null, documentKind = null) => { const key = `${documentId}|${page}|${ref}`; if (documentId && !seen.has(key)) { seen.add(key); const source = { kind: 'wording', document_id: documentId, page, ref, ...(Number.isInteger(blockIndex) ? { block_index: blockIndex } : {}), ...(documentKind === 'policy_schedule' ? { document_kind: 'policy_schedule' } : {}) }; out.push(source); pending.push(source); } };
+    for (const clause of clauseList) push(clause.documentId, clause.page, `clause:${createHash('sha256').update(clause.id).digest('hex').slice(0, 32)}`, clause.blockIndex, clause.documentKind);
     const byDocument = new Map();
     for (const passage of passageList.filter(item => item.scope === 'own_pdf' && item.sourceDocumentId)) {
       if (!byDocument.has(passage.sourceDocumentId)) {
@@ -1864,7 +1864,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               if (scheduleRowHit) {
                 // The row is the wording evidence the card shows (guard C9 needs the shown clause to contain the row), so it replaces the keyword picks.
-                clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause }];
+                clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause, documentKind: 'policy_schedule' }];
                 // C05 round 5: the body quotes only the schedule row, so every number in it is in the shown source.
                 deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
               }

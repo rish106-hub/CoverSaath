@@ -448,10 +448,19 @@ test('C05c: a wording row with percentages ranked first still gives the schedule
   assert.equal(reply.card?.verdict, 'not_covered');
   assert.ok(pagesOf(reply).includes(6));
   assert.doesNotMatch(reply.answer, /%/);
+  assert.match(reply.answer, /- From your policy schedule \(page 6\): /);
+  assert.doesNotMatch(reply.answer, /From your policy wording/);
+  assert.equal((reply.sources ?? []).find(source => source.page === 6)?.document_kind, 'policy_schedule');
 });
 
 test('C05d: the same ranking with a percentage in the schedule row gives no schedule No', async () => {
   const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRowsFor: rankedRows('9.9 | Cumulative Bonus | 10%') }, 'Do I get a no-claim bonus?');
   assert.doesNotMatch(reply.answer, /Your policy schedule shows/);
   assert.notEqual(reply.card?.verdict, 'not_covered');
+});
+
+test('C05e: a wording clause keeps the policy wording label and a source without a document kind', async () => {
+  const reply = await run({ pages: BONUS_PAGES, env: BONUS_ENV, clauseRowsFor: rankedRows('9.9 | Cumulative Bonus | 10%') }, 'Do I get a no-claim bonus?');
+  assert.ok((reply.sources ?? []).every(source => source.document_kind === undefined));
+  assert.doesNotMatch(reply.answer, /From your policy schedule/);
 });
