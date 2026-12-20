@@ -118,10 +118,11 @@ const CERTAINTY_ASK = /\b(?:guarantee|promise|definitely)\b/i;
 // WHY an anchored whole-question shape and not a list of process words: a process ask after the outcome ("My cashless claim was rejected, what is
 // the claim intimation window?") must keep today's answer, and a deny-list of question words missed those. Only the outcome statement itself, with
 // at most one closed tail ("why", "what now", "what can I do"), is withheld from the lift; any other message keeps today's behaviour.
-// Round 4: past statements keep the extras (filler words, a place, "by ..."); a present or future ask uses a tight shape, so "Will my reimbursement be paid by cheque?" and "Is my network hospital cashless approved?" keep today's answer.
+// Round 4: past statements keep the extras (family words, a place, "by ..."); a present or future ask uses a tight shape, so "Will my reimbursement be paid by cheque?" and "Is my network hospital cashless approved?" keep today's answer.
+// Round 5: the words before the object come from a closed family and possessive list, so "My cashless card request was approved" and "My nearest hospital's cashless was approved" keep today's answer.
 const OUTCOME_OWN = String.raw`(?:my|our|mera|meri|mere|hamara|hamari|hamare)`;
 const OUTCOME_WORD = String.raw`[a-z'-]+`;
-const OUTCOME_FILL = String.raw`(?:${OUTCOME_WORD}\s+){0,3}?`;
+const OUTCOME_FILL = String.raw`(?:(?:father|mother|mom|mum|dad|papa|mummy|maa|wife|husband|son|daughter|brother|sister|parents?|family|grandfather|grandmother|grandpa|grandma|in|law|in-law|ji|ka|ki|ke|last|recent|latest|own|health|insurance|policy)(?:'s|s')?\s+){0,3}?`;
 const OUTCOME_OBJECT = String.raw`${DECISION_OBJECT}(?:\s+(?:claim|request))?`;
 const OUTCOME_PLACE = String.raw`(?:\s+(?:at|in|from)\s+${OUTCOME_WORD}(?:\s+${OUTCOME_WORD})?)?`;
 const OUTCOME_VERB = String.raw`(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|settled?|paid|pass)`;
