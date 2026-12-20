@@ -32,6 +32,19 @@ const D_ROWS = [
   ['D20', 'My cashless claim was unfortunately rejected'],
   ['D21', 'mera cashless approve nahi hua'],
   ['D22', 'My cashless claim was rejected. Why?'],
+  ['D23', 'Insurance company ne mera cashless reject kar diya'],
+  ['D24', 'TPA ne mera cashless reject kar diya'],
+  ['D25', 'Mera cashless claim reject kar diya gaya'],
+  ['D26', 'My cashless claim was rejected yesterday'],
+  ['D27', 'My cashless claim has been rejected twice'],
+  ['D28', 'My cashless was rejected by Star Health'],
+  ['D29', "My mother in law's cashless claim was rejected"],
+  ['D30', 'Mere papa ji ka cashless reject ho gaya'],
+  ['D31', 'My cashless claim was rejected, what are my options?'],
+  ['D32', 'My cashless claim was declined, help me'],
+  ['D33', 'They have rejected my reimbursement claim'],
+  ['D34', 'The hospital rejected my cashless'],
+  ['D35', 'My cashless request was not approved'],
 ];
 const K_ROWS = [
   ['K01', 'Do I need pre-approval for cashless?'],
@@ -67,6 +80,13 @@ const K_ROWS = [
   ['K31', 'Yesterday when I was admitted my cashless claim was rejected'],
   ['K32', 'My cashless claim was rejected after 2 days in ICU'],
   ['K33', 'My cashless claim was rejected, how do I appeal?'],
+  ['K34', 'Is my cashless at Apollo accepted?'],
+  ['K35', 'Will my cashless in Dubai be accepted?'],
+  ['K36', 'Is my reimbursement from abroad accepted?'],
+  ['K37', 'Will my cashless at a non-network be accepted?'],
+  ['K38', 'Is my cashless request at Max approved?'],
+  ['K39', 'Will my cashless for pre-authorisation be approved?'],
+  ['K40', 'Has my cashless approval been settled?'],
 ];
 
 // Stub agent: the router task returns a canonical question that drops the outcome words; the answer task returns a fixed model answer.
