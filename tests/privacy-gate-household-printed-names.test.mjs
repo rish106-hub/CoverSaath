@@ -574,6 +574,12 @@ test('C1b: clarify sends the stored chunk masked, first name included, when ever
   assert.ok(sent.every(request => !request.includes('Meena') && !request.includes('Iyer')), 'no part of the name in any request');
 });
 
+test('C1c: clarify masks a first name printed alone in a stored chunk when every holding is read', async () => {
+  const { clarify, sent, hints } = await askClarifyStored({ unreadHoldings: 0, chunks: [storedChunk('Meena has asthma, covered after 24 months.')], known: MEENA, question: 'Is asthma covered after 24 months?' });
+  assert.ok(clarify.length > 0 && hints.some(text => text.includes('has asthma, covered after 24 months')), 'the chunk reaches chat_clarify');
+  assert.ok(clarify.every(call => !call.prompt.includes('Meena')) && sent.every(request => !request.includes('Meena')), 'Meena in no chat_clarify request');
+});
+
 test('C2: a first name, any case, inside a stored chunk is masked in the answer request', async () => {
   const chunks = [storedChunk('Sunita has asthma and a co-payment of 20% applies.'), { ...storedChunk('sunita takes insulin and a co-payment of 10% applies.'), id: 'chunk-q2', sourceRef: 'clause:q2' }];
   const { sent } = await askStored({ unreadHoldings: 0, chunks, known: [{ kind: 'NAME', value: 'Sunita Devi' }], question: 'What is my co-payment?' });
@@ -586,6 +592,8 @@ test('C3: clarify still carries an insurer wording hint while a holding is unrea
   assert.ok(hints.some(text => text.includes('Joint replacement surgery, including knee replacement')), 'insurer wording hint present');
 });
 
+// `digest_own` cannot be a stored chunk scope today (053_memory_chunks.sql:36 allows 4 scopes; MemoryChunkRepository#search returns own_pdf, confirmed_fact
+// and declaration), so C4 proves the allow-list fails closed for any future scope, not a reachable leak.
 test('C4: only allow-listed stored scopes are sent while a holding is unread', async () => {
   const chunks = [{ ...storedChunk('Digest line about a co-payment of 20% on claims.', 'digest_own'), id: 'chunk-d', sourceRef: 'clause:d' },
     { ...storedChunk('You declared a co-payment preference of 10% on claims.', 'declaration'), id: 'chunk-e', sourceRef: 'clause:e' }];

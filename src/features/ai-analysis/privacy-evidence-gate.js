@@ -1331,7 +1331,9 @@ function compileKnownIdentifiers(entries, { bareNames = false } = {}) {
     emails: groupedPattern(emails, '(?<![A-Za-z0-9._%+-])', '(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])', 'gi'),
     nameTokens,
     // Chat profile: any standalone word equal to a token of a household name is a name, with no neighbour needed
-    // ("what did Priya's claim say"). Off for document text, where a lone first name is often a product word.
+    // ("what did Priya's claim say"). First-name matching is off for document text by default, where a lone first name is often a product word.
+    // Stored chunk re-gates in chat (answer and clarify) turn it on, because those chunks were embedded before printed names were known; a name
+    // word of 3+ letters that is also a policy word is over-masked there, which costs answer quality, not privacy.
     bare: bareNames && nameTokens.size > 0
       ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(${[...nameTokens.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\p{L}\\p{M}\\p{N}_])`, 'giu')
       : null,
