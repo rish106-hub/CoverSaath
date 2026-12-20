@@ -1,6 +1,6 @@
 # Runbook: Fly.io deployment (knowvia-api)
 
-> **Retired 2026-11-28.** Production moved to AWS. Use `docs/runbooks/aws-ec2.md` for every production task. This file is kept as history only; do not run any step below.
+> **Retired 2026-11-28.** Production moved to AWS. Use `docs/reference/runbooks/aws-ec2.md` for every production task. This file is kept as history only; do not run any step below.
 
 Synthetic data only until the residency decision (D8) is made.
 

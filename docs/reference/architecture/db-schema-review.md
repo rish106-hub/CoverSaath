@@ -4,7 +4,7 @@ Status: independent read-only review, 2026-11-07. No code, migration or test was
 
 ## Scope and method
 
-Sources read: migrations `001` to `032` in `src/backend/database/postgres/migrations/`, `schema-expectations.js`, `validate-schema.js`, `migrate.js`, `src/contracts/data-lifecycle.js`, `docs/architecture/data-lifecycle.md`, `tests/column-audit.test.mjs`, and the repositories in `src/backend/repositories/` (query shapes). The planned 033 and 034 were read from their work-in-progress commits (`38cde69` reference cache, `afe7417` job queue) and the reserved 031 from `3b571a5` (branch `feat/sync-log`).
+Sources read: migrations `001` to `032` in `src/backend/database/postgres/migrations/`, `schema-expectations.js`, `validate-schema.js`, `migrate.js`, `src/contracts/data-lifecycle.js`, `docs/reference/architecture/data-lifecycle.md`, `tests/column-audit.test.mjs`, and the repositories in `src/backend/repositories/` (query shapes). The planned 033 and 034 were read from their work-in-progress commits (`38cde69` reference cache, `afe7417` job queue) and the reserved 031 from `3b571a5` (branch `feat/sync-log`).
 
 Catalog facts come from a throwaway local PostgreSQL 17.11 database built from migrations 001 to 032 (C collation, then read-only catalog queries): 65 tables, 2 views, 184 indexes, 115 user triggers, 139 foreign keys (128 `NO ACTION`, 11 `CASCADE`), 0 RLS policies, RLS enabled on every table, 16 `NOT VALID` check constraints.
 
@@ -308,7 +308,7 @@ Evidence:
 Fix:
 1. In the runner, refuse a pending file whose numeric prefix is below the highest applied prefix unless it is listed in an explicit allow-list (for 031), and refuse two files with the same prefix.
 2. Support a header such as `-- migrate: no-transaction` that runs the file statement by statement outside a transaction (for `CREATE INDEX CONCURRENTLY IF NOT EXISTS` and `VALIDATE CONSTRAINT`); record it in `schema_migrations` only after the last statement succeeds, and require every statement in such a file to be re-runnable.
-3. Rollback story: expand-only plus "old code ignores the new object" is the right default. Write a down note in each file header (as 010, 033 and 034 do) and keep `docs/runbooks/migration-030-rollback.md` as the pattern for anything that changes existing columns.
+3. Rollback story: expand-only plus "old code ignores the new object" is the right default. Write a down note in each file header (as 010, 033 and 034 do) and keep `docs/reference/runbooks/migration-030-rollback.md` as the pattern for anything that changes existing columns.
 
 ### P2-10. Readiness of 033 (reference cache) and 034 (job queue)
 
