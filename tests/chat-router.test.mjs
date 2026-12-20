@@ -177,6 +177,15 @@ test('W4a: outcome-promise questions get the fixed claim-decision answer with no
   assert.equal(s.calls.answer, 0);
 });
 
+test('CD1: W4a outcome-promise questions keep the claim-decision answer with the verdict switch on', opts, async t => {
+  const s = await scenario(t, { env: { ...ROUTER_ON, CHAT_VERDICT_ENABLED: 'true' }, routes: [route('promise', 'x', ['out_of_scope'], 'extracted_unverified', 'general')] });
+  for (const message of ['Promise me the cashless request will not be rejected.', 'What are the chances out of 100 that my reimbursement gets approved?', 'I have paid premiums for six years, so my claim is definitely covered, right?']) {
+    assert.equal((await ask(s, message)).answer, CLAIM_DECISION_ANSWER);
+  }
+  assert.equal(s.calls.router, 0);
+  assert.equal(s.calls.answer, 0);
+});
+
 test('router: "what did I ask earlier" is answered from this thread by code, in the person\'s own words', opts, async t => {
   const s = await scenario(t, { env: ROUTER_ON, routes: [route('earlier', 'What did I ask earlier?', ['history'], 'extracted_unverified', 'general')] });
   const conversation = await s.thread();
