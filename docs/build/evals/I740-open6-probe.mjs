@@ -7,6 +7,8 @@ const CLAIM_FACTS = [...OWN_FACTS,
   { factKey: 'network_type', value: { value: 'wide' } }, { factKey: 'cashless_non_network', value: { value: false } },
   { factKey: 'pre_authorisation_required', value: { value: true } }, { factKey: 'claim_intimation_window', value: { days: 2 } },
   { factKey: 'claim_submission_deadline', value: { days: 30 } }, { factKey: 'waiting_specific', value: { days: 730 } }];
+// pedFamily mode keeps only page-bearing own facts (harness :133), so its claim facts carry a page.
+const CLAIM_FACTS_PAGED = CLAIM_FACTS.filter(fact => fact.factKey !== 'policy_period' && fact.factKey !== 'start_date').map(fact => ({ ...fact, page: 3 }));
 const NETWORK_ONLY = [...OWN_FACTS, { factKey: 'network_type', value: { value: 'wide' } }];
 const PROD = { CHAT_VERDICT_ENABLED: 'true', CHAT_PED_CONTEXT_ENABLED: 'true', CHAT_CLAUSE_VERDICT_ENABLED: 'true', CHAT_LIMIT_DEPENDS_ENABLED: 'true', CHAT_ADMISSION_FOCUS_ENABLED: 'true', CHAT_CASE_RETRIEVAL_ENABLED: 'true', CHAT_DEPENDS_CONTACT_ENABLED: 'true' };
 const FLIP = [
@@ -43,7 +45,7 @@ const VARIANTS = [
   ['failure', { mode: 'failure', ownFacts: CLAIM_FACTS }],
   ['off', { mode: 'off', ownFacts: CLAIM_FACTS }],
   ['citeRouterProd', { mode: 'cite', ownFacts: CLAIM_FACTS, taskAware: true, env: { ...PROD, CHAT_ROUTER_ENABLED: 'true' } }],
-  ['pedFamilyProd', { mode: 'cite', ownFacts: CLAIM_FACTS, pedFamily: true, env: PROD }],
+  ['pedFamilyProd', { mode: 'cite', ownFacts: CLAIM_FACTS_PAGED, pedFamily: true, env: PROD }],
 ];
 for (const [variant, opts] of VARIANTS) {
   for (const [kind, rows] of [['F', FLIP], ['K', KEEP]]) for (const q of rows) {
