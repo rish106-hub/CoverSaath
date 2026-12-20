@@ -8,10 +8,10 @@ Companion documents: [processor register](../architecture/processor-register.md)
 
 Related, on unmerged branches (refer to them by name; they are not in this checkout):
 
-- `docs/runbooks/db-roles.md` (branch `fix/s1-roles`): least-privilege database roles and the Supabase password rotation cutover.
+- `docs/reference/runbooks/db-roles.md` (branch `fix/s1-roles`): least-privilege database roles and the Supabase password rotation cutover.
 - `docs/runbooks/secret-hygiene.md` (branch `fix/s1-roles`): secret findings, rotation order, history purge plan.
 - and `docs/runbooks/observability.md` (branch `patch/m1-logging`): pino logs and Sentry error reporting.
-- `docs/architecture/data-lifecycle.md` (branch `patch/s3-erasure`): household erasure, export, tombstones and the retention sweep.
+- `docs/reference/architecture/data-lifecycle.md` (branch `patch/s3-erasure`): household erasure, export, tombstones and the retention sweep.
 
 ## 1. Scope and definitions
 

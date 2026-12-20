@@ -58,7 +58,7 @@ No N+1 found in the routes read (`listForSubject` is two bounded queries). `auth
 | Circuit breaker | absent everywhere | | **not built**: with zero retries and live flags off there is nothing to open; revisit when a provider is enabled (needs owner approval to enable) |
 | Outcome, latency and cost telemetry | absent | | built: gateway `onEvent` becomes `provider_call` events |
 
-### (e) Fly deploy blockers (runbook `docs/runbooks/fly-deploy.md`, `fly.toml`, `Dockerfile`)
+### (e) Fly deploy blockers (runbook `docs/reference/runbooks/fly-deploy.md`, `fly.toml`, `Dockerfile`)
 
 1. `Dockerfile:5` sets `NODE_ENV=production`. The new column-encryption module (E1) and app events require `DATA_ENCRYPTION_KEY_BASE64` in production; without it the server refuses to start. Owner must stage that secret (name only) or set `APP_EVENTS_ENABLED=false` for the first boot.
 2. Migrations 017 and later are not applied on Supabase (jtbd F13). `npm run db:init` must run against Supabase after review; this run did not touch hosting.

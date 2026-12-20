@@ -380,8 +380,7 @@ Every merged pull request is listed in [CHANGELOG.md](CHANGELOG.md). Summary by 
 - Rules for people and agents: [AGENTS.md](AGENTS.md)
 - Current state, ops, flags, gaps: [docs/STATE.md](docs/STATE.md)
 - Roadmap: [docs/PLAN.md](docs/PLAN.md)
-- Handoff: [docs/HANDOFF.md](docs/HANDOFF.md)
-- Build specs and evals: [docs/build/](docs/build/)
+- Specs and evals cited by tests: [docs/build/](docs/build/README.md)
 - Frozen reference (architecture, runbooks, contracts): [docs/reference/README.md](docs/reference/README.md).
 - Full changelog: [CHANGELOG.md](CHANGELOG.md)
 
