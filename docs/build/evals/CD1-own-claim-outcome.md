@@ -39,6 +39,14 @@ agent shape ("<insurer|insurance company|company|tpa|hospital|they> ne mera ... 
 "kar di(ya) (gaya)", an end phrase (by + one or two words, without reason, yesterday, today, twice, again), and the tails
 "what are my options" and "help me".
 
+Round 4 (after the third Opus review): the shapes split by tense. Past statements (was, got, has been, have been,
+had been; Hinglish ho gaya, hua, kar diya, kiya; "<agent> rejected/denied/declined/approved/settled my ..."; "<agent> ne
+mera ...") keep the extras: up to three words before the object, a place, and the end phrase. Present or future asks
+("Will my cashless be approved?", "Is my reimbursement claim approved?", "mera reimbursement approve hoga kya") use a
+tight shape only: own + object + auxiliaries + verb, with no filler words, no place and no end phrase. So "Will my
+reimbursement be paid by cheque?", "Is my network hospital cashless approved?" and "Insurer approve my cashless in
+Dubai?" keep today's answer.
+
 Gate: no worse than base. A must-keep row that flips to a decline blocks; an outcome wording that still escapes and is
 answered on base too is a known gap (below), not a blocker.
 
@@ -129,6 +137,18 @@ Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service rep
 - K38 Is my cashless request at Max approved?
 - K39 Will my cashless for pre-authorisation be approved?
 - K40 Has my cashless approval been settled?
+- K41 Will my reimbursement be paid by cheque?
+- K42 Will my reimbursement be paid by NEFT?
+- K43 Will my cashless be settled by the TPA directly?
+- K44 Will my reimbursement be paid by the TPA?
+- K45 Is my cashless approval by phone?
+- K46 Will my reimbursement be paid by email?
+- K47 Is my network hospital cashless approved?
+- K48 Is my local hospital cashless approved?
+- K49 Is my nearest hospital's cashless approved?
+- K50 Is my city hospital cashless request approved?
+- K51 Insurer approve my cashless in Dubai?
+- K52 TPA approve my reimbursement in thirty days?
 
 Router transform rows: for D01-D35 with the router on and a stub canonical that drops the outcome words
 ("What does my policy say about cashless?"), the reply is `CLAIM_DECISION_ANSWER` and the router is never called.
@@ -142,6 +162,7 @@ W4a (`tests/chat-router.test.mjs:171`) gains a second run under the prod flags.
 
 - "Rejection of my cashless claim, why?" and "I got my cashless claim rejected" (noun or causative shapes).
 - Story shapes ("I was admitted for 3 days. My cashless claim was rejected.") and any story with a treatment or stay word.
+- "my cashless claim not approved" (no auxiliary).
 - Typos of the verb ("rejectd") and "Hospital ne cashless mana kar diya" (not a CLAIM_DECISION match at all).
 
 ## Follow-up (not this change)
