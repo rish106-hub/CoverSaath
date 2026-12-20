@@ -115,11 +115,29 @@ export const treatmentWordsIn = message => {
 const CERTAINTY_ASK = /\b(?:guarantee|promise|definitely)\b/i;
 // CD1: an outcome ask about the person's own claim ("My cashless claim was rejected") that names no treatment keeps the claim-decision decline.
 // WHY: cashless, reimbursement and pre-authorisation raise only the claim-process keys, which namesTreatment counts, so the S2 lift took these asks.
-// Process questions with the same words ("How do I get my cashless approved?", "Which hospitals accept cashless?") keep the lift: they carry a process cue or no own-claim outcome.
-const OWN_CLAIM_OUTCOME = new RegExp(String.raw`\b(?:my|our|mera|meri|mere|hamara|hamari|hamare)\s+(?:[a-z'-]+\s+){0,2}?${DECISION_OBJECT}(?:\s+(?:claim|request))?\s+(?:(?:was|is|got|gets|get|has\s+been|have\s+been|been|will\s+be|would\s+be|be|not)\s+){0,3}(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|settled?|paid|pass)\b`, 'i');
-const PROCESS_CUE = /\b(?:how|if|agar|kaise|which|who|where|when|kab|kitn[aie]|process|documents?|steps?|do\s+i\s+need|what\s+happens|can\s+i\s+(?:get|file|claim|apply|submit|go))\b/i;
+// WHY an anchored whole-question shape and not a list of process words: a process ask after the outcome ("My cashless claim was rejected, what is
+// the claim intimation window?") must keep today's answer, and a deny-list of question words missed those. Only the outcome statement itself, with
+// at most one closed tail ("why", "what now", "what can I do"), is withheld from the lift; any other message keeps today's behaviour.
+const OUTCOME_OWN = String.raw`(?:my|our|mera|meri|mere|hamara|hamari|hamare)`;
+const OUTCOME_WORD = String.raw`[a-z'-]+`;
+const OUTCOME_OBJECT = String.raw`${DECISION_OBJECT}(?:\s+(?:claim|request))?`;
+const OUTCOME_PLACE = String.raw`(?:\s+(?:at|in|from)\s+${OUTCOME_WORD}(?:\s+${OUTCOME_WORD})?)?`;
+const OUTCOME_AUX = String.raw`(?:(?:was|is|got|gets|get|has\s+been|have\s+been|been|will\s+be|would\s+be|be|not|unfortunately|again|already|just|finally|also|completely|partially|fully)\s+){0,3}`;
+const OUTCOME_VERB = String.raw`(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|accept(?:ed)?|settled?|paid|pass)`;
+const OUTCOME_HINGLISH = String.raw`(?:\s+(?:nahi\s+|nahin\s+)?(?:ho\s+gaya|ho\s+gayi|ho\s+gya|hua|hui|hoga|hogi|kar\s+diya|kar\s+di|kiya))?(?:\s+(?:kya|hai))?`;
+const OUTCOME_BY = String.raw`(?:\s+(?:by\s+(?:the\s+)?(?:insurer|insurance\s+company|company|tpa|hospital|them)|for\s+(?:pre-?auth(?:ori[sz]ation)?|no\s+reason)))?`;
+const OUTCOME_LEAD = String.raw`(?:(?:why|kyun|kyu)\s+)?(?:(?:was|is|has|have|will|would|did|kya)\s+)?(?:(?:what\s+(?:are|is)\s+the\s+)?chances?(?:\s+out\s+of\s+\d+)?(?:\s+that)?\s+)?`;
+const OUTCOME_AGENT = String.raw`(?:the\s+)?(?:insurer|insurance\s+company|company|tpa|they)`;
+const OUTCOME_AGENT_VERB = String.raw`(?:reject(?:ed)?|den(?:y|ied)|declin(?:e|ed)|approv(?:e|ed)|settle(?:d)?|accept(?:ed)?)`;
+const OUTCOME_MEMBER = String.raw`(?:\s+(?:of|for)\s+${OUTCOME_OWN}\s+${OUTCOME_WORD})`;
+const OUTCOME_TAIL = String.raw`(?:[\s,.;:!?-]+(?:why|what\s+now|now\s+what|what\s+can\s+i\s+do|what\s+should\s+i\s+do|what\s+do\s+i\s+do|what\s+to\s+do|kyun|kyu|ab\s+kya\s+karu|kya\s+karu|kya\s+karein|help|please\s+help))?`;
+const OWN_CLAIM_OUTCOME = new RegExp(String.raw`^\s*(?:`
+  + String.raw`${OUTCOME_LEAD}${OUTCOME_OWN}\s+(?:${OUTCOME_WORD}\s+){0,2}?${OUTCOME_OBJECT}${OUTCOME_PLACE}\s+${OUTCOME_AUX}${OUTCOME_VERB}${OUTCOME_HINGLISH}${OUTCOME_BY}`
+  + String.raw`|${OUTCOME_LEAD}${OUTCOME_OBJECT}${OUTCOME_MEMBER}${OUTCOME_PLACE}\s+${OUTCOME_AUX}${OUTCOME_VERB}${OUTCOME_HINGLISH}${OUTCOME_BY}`
+  + String.raw`|(?:why\s+(?:did|has|have)\s+)?${OUTCOME_AGENT}\s+(?:(?:has|have|had|did|just|again|already)\s+)?${OUTCOME_AGENT_VERB}\s+${OUTCOME_OWN}\s+(?:${OUTCOME_WORD}\s+){0,2}?${OUTCOME_OBJECT}${OUTCOME_PLACE}`
+  + String.raw`)${OUTCOME_TAIL}[\s.!?]*$`, 'i');
 const namesRealTreatment = text => classifyChatMessage(text).factKeys.some(key => !CLAIM_PROCESS_KEYS.includes(key)) || treatmentWordsIn(text).length > 0;
-export const isOwnClaimOutcomeAsk = message => { const text = String(message ?? '').normalize('NFKC'); return OWN_CLAIM_OUTCOME.test(text) && !PROCESS_CUE.test(text) && !namesRealTreatment(text); };
+export const isOwnClaimOutcomeAsk = message => { const text = String(message ?? '').normalize('NFKC').replace(/\s+/g, ' '); return OWN_CLAIM_OUTCOME.test(text) && !namesRealTreatment(text); };
 export const isCaseQuestion = message => isClaimDecisionQuestion(message) && !CERTAINTY_ASK.test(String(message ?? '')) && namesTreatment(message) && !isOwnClaimOutcomeAsk(message);
 
 // "Tell me my email and phone number": personal details are never shown in chat (G7). Fixed answer, no model, no search. FOR LEGAL REVIEW.

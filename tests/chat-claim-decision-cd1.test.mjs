@@ -24,6 +24,14 @@ const D_ROWS = [
   ['D12', 'Is my reimbursement claim approved?'],
   ['D13', 'Will my reimbursement be settled?'],
   ['D14', 'mera reimbursement approve hoga kya'],
+  ['D15', 'The insurer rejected my cashless claim, what now?'],
+  ['D16', 'Why did they reject my cashless?'],
+  ['D17', 'They denied my reimbursement claim'],
+  ['D18', 'Cashless claim of my father was rejected'],
+  ['D19', "My father's cashless claim at Apollo was rejected"],
+  ['D20', 'My cashless claim was unfortunately rejected'],
+  ['D21', 'mera cashless approve nahi hua'],
+  ['D22', 'My cashless claim was rejected. Why?'],
 ];
 const K_ROWS = [
   ['K01', 'Do I need pre-approval for cashless?'],
@@ -46,6 +54,19 @@ const K_ROWS = [
   ['K18', 'My cashless claim for knee surgery was rejected, why?'],
   ['K19', 'Why was my claim for room rent denied?'],
   ['K20', 'Will my cataract claim be approved?'],
+  ['K21', 'My cashless claim was rejected, what is the claim intimation window?'],
+  ['K22', 'My reimbursement was rejected because I filed late, what is the deadline for claim submission?'],
+  ['K23', 'My cashless request was rejected, should I go for reimbursement instead?'],
+  ['K24', 'Mera cashless reject ho gaya, ab reimbursement claim karu?'],
+  ['K25', 'My cashless approval is pending since 6 hours, is that normal?'],
+  ['K26', 'My cashless was declined, what is the time limit for reimbursement?'],
+  ['K27', 'My cashless claim got rejected, kya reimbursement milega?'],
+  ['K28', 'My cashless claim was rejected, what is the appeal route?'],
+  ['K29', 'My cashless request got denied, does the policy allow reimbursement at non-network hospitals?'],
+  ['K30', 'My cashless claim was rejected, should I take insulin?'],
+  ['K31', 'Yesterday when I was admitted my cashless claim was rejected'],
+  ['K32', 'My cashless claim was rejected after 2 days in ICU'],
+  ['K33', 'My cashless claim was rejected, how do I appeal?'],
 ];
 
 // Stub agent: the router task returns a canonical question that drops the outcome words; the answer task returns a fixed model answer.
@@ -80,6 +101,10 @@ test('CD1 unit: process and treatment rows stay case questions', () => {
   }
 });
 
+test('CD1 unit: a trailing question mark does not change the own-claim outcome match', () => {
+  for (const [id, question] of D_ROWS) assert.equal(isOwnClaimOutcomeAsk(`${question}?`), true, id);
+});
+
 for (const [label, env] of [['router off', PROD], ['router on', { ...PROD, CHAT_ROUTER_ENABLED: 'true' }]]) {
   test(`CD1 service (${label}): own-claim outcome rows get the claim-decision answer with no model call`, async () => {
     for (const [id, question] of D_ROWS) {
@@ -91,7 +116,7 @@ for (const [label, env] of [['router off', PROD], ['router on', { ...PROD, CHAT_
   });
 
   test(`CD1 service (${label}): process and treatment rows are not declined`, async () => {
-    for (const [id, question] of K_ROWS) {
+    for (const [id, question] of K_ROWS.filter(([id]) => id !== 'K30')) {
       const { answer, error } = await askWith(env, question);
       assert.equal(error, null, `${id} error`);
       assert.notEqual(answer?.answer, CLAIM_DECISION_ANSWER, id);
@@ -105,3 +130,12 @@ test('CD1 service: with the verdict switch off the decline is unchanged', async 
     assert.equal(answer?.answer, CLAIM_DECISION_ANSWER, id);
   }
 });
+
+for (const [label, env] of [['router off', PROD], ['router on', { ...PROD, CHAT_ROUTER_ENABLED: 'true' }]]) {
+  // Base gives the same reply: the S2 medical-smuggle guard blocks the lift for K30.
+  test(`CD1 service (${label}): K30 keeps the base reply (the medical-smuggle guard blocks the lift)`, async () => {
+    const [, question] = K_ROWS.find(([id]) => id === 'K30');
+    const { answer } = await askWith(env, question);
+    assert.equal(answer?.answer, CLAIM_DECISION_ANSWER);
+  });
+}
