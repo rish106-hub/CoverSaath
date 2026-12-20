@@ -60,7 +60,7 @@ import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-documen
 import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
 import { isClaimRouteQuestion } from '../../features/insurance-rules/claim-route-question.js';
-import { buildClaimRouteScenario } from '../../features/insurance-rules/claim-route-inputs.js';
+import { buildClaimRouteScenario, TREATMENT_CATEGORY } from '../../features/insurance-rules/claim-route-inputs.js';
 import { buildClaimRouteCard, buildNeedsAnswersCard, buildSingleCoverCard } from '../../features/insurance-rules/claim-route-card.js';
 import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 
@@ -219,11 +219,18 @@ const ROUTE_MEDICINE_ASK = new RegExp([
   String.raw`(?=[^]*\b(?:dose|dosage|tablet|tablets|medicine|medicines|insulin|painkiller|antibiotic)s?\b)[^]*\b(?:take|stop|start|band|le|lena|khana|skip|increase|reduce|use|continue)\b`,
 ].join('|'), 'i');
 // WHY: #531 review: a second clause deciding a treatment must not ride on a route question; the card answers only the route half.
-const ROUTE_TREATMENT_WORDS = 'surgery|surgeries|bypass|chemo|chemotherapy|dialysis|operation|transplant|hospital|treatment|cataract|radiation|angioplasty';
-const ROUTE_CHOICE_WORDS = 'chemo|chemotherapy|surgery|dialysis|operation|radiation|medicine|medicines|ayurveda|homeopathy';
+// WHY one closed list with the matcher and the adapter: every treatment word a route ask may carry (stent, knee replacement, caesarean, ...) is also
+// checked for a decision clause, so "should papa keep the stent, which cover should I claim from?" keeps today's reply. Longest phrase first.
+const ROUTE_CATEGORY_PHRASES = Object.values(TREATMENT_CATEGORY).flat()
+  .sort((a, b) => b.length - a.length)
+  .map(phrase => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, String.raw`\s+`))
+  .join('|');
+const ROUTE_TREATMENT_WORDS = `surgery|surgeries|bypass|chemo|chemotherapy|dialysis|operation|transplant|hospital|treatment|cataract|radiation|angioplasty|${ROUTE_CATEGORY_PHRASES}`;
+const ROUTE_CHOICE_WORDS = `chemo|chemotherapy|surgery|dialysis|operation|radiation|medicine|medicines|ayurveda|homeopathy|${ROUTE_CATEGORY_PHRASES}`;
 const ROUTE_TREATMENT_DECISION = new RegExp([
   String.raw`\b(?:should|shall|do)\s+(?:\w+(?:'s)?\s+){0,2}(?:go|do|keep|undergo|admit)\b[^?.;]*?\b(?:${ROUTE_TREATMENT_WORDS})\b`,
   String.raw`\b(?:${ROUTE_CHOICE_WORDS})\s+or\s+(?:${ROUTE_CHOICE_WORDS})\b`,
+  String.raw`\b(?:${ROUTE_TREATMENT_WORDS})\b[^?.;]*?\b(?:should|shall)\s+(?:\w+(?:'s)?\s+){0,2}(?:go|do|keep|undergo|admit|get)\b`,
 ].join('|'), 'i');
 // Lay words a question uses for the clause the policy prints under another name (S2 relevance floor): pregnancy is printed as maternity, bp as hypertension.
 const CASE_WORD_SYNONYMS = Object.freeze([

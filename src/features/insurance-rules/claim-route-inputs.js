@@ -4,6 +4,7 @@
 // Pure: no I/O, no clock, no model call. The mapping table is design.md D3 of #503.
 
 import { extractNumbers } from '../chat-answer-guard/number-normaliser.js';
+import { FAMILY_RELATION_WORDS } from './chat-intent.js';
 import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES } from './claim-route.js';
 
@@ -162,12 +163,36 @@ function resolveKind(raw) {
   return { unknown: true };
 }
 
-function patientIdOf({ resolved, members }) {
+// WHY: "my <treatment>" and "for me" name the asker as the patient, and the asker is the household's one `self` member. A bare "I" is only the
+// speaker ("I want to know which policy...") and a bare "my bill" names no patient, so neither resolves; those still ask who it is for.
+const escapeForRegExp = (phrase) => phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Maternity words are left out: in a two-adult household "my delivery" does not say which adult, so those ask "who" as before.
+const SELF_TREATMENT_WORDS = [
+  ...Object.entries(TREATMENT_CATEGORY).filter(([category]) => category !== 'maternity').flatMap(([, words]) => words).map((phrase) => `${escapeForRegExp(phrase)}(?:s|es)?`),
+  'surgery', 'operation', 'treatment', 'admission', 'hospitalisation', 'hospitalization',
+].sort((a, b) => b.length - a.length);
+const SELF_PATIENT = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:for\\s+(?:me|myself)|(?:my|meri|mera|mere)(?:\\s+own)?(?:\\s+(?:emergency|planned|urgent))?\\s+(?:${SELF_TREATMENT_WORDS.join('|')}))(?![\\p{L}\\p{N}])`,
+  'iu',
+);
+
+// WHY: "my <treatment>" names the asker only when no one else is mentioned anywhere in the message; any other person word or possessive
+// ("my bypass for my spouse", "Sunita's bypass ... for my surgery") keeps today's "who is it for". Whole message, never per clause (fail-safe).
+const OTHER_PERSON = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:${FAMILY_RELATION_WORDS}|parents?|in-?laws?|spouse|sibling|relatives?|family|friend|colleague|nani|nana|dadi|dada)(?![\\p{L}\\p{N}])|[\\p{L}\\p{N}]'s(?![\\p{L}\\p{N}])`,
+  'iu',
+);
+
+function patientIdOf({ resolved, members, message }) {
   const hits = Array.isArray(resolved?.hits) ? resolved.hits : [];
   const ids = [...new Set(hits.map((hit) => hit?.memberId).filter((id) => typeof id === 'string'))];
   const unresolvedHit = hits.some((hit) => hit?.memberId == null) || resolved?.ambiguous === true;
   if (ids.length === 1 && !unresolvedHit) return members.some((m) => m.id === ids[0]) ? ids[0] : null;
   if (hits.length === 0 && members.length === 1) return members[0].id;
+  if (hits.length === 0 && resolved?.ambiguous !== true && SELF_PATIENT.test(String(message ?? '')) && !OTHER_PERSON.test(String(message ?? ''))) {
+    const selves = members.filter((m) => m.relation === 'self');
+    if (selves.length === 1) return selves[0].id;
+  }
   return null;
 }
 
@@ -209,7 +234,7 @@ export function buildClaimRouteScenario({
   const need = (key, coverId = null) => missing.push({ key, coverId });
 
   // ---- the event: who, what, how much ----
-  const patientId = patientIdOf({ resolved, members });
+  const patientId = patientIdOf({ resolved, members, message });
   if (patientId === null) need('member');
   const categories = categoriesInQuestion(message);
   const category = categories.length === 1 ? categories[0] : null;
@@ -299,6 +324,7 @@ export function buildClaimRouteScenario({
     covers.push({
       id: holdingId,
       kind,
+      primary: kind === 'govt' && cover.primary === true,
       memberIds: onCover,
       sumInsuredInr,
       siLeftInr,

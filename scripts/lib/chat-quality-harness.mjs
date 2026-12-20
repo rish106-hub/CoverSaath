@@ -104,6 +104,14 @@ const familyPorts = (rowState = 'confirmed', { pedFamily = false, pedDisputes = 
   };
 };
 
+// Opt-in `household` ({ members, rowsByHolding, declarations }): a household of the caller's own shape (the claims-expert e2e builds one per answer-key row),
+// served through the same three member ports as the family. Default null leaves createOfflineChat on the family path or on no member ports, as before.
+const householdPorts = ({ members, rowsByHolding = {}, declarations = [] }) => ({
+  households: { async listMembers() { return members.map(member => ({ id: member.id, relationship: member.relationship, display_name: member.display_name, aliases: [], adult_user_id: member.relationship === 'self' ? ADULT : null })); } },
+  holdingMemberRepository: { async list({ holdingId }) { return { truncated: false, members: rowsByHolding[holdingId] ?? [] }; } },
+  getDeclarations: () => ({ async list() { return { truncated: false, declarations }; } }),
+});
+
 // Stand-in for the household memory composer's output (src/features/household-memory/compose.js shape): one policy with one claims contact (a valid
 // toll-free helpline, synthetic) and a people section, each line cited by an anchor id so selectMemoryLines may serve it. Used only when the caller asks
 // for householdMemory: true, and only read when CHAT_MEMORY_FIRST_ENABLED is "true".
@@ -124,15 +132,17 @@ export function stubHouseholdMemory() {
   return { async build() { return structuredClone(composed); } };
 }
 
-const factRows = ownFacts => ownFacts.map((fact, index) => ({ id: `fact-${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
+const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null, knownIdentifiers = [], holdingDocument = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null, knownIdentifiers = [], holdingDocument = null, factsByHolding = null, household = null } = {}) {
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
   if (familyOn) ownFacts = [...FAMILY_FACTS, ...ownFacts.filter(fact => fact.page !== undefined)];
   // S7 opt-in: drop whole fact keys to prove the "not found" wording ('start_date' also drops the policy period, the other source of the start day).
   if (pedDropFacts.length > 0) ownFacts = ownFacts.filter(fact => !pedDropFacts.includes(fact.factKey) && !(pedDropFacts.includes('start_date') && fact.factKey === 'policy_period'));
+  if (household && familyOn) throw new Error('household and family options are exclusive');
+  const householdOn = household ? householdPorts(household) : null;
   const row = pack ? { body: pack, signature: signatureFor(pack) } : null;
   // Opt-in `linkedPacks` ({ [holdingId]: packBody }): each listed holding links to its own pack version; `linked`, `pack` and `versionId` are then ignored.
   const packRows = linkedPacks ? new Map(Object.values(linkedPacks).map(body => [packCacheKey('pages', body.version.versionId), { body, signature: signatureFor(body) }])) : null;
@@ -142,9 +152,15 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async getHolding({ holdingId } = {}) { return { id: holdingId ?? HOLDING, documentId: clauseDocumentByHolding?.[holdingId] ?? DOCUMENT }; },
     // Opt-in `confirmedNames` ({ [holdingId]: { insurerName, productName } }) plays the sealed policy_profiles names.
     async confirmedNames({ holdings = [] } = {}) { return confirmedNames ? new Map(holdings.filter(holding => confirmedNames[holding.id]).map(holding => [holding.id, confirmedNames[holding.id]])) : new Map(); },
-    async currentMemory() { return factRows(ownFacts); },
+    // Opt-in `factsByHolding` ({ [holdingId]: fact[] }): each holding serves its own readings, ids `fact-<holdingId>-<index>`. Default null: one shared list.
+    async currentMemory({ holdingId } = {}) { return factsByHolding ? factRows(factsByHolding[holdingId] ?? [], `fact-${holdingId}-`) : factRows(ownFacts); },
     // Opt-in: an ownFacts entry may carry `page` and `quote` (the printed place of the reading). Entries without them add nothing, so every existing caller keeps an empty map.
-    async ownFactSources() { return new Map(ownFacts.flatMap((fact, index) => (fact.page === undefined ? [] : [[`fact-${index}`, { documentId: DOCUMENT, page: fact.page, quote: fact.quote }]]))); },
+    async ownFactSources({ rows } = {}) {
+      if (factsByHolding) {
+        const wanted = new Set((rows ?? []).map(item => item.id));
+        return new Map(Object.entries(factsByHolding).flatMap(([holdingId, list]) => list.flatMap((fact, index) => (fact.page === undefined || !wanted.has(`fact-${holdingId}-${index}`) ? [] : [[`fact-${holdingId}-${index}`, { documentId: DOCUMENT, page: fact.page, quote: fact.quote }]]))));
+      }
+      return new Map(ownFacts.flatMap((fact, index) => (fact.page === undefined ? [] : [[`fact-${index}`, { documentId: DOCUMENT, page: fact.page, quote: fact.quote }]]))); },
     async listConflicts() { return []; },
     async linkedDocuments() { return []; },
     // Review round 2: the schedule-row No needs the row's document to be a policy schedule; an opt-in `holdingDocument` replaces this default (a wording booklet, a throw).
@@ -180,7 +196,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     chatRepository: {
       // Opt-in `holdingIds` makes the thread household-wide over those holdings (each serves the same synthetic readings).
       async getThread() { return { id: 'thread-quality', householdId: HOUSEHOLD, holdingId: holdingIds ? null : HOLDING }; },
-      ...(familyOn ? { households: familyOn.households } : {}),
+      ...(familyOn ? { households: familyOn.households } : householdOn ? { households: householdOn.households } : {}),
       // Opt-in `mayReadFacts: false` plays a non-owner member (holding facts are owner-only).
       async mayReadHoldingFacts() { return mayReadFacts; },
       // Opt-in `history`: earlier turns ({ role, text, answerSource }) the model-history path reads back.
@@ -203,6 +219,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     // The family clock still wins when `family` is true; a plain `clock` (a Date or an ISO string) only fixes "today" for date arithmetic.
     ...(clock !== null && !familyOn ? { clock: () => new Date(clock) } : {}),
     ...(familyOn ? { holdingMemberRepository: familyOn.holdingMemberRepository, getDeclarations: familyOn.getDeclarations, ...(familyOn.memoryFacts ? { memoryFacts: familyOn.memoryFacts } : {}), clock: () => new Date(FAMILY_TODAY) } : {}),
+    ...(householdOn ? { holdingMemberRepository: householdOn.holdingMemberRepository, getDeclarations: householdOn.getDeclarations } : {}),
   });
   return {
     sent,
