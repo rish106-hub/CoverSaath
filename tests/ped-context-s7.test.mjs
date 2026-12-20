@@ -387,3 +387,31 @@ test('F2a: a question naming no illness word stays informational', () => {
     assert.equal(ctx.kind, 'informational', message);
   }
 });
+
+// Round 3 (C08): `waiting` lists known lines still inside their PED wait so a named-procedure lead never shows an earlier date than the PED block.
+const FATHER = [{ id: 'm-father', relation: 'father', names: ['Ramesh Verma'] }];
+const jointDeclaration = { id: 'decl-joint', memberId: 'm-father', kind: 'pre_existing_disease', label: 'Joint disorder', declaredToInsurer: true };
+
+test('W1: a declared free-text joint condition still in its PED wait is listed in waiting with who, label and ISO date; no PED lead line', () => {
+  const ctx = build({ message: 'Papa ka knee replacement next month, covered?', members: FATHER, rows: [row('m-father')], declarations: [jointDeclaration] });
+  assert.ok(ctx);
+  assert.equal(ctx.waiting.length, 1);
+  assert.equal(ctx.waiting[0].who, 'Father (Ramesh Verma)');
+  assert.equal(ctx.waiting[0].label, 'Joint disorder');
+  assert.equal(ctx.waiting[0].coveredFrom, '2028-03-31');
+  assert.deepEqual(ctx.leadLines, []);
+});
+
+test('W2: an informational question (member named, no illness) has no waiting items', () => {
+  const ctx = build({ message: 'Papa ka policy kya kya cover karti hai?', members: FATHER, rows: [row('m-father')], declarations: [jointDeclaration] });
+  assert.ok(ctx);
+  assert.equal(ctx.kind, 'informational');
+  assert.deepEqual(ctx.waiting, []);
+});
+
+test('W3: a PED wait that has already ended is served and gives no waiting items', () => {
+  const served = FACTS.map(fact => (fact.factKey === 'start_date' ? { ...fact, value: { iso: '2020-01-01' } } : fact));
+  const ctx = build({ message: 'Papa ka knee replacement next month, covered?', members: FATHER, rows: [row('m-father')], declarations: [jointDeclaration], facts: served });
+  assert.ok(ctx);
+  assert.deepEqual(ctx.waiting, []);
+});

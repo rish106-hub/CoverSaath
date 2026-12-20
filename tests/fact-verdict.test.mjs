@@ -408,3 +408,35 @@ test('F2b-3: no lead when the wait or the start cannot give a future date', () =
   assert.equal(specifiedWaitVerdict(specArgs({ startBasis: '' })), null);
   assert.equal(specifiedWaitVerdict(specArgs({ today: null })), null);
 });
+
+// Round 3 (C08): a declared condition whose PED wait ends later than the procedure wait leads the text with the later date.
+const laterWait = (overrides = {}) => ({ who: 'Father (Ramesh Verma)', label: 'Joint disorder', coveredFrom: '2029-12-01', values: [{ kind: 'duration_days', value: 1095 }], inputs: [{ factId: 'id-waiting_ped', status: 'extracted_unverified', tier: 'own_pdf' }], ...overrides });
+
+test('L1: a later PED date leads the text, names both dates, and rides on the rule result', () => {
+  const result = specifiedWaitVerdict(specArgs({ later: laterWait() }));
+  assert.ok(result.text.startsWith('Not yet: cover for this likely starts on 1 Dec 2029.'));
+  assert.ok(result.text.includes('1 Dec 2029') && result.text.includes('1 Dec 2028'));
+  assert.equal(result.coveredFrom, '2029-12-01');
+  assert.ok(result.ruleResult.values.some(value => value.kind === 'date' && value.iso === '2029-12-01'));
+  assert.ok(result.ruleResult.values.some(value => value.kind === 'date' && value.iso === '2028-12-01'));
+  assert.deepEqual(result.ruleResult.inputs.slice(1), laterWait().inputs);
+  assert.equal(result.ruleResult.verdict, 'depends');
+});
+
+test('L2: a later item that is equal or earlier changes nothing', () => {
+  const base = specifiedWaitVerdict(specArgs());
+  for (const coveredFrom of ['2028-12-01', '2027-06-01']) {
+    const result = specifiedWaitVerdict(specArgs({ later: laterWait({ coveredFrom }) }));
+    assert.equal(result.text, base.text);
+    assert.equal(result.coveredFrom, base.coveredFrom);
+    assert.deepEqual(result.ruleResult.values, base.ruleResult.values);
+  }
+});
+
+test('L3: a later item with an empty who changes nothing', () => {
+  const base = specifiedWaitVerdict(specArgs());
+  const result = specifiedWaitVerdict(specArgs({ later: laterWait({ who: '' }) }));
+  assert.equal(result.text, base.text);
+  assert.equal(result.coveredFrom, base.coveredFrom);
+  assert.deepEqual(result.ruleResult.values, base.ruleResult.values);
+});

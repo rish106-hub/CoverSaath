@@ -1916,7 +1916,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   if (!continuityKnownAbsent) { startIso = null; startBasis = null; }
                 }
               }
-              const candidate = startIso ? specifiedWaitVerdict({ label: specCondition.label, heldFact: specHeld, startIso, startBasis, today: todayIso }) : null;
+              // Round 3 (C08): a declared condition linked to the question and still in its PED wait must not be shown an earlier date: the lead names the later one.
+              const later = (pedContext?.waiting ?? []).reduce((best, item) => (!best || item.coveredFrom > best.coveredFrom ? item : best), null);
+              const candidate = startIso ? specifiedWaitVerdict({ label: specCondition.label, heldFact: specHeld, startIso, startBasis, today: todayIso, later }) : null;
               const daysToCover = candidate ? (Date.parse(candidate.coveredFrom) - Date.parse(todayIso)) / 86400000 : 0;
               if (candidate && daysToCover > PED_NO_LEAD_MIN_DAYS) {
                 const { printed, tiers } = await printedListedWaitRow({ insurerWording, householdId, holdingIds: context.holdingIds, condition: specCondition, heldPage: specHeldPage });

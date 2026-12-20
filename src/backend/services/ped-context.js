@@ -310,6 +310,9 @@ export function buildPedContext({ message, resolved, members = [], rows = [], de
     lineRules: lineRules.map(item => item.asUnknown),
     turnRule,
     leadLines,
+    // Round 3 (C08): known lines still inside their PED wait (strict or loosely linked), so a named-procedure lead never shows an earlier date than this block.
+    waiting: informational ? [] : knownLines.filter(line => line.result.state === 'waiting' && typeof line.result.coveredFrom === 'string')
+      .map(line => ({ who: line.who, label: line.label, coveredFrom: line.result.coveredFrom, values: line.result.values ?? [], inputs: line.result.inputs ?? [] })),
     kind,
     conditionLines: conditionLineCount,
     trace: { memberIds: [...trace.memberIds], holdingIds: [...trace.holdingIds], factIds: [...trace.factIds], chunkIds: [...trace.chunkIds] },
