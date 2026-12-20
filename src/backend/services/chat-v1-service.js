@@ -803,7 +803,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     for (const passage of (passages ?? []).slice(0, 5)) {
       if (passage.unredacted) {
         const snippet = String(passage.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
-        if (snippet) rawHints.push({ kind: 'gated', text: snippet });
+        if (snippet) rawHints.push({ kind: 'gated', text: snippet, documentText: true });
       } else {
         const snippet = String(passage.text ?? '').replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}').replace(/\s+/g, ' ').trim().slice(0, 240);
         if (snippet) rawHints.push({ kind: 'regate', text: snippet });
@@ -819,7 +819,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       try {
         const gated = item.kind === 'regate'
           ? gateText(item.text, { regate: true, knownIdentifiers: [] })
-          : (await gateTextForHousehold(item.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated;
+          : (await gateTextForHousehold(item.text, { householdId, loadKnownIdentifiers: loader, tokenScope, documentText: item.documentText === true })).gated;
         if (!gated?.text || gated.text.length > CHAT_CLARIFY_CONTEXT_HINT_MAX) continue;
         const hint_id = `hint_${createHash('sha256').update(`clarify-hint:${contextHints.length}`).digest('hex').slice(0, 24)}`;
         contextHints.push({ hint_id, text: gated });
@@ -963,7 +963,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         // A clause window read straight from the OCR text was never redacted: it goes through the household gate (names, contacts and
         // the household's known identifiers are tokenised); a window the gate refuses is not sent.
         let gated;
-        try { gated = (await gateTextForHousehold(passage.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated; } catch (error) {
+        try { gated = (await gateTextForHousehold(passage.text, { householdId, loadKnownIdentifiers: loader, tokenScope, documentText: passage.scope !== 'ida_wording' && passage.scope !== 'digest_insurer' })).gated; } catch (error) {
           if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) continue;
           throw error;
         }
