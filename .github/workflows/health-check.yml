@@ -1,8 +1,9 @@
-# Scheduled health check for the hosted API (CS #207, docs/STATE.md, section "Alert delivery").
-# Why it exists: no scheduler ran scripts/ops/health-check.mjs, so nobody was told about an outage, a stuck job queue or
-# model overspend. A failed run here makes GitHub notify the owner, which needs no new paid service.
-# Read-only: the script sends SELECT statements and one GET /api/v1/health. The database URL is a repository secret and is
-# never printed. Skips with a notice (success) until the owner adds the secret.
+# Scheduled health check for the production API on AWS (CS #207, #756).
+# Why it exists: nobody was told about an outage, a stuck job queue, model overspend or a budget-stopped structuring run.
+# A failed run here makes GitHub notify the owner, which needs no new paid service.
+# How: SSH to the API host with a forced-command key. The key can only run ops/aws/health-check-remote.sh (installed at
+# /opt/coversaath/health-check-remote.sh), which runs scripts/ops/health-check.mjs inside the API container. The database
+# is never exposed. Skips with a notice (success) until the owner adds the HEALTH_SSH_KEY secret.
 name: Health check
 
 on:
@@ -26,56 +27,43 @@ jobs:
     permissions:
       contents: read
     steps:
-      # #515: decide before checkout and npm ci, so an unconfigured repository spends seconds, not a full install, every hour.
-      - name: Gate on the health secret
+      # #515: decide before anything else, so an unconfigured repository spends seconds, not a full install, every hour.
+      - name: Gate on the health SSH key
         id: gate
         env:
-          DATABASE_URL: ${{ secrets.HEALTH_DATABASE_URL }}
+          SSH_KEY: ${{ secrets.HEALTH_SSH_KEY }}
         run: |
-          if [ -z "${DATABASE_URL:-}" ]; then
-            echo "::notice::HEALTH_DATABASE_URL secret is not set. Health check skipped. See docs/reference/runbooks/monitoring.md, Alert delivery."
+          if [ -z "${SSH_KEY:-}" ]; then
+            echo "::notice::HEALTH_SSH_KEY secret is not set. Health check skipped. See docs/STATE.md, Ops essentials, Health check."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Check out repository
-        if: steps.gate.outputs.ready == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Node.js 26
-        if: steps.gate.outputs.ready == 'true'
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26
-          cache: npm
-
-      - name: Install dependencies from lockfile
-        if: steps.gate.outputs.ready == 'true'
-        run: npm ci
-
       - name: Run health check
         if: steps.gate.outputs.ready == 'true'
         env:
-          # The secret is mapped to env because `secrets` cannot be read in a step `if:`. It is never echoed.
-          DATABASE_URL: ${{ secrets.HEALTH_DATABASE_URL }}
-          # Same TLS pinning the API uses on Fly (fly.toml); the CA file is public and in the repository.
-          DATABASE_SSL_CA_PATH: ${{ github.workspace }}/docker/supabase-ca.crt
-          DATABASE_SSL_CA_ROOT: ${{ github.workspace }}/docker
-          HEALTH_API_BASE: ${{ vars.HEALTH_API_BASE }}
-          ORCHESTRATION_PROJECT_BUDGET_USD: ${{ vars.ORCHESTRATION_PROJECT_BUDGET_USD }}
+          # The secrets are mapped to env because `secrets` cannot be read in a step `if:`. They are never echoed.
+          SSH_KEY: ${{ secrets.HEALTH_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.HEALTH_SSH_KNOWN_HOSTS }}
+          SSH_HOST: ${{ vars.HEALTH_SSH_HOST }}
         run: |
           set -eu
-          # Secret set but a variable missing is a misconfiguration: fail closed so the owner hears about it, never skip.
-          if [ -z "${HEALTH_API_BASE:-}" ]; then
-            echo "::error::HEALTH_API_BASE repository variable is not set."
+          # Key set but host or host key missing is a misconfiguration: fail closed so the owner hears about it, never skip.
+          if [ -z "${SSH_HOST:-}" ]; then
+            echo "::error::HEALTH_SSH_HOST repository variable is not set."
             exit 1
           fi
-          if [ -z "${ORCHESTRATION_PROJECT_BUDGET_USD:-}" ]; then
-            echo "::error::ORCHESTRATION_PROJECT_BUDGET_USD repository variable is not set."
+          if [ -z "${SSH_KNOWN_HOSTS:-}" ]; then
+            echo "::error::HEALTH_SSH_KNOWN_HOSTS secret is not set."
             exit 1
           fi
-          # The script reads ORCHESTRATION_PROJECT_BUDGET_USD from the environment. Exit 1 = breach, 2 = check could not run.
-          node scripts/ops/health-check.mjs --base "$HEALTH_API_BASE"
+          dir="$(mktemp -d)"
+          trap 'rm -rf "$dir"' EXIT
+          umask 077
+          printf '%s\n' "$SSH_KEY" > "$dir/key"
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > "$dir/known_hosts"
+          # The host key is pinned (no trust on first use). The remote command is fixed by the key, so none is sent.
+          # Exit 1 = breach, 2 = check could not run, 255 = SSH failed. Any non-zero fails the job and notifies the owner.
+          ssh -i "$dir/key" -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$dir/known_hosts" -o ConnectTimeout=20 -T "ec2-user@$SSH_HOST"
