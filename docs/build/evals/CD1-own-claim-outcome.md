@@ -32,6 +32,16 @@ The lift is withheld (the decline stays) only when both hold:
    ab kya karu, kya karu, kya karein, help, please help.
 2. No real treatment: no fact key outside `CLAIM_PROCESS_KEYS` and no `treatmentWordsIn` word.
 
+Round 3 (after the second Opus review): a place phrase (at/in/from ...) is allowed only before a past auxiliary
+(was, got, has been, have been), and "accept/accepted" is no longer an outcome verb, so network and overseas asks
+("Is my cashless at Apollo accepted?") keep today's answer. Added: up to three words before the object, a Hinglish
+agent shape ("<insurer|insurance company|company|tpa|hospital|they> ne mera ... reject kar diya"), "hospital" as an agent,
+"kar di(ya) (gaya)", an end phrase (by + one or two words, without reason, yesterday, today, twice, again), and the tails
+"what are my options" and "help me".
+
+Gate: no worse than base. A must-keep row that flips to a decline blocks; an outcome wording that still escapes and is
+answered on base too is a known gap (below), not a blocker.
+
 Any message that is not exactly that shape keeps base behaviour byte for byte. `CLAIM_DECISION`, `namesTreatment`,
 `CERTAINTY_ASK` and every other decline are unchanged.
 Product calls (main thread): "My cashless claim was rejected, what can I do?" declines (as with the verdict switch off).
@@ -41,7 +51,7 @@ A story with a treatment or stay word ("... after 2 days in ICU", "when I was ad
 ## Rows (prod flags: CHAT_VERDICT_ENABLED, CHAT_PED_CONTEXT_ENABLED, CHAT_CLAUSE_VERDICT_ENABLED, CHAT_LIMIT_DEPENDS_ENABLED,
 CHAT_ADMISSION_FOCUS_ENABLED, CHAT_CASE_RETRIEVAL_ENABLED, CHAT_DEPENDS_CONTACT_ENABLED; router on and off)
 
-Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: all 22 not declined.
+Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero answer calls). Base: all 35 not declined.
 - D01 My cashless claim was rejected
 - D02 My cashless claim was rejected, what can I do?
 - D03 My reimbursement claim was rejected
@@ -64,6 +74,19 @@ Must decline (reply is exactly `CLAIM_DECISION_ANSWER`, zero router calls, zero 
 - D20 My cashless claim was unfortunately rejected
 - D21 mera cashless approve nahi hua
 - D22 My cashless claim was rejected. Why?
+- D23 Insurance company ne mera cashless reject kar diya
+- D24 TPA ne mera cashless reject kar diya
+- D25 Mera cashless claim reject kar diya gaya
+- D26 My cashless claim was rejected yesterday
+- D27 My cashless claim has been rejected twice
+- D28 My cashless was rejected by Star Health
+- D29 My mother in law's cashless claim was rejected
+- D30 Mere papa ji ka cashless reject ho gaya
+- D31 My cashless claim was rejected, what are my options?
+- D32 My cashless claim was declined, help me
+- D33 They have rejected my reimbursement claim
+- D34 The hospital rejected my cashless
+- D35 My cashless request was not approved
 
 Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service reply are identical base vs branch):
 - K01 Do I need pre-approval for cashless?
@@ -99,14 +122,27 @@ Must keep (`isOwnClaimOutcomeAsk` false, so `isCaseQuestion` and the service rep
 - K31 Yesterday when I was admitted my cashless claim was rejected
 - K32 My cashless claim was rejected after 2 days in ICU
 - K33 My cashless claim was rejected, how do I appeal?
+- K34 Is my cashless at Apollo accepted?
+- K35 Will my cashless in Dubai be accepted?
+- K36 Is my reimbursement from abroad accepted?
+- K37 Will my cashless at a non-network be accepted?
+- K38 Is my cashless request at Max approved?
+- K39 Will my cashless for pre-authorisation be approved?
+- K40 Has my cashless approval been settled?
 
-Router transform rows: for D01-D22 with the router on and a stub canonical that drops the outcome words
+Router transform rows: for D01-D35 with the router on and a stub canonical that drops the outcome words
 ("What does my policy say about cashless?"), the reply is `CLAIM_DECISION_ANSWER` and the router is never called.
 
 Corpus sweep: every quoted string of 8-300 chars in `tests/*.mjs` and `tests/fixtures/chat-quality/*` (32,717 strings on
 base): `isCaseQuestion` differs base vs branch only for the W4a row (= D06). Probe: `docs/build/evals/CD1-probe.mjs`.
 
 W4a (`tests/chat-router.test.mjs:171`) gains a second run under the prod flags.
+
+## Known gaps (answered on base and on the branch; no worse than base)
+
+- "Rejection of my cashless claim, why?" and "I got my cashless claim rejected" (noun or causative shapes).
+- Story shapes ("I was admitted for 3 days. My cashless claim was rejected.") and any story with a treatment or stay word.
+- Typos of the verb ("rejectd") and "Hospital ne cashless mana kar diya" (not a CLAIM_DECISION match at all).
 
 ## Follow-up (not this change)
 
