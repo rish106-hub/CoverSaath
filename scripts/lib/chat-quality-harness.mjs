@@ -3,6 +3,7 @@
 // Synthetic data only (tests/fixtures/chat-quality/optima-like-pack.mjs).
 
 import { createChatV1Service } from '../../src/backend/services/chat-v1-service.js';
+import { markHouseholdIdentifiers } from '../../src/features/ai-analysis/privacy-evidence-gate.js';
 import { createInsurerWording } from '../../src/backend/services/insurer-wording-service.js';
 import { packCacheKey, signatureFor } from '../../src/backend/services/reference-data-port.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../../src/features/ai-analysis/chat-runtime.js';
@@ -134,7 +135,9 @@ export function stubHouseholdMemory() {
 
 const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null, knownIdentifiers = [], holdingDocument = null, factsByHolding = null, household = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null } = {}) {
+  // A pre-marked list would be re-marked here with unreadHoldings 0 and silently lose its own count: pass the plain entries and the count instead.
+  if (Object.getOwnPropertySymbols(knownIdentifiers).length > 0) throw new TypeError('knownIdentifiers must be a plain list; pass unreadHoldings separately.');
   const fullEnv = { ...MODEL_ENV, ...env };
   const familyOn = family === true || pedFamily === true ? familyPorts(familyRowState, { pedFamily, pedDisputes, pedSetupOpen }) : null;
   // Opt-in page-bearing facts (a verdict fixture) ride along in family mode; the default facts carry no page, so a plain family run is unchanged.
@@ -205,12 +208,14 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
       // Opt-in `exchanges` (an array): each stored exchange is pushed into it, so a test can read the stored trace. Default null keeps the stub discarding it.
       async appendExchange(exchange) { if (Array.isArray(exchanges)) exchanges.push(exchange); return { assistantTurnId: 'turn-quality' }; },
     },
-    holdingRepository, chunks: { async search() { return []; } }, clauses, database,
-    memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
+    // Opt-in `storedChunks`: stored memory passages (shape of MemoryChunkRepository#search rows) the vector path returns; default none, as before.
+    holdingRepository, chunks: { async search() { return storedChunks ?? []; } }, clauses, database,
+    memory: { async ensureDocumentClauses() {}, async embedQuery() { return storedChunks ? [0.1, 0.2] : null; } },
     providerConsent: providerConsent ?? { async resolve() { return 'grant-quality'; }, async require() {} },
     gateway, insurerWording: createInsurerWording({ fssHandoffs, referenceCache, holdingRepository }),
     // Opt-in (r29 T2c): the household's known identifiers (member names) the gate loads; default none, as before.
-    loadKnownIdentifiers: async () => knownIdentifiers, env: fullEnv, onEvent,
+    // The harness household is fully read; fail-closed rows live in tests/privacy-gate-household-printed-names.test.mjs.
+    loadKnownIdentifiers: async () => markHouseholdIdentifiers([...knownIdentifiers], { unreadHoldings }), env: fullEnv, onEvent,
     // Opt-in (#503): the claim-route inputs port a test injects; absent, the service uses its built-in loader.
     ...(claimRouteInputs ? { claimRouteInputs } : {}),
     ...(householdMemory ? { householdMemory: householdMemory === true ? stubHouseholdMemory() : householdMemory } : {}),

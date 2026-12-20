@@ -256,8 +256,9 @@ export function createPolicyDigestService({
     const authorize = authorizerFor(householdId);
     let known;
     const loader = () => (known ??= loadKnownIdentifiers(householdId));
-    const gate = async (text, maxBytes = 64_000) => {
-      try { return await gateTextForHousehold(text, { householdId, loadKnownIdentifiers: loader, maxBytes }); } catch (error) {
+    // `ownDocumentText` is true for text drawn from the holding's own document: the gate refuses it while a holding has no printed member (A-F1).
+    const gate = async (text, maxBytes = 64_000, ownDocumentText = false) => {
+      try { return await gateTextForHousehold(text, { householdId, loadKnownIdentifiers: loader, maxBytes, documentText: ownDocumentText }); } catch (error) {
         if (GATE_REFUSALS.has(error?.code)) return null;
         throw error;
       }
@@ -309,7 +310,7 @@ export function createPolicyDigestService({
       ownGated[group] = { windows: [], facts: [] };
       for (const item of inputs.own[group].windows) {
         if (!ownKeep.has(item.ref)) {
-          const result = await gate(item.text);
+          const result = await gate(item.text, 64_000, true);
           ownKeep.set(item.ref, result ? { text: result.gated.text } : null);
           if (result) records.set(item.ref, { source: 'own_pdf', text: item.text, page: item.page, documentId: item.documentId, versionId: null, realRef: item.ref, rehydrate: result.rehydrate, gated: result.gated });
         }
@@ -317,7 +318,7 @@ export function createPolicyDigestService({
       }
       for (const item of inputs.own[group].facts) {
         if (!ownKeep.has(item.ref)) {
-          const result = await gate(item.quote.slice(0, FACT_QUOTE_CHARS));
+          const result = await gate(item.quote.slice(0, FACT_QUOTE_CHARS), 64_000, true);
           ownKeep.set(item.ref, result ? { text: result.gated.text } : null);
           if (result) records.set(item.ref, { source: 'own_pdf', text: item.quote, page: item.page, documentId: item.documentId, versionId: null, realRef: item.ref, rehydrate: result.rehydrate, gated: result.gated, label: item.label });
         }

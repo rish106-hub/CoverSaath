@@ -47,9 +47,9 @@ const gateChatHistory = text => gateTextForHousehold(text, { householdId: 'h-syn
 const gateStorage = text => sanitizeEvidenceTextForStorage(text, { knownIdentifiers: [] });
 const textOf = result => (result.gated ?? result).text;
 
-test('gate version is v16', async () => {
+test('gate version is v17', async () => {
   const { PRIVACY_EVIDENCE_GATE_VERSION } = await import('../src/features/ai-analysis/privacy-evidence-gate.js');
-  assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v16');
+  assert.equal(PRIVACY_EVIDENCE_GATE_VERSION, 'knowvia-privacy-evidence-v17');
 });
 
 for (const [input, value] of MASK_ROWS) {

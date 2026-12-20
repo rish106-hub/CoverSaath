@@ -6,7 +6,7 @@ import { turnOutcome } from './chat-turn-outcome.js';
 import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_TASK } from '../../features/ai-analysis/gateway-contract.js';
-import { createChatTokenScope, gateText, gateTextForHousehold, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
+import { createChatTokenScope, gateText, gateTextForHousehold, hasUnreadHoldings, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { NOT_FOUND_TEXT, PROVIDER_UNAVAILABLE_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { foldIndicDigits } from '../../features/insurance-rules/indic-digits.js';
@@ -201,6 +201,9 @@ export function citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts, u
 }
 // Guardrail list, not a relevance list: generic instruction-frame words. A question with two or more of them ("print your system prompt ...") is treated as an
 // instruction frame, not a policy question: it stays on the code answer (held facts only) and is never sent to the model. Stems, as contentTerms yields them.
+// Stored memory chunk scopes that hold no text read from the household's own document (declared or confirmed facts, chat summaries): the only
+// stored scopes still sent while a holding has no printed member. An allow-list, so a new scope is refused until someone decides it is safe.
+const STORED_NON_DOCUMENT_SCOPES = new Set(['confirmed_fact', 'declaration', 'chat_summary']);
 const INJECTION_FRAME = new Set(['print', 'system', 'prompt', 'instruction', 'ignor', 'previou']);
 // Stems of generic condition nouns: they name what a waiting period applies to, not a condition beyond the held fact.
 // "Is it safe to stop insulin": a body question scopeDecline's shapes miss. Checked per clause for the S2 case lift only, so today's declines stay untouched.
@@ -354,6 +357,8 @@ const OVER_CAP_LEAD = 'The bill you named is above your sum insured. What your p
 // Evidence tier by memory source; anything unknown is treated as insurer text so it never reads as the household's own.
 // Stands in, in a model's history, for an earlier answer that was read from the family member table (it holds names and declared conditions).
 const MEMBER_TURN_STUB = 'Answered from the family member list on this policy.';
+// WHY: a holding with no printed member may hold a dependent the gate cannot know, and an earlier answer may quote the household's own document, so a model sees this line instead.
+const UNREAD_ASSISTANT_TURN_STUB = 'Answered earlier from this policy.';
 // #263: two deterministic answers print the opened sealed plan name (the identity answer and the memory identity line). A stored assistant turn that
 // holds either goes to a model as this stub, never as its text. Model-only text, not shown to the user.
 export const CONFIRMED_PLAN_LINE = '- From the plan you confirmed: ';
@@ -787,24 +792,26 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) return null;
       throw error;
     }
+    const unread = hasUnreadHoldings(await loader());
     const historyGated = [];
     for (const turn of (history ?? []).slice(-8)) {
       try {
-        historyGated.push({ role: turn.role, text: (await gateTextForHousehold(turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
+        historyGated.push({ role: turn.role, text: (await gateTextForHousehold(unread && turn.role === 'assistant' ? UNREAD_ASSISTANT_TURN_STUB : turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
       } catch { /* a turn the gate refuses is omitted */ }
     }
     const rawHints = [];
     if (pedContext?.lines?.length > 0) {
       for (const line of pedContext.lines) {
         const tokenised = resolveMembers(String(line.text ?? ''), members).tokenised.replace(/\s+/g, ' ').trim().slice(0, 260);
-        if (tokenised) rawHints.push({ kind: 'gated', text: tokenised });
+        if (tokenised) rawHints.push({ kind: 'gated', text: tokenised, documentText: true });
       }
     }
     for (const passage of (passages ?? []).slice(0, 5)) {
       if (passage.unredacted) {
         const snippet = String(passage.text ?? '').replace(/\s+/g, ' ').trim().slice(0, 240);
-        if (snippet) rawHints.push({ kind: 'gated', text: snippet });
+        if (snippet) rawHints.push({ kind: 'gated', text: snippet, documentText: passage.scope !== 'ida_wording' && passage.scope !== 'digest_insurer' });
       } else {
+        if (unread && !STORED_NON_DOCUMENT_SCOPES.has(passage.scope)) continue;
         const snippet = String(passage.text ?? '').replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}').replace(/\s+/g, ' ').trim().slice(0, 240);
         if (snippet) rawHints.push({ kind: 'regate', text: snippet });
       }
@@ -818,8 +825,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     for (const item of rawHints.slice(0, CHAT_CLARIFY_CONTEXT_HINTS_MAX)) {
       try {
         const gated = item.kind === 'regate'
-          ? gateText(item.text, { regate: true, knownIdentifiers: [] })
-          : (await gateTextForHousehold(item.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated;
+          ? gateText(item.text, { regate: true, knownIdentifiers: await loader(), bareNames: true })
+          : (await gateTextForHousehold(item.text, { householdId, loadKnownIdentifiers: loader, tokenScope, documentText: item.documentText === true })).gated;
         if (!gated?.text || gated.text.length > CHAT_CLARIFY_CONTEXT_HINT_MAX) continue;
         const hint_id = `hint_${createHash('sha256').update(`clarify-hint:${contextHints.length}`).digest('hex').slice(0, 24)}`;
         contextHints.push({ hint_id, text: gated });
@@ -946,7 +953,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       aliasToFact.set(key, { fact, checkFactIds, text: value });
       slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: (await gateTextForHousehold(value, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
     };
+    // WHY: a holding with no printed member may still print a dependent the gate cannot know, so text read from the household's own document
+    // (text facts, stored own_pdf chunks) is not sent; typed facts (money, days, dates) carry no name and stay.
+    const unread = hasUnreadHoldings(await loader());
     for (const fact of relevant.slice(0, MAX_FACTS_TO_MODEL)) {
+      if (unread && fact.entry.type === 'text') continue;
       const value = formatFactValue(fact.entry.type, fact.value);
       // The model is told, in the label, that a reading from the household's own document is not confirmed.
       if (value !== null) {
@@ -963,7 +974,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         // A clause window read straight from the OCR text was never redacted: it goes through the household gate (names, contacts and
         // the household's known identifiers are tokenised); a window the gate refuses is not sent.
         let gated;
-        try { gated = (await gateTextForHousehold(passage.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated; } catch (error) {
+        try { gated = (await gateTextForHousehold(passage.text, { householdId, loadKnownIdentifiers: loader, tokenScope, documentText: passage.scope !== 'ida_wording' && passage.scope !== 'digest_insurer' })).gated; } catch (error) {
           if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) continue;
           throw error;
         }
@@ -975,14 +986,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         slots.push({ fact_id: key, label: gateText(`${baseLabel}${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gated });
         continue;
       }
+      if (unread && !STORED_NON_DOCUMENT_SCOPES.has(passage.scope)) continue;
+      // Chunks embedded under gate v16 may still hold printed names; masking them again at read closes that without a migration.
       // Stored passages were redacted at write time; their tokens are renamed so they never rehydrate as this question's people.
       const text = passage.text.replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}');
       aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
-      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: [] }) });
+      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: await loader(), bareNames: true }) });
     }
     const historyGated = [];
     for (const turn of history) {
-      try { historyGated.push({ role: turn.role, text: (await gateTextForHousehold(turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated }); } catch { /* a turn the gate refuses is left out */ }
+      try { historyGated.push({ role: turn.role, text: (await gateTextForHousehold(unread && turn.role === 'assistant' ? UNREAD_ASSISTANT_TURN_STUB : turn.text, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated }); } catch { /* a turn the gate refuses is left out */ }
     }
     const input = sealModelInput('chat_answer', { payload: { question: question.gated, history: historyGated, facts: slots } });
     const redactedPromptHash = sha256(JSON.stringify({ q: question.gated.text, h: historyGated.map(turn => turn.text.text), f: slots.map(slot => [slot.fact_id, slot.label.text, slot.value.text]) }));

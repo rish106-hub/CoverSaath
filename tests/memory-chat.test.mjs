@@ -5,6 +5,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { ProviderCallRepository } from '../src/backend/repositories/index.js';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { createModelRouter, createVoyageEmbedClient } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { createEmbedRunner } from '../src/features/ai-analysis/embed-runner.js';
@@ -50,7 +51,7 @@ async function grantProviders(pool, id, recipients = ['anthropic', 'voyage']) {
   for (const recipient of recipients) await insert(pool, 'consent_scopes', { id: `scope-${id}-${recipient}`, consent_grant_id: id, ...SCOPE(recipient) });
 }
 
-async function scenario(t, { env: override = {}, budget = 1, facts = true, clauses = true, recipients = ['anthropic', 'voyage'], onGenerate = null, onEmbed = null, answer = undefined, agent = null } = {}) {
+async function scenario(t, { env: override = {}, budget = 1, facts = true, clauses = true, recipients = ['anthropic', 'voyage'], onGenerate = null, onEmbed = null, answer = undefined, agent = null, printed = true } = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -78,6 +79,11 @@ async function scenario(t, { env: override = {}, budget = 1, facts = true, claus
     policy_name_enc: 'enc2.k1.AAAA.BBBB.CCCC', policy_name_state: 'reported', confirmation_source: 'user_statement', confirmed_at: at, confirmed_by_adult_id: a.adult });
   const holding = await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
   await handle.pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+  // A read household: the holding has one printed member, so the privacy gate does not refuse its own-PDF text (A-F1 #655).
+  if (printed) {
+    await new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto }).replaceRead({ householdId: a.household, holdingId: holding.id, documentId: a.document, consentGrantId: a.consent,
+      members: [{ rowKey: 'row-0', printedName: 'OWNER PLACEHOLDER', relationPrinted: 'self', listedConditions: null, insuredSince: null, page: 1, blockIndex: 0 }] });
+  }
   const ids = {};
   if (facts) {
     const ida = async (factKey, value) => { ids[factKey] = (await services.memoryFacts.insertFact({

@@ -21,7 +21,7 @@ import { MODEL_INPUT_FIELDS } from './model-input-fields.js';
 // spaces or dashes is found.
 // v15: an ID label joined to its value by "is" or "was" is read as "label: value" in every gate entry, so chat history is masked too; UHID, MRN, TPA card, ration card and bill number labels join the ID labels (F3 audit).
 // v16: copula covers membership/client/ip/account/employee/registration ids and Hinglish hai/tha (F3 #689 review).
-export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v16';
+export const PRIVACY_EVIDENCE_GATE_VERSION = 'knowvia-privacy-evidence-v17';
 export const EVIDENCE_DATA_CLASSES = Object.freeze(['PUBLIC', 'INTERNAL', 'CONFIDENTIAL', 'RESTRICTED']);
 // The consent-scope recipient that names the live model provider. A document's
 // derive scope must name this exact recipient before its evidence may be sent
@@ -1331,7 +1331,9 @@ function compileKnownIdentifiers(entries, { bareNames = false } = {}) {
     emails: groupedPattern(emails, '(?<![A-Za-z0-9._%+-])', '(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])', 'gi'),
     nameTokens,
     // Chat profile: any standalone word equal to a token of a household name is a name, with no neighbour needed
-    // ("what did Priya's claim say"). Off for document text, where a lone first name is often a product word.
+    // ("what did Priya's claim say"). First-name matching is off for document text by default, where a lone first name is often a product word.
+    // Stored chunk re-gates in chat (answer and clarify) turn it on, because those chunks were embedded before printed names were known; a name
+    // word of 3+ letters that is also a policy word is over-masked there, which costs answer quality, not privacy.
     bare: bareNames && nameTokens.size > 0
       ? new RegExp(`(?<![\\p{L}\\p{M}\\p{N}_])(${[...nameTokens.keys()].sort((a, b) => b.length - a.length).map(escapeRegExp).join('|')})(?![\\p{L}\\p{M}\\p{N}_])`, 'giu')
       : null,
@@ -1858,6 +1860,36 @@ function absorbHouseNumberLines(text, swap) {
 export const IDENTIFIER_COPULA = /\b(policy\s*(?:no\.?|num(?:ber)?|#)|member(?:ship)?\s*(?:id|no\.?|number)|customer\s*id|client\s*id|ip\s*(?:no\.?|number)|(?:bank\s*)?account\s*(?:no\.?|number)|bank\s*account|employee\s*(?:id|code|no\.?|number)|emp\s*(?:id|code)|registration\s*(?:no\.?|number)|certificate\s*(?:no\.?|number)|claim\s*(?:id|no\.?|number)|aadhaa?r(?:\s*(?:no\.?|number))?|uid|pan(?:\s*(?:no\.?|number))?|mobile(?:\s*(?:no\.?|number))?|phone(?:\s*(?:no\.?|number))?|e-?mail(?:\s*id)?|uhid|mrn|tpa\s*card(?:\s*(?:no\.?|number))?|ration\s*card(?:\s*(?:no\.?|number))?|bill\s*(?:no\.?|number)|dob|d\.o\.b\.?|date\s+of\s+birth|birth\s*date)\s+(?:is|was|hai|tha)(?:\s*[:\-]\s*|\s+)(?=(?=\S{0,24}\d)\S{4,}|\S+@|\d{1,2}(?:st|nd|rd|th)?\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)\p{L}*\.?\s+\d{1,2}\b)/giu;
 export function joinIdentifierCopula(text) { return text.replace(IDENTIFIER_COPULA, '$1: '); }
 
+// Non-Latin person names (Devanagari, Tamil, Bengali, Gujarati and other scripts) cannot be recognised by shape the way capitalised Latin names are, so
+// they are masked only where their position proves they are a name: after a name label, after a relation word and a colon, or filling a table cell
+// that sits before a relation cell. A non-Latin run with no such neighbour is policy wording and stays, which keeps memory and digest text usable.
+// Known over-mask, accepted on the safe side (A-F1): any run in one of these positions is masked even when it is ordinary wording, so
+// "पति: कोई प्रतीक्षा अवधि नहीं" and the header "| नाम | संबंध |" lose their words. This applies to every text, insurer wording and questions too.
+// Rejected on purpose: a dash or hyphen separator, a bracket or comma form, and a whitespace-only gap after a relation word, because ordinary wording
+// ("पति या पत्नी के लिए ...", "Spouse - waiting period ...", "कैंसर हृदय रोग, son के लिए") has the same shape as a name next to a relation.
+const NL_WORD = '(?=\\p{L})(?:(?!\\p{Script=Latin})[\\p{L}\\p{M}\\u200C\\u200D])+';
+// Spaces only: a run never crosses a newline, pipe, comma, bracket, digit or Latin letter.
+const NL_RUN1 = `${NL_WORD}(?:[ \\u00A0]+${NL_WORD}){0,5}`;
+const NL_RUN2 = `${NL_WORD}(?:[ \\u00A0]+${NL_WORD}){1,5}`;
+const INDIC_PARTY_LABELS = ['नाम', 'पॉलिसीधारक', 'पालिसीधारक', 'प्रस्तावक', 'बीमित\\s+व्यक्ति', 'बीमित', 'बीमाधारक', 'नामांकित\\s+व्यक्ति', 'नामांकित', 'नॉमिनी',
+  'பெயர்', 'பாலிசிதாரர்', 'காப்பீட்டாளர்', 'நாமினி', 'নাম', 'বীমাকৃত', 'মনোনীত', 'નામ', 'વીમાધારક', 'નોમિની'].join('|');
+const RELATION_WORDS = ['self', 'spouse', 'wife', 'husband', 'son', 'daughter', 'father', 'mother', 'brother', 'sister', 'child', 'स्वयं', 'पति', 'पत्नी', 'पुत्र', 'पुत्री',
+  'बेटा', 'बेटी', 'पिता', 'माता', 'माँ', 'मां', 'भाई', 'बहन', 'சுயம்', 'மனைவி', 'கணவர்', 'மகன்', 'மகள்', 'தந்தை', 'தாய்'].join('|');
+const NL_COLON_SEP = '\\s*[:=|]\\s*';
+const NL_NAME_AFTER_LABEL = new RegExp(`${LABEL_START}(${NAME_LABELS})${LABEL_END}(?:${NL_COLON_SEP}(${NL_RUN1})|\\s+(${NL_RUN2}))`, 'giu');
+const NL_NAME_AFTER_BARE_LABEL = new RegExp(`${LABEL_START}(${BARE_NAME_LABELS}|${INDIC_PARTY_LABELS})${LABEL_END}${NL_COLON_SEP}(${NL_RUN1})`, 'giu');
+const NL_NAME_AFTER_RELATION = new RegExp(`${LABEL_START}(${RELATION_WORDS})${LABEL_END}\\s*[:=]\\s*(${NL_RUN1})`, 'giu');
+const NL_NAME_BEFORE_RELATION_CELL = new RegExp(`(^|\\|[ ]*)(${NL_RUN1})(\\s*\\|\\s*(?:${RELATION_WORDS})${LABEL_END})`, 'gimu');
+
+function redactNonLatinNamePositions(segment, swap) {
+  const mask = run => swap('NAME', 'DIRECT_IDENTIFIER_PERSON_NAME', run);
+  const afterLabel = (match, _label, colonRun, spaceRun) => { const run = colonRun ?? spaceRun; return match.slice(0, match.length - run.length) + mask(run); };
+  let out = segment.replace(NL_NAME_AFTER_LABEL, afterLabel);
+  out = out.replace(NL_NAME_AFTER_BARE_LABEL, (match, _label, run) => match.slice(0, match.length - run.length) + mask(run));
+  out = out.replace(NL_NAME_AFTER_RELATION, (match, _label, run) => match.slice(0, match.length - run.length) + mask(run));
+  return out.replace(NL_NAME_BEFORE_RELATION_CELL, (_match, cellStart, run, tail) => cellStart + mask(run) + tail);
+}
+
 function redactText(value, state) {
   value = joinIdentifierCopula(value);
   rejectTabTables(value);
@@ -1879,7 +1911,8 @@ function redactText(value, state) {
     ? outsideTokens(outsideTokens(withoutLegacy, segment => redactHonorificNames(segment, swap, state.known)), segment => redactRoleNames(segment, swap))
     : withoutLegacy;
   const known = redactKnownIdentifiers(roled, state.known, swap);
-  const lined = redactLineStructures(known, swap);
+  const nonLatin = outsideTokens(known, segment => redactNonLatinNamePositions(segment, swap));
+  const lined = redactLineStructures(nonLatin, swap);
   const labelled = absorbAddressTails(outsideTokens(lined, segment => redactSegment(segment, state, reasons)));
   // Unlabelled addresses run after labelled ones, so a labelled address keeps its own tail rule; a second pass lets a
   // masked phone line after an unlabelled address go too.
@@ -1894,13 +1927,13 @@ function redactText(value, state) {
 // dates of birth, phones and emails would store them raw. `regate: true` is for text that already went through this gate
 // (stored pages, clauses): only then may gate-minted placeholders appear in the input. Raw input that carries
 // placeholder or legacy-token syntax is refused, so it cannot split a credential or phone across a fake token.
-export function sanitizeEvidenceTextForStorage(text, { maxBytes = 4_000, knownIdentifiers, regate = false } = {}) {
+export function sanitizeEvidenceTextForStorage(text, { maxBytes = 4_000, knownIdentifiers, regate = false, bareNames = false } = {}) {
   if (typeof text !== 'string' || text.trim() === '') fail('PRIVACY_GATE_MALFORMED', 'Evidence text must be non-empty text.');
   if (knownIdentifiers === undefined || knownIdentifiers === null) fail('PRIVACY_GATE_MALFORMED', 'Storage text needs its known identifiers list (empty when none).');
   if (regate !== true && HAS_TOKEN.test(normalizeText(text))) fail('RESTRICTED_EVIDENCE', 'Restricted evidence cannot be sent to a model.');
   if (!Number.isInteger(maxBytes) || maxBytes <= 0 || maxBytes > 16_000) fail('PRIVACY_GATE_MALFORMED', 'Storage text byte limit is invalid.');
   if (Buffer.byteLength(text, 'utf8') > 64_000) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its intake byte limit.');
-  const known = compileKnownIdentifiers(knownIdentifiers);
+  const known = compileKnownIdentifiers(knownIdentifiers, { bareNames });
   const redacted = redactText(text, createPlaceholderState(text, known));
   const excerpt = truncateUtf8(redacted.text, maxBytes);
   const reasonCodes = new Set(redacted.reasons);
@@ -1955,8 +1988,8 @@ function mintGated(text, { reasonCodeCount, inputBytes, placeholderCount }) {
  * EVIDENCE_SOURCE_LIMIT instead of being cut (a cut can split an identifier into an unrecognisable fragment).
  * `regate: true` is only for text read back from storage or derived from gated text.
  */
-export function gateText(text, { maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, knownIdentifiers, regate = false } = {}) {
-  const gated = sanitizeEvidenceTextForStorage(text, { maxBytes, knownIdentifiers, regate });
+export function gateText(text, { maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, knownIdentifiers, regate = false, bareNames = false } = {}) {
+  const gated = sanitizeEvidenceTextForStorage(text, { maxBytes, knownIdentifiers, regate, bareNames });
   if (gated.truncated) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its model byte limit.');
   return mintGated(gated.text, { reasonCodeCount: gated.reasonCodes.length, inputBytes: Buffer.byteLength(text, 'utf8') });
 }
@@ -1969,6 +2002,18 @@ const CIPHERTEXT = /\benc[0-9]\.[A-Za-z0-9_.-]{8,}/;
 const CHAT_TOKEN_SYNTAX = /\{\{\s*[A-Z][A-Z_]*_\d+\s*\}\}/;
 const LABELLED_PINCODE = /\b(pin\s?code|pin|postal\s+code|zip\s?code)(\s*[:=-]?\s*)([1-9]\d{2})\d{3}(?!\d)/giu;
 const TOKEN_KIND = { NAME: 'PERSON' };
+
+// WHY: a holding whose schedule gave no printed member may still print a dependent the gate cannot know, so its own-PDF text is not sent (A-F1 step 3).
+// The household loader marks its list with the count of such holdings; `gateTextForHousehold(..., { documentText: true })` refuses when the count is not
+// exactly 0. An unmarked list counts as unknown and refuses too (fail closed). The mark is a non-enumerable symbol, so it cannot leak into a log or prompt.
+const UNREAD_HOLDINGS = Symbol('knowvia.householdIdentifiers.unreadHoldings');
+// True unless the list is marked with exactly 0 unread holdings: an unmarked list counts as unread (fail closed).
+export function hasUnreadHoldings(entries) { return entries?.[UNREAD_HOLDINGS] !== 0; }
+export function markHouseholdIdentifiers(entries, { unreadHoldings } = {}) {
+  if (!Array.isArray(entries) || !Number.isInteger(unreadHoldings) || unreadHoldings < 0) fail('PRIVACY_GATE_MALFORMED', 'Household identifiers need an entry list and an unread-holding count.');
+  Object.defineProperty(entries, UNREAD_HOLDINGS, { value: unreadHoldings, enumerable: false, writable: false, configurable: false });
+  return entries;
+}
 
 // T2c: one token scope per chat turn. Every model-bound slot of a turn (question, facts, checks, passages, history) is gated in its
 // own call; without a scope each call numbers its tokens from 1, so a doctor in a passage and a member in the question could both be
@@ -2012,8 +2057,9 @@ export function hasUnresolvedPlaceholder(text, { tokenScope = null } = {}) {
   return LEFTOVER_CHAT_TOKEN.test(folded) || LEFTOVER_UPPER_TOKEN.test(folded) || LEFTOVER_BRACKET_TOKEN.test(folded) || HAS_TOKEN.test(folded);
 }
 
-export async function gateTextForHousehold(text, { householdId, loadKnownIdentifiers, maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, tokenScope = null } = {}) {
+export async function gateTextForHousehold(text, { householdId, loadKnownIdentifiers, maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, tokenScope = null, documentText = false } = {}) {
   if (typeof text !== 'string' || text.trim() === '') fail('PRIVACY_GATE_MALFORMED', 'Evidence text must be non-empty text.');
+  if (documentText !== true && documentText !== false) fail('PRIVACY_GATE_MALFORMED', 'documentText must be true or false.');
   if (typeof householdId !== 'string' || householdId === '' || typeof loadKnownIdentifiers !== 'function') {
     fail('PRIVACY_GATE_MALFORMED', 'The household gate needs a household id and a known-identifier loader.');
   }
@@ -2023,6 +2069,7 @@ export async function gateTextForHousehold(text, { householdId, loadKnownIdentif
   if (HAS_TOKEN.test(normalised) || CHAT_TOKEN_SYNTAX.test(normalised)) fail('RESTRICTED_EVIDENCE', 'Restricted evidence cannot be sent to a model.');
   if (Buffer.byteLength(text, 'utf8') > 64_000) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its intake byte limit.');
   const entries = await loadKnownIdentifiers(householdId);
+  if (documentText === true && hasUnreadHoldings(entries)) fail('RESTRICTED_EVIDENCE', 'Document text cannot be sent while a policy\'s insured people are unread.');
   const known = compileKnownIdentifiers(entries, { bareNames: true });
   // A pincode keeps its first three digits (area, not address); the rest is masked before the address rules run.
   const prepared = text.replace(LABELLED_PINCODE, (_match, label, sep, prefix) => `${label}${sep}${prefix}XXX`);
