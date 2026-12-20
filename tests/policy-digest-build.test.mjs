@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { at, insert, later, seedWorld } from './support/postgres-fixtures.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { PolicyDigestRepository } from '../src/backend/repositories/policy-digest-repository.js';
 import { POLICY_DIGEST_JOB_KIND, digestBuildMaxUsd } from '../src/backend/services/policy-digest-service.js';
 import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
@@ -71,7 +72,7 @@ function stubGateway({ onCall = null, fail = () => false, cost = 0.01, reply = r
   };
 }
 
-async function world(t, { env = {}, gateway = {}, texts = PAGES, grant = true, clauses = [], fact = false, holdingId = null, gemini = false } = {}) {
+async function world(t, { env = {}, gateway = {}, texts = PAGES, grant = true, clauses = [], fact = false, holdingId = null, gemini = false, printed = true } = {}) {
   const fresh = await freshDatabase(t);
   const { db, handle } = fresh;
   const a = await seedWorld(handle.pool, 'a');
@@ -82,6 +83,11 @@ async function world(t, { env = {}, gateway = {}, texts = PAGES, grant = true, c
   const holding = holdingId ? await insert(handle.pool, 'policy_holdings', { id: holdingId, household_id: a.household, policy_id: a.policy, document_id: a.document })
     : await services.policyHoldings.create({ householdId: a.household, adultId: a.adult, documentId: a.document, kind: 'retail_health', policyId: a.policy });
   await handle.pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holding.id]);
+  // A read household: the holding has one printed member, so the privacy gate does not refuse its own-PDF text (A-F1 #655).
+  if (printed) {
+    await new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto }).replaceRead({ householdId: a.household, holdingId: holding.id, documentId: a.document, consentGrantId: a.consent,
+      members: [{ rowKey: 'row-0', printedName: 'OWNER PLACEHOLDER', relationPrinted: 'self', listedConditions: null, insuredSince: null, page: 1, blockIndex: 0 }] });
+  }
   a.chatGrant = 'cr-a';
   if (grant) {
     await insert(handle.pool, 'consent_grants', { id: a.chatGrant, household_id: a.household, subject_adult_id: a.adult, purpose: 'coverage_reconstruction' });
@@ -386,6 +392,16 @@ test('data minimisation: no name, policy number or premium reaches the model; cl
   assert.ok(sent.includes('{{PERSON_1}}'), 'a known name is tokenised, not dropped');
   assert.ok(sent.includes('"source":"own_pdf"'));
   assert.ok(sent.includes(FACT_QUOTE.slice(0, 40)), 'an own fact travels as its printed quote');
+});
+
+test('Q3 (A-F1): a holding with no printed member sends no own-document text to the digest model, and insurer text still goes', opts, async t => {
+  const own = 'The cataract waiting period is 24 months and the initial waiting period is 30 days for all insured persons.';
+  const unread = await make(t, { clauses: [own], printed: false });
+  await unread.queue();
+  await unread.run();
+  const unreadSent = JSON.stringify(unread.stub.calls);
+  assert.ok(unreadSent.includes('Initial waiting is 30 days'), 'insurer wording still goes to the model');
+  assert.ok(!unreadSent.includes('cataract waiting period is 24 months') && !unreadSent.includes('"source":"own_pdf"'), 'own-document text is refused for an unread holding');
 });
 
 test('gate tokens are restored and quotes are verified on the UNGATED text', opts, async t => {

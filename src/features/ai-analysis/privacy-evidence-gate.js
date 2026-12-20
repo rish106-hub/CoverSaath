@@ -2003,6 +2003,8 @@ const TOKEN_KIND = { NAME: 'PERSON' };
 // The household loader marks its list with the count of such holdings; `gateTextForHousehold(..., { documentText: true })` refuses when the count is not
 // exactly 0. An unmarked list counts as unknown and refuses too (fail closed). The mark is a non-enumerable symbol, so it cannot leak into a log or prompt.
 const UNREAD_HOLDINGS = Symbol('knowvia.householdIdentifiers.unreadHoldings');
+// True unless the list is marked with exactly 0 unread holdings: an unmarked list counts as unread (fail closed).
+export function hasUnreadHoldings(entries) { return entries?.[UNREAD_HOLDINGS] !== 0; }
 export function markHouseholdIdentifiers(entries, { unreadHoldings } = {}) {
   if (!Array.isArray(entries) || !Number.isInteger(unreadHoldings) || unreadHoldings < 0) fail('PRIVACY_GATE_MALFORMED', 'Household identifiers need an entry list and an unread-holding count.');
   Object.defineProperty(entries, UNREAD_HOLDINGS, { value: unreadHoldings, enumerable: false, writable: false, configurable: false });
@@ -2063,7 +2065,7 @@ export async function gateTextForHousehold(text, { householdId, loadKnownIdentif
   if (HAS_TOKEN.test(normalised) || CHAT_TOKEN_SYNTAX.test(normalised)) fail('RESTRICTED_EVIDENCE', 'Restricted evidence cannot be sent to a model.');
   if (Buffer.byteLength(text, 'utf8') > 64_000) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its intake byte limit.');
   const entries = await loadKnownIdentifiers(householdId);
-  if (documentText === true && entries?.[UNREAD_HOLDINGS] !== 0) fail('RESTRICTED_EVIDENCE', 'Document text cannot be sent while a policy\'s insured people are unread.');
+  if (documentText === true && hasUnreadHoldings(entries)) fail('RESTRICTED_EVIDENCE', 'Document text cannot be sent while a policy\'s insured people are unread.');
   const known = compileKnownIdentifiers(entries, { bareNames: true });
   // A pincode keeps its first three digits (area, not address); the rest is masked before the address rules run.
   const prepared = text.replace(LABELLED_PINCODE, (_match, label, sep, prefix) => `${label}${sep}${prefix}XXX`);

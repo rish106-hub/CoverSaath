@@ -6,7 +6,7 @@ import { turnOutcome } from './chat-turn-outcome.js';
 import { createSharedWindowLimiter } from './shared-window-limiter.js';
 import { ANALYTICS_EVENTS } from '../../contracts/analytics-events.js';
 import { CHAT_INTENTS, CHAT_SCHEMA_FIELDS, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_TASK } from '../../features/ai-analysis/gateway-contract.js';
-import { createChatTokenScope, gateText, gateTextForHousehold, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
+import { createChatTokenScope, gateText, gateTextForHousehold, hasUnreadHoldings, hasUnresolvedPlaceholder, sealModelInput } from '../../features/ai-analysis/privacy-evidence-gate.js';
 import { NOT_FOUND_TEXT, PROVIDER_UNAVAILABLE_TEXT, buildDeterministicAnswer, topicName } from '../../features/insurance-rules/chat-answer.js';
 import { stripIdentifiers } from '../../features/insurance-rules/identifier-strip.js';
 import { foldIndicDigits } from '../../features/insurance-rules/indic-digits.js';
@@ -797,7 +797,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     if (pedContext?.lines?.length > 0) {
       for (const line of pedContext.lines) {
         const tokenised = resolveMembers(String(line.text ?? ''), members).tokenised.replace(/\s+/g, ' ').trim().slice(0, 260);
-        if (tokenised) rawHints.push({ kind: 'gated', text: tokenised });
+        if (tokenised) rawHints.push({ kind: 'gated', text: tokenised, documentText: true });
       }
     }
     for (const passage of (passages ?? []).slice(0, 5)) {
@@ -946,7 +946,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       aliasToFact.set(key, { fact, checkFactIds, text: value });
       slots.push({ fact_id: key, label: gateText(label, { knownIdentifiers: [] }), value: (await gateTextForHousehold(value, { householdId, loadKnownIdentifiers: loader, tokenScope })).gated });
     };
+    // WHY: a holding with no printed member may still print a dependent the gate cannot know, so text read from the household's own document
+    // (text facts, stored own_pdf chunks) is not sent; typed facts (money, days, dates) carry no name and stay.
+    const unread = hasUnreadHoldings(await loader());
     for (const fact of relevant.slice(0, MAX_FACTS_TO_MODEL)) {
+      if (unread && fact.entry.type === 'text') continue;
       const value = formatFactValue(fact.entry.type, fact.value);
       // The model is told, in the label, that a reading from the household's own document is not confirmed.
       if (value !== null) {
@@ -975,10 +979,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         slots.push({ fact_id: key, label: gateText(`${baseLabel}${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gated });
         continue;
       }
+      if (unread && passage.scope === 'own_pdf') continue;
+      // Chunks embedded under gate v16 may still hold printed names; masking them again at read closes that without a migration.
       // Stored passages were redacted at write time; their tokens are renamed so they never rehydrate as this question's people.
       const text = passage.text.replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}');
       aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
-      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: [] }) });
+      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: await loader() }) });
     }
     const historyGated = [];
     for (const turn of history) {

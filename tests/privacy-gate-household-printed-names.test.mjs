@@ -454,6 +454,102 @@ test('R12: own-PDF passage reaches the model request masked with a read househol
 });
 
 // ---------------------------------------------------------------------------
+// Q1-Q4 (fix round 3): stored memory chunks, text facts, PED hints and digest own text follow the unread-holdings rule
+// ---------------------------------------------------------------------------
+const storedChunk = (text, scope = 'own_pdf') => ({ id: 'chunk-q1', scope, sourceRef: 'clause:q1', holdingId: 'holding-quality', sourceDocumentId: 'doc-quality', page: 1, text, score: 0.9 });
+const citingAgent = (sent, answerFor) => settings => ({
+  async generate({ prompt }) {
+    sent.push(`${settings.instructions}\n${prompt}`);
+    const facts = parseRenderedReference(prompt).payload.facts ?? [];
+    if (/canonical_question/.test(String(settings.instructions))) return { output: { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] }, totalUsage: { inputTokens: 40, outputTokens: 10 } };
+    const first = facts.find(fact => /^Policy passage/.test(fact.label)) ?? facts[0];
+    if (!first) return { output: { status: 'unknown', headline: 'Not in documents.', answer: 'The documents do not mention this.', member: null, evidence: [], factsUsed: [] }, totalUsage: { inputTokens: 90, outputTokens: 20 } };
+    return { output: { status: 'extracted_unverified', headline: 'Wording check.', member: null, evidence: [], answer: answerFor(first), factsUsed: [first.fact_id] }, totalUsage: { inputTokens: 90, outputTokens: 20 } };
+  },
+});
+const quotingFirst = fact => `It says: "${String(fact.value).replace(/\s+/g, ' ').slice(0, 160)}"`;
+
+async function askStored({ unreadHoldings, chunk, known = [], question, answerFor = quotingFirst, ownFacts, ownClauses = [] }) {
+  const sent = [];
+  const chat = createOfflineChat({
+    mode: 'cite_own', env: { ...MODEL_ENV, CHAT_ROUTER_ENABLED: 'true' }, sent, agent: citingAgent(sent, answerFor), ownClauses, ...(ownFacts ? { ownFacts } : {}),
+    knownIdentifiers: known, unreadHoldings, storedChunks: chunk ? [chunk] : null,
+  });
+  const res = await chat.ask(question);
+  return { sent, res };
+}
+
+test('Q1a: a stored own_pdf passage is not sent while a holding is unread, and is sent when every holding has a printed member', async () => {
+  const text = 'Co-payment of 20% applies to every claim under this plan.';
+  const unread = await askStored({ unreadHoldings: 1, chunk: storedChunk(text), question: 'What is my co-payment?' });
+  assert.ok(unread.sent.every(request => !request.includes('Co-payment of 20%')), 'unread: the stored passage text is in no model request');
+  const read = await askStored({ unreadHoldings: 0, chunk: storedChunk(text), question: 'What is my co-payment?' });
+  assert.ok(read.sent.some(request => request.includes('Co-payment of 20%')), 'read: the stored passage reaches the model, so the row is not vacuous');
+});
+
+test('Q1b: a printed name inside a stored chunk written under an older gate is masked again at read time', async () => {
+  const known = [{ kind: 'NAME', value: 'Kavya Rao' }];
+  const text = 'Kavya Rao has asthma and a waiting period applies.';
+  const { sent } = await askStored({ unreadHoldings: 0, chunk: storedChunk(text), known, question: 'Does the waiting period apply for asthma?' });
+  assert.ok(sent.some(request => request.includes('asthma')), 'the passage reaches the model');
+  assert.ok(sent.every(request => !request.includes('Kavya')), 'the printed name is masked');
+  // Q1d: the old call (no known identifiers at read) would have kept the name, so this row tests the change.
+  assert.ok(gateText(text, { regate: true, knownIdentifiers: [] }).text.includes('Kavya'));
+  assert.ok(!gateText(text, { regate: true, knownIdentifiers: known }).text.includes('Kavya'));
+});
+
+test('Q1c: tokens already inside a stored chunk become PASSAGE_ tokens once and are never rehydrated as a person', async () => {
+  const known = [{ kind: 'NAME', value: 'Ravi Verma' }];
+  const chunk = storedChunk('Claim for {{NAME_1}} at {{PHONE_1}} was settled within the waiting period.');
+  const answerFor = () => 'It says: "Claim for {{PASSAGE_NAME_1}} at {{PASSAGE_PHONE_1}} was settled" for {{PERSON_1}}.';
+  const { sent, res } = await askStored({ unreadHoldings: 0, chunk, known, question: 'Was the claim of Ravi Verma settled within the waiting period?', answerFor });
+  const request = sent.find(item => item.includes('PASSAGE_NAME_1'));
+  assert.ok(request, 'the passage reaches the model');
+  assert.equal(request.split('{{PASSAGE_NAME_1}}').length - 1, 1, 'one PASSAGE_NAME_1 in the request');
+  assert.equal(request.split('{{PASSAGE_PHONE_1}}').length - 1, 1, 'one PASSAGE_PHONE_1 in the request');
+  assert.ok(!/\{\{PERSON_[2-9]\}\}/.test(request), 'no extra person token minted for the passage');
+  assert.ok(request.includes('{{PERSON_1}}'), 'the question member is {{PERSON_1}}');
+  // The release check treats a PASSAGE_ token left in a model reply as unresolved, so the reply is refused and the code answer stands. Either way no
+  // passage token is turned into a person, and none reaches the user.
+  assert.equal(res.answer.answer_source, 'deterministic', 'path: model reply refused by the release check, code-answer fallback');
+  assert.ok(!/\{\{[^}]*\}\}/.test(res.answer.answer) && !res.answer.answer.includes('PASSAGE_'), 'no token in the shown answer');
+});
+
+test('Q2: while a holding is unread a text fact is not sent and a money fact is; with every holding read both are sent', async () => {
+  const facts = [{ factKey: 'sum_insured', value: { amountMinor: 123_400_000 } }, { factKey: 'clause_exclusion', value: { text: 'Cosmetic surgery is excluded under this plan.' } }];
+  // A stored passage makes the turn a model turn; the facts ride in the same request.
+  const chunk = storedChunk('Co-payment of 20% applies to every claim under this plan.');
+  const question = 'What is my co-payment?';
+  const unread = await askStored({ unreadHoldings: 1, chunk, question, ownFacts: facts });
+  const read = await askStored({ unreadHoldings: 0, chunk, question, ownFacts: facts });
+  const has = (sent, needle) => sent.some(request => request.includes(needle));
+  assert.ok(has(read.sent, 'INR 12,34,000'), 'read: the money fact is sent');
+  assert.ok(has(read.sent, 'Cosmetic surgery'), 'read: the text fact is sent');
+  assert.ok(has(unread.sent, 'INR 12,34,000'), 'unread: the money fact is still sent');
+  assert.ok(!has(unread.sent, 'Cosmetic surgery'), 'unread: the text fact is not sent');
+  assert.ok(has(unread.sent, question), 'unread: the question is still sent');
+});
+
+test('Q4: the PED line reaches the clarify request only when every holding has a printed member', async () => {
+  const pedFlags = { ...CLARIFY_FLAGS, CHAT_PED_CONTEXT_ENABLED: 'true' };
+  const hintsFor = async unreadHoldings => {
+    const sent = [];
+    const chat = createOfflineChat({
+      mode: 'unknown', env: pedFlags, family: true, pedFamily: true, agent: clarifyAgent({ sent }),
+      knownIdentifiers: [{ kind: 'NAME', value: 'Ravi Verma' }], unreadHoldings,
+    });
+    await chat.ask('Is Sunita knee surgery related to her diabetes covered?');
+    const call = sent.find(item => item.id === 'knowvia-chat_clarify');
+    return call ? parseRenderedReference(call.prompt).payload.context_hints.map(hint => hint.text) : null;
+  };
+  const read = await hintsFor(0);
+  assert.ok(read.some(text => text.includes('PED wait 1095 days')), 'read: the PED line is a hint, so the row is not vacuous');
+  const unread = await hintsFor(1);
+  assert.ok(Array.isArray(unread), 'chat_clarify still runs');
+  assert.ok(unread.every(text => !text.includes('PED wait 1095 days') && !text.includes('Diabetes')), 'unread: the PED line is in no clarify request');
+});
+
+// ---------------------------------------------------------------------------
 // D1-D3: the real loader on a real database
 // ---------------------------------------------------------------------------
 const opts = postgresTestOptions();
