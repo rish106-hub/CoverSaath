@@ -185,6 +185,8 @@ function tierAPort(row) {
 function tierBPort(row, house) {
   const covers = Object.fromEntries(row.covers.map(cover => [holdingId(row, cover), {
     kind: ANSWER_KIND[cover.kind], cashlessHere: cover.cashlessHere, siLeftInr: cover.siLeftInr, ...(cover.cbOnClaim ? { cbOnClaim: cover.cbOnClaim } : {}),
+    // chatAnswersOf now passes the stored govt primary answer on; the stub mirrors that shape.
+    ...(cover.primary === true ? { primary: true } : {}),
   }]));
   const answers = {
     covers,

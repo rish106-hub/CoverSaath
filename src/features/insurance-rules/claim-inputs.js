@@ -361,7 +361,7 @@ export function buildScenario({ asOf, eventMemberId, eventCategory = null, hospi
  * cover the route can use has an answer for that ref, that ref is the turn's hospital and each cover's cashless answer for it is passed on.
  * With 0 refs, 2+ refs or a cover missing the ref, no cover gets a cashless answer and `hospitalRef` is null.
  * Same input shapes as buildScenario. Pure.
- * @returns {{ covers: Object<string, { kind?: string, cashlessHere?: boolean, siLeftInr?: number, cbOnClaim?: string }>,
+ * @returns {{ covers: Object<string, { kind?: string, cashlessHere?: boolean, siLeftInr?: number, cbOnClaim?: string, primary?: boolean }>,
  *   household: { cashComfortInr?: number, priority?: string, groupExitWithinMonths?: number }, hospitalRef: string|null }}
  */
 export function chatAnswersOf({ asOf, holdings = [], household = {} } = {}) {
@@ -380,6 +380,8 @@ export function chatAnswersOf({ asOf, holdings = [], household = {} } = {}) {
       if (Number.isInteger(built.siLeftInr)) cover.siLeftInr = built.siLeftInr;
       if (built.cbOnClaim !== null) cover.cbOnClaim = built.cbOnClaim;
       if (hospitalRef && sink.provenance[`${holding.id}.cashlessHere`] === 'user_stated') cover.cashlessHere = built.cashlessHere;
+      // Only a govt scheme has a primary answer; a never-asked (null) answer is left out so the chat adapter keeps its default of not primary.
+      if (ENGINE_KIND_OF[holding.kind] === 'govt' && typeof holding.claimPrimary === 'boolean') cover.primary = holding.claimPrimary;
     }
     covers[holding.id] = cover;
   }

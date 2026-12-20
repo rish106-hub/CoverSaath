@@ -383,3 +383,17 @@ test('G2 F2: a first-person phrase never overrides an ambiguous name hit, a seco
   const named = run(withMessage(message, structuredClone(ASHA)));
   assert.equal(named.scenario.event.memberId, 'm-asha');
 });
+
+test('G2 F3: a govt cover answered primary reaches the engine cover; otherwise primary stays false', () => {
+  const build = (primary, kind = 'govt_scheme') => {
+    const input = baseInput();
+    input.answers.covers['h-group'] = { kind, cashlessHere: true, siLeftInr: 400000, cbOnClaim: 'kept', ...(primary === undefined ? {} : { primary }) };
+    const out = run(input);
+    assert.equal(out.kind, 'scenario', JSON.stringify(out.missing));
+    return out.scenario.covers.find((cover) => cover.id === 'h-group');
+  };
+  assert.equal(build(true).primary, true);
+  assert.equal(build(undefined).primary, false);
+  assert.equal(build(false).primary, false);
+  assert.equal(build(true, 'group_health').primary, false);
+});

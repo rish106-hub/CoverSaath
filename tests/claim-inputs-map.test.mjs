@@ -484,3 +484,19 @@ test('R19 chatAnswersOf: a stale SI-left answer (before the policy year started)
 test('R19 chatAnswersOf: the group exit is passed only with a group cover; an unknown band or priority is left out', () => {
   assert.deepEqual(chat([holding()], { answers: { claim_group_exit: 'months_6', claim_priority: 'cheapest', claim_cash_comfort: 'lots' } }).household, {});
 });
+
+// G2 F3: the stored govt-scheme primary answer reaches the chat card input; it is passed only for a govt cover and only when it is a boolean.
+test('G2 F3 chatAnswersOf: govt cover with claimPrimary true -> primary true', () => {
+  const out = chat([holding({ kind: 'govt_scheme', claimPrimary: true })]);
+  assert.equal(out.covers.h1.primary, true);
+});
+
+test('G2 F3 chatAnswersOf: govt cover never asked (null) -> no primary key', () => {
+  const out = chat([holding({ kind: 'govt_scheme', claimPrimary: null })]);
+  assert.equal('primary' in out.covers.h1, false);
+});
+
+test('G2 F3 chatAnswersOf: retail cover with claimPrimary true -> no primary key', () => {
+  const out = chat([holding({ kind: 'retail_health', claimPrimary: true })]);
+  assert.equal('primary' in out.covers.h1, false);
+});

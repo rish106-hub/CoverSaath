@@ -315,6 +315,7 @@ export function buildClaimRouteScenario({
     covers.push({
       id: holdingId,
       kind,
+      primary: kind === 'govt' && cover.primary === true,
       memberIds: onCover,
       sumInsuredInr,
       siLeftInr,
