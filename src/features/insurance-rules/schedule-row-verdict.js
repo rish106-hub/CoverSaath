@@ -27,7 +27,8 @@ export function scheduleNotCoveredRow({ topic, clauses } = {}) {
   // then the value up to the next "|" cell or the line end. Text between the label and the separator ("Cumulative Bonus Super: Opted") is captured as `extra`.
   const cell = new RegExp(`(?:^|\\|)\\s*(${labels.join('|')})\\b([^:|]*?)\\s*(?::|\\s-\\s)\\s*([^|]*)`, 'gi');
   // A numbered schedule table row: serial number, label and value in three cells.
-  const serialRow = new RegExp(`^\\d{1,3}\\s*\\|\\s*(${labels.join('|')})\\s*\\|(.*)$`, 'i');
+  // Round 4 (C05): the serial may be a dotted sub-item number ("9.9", "1.2.3"); at most three levels.
+  const serialRow = new RegExp(`^\\d{1,3}(?:\\.\\d{1,3}){0,2}\\s*\\|\\s*(${labels.join('|')})\\s*\\|(.*)$`, 'i');
   let hit = null;
   const makeHit = (label, value, line, clause, page) => ({
     verdict: 'not_covered',
@@ -63,7 +64,8 @@ export function scheduleNotCoveredRow({ topic, clauses } = {}) {
         // Round 3 (C05): a wording benefit-table row ("<n> | Cumulative Bonus Benefit: 10% / 25% of the base Sum Insured for each claim-free year | Section 4")
         // describes the product rule, not this person's value. Skipped (no hit, no refusal) only when all three hold: words after the label, a value of 6 or
         // more words, and a last cell that is only a section reference.
-        if (extra && value.split(' ').length >= 6 && /^\|\s*section\s+[0-9ivxlc.]+\s*$/i.test(rest)) continue;
+        // Round 4 (C05): the section reference may be a lettered dotted number with a trailing dot ("Section C.1.4.").
+        if (extra && value.split(' ').length >= 6 && /^\|\s*section\s+[a-z0-9]{1,3}(?:\.[a-z0-9]{1,3})*\.?\s*$/i.test(rest)) continue;
         // A different label that merely starts with the bonus label ("Cumulative Bonus Super: Opted") may sit beside a "Not Covered" row: two readings, no hit.
         if (extra) return null;
         // After the value only the line end or a next "Label: value" cell may follow; a bare cell ("| 50%") is an unread value of the same row.
