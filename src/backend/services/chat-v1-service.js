@@ -1930,7 +1930,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
             }
             let model = null;
-            let providerDown = false;
             let text; let answerSource; let usedFacts; let assistantMeta; let sources; let status; let factIds; let guarded;
             if (digestAnswer) {
               ({ text, status, sources, usedFacts, factIds, guarded, assistantMeta, answerSource } = digestAnswer);
@@ -2361,11 +2360,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
               }
               // #701: the provider was down and the turn would show the not-found text. That text is false (the model never read the documents),
-              // so code shows the honest retry text. A turn that made no model call and had no failed digest call (a real not-found) is unchanged.
-              const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : model === null ? digestErrorClass : undefined;
-              if (status === 'unknown' && declineKind === null && PROVIDER_DOWN_CLASSES.includes(providerDownClass)) {
-                providerDown = true;
-                clarifications = null; sources = []; usedFacts = [];
+              // so code shows the honest retry text. A turn whose model call did not fail (a real not-found), a code memory answer and a code checklist ask are unchanged.
+              const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : undefined;
+              if (status === 'unknown' && declineKind === null && memoryAnswer === null && clarifyResult?.source !== 'checklist' && PROVIDER_DOWN_CLASSES.includes(providerDownClass)) {
+                clarifications = null; sources = []; usedFacts = []; factIds = [];
                 guarded = guardTurnAnswer({ ...guardTurn, status, text: PROVIDER_UNAVAILABLE_TEXT, headline: null, verdictLead: false, claimNote: false, caseQuestion: false, wording: [], facts: [], actions: [], codeRuleId: null, ruleResults: [], conditions: [], choices: [], clarifications: null }, { contacts: {} });
                 text = guarded.card.answer;
                 assistantMeta = { ...assistantMeta, modelStatus: 'provider_failure', modelErrorClass: providerDownClass };
@@ -2390,7 +2388,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const pedTraced = pedContext !== null && pedContext.lines.length > 0 && !digestAnswer;
             const memberTraceIds = [...new Set([...resolved.hits.map(hit => hit.memberId), memberPrefix?.id, ...candidateIds, ...(pedTraced ? pedContext.trace.memberIds : [])].filter(id => typeof id === 'string'))].map(id => `member:${id}`);
             // S5a: how the turn ended, stored with it (migration 080). A digest answer ran no fallback model, so its model result is ignored.
-            const outcome = turnOutcome({ declineKind, guardReleased: guarded?.released !== false, model: digestAnswer ? null : model ?? (providerDown ? { failed: 'provider_failure' } : null), modelStatus: assistantMeta.modelStatus, status });
+            const outcome = turnOutcome({ declineKind, guardReleased: guarded?.released !== false, model: digestAnswer ? null : model, modelStatus: assistantMeta.modelStatus, status });
             const cardVerdict = ANSWER_CARD_VERDICTS.includes(guarded?.card?.verdict) ? guarded.card.verdict : 'unknown';
             state.committing = true;
             const stored = await chatRepository.appendExchange({
