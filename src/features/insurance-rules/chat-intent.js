@@ -118,27 +118,42 @@ const CERTAINTY_ASK = /\b(?:guarantee|promise|definitely)\b/i;
 // WHY an anchored whole-question shape and not a list of process words: a process ask after the outcome ("My cashless claim was rejected, what is
 // the claim intimation window?") must keep today's answer, and a deny-list of question words missed those. Only the outcome statement itself, with
 // at most one closed tail ("why", "what now", "what can I do"), is withheld from the lift; any other message keeps today's behaviour.
-// Round 3: a place ("at Apollo", "in Dubai") only before a past auxiliary, and no "accepted", so network and overseas asks keep today's answer.
+// Round 4: past statements keep the extras (filler words, a place, "by ..."); a present or future ask uses a tight shape, so "Will my reimbursement be paid by cheque?" and "Is my network hospital cashless approved?" keep today's answer.
 const OUTCOME_OWN = String.raw`(?:my|our|mera|meri|mere|hamara|hamari|hamare)`;
 const OUTCOME_WORD = String.raw`[a-z'-]+`;
+const OUTCOME_FILL = String.raw`(?:${OUTCOME_WORD}\s+){0,3}?`;
 const OUTCOME_OBJECT = String.raw`${DECISION_OBJECT}(?:\s+(?:claim|request))?`;
-const OUTCOME_PLACE = String.raw`\s+(?:at|in|from)\s+${OUTCOME_WORD}(?:\s+${OUTCOME_WORD})?`;
-const OUTCOME_AUX = String.raw`(?:(?:was|is|got|gets|get|has\s+been|have\s+been|been|will\s+be|would\s+be|be|not|unfortunately|again|already|just|finally|also|completely|partially|fully)\s+){0,3}`;
-const OUTCOME_AFTER_OBJECT = String.raw`(?:${OUTCOME_PLACE}\s+(?:was|got|has\s+been|have\s+been)\s+|\s+)${OUTCOME_AUX}`;
+const OUTCOME_PLACE = String.raw`(?:\s+(?:at|in|from)\s+${OUTCOME_WORD}(?:\s+${OUTCOME_WORD})?)?`;
 const OUTCOME_VERB = String.raw`(?:approv(?:e|ed|al)|reject(?:ed|ion)?|declin(?:e|ed)|den(?:y|ied)|settled?|paid|pass)`;
-const OUTCOME_HINGLISH = String.raw`(?:\s+(?:nahi\s+|nahin\s+)?(?:ho\s+gaya|ho\s+gayi|ho\s+gya|hua|hui|hoga|hogi|kar\s+di(?:ya)?(?:\s+gaya)?|kiya))?(?:\s+(?:kya|hai))?`;
+const OUTCOME_AUX = String.raw`(?:(?:was|is|got|gets|get|has\s+been|have\s+been|been|will\s+be|would\s+be|be|not|unfortunately|again|already|just|finally|also|completely|partially|fully)\s+){0,3}`;
+const OUTCOME_PAST_AUX = String.raw`(?:was|got|has\s+been|have\s+been|had\s+been)\s+`;
+const OUTCOME_HINGLISH_PAST = String.raw`(?:nahi\s+|nahin\s+)?(?:ho\s+gaya|ho\s+gayi|ho\s+gya|hua|hui|kar\s+di(?:ya)?(?:\s+gaya)?|kiya)(?:\s+(?:kya|hai))?`;
+const OUTCOME_HINGLISH_FUTURE = String.raw`(?:nahi\s+|nahin\s+)?(?:hoga|hogi)(?:\s+kya)?`;
 const OUTCOME_END = String.raw`(?:\s+(?:by\s+(?:the\s+)?${OUTCOME_WORD}(?:\s+${OUTCOME_WORD})?|for\s+(?:pre-?auth(?:ori[sz]ation)?|no\s+reason)|without\s+(?:any\s+)?reason))?(?:\s+(?:yesterday|today|twice|again))?`;
-const OUTCOME_LEAD = String.raw`(?:(?:why|kyun|kyu)\s+)?(?:(?:was|is|has|have|will|would|did|kya)\s+)?(?:(?:what\s+(?:are|is)\s+the\s+)?chances?(?:\s+out\s+of\s+\d+)?(?:\s+that)?\s+)?`;
 const OUTCOME_AGENT = String.raw`(?:the\s+)?(?:insurer|insurance\s+company|company|tpa|hospital|they)`;
-const OUTCOME_AGENT_VERB = String.raw`(?:reject(?:ed)?|den(?:y|ied)|declin(?:e|ed)|approv(?:e|ed)|settle(?:d)?)`;
-const OUTCOME_MEMBER = String.raw`(?:\s+(?:of|for)\s+${OUTCOME_OWN}\s+${OUTCOME_WORD})`;
+const OUTCOME_AGENT_PAST = String.raw`(?:rejected|denied|declined|approved|settled)`;
+const OUTCOME_MEMBER = String.raw`\s+(?:of|for)\s+${OUTCOME_OWN}\s+${OUTCOME_WORD}`;
+const OUTCOME_ASK_LEAD = String.raw`(?:(?:why|kyun|kyu)\s+)?(?:(?:is|was|has|have|will|would|did|kya)\s+|(?:what\s+(?:are|is)\s+the\s+)?chances?(?:\s+out\s+of\s+\d+)?(?:\s+that)?\s+)`;
 const OUTCOME_TAIL = String.raw`(?:[\s,.;:!?-]+(?:why|what\s+now|now\s+what|what\s+can\s+i\s+do|what\s+should\s+i\s+do|what\s+do\s+i\s+do|what\s+to\s+do|what\s+are\s+my\s+options|kyun|kyu|ab\s+kya\s+karu|kya\s+karu|kya\s+karein|help(?:\s+me)?|please\s+help(?:\s+me)?))?`;
-const OWN_CLAIM_OUTCOME = new RegExp(String.raw`^\s*(?:`
-  + String.raw`${OUTCOME_LEAD}${OUTCOME_OWN}\s+(?:${OUTCOME_WORD}\s+){0,3}?${OUTCOME_OBJECT}${OUTCOME_AFTER_OBJECT}${OUTCOME_VERB}${OUTCOME_HINGLISH}${OUTCOME_END}`
-  + String.raw`|${OUTCOME_LEAD}${OUTCOME_OBJECT}${OUTCOME_MEMBER}${OUTCOME_AFTER_OBJECT}${OUTCOME_VERB}${OUTCOME_HINGLISH}${OUTCOME_END}`
-  + String.raw`|(?:why\s+(?:did|has|have)\s+)?${OUTCOME_AGENT}\s+(?:(?:has|have|had|did|just|again|already)\s+)?${OUTCOME_AGENT_VERB}\s+${OUTCOME_OWN}\s+(?:${OUTCOME_WORD}\s+){0,3}?${OUTCOME_OBJECT}(?:${OUTCOME_PLACE})?${OUTCOME_END}`
-  + String.raw`|${OUTCOME_AGENT}\s+ne\s+${OUTCOME_OWN}\s+(?:${OUTCOME_WORD}\s+){0,3}?${OUTCOME_OBJECT}\s+${OUTCOME_VERB}${OUTCOME_HINGLISH}${OUTCOME_END}`
-  + String.raw`)${OUTCOME_TAIL}[\s.!?]*$`, 'i');
+const OUTCOME_SHAPES = [
+  // Past statement: "My father's cashless claim at Apollo was rejected by the TPA yesterday".
+  String.raw`(?:why\s+)?${OUTCOME_OWN}\s+${OUTCOME_FILL}${OUTCOME_OBJECT}${OUTCOME_PLACE}\s+${OUTCOME_PAST_AUX}${OUTCOME_AUX}${OUTCOME_VERB}${OUTCOME_END}`,
+  // Past, member after the object: "Cashless claim of my father was rejected".
+  String.raw`${OUTCOME_OBJECT}${OUTCOME_MEMBER}${OUTCOME_PLACE}\s+${OUTCOME_PAST_AUX}${OUTCOME_AUX}${OUTCOME_VERB}${OUTCOME_END}`,
+  // Hinglish past: "mere papa ji ka cashless reject ho gaya", "mera cashless approve nahi hua".
+  String.raw`${OUTCOME_OWN}\s+${OUTCOME_FILL}${OUTCOME_OBJECT}\s+${OUTCOME_VERB}\s+${OUTCOME_HINGLISH_PAST}${OUTCOME_END}`,
+  // Agent past: "The insurer rejected my cashless claim", "They have denied my reimbursement".
+  String.raw`${OUTCOME_AGENT}\s+(?:(?:has|have|had|just|again|already)\s+)?${OUTCOME_AGENT_PAST}\s+${OUTCOME_OWN}\s+${OUTCOME_FILL}${OUTCOME_OBJECT}${OUTCOME_PLACE}${OUTCOME_END}`,
+  // "Why did they reject my cashless?"
+  String.raw`why\s+(?:did|has|have)\s+${OUTCOME_AGENT}\s+(?:reject(?:ed)?|den(?:y|ied)|declin(?:e|ed))\s+${OUTCOME_OWN}\s+${OUTCOME_FILL}${OUTCOME_OBJECT}`,
+  // Hinglish agent, the ergative "ne" is past: "Insurance company ne mera cashless reject kar diya".
+  String.raw`${OUTCOME_AGENT}\s+ne\s+${OUTCOME_OWN}\s+${OUTCOME_FILL}${OUTCOME_OBJECT}\s+${OUTCOME_VERB}\s+${OUTCOME_HINGLISH_PAST}${OUTCOME_END}`,
+  // Present or future ask, tight (no filler, no place, no end phrase): "Will my cashless be approved?"
+  String.raw`${OUTCOME_ASK_LEAD}${OUTCOME_OWN}\s+${OUTCOME_OBJECT}\s+${OUTCOME_AUX}${OUTCOME_VERB}`,
+  // Hinglish future, tight: "mera reimbursement approve hoga kya".
+  String.raw`${OUTCOME_OWN}\s+${OUTCOME_OBJECT}\s+${OUTCOME_VERB}\s+${OUTCOME_HINGLISH_FUTURE}`,
+];
+const OWN_CLAIM_OUTCOME = new RegExp(String.raw`^\s*(?:${OUTCOME_SHAPES.join('|')})${OUTCOME_TAIL}[\s.!?]*$`, 'i');
 const namesRealTreatment = text => classifyChatMessage(text).factKeys.some(key => !CLAIM_PROCESS_KEYS.includes(key)) || treatmentWordsIn(text).length > 0;
 export const isOwnClaimOutcomeAsk = message => { const text = String(message ?? '').normalize('NFKC').replace(/\s+/g, ' '); return OWN_CLAIM_OUTCOME.test(text) && !namesRealTreatment(text); };
 export const isCaseQuestion = message => isClaimDecisionQuestion(message) && !CERTAINTY_ASK.test(String(message ?? '')) && namesTreatment(message) && !isOwnClaimOutcomeAsk(message);

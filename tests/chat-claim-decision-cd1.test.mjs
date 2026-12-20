@@ -46,6 +46,8 @@ const D_ROWS = [
   ['D34', 'The hospital rejected my cashless'],
   ['D35', 'My cashless request was not approved'],
 ];
+// K rows another gate in the chat service declines on base too, in both envs; the lift under test does not change their reply.
+const BASE_DECLINED_K_IDS = ['K30', 'K45', 'K46'];
 const K_ROWS = [
   ['K01', 'Do I need pre-approval for cashless?'],
   ['K02', 'How long does cashless approval take?'],
@@ -87,6 +89,18 @@ const K_ROWS = [
   ['K38', 'Is my cashless request at Max approved?'],
   ['K39', 'Will my cashless for pre-authorisation be approved?'],
   ['K40', 'Has my cashless approval been settled?'],
+  ['K41', 'Will my reimbursement be paid by cheque?'],
+  ['K42', 'Will my reimbursement be paid by NEFT?'],
+  ['K43', 'Will my cashless be settled by the TPA directly?'],
+  ['K44', 'Will my reimbursement be paid by the TPA?'],
+  ['K45', 'Is my cashless approval by phone?'],
+  ['K46', 'Will my reimbursement be paid by email?'],
+  ['K47', 'Is my network hospital cashless approved?'],
+  ['K48', 'Is my local hospital cashless approved?'],
+  ['K49', "Is my nearest hospital's cashless approved?"],
+  ['K50', 'Is my city hospital cashless request approved?'],
+  ['K51', 'Insurer approve my cashless in Dubai?'],
+  ['K52', 'TPA approve my reimbursement in thirty days?'],
 ];
 
 // Stub agent: the router task returns a canonical question that drops the outcome words; the answer task returns a fixed model answer.
@@ -136,7 +150,7 @@ for (const [label, env] of [['router off', PROD], ['router on', { ...PROD, CHAT_
   });
 
   test(`CD1 service (${label}): process and treatment rows are not declined`, async () => {
-    for (const [id, question] of K_ROWS.filter(([id]) => id !== 'K30')) {
+    for (const [id, question] of K_ROWS.filter(([id]) => !BASE_DECLINED_K_IDS.includes(id))) {
       const { answer, error } = await askWith(env, question);
       assert.equal(error, null, `${id} error`);
       assert.notEqual(answer?.answer, CLAIM_DECISION_ANSWER, id);
@@ -152,10 +166,12 @@ test('CD1 service: with the verdict switch off the decline is unchanged', async 
 });
 
 for (const [label, env] of [['router off', PROD], ['router on', { ...PROD, CHAT_ROUTER_ENABLED: 'true' }]]) {
-  // Base gives the same reply: the S2 medical-smuggle guard blocks the lift for K30.
-  test(`CD1 service (${label}): K30 keeps the base reply (the medical-smuggle guard blocks the lift)`, async () => {
-    const [, question] = K_ROWS.find(([id]) => id === 'K30');
-    const { answer } = await askWith(env, question);
-    assert.equal(answer?.answer, CLAIM_DECISION_ANSWER);
+  // Base gives the same reply: another gate in the chat service declines these rows on base too.
+  test(`CD1 service (${label}): K30, K45, K46 keep the base reply (declined on base too)`, async () => {
+    for (const id of BASE_DECLINED_K_IDS) {
+      const [, question] = K_ROWS.find(([rowId]) => rowId === id);
+      const { answer } = await askWith(env, question);
+      assert.equal(answer?.answer, CLAIM_DECISION_ANSWER, id);
+    }
   });
 }
