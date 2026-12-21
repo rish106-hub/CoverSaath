@@ -2,8 +2,8 @@
 // people, opened here, server-side, from their sealed columns. It is handed to the gate's loader and nowhere else: no prompt builder, log
 // or response ever receives it. Bounded; a household over the bound fails closed (no model call is built without the list).
 // The names printed on the household's policies (holding_members, every state including not_on_policy) are opened here too, so a dependent
-// printed on a schedule is masked even when nobody declared them. The returned list carries the count of holdings with no printed member:
-// the gate refuses own-PDF text while that count is not 0 (see markHouseholdIdentifiers in the privacy gate).
+// printed on a schedule is masked even when nobody declared them. The returned list carries the ids of holdings with no printed member:
+// the gate refuses that holding's own-PDF text (or any own-PDF text when the caller names no holding) (see markHouseholdIdentifiers in the privacy gate).
 
 import { markHouseholdIdentifiers } from '../../features/ai-analysis/privacy-evidence-gate.js';
 
@@ -50,9 +50,9 @@ export function createHouseholdIdentifierLoader({ database, columnCrypto }) {
       // Same AAD as HoldingMemberRepository#dto (table.column.rowId).
       for (const row of printed) add('NAME', columnCrypto.openJson('holding_members', 'printed_name_enc', row.id, row.printed_name_enc));
       const printedHoldings = new Set(printed.map(row => row.holding_id));
-      const unreadHoldings = holdings.filter(row => !printedHoldings.has(row.id)).length;
+      const unreadHoldingIds = holdings.filter(row => !printedHoldings.has(row.id)).map(row => row.id);
       if (out.length > MAX) throw unavailable();
-      return markHouseholdIdentifiers(out, { unreadHoldings });
+      return markHouseholdIdentifiers(out, { unreadHoldings: unreadHoldingIds.length, unreadHoldingIds });
     } catch (error) {
       throw error?.code === 'KNOWN_IDENTIFIERS_UNAVAILABLE' ? error : unavailable();
     }

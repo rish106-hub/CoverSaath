@@ -13,7 +13,7 @@ import { createHouseholdIdentifierLoader } from '../src/backend/services/househo
 import { createMemoryService } from '../src/backend/services/memory-service.js';
 import { extractInsuredMembers } from '../src/features/policy-members/extract-members.js';
 import { flattenBlock } from '../src/features/ai-analysis/eval-extractor.js';
-import { createChatTokenScope, gateText, gateTextForHousehold, markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
+import { createChatTokenScope, gateText, gateTextForHousehold, isHoldingUnread, markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { createOfflineChat, MODEL_ENV } from '../scripts/lib/chat-quality-harness.mjs';
 
@@ -372,7 +372,7 @@ test('R11: keyword windows of every layout leak nothing and are refused when no 
 // ---------------------------------------------------------------------------
 // R8: memory embedding refuses own-PDF clauses of a holding with an unread schedule (stubs, no database)
 // ---------------------------------------------------------------------------
-async function embedWith(unreadHoldings, { withFact = true } = {}) {
+async function embedWith(unreadHoldings, { withFact = true, unreadHoldingIds = undefined } = {}) {
   const written = [];
   const gatewayCalls = [];
   const confirmedFact = { id: 'fact-1', factKey: 'sum_insured', tier: 'user_declaration', scopeKey: '', status: 'user_confirmed', value: { amountMinor: 100_000_000 }, alternatives: [], captureMethod: 'user', resolvesFactIds: [] };
@@ -397,7 +397,7 @@ async function embedWith(unreadHoldings, { withFact = true } = {}) {
       call: async () => { gatewayCalls.push(1); return { output: { status: 'ok', vectors: Array.from({ length: unreadHoldings === 0 && withFact ? 2 : 1 }, () => [0.1, 0.2]) }, metadata: { inputTokens: 4, model: 'stub-embed' } }; },
     },
     providerConsent: { resolve: async () => 'grant-embed', require: async () => {} },
-    loadKnownIdentifiers: async () => markHouseholdIdentifiers([{ kind: 'NAME', value: 'Kavita Iyer' }], { unreadHoldings }),
+    loadKnownIdentifiers: async () => markHouseholdIdentifiers([{ kind: 'NAME', value: 'Kavita Iyer' }], { unreadHoldings, unreadHoldingIds }),
     env: { MEMORY_ENABLED: 'true' },
   });
   const result = await service.embedHolding({ householdId: 'hh-synthetic', holdingId: 'hold-1' });
@@ -432,6 +432,18 @@ test('R8b: memorise of own-PDF clauses makes no embed call and stores nothing fo
   assert.equal(read.written.length, 1);
   assert.equal(read.written[0].scope, 'own_pdf');
   assert.equal(read.gatewayCalls.length, 1);
+});
+
+test('G5: memory embeds the own-PDF clause of a read holding while another holding is unread, and refuses it for the unread one (WS1c)', async () => {
+  const readHolding = await embedWith(1, { withFact: false, unreadHoldingIds: ['hold-2'] });
+  assert.equal(readHolding.result.refused, 0);
+  assert.equal(readHolding.written.length, 1);
+  assert.equal(readHolding.written[0].scope, 'own_pdf');
+  assert.ok(!readHolding.written[0].text.includes('Kavita'));
+  const unreadHolding = await embedWith(1, { withFact: false, unreadHoldingIds: ['hold-1'] });
+  assert.equal(unreadHolding.result.refused, 1);
+  assert.equal(unreadHolding.written.length, 0);
+  assert.equal(unreadHolding.gatewayCalls.length, 0);
 });
 
 test('R9: 201 printed rows or 201 holdings make the loader throw KNOWN_IDENTIFIERS_UNAVAILABLE', async () => {
@@ -808,4 +820,61 @@ test('D3: a printed name the owner marked not on the policy is still listed', op
   await store.confirm({ householdId: a.household, adultId: a.adult, holdingId: holding.id, rowId: read.rows[0].id, state: 'not_on_policy' });
   const entries = await loader(a.household);
   assert.ok(entries.some(entry => entry.kind === 'NAME' && entry.value === 'Kavya Rao'));
+});
+
+// ---------------------------------------------------------------------------
+// WS1c: the unread rule applies per holding
+// ---------------------------------------------------------------------------
+const gateForHolding = (loader, text, options) => gateTextForHousehold(text, { householdId: 'unused', loadKnownIdentifiers: loader, ...options });
+
+test('G1: with unread ids, document text of a read holding is sent and of the unread holding is refused; no holding id keeps the household rule (WS1c)', async () => {
+  const loader = async () => markHouseholdIdentifiers([{ kind: 'NAME', value: 'Kavita Iyer' }], { unreadHoldings: 1, unreadHoldingIds: ['hold-unread'] });
+  const text = 'Insured Kavita Iyer has a waiting period of 36 months.';
+  const sent = await gateForHolding(loader, text, { holdingId: 'hold-read', documentText: true });
+  assert.ok(!sent.gated.text.includes('Kavita'), sent.gated.text);
+  await assert.rejects(gateForHolding(loader, text, { holdingId: 'hold-unread', documentText: true }), { code: 'RESTRICTED_EVIDENCE' });
+  await assert.rejects(gateForHolding(loader, text, { documentText: true }), { code: 'RESTRICTED_EVIDENCE' });
+});
+
+test('G2: no id set or an unmarked list refuses document text for any named holding (WS1c)', async () => {
+  const text = 'Insured Kavita Iyer has a waiting period of 36 months.';
+  const countOnly = async () => markHouseholdIdentifiers([], { unreadHoldings: 1 });
+  await assert.rejects(gateForHolding(countOnly, text, { holdingId: 'hold-read', documentText: true }), { code: 'RESTRICTED_EVIDENCE' });
+  const unmarked = async () => [];
+  await assert.rejects(gateForHolding(unmarked, text, { holdingId: 'hold-read', documentText: true }), { code: 'RESTRICTED_EVIDENCE' });
+  assert.equal(isHoldingUnread(markHouseholdIdentifiers([], { unreadHoldings: 0 }), 'x'), false);
+});
+
+test('G3: malformed unread ids or holding id fail closed (WS1c)', async () => {
+  assert.throws(() => markHouseholdIdentifiers([], { unreadHoldings: 2, unreadHoldingIds: ['a'] }), { code: 'PRIVACY_GATE_MALFORMED' });
+  assert.throws(() => markHouseholdIdentifiers([], { unreadHoldings: 1, unreadHoldingIds: [7] }), { code: 'PRIVACY_GATE_MALFORMED' });
+  assert.throws(() => markHouseholdIdentifiers([], { unreadHoldings: 2, unreadHoldingIds: ['a', 'a'] }), { code: 'PRIVACY_GATE_MALFORMED' });
+  const loader = async () => markHouseholdIdentifiers([], { unreadHoldings: 0 });
+  await assert.rejects(gateForHolding(loader, 'Is knee surgery covered?', { holdingId: '', documentText: true }), { code: 'PRIVACY_GATE_MALFORMED' });
+  await assert.rejects(gateForHolding(loader, 'Is knee surgery covered?', { holdingId: 'bad id!', documentText: true }), { code: 'PRIVACY_GATE_MALFORMED' });
+});
+
+test('G4 must-keep: question, insurer wording and policy dates are sent with an unread holding named (WS1c)', async () => {
+  const loader = async () => markHouseholdIdentifiers([], { unreadHoldings: 1, unreadHoldingIds: ['hold-unread'] });
+  const options = { holdingId: 'hold-unread', documentText: false };
+  for (const text of ['Is knee surgery covered?', 'Pre-existing diseases are covered after 36 months of continuous coverage.']) {
+    assert.equal((await gateForHolding(loader, text, options)).gated.text, text);
+  }
+  const dates = await gateForHolding(loader, 'Policy Period: 01/04/2025 to 31/03/2026', options);
+  assert.ok(dates.gated.text.includes('01/04/2025') && dates.gated.text.includes('31/03/2026'), dates.gated.text);
+});
+
+test('G6: the loader marks the unread holding by id (WS1c)', opts, async t => {
+  const { a, holding, loader } = await householdWithHolding(t);
+  const list = await loader(a.household);
+  assert.equal(isHoldingUnread(list, holding.id), true);
+  assert.equal(isHoldingUnread(list, 'holding-not-in-household'), false);
+});
+
+test('G7: a holding whose document is declared policy_wording with no printed member is still unread (WS1c must-still-refuse)', opts, async t => {
+  const { a, handle, holding, loader } = await householdWithHolding(t);
+  await handle.pool.query("UPDATE document_uploads SET document_kind = 'policy_wording' WHERE id = $1", [a.document]);
+  const list = await loader(a.household);
+  assert.equal(isHoldingUnread(list, holding.id), true);
+  await assert.rejects(gateTextForHousehold('Insured Kavita Iyer, waiting period 36 months.', { householdId: a.household, loadKnownIdentifiers: loader, documentText: true, holdingId: holding.id }), { code: 'RESTRICTED_EVIDENCE' });
 });
