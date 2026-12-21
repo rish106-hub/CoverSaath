@@ -2887,7 +2887,7 @@
   },
   {
    "id": "f5_declined_unknown",
-   "dir": "must-stay",
+   "dir": "must-No",
    "q": "Is cosmetic or plastic surgery covered?",
    "pages": [
     33,
@@ -2906,9 +2906,13 @@
    },
    "facts": [],
    "expect": {
-    "base": true
+    "verdict": "not_covered",
+    "rulePrefix": "clause_verdict:",
+    "include": [
+     "No. The insurer's wording lists cosmetic or plastic surgery as a standard exclusion (Excl08, page 33)"
+    ]
    },
-   "note": "model said unknown",
+   "note": "model said unknown: D-02(b) keeps the Excl08 clause verdict (replaces the #404 F5 decline gate for clause verdicts)",
    "finding": "F5"
   },
   {

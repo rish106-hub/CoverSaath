@@ -3,3 +3,4 @@
 export { normalizeUin } from './uin.js';
 export { extractIdentifiers } from './extract-identifiers.js';
 export { matchProduct, MATCH_OUTCOMES, MAX_CANDIDATES } from './match-product.js';
+export { uinKey, printedUinRelation, PRINTED_UIN_RELATIONS } from './printed-uin.js';

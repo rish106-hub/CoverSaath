@@ -140,9 +140,13 @@ export class PolicyProfileRepository {
    * consent is still current, the key has not been used for another statement, the version matches, no unresolved conflict is
    * left unaddressed, then the row is written (names sealed) with its audit event. `statement` comes from parseProfileStatement.
    * Resolves { version, replay }. A repeat of the same key and statement resolves with the stored version and replay: true.
+   * `uinConflict` (the document prints a UIN that differs from the picked product's) stores the UIN as 'conflicting' with no value and
+   * no names; the statement then holds only expectedVersion. `basis` ('uin' | 'name' | 'none') is recorded in the audit event.
    */
-  async confirm({ householdId, documentId, adultUserId, statement, idempotencyKey }) {
+  async confirm({ householdId, documentId, adultUserId, statement, idempotencyKey, uinConflict = false, basis = null }) {
     id(householdId, 'householdId'); id(documentId, 'documentId'); id(adultUserId, 'adultUserId');
+    if (basis !== null && !['uin', 'name', 'none'].includes(basis)) throw invalid('basis is invalid.');
+    if (uinConflict === true && ['uin', 'insurerCode', 'insurerName', 'policyName'].some(field => statement[field] !== undefined)) throw invalid('A conflict statement names no value.');
     if (typeof idempotencyKey !== 'string' || idempotencyKey.length < 8 || idempotencyKey.length > 200) throw coded('IDEMPOTENCY_KEY_REQUIRED', 'A stable Idempotency-Key header between 8 and 200 characters is required.', 400);
     const scope = `policy-profile-confirm:${adultUserId}:${documentId}`;
     // A keyed digest: a bare hash of a short policy name could be guessed.
@@ -178,7 +182,11 @@ export class PolicyProfileRepository {
       const existing = await db.one('SELECT * FROM policy_profiles WHERE document_id = ? AND source_version = ? FOR UPDATE', [documentId, document.source_version]);
       const current = existing?.version ?? 0;
       if (statement.expectedVersion !== current) throw coded('POLICY_PROFILE_VERSION_CONFLICT', 'The profile changed. Read it again and confirm again.', 409);
-      if (existing) {
+      if (uinConflict === true && existing && [existing.uin_state, existing.insurer_state, existing.policy_name_state].includes('reported')) {
+        // A conflict must not overwrite a value the owner already stated: they resolve it with an explicit statement.
+        throw coded('POLICY_PROFILE_CONFLICTING_FACTS', 'Some values conflict. Choose a value for each of them.', 409);
+      }
+      if (existing && uinConflict !== true) {
         const unresolved = (existing.uin_state === 'conflicting' && statement.uin === undefined)
           || (existing.insurer_state === 'conflicting' && statement.insurerCode === undefined && statement.insurerName === undefined)
           || (existing.policy_name_state === 'conflicting' && statement.policyName === undefined);
@@ -188,8 +196,8 @@ export class PolicyProfileRepository {
       const rowId = existing?.id ?? `ppro-${randomUUID()}`;
       const keepInsurerCode = statement.insurerCode === undefined && statement.insurerName !== undefined && existing?.insurer_state !== 'reported' ? null : existing?.insurer_code ?? null;
       const next = {
-        uin: statement.uin ?? existing?.uin ?? null,
-        uinState: statement.uin !== undefined ? 'reported' : existing?.uin_state ?? 'unknown',
+        uin: uinConflict === true ? null : statement.uin ?? existing?.uin ?? null,
+        uinState: uinConflict === true ? 'conflicting' : statement.uin !== undefined ? 'reported' : existing?.uin_state ?? 'unknown',
         insurerCode: statement.insurerCode ?? keepInsurerCode,
         insurerName: statement.insurerName !== undefined ? this.crypto.seal(TABLE, 'insurer_name_enc', rowId, statement.insurerName) : existing?.insurer_name_enc ?? null,
         insurerState: statement.insurerCode !== undefined || statement.insurerName !== undefined ? 'reported' : existing?.insurer_state ?? 'unknown',
@@ -215,7 +223,7 @@ export class PolicyProfileRepository {
       const fields = ['uin', 'insurerCode', 'insurerName', 'policyName'].filter(field => statement[field] !== undefined);
       await this.audit?.append({
         householdId, caseId: document.case_id, actorType: 'adult_user', actorId: adultUserId, action: 'policy_profile.confirmed',
-        resourceType: 'document', resourceId: documentId, payload: { fields, version },
+        resourceType: 'document', resourceId: documentId, payload: basis === null ? { fields, version } : { fields, version, basis },
       });
       // The stored response is only the new version: no value of the statement is kept in the idempotency record.
       await db.run(`INSERT INTO idempotency_keys
