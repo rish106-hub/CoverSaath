@@ -5,7 +5,7 @@ import { createApiServer } from '../src/server/server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
-import { formatFactValue, maskPolicyNumber, MEMORY_DOCUMENT_SECTIONS } from '../src/backend/services/memory-document.js';
+import { formatFactValue, maskPolicyNumber, MEMORY_DOCUMENT_SECTIONS, proseLineIsDocumentText } from '../src/backend/services/memory-document.js';
 
 // The owner's memory document (target flow steps 12-13): rendered on demand from sealed rows, never stored. Synthetic data only.
 // Needs PostgreSQL (TEST_DATABASE_URL); REQUIRE_POSTGRES=1 makes a missing database an error instead of a skip.
@@ -357,4 +357,9 @@ test('memory document: a listed condition the person disputes is printed with th
   const whole = (await s.app.call(path(a.holding), { token: a.token })).text;
   assert.equal(whole.includes('listed_condition_disputed'), false);
   assert.equal(whole.includes('do not apply?'), false);
+});
+
+test('memory document: prose lines from the own PDF count as document text, insurer wording and owner statements do not (WS1g)', () => {
+  for (const tier of ['own_pdf', null, undefined, 'something_else']) assert.equal(proseLineIsDocumentText(tier), true, String(tier));
+  for (const tier of ['ida_wording', 'user_declaration']) assert.equal(proseLineIsDocumentText(tier), false, tier);
 });

@@ -304,3 +304,22 @@ test('the dispute row is skipped by every reader that takes memory facts by key 
   const memory = await services.householdMemory.build({ householdId: a.household, adultId: a.adult });
   assert.equal(JSON.stringify(memory).includes('listed_condition_disputed'), false, 'the cover memory has no fact line for it');
 });
+
+const PROSE_ENV = { ...ENV, MODEL_PROVIDERS: 'anthropic,voyage', VOYAGE_API_KEY: 'test-voyage-key-not-real', VOYAGE_INPUT_USD_PER_MILLION: '0.06', POLICY_DOC_PROSE_ENABLED: 'true' };
+
+test('prose pass: an unread household sends no own-PDF fact sentence, the line stays in the document (WS1g)', opts, async t => {
+  const s = await scenario(t, { env: PROSE_ENV, openablePlanName: true });
+  // No insured people read: the policy's holding is now unread, so the gate refuses own-PDF text.
+  await s.handle.pool.query('DELETE FROM holding_members WHERE holding_id = $1', [s.holding.id]);
+  const before = s.bodies.length;
+  const document = await s.services.memoryDocument.renderWithProse({ holdingId: s.holding.id, adultId: s.a.adult });
+  for (const body of s.bodies.slice(before)) assert.equal(body.includes('1095'), false, 'an own-PDF fact sentence reached the model for an unread household');
+  assert.ok(document.text.includes('1095'), 'the deterministic line stays in the document');
+});
+
+test('prose pass: a read household still sends its own-PDF fact sentence (WS1g must-keep)', opts, async t => {
+  const s = await scenario(t, { env: PROSE_ENV, openablePlanName: true });
+  const before = s.bodies.length;
+  await s.services.memoryDocument.renderWithProse({ holdingId: s.holding.id, adultId: s.a.adult });
+  assert.ok(s.bodies.slice(before).some(body => body.includes('1095')), 'the own-PDF fact sentence was not sent for a read household');
+});
