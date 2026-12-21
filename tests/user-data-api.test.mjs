@@ -48,6 +48,22 @@ const GPS = { lat: 12.97163, lng: 77.59456, accuracyM: 12 };
 const grantLocation = (app, path, who) => app.call(path(who, 'permissions/location'), { method: 'PUT', token: who.token, body: { state: 'granted', surface: 'emergency', wordingVersion: 'draft-1' } });
 const count = async (db, table, where = '1=1', params = []) => Number((await db.one(`SELECT count(*) AS c FROM ${table} WHERE ${where}`, params)).c);
 
+// Timestamps (`*_at`) and sealed envelopes (`*_ciphertext`, asserted enc2 below) are not submitted values: a time like 18:07:12.97 or random base64 must not trip the fragment check.
+function plainValues(rows) {
+  const values = [];
+  for (const row of rows) {
+    for (const [key, value] of Object.entries(row)) {
+      if (key.endsWith('_ciphertext')) {
+        if (value !== null && value !== undefined) assert.match(value, /^enc2\./, `${key} is an enc2 envelope`);
+        continue;
+      }
+      if (key.endsWith('_at') || value instanceof Date) continue;
+      values.push(JSON.stringify(value));
+    }
+  }
+  return values.join('\n');
+}
+
 test('every write is sealed at rest: no submitted value appears in any column of the new tables', opts, async t => {
   const { app, db, owner, path } = await setup(t);
   assert.equal((await grantLocation(app, path, owner)).status, 200);
@@ -59,13 +75,14 @@ test('every write is sealed at rest: no submitted value appears in any column of
   assert.equal((await app.call(path(owner, 'scenarios/tax'), { method: 'PUT', token: owner.token, body: { inputs: { regime: 'old', annualIncome: 1234567, deduction80c: 150000 } } })).status, 200);
   assert.equal((await app.call(path(owner, 'scenarios/review_state'), { method: 'PUT', token: owner.token, body: { inputs: { items: { fact1: { status: 'edited', value: 'Pomegranate rider' } } } } })).status, 200);
 
+  await db.run("UPDATE device_permissions SET updated_at = '2026-12-21T18:07:12.970Z'");
   const rows = [];
   for (const table of ['device_permissions', 'household_places', 'adult_preferences', 'onboarding_progress', 'tool_scenarios']) {
     const found = await db.many(`SELECT * FROM ${table}`);
     assert.ok(found.length > 0, `${table} holds a row`);
     rows.push(...found);
   }
-  const everything = JSON.stringify(rows);
+  const everything = plainValues(rows);
   for (const fragment of ['Sentinelgali', 'Quillfeather', 'Zebrafountain', 'Zebraville', 'Karnataka', '560034', 'Quillhome', 'Mangotree', 'Gulmohar', '12.97', '77.59', 'ta-IN', 'dark', 'whatsapp', 'talk', 'google', '1234567', '150000', 'Pomegranate', 'edited']) {
     assert.ok(!everything.includes(fragment), `plaintext fragment "${fragment}" found at rest`);
   }
