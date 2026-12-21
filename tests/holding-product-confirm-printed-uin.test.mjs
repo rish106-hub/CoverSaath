@@ -7,7 +7,7 @@ import { startApp, scenario, fixture } from './support/read-back-harness.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { buildJobHandlers } from '../src/server/worker.js';
 import { printedUinRelation } from '../src/features/policy-identification/index.js';
-import { detectInsurerMatches, detectInsurerCandidates } from '../src/features/insurer-detection/index.js';
+import { detectInsurerMatches, detectInsurerCandidates, printedUinsIn } from '../src/features/insurer-detection/index.js';
 
 // B-F01: confirm compares the UIN printed on the owner's document with the picked product's UIN. Everything is invented ("Xyz Health").
 const opts = postgresTestOptions();
@@ -62,10 +62,12 @@ function referenceStub() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve({ server, port: server.address().port })));
 }
 
-async function world(t, printed) {
+async function world(t, printed, { filler = false } = {}) {
   const stub = await referenceStub();
   t.after(() => new Promise(resolve => stub.server.close(resolve)));
-  fixture.pages = [textWith(printed).split('\n').map(text => ({ text, tag: 'paragraph' })), [{ text: 'Schedule of benefits', tag: 'paragraph' }]];
+  // `filler` pushes the printed UIN past the 60_000-character detection bound.
+  const lines = filler ? [...textWith(null).split('\n').slice(0, 2), 'filler '.repeat(9000), `UIN: ${printed}`] : textWith(printed).split('\n');
+  fixture.pages = [lines.map(text => ({ text, tag: 'paragraph' })), [{ text: 'Schedule of benefits', tag: 'paragraph' }]];
   const env = {
     HOLDINGS_ENABLED: 'true', POLICY_FACTS_ENABLED: 'true', REFERENCE_DATA_ENABLED: 'true',
     REFERENCE_DATA_BASE_URL: `http://127.0.0.1:${stub.port}`, REFERENCE_DATA_API_KEY: 'test-key-not-real',
@@ -87,7 +89,13 @@ async function world(t, printed) {
   const profile = () => app.database.one('SELECT * FROM policy_profiles WHERE household_id = ?', [s.householdId]);
   const productImports = () => app.database.many("SELECT id FROM job_queue WHERE kind = 'reference.import' AND payload_json LIKE '%product%'");
   const audit = async () => JSON.parse((await app.database.one("SELECT event_payload_json FROM audit_events WHERE action = 'policy_profile.confirmed' ORDER BY occurred_at DESC LIMIT 1")).event_payload_json);
-  return { app, s, holdingId, events, confirm, profile, productImports, audit };
+  const cardRows = async withCardFields => {
+    const document = await app.database.one('SELECT id, source_version FROM document_uploads WHERE id = ?', [s.documentId]);
+    const read = await services.holdingProducts.candidates({ holding: { id: holdingId, householdId: s.householdId }, document: { id: document.id, householdId: s.householdId, sourceVersion: document.source_version }, adultUserId: s.adultId, withCardFields });
+    return read.candidates;
+  };
+  const pipelineJobs = () => app.database.many("SELECT kind FROM job_queue WHERE kind LIKE 'holding.%' AND kind <> 'holding.detect_insurer' ORDER BY kind");
+  return { app, s, holdingId, events, cardRows, pipelineJobs, confirm, profile, productImports, audit };
 }
 const mismatchEvents = events => events.filter(event => event.type === 'identity.printed_vs_confirmed_mismatch');
 
@@ -102,6 +110,9 @@ test('D1: a different printed UIN is stored as conflicting, with no names and no
   assert.notEqual(row.policy_name_state, 'reported');
   assert.equal((await w.productImports()).length, 0);
   assert.deepEqual(await w.audit(), { fields: [], version: 1, basis: 'none' });
+  // T3: the holding still moves on and the pipeline starts (it cannot fetch wording: no names were reported).
+  assert.equal((await w.app.database.one('SELECT status FROM policy_holdings WHERE id = ?', [w.holdingId])).status, 'product_reported');
+  assert.deepEqual((await w.pipelineJobs()).map(job => job.kind), ['holding.fetch_reference', 'holding.parse_own_pdf']);
   assert.deepEqual(mismatchEvents(w.events), [{ type: 'identity.printed_vs_confirmed_mismatch', count: 1 }]);
 });
 
@@ -140,4 +151,41 @@ test('D5: reading candidates alone writes no profile and queues no product impor
   assert.equal(read.status, 200);
   assert.equal(await w.profile() ?? null, null);
   assert.equal((await w.productImports()).length, 0);
+});
+
+test('T1: card fields appear only with withCardFields and carry the printed UIN and basis', opts, async t => {
+  const matched = await world(t, V08);
+  for (const row of await matched.cardRows(false)) for (const key of ['uinMatched', 'printedUin', 'matchBasis']) assert.equal(Object.hasOwn(row, key), false);
+  const [top] = await matched.cardRows(true);
+  assert.deepEqual([top.uinMatched, top.printedUin, top.matchBasis], [true, V08, 'uin']);
+});
+
+test('T1b: a name-only match shows the printed UIN that differs', opts, async t => {
+  const w = await world(t, V06);
+  const [top] = await w.cardRows(true);
+  assert.deepEqual([top.candidateId, top.uinMatched, top.printedUin, top.matchBasis], ['prod-v08', false, V06, 'name']);
+});
+
+test('T2: the same confirm sent twice replays and counts one mismatch', opts, async t => {
+  const w = await world(t, V06);
+  const key = `confirm-${randomUUID()}`;
+  assert.equal((await w.confirm('prod-v08', 0, key)).data.replay, false);
+  const second = await w.confirm('prod-v08', 0, key);
+  assert.equal(second.status, 200);
+  assert.equal(second.data.replay, true);
+  assert.equal(mismatchEvents(w.events).length, 1);
+});
+
+test('T4: a UIN printed past the detection bound is ignored by card and confirm alike', opts, async t => {
+  const w = await world(t, V06, { filler: true });
+  const [top] = await w.cardRows(true);
+  assert.deepEqual([top.printedUin, top.matchBasis], [null, 'name']);
+  assert.equal((await w.confirm('prod-v08', 0)).status, 200);
+  assert.equal((await w.profile()).uin_state, 'reported');
+  assert.equal(mismatchEvents(w.events).length, 0);
+});
+
+test('T5: printedUinsIn ignores a UIN past the bound and dedups by normalised key', () => {
+  assert.deepEqual(printedUinsIn(`${'filler '.repeat(9000)} UIN: ${V06}`), []);
+  assert.deepEqual(printedUinsIn(`UIN: ${V06} again ${V06.toLowerCase()}`), [V06]);
 });

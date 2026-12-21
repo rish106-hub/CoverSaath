@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { createInsuranceDataClient, referenceDataEnabled, ReferenceDataError } from '../../integrations/index.js';
 import { createImportedReferenceClient, referenceImportMode } from './reference-data-import.js';
-import { detectInsurerMatches, DETECTION_PAGES } from '../../features/insurer-detection/index.js';
-import { extractUins } from '../../features/decision-catalogue/index.js';
-import { printedUinRelation } from '../../features/policy-identification/index.js';
+import { detectInsurerMatches, printedUinsIn, DETECTION_PAGES } from '../../features/insurer-detection/index.js';
+import { printedUinRelation, uinKey } from '../../features/policy-identification/index.js';
 import { flattenBlock } from '../../features/ai-analysis/eval-extractor.js';
 import { createStoredPagesReader } from './readable-document.js';
 import { cacheKeyFor, signatureFor } from './reference-data-port.js';
@@ -218,7 +217,7 @@ export function createHoldingProductService({
           const { uinMatched, ...candidate } = match;
           return Object.freeze({
             ...candidate, uin: cardUinFor(product?.uinRaw), insurerSlug: insurerSlugFor(insurers.get(product?.insurerId)?.canonicalName),
-            uinMatched, printedUin: uinMatched ? cardUinFor(product?.uinRaw) : (printedUins[0] ?? null), matchBasis: uinMatched ? 'uin' : 'name',
+            uinMatched, printedUin: uinMatched ? (uinKey(product?.uinRaw) || null) : (printedUins[0] ?? null), matchBasis: uinMatched ? 'uin' : 'name',
           });
         })
         : found;
@@ -314,9 +313,8 @@ export function createHoldingProductService({
       // A UIN printed on the owner's own document outranks a registry pick: a different printed UIN means the pick is a guess.
       const text = await firstPagesText(document);
       if (text === null) throw coded('HOLDING_DOCUMENT_NOT_READABLE', 'The document text is not available yet.', 409);
-      const relation = printedUinRelation(extractUins(text), resolved.uin);
+      const relation = printedUinRelation(printedUinsIn(text), resolved.uin);
       const uinConflict = relation === 'different';
-      if (uinConflict) onEvent({ type: 'identity.printed_vs_confirmed_mismatch', count: 1 });
       let outcome;
       try {
         outcome = await policyProfiles.confirm(uinConflict
@@ -329,6 +327,8 @@ export function createHoldingProductService({
         if (error?.code === 'POLICY_PROFILE_INVALID_UIN') throw coded('HOLDING_PRODUCT_UNSUPPORTED', 'That product cannot be confirmed.', 422);
         throw error;
       }
+      // Counted after the write, once per real confirm: a replay of the same key is not a new mismatch.
+      if (uinConflict && !outcome.replay) onEvent({ type: 'identity.printed_vs_confirmed_mismatch', count: 1 });
       const profile = await policyProfiles.get({ householdId: holding.householdId, documentId: document.id, sourceVersion });
       await policyHoldings.link({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id, policyProfileId: profile.id });
       if (['uploaded', 'insurer_pending'].includes((await repository.get(holding.id))?.status)) {

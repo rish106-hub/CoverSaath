@@ -71,13 +71,18 @@ export function nameScore(name, normalisedText, textTokens, textSet) {
  * @param registry  { insurers: [{ id, canonicalName, aliases }], products: [{ productId, insurerId, productName, uinRaw }] }
  * @returns { candidates, printedUins }: up to three { candidateId, insurerName, productName, rank, uinMatched } and every UIN printed in the text
  */
+/** Every UIN printed in the bounded text (the same cut the card uses), normalised and deduplicated, in text order. */
+export function printedUinsIn(text) {
+  return [...new Set(extractUins(String(text ?? '').slice(0, MAX_TEXT_CHARS)).map(uinKey))];
+}
+
 export function detectInsurerMatches({ text, registry }) {
   const bounded = String(text ?? '').slice(0, MAX_TEXT_CHARS);
   if (!bounded.trim() || !registry?.products?.length) return { candidates: [], printedUins: [] };
   const normalisedText = normalise(bounded);
   const textTokens = [...new Set(normalisedText.split(' '))];
   const textSet = new Set(textTokens);
-  const printedUinList = [...new Set(extractUins(bounded).map(uinKey))];
+  const printedUinList = printedUinsIn(bounded);
   const printedUins = new Set(printedUinList);
   const insurers = new Map((registry.insurers ?? []).map(insurer => [insurer.id, insurer]));
   const insurerScores = new Map();
