@@ -13,7 +13,7 @@
 //   the first 3 rows a name + relation row counts only when the row under it is a strict member row. Only the unbroken run of
 //   single-cell rows directly above the header is its title. In a merged table the rows above the header may name the proposer
 //   (never a member), and reading stops at a party heading, a party name cell or a second header.
-//   Such a table is kept only when the printed proposer is one of its members; otherwise the holding stays unread (warning proposer_not_member).
+//   Such a table (deep header, new insured-persons label, or a party row above a top-3 header) is kept only when a labelled proposer is one of its members; otherwise it reads 0 members (warning proposer_not_member).
 // - Table evidence decides first, because the table itself says who it lists. For a header table the first matching step wins:
 //   (1) a name header that says insured or member: read; (2) a title row above the header that names a party: skip;
 //   (3) a title row that says insured, member or covered: read; (4) a Self row (name plus a relation that maps to self): read,
@@ -302,12 +302,10 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
   let kvRecord = null;
   let kvRecords = [];
 
-  // riskyRead: a table was read only because of A-F5 (deep header, key-value preamble or a new label). proposerLabelSeen: some proposer
-  // label carried text. Together with a proposer who is not insured they leave the holding unread, as the extractor did before A-F5.
+  // riskyRead: a table was read only because of A-F5 (deep header, a new label, or a party row above a top-3 header). Such a table is kept
+  // only when the labelled proposer is one of its members; otherwise the holding stays unread, as the extractor did before A-F5.
   let riskyRead = false;
-  let proposerLabelSeen = false;
   const setProposer = (printedName, page, blockIndex) => {
-    if (String(printedName ?? '').trim()) proposerLabelSeen = true;
     if (!proposer && looksLikeName(printedName)) proposer = { printedName: printedName.trim(), page, blockIndex };
   };
 
@@ -493,7 +491,6 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
       if (classifyLabel(cells[0] ?? '')?.kind === 'party' && cells[1]) {
         const labelWords = wordsOf(normalizeLabel(cells[0])).map(foldPartyWord).filter(word => !PROPOSER_NAME_LABEL_WORDS.has(word));
         if (labelWords.length === 0) setProposer(cells[1], page, blockIndex);
-        else if (cells[1].trim()) proposerLabelSeen = true;
       } else if (afterProposerHeading && classifyLabel(cells[0] ?? '')?.kind === 'name') { setProposer(cells[1] ?? '', page, blockIndex); afterProposerHeading = false; }
       if (distinct.length === 1 && partyOfHeading(distinct[0]) === 'proposer') afterProposerHeading = true;
     }
@@ -555,7 +552,8 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
       const next = { spec, columns: rows[headerIndex].length, page, count: 0, agesAllowed, ages: agesAllowed ? ageColumnsOf(header, [spec.name, spec.relation]) : NO_AGE_COLUMNS };
       if (readMemberRows(rows, headerIndex + 1, next, page, blockIndex, { strict: false, skipNames, preamble: preambleKv, deep: deepHeader }) > 0) {
         tableState = next;
-        if (deepHeader || preambleKv || NEW_NAME_LABELS.includes(normalizeLabel(header[spec.name] ?? ''))) riskyRead = true;
+        const partyRowAbove = preambleKv && rows.slice(0, headerIndex).some(cells => classifyLabel(cells[0] ?? '')?.kind === 'party');
+        if (deepHeader || partyRowAbove || NEW_NAME_LABELS.includes(normalizeLabel(header[spec.name] ?? ''))) riskyRead = true;
       }
       return;
     }
@@ -720,9 +718,9 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
       blockIndex: row.blockIndex,
     };
   });
-  // A-F5 review: a table read only through the deep header, preamble or new label, under a proposer who is not one of its members,
-  // is the shape of a proposer table merged with a dependants table. The holding stays unread (base behaviour); the proposer is still returned.
-  if (riskyRead && proposerLabelSeen) {
+  // A-F5 review: a newly readable table with no labelled proposer among its members (none printed, or one who is not insured) is the shape of a
+  // proposer table merged with a dependants table. Fail safe: the holding stays unread as on origin/main, so the gate masks the whole document.
+  if (riskyRead) {
     const proposerKey = proposer ? personKey(proposer.printedName) : null;
     if (!proposerKey || !members.some(member => personKey(member.printedName) === proposerKey)) {
       members.length = 0;
