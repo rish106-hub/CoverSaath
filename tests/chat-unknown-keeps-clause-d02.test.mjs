@@ -109,7 +109,7 @@ test('S1 sweep: kept rows equal the no-model answer, every other row equals toda
   const summary = `S1 kept=${kept.length} byVerdict=${JSON.stringify(byVerdict)} unchanged=${unchanged} modelCalledUnchanged=${modelCalledUnchanged} total=${rows.length}`;
   t.diagnostic(summary);
   console.log(summary);
-  assert.ok(kept.length >= 3, summary);
+  assert.ok(kept.length >= 40, summary);
   assert.ok(modelCalledUnchanged >= 1, `no unchanged row had the model called: ${summary}`);
 });
 
