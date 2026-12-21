@@ -359,7 +359,12 @@ test('memory document: a listed condition the person disputes is printed with th
   assert.equal(whole.includes('do not apply?'), false);
 });
 
-test('memory document: prose lines from the own PDF count as document text, insurer wording and owner statements do not (WS1g)', () => {
-  for (const tier of ['own_pdf', null, undefined, 'something_else']) assert.equal(proseLineIsDocumentText(tier), true, String(tier));
-  for (const tier of ['ida_wording', 'user_declaration']) assert.equal(proseLineIsDocumentText(tier), false, tier);
+test('memory document: only pure insurer-wording lines are not document text (WS1g)', () => {
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'ida_wording', sources: [{ tier: 'ida_wording' }] }), false, 'pure insurer wording');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'ida_wording', sources: [{ tier: 'ida_wording' }, { tier: 'own_pdf' }] }), true, 'insurer wording with an own_pdf source');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'user_declaration', sources: [{ tier: 'user_declaration' }, { tier: 'own_pdf' }] }), true, 'user declaration copied from an own-PDF reading');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'user_declaration', sources: [{ tier: 'user_declaration' }, { tier: 'ida_wording' }] }), true, 'user declaration with insurer source (cautious refusal)');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'own_pdf', sources: [{ tier: 'own_pdf' }] }), true, 'own pdf');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'ida_wording' }), true, 'insurer wording without sources');
+  for (const fact of [null, undefined, {}]) assert.equal(proseLineIsDocumentText(fact), true, `empty fact ${String(fact)}`);
 });

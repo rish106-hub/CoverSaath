@@ -315,6 +315,7 @@ test('prose pass: an unread household sends no own-PDF fact sentence, the line s
   const document = await s.services.memoryDocument.renderWithProse({ holdingId: s.holding.id, adultId: s.a.adult });
   for (const body of s.bodies.slice(before)) assert.equal(body.includes('1095'), false, 'an own-PDF fact sentence reached the model for an unread household');
   assert.ok(document.text.includes('1095'), 'the deterministic line stays in the document');
+  assert.equal(document.source, 'deterministic', 'every own-PDF line was refused, so the pass fell back to the deterministic text');
 });
 
 test('prose pass: a read household still sends its own-PDF fact sentence (WS1g must-keep)', opts, async t => {

@@ -85,9 +85,14 @@ const citation = ({ documentKind, pageNumber, clauseLabel }) => {
 };
 
 // A fact line, kept in two parts so the prose pass can reword the sentence and code can re-append the tail unchanged.
-const factLine = (sentence, tail, factClass, factKey = null, sourceTier = null) => ({ text: `- ${sentence}${tail}`, sentence, tail, factClass, factKey, sourceTier });
-// WHY: a sentence read from the household's own PDF is document text: the gate refuses it while a policy's insured people are unread (A-F1). Insurer wording and the owner's own statement are not; an unknown tier counts as document text (fail closed).
-export function proseLineIsDocumentText(sourceTier) { return sourceTier !== 'ida_wording' && sourceTier !== 'user_declaration'; }
+const factLine = (sentence, tail, factClass, factKey = null, documentText = true) => ({ text: `- ${sentence}${tail}`, sentence, tail, factClass, factKey, documentText });
+// WHY: only a pure insurer-wording reading (tier ida_wording with no own_pdf source) is not the household's own document text.
+// Every other line, a user declaration copied from a document reading included, counts as document text (fail closed).
+export function proseLineIsDocumentText(fact) {
+  const sources = Array.isArray(fact?.sources) ? fact.sources : null;
+  if (fact?.sourceTier !== 'ida_wording' || sources === null) return true;
+  return sources.some(source => source?.tier === 'own_pdf');
+}
 const lineText = line => (typeof line === 'string' ? line : line.text);
 
 export function createMemoryDocumentService({ holdingRepository, holdings, repository, declarations, memoryFacts, premiums, households, gateway = null, providerConsent = null, loadKnownIdentifiers = null, env = process.env, clock = () => new Date(), proseTimeoutMs = null, onEvent = null }) {
@@ -178,7 +183,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
       if (insurerOnly && fact.status === 'extracted_unverified' && !cited.quote) { unknownLabels.push(label); continue; }
       // FOR LEGAL REVIEW: an unchecked insurer reading is labelled by tier and status together.
       const status = fact.status === 'extracted_unverified' ? (fact.sourceTier === 'ida_wording' ? ` (${factSourceLabel(fact)})` : ' (read from your document, not verified)') : fact.status === 'reviewed_reference' ? ' (insurer wording)' : fact.status === 'user_confirmed' ? ' (you stated this)' : '';
-      section.push(factLine(`${label} ${text}`, `${status}${cited.quote ? ` Quote: "${cited.quote}"` : ''} ${cited.text}`, entry?.factClass, fact.factKey, fact.sourceTier));
+      section.push(factLine(`${label} ${text}`, `${status}${cited.quote ? ` Quote: "${cited.quote}"` : ''} ${cited.text}`, entry?.factClass, fact.factKey, proseLineIsDocumentText(fact)));
     }
     // A topic section with no reading of its own, while the insurer block holds facts of that topic: one pointer line (no value repeated, so the
     // insurer reading is still shown once, in its own labelled block). FOR LEGAL REVIEW.
@@ -302,7 +307,7 @@ export function createMemoryDocumentService({ holdingRepository, holdings, repos
     const rehydrate = new Map();
     for (const item of chunk) {
       try {
-        const gated = await gateTextForHousehold(item.line.sentence, { householdId, loadKnownIdentifiers: loader, documentText: proseLineIsDocumentText(item.line.sourceTier) });
+        const gated = await gateTextForHousehold(item.line.sentence, { householdId, loadKnownIdentifiers: loader, documentText: item.line.documentText !== false });
         sent.push({ item, wire: { line_id: item.id, text: gated.gated } });
         rehydrate.set(item.id, gated.rehydrate);
       } catch (error) {
