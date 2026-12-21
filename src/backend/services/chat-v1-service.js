@@ -2060,7 +2060,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
               let declinedAfterUnknown = false;
-              if (intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
+              // D-02 (b): the model said unknown, but the EXCL9 clause rule reads a verdict from a printed line the no-model path would show; code keeps that verdict and line (same answer as with no model) instead of the not-found text. No clause hit: the decline stands.
+              let keptAfterUnknown = null;
+              if (modelSaidUnknown && verdictAsk && clauseVerdictOn() && intent !== 'procedure_planning' && answerSource === 'deterministic' && !codeVerdict && !scheduleRowHit && !specLead && !claimLead
+                && memoryAnswer === null && holdingLines.length === 0 && !caseQuestion && !memberPrefix && context.holdingIds.length <= 1 && !overCap && !admissionFallback && admissionLines.length === 0
+                && insurerLines.length > 0 && ownEmpty && !context.facts.some(fact => primaryKeys.includes(fact.factKey)) && !primaryKeys.some(key => conflictKeys.has(key))) {
+                keptAfterUnknown = clauseVerdict({ question: asked, message,
+                  evidence: insurerLines.slice(0, 2).map(item => ({ text: item.line, page: item.page, tier: 'ida_wording', addOn: item.addOn === true, conditional: item.conditional === true })),
+                  context: [...modelPassages.map(item => ({ text: item.scope === 'ida_wording' ? item.line.line : item.text, excluded: item.line?.excluded === true, addOn: item.line?.addOn === true })),
+                    ...insurerLines.map(item => ({ text: item.line, excluded: item.excluded === true, addOn: item.addOn === true }))],
+                  excl08Filler: env.CHAT_EXCL08_FILLER_ENABLED === 'true', topicCore: env.CHAT_TOPIC_CORE_ENABLED === 'true' });
+                if (keptAfterUnknown) { showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = []; }
+              }
+              if (!keptAfterUnknown && intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
                 const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true, namedKeys });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }
@@ -2298,6 +2310,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // Seeded after the EXCL9 block above: that block has no `!clauseHit` guard and would overwrite an earlier hit with its own (null) result.
               if (!clauseHit && scheduleRowHit) clauseHit = scheduleRowHit;
+              if (!clauseHit && keptAfterUnknown) clauseHit = keptAfterUnknown;
               if (clauseHit) {
                 // REV404 F3: on the model path the body is always code's: the reason, then the printed clause the verdict was read from. Model text never sits
                 // under a code verdict (an obeyed injection in any wording cannot reach the card).
