@@ -1,12 +1,13 @@
 // WS11 policy slot rule: a slot is an active CONFIRMED holding, and the paid-slot gate runs at upload (schedule and wording) and at
-// confirm. Unit rows (S1-S4) run on stubs; database rows (R1-R10) run over HTTP against real PostgreSQL and skip without
+// confirm. Unit rows (S1-S4) run on stubs; database rows (R1-R11) run over HTTP against real PostgreSQL and skip without
 // TEST_DATABASE_URL, like the holding and payment suites they copy from. Synthetic data only.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { randomUUID } from 'node:crypto';
+import { PDFDocument } from 'pdf-lib';
 import { postgresTestOptions } from './support/pg.mjs';
-import { startApp, scenario, eventually } from './support/read-back-harness.mjs';
+import { startApp, scenario, eventually, fixture, grantReading, readDocument } from './support/read-back-harness.mjs';
 import { createRazorpayStub } from './support/razorpay-stub.mjs';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { createRazorpayClient } from '../src/integrations/index.js';
@@ -125,7 +126,7 @@ function referenceStub() {
 }
 
 // One household with payments on (Razorpay stub), holdings on and the registry imported, and a first uploaded policy (an unconfirmed holding).
-async function slotWorld(t) {
+async function slotWorld(t, { onWarn } = {}) {
   const reference = await referenceStub();
   t.after(() => new Promise(resolve => reference.server.close(resolve)));
   const stub = createRazorpayStub({ keySecret: KEY_SECRET, webhookSecret: WEBHOOK_SECRET });
@@ -134,11 +135,13 @@ async function slotWorld(t) {
     REFERENCE_DATA_BASE_URL: `http://127.0.0.1:${reference.port}`, REFERENCE_DATA_API_KEY: 'test-key-not-real', ...PAYMENT_ENV,
   };
   const razorpayClient = createRazorpayClient({ env, fetchImpl: stub.fetchImpl });
-  const app = await startApp(t, { env, services: (database, serviceEnv) => createBackendServices(database, { env: serviceEnv, razorpayClient }) });
+  const app = await startApp(t, { env, services: (database, serviceEnv) => createBackendServices(database, { env: serviceEnv, razorpayClient, ...(onWarn ? { onWarn } : {}) }) });
   const s = await scenario(app, { name: 'Slots' });
   const handlers = buildJobHandlers(createBackendServices(app.database, { env: app.env, razorpayClient }), app.env);
   await handlers['reference.import']({ job: { kind: 'reference.import', householdId: s.householdId, payload: { scope: 'registry' } } });
+  // Confirm reads the document's first pages (a printed UIN outranks the pick), so a holding to be confirmed needs a read document.
   const holdingFor = async documentId => {
+    if (documentId !== s.documentId) await readDocument(app, s, documentId, await grantReading(app, s, documentId));
     const at = new Date().toISOString();
     const holdingId = `hold-${randomUUID()}`;
     await app.database.run('DELETE FROM policy_holdings WHERE document_id = ?', [documentId]);
@@ -168,8 +171,11 @@ async function slotWorld(t) {
 let pdfSeed = 9000;
 async function uploadViaHarness(app, s, kind) {
   pdfSeed += 1;
-  const marker = `slot-ws11-${pdfSeed}`;
-  const body = Buffer.from(`%PDF-1.7\n% synthetic ${marker}\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${300 + pdfSeed} 200] >>\nendobj\ntrailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n`, 'latin1');
+  // Two pages, like the harness uploader: the stubbed OCR answers with two pages and rejects a document of any other length.
+  const document = await PDFDocument.create();
+  document.addPage([300 + pdfSeed, 400]);
+  document.addPage([301 + pdfSeed, 401]);
+  const body = Buffer.from(await document.save({ useObjectStreams: false }));
   const response = await fetch(`${app.base}/api/v1/cases/${s.caseId}/documents`, {
     method: 'POST',
     headers: {
@@ -276,4 +282,29 @@ test('R10 the wording of the first policy, uploaded before the confirm, passes',
   const w = await slotWorld(t);
   const wording = await w.uploadDocumentKind('policy_wording');
   assert.equal(wording.status, 201, JSON.stringify(wording.json));
+});
+
+// WS3 (B-F01) meets WS11: a printed UIN that differs from the picked product normally still confirms (as conflicting), but the slot
+// gate runs before that write, so a refused confirm must leave no profile and must not count a mismatch event.
+test('R11 a printed-UIN mismatch confirm with no free slot needs payment, writes no profile and counts no mismatch', opts, async t => {
+  const events = [];
+  const w = await slotWorld(t, { onWarn: event => events.push(event) });
+  // The first document was read with the default text (no printed UIN), so its confirm takes the free slot.
+  // Only the second document prints a UIN that differs from the picked product's.
+  const printedElsewhere = 'ACMHLIP25001V022627';
+  const defaultPages = fixture.pages;
+  fixture.pages = [[{ text: 'Acme Health Insurance Company Limited', tag: 'paragraph' }, { text: `UIN: ${printedElsewhere}`, tag: 'paragraph' }], [{ text: 'Schedule of benefits', tag: 'paragraph' }]];
+  t.after(() => { fixture.pages = defaultPages; });
+  const second = await w.uploadDocumentKind('policy_schedule');
+  assert.equal(second.status, 201, JSON.stringify(second.json));
+  const secondHoldingId = await w.holdingFor(second.documentId);
+  assert.equal((await w.confirm(w.firstHoldingId)).status, 200);
+  const refused = await w.confirm(secondHoldingId);
+  assert.equal(refused.status, 402, JSON.stringify(refused.data));
+  assert.equal(refused.data.error.code, 'PAYMENT_REQUIRED');
+  const profile = await w.app.database.one('SELECT count(*) AS n FROM policy_profiles WHERE document_id = ?', [second.documentId]);
+  assert.equal(Number(profile.n), 0);
+  assert.equal(events.filter(event => event.type === 'identity.printed_vs_confirmed_mismatch').length, 0);
+  const row = await w.app.database.one('SELECT policy_profile_id FROM policy_holdings WHERE id = ?', [secondHoldingId]);
+  assert.equal(row.policy_profile_id, null);
 });
