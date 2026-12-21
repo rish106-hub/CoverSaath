@@ -251,15 +251,15 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
         if (inputs?.hasInsurerRows) await repository.recordReferenceOutcome({ householdId, holdingId, outcome: 'attached', keepCheckedAt: true });
       }
       const status = await step(holding, 'collate', written.openConflicts);
-      await enqueue(HOLDING_JOB_KINDS.memorise, holding, document, inputSha);
-      // Queues the policy digest build when the own parse, the insurer pack and the inputs make it stale. Identifiers only; a failure here never fails collate.
-      if (policyDigest) {
-        try { await policyDigest.queueIfStale({ householdId, holdingId }); } catch (error) { try { onEvent({ type: 'policy_digest.queue_failed', code: typeof error?.code === 'string' ? error.code.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) : 'UNKNOWN' }); } catch { /* observability never breaks collate */ } }
-      }
       // T1.3: the insured members the documents print go into the sealed holding_members store. refreshSafely logs a fixed code on failure and
       // never throws; the catch is a second guard so nothing here can fail collate.
       if (holdingMembers) {
         try { await holdingMembers.refreshSafely({ householdId, holdingId }); } catch { /* the fill is never a reason to fail collate */ }
+      }
+      await enqueue(HOLDING_JOB_KINDS.memorise, holding, document, inputSha);
+      // Queues the policy digest build when the own parse, the insurer pack and the inputs make it stale. Identifiers only; a failure here never fails collate.
+      if (policyDigest) {
+        try { await policyDigest.queueIfStale({ householdId, holdingId }); } catch (error) { try { onEvent({ type: 'policy_digest.queue_failed', code: typeof error?.code === 'string' ? error.code.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) : 'UNKNOWN' }); } catch { /* observability never breaks collate */ } }
       }
       return Object.freeze({ status, ...written });
     },

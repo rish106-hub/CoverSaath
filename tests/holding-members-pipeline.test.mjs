@@ -215,6 +215,24 @@ test('collate fills the store, and a failing fill never blocks the collate; the 
   for (const name of [...NAMES, ...NAMES.map(item => item.split(' ')[0])]) assert.equal(text.includes(name), false, `no name in the event lines: ${name}`);
 });
 
+test('H1: collate re-reads members before it queues memorise, so the memorise job sees the holding as read (WS1c)', opts, async t => {
+  const w = await world(t);
+  const collate = () => w.services.holdings.collate({ householdId: w.s.householdId, holdingId: w.holdingId });
+  const sourceVersion = (await w.app.database.one('SELECT source_version FROM document_uploads WHERE id = ?', [w.s.documentId])).source_version;
+  await w.services.policyProfiles.confirm({ householdId: w.s.householdId, documentId: w.s.documentId, adultUserId: w.s.adultId, idempotencyKey: 'confirm-key-0001',
+    statement: Object.freeze({ uin: 'ACMHLIP25001V012526', insurerName: 'Acme Health Insurance Company Limited', policyName: 'Acme Health Shield Plus', expectedVersion: 0 }) });
+  const profile = await w.services.policyProfiles.get({ householdId: w.s.householdId, documentId: w.s.documentId, sourceVersion });
+  await w.services.policyHoldings.link({ householdId: w.s.householdId, adultId: w.s.adultId, holdingId: w.holdingId, policyProfileId: profile.id });
+  await w.services.policyHoldings.setStatus({ householdId: w.s.householdId, adultId: w.s.adultId, holdingId: w.holdingId, status: 'product_reported' });
+  await w.services.holdings.parseOwnPdf({ householdId: w.s.householdId, holdingId: w.holdingId });
+  const seen = [];
+  const realEnqueue = w.services.jobQueue.enqueue.bind(w.services.jobQueue);
+  w.services.jobQueue.enqueue = async job => { if (job.kind === 'holding.memorise') seen.push(await w.count()); return realEnqueue(job); };
+  await collate();
+  assert.ok(seen.length >= 1, 'collate queued memorise');
+  assert.equal(seen[0], 4, 'the printed members were stored before memorise was queued');
+});
+
 test('refresh logs no member name or condition on the happy path either', opts, async t => {
   const w = await world(t);
   await w.refresh();

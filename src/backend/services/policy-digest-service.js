@@ -258,7 +258,7 @@ export function createPolicyDigestService({
     const loader = () => (known ??= loadKnownIdentifiers(householdId));
     // `ownDocumentText` is true for text drawn from the holding's own document: the gate refuses it while a holding has no printed member (A-F1).
     const gate = async (text, maxBytes = 64_000, ownDocumentText = false) => {
-      try { return await gateTextForHousehold(text, { householdId, loadKnownIdentifiers: loader, maxBytes, documentText: ownDocumentText }); } catch (error) {
+      try { return await gateTextForHousehold(text, { householdId, loadKnownIdentifiers: loader, maxBytes, documentText: ownDocumentText, holdingId }); } catch (error) {
         if (GATE_REFUSALS.has(error?.code)) return null;
         throw error;
       }

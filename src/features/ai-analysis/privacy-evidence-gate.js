@@ -2006,11 +2006,28 @@ const TOKEN_KIND = { NAME: 'PERSON' };
 // WHY: a holding whose schedule gave no printed member may still print a dependent the gate cannot know, so its own-PDF text is not sent (A-F1 step 3).
 // The household loader marks its list with the count of such holdings; `gateTextForHousehold(..., { documentText: true })` refuses when the count is not
 // exactly 0. An unmarked list counts as unknown and refuses too (fail closed). The mark is a non-enumerable symbol, so it cannot leak into a log or prompt.
+// A caller that knows the holding passes { holdingId }: only that holding's unread state counts (WS1c). Without it the household-wide rule holds.
 const UNREAD_HOLDINGS = Symbol('knowvia.householdIdentifiers.unreadHoldings');
+const UNREAD_HOLDING_IDS = Symbol('knowvia.householdIdentifiers.unreadHoldingIds');
+const HOLDING_ID_PATTERN = /^[A-Za-z0-9_.:-]{1,128}$/;
 // True unless the list is marked with exactly 0 unread holdings: an unmarked list counts as unread (fail closed).
 export function hasUnreadHoldings(entries) { return entries?.[UNREAD_HOLDINGS] !== 0; }
-export function markHouseholdIdentifiers(entries, { unreadHoldings } = {}) {
+// Per holding (WS1c): false only when the list is marked read, or marked with the unread ids and this holding is not one of them. No id set counts as unread (fail closed).
+export function isHoldingUnread(entries, holdingId) {
+  if (entries?.[UNREAD_HOLDINGS] === 0) return false;
+  const ids = entries?.[UNREAD_HOLDING_IDS];
+  return !(ids instanceof Set) || ids.has(holdingId);
+}
+export function markHouseholdIdentifiers(entries, { unreadHoldings, unreadHoldingIds } = {}) {
   if (!Array.isArray(entries) || !Number.isInteger(unreadHoldings) || unreadHoldings < 0) fail('PRIVACY_GATE_MALFORMED', 'Household identifiers need an entry list and an unread-holding count.');
+  if (unreadHoldingIds !== undefined) {
+    if (!Array.isArray(unreadHoldingIds) || unreadHoldingIds.length !== unreadHoldings
+      || !unreadHoldingIds.every(id => typeof id === 'string' && HOLDING_ID_PATTERN.test(id))
+      || new Set(unreadHoldingIds).size !== unreadHoldingIds.length) {
+      fail('PRIVACY_GATE_MALFORMED', 'Unread holding ids must match the unread-holding count.');
+    }
+    Object.defineProperty(entries, UNREAD_HOLDING_IDS, { value: Object.freeze(new Set(unreadHoldingIds)), enumerable: false, writable: false, configurable: false });
+  }
   Object.defineProperty(entries, UNREAD_HOLDINGS, { value: unreadHoldings, enumerable: false, writable: false, configurable: false });
   return entries;
 }
@@ -2057,9 +2074,10 @@ export function hasUnresolvedPlaceholder(text, { tokenScope = null } = {}) {
   return LEFTOVER_CHAT_TOKEN.test(folded) || LEFTOVER_UPPER_TOKEN.test(folded) || LEFTOVER_BRACKET_TOKEN.test(folded) || HAS_TOKEN.test(folded);
 }
 
-export async function gateTextForHousehold(text, { householdId, loadKnownIdentifiers, maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, tokenScope = null, documentText = false } = {}) {
+export async function gateTextForHousehold(text, { householdId, loadKnownIdentifiers, maxBytes = PRIVACY_GATE_SCAN_CAP_BYTES, tokenScope = null, documentText = false, holdingId = null } = {}) {
   if (typeof text !== 'string' || text.trim() === '') fail('PRIVACY_GATE_MALFORMED', 'Evidence text must be non-empty text.');
   if (documentText !== true && documentText !== false) fail('PRIVACY_GATE_MALFORMED', 'documentText must be true or false.');
+  if (holdingId !== null && (typeof holdingId !== 'string' || !HOLDING_ID_PATTERN.test(holdingId))) fail('PRIVACY_GATE_MALFORMED', 'holdingId must be null or a holding id.');
   if (typeof householdId !== 'string' || householdId === '' || typeof loadKnownIdentifiers !== 'function') {
     fail('PRIVACY_GATE_MALFORMED', 'The household gate needs a household id and a known-identifier loader.');
   }
@@ -2069,7 +2087,7 @@ export async function gateTextForHousehold(text, { householdId, loadKnownIdentif
   if (HAS_TOKEN.test(normalised) || CHAT_TOKEN_SYNTAX.test(normalised)) fail('RESTRICTED_EVIDENCE', 'Restricted evidence cannot be sent to a model.');
   if (Buffer.byteLength(text, 'utf8') > 64_000) fail('EVIDENCE_SOURCE_LIMIT', 'Evidence text exceeds its intake byte limit.');
   const entries = await loadKnownIdentifiers(householdId);
-  if (documentText === true && hasUnreadHoldings(entries)) fail('RESTRICTED_EVIDENCE', 'Document text cannot be sent while a policy\'s insured people are unread.');
+  if (documentText === true && (holdingId === null ? hasUnreadHoldings(entries) : isHoldingUnread(entries, holdingId))) fail('RESTRICTED_EVIDENCE', 'Document text cannot be sent while a policy\'s insured people are unread.');
   const known = compileKnownIdentifiers(entries, { bareNames: true });
   // A pincode keeps its first three digits (area, not address); the rest is masked before the address rules run.
   const prepared = text.replace(LABELLED_PINCODE, (_match, label, sep, prefix) => `${label}${sep}${prefix}XXX`);

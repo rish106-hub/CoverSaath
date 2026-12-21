@@ -54,9 +54,9 @@ export function createMemoryService({ holdingRepository, chunks, clauses, ocr = 
   if (!holdingRepository || !chunks) throw new TypeError('A holding repository and a chunk repository are required.');
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
 
-  async function gatePassage(text, householdId, { documentText = false } = {}) {
+  async function gatePassage(text, householdId, { documentText = false, holdingId = null } = {}) {
     try {
-      const { gated } = await gateTextForHousehold(text.slice(0, MAX_PASSAGE_CHARS), { householdId, loadKnownIdentifiers, documentText });
+      const { gated } = await gateTextForHousehold(text.slice(0, MAX_PASSAGE_CHARS), { householdId, loadKnownIdentifiers, documentText, holdingId });
       return gated;
     } catch (error) {
       if (['RESTRICTED_EVIDENCE', 'EVIDENCE_SOURCE_LIMIT', 'PRIVACY_GATE_MALFORMED'].includes(error?.code)) return null;
@@ -172,7 +172,7 @@ export function createMemoryService({ holdingRepository, chunks, clauses, ocr = 
       let refused = 0;
       const passages = [];
       for (const candidate of candidates) {
-        const gated = await gatePassage(candidate.text, householdId, { documentText: !['confirmed_fact', 'ida_wording', 'digest_insurer'].includes(candidate.scope) });
+        const gated = await gatePassage(candidate.text, householdId, { holdingId, documentText: !['confirmed_fact', 'ida_wording', 'digest_insurer'].includes(candidate.scope) });
         if (!gated) { refused += 1; continue; }
         passages.push({ ...candidate, gated, text: gated.text, contentSha256: sha256(gated.text) });
       }
