@@ -5,6 +5,7 @@
 // caller resolves it server-side from the registry after the owner confirms a candidate.
 // The result is a suggestion for the owner to confirm, never a decision.
 import { extractUins } from '../decision-catalogue/index.js';
+import { uinKey } from '../policy-identification/index.js';
 
 export const MAX_CANDIDATES = 3;
 export const DETECTION_PAGES = 3;
@@ -68,15 +69,16 @@ export function nameScore(name, normalisedText, textTokens, textSet) {
 /**
  * @param text      the text of pages 1 to 3 (the caller limits the pages)
  * @param registry  { insurers: [{ id, canonicalName, aliases }], products: [{ productId, insurerId, productName, uinRaw }] }
- * @returns up to three { candidateId, insurerName, productName, rank }
+ * @returns { candidates, printedUins }: up to three { candidateId, insurerName, productName, rank, uinMatched } and every UIN printed in the text
  */
-export function detectInsurerCandidates({ text, registry }) {
+export function detectInsurerMatches({ text, registry }) {
   const bounded = String(text ?? '').slice(0, MAX_TEXT_CHARS);
-  if (!bounded.trim() || !registry?.products?.length) return [];
+  if (!bounded.trim() || !registry?.products?.length) return { candidates: [], printedUins: [] };
   const normalisedText = normalise(bounded);
   const textTokens = [...new Set(normalisedText.split(' '))];
   const textSet = new Set(textTokens);
-  const printedUins = new Set(extractUins(bounded));
+  const printedUinList = [...new Set(extractUins(bounded).map(uinKey))];
+  const printedUins = new Set(printedUinList);
   const insurers = new Map((registry.insurers ?? []).map(insurer => [insurer.id, insurer]));
   const insurerScores = new Map();
   const scoreInsurer = insurerId => {
@@ -91,7 +93,7 @@ export function detectInsurerCandidates({ text, registry }) {
   for (const product of registry.products) {
     const insurer = insurers.get(product.insurerId);
     if (!insurer) continue;
-    const uinMatch = typeof product.uinRaw === 'string' && printedUins.has(product.uinRaw.toUpperCase().replace(/[^A-Z0-9]/g, ''));
+    const uinMatch = typeof product.uinRaw === 'string' && printedUins.has(uinKey(product.uinRaw));
     const combined = INSURER_WEIGHT * scoreInsurer(product.insurerId) + PRODUCT_WEIGHT * nameScore(product.productName, normalisedText, textTokens, textSet);
     // A printed UIN that names a registry product is decisive: it ranks above every name-only match (a short generic name such as
     // "Add-on" can score as high as a whole-phrase match, and used to win the tie on length).
@@ -102,7 +104,13 @@ export function detectInsurerCandidates({ text, registry }) {
   const anyUin = scored.some(item => item.uinMatch);
   const pool = anyUin ? scored.filter(item => item.uinMatch) : scored;
   pool.sort((a, b) => b.score - a.score || (a.product.productName ?? '').length - (b.product.productName ?? '').length || (a.product.productId < b.product.productId ? -1 : 1));
-  return pool.slice(0, MAX_CANDIDATES).map(({ product, insurer }, index) => Object.freeze({
-    candidateId: product.productId, insurerName: insurer.canonicalName, productName: product.productName, rank: index + 1,
+  const candidates = pool.slice(0, MAX_CANDIDATES).map(({ product, insurer, uinMatch }, index) => Object.freeze({
+    candidateId: product.productId, insurerName: insurer.canonicalName, productName: product.productName, rank: index + 1, uinMatched: uinMatch,
   }));
+  return { candidates, printedUins: printedUinList };
+}
+
+/** Same suggestions without the UIN fields: { candidateId, insurerName, productName, rank } only. */
+export function detectInsurerCandidates({ text, registry }) {
+  return detectInsurerMatches({ text, registry }).candidates.map(({ uinMatched, ...rest }) => Object.freeze(rest));
 }

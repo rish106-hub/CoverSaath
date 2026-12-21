@@ -1,1 +1,1 @@
-export { detectInsurerCandidates, normalise, MAX_CANDIDATES, DETECTION_PAGES } from './detect.js';
+export { detectInsurerCandidates, detectInsurerMatches, normalise, MAX_CANDIDATES, DETECTION_PAGES } from './detect.js';

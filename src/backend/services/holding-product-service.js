@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { createInsuranceDataClient, referenceDataEnabled, ReferenceDataError } from '../../integrations/index.js';
 import { createImportedReferenceClient, referenceImportMode } from './reference-data-import.js';
-import { detectInsurerCandidates, DETECTION_PAGES } from '../../features/insurer-detection/index.js';
+import { detectInsurerMatches, DETECTION_PAGES } from '../../features/insurer-detection/index.js';
+import { extractUins } from '../../features/decision-catalogue/index.js';
+import { printedUinRelation } from '../../features/policy-identification/index.js';
 import { flattenBlock } from '../../features/ai-analysis/eval-extractor.js';
 import { createStoredPagesReader } from './readable-document.js';
 import { cacheKeyFor, signatureFor } from './reference-data-port.js';
@@ -16,6 +18,8 @@ import { insurerSlugFor } from '../../contracts/insurer-slugs.js';
 //   confirmProduct()  the owner picks a candidate. The server resolves the product and its UIN from the registry and writes the
 //                     insurer and plan to policy_profiles as the owner's own statement (state 'reported'), then links
 //                     the holding and queues a reference import. The response carries the holding id, status and profile version.
+//                     It compares the UIN printed on the document with the picked product's UIN: a printed UIN that differs stores the
+//                     UIN as conflicting and reports no names, so no insurer wording is fetched.
 //   importRegistry()  job: pages the registry listing into reference_cache ('registry/snapshot-v1').
 //   importReference() job: fetches the export for one confirmed UIN into reference_cache. The job carries identifiers only; the UIN
 //                     is read from the household's own policy_profiles row. reference_cache never gets a household column.
@@ -191,7 +195,8 @@ export function createHoldingProductService({
       await enqueueRegistryRefresh(householdId);
       throw coded('HOLDING_REGISTRY_UNAVAILABLE', 'The product list is not ready yet. Try again shortly.', 503, { retryable: true });
     }
-    return { candidates: detectInsurerCandidates({ text, registry }), registry };
+    const { candidates, printedUins } = detectInsurerMatches({ text, registry });
+    return { candidates: candidates.map(({ uinMatched, ...rest }) => Object.freeze(rest)), matches: candidates, printedUins, registry };
   }
 
   return Object.freeze({
@@ -204,13 +209,17 @@ export function createHoldingProductService({
      */
     async candidates({ holding, document, adultUserId = null, withCardFields = false }) {
       requireEnabled();
-      const { candidates: found, registry } = await detect({ householdId: holding.householdId, document });
+      const { candidates: found, matches, printedUins, registry } = await detect({ householdId: holding.householdId, document });
       const products = new Map((registry.products ?? []).map(product => [product.productId, product]));
       const insurers = new Map((registry.insurers ?? []).map(insurer => [insurer.id, insurer]));
       const candidates = withCardFields
-        ? found.map(candidate => {
-          const product = products.get(candidate.candidateId);
-          return Object.freeze({ ...candidate, uin: cardUinFor(product?.uinRaw), insurerSlug: insurerSlugFor(insurers.get(product?.insurerId)?.canonicalName) });
+        ? matches.map(match => {
+          const product = products.get(match.candidateId);
+          const { uinMatched, ...candidate } = match;
+          return Object.freeze({
+            ...candidate, uin: cardUinFor(product?.uinRaw), insurerSlug: insurerSlugFor(insurers.get(product?.insurerId)?.canonicalName),
+            uinMatched, printedUin: uinMatched ? cardUinFor(product?.uinRaw) : (printedUins[0] ?? null), matchBasis: uinMatched ? 'uin' : 'name',
+          });
         })
         : found;
       if (candidates.length > 0) await markInsurerPending({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id });
@@ -302,12 +311,20 @@ export function createHoldingProductService({
       }
       const sourceVersion = document.sourceVersion;
       const { expectedVersion } = body;
+      // A UIN printed on the owner's own document outranks a registry pick: a different printed UIN means the pick is a guess.
+      const text = await firstPagesText(document);
+      if (text === null) throw coded('HOLDING_DOCUMENT_NOT_READABLE', 'The document text is not available yet.', 409);
+      const relation = printedUinRelation(extractUins(text), resolved.uin);
+      const uinConflict = relation === 'different';
+      if (uinConflict) onEvent({ type: 'identity.printed_vs_confirmed_mismatch', count: 1 });
       let outcome;
       try {
-        outcome = await policyProfiles.confirm({
-          householdId: holding.householdId, documentId: document.id, adultUserId, idempotencyKey,
-          statement: Object.freeze({ uin: resolved.uin, insurerName: resolved.insurerName, ...(resolved.productName ? { policyName: resolved.productName } : {}), expectedVersion }),
-        });
+        outcome = await policyProfiles.confirm(uinConflict
+          ? { householdId: holding.householdId, documentId: document.id, adultUserId, idempotencyKey, statement: Object.freeze({ expectedVersion }), uinConflict: true, basis: 'none' }
+          : {
+            householdId: holding.householdId, documentId: document.id, adultUserId, idempotencyKey, basis: relation === 'equal' ? 'uin' : 'name',
+            statement: Object.freeze({ uin: resolved.uin, insurerName: resolved.insurerName, ...(resolved.productName ? { policyName: resolved.productName } : {}), expectedVersion }),
+          });
       } catch (error) {
         if (error?.code === 'POLICY_PROFILE_INVALID_UIN') throw coded('HOLDING_PRODUCT_UNSUPPORTED', 'That product cannot be confirmed.', 422);
         throw error;
@@ -318,10 +335,13 @@ export function createHoldingProductService({
         await policyHoldings.setStatus({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id, status: 'product_reported' });
       }
       // Identifiers only: the job reads the UIN from the profile row, so no UIN, name or text is queued.
-      await jobQueue.enqueue({
-        kind: REFERENCE_IMPORT_JOB_KIND, householdId: holding.householdId, documentId: document.id, payload: { scope: 'product', policyProfileId: profile.id },
-        dedupeKey: referenceImportDedupeKey({ scope: 'product', identifier: profile.id, version: String(outcome.version) }),
-      });
+      // A conflicting UIN is never fetched: no reference import for it.
+      if (!uinConflict) {
+        await jobQueue.enqueue({
+          kind: REFERENCE_IMPORT_JOB_KIND, householdId: holding.householdId, documentId: document.id, payload: { scope: 'product', policyProfileId: profile.id },
+          dedupeKey: referenceImportDedupeKey({ scope: 'product', identifier: profile.id, version: String(outcome.version) }),
+        });
+      }
       // Collate pipeline (A4): parse_own_pdf and fetch_reference, deduped by (holding, step, input). Only after the product is confirmed.
       if (pipeline) await pipeline.startPipeline({ householdId: holding.householdId, holdingId: holding.id });
       return { holdingId: holding.id, status: 'product_reported', profileVersion: outcome.version, replay: outcome.replay };
