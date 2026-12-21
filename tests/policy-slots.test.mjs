@@ -16,10 +16,12 @@ const access = { requireHousehold: async () => undefined };
 // (the database behaviour is proven in tests/payment-create-order.test.mjs).
 function memoryRepo({ used = 0, paid = 0 } = {}) {
   const rows = new Map();
-  const state = { used, paid, schedules: new Set(), applied: [] };
+  const state = { used, paid, unconfirmed: 0, schedules: new Set(), applied: [] };
   const open = () => [...rows.values()].find(row => row.status === 'created' && !row.supersededAt) ?? null;
   const repository = {
     counts: async () => ({ used: state.used, paid: state.paid }),
+    unconfirmedCount: async () => state.unconfirmed,
+    confirmedCount: async () => state.used,
     hasSchedule: async (_h, sha) => state.schedules.has(sha),
     findOrder: async (_h, orderId) => rows.get(orderId) ?? null,
     findOpenOrder: async () => open(),

@@ -119,20 +119,24 @@ test('e2e: a household buys a policy slot, uploads a second policy, and its paym
   });
   const slots = `/api/v1/households/${householdId}/policy-slots`;
 
-  // 2. The first schedule upload passes (the free slot); the second is refused until a slot is paid for.
+  // 2. A slot is a confirmed holding, and uploads not yet confirmed count against the free slot: the first and second uploads pass
+  // (one policy may still be confirmed from them), the third is refused until a slot is paid for.
   const first = await upload(syntheticPdf('first'));
   assert.equal(first.status, 201, first.text);
-  // The scan runs in the background; a schedule only fills the free slot once it is active.
-  const settled = async () => {
+  // The scan runs in the background; an upload only counts against the slot once it is active.
+  const settled = async expected => {
     for (let attempt = 0; attempt < 100; attempt += 1) {
       const row = await db.one("SELECT count(*) AS n FROM document_uploads WHERE household_id = ? AND document_kind = 'policy_schedule' AND lifecycle_state = 'active'", [householdId]);
-      if (Number(row.n) >= 1) return;
+      if (Number(row.n) >= expected) return;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
-    assert.fail('the first schedule never became active');
+    assert.fail(`${expected} schedule(s) never became active`);
   };
-  await settled();
-  const refused = await upload(syntheticPdf('second'));
+  await settled(1);
+  const second = await upload(syntheticPdf('second'));
+  assert.equal(second.status, 201, second.text);
+  await settled(2);
+  const refused = await upload(syntheticPdf('third'));
   assert.equal(refused.status, 402);
   assert.equal(refused.json.error.code, 'PAYMENT_REQUIRED');
 
@@ -145,8 +149,9 @@ test('e2e: a household buys a policy slot, uploads a second policy, and its paym
   assert.equal(verified.status, 200);
   assert.equal(verified.json.paid, true);
   assert.equal(verified.json.status, 'paid');
-  const second = await upload(syntheticPdf('second'));
-  assert.equal(second.status, 201, second.text);
+  const third = await upload(syntheticPdf('third'));
+  assert.equal(third.status, 201, third.text);
+  await settled(3);
 
   // 4. The same webhook delivered twice: the repeat answers duplicate.
   const hook = stub.signedWebhook('payment.captured', {
@@ -161,7 +166,7 @@ test('e2e: a household buys a policy slot, uploads a second policy, and its paym
   assert.equal(await countRows('policy_slot_payments', householdId), 1);
 
   // 4b. Razorpay refunds the payment (a dashboard refund, never ours): the fact is recorded, the order is refunded, and the slot is gone, so a
-  // further schedule is refused again. The two schedules already uploaded stay (nothing is deleted by a refund).
+  // further schedule is refused again. The three schedules already uploaded stay (nothing is deleted by a refund).
   const refundHook = stub.signedRefundWebhook('refund.processed', { orderId: order.json.orderId, paymentId: paid.paymentId, refundId: 'rfnd_TESTe2e01', amountPaise: AMOUNT });
   const refundDelivery = await send('POST', '/api/v1/payments/razorpay/webhook', { raw: refundHook.rawBody, headers: refundHook.headers });
   assert.equal(refundDelivery.status, 200);
@@ -170,7 +175,7 @@ test('e2e: a household buys a policy slot, uploads a second policy, and its paym
   assert.equal(refundedRow.status, 'refunded');
   assert.equal(Number(refundedRow.status_rank), 2);
   assert.equal(Number(refundedRow.refunded_paise), AMOUNT);
-  const afterRefund = await upload(syntheticPdf('third'));
+  const afterRefund = await upload(syntheticPdf('fourth'));
   assert.equal(afterRefund.status, 402);
   assert.equal(afterRefund.json.error.code, 'PAYMENT_REQUIRED');
 

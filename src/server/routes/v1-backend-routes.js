@@ -982,8 +982,8 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         throw error;
       }
       const bytes = await readBinaryBody(req, { contentType: 'application/pdf', limitBytes: MAX_DOCUMENT_BYTES });
-      // Paid policy slots: a second (or later) policy schedule needs a verified payment (402 PAYMENT_REQUIRED otherwise).
-      if (String(req.headers['x-document-kind'] ?? '').trim() === 'policy_schedule' && services.policySlots) {
+      // Paid policy slots: a policy schedule or wording upload that would take a second (or later) slot needs a verified payment (402 PAYMENT_REQUIRED otherwise).
+      if (['policy_schedule', 'policy_wording'].includes(String(req.headers['x-document-kind'] ?? '').trim()) && services.policySlots) {
         await services.policySlots.assertCanAddSchedule({ householdId: caseRecord.household_id, contentSha256: createHash('sha256').update(bytes).digest('hex') });
       }
       const uploaded = await documentUploads.upload({ principal, caseRecord, headers: req.headers, bytes });

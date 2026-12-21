@@ -311,10 +311,17 @@ function normaliseOther(state, answers) {
 }
 
 function normalisePolicy(answers) {
-  if (!hasOnlyKeys(answers, ['choice', 'candidateId']) || answers.choice !== 'confirm') return reject(SETUP_RESULT_CODES.answerInvalid, 'choice_invalid');
+  if (!hasOnlyKeys(answers, ['choice', 'candidateId'])) return reject(SETUP_RESULT_CODES.answerInvalid, 'choice_invalid');
+  // The edge option value is 'something_else'; it means the same as 'not_listed' and is stored under that one name.
+  const notListed = answers.choice === 'not_listed' || answers.choice === 'something_else';
+  if (answers.choice !== 'confirm' && !notListed) return reject(SETUP_RESULT_CODES.answerInvalid, 'choice_invalid');
   // The candidate id is the one the screen showed. A missing or different one is not a bad answer shape but a stale screen, so the
   // service (which knows the current best candidate) refuses it with a conflict; the machine only checks the shape.
   const { candidateId } = answers;
+  if (notListed) {
+    if (candidateId !== undefined) return reject(SETUP_RESULT_CODES.answerInvalid, 'candidate_invalid');
+    return { ok: true, normalised: { choice: 'not_listed' }, typed: false };
+  }
   if (candidateId !== undefined && (typeof candidateId !== 'string' || candidateId === '' || candidateId.length > 200)) return reject(SETUP_RESULT_CODES.answerInvalid, 'candidate_invalid');
   return { ok: true, normalised: { choice: 'confirm', ...(candidateId === undefined ? {} : { candidateId }) }, typed: false };
 }
