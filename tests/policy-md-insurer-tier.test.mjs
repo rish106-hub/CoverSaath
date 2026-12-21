@@ -6,6 +6,7 @@ import { createBackendServices } from '../src/backend/services/index.js';
 import { INSURER_BLOCK_HEADING, MEMORY_DOCUMENT_SECTIONS, PROSE_NOTICE } from '../src/backend/services/memory-document.js';
 import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
 import { ProviderCallRepository } from '../src/backend/repositories/index.js';
+import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
@@ -62,6 +63,9 @@ async function world(t, { env: override = {}, mode = REWORD, hook = null, consen
   for (const w of [a, b]) {
     holdings[w.household] = await services.policyHoldings.create({ householdId: w.household, adultId: w.adult, documentId: w.document, kind: 'retail_health', policyId: w.policy });
     await handle.pool.query("UPDATE policy_holdings SET status = 'ready' WHERE id = $1", [holdings[w.household].id]);
+    // A read holding: one printed member, so the prose rows test the guard, not the unread refusal (WS1g).
+    await new HoldingMemberRepository(db, { households: services.households, columnCrypto: services.columnCrypto }).replaceRead({ householdId: w.household, holdingId: holdings[w.household].id, documentId: w.document, consentGrantId: w.consent,
+      members: [{ rowKey: 'row-0', printedName: 'OWNER PLACEHOLDER', relationPrinted: 'self', listedConditions: null, insuredSince: null, page: 1, blockIndex: 0 }] });
   }
   a.holding = holdings[a.household];
   b.holding = holdings[b.household];

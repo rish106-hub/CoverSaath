@@ -5,7 +5,7 @@ import { createApiServer } from '../src/server/server.js';
 import { createBackendServices } from '../src/backend/services/index.js';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
-import { formatFactValue, maskPolicyNumber, MEMORY_DOCUMENT_SECTIONS } from '../src/backend/services/memory-document.js';
+import { formatFactValue, maskPolicyNumber, MEMORY_DOCUMENT_SECTIONS, proseLineIsDocumentText } from '../src/backend/services/memory-document.js';
 
 // The owner's memory document (target flow steps 12-13): rendered on demand from sealed rows, never stored. Synthetic data only.
 // Needs PostgreSQL (TEST_DATABASE_URL); REQUIRE_POSTGRES=1 makes a missing database an error instead of a skip.
@@ -357,4 +357,14 @@ test('memory document: a listed condition the person disputes is printed with th
   const whole = (await s.app.call(path(a.holding), { token: a.token })).text;
   assert.equal(whole.includes('listed_condition_disputed'), false);
   assert.equal(whole.includes('do not apply?'), false);
+});
+
+test('memory document: only pure insurer-wording lines are not document text (WS1g)', () => {
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'ida_wording', sources: [{ tier: 'ida_wording' }] }), false, 'pure insurer wording');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'ida_wording', sources: [{ tier: 'ida_wording' }, { tier: 'own_pdf' }] }), true, 'insurer wording with an own_pdf source');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'user_declaration', sources: [{ tier: 'user_declaration' }, { tier: 'own_pdf' }] }), true, 'user declaration copied from an own-PDF reading');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'user_declaration', sources: [{ tier: 'user_declaration' }, { tier: 'ida_wording' }] }), true, 'user declaration with insurer source (cautious refusal)');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'own_pdf', sources: [{ tier: 'own_pdf' }] }), true, 'own pdf');
+  assert.equal(proseLineIsDocumentText({ sourceTier: 'ida_wording' }), true, 'insurer wording without sources');
+  for (const fact of [null, undefined, {}]) assert.equal(proseLineIsDocumentText(fact), true, `empty fact ${String(fact)}`);
 });
