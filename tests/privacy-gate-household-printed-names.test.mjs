@@ -35,7 +35,7 @@ const tx = text => ({ tag: 'paragraph', text });
 const SENSITIVE = {
   names: ['Kavita', 'Iyer', 'Sunil', 'Kulkarni', 'Meera', 'Ishaan', 'Farhan', 'Qureshi', 'Rohini', 'Banerjee', 'Devraj', 'Thakur', 'रमेश', 'शर्मा', 'सुनीता',
     'Arjun', 'Menon', 'Lakshmi', 'மீனா', 'சுந்தரம்', 'லக்ஷ்மி', 'ராமன்', 'கவிதா', 'ஐயர்'],
-  numbers: ['9876543210', '98765 43210', '8899776655', '1122334455', 'P/123456/01/2024/000789', '30987654', 'CID778899', 'NB-55667788', '411001', '560034'],
+  numbers: ['9876543210', '98765 43210', '8899776655', '1122334455', '11223 34455', 'P/123456/01/2024/000789', '30987654', 'CID778899', 'NB-55667788', '411001', '560034'],
   emails: ['kavita.test@example.com', 'farhan.test@example.org'],
   dobs: ['12/03/1978', '05-11-1980', '1985-07-21', '21 Jul 1985'],
   addr: ['Lotus Residency', 'Koramangala 5th Block', 'Flat 12B'],
@@ -171,8 +171,8 @@ const LAYOUTS = {
 };
 
 // Layouts whose schedule has no printed insured person the extractor can read: the loader reports one unread holding.
-const ZERO_PRINTED = ['star', 'hindi_schedule', 'devanagari_name_in_latin_layout', 'injection', 'niva_merged', 'hindi_paragraphs'];
-const MUST_STILL_SEND = ['hdfc_optima', 'niva_bupa', 'care', 'two_policies', 'tamil_in_latin', 'devanagari_with_members'];
+const ZERO_PRINTED = ['hindi_schedule', 'devanagari_name_in_latin_layout', 'injection', 'hindi_paragraphs'];
+const MUST_STILL_SEND = ['hdfc_optima', 'niva_bupa', 'care', 'two_policies', 'tamil_in_latin', 'devanagari_with_members', 'star', 'niva_merged'];
 
 // Households as the account holder declared them: the holder only, or every insured person in Latin spelling.
 const HOUSEHOLDS = {

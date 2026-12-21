@@ -25,11 +25,14 @@ function* linesOf(pages) {
   }
 }
 
+// Person names keep non-Latin letters; labels below stay ASCII so bilingual headings still match.
+const nameKeyOf = text => String(text ?? '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
 function finish(record) {
   if (!record?.ped || !record.codes.length) return null;
   const paired = record.texts.length === record.codes.length;
   const details = record.codes.slice(0, MAX_DETAILS).map((code, index) => ({ code: code.slice(0, MAX_CODE), text: paired ? record.texts[index].slice(0, MAX_TEXT) : '' }));
-  return { nameKey: normalizeLabel(record.name), details };
+  return { nameKey: nameKeyOf(record.name), details };
 }
 
 /** Resolves [{ nameKey, details: [{ code, text }] }] for each annexure record marked as a pre-existing disease with at least one code. */

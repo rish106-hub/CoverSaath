@@ -9,6 +9,10 @@
 // - A table is a member table only when one row in its first 3 rows holds both a name header and a relation header, or its
 //   first column holds name and relation labels (card or one-column-per-member layouts). A premium table or a nominee
 //   table has no such pair, so it adds nobody.
+// - Deep header (A-F5): when OCR merges the proposer table and the member table, the header may sit below key-value rows. Past
+//   the first 3 rows a name + relation row counts only when the row under it is a strict member row. Only the unbroken run of
+//   single-cell rows directly above the header is its title. In a merged table the rows above the header may name the proposer
+//   (never a member), and reading stops at a party heading, a party name cell or a second header.
 // - Table evidence decides first, because the table itself says who it lists. For a header table the first matching step wins:
 //   (1) a name header that says insured or member: read; (2) a title row above the header that names a party: skip;
 //   (3) a title row that says insured, member or covered: read; (4) a Self row (name plus a relation that maps to self): read,
@@ -48,6 +52,7 @@ const NAME_LABELS = new Set([
   'name', 'full name', 'naam', 'insured', 'insured name', 'insured person', 'insured persons', 'insured persons name',
   'insured member', 'insured members', 'member', 'members', 'member name', 'name of insured', 'name of the insured',
   'name of insured person', 'name of the insured person', 'name of member', 'name of insured member', 'members name',
+  'name of the insured persons', 'name of insured persons', 'names of insured persons', 'names of the insured persons',
 ]);
 const NUMBER_LABELS = new Set(['sr no', 'sr', 's no', 'sl no', 'sno', 'serial no', 'serial number', 'member no', 'member number', 'member id', 'no', 'sr number']);
 const BLOCKED_WORDS = new Set(['nominee', 'appointee', 'agent', 'tpa', 'broker', 'advisor', 'intermediary', 'hospital', 'employer']);
@@ -216,7 +221,10 @@ function looksLikeName(text) {
   return true;
 }
 
-const nameKey = text => normalizeLabel(text);
+// Keeps non-Latin letters so printed Devanagari or other-script names get a distinct key; labels still use ASCII normalizeLabel.
+const nameKey = text => String(text ?? '').toLowerCase().replace(/['’]/g, '').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim();
+
+const distinctCellsOf = cells => [...new Set(cells.map(cell => String(cell ?? '').trim()).filter(Boolean))];
 
 function isStrictMemberRow(cells, spec) {
   const relationPrinted = cells[spec.relation] ?? '';
@@ -293,12 +301,21 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
     found.push({ rowKey, printedName: printedName.trim(), relationPrinted: String(relationPrinted ?? '').trim(), pedText, sinceText, memberNumber, page, blockIndex, ageText, dobText });
   };
 
-  function readMemberRows(rows, firstRow, state, page, blockIndex, { strict, skipNames = null }) {
+  function readMemberRows(rows, firstRow, state, page, blockIndex, { strict, skipNames = null, merged = false }) {
     let accepted = 0;
     for (let rowIndex = firstRow; rowIndex < rows.length; rowIndex += 1) {
       const cells = rows[rowIndex];
       if (strict && cells.length !== state.columns) continue;
       const again = specFromRow(cells);
+      if (merged) {
+        // Merged proposer + member table: the member rows end where another party's block or a second header starts.
+        const distinct = distinctCellsOf(cells);
+        if (distinct.length === 1 && partyOfHeading(distinct[0])) break;
+        if (again.name !== null && again.relation !== null) break;
+        const nameWords = wordsOf(normalizeLabel(cells[state.spec.name] ?? '')).map(foldPartyWord);
+        if (nameWords.some(word => BLOCKED_WORDS.has(word) || word === 'proposer' || word === 'policyholder')) break;
+        if (!isKnownRelationWord(cells[state.spec.relation] ?? '')) continue;
+      }
       if (again.name !== null && again.relation !== null) {
         state.spec = again;
         state.columns = cells.length;
@@ -452,6 +469,17 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
     return true;
   }
 
+  // Merged table: key-value rows above the member header may print the proposer. They never become members or change the section.
+  function readMergedPreamble(preambleRows, page, blockIndex) {
+    let afterProposerHeading = false;
+    for (const cells of preambleRows) {
+      const distinct = distinctCellsOf(cells);
+      if (classifyLabel(cells[0] ?? '')?.kind === 'party' && cells[1]) setProposer(cells[1], page, blockIndex);
+      else if (afterProposerHeading && classifyLabel(cells[0] ?? '')?.kind === 'name') { setProposer(cells[1] ?? '', page, blockIndex); afterProposerHeading = false; }
+      if (distinct.length === 1 && partyOfHeading(distinct[0]) === 'proposer') afterProposerHeading = true;
+    }
+  }
+
   function processTable(rows, page, blockIndex) {
     const guardSection = section;
     section = null;
@@ -461,8 +489,21 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
       const candidate = specFromRow(rows[index]);
       if (candidate.name !== null && candidate.relation !== null) { headerIndex = index; spec = candidate; break; }
     }
+    // A header below the first rows (merged proposer + member table) counts only when the next row is a real member row, so a
+    // premium or nominee table that happens to print Name and Relation lower down is never read.
+    for (let index = HEADER_SCAN_ROWS; !spec && index < rows.length - 1; index += 1) {
+      const candidate = specFromRow(rows[index]);
+      if (candidate.name !== null && candidate.relation !== null && isStrictMemberRow(rows[index + 1], candidate)) { headerIndex = index; spec = candidate; }
+    }
     if (spec) {
-      const titleRows = rows.slice(0, headerIndex).map(cells => cells.join(' '));
+      const titleRows = [];
+      for (let index = headerIndex - 1; index >= 0; index -= 1) {
+        const distinct = distinctCellsOf(rows[index]);
+        if (distinct.length !== 1) break;
+        titleRows.unshift(distinct[0]);
+      }
+      const merged = rows.slice(0, headerIndex).some(cells => distinctCellsOf(cells).length >= 2);
+      if (merged) readMergedPreamble(rows.slice(0, headerIndex), page, blockIndex);
       const titleParty = titleRows.map(partyOfHeading).find(Boolean);
       const header = rows[headerIndex];
       const otherCells = header.filter((cell, index) => index !== spec.name && index !== spec.relation);
@@ -492,7 +533,7 @@ export function extractInsuredMembers(pages, { now = null } = {}) {
       // A header that yields nobody (an empty or junk table) must not replace the header a later page continues from.
       const agesAllowed = !guardSection && !titleParty;
       const next = { spec, columns: rows[headerIndex].length, page, count: 0, agesAllowed, ages: agesAllowed ? ageColumnsOf(header, [spec.name, spec.relation]) : NO_AGE_COLUMNS };
-      if (readMemberRows(rows, headerIndex + 1, next, page, blockIndex, { strict: false, skipNames }) > 0) tableState = next;
+      if (readMemberRows(rows, headerIndex + 1, next, page, blockIndex, { strict: false, skipNames, merged }) > 0) tableState = next;
       return;
     }
     if (readMedicalTable(rows, page, blockIndex)) return;
