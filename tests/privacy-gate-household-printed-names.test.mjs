@@ -34,10 +34,11 @@ const tx = text => ({ tag: 'paragraph', text });
 
 const SENSITIVE = {
   names: ['Kavita', 'Iyer', 'Sunil', 'Kulkarni', 'Meera', 'Ishaan', 'Farhan', 'Qureshi', 'Rohini', 'Banerjee', 'Devraj', 'Thakur', 'रमेश', 'शर्मा', 'सुनीता',
-    'Arjun', 'Menon', 'Lakshmi', 'மீனா', 'சுந்தரம்', 'லக்ஷ்மி', 'ராமன்', 'கவிதா', 'ஐயர்'],
-  numbers: ['9876543210', '98765 43210', '8899776655', '1122334455', 'P/123456/01/2024/000789', '30987654', 'CID778899', 'NB-55667788', '411001', '560034'],
+    'Arjun', 'Menon', 'Lakshmi', 'மீனா', 'சுந்தரம்', 'லக்ஷ்மி', 'ராமன்', 'கவிதா', 'ஐயர்',
+    'Harish', 'Malhotra', 'Tara', 'Kabir', 'Gopal', 'Sinha', 'Uma', 'Nikhil', 'Bhaskar', 'Nair', 'Leela', 'Rohit', 'Prakash', 'Joshi', 'Meenal', 'Aarav'],
+  numbers: ['9876543210', '98765 43210', '8899776655', '1122334455', '11223 34455', 'P/123456/01/2024/000789', '30987654', 'CID778899', 'NB-55667788', '411001', '560034', '9123456780', '7766554433', 'CID990011', 'P/223344/01/2024/000555', '9012345678', '8123409876', 'P/556677/01/2024/000321'],
   emails: ['kavita.test@example.com', 'farhan.test@example.org'],
-  dobs: ['12/03/1978', '05-11-1980', '1985-07-21', '21 Jul 1985'],
+  dobs: ['12/03/1978', '05-11-1980', '1985-07-21', '21 Jul 1985', '14/02/2012', '03/09/2015', '14/02/1958', '21/05/1980', '11/08/1990', '02/12/2014'],
   addr: ['Lotus Residency', 'Koramangala 5th Block', 'Flat 12B'],
 };
 const ALL_SENSITIVE = Object.values(SENSITIVE).flat();
@@ -168,11 +169,56 @@ const LAYOUTS = {
       tb(t([['रमेश शर्मा', 'स्वयं']])),
     ]),
   ],
+  // A-F5 review: a proposer table merged with (or followed by) a dependants table. When the proposer is not insured the extractor reads
+  // nobody and the holding stays unread; when the proposer has a Self row the members are read and masked.
+  proposer_not_insured_merged: [
+    P(1, [
+      tb(t([['Policy Holder', 'Harish Malhotra'], ['Policy Number', 'P/223344/01/2024/000555'], ['Mobile', '9123456780'], ['Customer ID', 'CID990011'],
+        ['Name', 'Relationship', 'Date of Birth'], ['Tara Malhotra', 'Daughter', '14/02/2012'], ['Kabir Malhotra', 'Son', '03/09/2015']])),
+      tx('Dear Harish, welcome to your family floater.'),
+    ]),
+  ],
+  proposer_not_insured_named: [
+    P(1, [
+      tb(t([['Proposer Name', 'Mr. Gopal Sinha'], ['Contact No', '7766554433'], ['Policy Number', 'P/223344/01/2024/000555']])),
+      tb(t([['Sl. No', 'Name of the Insured Person(s)', 'Relationship', 'Date of Birth'], ['1', 'Uma Sinha', 'Mother', '14/02/1958'], ['2', 'Nikhil Sinha', 'Son', '03/09/2015']])),
+      tx('Dear Gopal, thank you for choosing us.'),
+    ]),
+  ],
+  proposer_insured_merged: [
+    P(1, [
+      tb(t([['Policy Holder', 'Harish Malhotra'], ['Policy Number', 'P/223344/01/2024/000555'], ['Mobile', '9123456780'], ['Customer ID', 'CID990011'],
+        ['Name', 'Relationship', 'Date of Birth'], ['Harish Malhotra', 'Self', '21/05/1980'], ['Tara Malhotra', 'Daughter', '14/02/2012'], ['Kabir Malhotra', 'Son', '03/09/2015']])),
+      tx('Dear Harish Malhotra, welcome to your family floater.'),
+    ]),
+  ],
+  proposer_insured_named: [
+    P(1, [
+      tb(t([['Proposer Name', 'Mr. Gopal Sinha'], ['Contact No', '7766554433'], ['Policy Number', 'P/223344/01/2024/000555']])),
+      tb(t([['Sl. No', 'Name of the Insured Person(s)', 'Relationship', 'Date of Birth'], ['1', 'Gopal Sinha', 'Self', '21/05/1980'], ['2', 'Uma Sinha', 'Mother', '14/02/1958'], ['3', 'Nikhil Sinha', 'Son', '03/09/2015']])),
+      tx('Dear Gopal Sinha, thank you for choosing us.'),
+    ]),
+  ],
+  // Re-review: the proposer is printed only in a greeting (no labelled proposer row), so a newly readable table stays unread.
+  greeting_only_deep: [
+    P(1, [
+      tx('Dear Bhaskar Nair, your family floater policy is ready.'),
+      tb(t([['Policy Number', 'P/556677/01/2024/000321'], ['Plan', 'Family Floater'], ['Mobile', '9012345678'], ['Sum Insured', '500000'],
+        ['Name', 'Relationship', 'Date of Birth'], ['Leela Nair', 'Spouse', '11/08/1990'], ['Rohit Nair', 'Son', '02/12/2014']])),
+    ]),
+  ],
+  greeting_only_named: [
+    P(1, [
+      tx('Dear Prakash Joshi, thank you for choosing us.'),
+      tb(t([['Names of Insured Persons', 'Relationship', 'Date of Birth'], ['Meenal Joshi', 'Spouse', '11/08/1990'], ['Aarav Joshi', 'Son', '02/12/2014']])),
+      tx('Contact us on 8123409876 for any change.'),
+    ]),
+  ],
 };
 
 // Layouts whose schedule has no printed insured person the extractor can read: the loader reports one unread holding.
-const ZERO_PRINTED = ['star', 'hindi_schedule', 'devanagari_name_in_latin_layout', 'injection', 'niva_merged', 'hindi_paragraphs'];
-const MUST_STILL_SEND = ['hdfc_optima', 'niva_bupa', 'care', 'two_policies', 'tamil_in_latin', 'devanagari_with_members'];
+const ZERO_PRINTED = ['hindi_schedule', 'devanagari_name_in_latin_layout', 'injection', 'hindi_paragraphs', 'proposer_not_insured_merged', 'proposer_not_insured_named', 'greeting_only_deep', 'greeting_only_named'];
+const MUST_STILL_SEND = ['hdfc_optima', 'niva_bupa', 'care', 'two_policies', 'tamil_in_latin', 'devanagari_with_members', 'star', 'niva_merged', 'proposer_insured_merged', 'proposer_insured_named'];
 
 // Households as the account holder declared them: the holder only, or every insured person in Latin spelling.
 const HOUSEHOLDS = {
