@@ -4,6 +4,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { createHash } from 'node:crypto';
 import { createBackendServices } from '../src/backend/services/index.js';
+import { userTurnReadsAsPasted } from '../src/backend/services/chat-v1-service.js';
 import { ProviderCallRepository } from '../src/backend/repositories/index.js';
 import { eraseMemoryForDocuments } from '../src/backend/repositories/memory-erasure.js';
 import { createModelRouter } from '../src/integrations/index.js';
@@ -719,6 +720,48 @@ test('H3: a history question answers the same from the stored turns whether the 
   assert.equal(unread.answer_source, read.answer_source);
   assert.equal(unread.answer, read.answer);
   assert.ok(read.answer.includes('Who is insured'), 'the answer is built from the real stored turns');
+});
+
+// WS1h: earlier user turns that read as pasted schedule text are stubbed while a holding is unread; typed questions stay.
+const PASTED_TURNS = ['Insured Member: Kavita Iyer', 'Kavita Iyer | Spouse | 12/03/1980', 'Name of insured - Kavita Iyer\nRelationship: Spouse', 'Policy No: 2856201234567890 Kavita Iyer', 'DOB: 1980, Kavita Iyer and son Aarav', `Kavita Iyer is on my schedule. ${'Cover details follow here. '.repeat(10)}`];
+const TYPED_TURNS = ['Is knee surgery covered?', 'What about my mother?', 'my mother Sunita has diabetes, is it covered?', 'kya maternity cover hai?', 'What is my policy number?', 'What is my sum insured?', 'Is cataract covered for my age?', 'is the waiting period 2-3 years?', 'can I claim age-related cataract?'];
+const USER_STUB_LINE = 'Asked earlier about this policy.';
+
+test('W1: pasted schedule turns read as pasted, typed questions do not (WS1h)', () => {
+  for (const turn of PASTED_TURNS) assert.equal(userTurnReadsAsPasted(turn), true, turn);
+  for (const turn of TYPED_TURNS) assert.equal(userTurnReadsAsPasted(turn), false, turn);
+  for (const value of [null, undefined, 42]) assert.equal(userTurnReadsAsPasted(value), false);
+});
+
+test('W2: an earlier pasted member row reaches chat_answer only as the stub while a holding is unread (WS1h)', async () => {
+  for (const pasted of PASTED_TURNS) {
+    const { sent } = await askStored({ unreadHoldings: 1, chunk: storedChunk('Co-payment of 20% applies to every claim under this plan.'), question: 'What is my co-payment?',
+      history: [{ role: 'user', text: pasted }, { role: 'assistant', text: 'Noted.', answerSource: 'model' }] });
+    assert.ok(sent.some(request => request.includes(USER_STUB_LINE)), `stub line sent for: ${pasted.slice(0, 30)}`);
+    assert.ok(sent.every(request => !request.includes('Kavita')), `Kavita in no request for: ${pasted.slice(0, 30)}`);
+  }
+});
+
+test('W3: the same in the clarify request (WS1h)', async () => {
+  const { clarify, sent } = await askClarifyStored({ unreadHoldings: 1, chunks: null, question: 'Is robotic knee surgery covered?',
+    history: [{ role: 'user', text: PASTED_TURNS[1] }, { role: 'assistant', text: 'Noted.', answerSource: 'model' }] });
+  assert.ok(clarify.length > 0, 'chat_clarify runs');
+  assert.ok(clarify.some(call => call.prompt.includes(USER_STUB_LINE)), 'the user stub line is in the clarify request');
+  assert.ok(sent.every(request => !request.includes('Kavita')) && clarify.every(call => !call.prompt.includes('Kavita')), 'Kavita in no request');
+});
+
+test('W4 must-keep: a typed earlier question still reaches the model while a holding is unread (WS1h)', async () => {
+  const { sent } = await askStored({ unreadHoldings: 1, chunk: storedChunk('Co-payment of 20% applies to every claim under this plan.'), question: 'What is my co-payment?',
+    history: [{ role: 'user', text: TYPED_TURNS[2] }, { role: 'assistant', text: 'Noted.', answerSource: 'model' }] });
+  assert.ok(sent.some(request => request.includes('diabetes')), 'the typed turn is sent');
+  assert.ok(sent.every(request => !request.includes(USER_STUB_LINE)), 'no user stub');
+});
+
+test('W5 must-keep: with every holding read a pasted turn is sent as today (WS1h)', async () => {
+  const { sent } = await askStored({ unreadHoldings: 0, chunk: storedChunk('Co-payment of 20% applies to every claim under this plan.'), question: 'What is my co-payment?',
+    history: [{ role: 'user', text: PASTED_TURNS[1] }, { role: 'assistant', text: 'Noted.', answerSource: 'model' }] });
+  assert.ok(sent.some(request => request.includes('Spouse')), 'the pasted turn is sent');
+  assert.ok(sent.every(request => !request.includes(USER_STUB_LINE)), 'no user stub');
 });
 
 // ---------------------------------------------------------------------------
