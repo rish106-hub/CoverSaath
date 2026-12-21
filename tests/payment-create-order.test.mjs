@@ -73,7 +73,7 @@ async function startApp(t, { env: envOverrides = {} } = {}) {
     request.end();
   });
 
-  // A real household and owner session. `full` adds one active policy schedule, so the free slot is used up and a payment is needed.
+  // A real household and owner session. `full` adds two active, unconfirmed policy schedules (a slot is a confirmed holding, and uploads not yet confirmed count against the free slot), so a payment is needed.
   const household = async (name, { full = true } = {}) => {
     const identity = await send('POST', '/api/v1/households', { token: BOOTSTRAP_TOKEN, body: { displayName: `${name} household`, owner: { displayName: `${name} owner` } } });
     assert.equal(identity.status, 201);
@@ -85,6 +85,9 @@ async function startApp(t, { env: envOverrides = {} } = {}) {
       await insert(pool, 'service_cases', { id: `case-${key}`, household_id: world.householdId, subject_member_id: world.memberId, opened_by_adult_id: world.adultId });
       await insert(pool, 'document_uploads', {
         id: `document-${key}`, household_id: world.householdId, case_id: `case-${key}`, uploaded_by_adult_id: world.adultId, consent_grant_id: `consent-${key}`,
+      });
+      await insert(pool, 'document_uploads', {
+        id: `document-${key}-2`, household_id: world.householdId, case_id: `case-${key}`, uploaded_by_adult_id: world.adultId, consent_grant_id: `consent-${key}`,
       });
     }
     return world;

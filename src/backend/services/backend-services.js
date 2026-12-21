@@ -273,6 +273,7 @@ export function createBackendServices(database, options = {}) {
   const holdingProductRepository = new HoldingProductRepository(database, shared);
   const holdingProducts = createHoldingProductService({
     repository: holdingProductRepository, policyHoldings, policyProfiles, referenceCache: new ReferenceCacheRepository(database), jobQueue, ocr, pipeline: holdings, env: options.env ?? process.env, clock: options.clock, client: options.referenceClient ?? null, onEvent: options.onWarn,
+    slots: () => policySlots,
   });
 
   // The owner's memory document: rendered on demand, nothing stored (services/memory-document.js).

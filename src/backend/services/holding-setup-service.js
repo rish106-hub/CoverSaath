@@ -533,7 +533,7 @@ export function createHoldingSetupService({
         const preState = await loadState({ holding, principal });
         const preCheck = checkSetupAnswer(preState, { ...body, ifMatch: setupRevision(preState) });
         if (!preCheck.ok) throw STEP_FAILURES[preCheck.code]();
-        await applyPolicy({ holding, principal, products, candidateId: preCheck.answers.candidateId });
+        if (preCheck.answers.choice === 'confirm') await applyPolicy({ holding, principal, products, candidateId: preCheck.answers.candidateId });
       }
 
       return database.transaction(async () => {

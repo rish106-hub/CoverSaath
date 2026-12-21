@@ -126,6 +126,8 @@ export function chunkExport(documents, { onTruncated } = {}) {
 
 export function createHoldingProductService({
   repository, policyHoldings, policyProfiles, referenceCache, jobQueue, ocr, pipeline = null, env = process.env, clock = () => new Date(), client = null, onEvent = () => {},
+  // A function returning the policy slot service: it is built after this service, hence a getter. Null = no slot gate.
+  slots = null,
 }) {
   for (const [name, dep] of Object.entries({ repository, policyHoldings, policyProfiles, referenceCache, jobQueue, ocr })) {
     if (!dep) throw new TypeError(`createHoldingProductService needs ${name}.`);
@@ -316,6 +318,7 @@ export function createHoldingProductService({
       const relation = printedUinRelation(printedUinsIn(text), resolved.uin);
       const uinConflict = relation === 'different';
       let outcome;
+      await slots?.()?.assertCanConfirm({ householdId: holding.householdId, holdingId: holding.id });
       try {
         outcome = await policyProfiles.confirm(uinConflict
           ? { householdId: holding.householdId, documentId: document.id, adultUserId, idempotencyKey, statement: Object.freeze({ expectedVersion }), uinConflict: true, basis: 'none' }
@@ -330,7 +333,10 @@ export function createHoldingProductService({
       // Counted after the write, once per real confirm: a replay of the same key is not a new mismatch.
       if (uinConflict && !outcome.replay) onEvent({ type: 'identity.printed_vs_confirmed_mismatch', count: 1 });
       const profile = await policyProfiles.get({ householdId: holding.householdId, documentId: document.id, sourceVersion });
-      await policyHoldings.link({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id, policyProfileId: profile.id });
+      const linkHolding = () => policyHoldings.link({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id, policyProfileId: profile.id });
+      const slotService = slots?.();
+      if (slotService) await slotService.confirmInSlot({ householdId: holding.householdId, holdingId: holding.id }, linkHolding);
+      else await linkHolding();
       if (['uploaded', 'insurer_pending'].includes((await repository.get(holding.id))?.status)) {
         await policyHoldings.setStatus({ householdId: holding.householdId, adultId: adultUserId, holdingId: holding.id, status: 'product_reported' });
       }

@@ -22,15 +22,40 @@ export class PolicySlotRepository {
     assertProviderMode(providerMode);
     const paid = await this.database.one(
       "SELECT count(*) AS n FROM policy_slot_payments WHERE household_id = ? AND status = 'paid' AND (dispute_state IS NULL OR dispute_state IN ('won', 'closed')) AND provider_mode = ?", [householdId, providerMode]);
+    // A slot is an active CONFIRMED holding (policy_profile_id set by the owner's confirm), never an uploaded document: a misread first
+    // policy must not cost the owner Rs 199.
     const used = await this.database.one(
-      "SELECT count(*) AS n FROM document_uploads WHERE household_id = ? AND document_kind = 'policy_schedule' AND lifecycle_state = 'active'", [householdId]);
+      'SELECT count(*) AS n FROM policy_holdings WHERE household_id = ? AND policy_profile_id IS NOT NULL', [householdId]);
     return { paid: Number(paid?.n ?? 0), used: Number(used?.n ?? 0) };
   }
 
-  /** True when this household already holds an active schedule with these bytes (a repeat upload is not a new policy). */
+  /** Confirmed holdings of the household, not counting `excludeHoldingId` (the holding being confirmed right now). */
+  async confirmedCount(householdId, excludeHoldingId = null) {
+    const row = excludeHoldingId
+      ? await this.database.one('SELECT count(*) AS n FROM policy_holdings WHERE household_id = ? AND policy_profile_id IS NOT NULL AND id <> ?', [householdId, excludeHoldingId])
+      : await this.database.one('SELECT count(*) AS n FROM policy_holdings WHERE household_id = ? AND policy_profile_id IS NOT NULL', [householdId]);
+    return Number(row?.n ?? 0);
+  }
+
+  /**
+   * Active schedule or wording uploads that are not yet a confirmed holding and not attached to any holding as an extra document.
+   * WHY: they are policies the owner may still confirm, so the upload gate counts them against the free slot; otherwise two uploads
+   * made before the first confirm would both pass and both confirm free.
+   */
+  async unconfirmedCount(householdId) {
+    const row = await this.database.one(
+      `SELECT count(*) AS n FROM document_uploads d
+       WHERE d.household_id = ? AND d.document_kind IN ('policy_schedule', 'policy_wording') AND d.lifecycle_state = 'active'
+         AND NOT EXISTS (SELECT 1 FROM policy_holdings h WHERE h.household_id = d.household_id AND h.document_id = d.id AND h.policy_profile_id IS NOT NULL)
+         AND NOT EXISTS (SELECT 1 FROM holding_documents l WHERE l.household_id = d.household_id AND l.document_id = d.id)`,
+      [householdId]);
+    return Number(row?.n ?? 0);
+  }
+
+  /** True when this household already holds an active schedule or wording with these bytes (a repeat upload is not a new policy). */
   async hasSchedule(householdId, contentSha256) {
     const row = await this.database.one(
-      "SELECT 1 AS ok FROM document_uploads WHERE household_id = ? AND document_kind = 'policy_schedule' AND lifecycle_state = 'active' AND content_sha256 = ? LIMIT 1",
+      "SELECT 1 AS ok FROM document_uploads WHERE household_id = ? AND document_kind IN ('policy_wording', 'policy_schedule') AND lifecycle_state = 'active' AND content_sha256 = ? LIMIT 1",
       [householdId, contentSha256]);
     return Boolean(row);
   }

@@ -1,6 +1,7 @@
 import { createRazorpayClient } from '../../integrations/index.js';
 import { DEFAULT_PAYMENT_PLAN_ID, PAYMENT_PLANS, findPaymentPlan } from '../../contracts/payment-plans.js';
 import { newOrderRowId } from '../repositories/policy-slot-repository.js';
+import { householdLock } from '../database/postgres/locks.js';
 
 // Paid policy slots (owner decision 2026-11-15). Off unless PAYMENTS_ENABLED is exactly "true": then no gate and the routes answer 503.
 // Deterministic rule: a household may hold 1 + (paid slots) active policy schedules. Adding one more needs a Razorpay payment (test or live mode, see RAZORPAY_MODE) of the
@@ -26,9 +27,17 @@ export function createPolicySlotService({ repository, access, env = process.env,
   const requireEnabled = () => { if (!paymentsEnabled(env)) throw coded('PAYMENTS_DISABLED', 'Payments are not available.', 503); };
   const summary = async householdId => {
     const { paid, used } = await repository.counts(householdId, razorpay().mode);
+    const unconfirmed = await repository.unconfirmedCount(householdId);
     const allowed = FREE_SLOTS + paid;
     const plan = PAYMENT_PLANS[DEFAULT_PAYMENT_PLAN_ID];
-    return { enabled: paymentsEnabled(env), used, allowed, canAdd: used < allowed, pricePaise: plan.amountPaise, currency: plan.currency };
+    return { enabled: paymentsEnabled(env), used, allowed, canAdd: used < allowed && used + unconfirmed <= allowed, pricePaise: plan.amountPaise, currency: plan.currency };
+  };
+  const paymentRequired = () => Object.assign(coded('PAYMENT_REQUIRED', 'Adding another policy needs a payment.', 402), { pricePaise: PAYMENT_PLANS[DEFAULT_PAYMENT_PLAN_ID].amountPaise });
+  const assertCanConfirm = async ({ householdId, holdingId }) => {
+    if (!paymentsEnabled(env)) return;
+    const confirmed = await repository.confirmedCount(householdId, holdingId);
+    const { paid } = await repository.counts(householdId, razorpay().mode);
+    if (confirmed >= FREE_SLOTS + paid) throw paymentRequired();
   };
   const orderAnswer = (order, planId, reused) => ({
     orderId: order.orderId, amountPaise: order.amountPaise, currency: order.currency, keyId: razorpay().keyId, planId, reused,
@@ -127,12 +136,34 @@ export function createPolicySlotService({ repository, access, env = process.env,
       return { status: current.status, paid: holdsSlot(current), ...(await summary(householdId)) };
     },
 
-    /** Upload gate for a policy schedule. A repeat of a schedule already held is not a new policy. Throws 402 when no slot is free. */
+    /**
+     * Upload gate for a policy schedule or wording. A repeat of a document already held is not a new policy. A slot is a confirmed
+     * holding, so uploads not yet confirmed count too: the owner may confirm them all. Throws 402 when no slot would be free.
+     */
     async assertCanAddSchedule({ householdId, contentSha256 }) {
       if (!paymentsEnabled(env)) return;
       if (contentSha256 && await repository.hasSchedule(householdId, contentSha256)) return;
-      const now = await summary(householdId);
-      if (!now.canAdd) throw Object.assign(coded('PAYMENT_REQUIRED', 'Adding another policy needs a payment.', 402), { pricePaise: now.pricePaise });
+      const { paid, used } = await repository.counts(householdId, razorpay().mode);
+      const unconfirmed = await repository.unconfirmedCount(householdId);
+      const allowed = FREE_SLOTS + paid;
+      if (used < allowed && used + unconfirmed <= allowed) return;
+      throw paymentRequired();
+    },
+
+    /** Confirm gate: confirming the holding must not take more slots than are free. The holding being confirmed is not counted. */
+    assertCanConfirm,
+
+    /**
+     * Runs `fn` (the write that makes the holding confirmed) under the household lock, after re-checking the gate in the same
+     * transaction. WHY: two concurrent confirms must not both pass the check before either one links its profile.
+     */
+    async confirmInSlot({ householdId, holdingId }, fn) {
+      if (!paymentsEnabled(env)) return fn();
+      if (!database) throw new TypeError('confirmInSlot needs a database handle.');
+      return database.transaction(async () => {
+        await assertCanConfirm({ householdId, holdingId });
+        return fn();
+      }, { locks: [householdLock(householdId)] });
     },
   });
 }
