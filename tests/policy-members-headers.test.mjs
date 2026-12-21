@@ -64,9 +64,9 @@ test('A-F5 H08 bilingual "Name / नाम" header at row 1 still reads (Unicode
 
 test('A-F5 H09 a proposer row is never a member', () => {
   const rows = [['Proposer Details', ''], ['Name', 'Ravi Menon'], ['Proposer Name', 'Ravi Menon'], ['Mobile No', '00000 00000'],
-    ['Name', 'Relationship', 'Age'], ['Asha Verma', 'Spouse', '38'], ['Kunal Verma', 'Son', '12']];
+    ['Name', 'Relationship', 'Age'], ['Ravi Menon', 'Self', '45'], ['Asha Verma', 'Spouse', '38'], ['Kunal Verma', 'Son', '12']];
   const result = read(rows);
-  assert.deepEqual(pairsOf(result), ['Asha Verma|spouse', 'Kunal Verma|son']);
+  assert.deepEqual(pairsOf(result), ['Asha Verma|spouse', 'Kunal Verma|son', 'Ravi Menon|self']);
   assert.equal(result.proposer?.printedName, 'Ravi Menon');
 });
 
@@ -129,4 +129,71 @@ test('A-F5 S07 a key-value row holding a name and relation pair is not a header 
   const rows = [...KV.slice(0, 4), ['Name of Insured', 'Asha Verma', 'Relationship', 'Self'], ['Date of Birth', '01/01/1985', 'Age', '41'], ['Occupation', 'Teacher', 'Gender', 'F']];
   const names = read(rows).members.map(member => member.printedName);
   assert.ok(!names.includes('Date of Birth') && !names.includes('Occupation'), names.join(','));
+});
+
+// Review round (F rows): a table that became readable only through the deep header, the key-value preamble or a new insured-persons
+// label is read only when the printed proposer is one of the insured members. A proposer who is not insured leaves the holding unread,
+// which is what the privacy gate did before A-F5, so no proposer name reaches a model unmasked.
+const readTables = tables => extractInsuredMembers([{ page: 1, blocks: tables.map(table) }]);
+const FAMILY = [['Sita Verma', 'Daughter', '9'], ['Ravi Verma', 'Son', '12']];
+const HOLDER_KV = [['Policy Holder', 'Anil Verma'], ['Policy Number', 'SYN-0002'], ['Customer ID', 'CID000333'], ['Phone', '+91 00000 00001']];
+
+test('A-F5 F01 deep header, proposer is not an insured member: no members and a warning', () => {
+  const result = read([...HOLDER_KV, ['Name', 'Relationship', 'Age'], ...FAMILY]);
+  assert.deepEqual(result.members, []);
+  assert.ok(result.warnings.includes('proposer_not_member'));
+});
+
+test('A-F5 F02 header at row 2 under one key-value row, proposer not insured: no members and a warning', () => {
+  const result = read([HOLDER_KV[0], ['Name', 'Relationship', 'Age'], ...FAMILY]);
+  assert.deepEqual(result.members, []);
+  assert.ok(result.warnings.includes('proposer_not_member'));
+});
+
+const GOPAL_KV = [['Proposer Name', 'Mr. Gopal Sinha'], ['Contact No', '00000 00002']];
+const SINHA_HEADER = ['Name of the Insured Person(s)', 'Relationship'];
+
+test('A-F5 F03 proposer table then a "Name of the Insured Person(s)" table without the proposer: no members and a warning', () => {
+  const result = readTables([GOPAL_KV, [SINHA_HEADER, ['Uma Sinha', 'Mother'], ['Nikhil Sinha', 'Son']]]);
+  assert.deepEqual(result.members, []);
+  assert.ok(result.warnings.includes('proposer_not_member'));
+});
+
+test('A-F5 F04 same as F03 with the proposer as a Self row (honorific ignored): three members, no warning', () => {
+  const result = readTables([GOPAL_KV, [SINHA_HEADER, ['Gopal Sinha', 'Self'], ['Uma Sinha', 'Mother'], ['Nikhil Sinha', 'Son']]]);
+  assert.deepEqual(pairsOf(result), ['Gopal Sinha|self', 'Nikhil Sinha|son', 'Uma Sinha|mother']);
+  assert.ok(!result.warnings.includes('proposer_not_member'));
+});
+
+test('A-F5 F05 deep header, Policy Holder cell is not a name: no members and a warning', () => {
+  const result = read([['Policy Holder', '12345'], ...HOLDER_KV.slice(1), ['Name', 'Relationship', 'Age'], ...MEMBERS]);
+  assert.deepEqual(result.members, []);
+  assert.ok(result.warnings.includes('proposer_not_member'));
+});
+
+test('A-F5 F06 deep header, key-value rows print no party label: members read, no warning', () => {
+  const result = read([['Policy Number', 'SYN-0003'], ['Plan', 'Family Floater'], ['Sum Insured', 'Rs 5,00,000'], ['Start Date', '01/04/2026'], ['Name', 'Relationship', 'Age'], ...MEMBERS]);
+  assert.deepEqual(pairsOf(result), EXPECTED);
+  assert.ok(!result.warnings.includes('proposer_not_member'));
+});
+
+test('A-F5 F07 a member row with an empty relation under a key-value preamble is still read', () => {
+  const result = read([['Plan', 'Optima'], ['Name', 'Relationship'], ['Sunil Kumar', 'Self'], ['Kavita Kumar', '']]);
+  assert.deepEqual(result.members.map(member => member.printedName).sort(), ['Kavita Kumar', 'Sunil Kumar']);
+});
+
+test('A-F5 F08 a label in the name cell next to a relation word is not a member', () => {
+  const result = read([...KV.slice(0, 4), ['Name', 'Relationship', 'Age'], ...MEMBERS, ['Member ID', 'Son', '12']]);
+  assert.deepEqual(pairsOf(result), EXPECTED);
+});
+
+test('A-F5 F09 a Proposer Address row is not the proposer name', () => {
+  const result = read([['Policy Number', 'SYN-0004'], ['Proposer Address', 'Rose Villa Pune'], ['Proposer Name', 'Asha Verma'], ['Phone', '+91 00000 00003'], ['Name', 'Relationship', 'Age'], ...MEMBERS]);
+  assert.equal(result.proposer?.printedName, 'Asha Verma');
+  assert.deepEqual(pairsOf(result), EXPECTED);
+});
+
+test('A-F5 F10 plain header at row 1 and a separate proposer table that is not a member: members still read (rule not widened)', () => {
+  const result = readTables([[HOLDER_KV[0], HOLDER_KV[3]], [['Name', 'Relationship', 'Age'], ...FAMILY]]);
+  assert.deepEqual(pairsOf(result), ['Ravi Verma|son', 'Sita Verma|daughter']);
 });
