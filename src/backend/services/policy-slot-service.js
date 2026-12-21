@@ -4,7 +4,8 @@ import { newOrderRowId } from '../repositories/policy-slot-repository.js';
 import { householdLock } from '../database/postgres/locks.js';
 
 // Paid policy slots (owner decision 2026-11-15). Off unless PAYMENTS_ENABLED is exactly "true": then no gate and the routes answer 503.
-// Deterministic rule: a household may hold 1 + (paid slots) active policy schedules. Adding one more needs a Razorpay payment (test or live mode, see RAZORPAY_MODE) of the
+// Deterministic rule: a household may hold 1 + (paid slots) confirmed policies (holdings with a confirmed profile). An upload of a schedule or
+// wording is allowed while used < allowed and used + unconfirmed uploads <= allowed; confirm re-checks the slot under the household lock. Adding one more needs a Razorpay payment (test or live mode, see RAZORPAY_MODE) of the
 // policy_slot plan price (PAYMENT_PLANS, 19900 paise = Rs 199; no environment override). A slot is paid only after the checkout signature passes
 // on the server and the fact goes through the shared apply path, the same one the webhook uses; the client's word never counts.
 // Orders and paid slots carry the Razorpay mode that made them; only paid slots of the running mode count, so test payments never buy live slots.
