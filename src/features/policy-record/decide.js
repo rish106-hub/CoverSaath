@@ -3,7 +3,7 @@
 // clock (the date arrives as the `today` argument), no I/O, no logging, no model call. It never throws and never mutates its input.
 //
 // Why so cautious: a yes or no is returned only when one table row fires on a source the user confirmed (or a reviewed term with a
-// readable plain answer, or an exclusion the insurer prints in the regulator's standard words, W3e). Every other input answers depends. Date maths uses integer day counts, never a Date object, so the answer
+// readable plain answer). Every other input answers depends. Date maths uses integer day counts, never a Date object, so the answer
 // can not drift with the machine clock or time zone.
 import { TERM_GROUPS, TERM_CONDITION_KEYS } from '../../contracts/policy-terms.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
@@ -184,9 +184,6 @@ function deriveStatus(value, group, factKey) {
 }
 
 const isReviewed = src => src.type === 'product' && src.entry.trust === 'reviewed';
-// W3e: an exclusion clause printed word for word in the IRDAI 2019 standard text (Excl04 to Excl18), matched by code, not by a model.
-// It answers plainly only as "the exclusion applies"; it never derives a status from a value. FOR LEGAL REVIEW.
-const isRegulator = src => src.type === 'product' && src.entry.trust === 'regulator_standard';
 const isRegistryShaped = value => isObject(value) && typeof value.kind !== 'string';
 
 function statusOf(src, group) {
@@ -214,13 +211,12 @@ function valueOf(src, group) {
 
 function ynOf(src, group) {
   if (src.type === 'schedule') return src.entry.status === 'user_confirmed' && src.entry.sourceTier === 'user_declaration';
-  if (isRegulator(src)) return group === 'exclusion' && src.entry.plainAnswer === true && src.entry.status === 'not_covered';
   return isReviewed(src) && src.entry.plainAnswer === true && statusOf(src, group) !== 'unclear';
 }
 
 function sourceLabel(src) {
   if (src === null) return 'none';
-  if (src.type === 'product') return isReviewed(src) ? 'reviewed' : isRegulator(src) ? 'regulator_standard' : 'read';
+  if (src.type === 'product') return isReviewed(src) ? 'reviewed' : 'read';
   const { entry } = src;
   if (entry.status === 'user_confirmed') return 'schedule_confirmed';
   if (entry.status === 'reviewed_reference') return 'schedule_reference';
@@ -388,7 +384,7 @@ function guardDetail(ctx, info) {
     const name = `guard_flag_${String(P.guardFlags[0])}`;
     return GUARD_DETAILS.includes(name) ? name : 'guard_flags_unseen';
   }
-  if (P !== null && (P.trust === 'reviewed' || P.trust === 'regulator_standard') && !Array.isArray(P.guardFlags)) return 'guard_flags_unseen';
+  if (P !== null && P.trust === 'reviewed' && !Array.isArray(P.guardFlags)) return 'guard_flags_unseen';
   return null;
 }
 
@@ -448,15 +444,8 @@ const PREDICATES = {
     return hit('depends', 'unverified', detail, { gaps: detail === 'schedule_uncited' ? ['schedule_uncited'] : [] });
   },
   R4: () => null,
-  // A regulator-standard exclusion is a category line (IRDAI Excl04 to Excl18 name a whole class of expense). It may say "No, excluded" to a
-  // question about the category itself (no item named), never to a named item: whether that item falls in the class is a person's call (R5n).
   R5(ctx, info) {
-    const excluded = ctx.form.ask === 'is_covered' && info.group === 'exclusion' && info.yn && info.st === 'not_covered';
-    return excluded && (!isRegulator(info.D) || ctx.itemIsTerm) ? hit('no', 'excluded') : null;
-  },
-  R5n(ctx, info) {
-    const excluded = ctx.form.ask === 'is_covered' && info.group === 'exclusion' && info.yn && info.st === 'not_covered';
-    return excluded && isRegulator(info.D) && !ctx.itemIsTerm ? hit('depends', 'category_not_item') : null;
+    return ctx.form.ask === 'is_covered' && info.group === 'exclusion' && info.yn && info.st === 'not_covered' ? hit('no', 'excluded') : null;
   },
   R6(ctx, info) {
     if (ctx.form.ask !== 'is_covered' || !info.yn || info.st !== 'optional_addon') return null;
@@ -556,7 +545,7 @@ function citationsOf(info) {
   const { citation } = info.D.entry;
   const page = citation.pageNumber ?? citation.page;
   return [{
-    termKey: info.key, source: sourceLabel(info.D), page: Number.isSafeInteger(page) ? page : null,
+    termKey: info.key, source: isReviewed(info.D) ? 'reviewed' : 'read', page: Number.isSafeInteger(page) ? page : null,
     quote: typeof citation.quote === 'string' ? citation.quote : null,
     documentSha256: typeof citation.documentSha256 === 'string' ? citation.documentSha256 : null,
   }];
@@ -568,7 +557,7 @@ function decideTerm(ctx, key) {
   const info = analyse(ctx, key);
   const gaps = [];
   if (info.D !== null && info.D.type === 'product' && isReviewed(info.D)) gaps.push('reviewed_status_derived');
-  if (info.group === 'exclusion' && info.D !== null && (info.D.type === 'schedule' || isReviewed(info.D) || isRegulator(info.D))) gaps.push('exclusion_unclear');
+  if (info.group === 'exclusion' && info.D !== null && (info.D.type === 'schedule' || isReviewed(info.D))) gaps.push('exclusion_unclear');
   let fired = null;
   let row = 'R14';
   for (const { id } of ROWS) {
@@ -587,7 +576,7 @@ function decideTerm(ctx, key) {
 function shell(overrides) {
   return {
     engineVersion: DECIDE_VERSION, tableVersion: DECISION_TABLE_VERSION, holdingId: null, ask: null, verdict: 'depends', reason: 'form_invalid',
-    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [],
+    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [], notes: [],
     member: { asked: null, resolvedCount: 0 }, ...overrides,
   };
 }
@@ -612,6 +601,16 @@ function combineTerms(results) {
   else if (results.every(term => term.verdict === results[0].verdict)) head = { ...results[0], row: 'H01', detail: null };
   else head = { verdict: 'depends', reason: 'mixed_terms', row: 'H01', detail: null };
   return { head, values, citations, gaps, complete, shareClear };
+}
+
+// W3e option (b): an exclusion the policy prints in the IRDAI standard words is reported as a cited note, never as a verdict. Notes are
+// computed after every verdict field and feed none of them; a missing or malformed standardClauses list counts as no notes. FOR LEGAL REVIEW.
+function standardNotes(rec, termKeys) {
+  const clauses = rec.product.standardClauses;
+  if (!Array.isArray(clauses)) return [];
+  return clauses
+    .filter(clause => isObject(clause) && typeof clause.termKey === 'string' && termKeys.includes(clause.termKey))
+    .map(clause => ({ kind: 'standard_exclusion', termKey: clause.termKey, code: clause.code, page: clause.pageNumber, quote: clause.quote, documentSha256: clause.documentSha256 }));
 }
 
 function run(form, record, today) {
@@ -645,6 +644,7 @@ function run(form, record, today) {
     citations: combined.citations.map(citation => ({ ...citation })),
     pages: combined.citations.map(citation => citation.page).filter(page => page !== null),
     quotes: combined.citations.map(citation => citation.quote).filter(quote => quote !== null), gaps: combined.gaps,
+    notes: standardNotes(rec, read.termKeys),
   }));
 }
 

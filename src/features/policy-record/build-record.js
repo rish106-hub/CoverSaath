@@ -138,14 +138,14 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
         terms.push({
           termKey: term.termKey, source: clone(term.source), trust: clone(term.trust), plainAnswer: clone(term.plainAnswer), status: clone(term.status), value: clone(term.value),
           conditions: clone(term.conditions), exceptions: clone(term.exceptions), scopeNote: clone(term.scopeNote), citation: clone(term.citation),
-          // W3e: only a regulator-standard term carries its (empty) guard flags; every other term keeps its old shape.
-          ...(term.trust === 'regulator_standard' && Array.isArray(term.guardFlags) ? { guardFlags: clone(term.guardFlags) } : {}),
         });
       }
       terms.sort((left, right) => compare(left.termKey, right.termKey));
     }
     product = {
       linked: true, fssVersionId: clone(productTerms.fssVersionId), catalogueVersion: clone(productTerms.catalogueVersion), truncated, terms,
+      // W3e option (b): clauses the policy prints in the IRDAI standard words ride along as plain data; they never become a term here.
+      standardClauses: Array.isArray(productTerms.standardClauses) ? clone(productTerms.standardClauses) : [],
     };
   }
 

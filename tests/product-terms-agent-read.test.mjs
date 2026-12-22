@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { TERM_KEYS } from '../src/contracts/policy-terms.js';
+import { IRDAI_STANDARD_EXCLUSIONS } from '../src/features/policy-record/product-read/irdai-standard-exclusions.js';
 import { buildPromptContract } from '../src/features/ai-analysis/index.js';
 import { READER_TASKS, fragmentPages, readModelTerms } from '../src/features/policy-record/product-read/model-form.js';
 import { main as exportMain } from '../scripts/ops/product-terms-agent-export.mjs';
@@ -471,4 +472,39 @@ test('R23: stdout, stderr and every exported file hold no id but the version id,
     for (const hex of text.match(/[0-9a-f]{64}/g) ?? []) assert.ok(allowed.has(hex), `unexpected 64-hex value ${hex.slice(0, 8)}...`);
   }
   assert.ok(texts.some(text => text.includes(VERSION)));
+});
+
+// W3 (TPR W3e): a synthetic document that prints one IRDAI standard exclusion word for word is marked by the matcher; the import reports it and,
+// next to an agreed document, stores one irdai_match row.
+const STANDARD_04 = IRDAI_STANDARD_EXCLUSIONS['04'];
+const STANDARD_04_PAGE = `2. Standard General Exclusions\ni. ${STANDARD_04.name}: Code \u2013 Excl04\n${STANDARD_04.body.map((line, index) => `${'ab'[index]}. ${line.replace(/^\u2022 /, '')}`).join('\n')}`;
+const noModelRows = () => EMPTY;
+
+test('W3: dry run on a document with one exact standard clause reports regulator.marked 1 and would_store; a --write import stores one irdai_match row next to an agreed document', opts, async t => {
+  const { db } = await freshDatabase(t);
+  // The waiting-period line gives both model readers an anchored row, so the document agrees and is stored.
+  const pack = makePack([page(1, `${WAIT_LINE}\n${STANDARD_04_PAGE}`)]);
+  const exported = await exportWithReplies(t, { pack });
+  const dry = await runImport(exported.out);
+  assert.equal(dry.code, 0, JSON.stringify(dry.summary));
+  assert.equal(dry.entry.outcome, 'would_store');
+  assert.deepEqual(dry.entry.regulator, { exact: 1, marked: 1, codes: ['04'] });
+  assert.equal(await rowCount(db), 0);
+  const written = await runImport(exported.out, { write: true, database: db });
+  assert.equal(written.code, 0, JSON.stringify(written.summary));
+  assert.ok(written.entry.groups > 0);
+  const regulator = await db.many("SELECT term_key, trust, status, agree_count FROM product_term_reads WHERE reader = 'irdai_match'");
+  assert.deepEqual(regulator.map(row => [row.term_key, row.trust, row.status, row.agree_count]), [['excl.04', 'regulator_standard', 'not_covered', 1]]);
+  // A plain document keeps the empty regulator block.
+  const plain = await exportWithReplies(t);
+  assert.deepEqual((await runImport(plain.out)).entry.regulator, { exact: 0, marked: 0, codes: [] });
+});
+
+test('W3b: with no model reply row and no rule row nothing agrees, so no regulator row is stored even though the clause is marked', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const exported = await exportWithReplies(t, { pack: makePack([page(1, STANDARD_04_PAGE)]), make: noModelRows });
+  const written = await runImport(exported.out, { write: true, database: db });
+  assert.equal(written.code, 0, JSON.stringify(written.summary));
+  assert.equal(written.entry.regulator.marked, 1);
+  assert.equal(await rowCount(db), 0);
 });

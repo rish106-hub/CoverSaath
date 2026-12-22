@@ -71,7 +71,7 @@ test('R1: the worked example builds exactly, with no member_age entry', () => {
     },
     members: [{ id: 'hm-1', memberId: 'mem-1', state: 'confirmed', source: 'read', relationPrinted: 'self', relationToOwner: 'self',
       insuredSince: '2021-04-01', ageBand: '31-45', listedConditionIds: ['cond_a'], page: 2 }],
-    product: { linked: true, fssVersionId: 'fss-v-1', catalogueVersion: 'policy-terms/v1', truncated: false,
+    product: { linked: true, fssVersionId: 'fss-v-1', catalogueVersion: 'policy-terms/v1', truncated: false, standardClauses: [],
       terms: [{ termKey: 'sublimit.ophthalmic', source: 'read', trust: 'extracted_unverified', plainAnswer: false, status: 'covered_with_limit',
         value: TERM_VALUE, conditions: [], exceptions: [], scopeNote: null, citation: TERM_CITATION }] },
     counts: { slots: 9, malformedRows: 0, unknownKeySkipped: 0, declarationSkipped: 1, scopesDropped: 1, duplicateRows: 0, unknownStatusSkipped: 0, invalidHoldingValues: 0, unknownTermSkipped: 0, malformedMembers: 0 },

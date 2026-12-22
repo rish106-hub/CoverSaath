@@ -51,7 +51,7 @@ const val = (termKey, role, kind, n, over = {}) => ({ termKey, role, kind, n, pe
 // A hand-built result with every key the engine writes.
 const hand = (over = {}) => {
   const base = {
-    engineVersion: 'decide/v3', tableVersion: 'decision-table/v3', holdingId: 'h-syn-1', ask: 'is_covered', verdict: 'depends', reason: 'no_rule', row: 'R14', detail: null,
+    engineVersion: 'decide/v3', tableVersion: 'decision-table/v2', holdingId: 'h-syn-1', ask: 'is_covered', verdict: 'depends', reason: 'no_rule', row: 'R14', detail: null,
     complete: true, termKeys: ['cover.daycare'], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [], member: { asked: 'self', resolvedCount: 1 }, ...over,
   };
   return { ...base, terms: over.terms ?? base.termKeys.map(termKey => ({ termKey, verdict: base.verdict, reason: base.reason, row: base.row, detail: base.detail, source: 'schedule_confirmed', status: 'covered' })) };

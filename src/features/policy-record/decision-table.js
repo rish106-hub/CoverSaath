@@ -12,7 +12,7 @@ const deepFreeze = node => {
 };
 const list = (...items) => deepFreeze([...items]);
 
-export const DECISION_TABLE_VERSION = 'decision-table/v3';
+export const DECISION_TABLE_VERSION = 'decision-table/v2';
 export const VERDICTS = list('yes', 'no', 'depends', 'stated');
 export const FORM_KEYS = list('ask', 'term_keys', 'item', 'member', 'holding', 'setting', 'confidence', 'signals');
 export const FORM_ASKS = list('is_covered', 'how_much', 'waiting', 'cost_share', 'process', 'schedule_fact', 'other');
@@ -121,7 +121,6 @@ export const ROWS = deepFreeze([
   { id: 'R3', planRow: 3, verdict: 'depends', reason: 'unverified' },
   { id: 'R4', planRow: 4, verdict: 'no', reason: 'member_excluded' },
   { id: 'R5', planRow: 5, verdict: 'no', reason: 'excluded' },
-  { id: 'R5n', planRow: null, verdict: 'depends', reason: 'category_not_item' },
   { id: 'R6', planRow: 6, verdict: 'no', reason: 'addon_not_bought' },
   { id: 'R7', planRow: 7, verdict: 'depends', reason: 'addon_unknown' },
   { id: 'R8a', planRow: null, verdict: 'depends', reason: 'wait_not_read' },

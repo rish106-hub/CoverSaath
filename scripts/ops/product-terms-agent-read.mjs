@@ -15,6 +15,7 @@ import {
   READER_TASKS, buildReadInput, chunksFor, fragmentPages, readModelTerms, stripInstructionLines,
 } from '../../src/features/policy-record/product-read/model-form.js';
 import { readRuleTerms } from '../../src/features/policy-record/product-read/rule-reader.js';
+import { matchDocument, regulatorRow } from '../../src/features/policy-record/product-read/irdai-standard-match.js';
 
 export const EXPORT_FORMAT = 'w3c-export/v1';
 export const INPUT_FORMAT = 'w3c-input/v1';
@@ -277,6 +278,7 @@ export async function importDocument({ document, replies, repository }) {
   const empty = {
     ...base, rows: { rule: 0, model_a: 0, model_b: 0 }, groups: 0, agree: { 1: 0, 2: 0, 3: 0 }, conflicting: 0, fragments_dropped: { page_unsplittable: 0 },
     gate_refused: 0, replies: replySummary(), terms_dropped: 0, dropped: {}, page_sha_recompute_mismatch: 0, inserted: 0, repeated: 0,
+    regulator: { exact: 0, marked: 0, codes: [] },
   };
   const pageShaMismatch = sourcePages.filter(page => sha256Hex(page.text) !== page.pageSha256).length;
 
@@ -319,6 +321,15 @@ export async function importDocument({ document, replies, repository }) {
     checkAll(reads[reader].candidates, modelRows[reader]);
   }
 
+  // W3e: standard-clause match on the same document. It reads the document pages and the model candidates only to refuse a mark; it never
+  // changes the reader rows, and its rows are stored (below) only next to an agreed document.
+  const irdai = matchDocument({
+    pages: document.pages,
+    modelRows: [...(rule.candidates ?? []), ...MODEL_READERS.flatMap(reader => reads[reader].candidates ?? [])],
+  });
+  const irdaiResults = Object.values(irdai.codes);
+  const markedResults = irdaiResults.filter(result => result.marked === true);
+
   // S15: agreement over all rows of the document.
   const allRows = [...ruleRows, ...modelRows.model_a, ...modelRows.model_b];
   // WHY: recordReads refuses an empty row list; a document with no surviving row has nothing to store.
@@ -326,6 +337,14 @@ export async function importDocument({ document, replies, repository }) {
   for (const [reason, count] of Object.entries(agreed?.stats?.dropped ?? {})) dropped[reason] = (dropped[reason] ?? 0) + count;
   const batch = agreed ? `w3c-${agreed.batch.slice(4)}` : null;
   const storedRows = (agreed?.groups ?? []).flatMap(group => group.rows);
+  // When nothing else is stored (agreed is null) no regulator row is stored either; the entry still reports what the matcher found.
+  if (agreed !== null) {
+    for (const result of markedResults) {
+      const row = regulatorRow({ fssVersionId: versionId, documentSha256: documentSha, result, catalogueVersion: TERM_CATALOGUE_VERSION });
+      // WHY: the matcher's row carries value_json { kind: 'none' }, which the repository's value check refuses (it needs n, unit and per).
+      storedRows.push({ ...row, value_json: { kind: 'none', n: null, unit: 'none', per: null } });
+    }
+  }
   const entry = {
     ...empty,
     batch,
@@ -339,6 +358,7 @@ export async function importDocument({ document, replies, repository }) {
     terms_dropped: termsDropped,
     dropped,
     page_sha_recompute_mismatch: pageShaMismatch,
+    regulator: { exact: irdaiResults.filter(result => result.match === true).length, marked: markedResults.length, codes: markedResults.map(result => result.code).sort() },
   };
   if (repository === null || repository === undefined) return { ...entry, outcome: 'would_store' };
   if (storedRows.length === 0) return { ...entry, outcome: 'stored' };

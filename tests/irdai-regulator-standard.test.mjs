@@ -6,9 +6,9 @@ import { decide } from '../src/features/policy-record/decide.js';
 import { wordAnswer } from '../src/features/policy-record/word-answer.js';
 import { TERM_CATALOGUE_VERSION } from '../src/contracts/policy-terms.js';
 
-// W3e read path and engine: a regulator-standard row (trust 'regulator_standard', reader 'irdai_match') answers "No, excluded" only
-// when nothing else on the term disagrees. In-memory database stub with the same call contract as scripts/live-run/v08-offline.mjs
-// (one `many`, two `one`, then reviewedTerms.listCurrent). Synthetic values only. FOR LEGAL REVIEW.
+// W3e option (b): a regulator-standard row (trust 'regulator_standard', reader 'irdai_match') never becomes a term and never changes a verdict.
+// It is served as a cited standard clause and printed as one fact sentence. In-memory database stub with the same call contract as
+// scripts/live-run/v08-offline.mjs (one `many`, two `one`, then reviewedTerms.listCurrent). Synthetic values only. FOR LEGAL REVIEW.
 
 const SHA = 'a'.repeat(64);
 const PAGE_SHA = 'b'.repeat(64);
@@ -22,7 +22,7 @@ const row = (over = {}) => ({
 });
 const regulator = (over = {}) => row({ trust: 'regulator_standard', reader: 'irdai_match', headline: true, scope_note: 'IRDAI standard exclusion Excl18 (2019 guidelines), printed word for word.', ...over });
 
-async function termsFor(rows) {
+async function termsFor(rows, { shas = [SHA] } = {}) {
   const calls = [];
   const database = {
     async run() { throw new Error('read only'); },
@@ -31,65 +31,61 @@ async function termsFor(rows) {
     async transaction(fn) { return fn(); },
   };
   const repository = new ProductTermRepository(database, { reviewedTerms: { async listCurrent() { calls.push('listCurrent'); return []; } } });
-  const result = await repository.productTermsFor({ fssVersionId: 'fss-syn-1', currentDocumentSha256s: [SHA] });
+  const result = await repository.productTermsFor({ fssVersionId: 'fss-syn-1', currentDocumentSha256s: shas });
   return { result, calls, term: termKey => result.terms.find(term => term.termKey === termKey) };
 }
 
-test('RS1: a regulator row with agreeing machine reads is a plain "not_covered" answer', async () => {
-  const { term } = await termsFor([regulator(), row({ reader: 'model_a' }), row({ reader: 'model_b' })]);
-  const got = term('excl.18');
-  assert.equal(got.trust, 'regulator_standard');
-  assert.equal(got.source, 'regulator');
-  assert.equal(got.plainAnswer, true);
-  assert.equal(got.status, 'not_covered');
-  assert.deepEqual([got.conditions, got.exceptions, got.guardFlags], [[], [], []]);
-  assert.equal(got.reads.length, 3);
+test('RB1: a regulator row never becomes the term: the term equals the base term from the model read, the regulator row only ends the reads list', async () => {
+  const machine = [row({ reader: 'model_a' }), row({ reader: 'model_b' })];
+  const base = await termsFor(machine);
+  const withClause = await termsFor([regulator(), ...machine]);
+  const { reads: baseReads, ...baseTerm } = base.term('excl.18');
+  const { reads, ...term } = withClause.term('excl.18');
+  assert.deepEqual(term, baseTerm);
+  assert.deepEqual([term.source, term.trust, term.plainAnswer], ['read', 'extracted_unverified', false]);
+  assert.deepEqual(reads.map(read => read.reader), [...baseReads.map(read => read.reader), 'irdai_match']);
+  // A disagreeing read keeps the base conflict logic: the regulator row adds no conflict of its own.
+  const covered = await termsFor([regulator(), row({ status: 'covered', guard_flags: ['waiver_line'] })]);
+  assert.equal(covered.term('excl.18').status, 'covered');
+  assert.equal(covered.term('excl.18').plainAnswer, false);
 });
 
-test('RS2: a regulator row alone is a plain answer', async () => {
-  const { term } = await termsFor([regulator()]);
-  assert.equal(term('excl.18').plainAnswer, true);
+test('RB2: a regulator-only key makes no term and gives one standard clause', async () => {
+  const { result } = await termsFor([regulator()]);
+  assert.deepEqual(result.terms, []);
+  assert.deepEqual(result.standardClauses, [{ termKey: 'excl.18', code: 'Excl18', documentSha256: SHA, pageNumber: 9, quote: 'SYN maternity clause quote' }]);
 });
 
-test('RS3: any disagreeing read makes the term conflicting, never plain', async () => {
-  for (const other of [
-    row({ status: 'covered', guard_flags: ['waiver_line'] }), row({ status: 'optional_addon', guard_flags: ['buyback_line'] }), row({ status: 'unclear' }),
-    row({ guard_flags: ['negation_near'] }), row({ conditions: ['plan_variant'] }), row({ exceptions: ['SYN exception'] }), row({ trust: 'conflicting' }),
-    row({ trust: 'unknown', status: 'not_stated' }), row({ document_sha256: SHA, status: 'not_stated' }),
-  ]) {
-    const { term } = await termsFor([regulator(), other]);
-    assert.equal(term('excl.18').trust, 'conflicting', JSON.stringify(other));
-    assert.equal(term('excl.18').plainAnswer, false);
-  }
+test('RB3: the standard clause quote is cut at 160 characters', async () => {
+  const long = 'x'.repeat(200);
+  const { result } = await termsFor([regulator({ quote: long, char_end: 200 })]);
+  assert.equal(result.standardClauses[0].quote.length, 160);
+  const emoji = await termsFor([regulator({ quote: '\u{1F600}'.repeat(200), char_end: 200 })]);
+  assert.equal([...emoji.result.standardClauses[0].quote].length, 160);
 });
 
-test('RS4: a regulator row in any other shape is never plain (wrong key, reader, status, headline, flags)', async () => {
-  for (const bad of [
-    regulator({ term_key: 'wait.ped' }), regulator({ term_key: 'excl.other.war' }), regulator({ reader: 'rule' }), regulator({ status: 'covered' }),
-    regulator({ headline: false }), regulator({ guard_flags: ['waiver_line'] }), regulator({ conditions: ['plan_variant'] }),
-  ]) {
-    const { result } = await termsFor([bad]);
-    const [got] = result.terms;
-    assert.equal(got.plainAnswer, false, JSON.stringify(bad));
-    assert.equal(got.trust, 'conflicting');
-  }
+test('RB4: a malformed regulator row is not listed; clauses are sorted and only for the served document shas', async () => {
+  const other = 'd'.repeat(64);
+  const { result } = await termsFor([
+    regulator({ term_key: 'excl.05', document_sha256: other }), regulator({ term_key: 'excl.18' }), regulator({ term_key: 'excl.05' }),
+    regulator({ reader: 'model_a' }), regulator({ status: 'covered' }), regulator({ term_key: 'cover.ayush', status: 'not_covered' }),
+  ], { shas: [SHA, other] });
+  assert.deepEqual(result.standardClauses.map(clause => [clause.termKey, clause.documentSha256]), [['excl.05', SHA], ['excl.05', other], ['excl.18', SHA]]);
 });
 
-test('RS5: machine-only terms are unchanged (no regulator row)', async () => {
-  const { term } = await termsFor([row({ reader: 'model_a' }), row({ reader: 'model_b' })]);
-  const got = term('excl.18');
-  assert.equal(got.trust, 'extracted_unverified');
-  assert.equal(got.plainAnswer, false);
-  assert.equal(got.source, 'read');
-  assert.equal(Object.hasOwn(got, 'guardFlags'), false);
+test('RB5: no regulator row gives an empty list, the truncated path gives an empty list, and the queries are unchanged', async () => {
+  const none = await termsFor([row()]);
+  assert.deepEqual(none.result.standardClauses, []);
+  assert.deepEqual(none.calls, ['many', 'one', 'one', 'listCurrent']);
+  const same = await termsFor([regulator(), row()]);
+  assert.deepEqual(same.calls, ['many', 'one', 'one', 'listCurrent']);
+  const rows = Array.from({ length: 5000 }, () => regulator());
+  const truncated = await termsFor(rows);
+  assert.equal(truncated.result.truncated, true);
+  assert.deepEqual(truncated.result.standardClauses, []);
 });
 
-test('RS6 (D8): productTermsFor calls are unchanged: one many, two one, then listCurrent', async () => {
-  const { calls } = await termsFor([regulator(), row()]);
-  assert.deepEqual(calls, ['many', 'one', 'one', 'listCurrent']);
-});
-
-// ---- engine ----
+// ---- record, engine and wording ----
 const HOLDING = Object.freeze({ id: 'h-syn-1', policyId: 'p-syn-1', documentId: 'd-syn-1' });
 const MEMBER = { id: 'hm-self', memberId: 'mem-self', state: 'confirmed', source: 'read', relationPrinted: 'self', relationToOwner: 'self', insuredSince: '2020-01-01', ageBand: null, listedConditions: { ids: [], raw: [] }, page: 1 };
 const FORM = Object.freeze({
@@ -99,42 +95,34 @@ const FORM = Object.freeze({
 const record = productTerms => buildPolicyRecord({ holding: HOLDING, memoryFacts: [], members: [MEMBER], productTerms });
 const T0 = '2026-12-22';
 
-test('RE1: a regulator term answers No, excluded (R5) and names its source', async () => {
+test('RC1: the record carries standardClauses on its product; an unlinked record adds nothing; a non-array list becomes []', async () => {
   const { result } = await termsFor([regulator(), row()]);
-  const out = decide(FORM, record(result), T0);
-  assert.equal(out.verdict, 'no');
-  assert.equal(out.reason, 'excluded');
-  const [line] = out.terms;
-  assert.equal(line.row, 'R5');
-  assert.equal(line.source, 'regulator_standard');
-  assert.equal(out.citations[0].source, 'regulator_standard');
-  assert.ok(out.gaps.includes('exclusion_unclear'));
-  assert.equal(wordAnswer(out).why, 'Your policy wording excludes maternity expenses, in the standard exclusion words set by IRDAI, the insurance regulator.');
+  assert.deepEqual(record(result).product.standardClauses, result.standardClauses);
+  assert.equal(Object.hasOwn(record(null).product, 'standardClauses'), false);
+  assert.deepEqual(record({ ...result, standardClauses: 'x' }).product.standardClauses, []);
 });
 
-test('RE2: fail-safe rows: a conflicting regulator term, missing guard flags, a negated question, or a cover key all answer depends', async () => {
-  const conflicting = await termsFor([regulator(), row({ status: 'covered', guard_flags: ['waiver_line'] })]);
-  assert.equal(decide(FORM, record(conflicting.result), T0).verdict, 'depends');
-
-  const plain = (await termsFor([regulator()])).result;
-  const noFlags = { ...plain, terms: plain.terms.map(term => { const copy = { ...term }; delete copy.guardFlags; return copy; }) };
-  const unseen = decide(FORM, record(noFlags), T0);
-  assert.equal(unseen.verdict, 'depends');
-  assert.equal(unseen.terms[0].detail, 'guard_flags_unseen');
-
-  const negated = decide({ ...FORM, signals: { ...FORM.signals, negation: true } }, record(plain), T0);
-  assert.equal(negated.verdict, 'depends');
-
-  const cover = { ...plain, terms: plain.terms.map(term => ({ ...term, termKey: 'cover.maternity' })) };
-  const coverOut = decide({ ...FORM, term_keys: ['cover.maternity'] }, record(cover), T0);
-  assert.notEqual(coverOut.verdict, 'no');
-  assert.notEqual(coverOut.verdict, 'yes');
+test('RC2: the engine answer with and without the clause differs only in notes; the note carries code, page and quote', async () => {
+  const plain = (await termsFor([row()])).result;
+  const noted = (await termsFor([regulator(), row()])).result;
+  const { notes: noNotes, ...without } = decide(FORM, record(plain), T0);
+  const { notes, ...withClause } = decide(FORM, record(noted), T0);
+  assert.deepEqual(withClause, without);
+  assert.deepEqual(noNotes, []);
+  assert.deepEqual(notes, [{ kind: 'standard_exclusion', termKey: 'excl.18', code: 'Excl18', page: 9, quote: 'SYN maternity clause quote', documentSha256: SHA }]);
+  assert.notEqual(withClause.verdict, 'no');
 });
 
-test('RE3: a regulator term never says Yes, and a non-plain regulator term is unverified', async () => {
-  const plain = (await termsFor([regulator()])).result;
-  const notPlain = { ...plain, terms: plain.terms.map(term => ({ ...term, plainAnswer: false })) };
-  const out = decide(FORM, record(notPlain), T0);
-  assert.equal(out.verdict, 'depends');
-  assert.equal(out.terms[0].detail, 'read_unverified');
+test('RW1: the answer text gains one fact sentence per note (at most two); without notes the text is unchanged', async () => {
+  const plain = (await termsFor([row()])).result;
+  const noted = (await termsFor([regulator(), row()])).result;
+  const base = wordAnswer(decide(FORM, record(plain), T0));
+  const answer = wordAnswer(decide(FORM, record(noted), T0));
+  assert.equal(answer.why, `${base.why} Your policy wording prints standard exclusion Excl18 in the words set by IRDAI, the insurance regulator (page 9).`);
+  assert.equal(answer.lead, base.lead);
+  assert.equal(wordAnswer({ ...decide(FORM, record(plain), T0), notes: [] }).text, base.text);
+  const three = { ...decide(FORM, record(noted), T0), notes: ['Excl04', 'Excl05', 'Excl06'].map(code => ({ code, page: 2 })) };
+  assert.equal(wordAnswer(three).why.split('Your policy wording prints standard exclusion').length - 1, 2);
+  const noPage = wordAnswer({ ...decide(FORM, record(plain), T0), notes: [{ code: 'Excl04', page: null }] });
+  assert.ok(noPage.why.endsWith('Your policy wording prints standard exclusion Excl04 in the words set by IRDAI, the insurance regulator.'));
 });

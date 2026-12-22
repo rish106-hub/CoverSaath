@@ -1,7 +1,7 @@
-# TPR W3e evals: IRDAI standard exclusions give a code "No, excluded" (2026-12-22)
+# TPR W3e evals: IRDAI standard exclusions add a cited note, never a verdict (2026-12-22, option b 2026-12-23)
 
 Scope: an exclusion clause printed word for word in the IRDAI 2019 standard text (Excl04 to Excl18) is stored with trust
-`regulator_standard` (reader `irdai_match`). The engine may then answer "No, excluded", but only to an exclusion-level question.
+`regulator_standard` (reader `irdai_match`). The engine never changes a verdict for it; the answer gains one cited note (option b).
 FOR LEGAL REVIEW: regulator text as an answer, the user sentence, the guard word lists.
 
 Committed before the build. The A rows fail on the prototype and must pass on the branch.
@@ -20,17 +20,21 @@ Real marks expected (strict normalisation): pilot HDFC ERGO 05, 07, 16; Niva Bup
 Lost from the earlier 11 by the cross-key check: Niva Bupa 05 (home care read as covered), Niva Bupa 13 and Tata AIG 13 (AYUSH read
 as covered). The review's 20-row hand check agreed with every frozen real expectation.
 
-## Engine and read path
+## Engine and read path (option b: a note, never a verdict)
+Owner chose (b) on 2026-12-23: a regulator-standard match never makes or changes a verdict. It adds one cited note and nothing else.
+The read-time rows of the earlier design are removed: F03 (regulator No), R5n, R5r, E2a and E2b no longer exist. Decision table back to
+decision-table/v2 (no R5n); F10 and M11 stay skipped (no "no" verdict exists). FOR LEGAL REVIEW: the note sentence.
 | Id | Input | Expected |
 | --- | --- | --- |
-| F03 | ask is_covered, key excl.18, regulator term, no item | no / excluded / R5 |
-| R5n | same with an item named | depends / category_not_item / R5n |
-| R5r | same item on a reviewed excl.18 term | unchanged from v2 |
-| F10, M11 | keys cover.daycare (yes) + excl.18 (regulator no) | depends / mixed_terms / H01 |
-| E2a | regulator excl.18 + current read cover.maternity covered | term conflicting, answer depends |
-| E2b | regulator excl.18 + reviewed row mapped to cover.maternity | term conflicting |
-| M04 | is_covered gives no only as R5 excluded on a regulator term | holds over the whole decide suite |
-| V | engineVersion decide/v3, tableVersion decision-table/v3 | pinned in decide and combine-word tests |
+| N1 | clause for excl.18, no term for that key | verdict, reason, row deepEqual to the same record without the clause; one note with its code |
+| N2 | reviewed covered term plus a clause | yes / covered / R11 as without the clause, plus the note |
+| N3 | model read not_covered (extracted_unverified) plus a clause | same output as without the clause (not a no), plus the note |
+| N4 | all 15 regulator term keys, four term shapes each, with and without a clause | every output key except notes deepEqual; one note per key |
+| N5 | a P05 stop; a clause for a key not asked; a non-array or malformed list | notes [] |
+| RB1-RB5 | repository: a regulator row never becomes the term; regulator-only key gives no term and one standardClause; quote cut at 160; a malformed row is not listed; queries unchanged; truncated gives [] | `tests/irdai-regulator-standard.test.mjs`, B1 in `tests/product-term-reads.test.mjs` (PG) |
+| RC1, RC2 | record carries `standardClauses`; engine output differs only in notes | `tests/irdai-regulator-standard.test.mjs` |
+| RW1 | answer text gains one fact sentence per note (at most two); without notes the text is unchanged | `tests/irdai-regulator-standard.test.mjs` |
+| V | engineVersion decide/v3, tableVersion decision-table/v2, notes key in the output | pinned in decide and combine-word tests, TPR-W5 O01 |
 
 ## Storage (migration 098) and write path
 | Id | Input | Expected |

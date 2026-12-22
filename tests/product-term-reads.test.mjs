@@ -430,28 +430,24 @@ test('W2: a machine row claiming the regulator trust or the irdai_match reader, 
   assert.equal(await total(db), 1);
 });
 
-test('E2a: a current read of a related cover term (maternity covered) makes the regulator excl.18 term conflicting, never plain', opts, async t => {
-  const { db } = await freshDatabase(t);
-  const repo = repoFor(db);
-  await repo.recordReads({ rows: [regulatorRead()], batch: 'e2a' });
-  const termFor = async () => (await repo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] })).terms.find(term => term.termKey === 'excl.18');
-  assert.deepEqual([(await termFor()).plainAnswer, (await termFor()).source], [true, 'regulator']);
-  await repo.recordReads({ rows: [read({ term_key: 'cover.maternity', status: 'covered', value_json: NONE, headline: false })], batch: 'e2a-2' });
-  const term = await termFor();
-  assert.deepEqual([term.plainAnswer, term.trust, term.source], [false, 'conflicting', 'read']);
-  // A related read that agrees there is no cover (not stated) leaves the regulator answer plain.
-  const { db: other } = await freshDatabase(t);
-  const otherRepo = repoFor(other);
-  await otherRepo.recordReads({ rows: [regulatorRead(), read({ term_key: 'cover.maternity', status: 'not_stated', value_json: NONE, headline: false })], batch: 'e2a-3' });
-  const plain = (await otherRepo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] })).terms.find(item => item.termKey === 'excl.18');
-  assert.equal(plain.plainAnswer, true);
-});
-
-test('E2b: a reviewed row mapped to a related cover term makes the regulator excl.18 term conflicting', opts, async t => {
+test('B1: stored regulator row never becomes or changes a term; it is served as one standard clause and sits last in the reads list', opts, async t => {
   const { db } = await freshDatabase(t);
   const repo = repoFor(db, { reviewedKeyMap: { waiting_ped: 'cover.maternity' } });
-  await repo.recordReads({ rows: [regulatorRead()], batch: 'e2b' });
+  await repo.recordReads({ rows: [regulatorRead()], batch: 'b1' });
+  const termsOf = async () => repo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] });
+  const alone = await termsOf();
+  assert.deepEqual(alone.terms, []);
+  assert.deepEqual(alone.standardClauses.map(clause => [clause.termKey, clause.code, clause.documentSha256, clause.pageNumber]), [['excl.18', 'Excl18', hex('a'), 3]]);
+  // A related cover read or reviewed row no longer touches the answer: the term is exactly what the model read says.
+  await repo.recordReads({ rows: [read({ term_key: 'cover.maternity', status: 'covered', value_json: NONE, headline: false })], batch: 'b1-2' });
   await insertReviewed(db, reviewedRow({ fact_key: 'waiting_ped' }));
-  const term = (await repo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] })).terms.find(item => item.termKey === 'excl.18');
-  assert.deepEqual([term.plainAnswer, term.trust], [false, 'conflicting']);
+  const result = await termsOf();
+  assert.deepEqual(result.terms.map(term => term.termKey), ['cover.maternity']);
+  assert.equal(result.standardClauses.length, 1);
+  // A group written together (reader plus regulator row): the term is the reader's, and the regulator row is last in the reads list.
+  const { db: second } = await freshDatabase(t);
+  const secondRepo = repoFor(second);
+  await secondRepo.recordReads({ rows: [exclusionRead({ reader: 'rule', agree_count: 1 }), regulatorRead()], batch: 'b1-3' });
+  const withRead = (await secondRepo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] })).terms.find(term => term.termKey === 'excl.18');
+  assert.deepEqual([withRead.source, withRead.plainAnswer, withRead.reads.map(entry => entry.reader)], ['read', false, ['rule', 'irdai_match']]);
 });
