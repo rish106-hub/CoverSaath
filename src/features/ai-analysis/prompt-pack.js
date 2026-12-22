@@ -346,7 +346,7 @@ const PRODUCT_TERMS_STATUS_RULES = Object.freeze([
   'page_ref is the id attribute of the document the quote comes from.',
   'value_text is the value exactly as printed inside the quote (an amount with its currency mark, a percentage, or a number of days, months or years), or null when value_kind is none.',
   'value_kind is one of: amount (money), percent_of_si (a percentage of the sum insured), percent_of_claim (a percentage of a claim or bill), days, months (use months for years too), count, or none.',
-  'Status meanings: covered is paid with no cap printed; covered_with_limit is paid up to the printed value; covered_after_wait is paid after the printed wait (wait keys only); optional_addon is only with an add-on or buy-back; not_covered is excluded or not available; unclear means the line states the term but does not settle which status applies.',
+  'Status meanings: covered: paid, with no cap printed; covered_with_limit: paid up to the printed value; covered_after_wait: paid after the printed wait (wait keys only); optional_addon: only with an add-on or buy-back; not_covered: excluded or not available; unclear: the line states the term but does not settle which status applies.',
   'Exclusion keys (excl.*) are not_covered when the exclusion applies. They are covered only when a printed line waives the exclusion, and optional_addon only when a printed add-on buys it back.',
   'When the line ties the value to a plan, variant, zone, age band, sum insured band, member type or add-on, put that in conditions. Copy its words from the quote.',
   'A printed standard exclusion code ("Excl" followed by two digits) names the excl key with the same two digits.',

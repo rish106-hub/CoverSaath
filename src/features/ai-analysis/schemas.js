@@ -501,14 +501,18 @@ function validateGatewayOutput(task, output, input) {
         if (!PRODUCT_TERMS_MODEL_STATUSES.includes(row.status) || !PRODUCT_TERMS_VALUE_KINDS.includes(row.value_kind)) return false;
         if (row.per !== null && !PRODUCT_TERMS_PER.includes(row.per)) return false;
         if (typeof row.page_ref !== 'string' || !pageText.has(row.page_ref)) return false;
-        if (typeof row.quote !== 'string' || row.quote.length < PRODUCT_TERMS_QUOTE_MIN || row.quote.length > PRODUCT_TERMS_QUOTE_MAX) return false;
-        if (!pageText.get(row.page_ref).includes(collapseWhitespace(row.quote))) return false;
+        if (typeof row.quote !== 'string') return false;
+        // Length is judged on the collapsed form, the same string the page match uses, so padding with whitespace cannot reach the minimum.
+        const collapsedQuote = collapseWhitespace(row.quote);
+        const quoteLength = [...collapsedQuote].length;
+        if (quoteLength < PRODUCT_TERMS_QUOTE_MIN || quoteLength > PRODUCT_TERMS_QUOTE_MAX) return false;
+        if (!pageText.get(row.page_ref).includes(collapsedQuote)) return false;
         if ((row.value_text === null) !== (row.value_kind === 'none')) return false;
         if (row.value_text !== null && (typeof row.value_text !== 'string' || row.value_text === '' || row.value_text.length > PRODUCT_TERMS_VALUE_TEXT_MAX || !row.quote.includes(row.value_text))) return false;
         if (!Array.isArray(row.conditions) || row.conditions.length > 3) return false;
         return row.conditions.every(condition => {
           exactObject(condition, ['key', 'text'], 'term condition');
-          return TERM_CONDITION_KEYS.includes(condition.key) && typeof condition.text === 'string' && condition.text !== '' && condition.text.length <= 60 && row.quote.includes(condition.text);
+          return TERM_CONDITION_KEYS.includes(condition.key) && typeof condition.text === 'string' && condition.text.trim() !== '' && condition.text.length <= 60 && row.quote.includes(condition.text);
         });
       } catch { return false; }
     };

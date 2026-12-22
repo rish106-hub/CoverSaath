@@ -116,6 +116,10 @@ for (const task of TASKS) {
       row({ extra: 1 }),
       row({ per: 'week' }),
       row({ quote: 'too short' }),
+      row({ quote: ' '.repeat(12) }),
+      row({ quote: '\n\t'.repeat(6) }),
+      row({ quote: `is${' '.repeat(10)}` }),
+      row({ conditions: [{ key: 'plan_variant', text: ' ' }] }),
       'junk',
     ];
     const mixed = run([row(), ...bad]);
