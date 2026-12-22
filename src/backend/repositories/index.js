@@ -33,6 +33,7 @@ export { MemoryFactRepository } from './memory-fact-repository.js';
 export { DeclarationRepository } from './declaration-repository.js';
 export { InsurerReplyRepository } from './insurer-reply-repository.js';
 export { ReviewedTermsRepository } from './reviewed-terms-repository.js';
+export { ProductTermRepository } from './product-term-repository.js';
 export { PremiumRepository } from './premium-repository.js';
 export { ProviderCallRepository } from './provider-call-repository.js';
 export { MemoryChunkRepository } from './memory-chunk-repository.js';

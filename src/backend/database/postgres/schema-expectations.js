@@ -23,7 +23,7 @@ export const expectedTables = Object.freeze([
   'household_changes', 'household_sync_state',
   'person_records',
   'policy_holdings', 'household_memory_facts', 'memory_conflicts', 'member_declarations', 'holding_members', 'premium_payments', 'premium_dues', 'provider_calls', 'analytics_outbox', 'analytics_erasure_requests', 'erasure_restore_outbox', 'policy_slot_payments', 'payment_events',
-  'memory_chunks', 'holding_documents', 'fss_handoffs', 'holding_fss_links', 'policy_digests', 'chat_threads', 'chat_turns', 'retrieval_traces', 'network_hospitals', 'chat_turn_feedback', 'chat_nps_prompts', 'insurer_replies', 'reviewed_product_terms',
+  'memory_chunks', 'holding_documents', 'fss_handoffs', 'holding_fss_links', 'policy_digests', 'chat_threads', 'chat_turns', 'retrieval_traces', 'network_hospitals', 'chat_turn_feedback', 'chat_nps_prompts', 'insurer_replies', 'reviewed_product_terms', 'product_term_reads',
 ]);
 
 export const expectedViews = Object.freeze(['active_consent_grants', 'unresolved_evidence']);
@@ -86,7 +86,7 @@ export const criticalTriggers = Object.freeze([
   'provider_calls_scope_insert', 'provider_calls_append_only',
   'memory_chunks_scope_insert', 'memory_chunks_immutable', 'chat_threads_scope_insert', 'chat_turns_scope_insert', 'chat_turns_append_only',
   'retrieval_traces_scope_insert', 'retrieval_traces_append_only', 'chat_turn_feedback_scope_insert', 'chat_turn_feedback_scope_update', 'chat_nps_prompts_scope_insert', 'chat_nps_prompts_scope_update',
-  'insurer_replies_scope_insert', 'insurer_replies_immutable', 'reviewed_product_terms_immutable',
+  'insurer_replies_scope_insert', 'insurer_replies_immutable', 'reviewed_product_terms_immutable', 'product_term_reads_immutable',
 ]);
 
 export const criticalIndexes = Object.freeze([
@@ -134,7 +134,7 @@ export const criticalIndexes = Object.freeze([
   'policy_holdings_household_status_idx', 'household_memory_facts_current_slot', 'household_memory_facts_read_idx', 'memory_conflicts_household_idx',
   'memory_conflicts_one_pending', 'member_declarations_household_idx', 'holding_members_household_idx', 'holding_members_document_idx', 'holding_members_consent_idx', 'holding_members_member_idx', 'premium_payments_household_idx', 'policy_slot_payments_household_idx', 'policy_slot_payments_one_open_order', 'policy_slot_payments_retain_until_idx', 'payment_events_order_id_idx', 'payment_events_household_idx', 'payment_events_order_row_idx', 'payment_events_payment_id_idx', 'payment_events_provider_object_idx', 'payment_events_received_at_idx', 'premium_dues_household_idx',
   'policy_digests_holding_uq', 'policy_digests_docs_idx', 'policy_digests_grants_idx', 'policy_digests_model_grant_idx', 'fss_handoffs_household_idx', 'fss_handoffs_one_open_per_holding', 'fss_handoffs_open_poll_idx', 'fss_handoffs_matched_poll_idx', 'fss_handoffs_holding_latest_idx', 'fss_handoffs_queued_stale_idx', 'holding_fss_links_household_idx', 'memory_chunks_household_idx', 'memory_chunks_source_slot', 'memory_chunks_embedding_hnsw', 'chat_threads_household_idx', 'chat_turns_thread_order', 'retrieval_traces_turn_idx', 'chat_turn_feedback_household_idx',
-  'insurer_replies_holding_idx', 'insurer_replies_one_per_turn', 'reviewed_product_terms_one_current', 'policy_holdings_one_claim_primary',
+  'insurer_replies_holding_idx', 'insurer_replies_one_per_turn', 'reviewed_product_terms_one_current', 'policy_holdings_one_claim_primary', 'product_term_reads_one_current', 'product_term_reads_batch_idx',
 ]);
 
 export const requiredColumns = Object.freeze({
@@ -172,6 +172,7 @@ export const requiredColumns = Object.freeze({
   chat_turn_feedback: ['turn_id', 'household_id', 'adult_id', 'value', 'reasons'],
   chat_nps_prompts: ['adult_id', 'household_id', 'answered_count', 'shown_at', 'closed_how'],
   reviewed_product_terms: ['fss_version_id', 'document_sha256', 'fact_key', 'value_json', 'headline', 'page_number', 'quote', 'review_hash', 'reviewed_by', 'import_batch'],
+  product_term_reads: ['fss_version_id', 'document_sha256', 'term_key', 'status', 'trust', 'reader', 'agree_count', 'guard_flags', 'value_json', 'headline', 'page_number', 'quote', 'char_start', 'char_end', 'catalogue_version', 'read_hash', 'read_batch'],
   insurer_replies: ['household_id', 'holding_id', 'source_turn_id', 'member_ids', 'topic_keys', 'provenance', 'status', 'question_enc', 'reply_text_enc', 'received_on', 'masked_count', 'consent_grant_id', 'created_by_adult_id'],
   retrieval_traces: ['household_id', 'thread_id', 'turn_id', 'mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids'],
   analytics_outbox: ['household_id', 'event', 'distinct_id_hash', 'properties_json'],
