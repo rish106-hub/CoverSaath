@@ -1762,3 +1762,27 @@ test('every critical trigger and every catalog trigger has a PostgreSQL behaviou
   assert.deepEqual([...proven].filter(name => !catalog.includes(name)), [], 'proven names that are not triggers');
   console.log(`trigger tests: ${proven.size} triggers proven, ${criticalTriggers.length} critical`);
 });
+
+test('C7: a memory conflict carries its slot scope (migration 097, TPR S2)', postgresTestOptions(), async t => {
+  const { pool, a } = await worlds(t);
+  const ok = 'enc2.k1.AAAA.BBBB.CCCC';
+  await insert(pool, 'policy_holdings', { id: 'h-a', household_id: a.household, document_id: a.document, policy_id: a.policy });
+  const fact = { household_id: a.household, holding_id: 'h-a', consent_grant_id: a.consent, source_document_id: a.document, source_page_id: a.page };
+  await insert(pool, 'household_memory_facts', { ...fact, id: 'f-1', value_enc: ok });
+  await insert(pool, 'household_memory_facts', { ...fact, id: 'f-2', source_tier: 'user_declaration', status: 'user_confirmed', declared_by_adult_id: a.adult, capture_method: 'typed', source_page_id: null, value_enc: ok });
+  await rejects(insert(pool, 'memory_conflicts', { id: 'c-scope-mismatch', household_id: a.household, holding_id: 'h-a', scope_key: 'cataract', candidate_fact_ids: ['f-1', 'f-2'] }),
+    'memory conflict candidates must be facts of its household and key');
+  const scopedFact = (id, scopeKey, tier) => insert(pool, 'household_memory_facts', {
+    ...fact, id, fact_key: 'sub_limit', scope_key: scopeKey, value_enc: ok,
+    ...(tier === 'user_declaration' ? { source_tier: 'user_declaration', status: 'user_confirmed', declared_by_adult_id: a.adult, capture_method: 'typed', source_page_id: null } : {}),
+  });
+  await scopedFact('f-cat-own', 'cataract', 'own_pdf');
+  await scopedFact('f-cat-decl', 'cataract', 'user_declaration');
+  await scopedFact('f-card-own', 'cardiac', 'own_pdf');
+  await scopedFact('f-card-decl', 'cardiac', 'user_declaration');
+  await insert(pool, 'memory_conflicts', { id: 'c-cat', household_id: a.household, holding_id: 'h-a', fact_key: 'sub_limit', scope_key: 'cataract', candidate_fact_ids: ['f-cat-own', 'f-cat-decl'] });
+  await insert(pool, 'memory_conflicts', { id: 'c-card', household_id: a.household, holding_id: 'h-a', fact_key: 'sub_limit', scope_key: 'cardiac', candidate_fact_ids: ['f-card-own', 'f-card-decl'] });
+  assert.equal((await pool.query(`SELECT count(*)::int AS n FROM memory_conflicts WHERE holding_id = 'h-a' AND fact_key = 'sub_limit' AND resolution = 'pending'`)).rows[0].n, 2);
+  await assert.rejects(insert(pool, 'memory_conflicts', { id: 'c-cat-dup', household_id: a.household, holding_id: 'h-a', fact_key: 'sub_limit', scope_key: 'cataract', candidate_fact_ids: ['f-cat-own', 'f-cat-decl'] }), /duplicate key/);
+  await rejects(pool.query(`UPDATE memory_conflicts SET scope_key = 'x' WHERE id = 'c-cat'`), 'a memory conflict can only be resolved once; its candidates and slot are immutable');
+});

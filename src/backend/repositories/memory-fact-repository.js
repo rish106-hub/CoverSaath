@@ -60,7 +60,7 @@ export class MemoryFactRepository {
 
   #conflict(row) {
     return {
-      id: row.id, householdId: row.household_id, holdingId: row.holding_id, factKey: row.fact_key, candidateFactIds: row.candidate_fact_ids, reason: row.reason,
+      id: row.id, householdId: row.household_id, holdingId: row.holding_id, factKey: row.fact_key, scopeKey: row.scope_key, candidateFactIds: row.candidate_fact_ids, reason: row.reason,
       resolution: row.resolution, resolvingFactId: row.resolving_fact_id, resolvedBy: row.resolved_by, resolvedAt: row.resolved_at, createdAt: row.created_at,
     };
   }
@@ -155,20 +155,21 @@ export class MemoryFactRepository {
   }
 
   /** Opens a conflict among current facts of one key of one holding (a job). A second call for the same key returns the open one. */
-  async openConflict({ householdId, holdingId, factKey, candidateFactIds, reason }) {
+  async openConflict({ householdId, holdingId, factKey, scopeKey = '', candidateFactIds, reason }) {
     str(householdId, 'householdId'); str(holdingId, 'holdingId'); memoryKeyOf(factKey);
+    if (typeof scopeKey !== 'string' || !/^[a-z0-9_.:-]{0,64}$/.test(scopeKey)) invalid('scopeKey is invalid.');
     if (!CONFLICT_REASONS.has(reason)) invalid('reason is invalid.');
     if (!Array.isArray(candidateFactIds) || candidateFactIds.length < 2 || candidateFactIds.length > 10) invalid('candidateFactIds needs 2 to 10 ids.');
     const db = this.database;
     const at = this.#now();
     return db.transaction(async () => {
       await this.#holding(db, householdId, holdingId);
-      const open = await db.one(`SELECT * FROM memory_conflicts WHERE household_id = ? AND holding_id = ? AND fact_key = ? AND resolution = 'pending'`, [householdId, holdingId, factKey]);
+      const open = await db.one(`SELECT * FROM memory_conflicts WHERE household_id = ? AND holding_id = ? AND fact_key = ? AND scope_key = ? AND resolution = 'pending'`, [householdId, holdingId, factKey, scopeKey]);
       if (open) return this.#conflict(open);
       const conflictId = `mconf-${randomUUID()}`;
       try {
-        await db.run(`INSERT INTO memory_conflicts (id, household_id, holding_id, fact_key, candidate_fact_ids, reason, resolution, created_at)
-          VALUES (?, ?, ?, ?, CAST(? AS text[]), ?, 'pending', ?)`, [conflictId, householdId, holdingId, factKey, candidateFactIds, reason, at]);
+        await db.run(`INSERT INTO memory_conflicts (id, household_id, holding_id, fact_key, scope_key, candidate_fact_ids, reason, resolution, created_at)
+          VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), ?, 'pending', ?)`, [conflictId, householdId, holdingId, factKey, scopeKey, candidateFactIds, reason, at]);
       } catch (error) {
         if (/memory conflict/.test(String(error?.message))) notFound();
         throw error;
@@ -222,7 +223,7 @@ export class MemoryFactRepository {
       if (!holding) notFound();
       // The resolving fact is written by the same repository in the same transaction (nested calls join it).
       const { fact } = await this.insertFact({
-        householdId, adultId, holdingId: row.holding_id, memberScope: 'policy', factKey: row.fact_key, tier: 'user_declaration', status: 'user_confirmed', value,
+        householdId, adultId, holdingId: row.holding_id, memberScope: 'policy', factKey: row.fact_key, scopeKey: row.scope_key ?? '', tier: 'user_declaration', status: 'user_confirmed', value,
         consentGrantId, captureMethod: 'conflict_resolution', resolvesFactIds: row.candidate_fact_ids,
       });
       await db.run(`UPDATE memory_conflicts SET resolution = 'user_chose', resolving_fact_id = ?, resolved_by = 'user', resolved_by_adult_id = ?, resolved_at = ? WHERE id = ?`, [fact.id, adultId, at, conflictId]);

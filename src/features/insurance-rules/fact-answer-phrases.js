@@ -50,6 +50,8 @@ const STATEMENT_STEM = Object.freeze({
   claim_copay_applies: 'Share of every claim paid by the household', claim_copay_band: 'Stated share of every claim paid by the household',
   claim_used_this_year: 'Claim made this policy year', claim_si_left_band: 'Stated sum insured left this year',
   claim_cb_amount_band: 'Stated bonus built up', claim_top_up_deductible: 'Stated top-up deductible', claim_cashless_here: 'Stated cashless answers by hospital',
+  // FOR LEGAL REVIEW: the stems below (holding record keys, TPR S2).
+  plan_variant: 'Plan variant', addons_opted: 'Add-ons bought', addons_section_read: 'Add-on section read in full', si_basis: 'Sum insured basis',
 });
 
 // Keys the plan names that are not registry keys: the same statements under the names the plan and the evals use.

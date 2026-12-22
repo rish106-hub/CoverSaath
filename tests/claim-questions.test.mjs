@@ -7,6 +7,7 @@ import {
   CLAIM_CATALOGUE_V1, CLAIM_CATALOGUE_VERSION, CLAIM_HOLDING_QUESTIONS, QUESTION_CATALOGUE_VERSION, recordAnswer, recordHoldingAnswer,
 } from '../src/features/question-planner/index.js';
 import { CLAIM_INPUT_FACT_KEYS, POLICY_FACT_KEY_NAMES, getPolicyFactKey } from '../src/contracts/policy-facts.js';
+import { PHRASED_FACT_KEYS, factAnswerPhrase } from '../src/features/insurance-rules/fact-answer-phrases.js';
 import { createClaimQuestionsService } from '../src/backend/services/claim-questions-service.js';
 import { handleHoldingClaimRoute } from '../src/server/routes/holding-claim-routes.js';
 
@@ -87,7 +88,7 @@ test('the 16 claim input keys are registry household declarations and the produc
   assert.equal(Object.isFrozen(CLAIM_INPUT_FACT_KEYS), true);
   for (const key of CLAIM_INPUT_FACT_KEYS) assert.equal(getPolicyFactKey(key).factClass, 'household_declaration', key);
   for (const key of ['ncb_on_claim', 'ncb_reduction_percent', 'room_rent_proportional']) assert.equal(getPolicyFactKey(key).factClass, 'product_term', key);
-  assert.equal(POLICY_FACT_KEY_NAMES.at(-1), 'claim_cashless_here');
+  assert.equal(POLICY_FACT_KEY_NAMES.indexOf('claim_cashless_here'), 90);
 });
 
 // (c)
@@ -459,4 +460,16 @@ test('R21 D3: govt_primary on a non-government cover is refused with 400 before 
   const unsure = await govt.tap('claim.govt_primary', ['not_sure']);
   assert.equal(unsure.stored, false);
   assert.equal(unsure.status, 'unknown');
+});
+
+test('K3: each holding record key has a one-line statement stem without a question mark (stems are FOR LEGAL REVIEW)', () => {
+  const stems = { plan_variant: 'Plan variant', addons_opted: 'Add-ons bought', addons_section_read: 'Add-on section read in full', si_basis: 'Sum insured basis' };
+  const values = { plan_variant: { text: 'Gold' }, addons_opted: { text: 'none' }, addons_section_read: { value: true }, si_basis: { value: 'floater' } };
+  for (const [key, stem] of Object.entries(stems)) {
+    assert.ok(PHRASED_FACT_KEYS.includes(key), key);
+    const line = factAnswerPhrase({ factKey: key, entry: getPolicyFactKey(key), value: values[key] });
+    assert.ok(line.startsWith(`${stem}: `), line);
+    assert.doesNotMatch(line, /\?/);
+    assert.equal(line.includes('\n'), false);
+  }
 });

@@ -4,7 +4,7 @@
 //
 //   TERM_KEYS               70 term keys in six groups: cover, exclusion, wait, limit, share, admin
 //   TERM_FAMILIES           term keys that one stored fact slot may fill (each key sits in exactly one family)
-//   FACT_KEY_TO_TERM_FAMILY every key of policy-facts.js POLICY_FACT_KEY_NAMES (91) mapped to one family, never by scope
+//   FACT_KEY_TO_TERM_FAMILY every key of policy-facts.js POLICY_FACT_KEY_NAMES (95) mapped to one family, never by scope
 //   termKeyFor              fact key + scope key -> { family, termKey }
 //   validateTermRead        one machine read of one term: status, value, conditions, provenance
 //
@@ -226,7 +226,7 @@ export const TERM_FAMILIES = deepFreeze({
 // Fact keys that carry no product term: the holding's own state, household declarations, one wording with no key in v1.
 export const NON_TERM_FAMILIES = deepFreeze(['holding', 'declaration', 'unkeyed_term']);
 
-// ---- registry fact key -> family (all 91 keys, one family each, never by scope) --------------------------------------------
+// ---- registry fact key -> family (all 95 keys, one family each, never by scope) --------------------------------------------
 
 const family = (name, factKeys) => factKeys.map(factKey => [factKey, name]);
 export const FACT_KEY_TO_TERM_FAMILY = deepFreeze(Object.fromEntries([
@@ -262,6 +262,7 @@ export const FACT_KEY_TO_TERM_FAMILY = deepFreeze(Object.fromEntries([
     'sum_insured', 'premium_total', 'premium_base', 'premium_gst', 'policy_period', 'issue_date', 'start_date', 'end_date', 'renewal_date',
     'continuous_coverage_since', 'ncb_current', 'payment_mode_last', 'payment_frequency', 'payment_date_last', 'payment_count', 'payment_total',
     'seller_type', 'seller_name', 'seller_code', 'seller_irdai_registration', 'member_count', 'member_age', 'member_covered', 'tpa_name', 'zone',
+    'plan_variant', 'addons_opted', 'addons_section_read', 'si_basis',
   ]),
   // The claim answers stay out of fact lists and chat, so they can never be compared with or override a product term.
   ...family('declaration', [

@@ -204,7 +204,8 @@ export const DATA_REGISTRY = Object.freeze({
     ['id', 'household_id', 'holding_id', 'policy_id', 'subject_member_id', 'member_scope', 'fact_key', 'scope_key', 'key_schema', 'fact_class', 'source_tier', 'status',
       'consent_grant_id', 'source_document_id', 'source_page_id', 'block_index', 'policy_fact_id', 'parameter_record_id', 'proposed_parameter_id', 'policy_clause_id',
       'declared_by_adult_id', 'capture_method', 'resolves_fact_ids', 'derivation_version', 'supersedes_id', 'superseded_at', 'created_at']),
-  memory_conflicts: entry('coverage_reconstruction', {},
+  // scope_key (migration 097) is a product-term word or bonus year, classed like policy_facts.scope_key. FOR LEGAL REVIEW: the classification.
+  memory_conflicts: entry('coverage_reconstruction', { health_or_policy_content: ['scope_key'] },
     ['id', 'household_id', 'holding_id', 'fact_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by', 'resolved_by_adult_id', 'resolved_at', 'created_at']),
   policy_clauses: entry('coverage_reconstruction',
     { health_or_policy_content: ['title', 'text'], derived_digest: ['digest'] },
