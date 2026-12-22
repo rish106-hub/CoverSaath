@@ -429,6 +429,33 @@ test('R22: the pack is fetched by version only (facts, then pack by UIN); no UIN
   assert.deepEqual(await readdir(newer.out).catch(() => []), []);
 });
 
+test('R22b: facts not found (no facts entitlement) falls back to the public registry; an unlisted version still skips as not found', async () => {
+  const notFound = Object.assign(new Error('not found'), { code: 'REFERENCE_DATA_NOT_FOUND' });
+  const FB_VERSION = 'version_product-syn-fallback-insurer-comp-abcdef0123';
+  const calls = [];
+  const client = {
+    async read(endpoint, params) {
+      calls.push(endpoint);
+      if (endpoint === 'versions.facts') throw notFound;
+      if (endpoint === 'registry.products') return { data: { products: [
+        { productId: 'product_syn-other-insurer--1111111111', uinRaw: 'SYN-OTHER' },
+        { productId: 'product_syn-fallback-insurer-company-ltd--2222222222', uinRaw: UIN },
+      ], nextCursor: null } };
+      if (endpoint === 'products.versions') return { data: params.productId.includes('fallback') ? [{ versionId: FB_VERSION }] : [] };
+      if (endpoint === 'products.packByUin') return { data: makePack(undefined, FB_VERSION) };
+      throw new Error(`unexpected endpoint ${endpoint}`);
+    },
+  };
+  const ok = await fetchPackByVersion({ client, versionId: FB_VERSION });
+  assert.equal(ok.pack.version.versionId, FB_VERSION);
+  assert.deepEqual(calls, ['versions.facts', 'registry.products', 'products.versions', 'products.packByUin']);
+  const missing = await fetchPackByVersion({ client, versionId: 'version_product-syn-fallback-insurer-comp-ffffffffff' });
+  assert.deepEqual(missing, { skip: 'REFERENCE_DATA_NOT_FOUND' });
+  const other = Object.assign(new Error('down'), { code: 'REFERENCE_DATA_UNAVAILABLE' });
+  const down = { async read() { throw other; } };
+  assert.deepEqual(await fetchPackByVersion({ client: down, versionId: FB_VERSION }), { skip: 'REFERENCE_DATA_UNAVAILABLE' });
+});
+
 test('R23: stdout, stderr and every exported file hold no id but the version id, document sha, page shas, input shas and batch; the UIN appears nowhere', opts, async t => {
   const { db } = await freshDatabase(t);
   const exported = await exportWithReplies(t);

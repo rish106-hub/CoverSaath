@@ -55,8 +55,48 @@ export function readVersionList(text) {
 
 const isReferenceError = error => typeof error?.code === 'string' && error.code.startsWith('REFERENCE_DATA_');
 
+const MAX_REGISTRY_PAGES = 50;
+const MAX_FALLBACK_PRODUCTS = 200;
+const registryByClient = new WeakMap();
+
+// Pages the public registry once per client (public product rows only; nothing is stored or printed).
+async function listRegistryProducts(client) {
+  if (registryByClient.has(client)) return registryByClient.get(client);
+  const products = [];
+  let cursor;
+  for (let page = 0; page < MAX_REGISTRY_PAGES; page += 1) {
+    const { data } = await client.read('registry.products', cursor === undefined ? {} : { cursor });
+    products.push(...(data?.products ?? []));
+    cursor = data?.nextCursor ?? undefined;
+    if (cursor === undefined) break;
+  }
+  registryByClient.set(client, products);
+  return products;
+}
+
+// A version id reads version_product-<slug>-<10 hex>; the slug is a prefix of the product id slug, which narrows the lookup.
+const versionSlug = versionId => versionId.replace(/^version_product-/, '').replace(/-[0-9a-f]{10}$/, '').toLowerCase();
+const productSlug = productId => String(productId).replace(/^product_/, '').toLowerCase();
+
+/**
+ * Finds the UIN of a version without versions.facts (which needs the facts entitlement): registry.products lists products with their UIN,
+ * products.versions says which product holds the version id. Returns the UIN, or null when no listed product holds the version.
+ */
+async function findUinThroughRegistry({ client, versionId }) {
+  const products = (await listRegistryProducts(client)).filter(product => typeof product.uinRaw === 'string' && product.uinRaw.trim() !== '');
+  const slug = versionSlug(versionId);
+  const narrowed = products.filter(product => productSlug(product.productId).startsWith(slug));
+  const candidates = narrowed.length > 0 ? narrowed : products.slice(0, MAX_FALLBACK_PRODUCTS);
+  for (const product of candidates) {
+    const { data } = await client.read('products.versions', { productId: product.productId });
+    if ((data ?? []).some(version => version.versionId === versionId)) return product.uinRaw;
+  }
+  return null;
+}
+
 /**
  * Fetches the fresh public pack of one version without any household handoff: versions.facts gives the UIN, products.packByUin gives the pack.
+ * When the facts route does not know the version (no facts entitlement for its product) the UIN comes from the public registry instead.
  * Returns { pack } or { skip } where skip is no_uin, version_mismatch or a reference-data error code. Any other error is rethrown.
  */
 export async function fetchPackByVersion({ client, versionId }) {
@@ -65,8 +105,15 @@ export async function fetchPackByVersion({ client, versionId }) {
     const facts = (await client.read('versions.facts', { versionId })).data;
     uin = typeof facts?.uinRaw === 'string' && facts.uinRaw.trim() !== '' ? facts.uinRaw : null;
   } catch (error) {
-    if (isReferenceError(error)) return { skip: error.code };
-    throw error;
+    if (!isReferenceError(error)) throw error;
+    if (error.code !== 'REFERENCE_DATA_NOT_FOUND') return { skip: error.code };
+    try {
+      uin = await findUinThroughRegistry({ client, versionId });
+    } catch (lookupError) {
+      if (isReferenceError(lookupError)) return { skip: lookupError.code };
+      throw lookupError;
+    }
+    if (uin === null) return { skip: error.code };
   }
   if (uin === null) return { skip: 'no_uin' };
   let pack;
