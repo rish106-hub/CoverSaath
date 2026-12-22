@@ -186,3 +186,11 @@ Total with calibration rows: 113.
 | G8 | G1-shaped PDF through the real gate child | `undetermined` | `node --test tests/pdf-sanitise-gate.test.mjs` |
 | N1 | a glyph whose computed contrast is NaN | page unestablished | `node --test tests/pdf-text-hidden.test.mjs` |
 | D54 | R18's former fixture: Link + Highlight annots [30,750,330,780], Highlight AP `1 1 0 rg 0 0 300 30 re f` with no blend mode, over `VIS` (R12) | unestablished, `text_covered` | `node --test tests/pdf-text-hidden.test.mjs` |
+
+## Fix round 2 rows (post-fix rerun of the reviewer PDFs found L11 still read)
+
+| id | input | expected | command |
+| --- | --- | --- | --- |
+| L11 | visible line, then `q 30 703.35 300 0.3 re W n BT /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET Q` (a 0.3 pt clip band through the glyphs) | established, text is the visible line only; `Room rent not covered` absent | `node --test tests/pdf-text-hidden.test.mjs` |
+| R32 | `q 30 702 300 20 re W n BT /F1 10 Tf 40 700 Td (Lower edge clipped) Tj ET Q` (the clip removes only the part of each glyph below 0.2 em) | established, text `Lower edge clipped` | `node --test tests/pdf-text-hidden.test.mjs` |
+| R33 | `q 30 690 300 15 re W n BT /F1 10 Tf 40 700 Td (Upper edge clipped) Tj ET Q` (the clip removes only the part above 0.5 em) | established, text `Upper edge clipped` | `node --test tests/pdf-text-hidden.test.mjs` |
