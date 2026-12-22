@@ -239,3 +239,9 @@ Run: `node --require ./tests/helpers/no-network.cjs --test tests/product-terms-s
 6. Directory of the 4 modules is not in spec (design 143 gives only file names and relative import `../../ai-analysis/...`); tests import them from the path the builder's contract names.
 7. E15: name of the gate's gated-text predicate/brand is not in the spec; the builder names it from `privacy-evidence-gate.js`.
 8. S1 line replacement: spec says replaced by an empty line and "offsets stay put". Eval asserts line count and the other lines only; whether character offsets of later lines survive is unpinned.
+
+## Amendments (2026-12-22, pins P19, P21, P34, P35 override the rows above)
+- E7-A and E8 inputs use the corpus's printed form `(Code - ExclNN) ...`, which measures `head`.
+- E8: a coded segment holding `optional ... cover/benefit`, `add-on`, `buy-back` or `additional premium` gives no Source B row (P35). A coded line with none of those words still gives `not_covered`.
+- E6: the table version drops as `table_cell_split` (P34).
+- E5 and X2 drop as `nil_cell` (P19). X5 drops as `quote_length` (P21).
