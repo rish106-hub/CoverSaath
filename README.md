@@ -199,6 +199,7 @@ Chat flags in production, as last recorded on 2026-12-04. Code on prod is `78427
 | Flag | Prod | Gates |
 | --- | --- | --- |
 | `CHAT_VERDICT_ENABLED` | on | Yes / No / Depends verdict lead; case questions answered with the claim line (S1, S2) |
+| `CHAT_RECORD_SHADOW_ENABLED` | off | Shadow run of the typed policy record and verdict engine after each chat turn; logs one closed-code event, never changes the answer (TPR S3 W7) |
 | `CHAT_CONTACT_MEMBERS_ENABLED` | on | Helpline and who-is-covered from memory (S4) |
 | `CHAT_ROUTER_ENABLED` | on | Model source router |
 | `CHAT_CASE_RETRIEVAL_ENABLED` | on | Story-focused retrieval and over-cap bill facts (S3) |
