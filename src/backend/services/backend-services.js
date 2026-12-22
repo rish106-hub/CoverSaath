@@ -206,7 +206,7 @@ export function createBackendServices(database, options = {}) {
   });
   // Product terms read (TPR S1, W3): each insurer wording is read once into the closed term catalogue. Off unless PRODUCT_TERMS_READ_ENABLED is exactly "true".
   // Its own gateway and day budget keep it apart from household chat spend; `options.productReadGateway` and `options.productReadPipeline` let a test inject stubs.
-  // The pipeline (the pure readers) is wired by a later step: until then a run with the flag on and no pipeline fails loudly instead of reading nothing.
+  // The pipeline (the pure readers) defaults to PRODUCT_READ_PIPELINE inside the service when `options.productReadPipeline` is undefined.
   const productDay = createHouseholdDayBudget({ ledger: runtimeLimits, maxUsd: productTermsDailyBudgetUsd(env) });
   const productReadGateway = options.productReadGateway ?? createChatModelGateway({
     env, router: createModelRouter({ env }), providerCalls, budgetFor: () => productDay('product_terms_read'), limits: PRODUCT_READ_LIMITS,
@@ -218,7 +218,7 @@ export function createBackendServices(database, options = {}) {
       productPackClient ??= createInsuranceDataClient({ env });
       return (await productPackClient.read('handoff.pack', { handoffId })).data;
     },
-    gateway: productReadGateway, providerConsent, pipeline: options.productReadPipeline ?? null, onEvent: options.onWarn,
+    gateway: productReadGateway, providerConsent, pipeline: options.productReadPipeline, onEvent: options.onWarn,
   });
   // `holdings` is built just below; the pull job calls it only after the services exist.
   const fssHandoff = createFssHandoffService({

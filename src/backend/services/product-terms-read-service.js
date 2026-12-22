@@ -1,6 +1,10 @@
 import { createHash } from 'node:crypto';
 import { TERM_CATALOGUE_VERSION } from '../../contracts/policy-terms.js';
 import { PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK } from '../../features/ai-analysis/gateway-contract.js';
+import { agree } from '../../features/policy-record/product-read/agree.js';
+import { checkRow } from '../../features/policy-record/product-read/anchor-check.js';
+import { chunksFor, fragmentPages, readModelTerms, stripInstructionLines } from '../../features/policy-record/product-read/model-form.js';
+import { readRuleTerms } from '../../features/policy-record/product-read/rule-reader.js';
 import { ReferenceDataError } from '../../integrations/index.js';
 import { packCacheKey, signatureFor } from './reference-data-port.js';
 
@@ -14,7 +18,8 @@ import { packCacheKey, signatureFor } from './reference-data-port.js';
 //             when the chat gateway is on and the triggering household's chat grant allows a provider, the two model readers; then agreement and one W2 write
 //             per read group. A terminal outcome (stored, quarantined, already_read) writes a marker in reference_cache (90 days) so a repeated pull never re-pays.
 //
-// The pure readers (strip, rule, fragments, plan, readModel, check, agree) arrive through the injected `pipeline` port: this file owns orchestration only.
+// The pure readers (strip, rule, fragments, plan, readModel, check, agree) arrive through the `pipeline` port, which defaults to PRODUCT_READ_PIPELINE (the B2
+// readers); a test may inject a stub. This file owns orchestration only.
 // Page text is PUBLIC insurer wording. No household, holding, member or UIN value goes into a model input, a job payload or a stored row.
 // Consent: the household's chat grant (adultId null, a worker has no principal) is resolved before each dispatch and re-checked for every provider used just
 // before model rows are written. Nothing here logs page text, quotes or tokens: events hold the event name and the outcome.
@@ -22,6 +27,18 @@ import { packCacheKey, signatureFor } from './reference-data-port.js';
 export const PRODUCT_TERMS_READ_JOB_KIND = 'product_terms_read';
 export const PRODUCT_TERMS_READ_MAX_ATTEMPTS = 3;
 export const PRODUCT_READ_LIMITS = Object.freeze({ maxInputBytes: 48_000, maxOutputTokens: 8_192, timeoutMs: 120_000, maxConcurrentCalls: 2, queueTimeoutMs: 30_000 });
+
+// The production readers behind the pipeline port (TPR S1, W3 B2). The adapter only maps the port to the B2 exports; `fragments` hands the reader just the
+// page number and text so no other pack field reaches a model input.
+export const PRODUCT_READ_PIPELINE = Object.freeze({
+  strip: stripInstructionLines,
+  rule: readRuleTerms,
+  fragments: pages => fragmentPages(pages.map(page => ({ pageNumber: page.pageNumber, text: page.text }))).fragments,
+  plan: chunksFor,
+  readModel: readModelTerms,
+  check: checkRow,
+  agree,
+});
 
 const MARKER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const DEFAULT_DAILY_BUDGET_USD = 1;
@@ -70,7 +87,7 @@ function addDropped(counts, dropped, amount = 1) {
 }
 
 export function createProductTermsReadService({
-  env = process.env, fssHandoffs, referenceCache, jobQueue, repository, readPack, gateway = null, providerConsent, pipeline = null, onEvent = () => {},
+  env = process.env, fssHandoffs, referenceCache, jobQueue, repository, readPack, gateway = null, providerConsent, pipeline = PRODUCT_READ_PIPELINE, onEvent = () => {},
 } = {}) {
   if (!fssHandoffs || !referenceCache || !jobQueue || !repository || !providerConsent || typeof readPack !== 'function') {
     throw new TypeError('createProductTermsReadService needs the handoff repository, the reference cache, the job queue, the term repository, the consent reader and a pack reader.');
@@ -200,6 +217,8 @@ export function createProductTermsReadService({
     }
     // `degraded` is the outcome of a run whose model rows were not kept: the rule rows are still written, and no marker is set, so a later run can try again.
     let degraded = modelsOn ? null : 'models_unavailable';
+    // WHY: a truncated read set writes nothing, so a model call would be paid for rows that are thrown away. The run keeps its outcome (stored, no marker).
+    if (truncated) modelsOn = false;
     const providersUsed = new Set();
 
     if (modelsOn) {

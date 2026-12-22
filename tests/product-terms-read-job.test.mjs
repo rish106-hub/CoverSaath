@@ -17,6 +17,11 @@ import { parsePack } from '../src/integrations/insurance-data/schemas.js';
 import { TERM_CATALOGUE_VERSION } from '../src/contracts/policy-terms.js';
 import { PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK } from '../src/features/ai-analysis/gateway-contract.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
+import { PRODUCT_READ_PIPELINE } from '../src/backend/services/product-terms-read-service.js';
+import { agree } from '../src/features/policy-record/product-read/agree.js';
+import { checkRow } from '../src/features/policy-record/product-read/anchor-check.js';
+import { chunksFor, fragmentPages, readModelTerms, stripInstructionLines } from '../src/features/policy-record/product-read/model-form.js';
+import { readRuleTerms } from '../src/features/policy-record/product-read/rule-reader.js';
 import { gateText, sealModelInput } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 
 // Product terms read job (TPR S1, W3 B3): the pull hook queues one job per document, the run reads the pack fresh, quarantines instruction lines, runs the rule
@@ -103,7 +108,7 @@ async function world(t, { key = 'a', env = {}, gateway = stubGateway(), pipeline
   const packState = { pack, error: null, reads: [] };
   const client = referenceClient ?? { read: async (endpoint, params) => { packState.reads.push({ endpoint, ...params }); if (packState.error) throw packState.error; return { data: packState.pack }; } };
   const events = [];
-  const services = createBackendServices(db, { env: { ...ENV, ...env }, productReadGateway: productReadGateway === undefined ? gateway : productReadGateway, productReadPipeline: pipeline, referenceClient: client, onWarn: event => events.push(event) });
+  const services = createBackendServices(db, { env: { ...ENV, ...env }, productReadGateway: productReadGateway === undefined ? gateway : productReadGateway, productReadPipeline: pipeline ?? undefined, referenceClient: client, onWarn: event => events.push(event) });
   const holding = await services.policyHoldings.create({ householdId: ids.household, adultId: ids.adult, documentId: ids.document, kind: 'retail_health', policyId: ids.policy });
   holding.householdId = ids.household;
   ids.grant = `cr-${key}`;
@@ -157,12 +162,23 @@ test('flag off: queueFor and run answer disabled, enqueue nothing, read nothing,
   assert.deepEqual(Object.keys(buildJobHandlers(w.services, { ...ENV, PRODUCT_TERMS_READ_ENABLED: 'false' })).filter(kind => kind === PRODUCT_TERMS_READ_JOB_KIND), []);
 });
 
-test('flag on with no pipeline wired: run throws TypeError instead of reading nothing', opts, async t => {
-  const w = await world(t, { pipeline: null });
+test('default pipeline is PRODUCT_READ_PIPELINE: with none injected the job runs the real readers instead of failing', opts, async t => {
+  assert.ok(Object.isFrozen(PRODUCT_READ_PIPELINE));
+  assert.deepEqual(Object.keys(PRODUCT_READ_PIPELINE).sort(), ['agree', 'check', 'fragments', 'plan', 'readModel', 'rule', 'strip']);
+  assert.equal(PRODUCT_READ_PIPELINE.strip, stripInstructionLines);
+  assert.equal(PRODUCT_READ_PIPELINE.rule, readRuleTerms);
+  assert.equal(PRODUCT_READ_PIPELINE.plan, chunksFor);
+  assert.equal(PRODUCT_READ_PIPELINE.readModel, readModelTerms);
+  assert.equal(PRODUCT_READ_PIPELINE.check, checkRow);
+  assert.equal(PRODUCT_READ_PIPELINE.agree, agree);
+  assert.deepEqual(PRODUCT_READ_PIPELINE.fragments([{ pageNumber: 1, text: PAGE_TEXT, pageSha256: SHA_PAGE }]), fragmentPages([{ pageNumber: 1, text: PAGE_TEXT }]).fragments);
+  // Chat model off: the gateway is disabled, so only the real rule reader runs and the job ends as models_unavailable, never a TypeError.
+  const w = await world(t, { pipeline: null, env: { CHAT_MODEL_ENABLED: 'false' }, productReadGateway: null });
   await w.service.queueFor({ holding: w.holding });
-  const { error } = await w.runNext();
-  assert.ok(error instanceof TypeError);
-  assert.equal((await w.reads()).length, 0);
+  const { result, error } = await w.runNext();
+  assert.equal(error, undefined);
+  assert.equal(result.outcome, 'models_unavailable');
+  assert.equal(result.counts.calls, 0);
 });
 
 test('pull path: a real pack pull queues one job per document with the hashed dedupe key, ids only', opts, async t => {
@@ -472,6 +488,18 @@ test('run: a truncated pre-check writes 0 rows, counts a conflict per group, ans
   assert.equal(result.outcome, 'stored');
   assert.equal(result.counts.writeConflicts, 1);
   assert.equal(result.counts.groups, 1);
+  assert.equal((await w.reads()).length, 0);
+  assert.equal(await w.markerRow(), null);
+});
+
+test('run: a truncated pre-check makes zero model calls and sets no marker', opts, async t => {
+  const w = await world(t);
+  t.mock.method(ProductTermRepository.prototype, 'productTermsFor', async () => ({ terms: [], truncated: true }));
+  const { result } = await queueAndRun(w);
+  assert.equal(result.outcome, 'stored');
+  assert.equal(w.gateway.calls.length, 0);
+  assert.deepEqual(w.pipeline.log.readModel, []);
+  assert.equal(result.counts.calls, 0);
   assert.equal((await w.reads()).length, 0);
   assert.equal(await w.markerRow(), null);
 });
