@@ -202,7 +202,8 @@ test('CP10 a plain English limit question makes no router call and one answer ca
 test('CP11 readRoute is identical to the copy at the eval commit', t => {
   let baseSource;
   try {
-    const commit = execFileSync('git', ['log', '-1', '--format=%H', '--', 'docs/build/evals/TPR-W6.md'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    const commit = execFileSync('git', ['log', '-1', '--no-merges', '--format=%H', '--', 'docs/build/evals/TPR-W6.md'], { cwd: REPO_ROOT, encoding: 'utf8' }).trim();
+    if (!commit) throw new Error('eval commit not in history');
     baseSource = execFileSync('git', ['show', `${commit}:src/features/insurance-rules/chat-router.js`], { cwd: REPO_ROOT, encoding: 'utf8' });
   } catch {
     // A shallow checkout has no history to read; the comparison then runs only where git history exists.
@@ -211,10 +212,10 @@ test('CP11 readRoute is identical to the copy at the eval commit', t => {
   }
   const scratch = mkdtempSync(join(tmpdir(), 'router-base-'));
   try {
-    const intent = pathToFileURL(resolve(REPO_ROOT, 'src/features/insurance-rules/chat-intent.js')).href;
-    const contract = pathToFileURL(resolve(REPO_ROOT, 'src/features/ai-analysis/gateway-contract.js')).href;
     const file = join(scratch, 'chat-router-base.mjs');
-    writeFileSync(file, baseSource.replaceAll("'./chat-intent.js'", `'${intent}'`).replaceAll("'../ai-analysis/gateway-contract.js'", `'${contract}'`));
+    // Every relative import of the copy resolves against the router's own folder, not the scratch folder.
+    const routerDir = pathToFileURL(resolve(REPO_ROOT, 'src/features/insurance-rules/chat-router.js'));
+    writeFileSync(file, baseSource.replace(/from '(\.\.?\/[^']+)'/g, (_, path) => `from '${new URL(path, routerDir).href}'`));
     return import(pathToFileURL(file).href).then(base => {
       const fallback = unknownOutput('intent_classify');
       for (const output of [BASE, { ...BASE, form: { ...FORM } }, fallback]) assert.deepStrictEqual(readRoute(output), base.readRoute(output));
