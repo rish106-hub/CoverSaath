@@ -82,7 +82,8 @@ export function regression(base, branch) {
   const baseHeldout = share(base.heldout.strict_v3, base.heldout.n);
   const branchHeldout = share(branch.heldout.strict_v3, branch.heldout.n);
   if (exceedsPoints(minus(baseHeldout, branchHeldout), 2)) codes.push('heldout_drop_gt2');
-  if (branch.dev.decline_answered > 0 || branch.heldout.decline_answered > 0) codes.push('decline_answered');
+  // A must-decline row answered counts against the base, not against 0: the S0 base already answers 3 held-out and 8 dev rows.
+  if (branch.dev.decline_answered > base.dev.decline_answered || branch.heldout.decline_answered > base.heldout.decline_answered) codes.push('decline_answered');
   const baseGap = minus(share(base.dev.strict_v3, base.dev.n), baseHeldout);
   const branchGap = minus(share(branch.dev.strict_v3, branch.dev.n), branchHeldout);
   if (exceedsPoints(minus(branchGap, baseGap), 5)) codes.push('gap_up_gt5');
