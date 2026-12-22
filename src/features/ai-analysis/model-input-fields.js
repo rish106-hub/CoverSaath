@@ -10,7 +10,8 @@
 // docs/reference/architecture/dpdp-purpose-registry.md).
 import { CLAUSE_KINDS } from '../../contracts/policy-evidence.js';
 import { POLICY_PARAMETER_REGISTRY_VERSION, POLICY_PARAMETER_VALUE_TYPES, getPolicyParameterRegistry } from '../coverage-analysis/policy-parameter-registry.js';
-import { CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK } from './gateway-contract.js';
+import { CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, PRODUCT_TERMS_MAX_PAGES, PRODUCT_TERMS_PAGE_REF, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK } from './gateway-contract.js';
+import { TERM_KEYS } from '../../contracts/policy-terms.js';
 import {
   EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, INVESTIGATION_CHECKLIST_KINDS, STRUCTURING_CHUNK_KINDS,
   MAX_CHUNK_BLOCK_INDEXES, STRUCTURING_EXTRACT_TASK, STRUCTURING_RECONCILE_TASK,
@@ -61,6 +62,14 @@ const coverageInput = object({
     status: enumOf(['known', 'unknown', 'conflict']),
   }), 1, 30),
   upstream: Object.freeze({ type: 'structured' }),
+});
+
+// Both product term readers take the same input: the term keys asked for and up to 40 gated insurer wording pages.
+const PRODUCT_TERMS_INPUT = object({
+  payload: object({
+    keys: array(enumOf(TERM_KEYS), 1, 70),
+    pages: array(object({ ref: id(PRODUCT_TERMS_PAGE_REF), page: int(1, MAX_PAGE), text: gated }), 1, PRODUCT_TERMS_MAX_PAGES),
+  }),
 });
 
 export const MODEL_INPUT_FIELDS = Object.freeze({
@@ -124,6 +133,9 @@ export const MODEL_INPUT_FIELDS = Object.freeze({
       own_facts: array(object({ ref: id(POLICY_DIGEST_REF_PATTERN), label: id(/^[A-Za-z][A-Za-z ,'/()-]{0,79}$/), value: gated, page: int(1, MAX_PAGE, { nullable: true }) }), 0, 40),
     }),
   }),
+  // Product term readers. Only page text is a gated slot; term keys and page refs are code constants. No household, member or UIN value is a slot.
+  [PRODUCT_TERMS_READ_A_TASK]: PRODUCT_TERMS_INPUT,
+  [PRODUCT_TERMS_READ_B_TASK]: PRODUCT_TERMS_INPUT,
   [EMBED_TASK]: object({ payload: object({ texts: array(object({ text: gated }), 1, MAX_EMBED_TEXTS) }) }),
   [EVIDENCE_SWEEP_TASK]: object({
     payload: object({

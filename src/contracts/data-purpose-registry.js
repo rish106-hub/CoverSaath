@@ -251,6 +251,12 @@ export const DATA_PURPOSE_REGISTRY = Object.freeze([
     field: `model:${slot}`, category: 'insurance_document', purposes: ['coverage_reconstruction'], consentScope: CHAT_PROVIDER_SCOPES[CHAT_PROVIDERS[0]], recipients: CHAT_PROVIDERS, modelEligible: true,
     retention: 'not_stored_by_this_service', dataClass: 'CONFIDENTIAL', childData: 'possible', crossBorder: 'possible',
   })),
+  // The product term readers send gated public insurer wording pages (no household, member or UIN value) to the chat provider under the
+  // triggering household's chat grant, classed like the digest's insurer pages. FOR LEGAL REVIEW.
+  ...['product_terms_read_a.payload.pages[].text', 'product_terms_read_b.payload.pages[].text'].map(slot => entry({
+    field: `model:${slot}`, category: 'insurance_document', purposes: ['coverage_reconstruction'], consentScope: CHAT_PROVIDER_SCOPES[CHAT_PROVIDERS[0]], recipients: CHAT_PROVIDERS, modelEligible: true,
+    retention: 'not_stored_by_this_service', dataClass: 'CONFIDENTIAL', childData: 'possible', crossBorder: 'possible',
+  })),
   entry({
     field: 'model:embed.payload.texts[].text', category: 'insurance_question', purposes: ['coverage_reconstruction'], consentScope: EMBED_SCOPE, recipients: ['voyage'], modelEligible: true,
     retention: 'not_stored_by_this_service', dataClass: 'CONFIDENTIAL', childData: 'possible', crossBorder: 'possible',

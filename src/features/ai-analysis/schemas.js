@@ -1,6 +1,7 @@
 import { assertModelTask } from './responsibility-matrix.js';
 import { CLARIFY_FORBIDDEN_ASK } from '../../contracts/answer-card.js';
-import { CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HEADER_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_INTRO_MAX, CHAT_CLARIFY_OPTION_DESC_MAX, CHAT_CLARIFY_OPTION_LABEL_MAX, CHAT_CLARIFY_OPTIONS_MAX, CHAT_CLARIFY_OPTIONS_MIN, CHAT_CLARIFY_PROMPT_MAX, CHAT_CLARIFY_QUESTION_ID_PATTERN, CHAT_CLARIFY_QUESTIONS_MAX, CHAT_CLARIFY_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, isGatewayTask } from './gateway-contract.js';
+import { CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HEADER_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_INTRO_MAX, CHAT_CLARIFY_OPTION_DESC_MAX, CHAT_CLARIFY_OPTION_LABEL_MAX, CHAT_CLARIFY_OPTIONS_MAX, CHAT_CLARIFY_OPTIONS_MIN, CHAT_CLARIFY_PROMPT_MAX, CHAT_CLARIFY_QUESTION_ID_PATTERN, CHAT_CLARIFY_QUESTIONS_MAX, CHAT_CLARIFY_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, PRODUCT_TERMS_MAX_PAGES, PRODUCT_TERMS_MAX_ROWS, PRODUCT_TERMS_MODEL_STATUSES, PRODUCT_TERMS_PAGE_REF, PRODUCT_TERMS_PER, PRODUCT_TERMS_QUOTE_MAX, PRODUCT_TERMS_QUOTE_MIN, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK, PRODUCT_TERMS_VALUE_KINDS, PRODUCT_TERMS_VALUE_TEXT_MAX, isGatewayTask } from './gateway-contract.js';
+import { TERM_CONDITION_KEYS, TERM_KEYS } from '../../contracts/policy-terms.js';
 import { EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, STRUCTURING_EXTRACT_TASK, STRUCTURING_OUTPUT_SCHEMAS, isStructuringTask } from './structuring-contract.js';
 
 const SOURCE_STATES = Object.freeze(['known', 'unknown', 'conflict']);
@@ -29,6 +30,9 @@ function text(value, max, label, field = null) {
 function boundedArray(value, min, max, label, field = null) {
   if (!Array.isArray(value) || value.length < min || value.length > max) fail('invalid_schema', `${label} is outside its item bound.`, field);
 }
+
+const PRODUCT_TERMS_PAGE_TEXT_MAX = 16_000;
+const collapseWhitespace = value => value.replace(/\s+/g, ' ').trim();
 
 function validateCitations(citations, sourceIds, label) {
   if (!Array.isArray(citations) || citations.length === 0) fail('missing_citation', `${label} are required.`);
@@ -301,6 +305,17 @@ function validateGatewayInput(task, input) {
     if (payload.pages.length + payload.own_facts.length === 0) fail('invalid_schema', 'A digest call needs at least one page or fact.');
     const refs = [...payload.pages, ...payload.own_facts].map(entry => entry.ref);
     if (new Set(refs).size !== refs.length) fail('invalid_schema', 'Digest refs must be unique.');
+  } else if (task === PRODUCT_TERMS_READ_A_TASK || task === PRODUCT_TERMS_READ_B_TASK) {
+    boundedArray(payload.keys, 1, TERM_KEYS.length, 'keys');
+    if (payload.keys.some(key => !TERM_KEYS.includes(key)) || new Set(payload.keys).size !== payload.keys.length) fail('invalid_schema', 'Term keys must be unique members of the term catalogue.');
+    boundedArray(payload.pages, 1, PRODUCT_TERMS_MAX_PAGES, 'pages');
+    for (const page of payload.pages) {
+      exactObject(page, ['ref', 'page', 'text'], 'term page');
+      if (typeof page.ref !== 'string' || !PRODUCT_TERMS_PAGE_REF.test(page.ref)) fail('invalid_schema', 'A term page ref is malformed.');
+      if (!Number.isInteger(page.page) || page.page < 1) fail('invalid_schema', 'A term page number is invalid.');
+      if (typeof page.text !== 'string' || page.text.length > PRODUCT_TERMS_PAGE_TEXT_MAX) fail('invalid_schema', 'Term page text must be bounded text.');
+    }
+    if (new Set(payload.pages.map(page => page.ref)).size !== payload.pages.length) fail('invalid_schema', 'Term page refs must be unique.');
   } else if (task === FACT_EXTRACT_TASK) {
     text(payload.text, 16_000, 'text');
     boundedArray(payload.keys, 1, 40, 'keys');
@@ -471,6 +486,34 @@ function validateGatewayOutput(task, output, input) {
     if (output.status === 'unknown' && output.lines.length > 0) fail('unknown_not_preserved', 'An unknown digest build carries no lines.');
     const keptLines = output.lines.filter(goodLine).slice(0, POLICY_DIGEST_MAX_LINES);
     output = { ...output, lines: keptLines, lines_dropped: output.lines.length - keptLines.length };
+  } else if (task === PRODUCT_TERMS_READ_A_TASK || task === PRODUCT_TERMS_READ_B_TASK) {
+    exactObject(output, ['status', 'terms'], 'product terms');
+    if (output.status === 'conflicting') fail('invalid_schema', 'A term read is extracted_unverified or unknown.');
+    if (!Array.isArray(output.terms)) fail('invalid_schema', 'terms must be an array.');
+    if (output.status === 'unknown' && output.terms.length > 0) fail('unknown_not_preserved', 'An unknown term read carries no rows.');
+    // A bad row is dropped and counted (`terms_dropped`), not a reason to lose the whole call. A row survives only when its quote is in the
+    // page it names, its key was asked for and its value and conditions are printed inside the quote; code re-checks the label and value later.
+    const pageText = new Map(payload.pages.map(page => [page.ref, collapseWhitespace(page.text)]));
+    const goodTerm = row => {
+      try {
+        exactObject(row, ['term_key', 'status', 'value_kind', 'value_text', 'per', 'conditions', 'page_ref', 'quote'], 'term row');
+        if (!payload.keys.includes(row.term_key) || !TERM_KEYS.includes(row.term_key)) return false;
+        if (!PRODUCT_TERMS_MODEL_STATUSES.includes(row.status) || !PRODUCT_TERMS_VALUE_KINDS.includes(row.value_kind)) return false;
+        if (row.per !== null && !PRODUCT_TERMS_PER.includes(row.per)) return false;
+        if (typeof row.page_ref !== 'string' || !pageText.has(row.page_ref)) return false;
+        if (typeof row.quote !== 'string' || row.quote.length < PRODUCT_TERMS_QUOTE_MIN || row.quote.length > PRODUCT_TERMS_QUOTE_MAX) return false;
+        if (!pageText.get(row.page_ref).includes(collapseWhitespace(row.quote))) return false;
+        if ((row.value_text === null) !== (row.value_kind === 'none')) return false;
+        if (row.value_text !== null && (typeof row.value_text !== 'string' || row.value_text === '' || row.value_text.length > PRODUCT_TERMS_VALUE_TEXT_MAX || !row.quote.includes(row.value_text))) return false;
+        if (!Array.isArray(row.conditions) || row.conditions.length > 3) return false;
+        return row.conditions.every(condition => {
+          exactObject(condition, ['key', 'text'], 'term condition');
+          return TERM_CONDITION_KEYS.includes(condition.key) && typeof condition.text === 'string' && condition.text !== '' && condition.text.length <= 60 && row.quote.includes(condition.text);
+        });
+      } catch { return false; }
+    };
+    const keptTerms = output.terms.filter(goodTerm).slice(0, PRODUCT_TERMS_MAX_ROWS);
+    output = { ...output, terms: keptTerms, terms_dropped: output.terms.length - keptTerms.length };
   } else if (task === FACT_EXTRACT_TASK) {
     exactObject(output, ['status', 'facts'], 'fact extraction');
     boundedArray(output.facts, 0, 40, 'facts');

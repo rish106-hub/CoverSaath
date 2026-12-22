@@ -1,3 +1,5 @@
+import { TERM_CONDITION_KEYS, TERM_KEYS } from '../../contracts/policy-terms.js';
+
 // Provider-routing gateway tasks: chat_answer, intent_classify, fact_extract, embed.
 // Data only: closed vocabularies, JSON output schemas and the typed-unknown builder. Validation lives in schemas.js.
 // Model output status is only extracted_unverified, conflicting or unknown (src/contracts/ai-authority.js).
@@ -21,6 +23,22 @@ export const POLICY_DIGEST_GROUPS = Object.freeze(['G1', 'G2', 'G3', 'G4', 'G5',
 export const POLICY_DIGEST_SOURCES = Object.freeze(['own_pdf', 'insurer_wording']);
 export const POLICY_DIGEST_SUBS = Object.freeze(['initial', 'ped', 'specific', 'permanent', 'other']);
 export const POLICY_DIGEST_REF_PATTERN = /^(?:ip|op|of):[A-Za-z0-9_.-]{1,100}(?::\d{1,5})?$/;
+// Product term readers: two independent model readers fill the closed term catalogue (src/contracts/policy-terms.js) from public insurer
+// wording pages. Code checks every row (page, quote, label, value) and counts agreement; a machine row can never give a Yes or No.
+export const PRODUCT_TERMS_READ_A_TASK = 'product_terms_read_a';
+export const PRODUCT_TERMS_READ_B_TASK = 'product_terms_read_b';
+export const PRODUCT_TERMS_MAX_ROWS = 40;
+export const PRODUCT_TERMS_QUOTE_MIN = 12;
+export const PRODUCT_TERMS_QUOTE_MAX = 200;
+export const PRODUCT_TERMS_VALUE_TEXT_MAX = 60;
+export const PRODUCT_TERMS_MAX_PAGES = 40;
+// p12 is page 12; p12.2 is the second fragment of page 12.
+export const PRODUCT_TERMS_PAGE_REF = /^p[1-9]\d{0,3}(?:\.[1-9]\d?)?$/;
+// The catalogue status list minus not_stated: absence has no quote, so a model can never propose it.
+export const PRODUCT_TERMS_MODEL_STATUSES = Object.freeze(['covered', 'covered_with_limit', 'covered_after_wait', 'optional_addon', 'not_covered', 'unclear']);
+// The catalogue value kinds minus enum: the catalogue has no enum values yet.
+export const PRODUCT_TERMS_VALUE_KINDS = Object.freeze(['amount', 'percent_of_si', 'percent_of_claim', 'days', 'months', 'count', 'none']);
+export const PRODUCT_TERMS_PER = Object.freeze(['claim', 'year', 'day', 'policy']);
 export const CHAT_CLARIFY_INTRO_MAX = 140;
 export const CHAT_CLARIFY_QUESTIONS_MAX = 3;
 export const CHAT_CLARIFY_HEADER_MAX = 24;
@@ -33,7 +51,7 @@ export const CHAT_CLARIFY_CONTEXT_HINTS_MAX = 12;
 export const CHAT_CLARIFY_CONTEXT_HINT_MAX = 300;
 export const CHAT_CLARIFY_QUESTION_ID_PATTERN = /^q[1-3]$/;
 export const CHAT_CLARIFY_HINT_ID_PATTERN = /^hint_[0-9a-f]{24}$/;
-export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, CHAT_CLARIFY_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK]);
+export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, CHAT_CLARIFY_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK]);
 export function isGatewayTask(task) { return GATEWAY_TASK_LIST.includes(task); }
 
 export const MODEL_STATUSES = Object.freeze(['extracted_unverified', 'conflicting', 'unknown']);
@@ -65,6 +83,8 @@ export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
   [EMBED_TASK]: ['texts'],
   [POLICY_DOC_PROSE_TASK]: ['lines'],
   [POLICY_DIGEST_BUILD_TASK]: ['group', 'sections', 'pages', 'own_facts'],
+  [PRODUCT_TERMS_READ_A_TASK]: ['keys', 'pages'],
+  [PRODUCT_TERMS_READ_B_TASK]: ['keys', 'pages'],
 });
 
 export const GATEWAY_INSTRUCTIONS = Object.freeze({
@@ -75,7 +95,34 @@ export const GATEWAY_INSTRUCTIONS = Object.freeze({
   [EMBED_TASK]: 'Embedding request for already gated text.',
   [POLICY_DOC_PROSE_TASK]: 'You rewrite short sentences from a household insurance summary in plainer English. For each line return the same line_id with the sentence reworded. Keep every number, amount, duration and name exactly as printed, and keep placeholders such as {{PERSON_1}} as printed. Add no fact, no advice and no opinion, and drop none. status is extracted_unverified or unknown.',
   [POLICY_DIGEST_BUILD_TASK]: 'You turn policy document pages and facts into short digest lines for the listed sections. Each line states one claim, names its section and topic from the lists in request.sections, cites exactly one ref and copies a quote verbatim from that ref. List a topic the pages do not state in unknown_topics. status is extracted_unverified or unknown.',
+  // The term glossary is appended in prompt-pack.js (PURPOSES); importing it from there into this file would be an import cycle.
+  [PRODUCT_TERMS_READ_A_TASK]: "You read pages of an insurer's general policy wording (public product text, not a person's own policy) and fill a closed form. For each term key in request.keys that the pages state, return one row: the key, a status from the closed list, the value as printed, and one verbatim quote from one page that holds the term's label and its value. Code checks every quote, label and value and decides what is kept; your rows are proposals, never decisions.",
+  [PRODUCT_TERMS_READ_B_TASK]: "You audit pages of an insurer's general policy wording (public product text, not a person's own policy) line by line against a closed list of policy terms. For each printed line that states a rule or value for one of the term keys in request.keys, return one row with a status from the closed list, the printed value and that line as a verbatim quote. Code checks every row and decides what is kept; your rows are proposals, never decisions.",
 });
+
+// One output schema for both term readers. No qualifier or flag field: guard flags come from code only.
+const PRODUCT_TERMS_OUTPUT_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['status', 'terms'], properties: {
+    status: { type: 'string', enum: ['extracted_unverified', 'unknown'] },
+    terms: { type: 'array', maxItems: PRODUCT_TERMS_MAX_ROWS, items: {
+      type: 'object', additionalProperties: false,
+      required: ['term_key', 'status', 'value_kind', 'value_text', 'per', 'conditions', 'page_ref', 'quote'],
+      properties: {
+        term_key: { type: 'string', enum: TERM_KEYS },
+        status: { type: 'string', enum: PRODUCT_TERMS_MODEL_STATUSES },
+        value_kind: { type: 'string', enum: PRODUCT_TERMS_VALUE_KINDS },
+        value_text: { type: ['string', 'null'], maxLength: PRODUCT_TERMS_VALUE_TEXT_MAX },
+        per: { type: ['string', 'null'], enum: [...PRODUCT_TERMS_PER, null] },
+        conditions: { type: 'array', maxItems: 3, items: {
+          type: 'object', additionalProperties: false, required: ['key', 'text'],
+          properties: { key: { type: 'string', enum: TERM_CONDITION_KEYS }, text: { type: 'string', minLength: 1, maxLength: 60 } },
+        } },
+        page_ref: { type: 'string', minLength: 2, maxLength: 8 },
+        quote: { type: 'string', minLength: PRODUCT_TERMS_QUOTE_MIN, maxLength: PRODUCT_TERMS_QUOTE_MAX },
+      },
+    } },
+  },
+};
 
 const status = { type: 'string', enum: MODEL_STATUSES };
 export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
@@ -156,6 +203,8 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
       unknown_topics: { type: 'array', maxItems: 60, items: { type: 'string', minLength: 1, maxLength: 40 } },
     },
   },
+  [PRODUCT_TERMS_READ_A_TASK]: PRODUCT_TERMS_OUTPUT_SCHEMA,
+  [PRODUCT_TERMS_READ_B_TASK]: PRODUCT_TERMS_OUTPUT_SCHEMA,
   [EMBED_TASK]: {
     type: 'object', additionalProperties: false, required: ['status', 'dimensions', 'vectors'], properties: {
       status, dimensions: { type: 'integer', minimum: 0, maximum: MAX_EMBED_DIMENSIONS },
@@ -174,6 +223,8 @@ export function unknownOutput(task) {
     case EMBED_TASK: return { status: 'unknown', dimensions: 0, vectors: [] };
     case POLICY_DOC_PROSE_TASK: return { status: 'unknown', lines: [] };
     case POLICY_DIGEST_BUILD_TASK: return { status: 'unknown', lines: [], unknown_topics: [] };
+    case PRODUCT_TERMS_READ_A_TASK:
+    case PRODUCT_TERMS_READ_B_TASK: return { status: 'unknown', terms: [] };
     default: throw Object.assign(new Error(`No unknown output for ${task}.`), { code: 'unsupported_ai_task' });
   }
 }

@@ -25,6 +25,8 @@ export const MODEL_ROUTES = Object.freeze({
   fact_extract: chatRoute('default'),
   policy_doc_prose: chatRoute('default'),
   policy_digest_build: chatRoute('default'),
+  product_terms_read_a: chatRoute('default'),
+  product_terms_read_b: chatRoute('default'),
   embed: Object.freeze([{ provider: 'voyage', tier: 'default' }]),
 });
 

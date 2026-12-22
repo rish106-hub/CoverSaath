@@ -62,6 +62,9 @@ export const AI_AUTHORITY_MATRIX = freezeAll({
     policy_doc_prose: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     // Builds the stored policy digest from gated own-document and insurer wording. Lines are verified by code (quote and number grounding) before storing.
     policy_digest_build: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
+    // Two independent readers of public insurer wording into the closed term catalogue. Rows are verified by code (page, quote, label, value); never confirmed.
+    product_terms_read_a: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
+    product_terms_read_b: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
     embed: { authority: 'propose', workflowTaskKeys: [], pipeline: 'model-gateway', recordsParameterObservations: false },
   },
 
