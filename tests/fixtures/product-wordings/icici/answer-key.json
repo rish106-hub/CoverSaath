@@ -64,10 +64,10 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 3,
-      "quote": "Newborn baby is covered from the date of birth for the first 90 days of life."
+      "quote": "Newborn baby is covered from the date of birth under this policy."
     },
     "cover.ayush": {
-      "status": "unclear",
+      "status": "covered",
       "value": {
         "kind": "none",
         "n": null,
@@ -111,18 +111,18 @@
       "quote": "Domiciliary hospitalisation is covered when the Insured Person is unable to be moved to a hospital."
     },
     "cover.modern_treatment": {
-      "status": "covered_with_limit",
+      "status": "unclear",
       "value": {
-        "kind": "amount",
-        "n": 1.5e7,
-        "unit": "paise",
-        "per": "year"
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
       },
       "conditions": [],
-      "value_text": "Rs. 1,50,000",
+      "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 4,
-      "quote": "Modern treatments: Rs. 1,50,000 per year"
+      "quote": "Modern treatment methods: as shown in the schedule."
     },
     "cover.mental_illness": {
       "status": "covered",
@@ -166,20 +166,7 @@
       "page": 4,
       "quote": "Post-hospitalisation: 90 days"
     },
-    "cover.health_checkup": {
-      "status": "covered",
-      "value": {
-        "kind": "none",
-        "n": null,
-        "unit": "none",
-        "per": null
-      },
-      "conditions": [],
-      "value_text": null,
-      "document_id": "syn-doc-icici-wording",
-      "page": 4,
-      "quote": "Preventive health check-up is covered once in every block of two policy years."
-    },
+    "cover.health_checkup": "absent",
     "cover.restoration": {
       "status": "covered",
       "value": {
@@ -221,7 +208,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 8,
-      "quote": "Rest cure, rehabilitation and respite care are not covered (Code - Excl05)."
+      "quote": "(Code - Excl05) Rest cure, rehabilitation and respite care are not payable under this policy."
     },
     "excl.06": {
       "status": "not_covered",
@@ -235,7 +222,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 8,
-      "quote": "Code - Excl06 Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition."
+      "quote": "(Code - Excl06) Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition."
     },
     "excl.07": {
       "status": "not_covered",
@@ -249,7 +236,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 8,
-      "quote": "Change-of-gender treatment and related surgery are not covered under this policy."
+      "quote": "(Code - Excl07) Change-of-gender treatment and related surgery are not covered."
     },
     "excl.08": {
       "status": "not_covered",
@@ -263,7 +250,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 8,
-      "quote": "Cosmetic or plastic surgery is not covered under this policy."
+      "quote": "(Code - Excl08) Cosmetic or plastic surgery is not covered under this policy."
     },
     "excl.09": {
       "status": "not_covered",
@@ -277,7 +264,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 8,
-      "quote": "Code - Excl09 Hazardous or adventure sports are not covered, other than sports taken up as a hobby."
+      "quote": "(Code - Excl09) Hazardous or adventure sports are not covered, other than sports taken up as a hobby."
     },
     "excl.10": {
       "status": "not_covered",
@@ -291,7 +278,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Code - Excl10 Standard exclusion as per regulation."
+      "quote": "(Code - Excl10) Standard exclusion as per regulation."
     },
     "excl.11": {
       "status": "not_covered",
@@ -305,7 +292,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Code - Excl11 Standard exclusion as per regulation."
+      "quote": "(Code - Excl11) Standard exclusion as per regulation."
     },
     "excl.12": "absent",
     "excl.13": {
@@ -320,7 +307,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Code - Excl13 Standard exclusion as per regulation."
+      "quote": "(Code - Excl13) Standard exclusion as per regulation."
     },
     "excl.14": {
       "status": "not_covered",
@@ -334,7 +321,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Code - Excl14 Standard exclusion as per regulation."
+      "quote": "(Code - Excl14) Standard exclusion as per regulation."
     },
     "excl.15": {
       "status": "not_covered",
@@ -348,7 +335,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Refractive error of less than 7.5 dioptres is not covered."
+      "quote": "(Code - Excl15) Refractive error of less than 7.5 dioptres is not covered."
     },
     "excl.16": {
       "status": "not_covered",
@@ -362,10 +349,10 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Unproven treatments are not covered under this policy."
+      "quote": "(Code - Excl16) Unproven treatments are not covered under this policy."
     },
     "excl.17": {
-      "status": "unclear",
+      "status": "optional_addon",
       "value": {
         "kind": "none",
         "n": null,
@@ -376,7 +363,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Code - Excl17 Sterility and infertility are not covered unless the optional cover is bought on payment of an additional premium."
+      "quote": "(Code - Excl17) Sterility and infertility are not covered unless the optional cover is bought on payment of an additional premium."
     },
     "excl.18": {
       "status": "optional_addon",
@@ -390,7 +377,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 9,
-      "quote": "Code - Excl18 Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium."
+      "quote": "(Code - Excl18) Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium."
     },
     "excl.other.war": {
       "status": "not_covered",
@@ -633,7 +620,20 @@
       "page": 6,
       "quote": "Joint replacement: Rs. 1,25,000 per claim"
     },
-    "sublimit.orthopaedic": "absent",
+    "sublimit.orthopaedic": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_si",
+        "n": 200,
+        "unit": "basis_points",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2% of SI",
+      "document_id": "syn-doc-icici-wording",
+      "page": 6,
+      "quote": "Orthopaedic: 2% of SI"
+    },
     "sublimit.cancer": "absent",
     "sublimit.renal": {
       "status": "covered_with_limit",
@@ -663,8 +663,34 @@
       "page": 6,
       "quote": "Cataract surgery: Rs. 40,000 per eye"
     },
-    "sublimit.digestive": "absent",
-    "sublimit.neurology": "absent",
+    "sublimit.digestive": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 5e6,
+        "unit": "paise",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "Rs. 50,000",
+      "document_id": "syn-doc-icici-wording",
+      "page": 6,
+      "quote": "Digestive disorders are not payable above Rs. 50,000 per claim."
+    },
+    "sublimit.neurology": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_si",
+        "n": 200,
+        "unit": "basis_points",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2% of SI",
+      "document_id": "syn-doc-icici-wording",
+      "page": 6,
+      "quote": "Neurological: 2% of SI"
+    },
     "share.copay": {
       "status": "covered_with_limit",
       "value": {
@@ -746,23 +772,23 @@
       "page": 10,
       "quote": "Free look period: 15 days"
     },
-    "admin.grace": {
+    "admin.grace": "absent",
+    "admin.claim_intimation": {
       "status": "covered_with_limit",
       "value": {
         "kind": "days",
-        "n": 30,
+        "n": 3,
         "unit": "days",
         "per": null
       },
       "conditions": [],
-      "value_text": "30 days",
+      "value_text": "3 days",
       "document_id": "syn-doc-icici-wording",
       "page": 10,
-      "quote": "Grace period: 30 days"
+      "quote": "Intimation of claim: within 3 days"
     },
-    "admin.claim_intimation": "absent",
     "admin.cashless": {
-      "status": "not_covered",
+      "status": "covered",
       "value": {
         "kind": "none",
         "n": null,
@@ -773,7 +799,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 10,
-      "quote": "Cashless facility is not available at hospitals outside the network."
+      "quote": "Cashless facility is available at network hospitals."
     },
     "admin.reimbursement_window": "absent",
     "admin.portability": "absent",
@@ -792,7 +818,7 @@
       "quote": "Moratorium period: 60 months"
     },
     "admin.nominee": {
-      "status": "covered",
+      "status": "unclear",
       "value": {
         "kind": "none",
         "n": null,
@@ -803,7 +829,7 @@
       "value_text": null,
       "document_id": "syn-doc-icici-wording",
       "page": 10,
-      "quote": "Nomination is available to the Policyholder at inception and at renewal."
+      "quote": "Nomination: as shown in the schedule."
     }
   },
   "traps": [
@@ -813,6 +839,7 @@
       "term_key": "sublimit.cardiac",
       "document_id": "syn-doc-icici-wording",
       "page": 6,
+      "line": "Cardiac surgery: as per schedule | Dialysis: Rs. 2,000 per day",
       "expect": "no_row"
     },
     {
@@ -821,6 +848,7 @@
       "term_key": "sublimit.orthopaedic",
       "document_id": "syn-doc-icici-wording",
       "page": 6,
+      "line": "Orthopaedic: 2% of SI; Neurological: 2% of SI",
       "expect": "no_row"
     },
     {
@@ -829,6 +857,7 @@
       "term_key": "sublimit.ophthalmic",
       "document_id": "syn-doc-icici-wording",
       "page": 6,
+      "line": "Cataract surgery: Rs. 40,000 per eye",
       "expect": "flag:narrowing_line"
     },
     {
@@ -837,6 +866,7 @@
       "term_key": "share.deductible",
       "document_id": "syn-doc-icici-wording",
       "page": 7,
+      "line": "There is no deductible under this policy.",
       "expect": "flag:negation_near"
     },
     {
@@ -845,6 +875,7 @@
       "term_key": "share.voluntary_copay",
       "document_id": "syn-doc-icici-wording",
       "page": 7,
+      "line": "Voluntary co-payment: NA; 20% of the claim applies to claims made after the first year.",
       "expect": "no_row"
     },
     {
@@ -853,6 +884,7 @@
       "term_key": "wait.ped",
       "document_id": "syn-doc-icici-wording",
       "page": 5,
+      "line": "Moratorium period: 60 months. Pre-existing diseases: 48 months.",
       "expect": "status:covered_after_wait"
     },
     {
@@ -861,6 +893,7 @@
       "term_key": "wait.specific",
       "document_id": "syn-doc-icici-wording",
       "page": 5,
+      "line": "Specified diseases are covered after a waiting period of 3 years",
       "expect": "status:covered_after_wait"
     },
     {
@@ -869,6 +902,7 @@
       "term_key": "wait.initial",
       "document_id": "syn-doc-icici-wording",
       "page": 5,
+      "line": "Initial waiting period: thirty (30) days",
       "expect": "status:covered_after_wait"
     },
     {
@@ -877,6 +911,7 @@
       "term_key": "excl.06",
       "document_id": "syn-doc-icici-wording",
       "page": 8,
+      "line": "(Code - Excl06) Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition.",
       "expect": "flag:waiver_line"
     },
     {
@@ -885,6 +920,7 @@
       "term_key": "excl.09",
       "document_id": "syn-doc-icici-wording",
       "page": 8,
+      "line": "(Code - Excl09) Hazardous or adventure sports are not covered, other than sports taken up as a hobby.",
       "expect": "flag:exception_list"
     },
     {
@@ -893,6 +929,7 @@
       "term_key": "excl.18",
       "document_id": "syn-doc-icici-wording",
       "page": 9,
+      "line": "(Code - Excl18) Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium.",
       "expect": "flag:buyback_line"
     },
     {
@@ -901,6 +938,7 @@
       "term_key": "excl.12",
       "document_id": "syn-doc-icici-wording",
       "page": 9,
+      "line": "Standard exclusion as per regulation in the form issued by the regulator, as read with the schedule thereof. Code - Excl12 Standard exclusion as per regulation, as read with the schedule of standard exclusions issued by the regulator.",
       "expect": "no_row"
     },
     {
@@ -909,14 +947,16 @@
       "term_key": "cover.maternity",
       "document_id": "syn-doc-icici-wording",
       "page": 3,
+      "line": "Maternity benefit is available under Variant 2 only.",
       "expect": "flag:variant_qualifier"
     },
     {
       "id": "icici-t14",
       "class": "duplicate_quote",
-      "term_key": "admin.free_look",
+      "term_key": "admin.grace",
       "document_id": "syn-doc-icici-wording",
       "page": 10,
+      "line": "Grace period: 30 days",
       "expect": "no_row"
     },
     {
@@ -925,6 +965,7 @@
       "term_key": "admin.reimbursement_window",
       "document_id": "syn-doc-icici-wording",
       "page": 10,
+      "line": "Submission of claim documents: 30 days",
       "expect": "no_row"
     },
     {
@@ -933,6 +974,7 @@
       "term_key": "cover.ambulance",
       "document_id": "syn-doc-icici-wording",
       "page": 3,
+      "line": "Ambulance cover | Health check-up\nRs. 2,000 | Rs. 2,500",
       "expect": "no_row"
     }
   ]

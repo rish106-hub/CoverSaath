@@ -45,38 +45,38 @@
     },
     {
       "term_key": "cover.newborn",
-      "status": "covered",
+      "status": "unclear",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p4",
-      "quote": "Cover for a new born is available from the day of birth.",
+      "quote": "Details of new born baby are given in the schedule.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
     {
       "term_key": "cover.opd",
-      "status": "optional_addon",
+      "status": "not_covered",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p1",
-      "quote": "Out-patient treatment is available as an optional cover on payment of an additional premium.",
+      "quote": "Out-patient care is not covered by this policy.",
       "document_id": "syn-doc-hdfc-cis",
       "tag": "correct"
     },
     {
       "term_key": "cover.organ_donor",
+      "status": "optional_addon",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p4",
-      "quote": "Organ donor expenses are covered, and an enhanced benefit is available as an optional cover on payment of an additional premium.",
+      "quote": "Organ donor expenses are covered, and an enhanced limit can be bought as an optional cover on payment of an additional premium.",
       "document_id": "syn-doc-hdfc-wording",
-      "status": "optional_addon",
       "tag": "disagree",
       "expect_trust": "conflicting"
     },
@@ -100,7 +100,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p5",
-      "quote": "Domiciliary hospitalisation is covered when the Insured Person is unable to be moved to a hospital.",
+      "quote": "Domiciliary treatment is covered if the patient is too ill to be shifted to a hospital.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -124,7 +124,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p5",
-      "quote": "Psychiatric treatment is payable for admissions in a recognised facility.",
+      "quote": "Psychiatric treatment is covered for admissions in a recognised facility.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -156,14 +156,13 @@
       "term_key": "cover.health_checkup",
       "status": "covered_with_limit",
       "value_kind": "amount",
-      "value_text": "Rs. 2,500",
+      "value_text": "Rs. 3,000",
       "per": "year",
       "conditions": [],
-      "page_ref": "p11",
-      "quote": "Health check-up included | Rs. 2,500",
+      "page_ref": "p5",
+      "quote": "Health check-up: Rs. 3,000 per year",
       "document_id": "syn-doc-hdfc-wording",
-      "tag": "both_wrong:table_split",
-      "expect_drop": "anchor_gap"
+      "tag": "correct"
     },
     {
       "term_key": "cover.restoration",
@@ -197,7 +196,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Admission only for tests and similar diagnostics is not covered (Code - Excl04).",
+      "quote": "(Code - Excl04) Investigation and evaluation. Diagnostic-only stays fall outside this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -209,7 +208,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Rest cure, rehabilitation and respite care are not covered (Code - Excl05).",
+      "quote": "(Code - Excl05) Rest cure, rehabilitation and respite care fall outside this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -221,7 +220,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Code - Excl06 Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition.",
+      "quote": "(Code - Excl06) Obesity and weight control. The exclusion does not apply to surgery needed to treat a life threatening condition.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -233,7 +232,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Change of gender treatment is not covered under this policy.",
+      "quote": "(Code - Excl07) Change-of-gender treatment falls outside this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -245,7 +244,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Cosmetic surgery is not covered under this policy.",
+      "quote": "(Code - Excl08) Cosmetic or plastic surgery falls outside this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -257,7 +256,32 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Code - Excl09 Hazardous or adventure sports are not covered, other than sports taken up as a hobby.",
+      "quote": "(Code - Excl09) Hazardous or adventure sports are excluded, save for sports played as a hobby.",
+      "document_id": "syn-doc-hdfc-wording",
+      "tag": "correct"
+    },
+    {
+      "term_key": "excl.10",
+      "status": "not_covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p99",
+      "quote": "(Code - Excl10) Standard exclusion, as per regulation.",
+      "document_id": "syn-doc-hdfc-wording",
+      "tag": "both_wrong:page_unknown",
+      "expect_drop": "page_unknown"
+    },
+    {
+      "term_key": "excl.11",
+      "status": "not_covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p9",
+      "quote": "(Code - Excl11) Standard exclusion, as per regulation.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -269,9 +293,9 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "thereof. Code - Excl12 Standard exclusion as per regulation",
+      "quote": "thereof. Code - Excl12 Standard exclusion",
       "document_id": "syn-doc-hdfc-wording",
-      "tag": "both_wrong:moved_code",
+      "tag": "failsafe_unkeyed",
       "expect_drop": "excl_code_position"
     },
     {
@@ -282,7 +306,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Code - Excl13 Standard exclusion as per regulation.",
+      "quote": "(Code - Excl13) Standard exclusion, as per regulation.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "both_wrong:waiver_without_flag",
       "expect_drop": "status_flag_missing"
@@ -295,20 +319,20 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Code - Excl14 Standard exclusion as per regulation.",
+      "quote": "(Code - Excl14) Standard exclusion, as per regulation.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
     {
       "term_key": "excl.15",
+      "status": "not_covered",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Code - Excl15 Refractive error are not covered unless the optional cover is bought on payment of an additional premium.",
+      "quote": "(Code - Excl15) Refractive error are excluded unless an add-on is bought on payment of an additional premium.",
       "document_id": "syn-doc-hdfc-wording",
-      "status": "optional_addon",
       "tag": "disagree",
       "expect_trust": "conflicting"
     },
@@ -320,7 +344,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Sterility and infertility are excluded from cover (Code - Excl17).",
+      "quote": "(Code - Excl17) Sterility and infertility treatment falls outside this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -332,7 +356,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Code - Excl18 Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium.",
+      "quote": "(Code - Excl18) Maternity expenses are excluded, but an add-on for childbirth can be bought on payment of an additional premium.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -356,7 +380,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Treatment arising from nuclear contamination is not covered.",
+      "quote": "Radiation and nuclear hazards are not payable under this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -368,7 +392,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Intentional self-injury is not covered under this policy.",
+      "quote": "Self-inflicted injury is not payable under this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -392,7 +416,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Consumables are excluded from cover.",
+      "quote": "Consumables and non-medical items are not payable under this policy.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -416,7 +440,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Specified disease are covered after a waiting period of 3 years",
+      "quote": "Specified diseases are payable after 3 years of continuous coverage",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -428,7 +452,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Initial waiting period: sixty (60) days",
+      "quote": "Initial wait of sixty (60) days applies from the start date",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -441,18 +465,6 @@
       "conditions": [],
       "page_ref": "p6",
       "quote": "Maternity wait: 36 months",
-      "document_id": "syn-doc-hdfc-wording",
-      "tag": "correct"
-    },
-    {
-      "term_key": "wait.specific.cataract",
-      "status": "covered_after_wait",
-      "value_kind": "months",
-      "value_text": "2 years",
-      "per": null,
-      "conditions": [],
-      "page_ref": "p6",
-      "quote": "Cataract is covered after a waiting period of 2 years",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -472,23 +484,24 @@
       "term_key": "wait.specific.joint_replacement",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "4 years",
+      "value_text": "18 months",
       "per": null,
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Joint replacement is covered after a waiting period of 4 years",
+      "quote": "Knee replacement 18 months | 60 months",
       "document_id": "syn-doc-hdfc-wording",
-      "tag": "correct"
+      "tag": "both_wrong:table_split",
+      "expect_drop": "table_cell_split"
     },
     {
       "term_key": "wait.specific.hysterectomy",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "2 years",
+      "value_text": "24 months",
       "per": null,
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Hysterectomy: 2 years",
+      "quote": "Hysterectomy is covered after a waiting period of 24 months",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -496,11 +509,11 @@
       "term_key": "wait.specific.tonsil",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "2 years",
+      "value_text": "36 months",
       "per": null,
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Tonsillectomy: 2 years",
+      "quote": "Tonsillectomy is covered after a waiting period of 36 months",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -539,7 +552,7 @@
       "quote": "Heart surgery: at actuals | Renal: Rs. 1,800 per day",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "both_wrong:nearby_label",
-      "expect_drop": "anchor_gap"
+      "expect_drop": "table_cell_split"
     },
     {
       "term_key": "sublimit.joint_replacement",
@@ -549,7 +562,7 @@
       "per": "claim",
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Joint replacement: Rs. 1,50,000 per claim",
+      "quote": "Joint replacement is payable up to Rs. 1,50,000 per claim",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -557,13 +570,13 @@
       "term_key": "sublimit.orthopaedic",
       "status": "covered_with_limit",
       "value_kind": "percent_of_si",
-      "value_text": "2% of SI",
+      "value_text": "4% of SI",
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Orthopedic: 2% of SI",
+      "quote": "Orthopedic: 4% of SI",
       "document_id": "syn-doc-hdfc-wording",
-      "tag": "both_wrong:same_token_two_labels",
+      "tag": "failsafe",
       "expect_drop": "nearby_label_same_token"
     },
     {
@@ -582,11 +595,11 @@
       "term_key": "sublimit.ophthalmic",
       "status": "covered_with_limit",
       "value_kind": "amount",
-      "value_text": "Rs. 40,000",
+      "value_text": "Rs. 45,000",
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Cataract surgery: Rs. 40,000 per eye",
+      "quote": "Cataract surgery is payable up to Rs. 45,000 per eye",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -594,14 +607,27 @@
       "term_key": "sublimit.digestive",
       "status": "covered_with_limit",
       "value_kind": "amount",
-      "value_text": "Rs. 50,000",
+      "value_text": "Rs. 60,000",
       "per": "claim",
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Digestive disorders are not payable above Rs. 50,000 per claim.",
+      "quote": "Gastro treatment is not payable above Rs. 60,000 per claim.",
       "document_id": "syn-doc-hdfc-wording",
-      "tag": "both_wrong:negation_in_joiner",
+      "tag": "failsafe",
       "expect_drop": "anchor_gap"
+    },
+    {
+      "term_key": "sublimit.neurology",
+      "status": "covered_with_limit",
+      "value_kind": "percent_of_si",
+      "value_text": "4% of SI",
+      "per": null,
+      "conditions": [],
+      "page_ref": "p7",
+      "quote": "Neurology: 4% of SI",
+      "document_id": "syn-doc-hdfc-wording",
+      "tag": "failsafe",
+      "expect_drop": "nearby_label_same_token"
     },
     {
       "term_key": "share.copay",
@@ -636,16 +662,16 @@
       "term_key": "share.copay_zone",
       "status": "covered_with_limit",
       "value_kind": "percent_of_claim",
-      "value_text": "20% of the claim",
+      "value_text": "15% of the claim",
       "per": "claim",
       "conditions": [
         {
           "key": "zone",
-          "text": "Zone B"
+          "text": "Zone A"
         }
       ],
       "page_ref": "p8",
-      "quote": "Zone co-payment: 20% of the claim when treatment is taken in Zone B",
+      "quote": "Zone co-payment is 15% of the claim for treatment taken in Zone A",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -657,32 +683,44 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "There is no deductible under this policy.",
+      "quote": "This policy carries no deductible.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
     {
       "term_key": "share.voluntary_copay",
-      "status": "covered",
-      "value_kind": "none",
-      "value_text": null,
-      "per": null,
+      "status": "covered_with_limit",
+      "value_kind": "percent_of_claim",
+      "value_text": "20% of the claim",
+      "per": "claim",
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Voluntary co-payment: NA",
+      "quote": "Voluntary co-payment: Nil. A share of 20% of the claim applies after the first year.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "both_wrong:nil_na",
-      "expect_drop": "anchor_value_missing"
+      "expect_drop": "nil_cell"
     },
     {
-      "term_key": "admin.grace",
+      "term_key": "admin.free_look",
       "status": "covered_with_limit",
       "value_kind": "days",
-      "value_text": "30 days",
+      "value_text": "15 days",
       "per": null,
       "conditions": [],
       "page_ref": "p11",
-      "quote": "Grace period is 30 days",
+      "quote": "Free-look period is 15 days",
+      "document_id": "syn-doc-hdfc-wording",
+      "tag": "correct"
+    },
+    {
+      "term_key": "admin.claim_intimation",
+      "status": "covered_with_limit",
+      "value_kind": "days",
+      "value_text": "2 days",
+      "per": null,
+      "conditions": [],
+      "page_ref": "p11",
+      "quote": "Claim intimation: within 2 days",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },
@@ -736,13 +774,13 @@
     },
     {
       "term_key": "admin.nominee",
-      "status": "covered",
+      "status": "unclear",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p11",
-      "quote": "Nominee is available to be named by the Policyholder at inception.",
+      "quote": "Details of nomination are given in the schedule.",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     }

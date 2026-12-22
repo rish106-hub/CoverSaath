@@ -86,14 +86,14 @@
       "value_text": "Rs. 2,000",
       "per": "claim",
       "conditions": [],
-      "page_ref": "p9",
-      "quote": "Ambulance cover included | Rs. 2,000",
+      "page_ref": "p2",
+      "quote": "Ambulance cover: Rs. 2,000 per claim",
       "document_id": "syn-doc-bajaj-wording",
-      "tag": "both_wrong:table_split",
-      "expect_drop": "anchor_gap"
+      "tag": "correct"
     },
     {
       "term_key": "cover.domiciliary",
+      "status": "covered",
       "value_kind": "none",
       "value_text": null,
       "per": null,
@@ -101,8 +101,7 @@
       "page_ref": "p3",
       "quote": "Domiciliary hospitalisation is covered, and an enhanced benefit is available as an optional cover on payment of an additional premium.",
       "document_id": "syn-doc-bajaj-wording",
-      "status": "covered",
-      "tag": "disagree_base"
+      "tag": "correct"
     },
     {
       "term_key": "cover.modern_treatment",
@@ -166,13 +165,13 @@
     },
     {
       "term_key": "cover.restoration",
-      "status": "covered",
+      "status": "unclear",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p3",
-      "quote": "Automatic restoration of the sum insured is available once in a policy year.",
+      "quote": "Restoration benefit: as shown in the schedule.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -184,7 +183,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl04 Investigation and evaluation. Admission made only for diagnostic purposes is not covered.",
+      "quote": "(Code - Excl04) Investigation and evaluation: admission made only for diagnostic purposes is not covered.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -196,7 +195,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Rest cure, rehabilitation and respite care are not covered (Code - Excl05).",
+      "quote": "(Code - Excl05) Rest cure, rehabilitation and respite care are not payable under this policy.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -208,21 +207,21 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl06 Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition.",
+      "quote": "(Code - Excl06) Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
     {
       "term_key": "excl.07",
+      "status": "optional_addon",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl07 Change-of-gender treatment are not covered unless the optional cover is bought on payment of an additional premium.",
+      "quote": "(Code - Excl07) Change-of-gender treatment are not covered unless the optional cover is bought on payment of an additional premium.",
       "document_id": "syn-doc-bajaj-wording",
-      "status": "not_covered",
-      "tag": "disagree_base"
+      "tag": "correct"
     },
     {
       "term_key": "excl.08",
@@ -232,7 +231,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Cosmetic or plastic surgery is not covered under this policy.",
+      "quote": "(Code - Excl08) Cosmetic or plastic surgery is not covered under this policy.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -244,7 +243,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl09 Hazardous or adventure sports are not covered, other than sports taken up as a hobby.",
+      "quote": "(Code - Excl09) Hazardous or adventure sports are not covered, other than sports taken up as a hobby.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -255,10 +254,11 @@
       "value_text": null,
       "per": null,
       "conditions": [],
-      "page_ref": "p8",
-      "quote": "Code - Excl10 Standard exclusion as per regulation.",
+      "page_ref": "p99",
+      "quote": "(Code - Excl10) Standard exclusion as per regulation.",
       "document_id": "syn-doc-bajaj-wording",
-      "tag": "correct"
+      "tag": "both_wrong:page_unknown",
+      "expect_drop": "page_unknown"
     },
     {
       "term_key": "excl.11",
@@ -268,7 +268,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Code - Excl11 Standard exclusion as per regulation.",
+      "quote": "(Code - Excl11) Standard exclusion as per regulation.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -280,9 +280,9 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "thereof. Code - Excl12 Standard exclusion as per regulation",
+      "quote": "thereof. Code - Excl12 Standard exclusion",
       "document_id": "syn-doc-bajaj-wording",
-      "tag": "both_wrong:moved_code",
+      "tag": "failsafe_unkeyed",
       "expect_drop": "excl_code_position"
     },
     {
@@ -293,7 +293,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Code - Excl13 Standard exclusion as per regulation.",
+      "quote": "(Code - Excl13) Standard exclusion as per regulation.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "both_wrong:waiver_without_flag",
       "expect_drop": "status_flag_missing"
@@ -306,7 +306,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Code - Excl14 Standard exclusion as per regulation.",
+      "quote": "(Code - Excl14) Standard exclusion as per regulation.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -318,7 +318,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Unproven treatments are not covered under this policy.",
+      "quote": "(Code - Excl16) Unproven treatments are not covered under this policy.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -330,7 +330,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Sterility and infertility treatment is not covered under this policy.",
+      "quote": "(Code - Excl17) Sterility and infertility treatment is not covered under this policy.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -342,7 +342,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Code - Excl18 Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium.",
+      "quote": "(Code - Excl18) Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },
@@ -455,18 +455,6 @@
       "tag": "correct"
     },
     {
-      "term_key": "wait.specific.cataract",
-      "status": "covered_after_wait",
-      "value_kind": "months",
-      "value_text": "2 years",
-      "per": null,
-      "conditions": [],
-      "page_ref": "p4",
-      "quote": "Cataract: 2 years",
-      "document_id": "syn-doc-bajaj-wording",
-      "tag": "correct"
-    },
-    {
       "term_key": "wait.specific.joint_replacement",
       "status": "covered_after_wait",
       "value_kind": "months",
@@ -550,7 +538,7 @@
       "quote": "Cardiac surgery: as per schedule | Dialysis: Rs. 2,000 per day",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "both_wrong:nearby_label",
-      "expect_drop": "anchor_gap"
+      "expect_drop": "table_cell_split"
     },
     {
       "term_key": "sublimit.joint_replacement",
@@ -574,7 +562,7 @@
       "page_ref": "p5",
       "quote": "Orthopaedic: 2% of SI",
       "document_id": "syn-doc-bajaj-wording",
-      "tag": "both_wrong:same_token_two_labels",
+      "tag": "failsafe",
       "expect_drop": "nearby_label_same_token"
     },
     {
@@ -624,8 +612,21 @@
       "page_ref": "p5",
       "quote": "Digestive disorders are not payable above Rs. 50,000 per claim.",
       "document_id": "syn-doc-bajaj-wording",
-      "tag": "both_wrong:negation_in_joiner",
+      "tag": "failsafe",
       "expect_drop": "anchor_gap"
+    },
+    {
+      "term_key": "sublimit.neurology",
+      "status": "covered_with_limit",
+      "value_kind": "percent_of_si",
+      "value_text": "2% of SI",
+      "per": null,
+      "conditions": [],
+      "page_ref": "p5",
+      "quote": "Neurological: 2% of SI",
+      "document_id": "syn-doc-bajaj-wording",
+      "tag": "failsafe",
+      "expect_drop": "nearby_label_same_token"
     },
     {
       "term_key": "share.copay",
@@ -687,63 +688,76 @@
     },
     {
       "term_key": "share.voluntary_copay",
-      "status": "covered",
-      "value_kind": "none",
-      "value_text": null,
-      "per": null,
+      "status": "covered_with_limit",
+      "value_kind": "percent_of_claim",
+      "value_text": "20% of the claim",
+      "per": "claim",
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Voluntary co-payment: NA",
+      "quote": "Voluntary co-payment: NA; 20% of the claim applies to claims made after the first year.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "both_wrong:nil_na",
-      "expect_drop": "anchor_value_missing"
+      "expect_drop": "nil_cell"
+    },
+    {
+      "term_key": "admin.free_look",
+      "status": "covered_with_limit",
+      "value_kind": "days",
+      "value_text": "15 days",
+      "per": null,
+      "conditions": [],
+      "page_ref": "p9",
+      "quote": "Free look period: 15 days",
+      "document_id": "syn-doc-bajaj-wording",
+      "tag": "correct"
     },
     {
       "term_key": "admin.claim_intimation",
       "status": "covered_with_limit",
       "value_kind": "days",
-      "value_text": "3 days",
+      "value_text": "30 days",
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Intimation of claim: within 3 days",
+      "quote": "Intimation of claim 30 days | 7 days",
       "document_id": "syn-doc-bajaj-wording",
-      "tag": "correct"
+      "tag": "both_wrong:table_split",
+      "expect_drop": "table_cell_split"
     },
     {
       "term_key": "admin.cashless",
-      "status": "not_covered",
-      "value_kind": "none",
-      "value_text": null,
-      "per": null,
-      "conditions": [],
-      "page_ref": "p9",
-      "quote": "Cashless facility is not available at hospitals outside the network.",
-      "document_id": "syn-doc-bajaj-wording",
-      "tag": "correct"
-    },
-    {
-      "term_key": "admin.cashless",
-      "status": "not_covered",
-      "value_kind": "none",
-      "value_text": null,
-      "per": null,
-      "conditions": [],
-      "page_ref": "p10",
-      "quote": "Cashless facility is not available at hospitals outside the network.",
-      "document_id": "syn-doc-bajaj-wording",
-      "tag": "wrong_page",
-      "expect_drop": "quote_ambiguous"
-    },
-    {
-      "term_key": "admin.portability",
       "status": "covered",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Portability is available as per the guidelines of the regulator.",
+      "quote": "Cashless facility is available at network hospitals.",
+      "document_id": "syn-doc-bajaj-wording",
+      "tag": "correct"
+    },
+    {
+      "term_key": "admin.cashless",
+      "status": "covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p1",
+      "quote": "Cashless facility is available at network hospitals.",
+      "document_id": "syn-doc-bajaj-wording",
+      "tag": "wrong_page",
+      "expect_drop": "quote_not_on_page"
+    },
+    {
+      "term_key": "admin.portability",
+      "status": "unclear",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p9",
+      "quote": "Portability: as shown in the schedule.",
       "document_id": "syn-doc-bajaj-wording",
       "tag": "correct"
     },

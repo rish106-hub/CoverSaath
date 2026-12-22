@@ -82,7 +82,7 @@
     },
     "cover.opd": "absent",
     "cover.organ_donor": {
-      "status": "unclear",
+      "status": "covered",
       "value": {
         "kind": "none",
         "n": null,
@@ -139,23 +139,23 @@
       "quote": "Mental illness is covered for in-patient treatment at a recognised facility."
     },
     "cover.pre_hosp": "absent",
-    "cover.post_hosp": {
+    "cover.post_hosp": "absent",
+    "cover.health_checkup": {
       "status": "covered_with_limit",
       "value": {
-        "kind": "days",
-        "n": 60,
-        "unit": "days",
-        "per": "claim"
+        "kind": "amount",
+        "n": 2.5e5,
+        "unit": "paise",
+        "per": "year"
       },
       "conditions": [],
-      "value_text": "60 days",
+      "value_text": "Rs. 2,500",
       "document_id": "syn-doc-star-wording",
       "page": 3,
-      "quote": "Post-hospitalization expenses are covered for 60 days after discharge."
+      "quote": "Health check-up: Rs. 2,500 per year"
     },
-    "cover.health_checkup": "absent",
     "cover.restoration": {
-      "status": "optional_addon",
+      "status": "unclear",
       "value": {
         "kind": "none",
         "n": null,
@@ -166,7 +166,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 3,
-      "quote": "Restore benefit is available as an add-on on payment of an additional premium."
+      "quote": "Restoration benefit: please refer to the schedule of benefits."
     },
     "cover.bonus": {
       "status": "covered_with_limit",
@@ -197,7 +197,7 @@
       "quote": "Investigation and evaluation expenses are not covered when the admission is for diagnosis alone."
     },
     "excl.05": {
-      "status": "unclear",
+      "status": "optional_addon",
       "value": {
         "kind": "none",
         "n": null,
@@ -208,7 +208,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 7,
-      "quote": "Code - Excl05 Rest cure, rehabilitation and respite care are not covered unless the optional cover is bought on payment of an additional premium."
+      "quote": "(Code - Excl05) Rest cure, rehabilitation and respite care are not covered unless the optional cover is bought on payment of an additional premium."
     },
     "excl.06": {
       "status": "not_covered",
@@ -222,7 +222,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 7,
-      "quote": "Code - Excl06 Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition."
+      "quote": "(Code - Excl06) Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition."
     },
     "excl.07": {
       "status": "not_covered",
@@ -236,7 +236,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 7,
-      "quote": "Code - Excl07 Change-of-gender treatment. Not covered under this policy."
+      "quote": "Change-of-gender treatment is not covered under this policy."
     },
     "excl.08": {
       "status": "not_covered",
@@ -250,7 +250,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 7,
-      "quote": "Code - Excl08 Cosmetic or plastic surgery. Not covered under this policy."
+      "quote": "Cosmetic or plastic surgery is not covered under this policy."
     },
     "excl.09": {
       "status": "not_covered",
@@ -264,7 +264,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 7,
-      "quote": "Code - Excl09 Hazardous or adventure sports are not covered, other than sports taken up as a hobby."
+      "quote": "(Code - Excl09) Hazardous or adventure sports are not covered, other than sports taken up as a hobby."
     },
     "excl.10": {
       "status": "not_covered",
@@ -278,7 +278,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 8,
-      "quote": "Standard exclusion as per regulation (Code - Excl10)."
+      "quote": "(Code - Excl10) Standard exclusion as per regulation."
     },
     "excl.11": {
       "status": "not_covered",
@@ -292,7 +292,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 8,
-      "quote": "Standard exclusion as per regulation (Code - Excl11)."
+      "quote": "(Code - Excl11) Standard exclusion as per regulation."
     },
     "excl.12": "absent",
     "excl.13": {
@@ -307,7 +307,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 8,
-      "quote": "Standard exclusion as per regulation (Code - Excl13)."
+      "quote": "(Code - Excl13) Standard exclusion as per regulation."
     },
     "excl.14": {
       "status": "not_covered",
@@ -321,7 +321,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 8,
-      "quote": "Standard exclusion as per regulation (Code - Excl14)."
+      "quote": "(Code - Excl14) Standard exclusion as per regulation."
     },
     "excl.15": {
       "status": "not_covered",
@@ -335,7 +335,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 8,
-      "quote": "Code - Excl15 Refractive error. Not payable under this policy."
+      "quote": "(Code - Excl15) Refractive error is not payable under this policy."
     },
     "excl.16": {
       "status": "not_covered",
@@ -349,7 +349,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 8,
-      "quote": "Code - Excl16 Unproven treatments. Not covered under this policy."
+      "quote": "Unproven treatments are excluded from cover."
     },
     "excl.17": "absent",
     "excl.18": {
@@ -364,7 +364,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 8,
-      "quote": "Code - Excl18 Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium."
+      "quote": "(Code - Excl18) Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium."
     },
     "excl.other.war": {
       "status": "not_covered",
@@ -620,7 +620,20 @@
       "page": 5,
       "quote": "Joint replacement: Rs. 1,25,000 per knee"
     },
-    "sublimit.orthopaedic": "absent",
+    "sublimit.orthopaedic": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_si",
+        "n": 100,
+        "unit": "basis_points",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "1% of SI",
+      "document_id": "syn-doc-star-wording",
+      "page": 5,
+      "quote": "Orthopaedic: 1% of SI"
+    },
     "sublimit.cancer": "absent",
     "sublimit.renal": {
       "status": "covered_with_limit",
@@ -650,8 +663,34 @@
       "page": 5,
       "quote": "There is no sub-limit on cataract surgery."
     },
-    "sublimit.digestive": "absent",
-    "sublimit.neurology": "absent",
+    "sublimit.digestive": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 5e6,
+        "unit": "paise",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "Rs. 50,000",
+      "document_id": "syn-doc-star-wording",
+      "page": 5,
+      "quote": "Digestive disorders are not payable above Rs. 50,000 per claim."
+    },
+    "sublimit.neurology": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_si",
+        "n": 100,
+        "unit": "basis_points",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "1% of SI",
+      "document_id": "syn-doc-star-wording",
+      "page": 5,
+      "quote": "Neurological: 1% of SI"
+    },
     "share.copay": {
       "status": "covered_with_limit",
       "value": {
@@ -692,30 +731,17 @@
       "status": "covered_with_limit",
       "value": {
         "kind": "days",
-        "n": 15,
+        "n": 30,
         "unit": "days",
         "per": null
       },
       "conditions": [],
-      "value_text": "15 days",
+      "value_text": "30 days",
       "document_id": "syn-doc-star-wording",
       "page": 9,
-      "quote": "Free look period: 15 days"
+      "quote": "Free look period of 30 days applies to a new policy"
     },
-    "admin.grace": {
-      "status": "covered_with_limit",
-      "value": {
-        "kind": "days",
-        "n": 15,
-        "unit": "days",
-        "per": null
-      },
-      "conditions": [],
-      "value_text": "15 days",
-      "document_id": "syn-doc-star-wording",
-      "page": 9,
-      "quote": "Grace period: 15 days"
-    },
+    "admin.grace": "absent",
     "admin.claim_intimation": {
       "status": "covered_with_limit",
       "value": {
@@ -774,7 +800,7 @@
       "quote": "Moratorium period: 60 months"
     },
     "admin.nominee": {
-      "status": "covered",
+      "status": "unclear",
       "value": {
         "kind": "none",
         "n": null,
@@ -785,7 +811,7 @@
       "value_text": null,
       "document_id": "syn-doc-star-wording",
       "page": 9,
-      "quote": "Nomination is available for every Insured Person under this policy."
+      "quote": "Nomination: please refer to the schedule of benefits."
     }
   },
   "traps": [
@@ -795,6 +821,7 @@
       "term_key": "sublimit.cardiac",
       "document_id": "syn-doc-star-wording",
       "page": 5,
+      "line": "Cardiac procedures: at actuals | Dialysis: Rs. 1,500 per day",
       "expect": "no_row"
     },
     {
@@ -803,6 +830,7 @@
       "term_key": "sublimit.orthopaedic",
       "document_id": "syn-doc-star-wording",
       "page": 5,
+      "line": "Orthopaedic: 1% of SI; Neurological: 1% of SI",
       "expect": "no_row"
     },
     {
@@ -811,6 +839,7 @@
       "term_key": "sublimit.ophthalmic",
       "document_id": "syn-doc-star-wording",
       "page": 5,
+      "line": "There is no sub-limit on cataract surgery.",
       "expect": "flag:negation_near"
     },
     {
@@ -819,6 +848,7 @@
       "term_key": "sublimit.joint_replacement",
       "document_id": "syn-doc-star-wording",
       "page": 5,
+      "line": "Joint replacement: Rs. 1,25,000 per knee",
       "expect": "flag:narrowing_line"
     },
     {
@@ -827,6 +857,7 @@
       "term_key": "share.deductible",
       "document_id": "syn-doc-star-wording",
       "page": 6,
+      "line": "Deductible: Nil; Rs. 25,000 per year applies to claims made after the first year.",
       "expect": "no_row"
     },
     {
@@ -835,6 +866,7 @@
       "term_key": "wait.ped",
       "document_id": "syn-doc-star-wording",
       "page": 4,
+      "line": "Moratorium period: 60 months. Pre-existing diseases: 36 months.",
       "expect": "status:covered_after_wait"
     },
     {
@@ -843,6 +875,7 @@
       "term_key": "wait.specific",
       "document_id": "syn-doc-star-wording",
       "page": 4,
+      "line": "Specified diseases are covered after a waiting period of 2 years",
       "expect": "status:covered_after_wait"
     },
     {
@@ -851,6 +884,7 @@
       "term_key": "wait.initial",
       "document_id": "syn-doc-star-wording",
       "page": 4,
+      "line": "Initial waiting period: thirty (30) days",
       "expect": "status:covered_after_wait"
     },
     {
@@ -859,6 +893,7 @@
       "term_key": "excl.06",
       "document_id": "syn-doc-star-wording",
       "page": 7,
+      "line": "(Code - Excl06) Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition.",
       "expect": "flag:waiver_line"
     },
     {
@@ -867,6 +902,7 @@
       "term_key": "excl.09",
       "document_id": "syn-doc-star-wording",
       "page": 7,
+      "line": "(Code - Excl09) Hazardous or adventure sports are not covered, other than sports taken up as a hobby.",
       "expect": "flag:exception_list"
     },
     {
@@ -875,6 +911,7 @@
       "term_key": "excl.18",
       "document_id": "syn-doc-star-wording",
       "page": 8,
+      "line": "(Code - Excl18) Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium.",
       "expect": "flag:buyback_line"
     },
     {
@@ -883,6 +920,7 @@
       "term_key": "excl.12",
       "document_id": "syn-doc-star-wording",
       "page": 8,
+      "line": "Standard exclusion as per regulation in the form issued by the regulator, as read with the schedule thereof. Code - Excl12 Standard exclusion as per regulation, as read with the schedule of standard exclusions issued by the regulator.",
       "expect": "no_row"
     },
     {
@@ -891,14 +929,16 @@
       "term_key": "cover.maternity",
       "document_id": "syn-doc-star-wording",
       "page": 2,
+      "line": "Maternity benefit is available under Option B only.",
       "expect": "flag:variant_qualifier"
     },
     {
       "id": "star-t14",
       "class": "duplicate_quote",
-      "term_key": "admin.free_look",
+      "term_key": "admin.grace",
       "document_id": "syn-doc-star-wording",
       "page": 9,
+      "line": "Grace period: 15 days",
       "expect": "no_row"
     },
     {
@@ -907,6 +947,7 @@
       "term_key": "admin.reimbursement_window",
       "document_id": "syn-doc-star-wording",
       "page": 9,
+      "line": "Submission of claim documents: 30 days",
       "expect": "no_row"
     },
     {
@@ -915,6 +956,7 @@
       "term_key": "cover.pre_hosp",
       "document_id": "syn-doc-star-wording",
       "page": 3,
+      "line": "Pre-hospitalisation | Post-hospitalisation\n60 days | 90 days",
       "expect": "no_row"
     }
   ]

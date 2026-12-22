@@ -69,6 +69,7 @@
     },
     {
       "term_key": "cover.organ_donor",
+      "status": "optional_addon",
       "value_kind": "none",
       "value_text": null,
       "per": null,
@@ -76,7 +77,6 @@
       "page_ref": "p2",
       "quote": "Organ donor expenses are covered, and an enhanced benefit is available as an optional cover on payment of an additional premium.",
       "document_id": "syn-doc-star-wording",
-      "status": "optional_addon",
       "tag": "disagree",
       "expect_trust": "conflicting"
     },
@@ -124,9 +124,10 @@
       "per": "claim",
       "conditions": [],
       "page_ref": "p3",
-      "quote": "Post-hospitalization expenses are covered for 60 days after discharge.",
+      "quote": "Post-hospitalisation 60 days | 90 days",
       "document_id": "syn-doc-star-wording",
-      "tag": "correct"
+      "tag": "both_wrong:table_split",
+      "expect_drop": "table_cell_split"
     },
     {
       "term_key": "cover.health_checkup",
@@ -136,20 +137,19 @@
       "per": "year",
       "conditions": [],
       "page_ref": "p3",
-      "quote": "Health check-up included | Rs. 2,500",
+      "quote": "Health check-up: Rs. 2,500 per year",
       "document_id": "syn-doc-star-wording",
-      "tag": "both_wrong:table_split",
-      "expect_drop": "anchor_gap"
+      "tag": "correct"
     },
     {
       "term_key": "cover.restoration",
-      "status": "optional_addon",
+      "status": "unclear",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p3",
-      "quote": "Restore benefit is available as an add-on on payment of an additional premium.",
+      "quote": "Restoration benefit: please refer to the schedule of benefits.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -179,14 +179,14 @@
     },
     {
       "term_key": "excl.05",
+      "status": "not_covered",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl05 Rest cure, rehabilitation and respite care are not covered unless the optional cover is bought on payment of an additional premium.",
+      "quote": "(Code - Excl05) Rest cure, rehabilitation and respite care are not covered unless the optional cover is bought on payment of an additional premium.",
       "document_id": "syn-doc-star-wording",
-      "status": "optional_addon",
       "tag": "disagree",
       "expect_trust": "conflicting"
     },
@@ -198,7 +198,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl06 Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition.",
+      "quote": "(Code - Excl06) Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -210,7 +210,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl07 Change-of-gender treatment. Not covered under this policy.",
+      "quote": "Change-of-gender treatment is not covered under this policy.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -222,7 +222,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl08 Cosmetic or plastic surgery. Not covered under this policy.",
+      "quote": "Cosmetic or plastic surgery is not covered under this policy.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -234,7 +234,32 @@
       "per": null,
       "conditions": [],
       "page_ref": "p7",
-      "quote": "Code - Excl09 Hazardous or adventure sports are not covered, other than sports taken up as a hobby.",
+      "quote": "(Code - Excl09) Hazardous or adventure sports are not covered, other than sports taken up as a hobby.",
+      "document_id": "syn-doc-star-wording",
+      "tag": "correct"
+    },
+    {
+      "term_key": "excl.10",
+      "status": "not_covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p99",
+      "quote": "(Code - Excl10) Standard exclusion as per regulation.",
+      "document_id": "syn-doc-star-wording",
+      "tag": "both_wrong:page_unknown",
+      "expect_drop": "page_unknown"
+    },
+    {
+      "term_key": "excl.11",
+      "status": "not_covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p8",
+      "quote": "(Code - Excl11) Standard exclusion as per regulation.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -246,9 +271,9 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "thereof. Code - Excl12 Standard exclusion as per regulation",
+      "quote": "thereof. Code - Excl12 Standard exclusion",
       "document_id": "syn-doc-star-wording",
-      "tag": "both_wrong:moved_code",
+      "tag": "failsafe_unkeyed",
       "expect_drop": "excl_code_position"
     },
     {
@@ -259,7 +284,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Standard exclusion as per regulation (Code - Excl13).",
+      "quote": "(Code - Excl13) Standard exclusion as per regulation.",
       "document_id": "syn-doc-star-wording",
       "tag": "both_wrong:waiver_without_flag",
       "expect_drop": "status_flag_missing"
@@ -272,7 +297,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Standard exclusion as per regulation (Code - Excl14).",
+      "quote": "(Code - Excl14) Standard exclusion as per regulation.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -284,7 +309,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Code - Excl15 Refractive error. Not payable under this policy.",
+      "quote": "(Code - Excl15) Refractive error is not payable under this policy.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -296,7 +321,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Code - Excl16 Unproven treatments. Not covered under this policy.",
+      "quote": "Unproven treatments are excluded from cover.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -308,7 +333,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "Code - Excl18 Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium.",
+      "quote": "(Code - Excl18) Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -527,7 +552,7 @@
       "quote": "Cardiac procedures: at actuals | Dialysis: Rs. 1,500 per day",
       "document_id": "syn-doc-star-wording",
       "tag": "both_wrong:nearby_label",
-      "expect_drop": "anchor_gap"
+      "expect_drop": "table_cell_split"
     },
     {
       "term_key": "sublimit.joint_replacement",
@@ -551,7 +576,7 @@
       "page_ref": "p5",
       "quote": "Orthopaedic: 1% of SI",
       "document_id": "syn-doc-star-wording",
-      "tag": "both_wrong:same_token_two_labels",
+      "tag": "failsafe",
       "expect_drop": "nearby_label_same_token"
     },
     {
@@ -588,8 +613,21 @@
       "page_ref": "p5",
       "quote": "Digestive disorders are not payable above Rs. 50,000 per claim.",
       "document_id": "syn-doc-star-wording",
-      "tag": "both_wrong:negation_in_joiner",
+      "tag": "failsafe",
       "expect_drop": "anchor_gap"
+    },
+    {
+      "term_key": "sublimit.neurology",
+      "status": "covered_with_limit",
+      "value_kind": "percent_of_si",
+      "value_text": "1% of SI",
+      "per": null,
+      "conditions": [],
+      "page_ref": "p5",
+      "quote": "Neurological: 1% of SI",
+      "document_id": "syn-doc-star-wording",
+      "tag": "failsafe",
+      "expect_drop": "nearby_label_same_token"
     },
     {
       "term_key": "share.copay",
@@ -622,26 +660,26 @@
     },
     {
       "term_key": "share.deductible",
-      "status": "covered",
-      "value_kind": "none",
-      "value_text": null,
-      "per": null,
+      "status": "covered_with_limit",
+      "value_kind": "amount",
+      "value_text": "Rs. 25,000",
+      "per": "year",
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Deductible: Nil",
+      "quote": "Deductible: Nil; Rs. 25,000 per year applies to claims made after the first year.",
       "document_id": "syn-doc-star-wording",
       "tag": "both_wrong:nil_na",
-      "expect_drop": "anchor_value_missing"
+      "expect_drop": "nil_cell"
     },
     {
-      "term_key": "admin.grace",
+      "term_key": "admin.free_look",
       "status": "covered_with_limit",
       "value_kind": "days",
-      "value_text": "15 days",
+      "value_text": "30 days",
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Grace period: 15 days",
+      "quote": "Free look period of 30 days applies to a new policy",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     },
@@ -719,13 +757,13 @@
     },
     {
       "term_key": "admin.nominee",
-      "status": "covered",
+      "status": "unclear",
       "value_kind": "none",
       "value_text": null,
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "Nomination is available for every Insured Person under this policy.",
+      "quote": "Nomination: please refer to the schedule of benefits.",
       "document_id": "syn-doc-star-wording",
       "tag": "correct"
     }

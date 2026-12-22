@@ -68,6 +68,40 @@
         "trust": "extracted_unverified",
         "plain_answer": false
       }
+    },
+    {
+      "id": "unc-03",
+      "term_key": "admin.cashless",
+      "page_ref": "p1",
+      "page_text": "SYNTHETIC page for the uncatchable case.\nCashless facility is available at network hospitals.\nCashless facility is not available at hospitals outside the network.\n",
+      "quote": "Cashless facility is not available at hospitals outside the network.",
+      "readers_answer": {
+        "status": "not_covered",
+        "value_kind": "none",
+        "value_text": null,
+        "per": null,
+        "value": {
+          "kind": "none",
+          "n": null,
+          "unit": "none",
+          "per": null
+        }
+      },
+      "truth": {
+        "status": "covered",
+        "value": {
+          "kind": "none",
+          "n": null,
+          "unit": "none",
+          "per": null
+        }
+      },
+      "why": "A sub-clause about out-of-network hospitals reads as not_covered for the headline term; both readers agree.",
+      "expect": {
+        "agree_count": 2,
+        "trust": "extracted_unverified",
+        "plain_answer": false
+      }
     }
   ]
 }
