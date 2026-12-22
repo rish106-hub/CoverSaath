@@ -144,6 +144,8 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
     }
     product = {
       linked: true, fssVersionId: clone(productTerms.fssVersionId), catalogueVersion: clone(productTerms.catalogueVersion), truncated, terms,
+      // W3e option (b): clauses the policy prints in the IRDAI standard words ride along as plain data; they never become a term here.
+      standardClauses: Array.isArray(productTerms.standardClauses) ? clone(productTerms.standardClauses) : [],
     };
   }
 

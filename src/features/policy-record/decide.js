@@ -13,7 +13,7 @@ import {
   PER_BY_FACT_KEY, SHARE_TERM_KEYS, WAITS_FOR_TERM, REQUIRED_WAIT, ANCHOR_FACT_KEY, DERIVED_STATUS, GUARD_DETAILS, ROWS,
 } from './decision-table.js';
 
-export const DECIDE_VERSION = 'decide/v2';
+export const DECIDE_VERSION = 'decide/v3';
 
 const RECORD_VERSION = 'policy-record/v1';
 const GROUP_OF = new Map(Object.entries(TERM_GROUPS).flatMap(([group, keys]) => keys.map(key => [key, group])));
@@ -576,7 +576,7 @@ function decideTerm(ctx, key) {
 function shell(overrides) {
   return {
     engineVersion: DECIDE_VERSION, tableVersion: DECISION_TABLE_VERSION, holdingId: null, ask: null, verdict: 'depends', reason: 'form_invalid',
-    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [],
+    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [], notes: [],
     member: { asked: null, resolvedCount: 0 }, ...overrides,
   };
 }
@@ -601,6 +601,16 @@ function combineTerms(results) {
   else if (results.every(term => term.verdict === results[0].verdict)) head = { ...results[0], row: 'H01', detail: null };
   else head = { verdict: 'depends', reason: 'mixed_terms', row: 'H01', detail: null };
   return { head, values, citations, gaps, complete, shareClear };
+}
+
+// W3e option (b): an exclusion the policy prints in the IRDAI standard words is reported as a cited note, never as a verdict. Notes are
+// computed after every verdict field and feed none of them; a missing or malformed standardClauses list counts as no notes. FOR LEGAL REVIEW.
+function standardNotes(rec, termKeys) {
+  const clauses = rec.product.standardClauses;
+  if (!Array.isArray(clauses)) return [];
+  return clauses
+    .filter(clause => isObject(clause) && typeof clause.termKey === 'string' && termKeys.includes(clause.termKey))
+    .map(clause => ({ kind: 'standard_exclusion', termKey: clause.termKey, code: clause.code, page: clause.pageNumber, quote: clause.quote, documentSha256: clause.documentSha256 }));
 }
 
 function run(form, record, today) {
@@ -634,6 +644,7 @@ function run(form, record, today) {
     citations: combined.citations.map(citation => ({ ...citation })),
     pages: combined.citations.map(citation => citation.page).filter(page => page !== null),
     quotes: combined.citations.map(citation => citation.quote).filter(quote => quote !== null), gaps: combined.gaps,
+    notes: standardNotes(rec, read.termKeys),
   }));
 }
 

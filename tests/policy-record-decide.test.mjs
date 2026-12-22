@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { buildPolicyRecord } from '../src/features/policy-record/build-record.js';
 import { decide } from '../src/features/policy-record/decide.js';
+import { REGULATOR_TERM_KEYS } from '../src/contracts/policy-terms.js';
 import {
   DECISION_TABLE_VERSION, REASON_CODES, GAP_CODES, ITEM_CATEGORIES, ROWS,
 } from '../src/features/policy-record/decision-table.js';
@@ -44,9 +45,9 @@ const M = (relation, insuredSince, listed = [], state = 'confirmed', id = `hm-${
 });
 const M1 = (since = '2020-01-01', listed = []) => M('self', since, listed);
 
-const build = ({ facts = [S('day_care_covered', bool(true))], members = [M1()], terms = [], complete = true } = {}) => buildPolicyRecord({
+const build = ({ facts = [S('day_care_covered', bool(true))], members = [M1()], terms = [], complete = true, standardClauses } = {}) => buildPolicyRecord({
   holding: HOLDING, memoryFacts: facts, members,
-  productTerms: { fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: !complete, terms },
+  productTerms: { fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: !complete, terms, ...(standardClauses === undefined ? {} : { standardClauses }) },
 });
 const R0 = build();
 const SIGNALS = { negation: false, full_ask: false, amount_named: false };
@@ -957,14 +958,14 @@ test('M11: several keys, one yes and one no', { skip: 'P4: no no verdict exists 
 
 // ---- O: output shape ----------------------------------------------------------------------------------------------------------------
 
-const OUTPUT_KEYS = ['ask', 'citations', 'complete', 'detail', 'engineVersion', 'gaps', 'holdingId', 'member', 'pages', 'quotes', 'reason', 'row', 'shareClear', 'tableVersion',
+const OUTPUT_KEYS = ['ask', 'citations', 'complete', 'detail', 'engineVersion', 'gaps', 'holdingId', 'member', 'notes', 'pages', 'quotes', 'reason', 'row', 'shareClear', 'tableVersion',
   'termKeys', 'terms', 'values', 'verdict'];
 const isDeepFrozen = value => value === null || typeof value !== 'object' || (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
 
 test('O01: every answer carries the same keys', () => {
   for (const result of [D(F0), D(form({ ask: 'process' }))]) {
     assert.deepEqual(Object.keys(result).sort(), OUTPUT_KEYS);
-    assert.equal(result.engineVersion, 'decide/v2');
+    assert.equal(result.engineVersion, 'decide/v3');
     assert.equal(result.tableVersion, DECISION_TABLE_VERSION);
   }
 });
@@ -1162,3 +1163,51 @@ const SWEEP = (() => {
     form({ ask: 'how_much', ...keys('limit.room_rent', 'limit.icu') })];
   return records.flatMap(record => forms.map(f => [f, record]));
 })();
+
+// ---- W3e option (b): a regulator-standard clause is a cited note and never a verdict (N1 to N5) --------------------------------------
+const CLAUSE = (termKey = 'excl.18') => ({ termKey, code: `Excl${termKey.slice(5)}`, documentSha256: 'a'.repeat(64), pageNumber: 7, quote: 'SYN standard exclusion quote text' });
+const withoutNotes = result => without(result, 'notes');
+const NOTE = (termKey = 'excl.18') => ({ kind: 'standard_exclusion', termKey, code: CLAUSE(termKey).code, page: 7, quote: CLAUSE(termKey).quote, documentSha256: 'a'.repeat(64) });
+test('N1: a clause with no term for that key leaves verdict, reason and row as they are and adds one note with its code', () => {
+  const plain = D(form(keys('excl.18')), build());
+  const noted = D(form(keys('excl.18')), build({ standardClauses: [CLAUSE()] }));
+  assert.deepEqual(withoutNotes(noted), withoutNotes(plain));
+  assert.deepEqual(plain.notes, []);
+  assert.deepEqual(noted.notes, [NOTE()]);
+  assert.equal(noted.verdict, 'depends');
+});
+test('N2: a reviewed covered term plus a clause is still a yes, plus the note', () => {
+  const terms = [P('cover.daycare', { plain: true, status: 'covered' })];
+  const noted = D(F0, build({ terms, standardClauses: [CLAUSE('cover.daycare')] }));
+  check(noted, { verdict: 'yes', reason: 'covered', row: 'R11' });
+  assert.deepEqual(withoutNotes(noted), withoutNotes(D(F0, build({ terms }))));
+  assert.deepEqual(noted.notes, [{ ...NOTE('cover.daycare'), code: CLAUSE('cover.daycare').code }]);
+});
+test('N3: a model read of not_covered plus a clause gives the same output as without the clause, plus the note', () => {
+  const terms = [P('excl.18', { status: 'not_covered' })];
+  const plain = D(form(keys('excl.18')), build({ terms }));
+  const noted = D(form(keys('excl.18')), build({ terms, standardClauses: [CLAUSE()] }));
+  assert.deepEqual(withoutNotes(noted), withoutNotes(plain));
+  assert.notEqual(noted.verdict, 'no');
+  assert.deepEqual(noted.notes, [NOTE()]);
+});
+test('N4: differential over every regulator term key: with and without a clause every output key except notes is equal', () => {
+  assert.equal(REGULATOR_TERM_KEYS.length, 15);
+  for (const termKey of REGULATOR_TERM_KEYS) {
+    for (const terms of [[], [P(termKey, { status: 'not_covered' })], [P(termKey, { status: 'not_covered', plain: true, trust: 'reviewed' })], [P(termKey, { status: 'covered' })]]) {
+      const asked = form(keys(termKey));
+      const plain = D(asked, build({ terms }));
+      const noted = D(asked, build({ terms, standardClauses: [CLAUSE(termKey)] }));
+      assert.deepEqual(withoutNotes(noted), withoutNotes(plain), termKey);
+      assert.deepEqual(noted.notes, [NOTE(termKey)], termKey);
+    }
+  }
+});
+test('N5: a stop (P05) carries notes [], and a clause for a key that was not asked or a non-array list adds nothing', () => {
+  const stopped = D(form({ ask: 'how_much', ...keys('wait.initial') }), build({ standardClauses: [CLAUSE('wait.initial')] }));
+  assert.equal(stopped.row, 'P05');
+  assert.deepEqual(stopped.notes, []);
+  assert.deepEqual(D(form(keys('excl.18')), build({ standardClauses: [CLAUSE('excl.05')] })).notes, []);
+  assert.deepEqual(D(form(keys('excl.18')), { ...build(), product: { ...build().product, standardClauses: 'x' } }).notes, []);
+  assert.deepEqual(D(form(keys('excl.18')), build({ standardClauses: [null, 5, { termKey: 7 }] })).notes, []);
+});

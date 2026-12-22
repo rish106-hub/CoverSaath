@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { ProductTermRepository } from '../src/backend/repositories/product-term-repository.js';
-import { TERM_KEYS, TERM_STATUS, TERM_READERS, GUARD_FLAGS, TERM_TRUST, TERM_CATALOGUE_VERSION } from '../src/contracts/policy-terms.js';
+import { TERM_KEYS, TERM_STATUS, TERM_READERS, GUARD_FLAGS, MACHINE_TRUST, REGULATOR_TRUST, REGULATOR_READER, REGULATOR_TERM_KEYS, TERM_CATALOGUE_VERSION } from '../src/contracts/policy-terms.js';
 
 // Product term reads (migration 096): constraints, append-only trigger, lockdown, repository validation, idempotence, precedence and the read model.
 // Synthetic data only: no real policy text, no UIN.
@@ -119,11 +119,11 @@ test('row 5: SQL vocabularies equal the W1 contract', opts, async t => {
     return matches[0];
   };
   assert.deepEqual(words(pick('status = ANY')), [...TERM_STATUS].sort());
-  assert.deepEqual(words(pick('reader = ANY')), [...TERM_READERS].sort());
+  assert.deepEqual(words(pick('reader = ANY')), [...TERM_READERS, REGULATOR_READER].sort());
   assert.deepEqual(words(pick('guard_flags <@')), [...GUARD_FLAGS].sort());
-  assert.deepEqual(words(pick('trust = ANY')), TERM_TRUST.filter(trust => trust !== 'reviewed').sort());
+  assert.deepEqual(words(pick('trust = ANY')), [...MACHINE_TRUST, REGULATOR_TRUST].sort());
   const regexOf = definition => new RegExp(definition.match(/~ '([^']+)'/)[1]);
-  const termKeyPattern = regexOf(pick('term_key ~'));
+  const termKeyPattern = regexOf(pick('length(term_key)'));
   for (const key of TERM_KEYS) assert.match(key, termKeyPattern);
   assert.match(TERM_CATALOGUE_VERSION, regexOf(pick('catalogue_version ~')));
 });
@@ -351,7 +351,7 @@ test('fix F5: the catalogue filter and the row cap apply in SQL; old-catalogue r
   const result = await repo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] });
   assert.deepEqual([result.terms.map(term => term.termKey), result.truncated, result.hidden.oldCatalogue], [['wait.ped'], false, 2]);
   // Over the cap: the whole answer is refused, never a partial list.
-  const cap = TERM_KEYS.length * 3 * 20;
+  const cap = (TERM_KEYS.length * 3 + REGULATOR_TERM_KEYS.length) * 20;
   const capVersion = 'synthetic-version-cap';
   await db.run(`INSERT INTO product_term_reads (id, fss_version_id, document_sha256, term_key, status, trust, reader, agree_count, guard_flags, value_json, headline, conditions, exceptions,
       page_number, page_sha256, quote, char_start, char_end, catalogue_version, read_hash, read_batch, created_at)
@@ -387,4 +387,67 @@ test('fix F7: per-row agreement inside one call', opts, async t => {
   const agreeing = [read({ fss_version_id: 'synthetic-version-pair', reader: 'rule', agree_count: 1 }), read({ fss_version_id: 'synthetic-version-pair', reader: 'model_a', agree_count: 1 })];
   await refused(repo.recordReads({ rows: agreeing, batch: 'b1' }), 'group_mixed');
   assert.deepEqual(await repo.recordReads({ rows: group({ fss_version_id: 'synthetic-version-full' }), batch: 'b1' }), { inserted: 3, repeated: 0 });
+});
+
+// ---- W3e: regulator-standard row (migration 098) ------------------------------------------------------------------------------------
+const exclusionRead = (overrides = {}) => read({ term_key: 'excl.18', status: 'not_covered', value_json: NONE, headline: false, ...overrides });
+const regulatorRead = (overrides = {}) => exclusionRead({ trust: REGULATOR_TRUST, reader: REGULATOR_READER, agree_count: 1, headline: true, ...overrides });
+
+test('W1: one group may hold model reads and one irdai_match row; the shared-trust and agreement rules skip the irdai_match member', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = repoFor(db);
+  const rows = [
+    ...TERM_READERS.map(reader => exclusionRead({ reader, agree_count: 3 })),
+    regulatorRead(),
+  ];
+  assert.deepEqual(await repo.recordReads({ rows, batch: 'w1' }), { inserted: 4, repeated: 0 });
+  assert.deepEqual(await repo.recordReads({ rows, batch: 'w1' }), { inserted: 0, repeated: 4 });
+  const stored = await db.many("SELECT reader, trust FROM product_term_reads WHERE term_key = 'excl.18' ORDER BY reader");
+  assert.deepEqual(stored.map(row => [row.reader, row.trust]), [['irdai_match', REGULATOR_TRUST], ['model_a', 'extracted_unverified'], ['model_b', 'extracted_unverified'], ['rule', 'extracted_unverified']]);
+  // The other members are still checked among themselves: two machine trusts in one group stay refused.
+  const mixed = [exclusionRead({ reader: 'rule', agree_count: 2, trust: 'unknown' }), exclusionRead({ reader: 'model_a', agree_count: 2 }), regulatorRead({ fss_version_id: 'synthetic-version-mixed' })];
+  await assert.rejects(repo.recordReads({ rows: mixed.map(row => ({ ...row, fss_version_id: 'synthetic-version-mixed' })), batch: 'w1' }), error => error.code === 'PRODUCT_TERMS_INVALID' && error.reason === 'group_mixed');
+  // Reader distinctness still covers every member: two irdai_match rows in one group are refused.
+  await assert.rejects(repo.recordReads({ rows: [regulatorRead({ fss_version_id: 'synthetic-version-two' }), regulatorRead({ fss_version_id: 'synthetic-version-two' })], batch: 'w1' }), error => error.reason === 'group_mixed');
+});
+
+test('W2: a machine row claiming the regulator trust or the irdai_match reader, or a regulator row out of shape, is refused as trust', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = repoFor(db);
+  const refusedAsTrust = row => assert.rejects(repo.recordReads({ rows: [row], batch: 'w2' }), error => error.code === 'PRODUCT_TERMS_INVALID' && error.reason === 'trust');
+  await refusedAsTrust(exclusionRead({ trust: REGULATOR_TRUST, reader: 'rule' }));
+  await refusedAsTrust(exclusionRead({ trust: 'extracted_unverified', reader: REGULATOR_READER }));
+  await refusedAsTrust(regulatorRead({ term_key: 'cover.ayush', status: 'covered', value_json: NONE }));
+  await refusedAsTrust(regulatorRead({ term_key: 'excl.01' }));
+  await refusedAsTrust(regulatorRead({ status: 'covered' }));
+  await refusedAsTrust(regulatorRead({ headline: false }));
+  await refusedAsTrust(regulatorRead({ agree_count: 2 }));
+  await refusedAsTrust(regulatorRead({ guard_flags: ['waiver_line'] }));
+  await refusedAsTrust(regulatorRead({ headline: false, conditions: ['only after the first year'] }));
+  await refusedAsTrust(regulatorRead({ headline: false, exceptions: ['except accidents'] }));
+  assert.equal(await total(db), 0);
+  await repo.recordReads({ rows: [regulatorRead()], batch: 'w2' });
+  assert.equal(await total(db), 1);
+});
+
+test('B1: stored regulator row never becomes or changes a term; it is served as one standard clause and sits last in the reads list', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = repoFor(db, { reviewedKeyMap: { waiting_ped: 'cover.maternity' } });
+  await repo.recordReads({ rows: [regulatorRead()], batch: 'b1' });
+  const termsOf = async () => repo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] });
+  const alone = await termsOf();
+  assert.deepEqual(alone.terms, []);
+  assert.deepEqual(alone.standardClauses.map(clause => [clause.termKey, clause.code, clause.documentSha256, clause.pageNumber]), [['excl.18', 'Excl18', hex('a'), 3]]);
+  // A related cover read or reviewed row no longer touches the answer: the term is exactly what the model read says.
+  await repo.recordReads({ rows: [read({ term_key: 'cover.maternity', status: 'covered', value_json: NONE, headline: false })], batch: 'b1-2' });
+  await insertReviewed(db, reviewedRow({ fact_key: 'waiting_ped' }));
+  const result = await termsOf();
+  assert.deepEqual(result.terms.map(term => term.termKey), ['cover.maternity']);
+  assert.equal(result.standardClauses.length, 1);
+  // A group written together (reader plus regulator row): the term is the reader's, and the regulator row is last in the reads list.
+  const { db: second } = await freshDatabase(t);
+  const secondRepo = repoFor(second);
+  await secondRepo.recordReads({ rows: [exclusionRead({ reader: 'rule', agree_count: 1 }), regulatorRead()], batch: 'b1-3' });
+  const withRead = (await secondRepo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] })).terms.find(term => term.termKey === 'excl.18');
+  assert.deepEqual([withRead.source, withRead.plainAnswer, withRead.reads.map(entry => entry.reader)], ['read', false, ['rule', 'irdai_match']]);
 });

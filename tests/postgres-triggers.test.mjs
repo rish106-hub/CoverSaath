@@ -1753,6 +1753,37 @@ test('product term reads are append-only: only superseded_at may be stamped, onc
   proves('product_term_reads_immutable');
 });
 
+test('product term reads: a regulator_standard row needs the exact irdai_match shape (migration 098)', postgresTestOptions(), async t => {
+  const { pool } = await useTestDatabase(t);
+  const regulatorRead = (id, overrides = {}) => ({
+    id, fss_version_id: 'synthetic-version-1', document_sha256: hex('a'), term_key: 'excl.18', status: 'not_covered', trust: 'regulator_standard',
+    reader: 'irdai_match', agree_count: 1, value_json: '{"kind":"none","n":null,"unit":"none","per":null}', headline: true, page_number: 3, page_sha256: hex('b'),
+    quote: 'synthetic quote for a standard exclusion', char_start: 10, char_end: 50, catalogue_version: 'policy-terms/v1', read_hash: hex('c'), read_batch: 'synthetic-batch', created_at: at,
+    ...overrides,
+  });
+  const insertRead = row => {
+    const columns = Object.keys(row);
+    const placeholders = columns.map((_, index) => '$' + (index + 1)).join(', ');
+    return pool.query(`INSERT INTO product_term_reads (${columns.join(', ')}) VALUES (${placeholders})`, columns.map(column => row[column]));
+  };
+  await insertRead(regulatorRead('ptr-regulator-1'));
+  const breaks = [
+    { reader: 'rule' }, { reader: 'model_a' }, { status: 'covered' }, { term_key: 'cover.ayush' }, { term_key: 'excl.01' }, { term_key: 'excl.19' }, { headline: false },
+    { agree_count: 2 }, { guard_flags: ['waiver_line'] }, { conditions: ['only after the first year'], headline: false }, { exceptions: ['except accidents'], headline: false },
+  ];
+  for (const [index, overrides] of breaks.entries()) {
+    await assertConstraintRejects(insertRead(regulatorRead(`ptr-regulator-break-${index}`, overrides)), '23514');
+  }
+  // The reader and the trust only ever appear together.
+  await assertConstraintRejects(insertRead(regulatorRead('ptr-regulator-break-reader', { trust: 'extracted_unverified' })), '23514');
+  await assertConstraintRejects(insertRead(regulatorRead('ptr-regulator-break-trust', { reader: 'model_b', term_key: 'excl.05' })), '23514');
+  // A machine row with the old trust still passes, and the stored regulator row stays append-only.
+  await insertRead(regulatorRead('ptr-machine-1', { term_key: 'wait.ped', status: 'covered_after_wait', trust: 'extracted_unverified', reader: 'rule', headline: false }));
+  await rejects(pool.query("UPDATE product_term_reads SET quote = 'synthetic changed quote text' WHERE id = 'ptr-regulator-1'"), 'product term read is append-only: only superseded_at may be stamped, once');
+  assert.equal((await pool.query("UPDATE product_term_reads SET superseded_at = $1 WHERE id = 'ptr-regulator-1'", [later])).rowCount, 1);
+  await rejects(pool.query("UPDATE product_term_reads SET superseded_at = $1 WHERE id = 'ptr-regulator-1'", [later]), 'product term read is append-only: only superseded_at may be stamped, once');
+});
+
 test('every critical trigger and every catalog trigger has a PostgreSQL behaviour test', postgresTestOptions(), async t => {
   const { pool } = await useTestDatabase(t);
   const catalog = (await pool.query("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname")).rows.map(row => row.tgname);

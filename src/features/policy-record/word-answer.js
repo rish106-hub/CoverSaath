@@ -263,6 +263,19 @@ function wording({ lead, why, quote, numbers }) {
 
 const fallbackWording = () => wording({ ...FALLBACK, quote: null, numbers: [] });
 
+// FOR LEGAL REVIEW (W3e option b): a fact line, no advice words. The policy prints an exclusion in the IRDAI standard words; it never
+// changes the verdict above. At most two notes are printed, in the engine's order. A note without a text code is skipped.
+const MAX_STANDARD_NOTES = 2;
+function standardNoteLines(result) {
+  if (!Array.isArray(result.notes)) return [];
+  return result.notes.filter(note => isObject(note) && typeof note.code === 'string' && note.code !== '').slice(0, MAX_STANDARD_NOTES)
+    .map(note => `Your policy wording prints standard exclusion ${note.code} in the words set by IRDAI, the insurance regulator${Number.isSafeInteger(note.page) ? ` (page ${note.page})` : ''}.`);
+}
+const withNotes = (built, result) => {
+  const lines = standardNoteLines(result);
+  return lines.length === 0 ? built : { ...built, why: [built.why, ...lines].filter(part => part !== '').join(' ') };
+};
+
 function wordView(view, quote) {
   const built = whyOf(view);
   if (built === null) return null;
@@ -292,12 +305,12 @@ export function wordAnswer(result) {
       if (lines.length === 1) {
         const view = { ...viewOf(lines[0]), verdict: result.verdict, reason: result.reason };
         const built = wordView(view, quoteOf(view.citations));
-        return built === null ? fallbackWording() : wording(built);
+        return built === null ? fallbackWording() : wording(withNotes(built, result));
       }
     }
     const view = viewOf(result);
     const built = wordView(view, quoteOf(view.citations));
-    return built === null ? fallbackWording() : wording(built);
+    return built === null ? fallbackWording() : wording(withNotes(built, result));
   } catch {
     return fallbackWording();
   }

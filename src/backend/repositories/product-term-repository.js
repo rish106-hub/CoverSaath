@@ -2,10 +2,13 @@
 // that later builders (readers, holding record) use to answer "what does this product say about term X". It exists so that every machine read of
 // public wording goes through one repository that enforces the catalogue, the trust rules and the document sha filter in one place.
 // No household, holding, member or owner column ever. A machine read is never `reviewed`: only a row of reviewed_product_terms (084), read through
-// ReviewedTermsRepository, can unlock a plain answer. Nothing outside tests uses this repository in S1.
+// ReviewedTermsRepository, can unlock a plain answer. (W3e option b) A regulator-standard row, an exclusion the insurer prints word for word in the IRDAI 2019
+// standard text matched by code (reader irdai_match), never becomes or changes a term: it is served only as a cited standard clause.
+// FOR LEGAL REVIEW. Nothing outside tests uses this repository in S1.
 import { createHash, randomUUID } from 'node:crypto';
 import {
   TERM_KEYS, TERM_STATUS, TERM_TRUST, TERM_READERS, GUARD_FLAGS, TERM_CATALOGUE_VERSION, TERM_GROUPS, TERM_STATUS_BY_GROUP, isTermKey, validateTermValue,
+  REGULATOR_TRUST, REGULATOR_READER, REGULATOR_TERM_KEYS,
 } from '../../contracts/policy-terms.js';
 import { ReviewedTermsRepository } from './reviewed-terms-repository.js';
 
@@ -24,7 +27,8 @@ const INSERT_COLUMNS = ['id', 'fss_version_id', 'document_sha256', 'term_key', '
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_ROWS = 500;
 const MAX_SHAS = 20;
-const READ_ROW_LIMIT = TERM_KEYS.length * 3 * MAX_SHAS;
+// Room for three machine readers per catalogue term plus one regulator-standard row per regulator term, per document.
+const READ_ROW_LIMIT = (TERM_KEYS.length * 3 + REGULATOR_TERM_KEYS.length) * MAX_SHAS;
 const MACHINE_TRUST = TERM_TRUST.filter(trust => trust !== 'reviewed');
 // Ranking: a conflicting read is shown first so the answer fails safe to Depends.
 const TRUST_RANK = { conflicting: 0, extracted_unverified: 1, unknown: 2 };
@@ -66,12 +70,21 @@ function normaliseRow(row) {
     ...(Array.isArray(record.exceptions) ? record.exceptions : [])].some(unsafeText)) throw invalid('shape');
   if (!validVersionId(record.fss_version_id)) throw invalid('version_id');
   if (typeof record.document_sha256 !== 'string' || !SHA256.test(record.document_sha256) || typeof record.page_sha256 !== 'string' || !SHA256.test(record.page_sha256)) throw invalid('sha');
+  // W3e: the regulator trust and the irdai_match reader exist only together, in the exact shape the table CHECK also enforces (migration 098).
+  // Checked before every other field so a machine row that claims either one is refused as 'trust', whatever else is wrong with it.
+  if (record.trust === REGULATOR_TRUST || record.reader === REGULATOR_READER) {
+    const regulatorShape = record.trust === REGULATOR_TRUST && record.reader === REGULATOR_READER && REGULATOR_TERM_KEYS.includes(record.term_key)
+      && record.status === 'not_covered' && record.headline === true && record.agree_count === 1
+      && Array.isArray(record.guard_flags) && record.guard_flags.length === 0 && Array.isArray(record.conditions) && record.conditions.length === 0
+      && Array.isArray(record.exceptions) && record.exceptions.length === 0;
+    if (!regulatorShape) throw invalid('trust');
+  }
   if (!isTermKey(record.term_key)) throw invalid('term_key');
   const group = TERM_GROUP_OF.get(record.term_key);
   const statusRule = TERM_STATUS.includes(record.status) ? TERM_STATUS_BY_GROUP[group][record.status] : null;
   if (!statusRule) throw invalid('status');
-  if (!MACHINE_TRUST.includes(record.trust)) throw invalid('trust');
-  if (!TERM_READERS.includes(record.reader)) throw invalid('reader');
+  if (!MACHINE_TRUST.includes(record.trust) && record.trust !== REGULATOR_TRUST) throw invalid('trust');
+  if (!TERM_READERS.includes(record.reader) && record.reader !== REGULATOR_READER) throw invalid('reader');
   if (!Array.isArray(record.guard_flags) || record.guard_flags.length > 6 || new Set(record.guard_flags).size !== record.guard_flags.length
     || record.guard_flags.some(flag => !GUARD_FLAGS.includes(flag))) throw invalid('guard_flag');
   if (!isInt(record.agree_count) || record.agree_count < 1 || record.agree_count > 3) throw invalid('agree_count');
@@ -108,11 +121,14 @@ function validateWrite({ rows, batch }) {
   }
   for (const members of groups.values()) {
     if (new Set(members.map(member => member.reader)).size !== members.length) throw invalid('group_mixed');
-    if (new Set(members.map(member => member.trust)).size !== 1) throw invalid('group_mixed');
+    // The irdai_match member is written by code, not agreed by readers: it sits out of the shared-trust and agreement checks, and the
+    // other members are checked among themselves exactly as before.
+    const readerMembers = members.filter(member => member.reader !== REGULATOR_READER);
+    if (new Set(readerMembers.map(member => member.trust)).size > 1) throw invalid('group_mixed');
     // Per-row agreement: a row's agree_count is the number of rows of its group in this call that give the same answer, so a 2-1 split stores 2, 2, 1.
     const answerOf = member => canonical({ status: member.status, value: member.value_json, conditions: member.conditions, exceptions: member.exceptions });
-    const answers = members.map(answerOf);
-    if (members.some((member, index) => member.agree_count !== answers.filter(answer => answer === answers[index]).length)) throw invalid('group_mixed');
+    const answers = readerMembers.map(answerOf);
+    if (readerMembers.some((member, index) => member.agree_count !== answers.filter(answer => answer === answers[index]).length)) throw invalid('group_mixed');
   }
   return { records, groups: [...groups.values()] };
 }
@@ -196,6 +212,9 @@ export class ProductTermRepository {
   /**
    * Read model for one FSS version. Only rows of the given document shas are served (a changed document hides its old reads and reviews), reads only at
    * the current catalogue version. A mapped reviewed row is chosen before any machine read; `plainAnswer` is true only for a reviewed headline row.
+   * A regulator-standard row never becomes a term and never changes one; it is returned in `standardClauses`
+   * ({ termKey, code, documentSha256, pageNumber, quote cut at 160 characters }) for the answer's cited note. The queries are unchanged: the
+   * regulator row comes back in the same first read-row query.
    * An empty or missing sha set serves nothing.
    */
   async productTermsFor({ fssVersionId, currentDocumentSha256s } = {}) {
@@ -204,7 +223,7 @@ export class ProductTermRepository {
     if (!Array.isArray(shas) || shas.length > MAX_SHAS || shas.some(sha => typeof sha !== 'string' || !SHA256.test(sha))) throw invalid('sha');
     const shaSet = new Set(shas);
     const hidden = { staleSha: 0, oldCatalogue: 0, unknownTermKey: 0, unmappedReviewed: 0 };
-    const result = { fssVersionId, catalogueVersion: TERM_CATALOGUE_VERSION, terms: [], truncated: false, hidden };
+    const result = { fssVersionId, catalogueVersion: TERM_CATALOGUE_VERSION, terms: [], standardClauses: [], truncated: false, hidden };
     if (shaSet.size === 0) return result;
 
     const shaList = [...shaSet];
@@ -224,10 +243,12 @@ export class ProductTermRepository {
     hidden.staleSha += Number(staleReads?.total ?? 0);
 
     const readsByTerm = new Map();
+    const regulatorByTerm = new Map();
     for (const row of readRows) {
       if (!isTermKey(row.term_key)) { hidden.unknownTermKey += 1; continue; }
-      if (!readsByTerm.has(row.term_key)) readsByTerm.set(row.term_key, []);
-      readsByTerm.get(row.term_key).push(row);
+      const bucket = isRegulatorRow(row) ? regulatorByTerm : readsByTerm;
+      if (!bucket.has(row.term_key)) bucket.set(row.term_key, []);
+      bucket.get(row.term_key).push(row);
     }
 
     const reviewedByTerm = new Map();
@@ -240,7 +261,8 @@ export class ProductTermRepository {
     }
 
     const termKeys = [...new Set([...readsByTerm.keys(), ...reviewedByTerm.keys()])].sort();
-    result.terms = termKeys.map(termKey => buildTerm(termKey, reviewedByTerm.get(termKey) ?? [], readsByTerm.get(termKey) ?? []));
+    result.terms = termKeys.map(termKey => buildTerm(termKey, reviewedByTerm.get(termKey) ?? [], readsByTerm.get(termKey) ?? [], regulatorByTerm.get(termKey) ?? []));
+    result.standardClauses = standardClausesOf([...regulatorByTerm.values()].flat());
     return result;
   }
 
@@ -286,9 +308,26 @@ const compareReviewed = (left, right) => Number(right.headline) - Number(left.he
   || (left.created_at < right.created_at ? 1 : left.created_at > right.created_at ? -1 : 0)
   || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 
-function buildTerm(termKey, reviewedRows, readRows) {
+// W3e option (b): a regulator-standard row (the insurer prints an IRDAI standard exclusion word for word) is never a term and never changes one.
+// It is listed after the machine reads and surfaces only as a standard clause, a cited note. FOR LEGAL REVIEW.
+const isRegulatorRow = row => row.trust === REGULATOR_TRUST;
+const byNewest = (left, right) => (left.created_at < right.created_at ? 1 : left.created_at > right.created_at ? -1 : 0) || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+
+// A clause is listed only in the exact regulator shape the write path and the table CHECK enforce; anything else is ignored.
+const isStandardClauseRow = row => row.reader === REGULATOR_READER && REGULATOR_TERM_KEYS.includes(row.term_key) && row.status === 'not_covered';
+const STANDARD_QUOTE_LIMIT = 160;
+function standardClausesOf(regulatorRows) {
+  return regulatorRows.filter(isStandardClauseRow).map(row => ({
+    termKey: row.term_key, code: `Excl${row.term_key.slice('excl.'.length)}`, documentSha256: row.document_sha256, pageNumber: row.page_number,
+    quote: [...row.quote].slice(0, STANDARD_QUOTE_LIMIT).join(''),
+  })).sort((left, right) => (left.termKey < right.termKey ? -1 : left.termKey > right.termKey ? 1 : 0)
+    || (left.documentSha256 < right.documentSha256 ? -1 : left.documentSha256 > right.documentSha256 ? 1 : 0));
+}
+
+function buildTerm(termKey, reviewedRows, readRows, regulatorRows = []) {
   const reads = [...readRows].sort(compareReads);
-  const readList = reads.map(readSummary);
+  // WHY: regulator rows sit at the end of the summary so the read service still sees reader irdai_match among the readers.
+  const readList = [...reads, ...[...regulatorRows].sort(byNewest)].map(readSummary);
   if (reviewedRows.length > 0) {
     const [row] = [...reviewedRows].sort(compareReviewed);
     return {
