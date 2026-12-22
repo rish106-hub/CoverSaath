@@ -219,6 +219,7 @@ export function createBackendServices(database, options = {}) {
       return (await productPackClient.read('handoff.pack', { handoffId })).data;
     },
     gateway: productReadGateway, providerConsent, pipeline: options.productReadPipeline, onEvent: options.onWarn,
+    budgetLeftUsd: async () => (await productDay('product_terms_read').snapshot()).availableUsd,
   });
   // `holdings` is built just below; the pull job calls it only after the services exist.
   const fssHandoff = createFssHandoffService({

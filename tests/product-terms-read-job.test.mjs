@@ -7,7 +7,7 @@ import { createBackendServices } from '../src/backend/services/index.js';
 import { ProductTermRepository } from '../src/backend/repositories/product-term-repository.js';
 import { ProviderCallRepository } from '../src/backend/repositories/provider-call-repository.js';
 import {
-  PRODUCT_READ_LIMITS, PRODUCT_TERMS_READ_JOB_KIND, productTermsReadDedupeKey, productTermsReadMarkerKey,
+  PRODUCT_READ_LIMITS, PRODUCT_TERMS_READ_JOB_KIND, productTermsDailyBudgetUsd, productTermsReadDedupeKey, productTermsReadMarkerKey,
 } from '../src/backend/services/product-terms-read-service.js';
 import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
 import { buildJobHandlers } from '../src/server/worker.js';
@@ -171,7 +171,7 @@ test('default pipeline is PRODUCT_READ_PIPELINE: with none injected the job runs
   assert.equal(PRODUCT_READ_PIPELINE.readModel, readModelTerms);
   assert.equal(PRODUCT_READ_PIPELINE.check, checkRow);
   assert.equal(PRODUCT_READ_PIPELINE.agree, agree);
-  assert.deepEqual(PRODUCT_READ_PIPELINE.fragments([{ pageNumber: 1, text: PAGE_TEXT, pageSha256: SHA_PAGE }]), fragmentPages([{ pageNumber: 1, text: PAGE_TEXT }]).fragments);
+  assert.deepEqual(PRODUCT_READ_PIPELINE.fragments([{ pageNumber: 1, text: PAGE_TEXT, pageSha256: SHA_PAGE }]), fragmentPages([{ pageNumber: 1, text: PAGE_TEXT }]));
   // Chat model off: the gateway is disabled, so only the real rule reader runs and the job ends as models_unavailable, never a TypeError.
   const w = await world(t, { pipeline: null, env: { CHAT_MODEL_ENABLED: 'false' }, productReadGateway: null });
   await w.service.queueFor({ holding: w.holding });
@@ -527,14 +527,15 @@ test('run: existing readers that are not inside the new ones are kept and counte
 });
 
 test('run, budget pre-flight: planned calls times the worst reservation above the day cap gives over_budget, 0 calls, no marker', opts, async t => {
-  const capped = await world(t, { key: 'a', env: { PRODUCT_TERMS_DAILY_BUDGET_USD: '0.02' }, gateway: stubGateway({ worst: 0.01 }) });
+  const capped = await world(t, { key: 'a', env: { PRODUCT_TERMS_DAILY_BUDGET_USD: '0.015' }, gateway: stubGateway({ worst: 0.01 }) });
   const { result } = await queueAndRun(capped);
-  assert.equal(result.outcome, 'over_budget', '3 planned calls x 0.01 is above 0.02');
+  assert.equal(result.outcome, 'over_budget', '2 planned calls x 0.01 is above 0.015');
   assert.equal(capped.gateway.calls.length, 0);
   assert.equal(await capped.markerRow(), null);
+  assert.deepEqual(sortedReaders(await capped.current()), ['rule'], 'the free rule rows are still written');
 
-  // A gateway that cannot report its reservation counts as 0.5 per call: 3 x 0.5 is above the default 1.00 cap.
-  const unknownWorst = await world(t, { key: 'b', fresh: capped, gateway: stubGateway({ withWorst: false }) });
+  // A gateway that cannot report its reservation counts as 0.5 per call: 2 x 0.5 is above a 0.9 cap.
+  const unknownWorst = await world(t, { key: 'b', fresh: capped, env: { PRODUCT_TERMS_DAILY_BUDGET_USD: '0.9' }, gateway: stubGateway({ withWorst: false }) });
   assert.equal((await queueAndRun(unknownWorst)).result.outcome, 'over_budget');
   assert.equal(unknownWorst.gateway.calls.length, 0);
 
@@ -574,6 +575,92 @@ test('run: the provider_calls row of a real gateway call names the triggering ho
   const rows = await fresh.db.many('SELECT household_id, purpose, provider FROM provider_calls WHERE purpose IN (?, ?)', [PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK]);
   assert.ok(rows.length >= 1, 'the gateway recorded the call');
   assert.ok(rows.every(row => row.household_id === w.ids.household));
+});
+
+// ---- Opus review 2026-12-22: findings that lost work or paid twice ---------------------------------------------------------------------------------------
+
+test('review M1: a real reader that stops on provider_failure, input_limit or an abort is retried, never stored or marked', opts, async t => {
+  // The real pipeline (readModelTerms) returns these codes as `stopped` instead of throwing; the stub reader at the top of this file always throws.
+  let n = 0;
+  for (const code of ['provider_failure', 'input_limit', 'aborted']) {
+    n += 1;
+    const w = await world(t, { key: `m1${n}`, pipeline: null });
+    const controller = new AbortController();
+    if (code === 'aborted') controller.abort(); else w.gateway.failWith = code;
+    await w.service.queueFor({ holding: w.holding });
+    const job = await w.services.jobQueue.claim({ workerId: 'worker-ptr', kinds: [PRODUCT_TERMS_READ_JOB_KIND] });
+    await assert.rejects(w.service.run({ job, signal: controller.signal }), error => { assert.equal(error.code, 'PRODUCT_TERMS_READ_INCOMPLETE', code); assert.equal(error.retryable, true, code); return true; }, code);
+    assert.equal(await w.markerRow(), null, `${code}: no marker`);
+    assert.equal((await w.reads()).length, 0, `${code}: nothing written, so the retry reads the whole document`);
+  }
+});
+
+test('review M2: a failure half way through the groups rolls every group back; the retry stores the whole document', opts, async t => {
+  const pipeline = stubPipeline();
+  pipeline.rule = () => ({ candidates: [{ reader: 'rule', termKey: 'wait.ped' }, { reader: 'rule', termKey: 'wait.specific' }], dropped: {} });
+  pipeline.check = (candidate, context) => ({ row: { ...rowFor({ reader: candidate.reader, fssVersionId: context.fssVersionId, documentSha: context.document.sha256 }), term_key: candidate.termKey } });
+  const w = await world(t, { pipeline });
+  const original = ProductTermRepository.prototype.recordReads;
+  let writes = 0;
+  ProductTermRepository.prototype.recordReads = async function patched(args) {
+    writes += 1;
+    if (writes === 2) throw Object.assign(new Error('connection lost'), { code: 'XX000' });
+    return original.call(this, args);
+  };
+  try {
+    const first = await queueAndRun(w);
+    assert.equal(first.error?.code, 'XX000');
+  } finally { ProductTermRepository.prototype.recordReads = original; }
+  assert.equal((await w.reads()).length, 0, 'the first group was rolled back with the second');
+  assert.equal(await w.markerRow(), null);
+  const retry = await queueAndRun(w);
+  assert.equal(retry.result.outcome, 'stored', 'the retry does not see model rows of a half write');
+  assert.deepEqual(sortedReaders(await w.current()), ['model_a', 'model_b', 'rule', 'rule']);
+});
+
+test('review M3a: a dead-lettered job is not queued again by the next pull', opts, async t => {
+  const w = await world(t);
+  assert.equal((await w.service.queueFor({ holding: w.holding })).queued, 1);
+  const job = await w.services.jobQueue.claim({ workerId: 'worker-ptr', kinds: [PRODUCT_TERMS_READ_JOB_KIND] });
+  await w.services.jobQueue.fail({ id: job.id, workerId: 'worker-ptr', attempt: job.attempt, errorCode: 'JOB_FAILED', retryable: false });
+  assert.equal((await w.jobs())[0].status, 'dead');
+  assert.deepEqual(await w.service.queueFor({ holding: w.holding }), { outcome: 'already_read', queued: 0 });
+  assert.equal((await w.jobs()).length, 1, 'no second job for the dead document');
+});
+
+test('review M3b: the plan is compared with what is left of today, so a document is not started on an almost spent budget', opts, async t => {
+  const w = await world(t);
+  const day = new Date().toISOString().slice(0, 10);
+  const scope = `chat.${sha256Hex('product_terms_read').slice(0, 32)}.${day}`;
+  await w.handle.pool.query('INSERT INTO model_budget_scopes (scope, spent_micro_usd) VALUES ($1, $2)', [scope, 995_000]);
+  // Default cap 1.00 leaves 0.005; two planned calls at 0.01 do not fit, although they fit the whole cap.
+  const { result } = await queueAndRun(w);
+  assert.equal(result.outcome, 'over_budget');
+  assert.equal(w.gateway.calls.length, 0);
+  assert.equal(await w.markerRow(), null);
+  assert.deepEqual(sortedReaders(await w.current()), ['rule']);
+});
+
+test('review minor: model_b windows are not counted twice in the pre-flight (plan already holds both key lists)', opts, async t => {
+  // Real plan on the one-page fixture: 1 model_a chunk + 2 model_b chunks (b1.1, b1.2) = 3 calls x 0.1 = 0.3, under a 0.35 cap. With "2 *" it was 5 calls.
+  const w = await world(t, { pipeline: null, env: { PRODUCT_TERMS_DAILY_BUDGET_USD: '0.35' }, gateway: stubGateway({ worst: 0.1 }) });
+  const { result } = await queueAndRun(w);
+  assert.equal(result.outcome, 'stored');
+  assert.equal(w.gateway.calls.length, 3);
+});
+
+test('review minor: a page too long to split is counted as page_unsplittable in the run counts', opts, async t => {
+  const w = await world(t, { pipeline: null, pack: packFor([{ sha: SHA, text: 'x'.repeat(16_000) }]) });
+  const { result, error } = await queueAndRun(w);
+  assert.equal(error, undefined);
+  assert.equal(result.counts.dropped.page_unsplittable, 1);
+});
+
+test('review minor: PRODUCT_TERMS_DAILY_BUDGET_USD is capped at 10', () => {
+  assert.equal(productTermsDailyBudgetUsd({ PRODUCT_TERMS_DAILY_BUDGET_USD: '100' }), 10);
+  assert.equal(productTermsDailyBudgetUsd({ PRODUCT_TERMS_DAILY_BUDGET_USD: '5' }), 5);
+  assert.equal(productTermsDailyBudgetUsd({ PRODUCT_TERMS_DAILY_BUDGET_USD: '0' }), 1);
+  assert.equal(productTermsDailyBudgetUsd({}), 1);
 });
 
 test('logger: the four product_terms_read events are expected (info), the queue failure stays a warning', () => {

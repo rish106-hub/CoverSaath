@@ -32,11 +32,11 @@ export const PRODUCT_TERMS_READ_MAX_ATTEMPTS = 3;
 export const PRODUCT_READ_LIMITS = Object.freeze({ maxInputBytes: 48_000, maxOutputTokens: 8_192, timeoutMs: 120_000, maxConcurrentCalls: 2, queueTimeoutMs: 30_000 });
 
 // The production readers behind the pipeline port (TPR S1, W3 B2). The adapter only maps the port to the B2 exports; `fragments` hands the reader just the
-// page number and text so no other pack field reaches a model input.
+// page number and text so no other pack field reaches a model input. It answers { fragments, dropped } (a stub may answer the fragments array alone).
 export const PRODUCT_READ_PIPELINE = Object.freeze({
   strip: stripInstructionLines,
   rule: readRuleTerms,
-  fragments: pages => fragmentPages(pages.map(page => ({ pageNumber: page.pageNumber, text: page.text }))).fragments,
+  fragments: pages => fragmentPages(pages.map(page => ({ pageNumber: page.pageNumber, text: page.text }))),
   plan: chunksFor,
   readModel: readModelTerms,
   check: checkRow,
@@ -45,6 +45,8 @@ export const PRODUCT_READ_PIPELINE = Object.freeze({
 
 const MARKER_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 const DEFAULT_DAILY_BUDGET_USD = 1;
+// WHY: a typo such as 100 for 1.00 must not lift the daily cap by two orders of magnitude.
+const MAX_DAILY_BUDGET_USD = 10;
 // WHY: when the gateway cannot report a reservation the pre-flight must not assume the call is free.
 const FALLBACK_WORST_RESERVATION_USD = 0.5;
 const SHA256 = /^[0-9a-f]{64}$/;
@@ -63,10 +65,10 @@ const sha256Hex = text => createHash('sha256').update(text, 'utf8').digest('hex'
 
 export const productTermsReadEnabled = (env = process.env) => env?.PRODUCT_TERMS_READ_ENABLED === 'true';
 
-/** PRODUCT_TERMS_DAILY_BUDGET_USD: a number above 0, else 1.00. The owner confirms the number before any flag flip. */
+/** PRODUCT_TERMS_DAILY_BUDGET_USD: a number above 0 (at most 10), else 1.00. The owner confirms the number before any flag flip. */
 export function productTermsDailyBudgetUsd(env = process.env) {
   const value = Number(env?.PRODUCT_TERMS_DAILY_BUDGET_USD);
-  return Number.isFinite(value) && value > 0 ? value : DEFAULT_DAILY_BUDGET_USD;
+  return Number.isFinite(value) && value > 0 ? Math.min(value, MAX_DAILY_BUDGET_USD) : DEFAULT_DAILY_BUDGET_USD;
 }
 
 export const productTermsReadDedupeKey = ({ versionId, documentSha }) => `ptr.${sha256Hex(`${versionId}\n${documentSha}\n${TERM_CATALOGUE_VERSION}`)}`;
@@ -90,11 +92,12 @@ function addDropped(counts, dropped, amount = 1) {
 }
 
 export function createProductTermsReadService({
-  env = process.env, fssHandoffs, referenceCache, jobQueue, repository, readPack, gateway = null, providerConsent, pipeline = PRODUCT_READ_PIPELINE, onEvent = () => {},
+  env = process.env, fssHandoffs, referenceCache, jobQueue, repository, readPack, gateway = null, providerConsent, pipeline = PRODUCT_READ_PIPELINE, budgetLeftUsd = null, onEvent = () => {},
 } = {}) {
   if (!fssHandoffs || !referenceCache || !jobQueue || !repository || !providerConsent || typeof readPack !== 'function') {
     throw new TypeError('createProductTermsReadService needs the handoff repository, the reference cache, the job queue, the term repository, the consent reader and a pack reader.');
   }
+  if (typeof repository.transaction !== 'function') throw new TypeError('The term repository must offer transaction(fn): the groups of one document are written together.');
   const enabled = () => productTermsReadEnabled(env);
   const emit = (type, outcome) => { try { onEvent({ type, outcome }); } catch { /* telemetry must not affect a job */ } };
 
@@ -109,6 +112,14 @@ export function createProductTermsReadService({
     }
     return { grantId, provider };
   };
+
+  // What is left of today's product budget (USD), never more than the cap. `budgetLeftUsd` (the composition root's day scope) is optional: without it the whole cap counts.
+  async function budgetLeft() {
+    const cap = productTermsDailyBudgetUsd(env);
+    if (typeof budgetLeftUsd !== 'function') return cap;
+    const left = Number(await budgetLeftUsd());
+    return Number.isFinite(left) ? Math.min(cap, Math.max(0, left)) : cap;
+  }
 
   async function readMarker(key) {
     const row = await referenceCache.get(key);
@@ -133,11 +144,14 @@ export function createProductTermsReadService({
     let queued = 0;
     for (const documentSha of shas) {
       if (await readMarker(productTermsReadMarkerKey({ versionId: link.versionId, documentSha }))) continue;
-      // WHY: the dedupe key covers a queued or running job only; the marker above covers a finished one.
+      // WHY: the dedupe key covers a queued or running job only, and the marker above a finished one. A dead-lettered job (all attempts used) has neither, so
+      // every pull would pay for it again: it counts as done for as long as a marker would.
+      const dedupeKey = productTermsReadDedupeKey({ versionId: link.versionId, documentSha });
+      if (typeof jobQueue.deadSince === 'function' && await jobQueue.deadSince(dedupeKey, new Date(Date.now() - MARKER_TTL_MS).toISOString())) continue;
       await jobQueue.enqueue({
         kind: PRODUCT_TERMS_READ_JOB_KIND, householdId: holding.householdId, documentId: null,
         payload: { holdingId: holding.id, versionId: link.versionId, documentSha },
-        dedupeKey: productTermsReadDedupeKey({ versionId: link.versionId, documentSha }), maxAttempts: PRODUCT_TERMS_READ_MAX_ATTEMPTS,
+        dedupeKey, maxAttempts: PRODUCT_TERMS_READ_MAX_ATTEMPTS,
       });
       queued += 1;
     }
@@ -224,15 +238,26 @@ export function createProductTermsReadService({
     if (truncated) modelsOn = false;
     const providersUsed = new Set();
 
+    let fragments = [];
     if (modelsOn) {
-      const fragments = await pipeline.fragments(pages);
+      const split = await pipeline.fragments(pages);
+      fragments = Array.isArray(split) ? split : split?.fragments ?? [];
+      if (!Array.isArray(split)) addDropped(counts, split?.dropped);
       const worstOf = task => {
         const value = Number(gateway.worstReservationUsd?.(task));
         return Number.isFinite(value) ? value : FALLBACK_WORST_RESERVATION_USD;
       };
-      const planned = (await pipeline.plan('model_a', fragments)).length + 2 * (await pipeline.plan('model_b', fragments)).length;
-      if (planned * Math.max(worstOf(PRODUCT_TERMS_READ_A_TASK), worstOf(PRODUCT_TERMS_READ_B_TASK)) > productTermsDailyBudgetUsd(env)) return finish('over_budget');
+      // WHY: plan('model_b') already holds both key-list passes of every window (chunks b<k>.1 and b<k>.2), so each planned chunk is one call.
+      // The plan is compared with what is left of today's budget, so a document is not started when a stop would throw its paid model_a rows away.
+      const planned = (await pipeline.plan('model_a', fragments)).length + (await pipeline.plan('model_b', fragments)).length;
+      if (planned * Math.max(worstOf(PRODUCT_TERMS_READ_A_TASK), worstOf(PRODUCT_TERMS_READ_B_TASK)) > await budgetLeft()) {
+        // The free rule rows are still written below; no call is made and no marker is set.
+        degraded = 'over_budget';
+        modelsOn = false;
+      }
+    }
 
+    if (modelsOn) {
       let stopCode = null;
       const call = async (task, input) => {
         let result;
@@ -264,8 +289,12 @@ export function createProductTermsReadService({
           // A budget or consent stop ends the model path; any other failure is retried by the queue.
           if (!stopOutcome(stopCode) && !stopOutcome(error?.code)) throw error;
         }
-        degraded = stopOutcome(stopCode) ?? stopOutcome(typeof read?.stopped === 'string' ? read.stopped : null);
+        const stopped = typeof read?.stopped === 'string' ? read.stopped : null;
+        degraded = stopOutcome(stopCode) ?? stopOutcome(stopped);
         if (degraded) break;
+        // WHY: the reader returns a provider failure, an abort or an input limit as `stopped` instead of throwing. Such a read is half done: it must not be stored
+        // or marked. Nothing is written yet, so the queue retries the whole document.
+        if (stopped) throw Object.assign(new Error('The model read stopped before the document was read.'), { code: 'PRODUCT_TERMS_READ_INCOMPLETE', retryable: true });
         addDropped(counts, read?.dropped);
         await checkAll(read?.candidates, modelRows[reader]);
       }
@@ -288,23 +317,27 @@ export function createProductTermsReadService({
     // Write rule (W3 spec 10): per read group, existing readers E (the snapshot) against the new readers N.
     //   E empty            -> recordReads        E strictly inside N -> replaceReads (a rule-only run, then a models-on run)
     //   E equals N         -> recordReads (a repeat is fine)         anything else -> keep E, count a conflict
+    // WHY: one transaction for the whole document. A failure half way rolls every group back, so a retry never meets model rows of a half-written read
+    // (which would answer already_read and mark the document done). A group refused as changed is a savepoint inside it and costs only that group.
     const batch = `ptr-${job.id ?? 'run'}`.slice(0, 100);
-    for (const group of agreed?.groups ?? []) {
-      counts.groups += 1;
-      if (truncated) { counts.writeConflicts += 1; continue; }
-      const existing = existingReaders(group.termKey);
-      const incoming = new Set(group.rows.map(row => row.reader));
-      try {
-        if (existing.size === 0 || sameSet(existing, incoming)) await repository.recordReads({ rows: group.rows, batch });
-        else if (strictSubset(existing, incoming)) await repository.replaceReads({ rows: group.rows, batch });
-        else counts.writeConflicts += 1;
-      } catch (error) {
-        if (error?.code !== 'PRODUCT_TERMS_INVALID') throw error;
-        if (error.reason === 'group_changed' || error.reason === 'late_reader') { counts.writeConflicts += 1; continue; }
-        // Any other refusal means a reader built a row the catalogue does not accept: retrying cannot change that.
-        throw Object.assign(error, { retryable: false });
+    await repository.transaction(async () => {
+      for (const group of agreed?.groups ?? []) {
+        counts.groups += 1;
+        if (truncated) { counts.writeConflicts += 1; continue; }
+        const existing = existingReaders(group.termKey);
+        const incoming = new Set(group.rows.map(row => row.reader));
+        try {
+          if (existing.size === 0 || sameSet(existing, incoming)) await repository.recordReads({ rows: group.rows, batch });
+          else if (strictSubset(existing, incoming)) await repository.replaceReads({ rows: group.rows, batch });
+          else counts.writeConflicts += 1;
+        } catch (error) {
+          if (error?.code !== 'PRODUCT_TERMS_INVALID') throw error;
+          if (error.reason === 'group_changed' || error.reason === 'late_reader') { counts.writeConflicts += 1; continue; }
+          // Any other refusal means a reader built a row the catalogue does not accept: retrying cannot change that.
+          throw Object.assign(error, { retryable: false });
+        }
       }
-    }
+    });
 
     if (degraded) return finish(degraded);
     // A truncated read set wrote nothing: no marker, so the document is read again when the set is readable.
