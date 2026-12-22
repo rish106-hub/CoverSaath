@@ -156,3 +156,17 @@ A FAIL means behaviour changed: report, do not treat as regression.
 ## Counts
 
 Rows per group: D 50, R 30, C 7 (C06 is covered by D42), X 5, G 7, V 5, U 3. Total 106 rows.
+
+## Calibration rows (design section I, added before the build)
+
+| id | input | expected | command |
+| --- | --- | --- | --- |
+| D51 | `q 40 690 21.2 30 re W n BT /F1 10 Tf 40 700 Td (ABCD) Tj ET Q` | established, text `ABC` (the D is under 15% inside the clip and is dropped) | `node --test tests/pdf-text-hidden.test.mjs` |
+| D52 | visible line, then `BT 0.91 g /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET` | unestablished, `text_low_contrast` | `node --test tests/pdf-text-hidden.test.mjs` |
+| D53 | text, then `1 g 38 695 130 20 re f` | unestablished, `text_covered` | `node --test tests/pdf-text-hidden.test.mjs` |
+| R27 | `q 40 690 71.68 30 re W* n BT /F1 10 Tf 40 700 Td (Commencement) Tj ET Q` | established, text `Commencement` | `node --test tests/pdf-text-hidden.test.mjs` |
+| R28 | `q 44 690 300 30 re W n BT /F1 11 Tf 40 700 Td (The Restoration) Tj ET Q` | established, text `The Restoration` | `node --test tests/pdf-text-hidden.test.mjs` |
+| R29 | `BT 0 0 0 0.1 k /F1 10 Tf 40 700 Td (Faint tint label) Tj ET` | established, text `Faint tint label` | `node --test tests/pdf-text-hidden.test.mjs` |
+| R30 | `BT 0 g /F1 10 Tf 40 700 Td (frequencies) Tj ET 0 g 83.7 690 0.4 40 re f` | established, text `frequencies` | `node --test tests/pdf-text-hidden.test.mjs` |
+
+Total with calibration rows: 113.
