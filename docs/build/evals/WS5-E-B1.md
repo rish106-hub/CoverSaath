@@ -170,3 +170,18 @@ Rows per group: D 50, R 30, C 7 (C06 is covered by D42), X 5, G 7, V 5, U 3. Tot
 | R30 | `BT 0 g /F1 10 Tf 40 700 Td (frequencies) Tj ET 0 g 83.7 690 0.4 40 re f` | established, text `frequencies` | `node --test tests/pdf-text-hidden.test.mjs` |
 
 Total with calibration rows: 113.
+
+## Fix round 1 rows (from the Opus review, added before the fix)
+
+| id | input | expected | command |
+| --- | --- | --- | --- |
+| L01, L04, L05, L06, L07, L12, L28, L29, L30, L33, L34, L35, L41, L42, L45, L46, L47 | an operator with the wrong operand count or type, or a non-finite or over-1e9 number (`0 1 g`, 7-number `cm` or `Tm`, `40 700 5000 Td`, `100 1 Tz`, `0 80 Tc`, 5-number `re`, `0.1 30 w`, `0 3 Tr`, `0 1 1 1 rg`, `/G0 /G1 gs`, two-name `cs`, two strings in `Tj`, two arrays in `TJ`, 400-digit `g`, infinite `Tf` or `Tz`) | unestablished, `content_malformed` | `node --test tests/pdf-text-hidden.test.mjs` |
+| L43 | image backdrop, then `1 g g` (no operand) before text | unestablished | `node --test tests/pdf-text-hidden.test.mjs` |
+| L08 | two adjacent white rects that together cover every glyph, split at 60% of each glyph | unestablished, `text_covered` | `node --test tests/pdf-text-hidden.test.mjs` |
+| L09, L10, L26 | Highlight, Underline or Link annotation with an opaque white appearance over the text | unestablished, `text_covered` | `node --test tests/pdf-text-hidden.test.mjs` |
+| R31 | Highlight annotation, yellow appearance under `BM /Multiply`, over black text | established, text read | `node --test tests/pdf-text-hidden.test.mjs` |
+| L32 | text inside a Form XObject with no BBox | unestablished, `content_malformed` | `node --test tests/pdf-text-hidden.test.mjs` |
+| S5 | more than `maxPageChars` glyphs, most of them off the page | unestablished, `page_text_too_large` (as on origin/main) | `node --test tests/pdf-text-hidden.test.mjs` |
+| S1b, S2, S3, S4b, S6 | huge MediaBox with one fill; 99k page fills; 99k-point clip or fill with many glyphs; Type0 `W` with 300k repeats | each ends in under 3,000 ms with the page unestablished, run with a 256 MB heap | `node --max-old-space-size=256 --test tests/pdf-text-hidden.test.mjs` |
+| G8 | G1-shaped PDF through the real gate child | `undetermined` | `node --test tests/pdf-sanitise-gate.test.mjs` |
+| N1 | a glyph whose computed contrast is NaN | page unestablished | `node --test tests/pdf-text-hidden.test.mjs` |
