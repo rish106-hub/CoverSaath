@@ -12,3 +12,4 @@ export * from './voice-intake.js';
 export * from './insight-status.js';
 export * from './user-data.js';
 export * from './answer-card.js';
+export * from './policy-compare-card.js';

@@ -172,7 +172,7 @@ test('S10: no shadow event carries a question word or a long number', async () =
   }
 });
 
-test('S11: chat-v1-service.js differs from its base only by the import, the parameter and the two hook inserts', t => {
+test('S11: chat-v1-service.js differs from its base only by the record and card shadow imports, parameters and hook inserts', t => {
   const repoRoot = fileURLToPath(new URL('..', import.meta.url));
   const git = (...args) => execFileSync('git', args, { cwd: repoRoot, encoding: 'utf8' });
   const file = 'src/backend/services/chat-v1-service.js';
@@ -193,6 +193,6 @@ test('S11: chat-v1-service.js differs from its base only by the import, the para
     assert.match(removed[0], /^-export function createChatV1Service\(\{/);
     assert.equal(added.filter(line => line.includes('recordInputs = null')).length, 1);
   }
-  const hookLines = added.filter(line => /recordInputs = null|beginRecordShadow|finishRecordShadow|Shadow hook/.test(line));
+  const hookLines = added.filter(line => /recordInputs = null|beginRecordShadow|finishRecordShadow|Shadow hook|cardInputs = null|beginCardShadow|finishCardShadow/.test(line));
   assert.equal(hookLines.length, added.length, 'every added line belongs to the shadow hook');
 });
