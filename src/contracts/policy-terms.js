@@ -302,16 +302,23 @@ const TERM_KEY_TO_GROUP = new Map(Object.entries(TERM_GROUPS).flatMap(([group, k
 const TERM_KEY_TO_FAMILY = new Map(Object.entries(TERM_FAMILIES).flatMap(([name, keys]) => keys.map(key => [key, name])));
 const EXCL_SCOPE = /^excl(0[4-9]|1[0-8])$/;
 
-export const isTermKey = key => typeof key === 'string' && TERM_KEY_SET.has(key);
-export const termFamilyOf = termKey => (isTermKey(termKey) ? TERM_KEY_TO_FAMILY.get(termKey) : null);
+const isKnownTermKey = key => typeof key === 'string' && TERM_KEY_SET.has(key);
+// Every exported function is wrapped so hostile input (throwing getters, proxies) can never throw out of the contract.
+const neverThrow = (inner, onError) => (...args) => {
+  try { return inner(...args); } catch { return typeof onError === 'function' ? onError() : onError; }
+};
+export const isTermKey = neverThrow(isKnownTermKey, false);
+export const termFamilyOf = neverThrow(termKey => (isKnownTermKey(termKey) ? TERM_KEY_TO_FAMILY.get(termKey) : null), null);
 
 // Fact key + scope key -> { family, termKey }. `family` always equals FACT_KEY_TO_TERM_FAMILY[factKey]; `termKey` is a key of that
 // family or null. Excl01 to Excl03 never resolve to an exclusion key: waits come only from the waiting_* fact keys.
-export function termKeyFor(factKey, scopeKey = '') {
+function resolveTermKey(factKey, scopeKey) {
   if (typeof factKey !== 'string' || !Object.hasOwn(FACT_KEY_TO_TERM_FAMILY, factKey)) return null;
   const familyName = FACT_KEY_TO_TERM_FAMILY[factKey];
-  const scope = typeof scopeKey === 'string' ? scopeKey : '';
   const result = termKey => ({ family: familyName, termKey });
+  // A scope that is neither undefined nor a string cannot name a term.
+  if (scopeKey !== undefined && typeof scopeKey !== 'string') return result(null);
+  const scope = scopeKey ?? '';
   if (NON_TERM_FAMILIES.includes(familyName)) return result(null);
   if (factKey === 'waiting_specific') {
     if (scope === '' || scope === 'specific_diseases') return result('wait.specific');
@@ -332,6 +339,8 @@ export function termKeyFor(factKey, scopeKey = '') {
   return result(TERM_FAMILIES[familyName]?.length === 1 ? TERM_FAMILIES[familyName][0] : null);
 }
 
+export const termKeyFor = neverThrow(resolveTermKey, null);
+
 // ---- validators (pure, never throw) ----------------------------------------------------------------------------------------
 
 const isPlainObject = value => {
@@ -339,7 +348,8 @@ const isPlainObject = value => {
   const proto = Object.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
 };
-const isInt = value => Number.isInteger(value);
+// -0 is rejected everywhere: it prints as 0 but is a different value to compare and store.
+const isInt = value => Number.isInteger(value) && !Object.is(value, -0);
 const inRange = (value, min, max) => isInt(value) && value >= min && value <= max;
 const SHA256 = /^[0-9a-f]{64}$/;
 
@@ -358,7 +368,7 @@ const checkExactKeys = (object, allowed, codes) => {
 
 const VALUE_N_LIMITS = { percent_of_si: [0, 10000], percent_of_claim: [0, 10000], days: [0, 3650], months: [0, 120], count: [0, 1000] };
 
-export function validateTermValue(value) {
+function checkTermValue(value) {
   const codes = new Set();
   if (!isPlainObject(value)) return outcome(codes.add('BAD_VALUE'));
   checkExactKeys(value, ['kind', 'n', 'unit', 'per'], codes);
@@ -372,7 +382,7 @@ export function validateTermValue(value) {
       if (per !== null) codes.add('BAD_VALUE_PER');
     } else {
       const limits = VALUE_N_LIMITS[kind];
-      const nOk = kind === 'amount' ? Number.isSafeInteger(n) && n >= 0 : inRange(n, limits[0], limits[1]);
+      const nOk = kind === 'amount' ? Number.isSafeInteger(n) && !Object.is(n, -0) && n >= 0 : inRange(n, limits[0], limits[1]);
       if (!nOk) codes.add('BAD_VALUE_N');
       if (per !== null && !TERM_VALUE.per.includes(per)) codes.add('BAD_VALUE_PER');
     }
@@ -391,7 +401,7 @@ const validBand = (band, minKey, maxKey, ceiling) => {
   if (!boundOk(min) || !boundOk(max) || (min === null && max === null)) return false;
   return min === null || max === null || min <= max;
 };
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/;
+const CONTROL_CHARS = /[\p{Cc}\p{Cf}]/u;
 const CONDITION_CHECKS = {
   plan_variant: value => typeof value === 'string' && value === value.trim() && value.length >= 1 && value.length <= 60 && !CONTROL_CHARS.test(value),
   si_band: value => validBand(value, 'min_paise', 'max_paise', Number.MAX_SAFE_INTEGER),
@@ -401,7 +411,7 @@ const CONDITION_CHECKS = {
   addon_required: value => typeof value === 'string' && /^[a-z0-9_]{1,60}$/.test(value),
 };
 
-export function validateTermConditions(conditions) {
+function checkTermConditions(conditions) {
   const codes = new Set();
   if (!isPlainObject(conditions)) return outcome(codes.add('BAD_CONDITION_VALUE'));
   for (const [name, value] of Object.entries(conditions)) {
@@ -411,7 +421,8 @@ export function validateTermConditions(conditions) {
   return outcome(codes);
 }
 
-export function validateProvenance(provenance) {
+// Lengths and offsets are counted in Unicode code points, the way PostgreSQL length() counts: char_start and char_end are code point offsets into the page text.
+function checkProvenance(provenance) {
   const codes = new Set();
   if (!isPlainObject(provenance)) return outcome(codes.add('BAD_PROVENANCE'));
   checkExactKeys(provenance, TERM_PROVENANCE.keys, codes);
@@ -420,17 +431,18 @@ export function validateProvenance(provenance) {
   if (typeof documentSha !== 'string' || !SHA256.test(documentSha)) codes.add('BAD_SHA');
   if (typeof pageSha !== 'string' || !SHA256.test(pageSha)) codes.add('BAD_SHA');
   if (!isInt(pageNumber) || pageNumber <= 0) codes.add('BAD_PAGE');
-  const quoteOk = typeof quote === 'string' && quote.length >= TERM_PROVENANCE.quoteMin && quote.length <= TERM_PROVENANCE.quoteMax;
+  const quoteLength = typeof quote === 'string' ? [...quote].length : -1;
+  const quoteOk = quoteLength >= TERM_PROVENANCE.quoteMin && quoteLength <= TERM_PROVENANCE.quoteMax;
   if (!quoteOk) codes.add('BAD_QUOTE');
   // The span is judged against the quote only when the quote itself is valid, so one fault reports one code.
   if (!isInt(charStart) || charStart < 0 || !isInt(charEnd)) codes.add('BAD_SPAN');
-  else if (quoteOk && charEnd - charStart !== quote.length) codes.add('BAD_SPAN');
+  else if (quoteOk && charEnd - charStart !== quoteLength) codes.add('BAD_SPAN');
   return outcome(codes);
 }
 
 const READ_KEYS = ['term_key', 'status', 'trust', 'reader', 'agree_count', 'guard_flags', 'value', 'conditions', 'provenance'];
 
-export function validateTermRead(row) {
+function checkTermRead(row) {
   const codes = new Set();
   if (!isPlainObject(row)) return outcome(codes.add('MISSING_FIELD'));
   checkExactKeys(row, READ_KEYS, codes);
@@ -455,13 +467,13 @@ export function validateTermRead(row) {
   }
 
   let valueResult = null;
-  if (present('value')) { valueResult = validateTermValue(row.value); absorb(valueResult); }
-  if (present('conditions')) absorb(validateTermConditions(row.conditions));
-  if (present('provenance')) absorb(validateProvenance(row.provenance));
+  if (present('value')) { valueResult = checkTermValue(row.value); absorb(valueResult); }
+  if (present('conditions')) absorb(checkTermConditions(row.conditions));
+  if (present('provenance')) absorb(checkProvenance(row.provenance));
 
-  if (present('term_key') && !isTermKey(row.term_key)) codes.add('UNKNOWN_TERM_KEY');
+  if (present('term_key') && !isKnownTermKey(row.term_key)) codes.add('UNKNOWN_TERM_KEY');
   if (present('status') && !TERM_STATUS.includes(row.status)) codes.add('BAD_STATUS');
-  if (isTermKey(row.term_key) && TERM_STATUS.includes(row.status)) {
+  if (isKnownTermKey(row.term_key) && TERM_STATUS.includes(row.status)) {
     const rule = TERM_STATUS_BY_GROUP[TERM_KEY_TO_GROUP.get(row.term_key)][row.status];
     if (!rule) codes.add('STATUS_GROUP_MISMATCH');
     else {
@@ -476,3 +488,8 @@ export function validateTermRead(row) {
   }
   return outcome(codes);
 }
+
+export const validateTermValue = neverThrow(checkTermValue, () => ({ ok: false, errors: ['BAD_VALUE'] }));
+export const validateTermConditions = neverThrow(checkTermConditions, () => ({ ok: false, errors: ['BAD_CONDITION_VALUE'] }));
+export const validateProvenance = neverThrow(checkProvenance, () => ({ ok: false, errors: ['BAD_PROVENANCE'] }));
+export const validateTermRead = neverThrow(checkTermRead, () => ({ ok: false, errors: ['MISSING_FIELD'] }));

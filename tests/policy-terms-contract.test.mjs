@@ -204,6 +204,8 @@ test('T9 waiting_specific scopes resolve to the list wait and each condition wai
 
 test('T10 an unlisted waiting_specific scope has a family and no term key', () => {
   assert.deepEqual(termKeyFor('waiting_specific', 'hernia_and_hydrocele'), { family: 'wait.specific', termKey: null });
+  assert.deepEqual(termKeyFor('waiting_specific', 42), { family: 'wait.specific', termKey: null });
+  assert.deepEqual(termKeyFor('waiting_specific', null), { family: 'wait.specific', termKey: null });
 });
 
 test('T11 sub_limit resolves a treatment word to its category and drops maternity', () => {
@@ -232,6 +234,11 @@ test('T14 drift: category ids, listed-wait conditions and chronic ids still line
   for (const [word, category] of Object.entries(terms.SUBLIMIT_WORD_TO_CATEGORY)) {
     assert.ok(TREATMENT_CATEGORY[category].some(printed => printed.replace(/ /g, '_') === word), `${word} is not a ${category} word`);
   }
+  for (const category of SUBLIMIT_CATEGORIES) {
+    for (const printed of TREATMENT_CATEGORY[category]) {
+      assert.equal(terms.SUBLIMIT_WORD_TO_CATEGORY[printed.replace(/ /g, '_')], category, `${printed} missing from SUBLIMIT_WORD_TO_CATEGORY`);
+    }
+  }
   for (const question of ['cataract', 'hernia', 'knee replacement', 'hysterectomy', 'piles', 'tonsil']) {
     assert.notEqual(askedListedCondition(question), null, question);
   }
@@ -251,6 +258,7 @@ test('T16 bad value shapes report one code each', () => {
   assert.deepEqual(errorsOf(validateTermValue({ kind: 'amount', n: 100, unit: 'rupees', per: null })), ['BAD_VALUE_UNIT']);
   assert.deepEqual(errorsOf(validateTermValue({ kind: 'amount', n: -1, unit: 'paise', per: null })), ['BAD_VALUE_N']);
   assert.deepEqual(errorsOf(validateTermValue({ kind: 'amount', n: 1.5, unit: 'paise', per: null })), ['BAD_VALUE_N']);
+  assert.deepEqual(errorsOf(validateTermValue({ kind: 'days', n: -0, unit: 'days', per: null })), ['BAD_VALUE_N']);
   assert.deepEqual(errorsOf(validateTermValue({ kind: 'percent', n: 10, unit: 'basis_points', per: null })), ['BAD_VALUE_KIND']);
   assert.deepEqual(errorsOf(validateTermValue({ kind: 'enum', n: 1, unit: 'enum', per: null })), ['BAD_VALUE_KIND']);
   assert.deepEqual(errorsOf(validateTermValue({ kind: 'percent_of_si', n: 10001, unit: 'basis_points', per: null })), ['BAD_VALUE_N']);
@@ -276,6 +284,9 @@ test('T18 bad conditions report their code', () => {
   assert.deepEqual(errorsOf(validateTermConditions({ si_band: { min_paise: 10, max_paise: 5 } })), ['BAD_CONDITION_VALUE']);
   assert.deepEqual(errorsOf(validateTermConditions({ age_band: { min_years: 0, max_years: 121 } })), ['BAD_CONDITION_VALUE']);
   assert.deepEqual(errorsOf(validateTermConditions({ plan_variant: ' Gold' })), ['BAD_CONDITION_VALUE']);
+  assert.deepEqual(errorsOf(validateTermConditions({ plan_variant: 'Gold\u0085Plus' })), ['BAD_CONDITION_VALUE']);
+  assert.deepEqual(errorsOf(validateTermConditions({ plan_variant: 'Gold\u202ePlus' })), ['BAD_CONDITION_VALUE']);
+  assert.deepEqual(errorsOf(validateTermConditions({ age_band: { min_years: -0, max_years: 10 } })), ['BAD_CONDITION_VALUE']);
   assert.deepEqual(errorsOf(validateTermConditions({ zone: 'a'.repeat(21) })), ['BAD_CONDITION_VALUE']);
   assert.deepEqual(errorsOf(validateTermConditions({ addon_required: 'Has Space' })), ['BAD_CONDITION_VALUE']);
 });
@@ -283,9 +294,12 @@ test('T18 bad conditions report their code', () => {
 test('T19 valid provenance passes', () => {
   assert.equal('Room rent: 1% of SI'.length, 19);
   assert.deepEqual(validateProvenance(validProvenance()), { ok: true });
+  assert.deepEqual(validateProvenance(validProvenance({ quote: '😀'.repeat(150), char_start: 0, char_end: 150 })), { ok: true });
 });
 
 test('T20 bad provenance reports one code each', () => {
+  assert.deepEqual(errorsOf(validateProvenance(validProvenance({ quote: '😀'.repeat(6) + 'a', char_end: 17 }))), ['BAD_QUOTE']);
+  assert.deepEqual(errorsOf(validateProvenance(validProvenance({ char_start: -0, char_end: 19 }))), ['BAD_SPAN']);
   assert.deepEqual(errorsOf(validateProvenance(validProvenance({ quote: 'x'.repeat(11), char_end: 21 }))), ['BAD_QUOTE']);
   assert.deepEqual(errorsOf(validateProvenance(validProvenance({ quote: 'x'.repeat(201), char_end: 211 }))), ['BAD_QUOTE']);
   assert.deepEqual(errorsOf(validateProvenance(validProvenance({ char_end: 30 }))), ['BAD_SPAN']);
@@ -359,4 +373,15 @@ test('T30 every validator rejects null, a string and an array without throwing',
   }
   assert.equal(isTermKey(null), false);
   assert.equal(termFamilyOf('x'), null);
+  const throwing = new Proxy({}, { get() { throw new Error('hostile getter'); }, getPrototypeOf() { throw 1; }, ownKeys() { throw 1; } });
+  const getterObject = { get kind() { throw new Error('boom'); }, get quote() { throw new Error('boom'); }, get term_key() { throw new Error('boom'); }, get plan_variant() { throw new Error('boom'); } };
+  for (const validator of [validateTermValue, validateTermConditions, validateProvenance, validateTermRead]) {
+    for (const input of [getterObject, throwing, new Proxy({}, { getPrototypeOf() { throw 1; } })]) {
+      let result;
+      assert.doesNotThrow(() => { result = validator(input); });
+      assert.equal(result.ok, false);
+    }
+  }
+  assert.doesNotThrow(() => { assert.equal(isTermKey(throwing), false); assert.equal(termFamilyOf(throwing), null); });
+  assert.doesNotThrow(() => { assert.equal(termKeyFor(throwing), null); });
 });
