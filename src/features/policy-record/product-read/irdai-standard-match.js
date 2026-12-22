@@ -1,10 +1,10 @@
 // IRDAI standard exclusion match (TPR W3e). Finds insurer exclusion clauses that print the regulator's standard wording
 // (IRDAI 2019, Excl04 to Excl18) word for word, so the clause can be stored with trust 'regulator_standard' instead of a model read.
 // Why: a clause that is the regulator's own text needs no model and no human to say what it excludes; the source is the regulator.
-// Why so strict: a wrong "No, excluded" harms the buyer more than "depends". So a match is the whole clause after one closed
+// Why so strict: a wrong mark puts a false "standard exclusion" note on an answer (it never sets a verdict). So a match is the whole clause after one closed
 // normalisation, never a prefix, a part of a body or a fuzzy compare, and any sign in the document that the insurer changes,
 // waives or narrows the exclusion refuses the mark (cautious refusals are accepted).
-// FOR LEGAL REVIEW: treating regulator-standard text as a plain "excluded" answer, and the guard word lists below.
+// FOR LEGAL REVIEW: the cited "standard exclusion" note built from a match, and the guard word lists below.
 //
 // Pure: no I/O, no clock, no model call. Input is the public wording text layer (pages) and, optionally, the model rows already
 // read for the same document (a reader that disagrees refuses the mark).

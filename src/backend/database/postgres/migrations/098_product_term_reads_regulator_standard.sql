@@ -1,7 +1,7 @@
 -- Product term reads, regulator standard (TPR W3e): a fourth reader 'irdai_match' and a fourth trust 'regulator_standard' for an exclusion
 -- clause printed word for word as in the IRDAI 2019 standard text (Excl04 to Excl18). Public product wording only, still GLOBAL: no
--- household, holding, member, case or consent column. The engine may answer "No, excluded" from such a row, but only to an
--- exclusion-level question (decide rule R5 with the item guard R5n). FOR LEGAL REVIEW: regulator text as an answer.
+-- household, holding, member, case or consent column. Such a row backs only a cited "standard exclusion" note on an answer
+-- (clause, page, quote); it never sets or changes a Yes/No verdict. FOR LEGAL REVIEW: the note wording.
 -- The shape check keeps the new trust narrow: a regulator row is always status not_covered, headline, one agreeing reader, an excl.04 to
 -- excl.18 key and carries no guard flag, condition or exception; reader and trust only ever appear together.
 -- Expand-only and safe to run more than once. Constraint names are the ones PostgreSQL generated for the 096 column CHECKs.

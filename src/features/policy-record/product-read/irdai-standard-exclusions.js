@@ -5,7 +5,7 @@
 // Fetched 2026-12-22 (sha256 933fc51a9a2d749d1c69ba64df94c70696270aa585c0295e5f2d758b5fb8fe4c).
 // Transcribed from the page images and re-checked against them for W3e, keeping the regulator's own spelling and case
 // ("heath hydros", "Type2", "Treatment for, Alcoholism").
-// FOR LEGAL REVIEW: regulator text committed as an allow-list source; a match against it is treated as a plain answer.
+// FOR LEGAL REVIEW: regulator text committed as an allow-list source; a match against it backs a cited note only, never a verdict.
 //
 // Each entry: name (the printed exclusion name, '' when the guidelines print none), body (the printed sub-items in order; a
 // sub-item the guidelines print with its own enumerator starts with '• '). '{D}' is a closed slot (the guidelines' "####"
