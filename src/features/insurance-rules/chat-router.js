@@ -4,6 +4,11 @@
 
 import { ROUTER_QUESTION_MAX, ROUTER_SOURCES } from '../ai-analysis/gateway-contract.js';
 import { FAMILY_RELATION_WORDS, wholeQuestionBody } from './chat-intent.js';
+import {
+  ROUTER_FORM_ASKS, ROUTER_FORM_CONFIDENCE, ROUTER_FORM_HOLDINGS, ROUTER_FORM_ITEMS, ROUTER_FORM_KEYS, ROUTER_FORM_MEMBERS, ROUTER_FORM_SETTINGS,
+  ROUTER_FORM_TERM_KEYS_MAX,
+} from '../ai-analysis/gateway-contract.js';
+import { isTermKey } from '../../contracts/policy-terms.js';
 
 /** Fixed sentence for text that is not a health-insurance question (or tries to instruct the chat). */
 export const SCOPE_SENTENCE = 'I can answer questions about your health insurance policy: what it covers, limits, waiting periods, claims and what is in your documents. I cannot help with anything else here.';
@@ -32,6 +37,32 @@ export function readRoute(output) {
   if (sources.length === 0) return null;
   const canonical = String(output.canonical_question ?? '').normalize('NFKC').replace(PLACEHOLDER, ' ').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, ROUTER_QUESTION_MAX);
   return Object.freeze({ canonical, sources });
+}
+
+/**
+ * The optional router form as a frozen hint, or null. The model only proposes; code (policy-record/question-form.js readModelForm) decides what a hint is worth.
+ * Null unless the status is extracted_unverified and `form` is a plain object with exactly the 7 form keys, every value in its closed list and term_keys a list of
+ * 0-3 distinct known term keys. Never throws (a throwing getter or Proxy gives null). The returned value is a copy: later changes to `output` never reach it.
+ */
+export function readRouteForm(output) {
+  try {
+    if (output?.status !== 'extracted_unverified') return null;
+    const form = output.form;
+    if (form === null || typeof form !== 'object' || Array.isArray(form)) return null;
+    const prototype = Object.getPrototypeOf(form);
+    if (prototype !== Object.prototype && prototype !== null) return null;
+    const keys = Object.keys(form);
+    if (keys.length !== ROUTER_FORM_KEYS.length || !ROUTER_FORM_KEYS.every(key => keys.includes(key))) return null;
+    const { ask, term_keys: termKeys, item_category: itemCategory, member, holding, setting, confidence } = form;
+    if (!ROUTER_FORM_ASKS.includes(ask) || !ROUTER_FORM_ITEMS.includes(itemCategory) || !ROUTER_FORM_MEMBERS.includes(member)) return null;
+    if (!ROUTER_FORM_HOLDINGS.includes(holding) || !ROUTER_FORM_SETTINGS.includes(setting) || !ROUTER_FORM_CONFIDENCE.includes(confidence)) return null;
+    if (!Array.isArray(termKeys) || termKeys.length > ROUTER_FORM_TERM_KEYS_MAX || new Set(termKeys).size !== termKeys.length || !termKeys.every(key => isTermKey(key))) return null;
+    return Object.freeze({
+      ask, term_keys: Object.freeze([...termKeys]), item_category: itemCategory, member, holding, setting, confidence,
+    });
+  } catch {
+    return null;
+  }
 }
 
 // "What did I ask earlier?" in plain English: free and deterministic, so it never depends on the router flag or a model.

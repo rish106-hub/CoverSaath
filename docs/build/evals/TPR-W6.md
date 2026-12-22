@@ -317,7 +317,7 @@ G3 | `git diff $B -- src/features/insurance-rules/chat-router.js \| grep -E '^-[
 G4 | `npm run check:architecture` | exit 0 | exit 0
 G5 | `npm run eval:safety` | exit 0 | exit 0
 G6 | `git diff --check` | exit 0 | exit 0
-G7 | `node --test tests/question-form.test.mjs tests/router-form-compat.test.mjs` | exit 0 | log total is 250 tests: 220 from question-form (178 oracle + 42 X) and 30 from router-form-compat (19 RF + 11 CP); 250 pass and 0 todo; `# fail 0`; no `TEST_DATABASE_URL` line needed (no database in these files)
+G7 | `node --test tests/question-form.test.mjs tests/router-form-compat.test.mjs` | exit 0 | log total is 262 tests: 232 from question-form (178 oracle + 54 X and drift) and 30 from router-form-compat (19 RF + 11 CP); 262 pass and 0 todo; `# fail 0`; no `TEST_DATABASE_URL` line needed (no database in these files)
 
 ## Lead rulings (2026-12-22)
 

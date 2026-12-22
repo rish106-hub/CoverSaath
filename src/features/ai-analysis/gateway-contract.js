@@ -1,4 +1,5 @@
 import { TERM_CONDITION_KEYS, TERM_KEYS } from '../../contracts/policy-terms.js';
+import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 
 // Provider-routing gateway tasks: chat_answer, intent_classify, fact_extract, embed.
 // Data only: closed vocabularies, JSON output schemas and the typed-unknown builder. Validation lives in schemas.js.
@@ -61,6 +62,20 @@ export const CHAT_INTENTS = Object.freeze([
 // Where code may look for the answer. The model only names sources from this closed list; code decides whether one is possible.
 export const ROUTER_SOURCES = Object.freeze(['memory_fact', 'own_clauses', 'insurer_terms', 'holding_record', 'planner', 'history', 'out_of_scope']);
 export const ROUTER_QUESTION_MAX = 300;
+// Closed lists of the question form (TPR W6a). Data only: the router output schema does not use them yet. The one form shape is shared by the router hint
+// reader (chat-router.js readRouteForm) and the code fill (policy-record/question-form.js).
+export const ROUTER_FORM_ASKS = Object.freeze(['is_covered', 'how_much', 'waiting', 'cost_share', 'process', 'schedule_fact', 'other']);
+// Literal copy of Object.keys(TREATMENT_CATEGORY) in insurance-rules/claim-route-inputs.js plus 'other' and 'none'. insurance-rules imports this module, so a
+// shared import would risk a cycle; tests/question-form.test.mjs pins the copy.
+export const ROUTER_FORM_ITEMS = Object.freeze(['cardiac', 'joint_replacement', 'orthopaedic', 'maternity', 'endocrine', 'cancer', 'renal', 'ophthalmic',
+  'digestive', 'infectious_disease', 'dermatology', 'cosmetic', 'neurology', 'other', 'none']);
+export const ROUTER_FORM_MEMBERS = Object.freeze([...MEMBER_RELATIONSHIPS, 'all', 'unspecified']);
+// Model vocabulary only: a model hint may name an ordinal policy, code never sets one.
+export const ROUTER_FORM_HOLDINGS = Object.freeze(['first', 'second', 'third', 'all', 'unspecified']);
+export const ROUTER_FORM_SETTINGS = Object.freeze(['cashless', 'reimbursement', 'unspecified']);
+export const ROUTER_FORM_CONFIDENCE = Object.freeze(['high', 'low']);
+export const ROUTER_FORM_TERM_KEYS_MAX = 3;
+export const ROUTER_FORM_KEYS = Object.freeze(['ask', 'term_keys', 'item_category', 'member', 'holding', 'setting', 'confidence']);
 export const MAX_EMBED_TEXTS = 64;
 export const MAX_EMBED_DIMENSIONS = 4096;
 
