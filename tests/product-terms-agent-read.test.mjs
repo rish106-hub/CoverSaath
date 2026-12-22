@@ -33,8 +33,13 @@ const EMPTY = EXTRACTED([]);
 
 const PAGE_TWO_VALUES = `${PAGE_ONE}Pre-existing diseases: 48 months\n`;
 const page = (pageNumber, text, pageSha256 = sha256Hex(text)) => ({ pageNumber, text, pageSha256 });
+// Distinctive synthetic ids that must never reach a file or a log line (R23).
+const LEAK_PROBES = Object.freeze(['syn-prod-leakprobe', 'syn-ins-leakprobe', 'SYN Leakprobe Insurer Limited', 'syn-doc-leakprobe']);
 const makePack = (pages = [page(1, PAGE_ONE)], versionId = VERSION) => ({
-  version: { versionId }, documents: [{ documentId: 'syn-doc-1', sha256: DOC_SHA, sourcePages: pages }], facts: [],
+  version: { versionId },
+  product: { productId: LEAK_PROBES[0], insurerId: LEAK_PROBES[1], insurerName: LEAK_PROBES[2], productName: 'SYN Leakprobe Product' },
+  documents: [{ documentId: LEAK_PROBES[3], sha256: DOC_SHA, sourcePages: pages }],
+  facts: [],
 });
 
 // A stub of the reference-data client: records every endpoint it is asked for and never touches the network.
@@ -184,17 +189,27 @@ test('R5: a term only model_a read is stored as a one-reader group with agree_co
   assert.deepEqual(ped.map(row => [row.reader, row.agree_count]), [['model_a', 1]]);
 });
 
-test('R6: two readers giving different statuses for one term store a conflicting group, agree_count 1 each', opts, async t => {
+test('R6: two readers giving different statuses (and different values) for a term store conflicting groups, agree_count 1 each', opts, async t => {
   const { db } = await freshDatabase(t);
-  // Only covered_after_wait survives checkRow for a month value, so the two readers disagree on the printed value instead of the status.
-  const exported = await exportWithReplies(t, { pack: makePack([page(1, PAGE_TWO_VALUES)]), make: chunk => (chunk.chunk_id === 'b1.1' ? EXTRACTED([WAIT_ROW_48]) : defaultReply(chunk)) });
+  // A cover term takes no value, so a covered and a not covered quote both survive checkRow: that is the status disagreement.
+  const maternity = (status, quote) => ({ term_key: 'cover.maternity', status, value_kind: 'none', value_text: null, per: null, conditions: [], page_ref: 'p1', quote });
+  const covered = maternity('covered', 'Maternity expenses is covered under this policy');
+  const notCovered = maternity('not_covered', 'Maternity expenses is not covered under this policy');
+  const text = `${PAGE_TWO_VALUES}Maternity expenses is covered under this policy.\nMaternity expenses is not covered under this policy.\n`;
+  const exported = await exportWithReplies(t, {
+    pack: makePack([page(1, text)]),
+    make: chunk => {
+      if (chunk.chunk_id === 'a1') return EXTRACTED([WAIT_ROW, covered]);
+      return chunk.chunk_id === 'b1.1' ? EXTRACTED([WAIT_ROW_48, notCovered]) : EMPTY;
+    },
+  });
   const result = await runImport(exported.out, { write: true, database: db });
   assert.equal(result.code, 0, JSON.stringify(result.summary));
-  assert.equal(result.entry.conflicting, 1);
-  const ped = (await storedRows(db)).filter(row => row.term_key === 'wait.ped');
-  assert.deepEqual(ped.map(row => [row.reader, row.agree_count, row.trust, row.status]), [
-    ['model_a', 1, 'conflicting', 'covered_after_wait'], ['model_b', 1, 'conflicting', 'covered_after_wait'],
-  ]);
+  assert.equal(result.entry.conflicting, 2);
+  const rows = await storedRows(db);
+  const shape = termKey => rows.filter(row => row.term_key === termKey).map(row => [row.reader, row.agree_count, row.trust, row.status]);
+  assert.deepEqual(shape('cover.maternity'), [['model_a', 1, 'conflicting', 'covered'], ['model_b', 1, 'conflicting', 'not_covered']]);
+  assert.deepEqual(shape('wait.ped'), [['model_a', 1, 'conflicting', 'covered_after_wait'], ['model_b', 1, 'conflicting', 'covered_after_wait']]);
 });
 
 test('R7: importing the same files twice with --write is a no-op the second time', opts, async t => {
@@ -425,6 +440,7 @@ test('R23: stdout, stderr and every exported file hold no id but the version id,
   for (const path of await filesUnder(exported.out)) texts.push(await readFile(path, 'utf8'));
   for (const text of texts) {
     assert.equal(text.includes(UIN), false);
+    for (const probe of [...LEAK_PROBES, 'SYN Leakprobe Product']) assert.equal(text.includes(probe), false, `${probe} leaked`);
     for (const hex of text.match(/[0-9a-f]{64}/g) ?? []) assert.ok(allowed.has(hex), `unexpected 64-hex value ${hex.slice(0, 8)}...`);
   }
   assert.ok(texts.some(text => text.includes(VERSION)));
