@@ -16,7 +16,7 @@
 // reason from PDF_TEXT_VISIBILITY_REASONS. Everything here lives in this one file because the sandboxed children are
 // granted read access to this file by name only.
 // Residuals, not caught: F1, F2, F4, F12, F13, F15, F17 (see the WS5 E:B1 design); F16: a cover that leaves any of a glyph's nine
-// cover points visible does not count as a cover; and a clip band thinner than a glyph is checked at one height only (L11). Light or mid-grey text over an image or gradient,
+// cover points visible does not count as a cover; and a clip or box edge that leaves two of the three sampled heights of a glyph column visible keeps the glyph (F4, F15). Light or mid-grey text over an image or gradient,
 // and images with transparency over text, fail the page instead of being guessed (cost: an OCR fallback).
 // Also a cost: an annotation appearance with no blend mode or alpha is treated as opaque (a Highlight must say Multiply to read through).
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFontEmbedder, decodePDFRawStream } from 'pdf-lib';
@@ -551,9 +551,12 @@ function checkGlyph({ trm, w0, isWhitespace, gs, tracker, textClipCells }) {
   if (gs.Tr >= 4 && textClipCells) textClipCells.push(quad(trm.slice(), 0, -0.25, Math.max(w0 / 1000, 0.5), 1));
   const [x, y] = apply(trm, (w0 / 1000) / 2, V.glyphCentreEm);
   const b = tracker.box; const t = V.boxTolerancePt;
-  // I-D1: a glyph is drawn when any of three points across its advance (15%, 50%, 85%) is inside the box and every clip.
+  // R13: a 3 x 3 grid (15%, 50%, 85% of the advance by three heights). A point counts when it is inside the visible box and every
+  // clip; the glyph is drawn when one width column has at least two of its three heights counting. A clip band thinner than a
+  // glyph therefore drops it, while a clip that only trims an edge keeps it.
   const shownAt = ([px, py]) => px >= b[0] - t && px <= b[2] + t && py >= b[1] - t && py <= b[3] + t && inClip(gs.clip, px, py);
-  if (!V.visibleAdvanceFractions.some(fr => shownAt(apply(trm, (w0 / 1000) * fr, V.glyphCentreEm)))) return false;
+  const drawn = V.visibleAdvanceFractions.some(fr => V.coverSampleEm.filter(ey => shownAt(apply(trm, (w0 / 1000) * fr, ey))).length >= 2);
+  if (!drawn) return false;
   if (isWhitespace) return true;
   if (!(height >= V.minGlyphHeightPt) || !(sx >= V.minGlyphWidthPt)) failPage('text_too_small');
   if (gs.softMask) failPage('text_colour_unresolved');

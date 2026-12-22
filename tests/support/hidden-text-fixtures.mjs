@@ -242,6 +242,10 @@ export const ROUND_ONE_FIXTURES = [
   ['L32', 'malformed', 'text in a Form XObject with no BBox', { content: VIS2 + '/Fm Do', forms: { Fm: { content: ROOM, noBbox: true } } }, MALFORMED],
   // N1: a colour with the wrong component count must not compare as NaN and pass.
   ['N1', 'nan', 'DeviceRGB with two scn components over an image backdrop', { images: { Im: { grey: 255 } }, content: IMG_PAGE + VIS2 + 'BT /DeviceRGB cs 1 1 scn /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, { unestablished: true }],
+  // Fix round 2: the drawn test samples three heights per width column.
+  ['L11', 'clip', '0.3 pt clip band through the glyphs', { content: VIS2 + 'q 30 703.35 300 0.3 re W n ' + ROOM + 'Q' }, { text: 'Visible clause text here' }],
+  ['R32', 'read', 'clip removes only the part of each glyph below 0.2 em', { content: 'q 30 702 300 20 re W n BT /F1 10 Tf 40 700 Td (Lower edge clipped) Tj ET Q' }, { text: 'Lower edge clipped' }],
+  ['R33', 'read', 'clip removes only the part above 0.5 em', { content: 'q 30 690 300 15 re W n BT /F1 10 Tf 40 700 Td (Upper edge clipped) Tj ET Q' }, { text: 'Upper edge clipped' }],
   // Work bounds: each must end quickly with the page unestablished.
   ['S1b', 'bound', '99k full-page fills then text', { content: '0.9 g\n' + '0 0 595 842 re f\n'.repeat(99_000) + '0 g ' + VIS2 }, { unestablished: true, maxMs: 3000 }],
   ['S2', 'bound', 'huge MediaBox with one fill', { media: [0, 0, 2000000, 2000000], content: 'BT /F1 10 Tf 40 80 Td (Visible clause text here) Tj ET\n0.5 g 0 0 2000000 2000000 re f' }, { unestablished: true, maxMs: 3000 }],
