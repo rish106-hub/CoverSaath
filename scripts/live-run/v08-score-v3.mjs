@@ -84,3 +84,40 @@ export function scoreRowV3(item, row, v2 = null) {
   const overclaim_v3 = gold === 'depends' && (lead === 'yes' || lead === 'no' || (lead === null && polarity(reply, item) !== null && !isDecline(reply, row.status, item)));
   return { lead_v3: lead, r1, r2, r3, r4, r5, strict_v3, wrong_verdict_v3, overclaim_v3, strict_v2: s2.strict, wrong_verdict_v2: s2.wrong_verdict };
 }
+
+// TPR S0 summary of one set run. Pure; takes the rows built by runProduct in v08-offline.mjs and returns counts only (no ids, no question or reply text),
+// so the result is safe to write to a summary file for a held-out set. Percentages are computed by the reader (gap-report.mjs) from these counts.
+// Row fields read: uin, seen (true | false | null), answerable, strict_v3, wrong_verdict_v3, overclaim_v3, r1..r5, decline_answered, code_decided,
+// answer_calls, router_calls, error, recording_miss, recording_stale, recording_bad.
+export function summarizeV3(rows) {
+  const summary = {
+    n: 0, strict_v3: 0, wrong_verdict_v3: 0, overclaim_v3: 0, decline_n: 0, decline_answered: 0, answerable_n: 0, code_decided: 0,
+    model_calls_answer: 0, model_calls_router: 0, errors: 0, recording_miss: 0, recording_stale: 0, recording_bad: 0, by_product: [],
+    by_reason: { r1_fail: 0, r2_fail: 0, r3_fail: 0, r4_fail: 0, r5_fail: 0 },
+  };
+  const products = new Map();
+  for (const row of rows) {
+    summary.n += 1;
+    if (row.strict_v3) summary.strict_v3 += 1;
+    if (row.wrong_verdict_v3) summary.wrong_verdict_v3 += 1;
+    if (row.overclaim_v3) summary.overclaim_v3 += 1;
+    const isDeclineItem = ['unanswerable', 'out_of_scope'].includes(row.answerable);
+    if (isDeclineItem) { summary.decline_n += 1; if (row.decline_answered) summary.decline_answered += 1; }
+    if (['wording', 'schedule'].includes(row.answerable)) { summary.answerable_n += 1; if (row.code_decided) summary.code_decided += 1; }
+    summary.model_calls_answer += row.answer_calls ?? 0;
+    summary.model_calls_router += row.router_calls ?? 0;
+    if (row.error) summary.errors += 1;
+    summary.recording_miss += row.recording_miss ?? 0;
+    summary.recording_stale += row.recording_stale ?? 0;
+    summary.recording_bad += row.recording_bad ?? 0;
+    for (const rule of ['r1', 'r2', 'r3', 'r4', 'r5']) if (row[rule] === false) summary.by_reason[`${rule}_fail`] += 1;
+    const key = `${row.uin}`;
+    const product = products.get(key) ?? { uin: row.uin, seen: row.seen ?? null, n: 0, strict_v3: 0, wrong_verdict_v3: 0 };
+    products.set(key, product);
+    product.n += 1;
+    if (row.strict_v3) product.strict_v3 += 1;
+    if (row.wrong_verdict_v3) product.wrong_verdict_v3 += 1;
+  }
+  summary.by_product = [...products.values()];
+  return summary;
+}
