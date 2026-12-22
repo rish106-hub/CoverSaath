@@ -103,3 +103,63 @@ test('encrypted and unparseable PDFs still reject with their existing codes', as
   await rejectsWith(check({ bytes: Buffer.from('%PDF-1.7\nnot really a pdf\n%%EOF\n') }), 'PDF_STRUCTURE_INVALID');
   await rejectsWith(createSandboxedPdfSanitiser().sanitise(Buffer.from('%PDF-1.7\ngarbage\n%%EOF\n')), 'PDF_STRUCTURE_INVALID');
 });
+
+// ---- WS5 E:B1 gate rows (pin P8): a first page that newly fails a hidden-text check must not turn into a rejection ----------
+import { assessInsurancePdf } from '../src/features/input/insurance-pdf-gate.js';
+
+const GATE_PROSE = 'The quick brown fox jumps over the lazy dog while the garden slowly fills with morning light and quiet birds.';
+const GATE_INSURANCE = 'Policy schedule. Sum insured 500000. Premium 12000 per year. The insurer covers claims, subject to exclusions and waiting period.';
+const proseLines = text => text.match(/.{1,60}(\s|$)/g).map((line, i) => `BT /F1 10 Tf 40 ${700 - i * 14} Td (${line.trim()}) Tj ET`).join('\n');
+
+async function buildGatePages(contents) {
+  const doc = await PDFDocument.create();
+  const helvetica = doc.context.register(doc.context.obj({ Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' }));
+  for (const content of contents) {
+    const page = doc.addPage([595, 842]);
+    page.node.set(PDFName.of('Resources'), doc.context.obj({ Font: doc.context.obj({ F1: helvetica }) }));
+    page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(content)));
+  }
+  return Buffer.from(await doc.save({ useObjectStreams: false }));
+}
+
+test('G1 a first page failing text_low_contrast leaves the verdict undetermined', async () => {
+  const bytes = await buildGatePages([`BT 1 g /F1 10 Tf 40 700 Td (${GATE_INSURANCE.slice(0, 60)}) Tj ET`, proseLines(GATE_PROSE)]);
+  assert.equal((await assessInsurancePdf(bytes)).verdict, 'undetermined');
+});
+
+test('G2 an image-only first page keeps the not_insurance verdict', async () => {
+  const bytes = await buildGatePages(['', proseLines(GATE_PROSE)]);
+  assert.equal((await assessInsurancePdf(bytes)).verdict, 'not_insurance');
+});
+
+test('G3 a first page failing text_too_small does not stop an insurance verdict', async () => {
+  const bytes = await buildGatePages(['BT /F1 0.5 Tf 40 700 Td (tiny hidden words) Tj ET', proseLines(GATE_INSURANCE)]);
+  assert.equal((await assessInsurancePdf(bytes)).verdict, 'insurance');
+});
+
+test('G4 all pages established with non-insurance prose is not_insurance', async () => {
+  const bytes = await buildGatePages([proseLines(GATE_PROSE), proseLines(GATE_PROSE)]);
+  assert.equal((await assessInsurancePdf(bytes)).verdict, 'not_insurance');
+});
+
+test('G5 a page failing an old reason (invisible_text) keeps not_insurance', async () => {
+  const bytes = await buildGatePages(['BT 3 Tr /F1 10 Tf 40 700 Td (hidden ocr layer) Tj ET', proseLines(GATE_PROSE)]);
+  assert.equal((await assessInsurancePdf(bytes)).verdict, 'not_insurance');
+});
+
+test('G6 dropped off-box insurance words do not make a non-insurance page insurance', async () => {
+  const bytes = await buildGatePages([`${proseLines(GATE_PROSE)}\nBT /F1 10 Tf 900 400 Td (policy premium insured claims exclusions schedule) Tj ET`]);
+  assert.equal((await assessInsurancePdf(bytes)).verdict, 'not_insurance');
+});
+
+test('G7 visible insurance prose is insurance', async () => {
+  const bytes = await buildGatePages([proseLines(GATE_INSURANCE)]);
+  assert.equal((await assessInsurancePdf(bytes)).verdict, 'insurance');
+});
+
+test('G8 the real gate child returns undetermined for a G1-shaped PDF', async t => {
+  const gate = createSandboxedInsuranceGate();
+  t.after(() => gate.close());
+  const bytes = await buildGatePages([`BT 1 g /F1 10 Tf 40 700 Td (${GATE_INSURANCE.slice(0, 60)}) Tj ET`, proseLines(GATE_PROSE)]);
+  assert.equal(await gate.assess(new Uint8Array(bytes)), 'undetermined');
+});
