@@ -1,3 +1,6 @@
+// Product terms read job (TPR S1, W3 B3): reads one public product wording document per FSS pack version with the rule reader and two model readers,
+// anchors and agrees the rows, and stores them in product_term_reads. Why: policy terms come from the insurer's own wording once per product, not per chat;
+// off unless PRODUCT_TERMS_READ_ENABLED is exactly true, capped by its own daily budget, under the triggering household's consent.
 import { createHash } from 'node:crypto';
 import { TERM_CATALOGUE_VERSION } from '../../contracts/policy-terms.js';
 import { PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK } from '../../features/ai-analysis/gateway-contract.js';
