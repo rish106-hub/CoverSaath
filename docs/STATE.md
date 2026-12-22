@@ -77,6 +77,8 @@ Production on/off as of 2026-12-07 is in §2; an "off" in a row below is the def
 | `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first; off |
 | `CHAT_DEPENDS_CONTACT_ENABLED` | Depends contact card: a Depends answer carries the holding's insurer contacts; off |
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding); chat reads the stored digest first |
+| `PRODUCT_TERMS_READ_ENABLED` | Product terms read job (TPR S1): each insurer wording read once into the term catalogue after a pack pull; rule reader plus two model readers behind the chat gateway; machine rows never give a Yes or No. Off and never flipped in S1; the flip is a paid-run go (owner) |
+| `PRODUCT_TERMS_DAILY_BUDGET_USD` | Day cap for the product terms read model readers, default 1.00 (a number above 0). The owner confirms the number before any flip of the flag above |
 | `POLICY_DOC_PROSE_ENABLED` | Guarded prose pass over fact sentences; never stored |
 | `DOCUMENT_VIEW_ENABLED` | Owner-only PDF view route and quote highlight |
 | `ANALYTICS_ENABLED`, `VOICE_AUDIO_RETAIN` | Consent-gated analytics outbox (also needs salt, key, host and an active grant); keep voice-note audio. Provider-side deletion on erasure or withdrawal (migration 089) runs only when `POSTHOG_PERSONAL_API_KEY`, `POSTHOG_PROJECT_ID` and `POSTHOG_PRIVATE_API_HOST` are set; `ANALYTICS_ERASURE_DRAIN_MS` sets its interval. The PostHog delete is off until these three are set, after owner probe O8; requests queue meanwhile |

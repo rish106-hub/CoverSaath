@@ -13,6 +13,8 @@ import { holdingsEnabled } from '../backend/services/holdings-flag.js';
 import { createDetectInsurerHandler, createReferenceImportHandler } from '../backend/jobs/holding-product-handlers.js';
 import { FSS_HANDOFF_JOB_KIND, FSS_PULL_JOB_KIND } from '../backend/services/fss-handoff-service.js';
 import { createFssHandoffHandler, createFssPullHandler } from '../backend/jobs/fss-handoff-handler.js';
+import { PRODUCT_TERMS_READ_JOB_KIND, productTermsReadEnabled } from '../backend/services/product-terms-read-service.js';
+import { createProductTermsReadHandler } from '../backend/jobs/product-terms-read-handler.js';
 import { createPosthogClient, createPosthogEraser, handoffEnabled } from '../integrations/index.js';
 import { readFssPollConfig } from './config.js';
 import { createLogger, serviceEventLevel } from '../shared/logging/logger.js';
@@ -46,6 +48,7 @@ export function buildJobHandlers(services, env = process.env) {
     handlers[FSS_HANDOFF_JOB_KIND] = createFssHandoffHandler({ service: services.fssHandoff });
     handlers[FSS_PULL_JOB_KIND] = createFssPullHandler({ service: services.fssHandoff });
   }
+  if (productTermsReadEnabled(env)) handlers[PRODUCT_TERMS_READ_JOB_KIND] = createProductTermsReadHandler({ service: services.productTermsRead });
   return Object.freeze(handlers);
 }
 
