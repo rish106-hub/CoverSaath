@@ -307,6 +307,13 @@ test('N2: without a turnId the event has no turnId key', async () => {
   assert.equal('turnId' in events[0], false);
 });
 
+test('N11: a turnId that is not an opaque id is dropped from the event', async () => {
+  const events = [];
+  await turnGateway(event => events.push(event)).execute({ task: TURN_TASK, input: await turnInput('h1'), reservationUsd: 0.001, turnId: 'Asha Verma 9876543210' });
+  assert.equal(events.length, 1);
+  assert.equal('turnId' in events[0], false);
+});
+
 test('N3-N8: turn_id is stored on the audit row, is NULL without one, and a bad id never loses the row', opts, async t => {
   const { services, handle } = await freshDatabase(t);
   const { household } = await seedWorld(handle.pool, 'tn1');
@@ -343,9 +350,11 @@ test('N3-N8: turn_id is stored on the audit row, is NULL without one, and a bad 
   const before = (await rowsFor(household)).length;
   await services.providerCalls.record({ ...base, turnId: 'bad id' });
   await services.providerCalls.record({ ...base, turnId: 'x'.repeat(101) });
+  await services.providerCalls.record({ ...base, turnId: 42 });
+  await services.providerCalls.record({ ...base, turnId: { a: 1 } });
   rows = await rowsFor(household);
-  assert.equal(rows.length, before + 2);
-  assert.equal(rows.filter(row => row.turn_id === null).length, 3);
+  assert.equal(rows.length, before + 4);
+  assert.equal(rows.filter(row => row.turn_id === null).length, 5);
 
   // N7: the row stays append-only.
   await assert.rejects(handle.pool.query("UPDATE provider_calls SET turn_id = 'x'"), /append-only/);
@@ -355,5 +364,7 @@ test('N3-N8: turn_id is stored on the audit row, is NULL without one, and a bad 
   await settle();
   assert.equal(await services.providerCalls.eraseForHousehold(household), rows.length);
   assert.equal((await rowsFor(household)).length, 0);
-  assert.equal((await rowsFor(other.household)).length, 1);
+  const surviving = await rowsFor(other.household);
+  assert.equal(surviving.length, 1);
+  assert.equal(surviving[0].turn_id, 'turn-other');
 });

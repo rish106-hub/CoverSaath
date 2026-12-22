@@ -24,6 +24,8 @@ function fail(code, message) {
 
 // Registry of the requests this module hands to a provider runner. Private: only `isGatewayRequest` reads it.
 const GATEWAY_REQUESTS = new WeakSet();
+// Opaque turn id shape (same as the chat API id and provider_calls_turn_id_shape); anything else is dropped, never audited.
+const TURN_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 
 /** True only for a request object built by the gateway's live path after the sealed-input check. */
 export function isGatewayRequest(request) {
@@ -149,7 +151,7 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
       // A per-call budget scope (per household per day) overrides the gateway-wide one.
       const budget = callBudget ?? gatewayBudget;
       assertModelTask(task);
-      const caller = { ...(householdId ? { householdId } : {}), ...(typeof turnId === 'string' && turnId ? { turnId } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}) };
+      const caller = { ...(householdId ? { householdId } : {}), ...(typeof turnId === 'string' && TURN_ID.test(turnId) ? { turnId } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}) };
       // Only an input minted by the privacy gate for this exact task reaches a reservation, a prompt or a
       // provider. Enforced in fixture mode as well, so tests prove the seal too.
       try {
