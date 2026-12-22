@@ -31,6 +31,8 @@ import { createHoldingSetupService } from './holding-setup-service.js';
 import { HoldingMemberRepository } from '../repositories/holding-member-repository.js';
 import { createPolicyDigestService } from './policy-digest-service.js';
 import { PolicyDigestRepository } from '../repositories/policy-digest-repository.js';
+import { ProductTermRepository } from '../repositories/product-term-repository.js';
+import { createProductTermsReadService, PRODUCT_READ_LIMITS, productTermsDailyBudgetUsd } from './product-terms-read-service.js';
 import { createFssReferenceFacts } from './fss-reference-facts.js';
 import { createReferenceDataPort } from './reference-data-port.js';
 import { createPolicyFactsService, POLICY_FACTS_JOB_KIND, policyFactsDedupeKey } from './policy-facts-service.js';
@@ -202,10 +204,29 @@ export function createBackendServices(database, options = {}) {
     port: createReferenceDataPort({ repository: referenceCacheRepository, client: options.referenceClient ?? createInsuranceDataClient({ env }), env }),
     repository: holdingPipelineRepository, links: fssHandoffs, env,
   });
+  // Product terms read (TPR S1, W3): each insurer wording is read once into the closed term catalogue. Off unless PRODUCT_TERMS_READ_ENABLED is exactly "true".
+  // Its own gateway and day budget keep it apart from household chat spend; `options.productReadGateway` and `options.productReadPipeline` let a test inject stubs.
+  // The pipeline (the pure readers) is wired by a later step: until then a run with the flag on and no pipeline fails loudly instead of reading nothing.
+  const productDay = createHouseholdDayBudget({ ledger: runtimeLimits, maxUsd: productTermsDailyBudgetUsd(env) });
+  const productReadGateway = options.productReadGateway ?? createChatModelGateway({
+    env, router: createModelRouter({ env }), providerCalls, budgetFor: () => productDay('product_terms_read'), limits: PRODUCT_READ_LIMITS,
+  });
+  let productPackClient = options.referenceClient ?? null;
+  const productTermsRead = createProductTermsReadService({
+    env, fssHandoffs, referenceCache: referenceCacheRepository, jobQueue, repository: new ProductTermRepository(database, { clock: options.clock }),
+    readPack: async handoffId => {
+      productPackClient ??= createInsuranceDataClient({ env });
+      return (await productPackClient.read('handoff.pack', { handoffId })).data;
+    },
+    gateway: productReadGateway, providerConsent, pipeline: options.productReadPipeline ?? null, onEvent: options.onWarn,
+  });
   // `holdings` is built just below; the pull job calls it only after the services exist.
   const fssHandoff = createFssHandoffService({
     repository: fssHandoffs, holdingRepository: holdingPipelineRepository, jobQueue, referenceCache: referenceCacheRepository,
-    onPulled: ({ holding }) => holdings.queueCollateFor({ householdId: holding.householdId, holdingId: holding.id }),
+    onPulled: async ({ holding }) => {
+      await holdings.queueCollateFor({ householdId: holding.householdId, holdingId: holding.id });
+      await productTermsRead.queueFor({ holding }).catch(() => options.onWarn?.({ type: 'product_terms_read.queue_failed' }));
+    },
     env: options.env ?? process.env, client: options.handoffClient ?? null, reader: options.referenceClient ?? null, clock: options.clock, onEvent: options.onWarn,
   });
   // Policy digest: one sealed digest per holding, built by one model after collate. The service is always built; queueIfStale does nothing unless
@@ -324,7 +345,7 @@ export function createBackendServices(database, options = {}) {
   return {
     ensureHolding, ensureHoldingForDocument, analytics, networkHospitals, insurerContacts, householdMemory, coverProfile, policySlots, paymentApplier, paymentWebhook, holdingProducts, holdingProductRepository, policyHoldings, fssHandoffs, fssHandoff, memoryFacts, intakeQuestions, claimQuestions, claimInputs, declarations, premiums, holdingsEnabled: () => holdingsEnabled(options.env ?? process.env),
     noticeAcceptances, personRecords, personRecordRepository, erasure, jobQueue, sync, syncRepository, access, app, householdApp, userData, userDataRepository, audit, appEvents, providerCalls, runtimeLimits, auth, authTokens, authTokenRepository, columnCrypto, identities, profileAnswers, policyProfiles, policyProfile, policyFactsRepository, policyFacts, households, consents, cases, workflows, ocr, coverageParameters, policyStructuring, clauses, catalogueReviews, curatedProducts, documents,
-    holdings, holdingMembers, holdingSetup, policyDigest, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, chatTurnRecovery, modelGateway,
+    holdings, holdingMembers, holdingSetup, policyDigest, productTermsRead, holdingPipelineRepository, holdingOverview, referenceCache: referenceCacheRepository, memoryDocument, memory, memoryChunks, chatRepository, chatV1, chatTurnRecovery, modelGateway,
     emergencyInstruction,
     // Async: callers await it, so a denial (a rejection) stops the request.
     async requireDocumentProcessingConsent({ consentGrantId, subjectAdultId, documentId = null }) {

@@ -32,6 +32,7 @@ const EXPECTED_SERVICE_EVENTS = new Set([
   'chat_clarify_asked', 'chat_clarify_failed',
   'fss_pull_skipped', 'fss_pull_dropped', 'fss_notice_dropped', 'fss_handoff_states', 'fss_handoff_state', 'fss_backfilled', 'fss_redriven',
   'fss_send_resumed', 'fss_pull_stored', 'fss_pull_busy', 'fss_chat_expedite',
+  'product_terms_read_queued', 'product_terms_read_skipped', 'product_terms_read_quarantined', 'product_terms_read_stored',
   'document_scanning_disabled',
 ]);
 // The same event name can be expected or a failure depending on its outcome; only these outcomes are expected.
