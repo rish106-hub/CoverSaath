@@ -25,7 +25,7 @@ export function leadVerdict(reply) {
   const w = m[1].toLowerCase();
   return w === 'yes' ? 'yes' : w === 'no' ? 'no' : 'depends';
 }
-const goldenVerdict = item => {
+export const goldenVerdict = item => {
   const e = item.expected ?? {};
   if (e.kind !== 'yes_no') return null;
   return e.value === true ? 'yes' : e.value === false ? 'no' : e.value === 'depends' ? 'depends' : null;
@@ -118,6 +118,83 @@ export function summarizeV3(rows) {
     if (row.strict_v3) product.strict_v3 += 1;
     if (row.wrong_verdict_v3) product.wrong_verdict_v3 += 1;
   }
+  summary.by_product = [...products.values()];
+  return summary;
+}
+
+// ---- TPR S3 (W7b): record-path shadow gate ----
+
+const VERDICT_TOKENS = ['yes', 'no', 'depends'];
+
+// Compares the shadow verdict with the answer key. Only a yes/no key can be contradicted: an opposite pair is the gate's hard fail. A "depends" on a
+// yes/no key is key_only (the new path is not yet as decisive as the key), never a contradiction.
+export function shadowVsKey(gold, newVerdict) {
+  if (!VERDICT_TOKENS.includes(gold) || !VERDICT_TOKENS.includes(newVerdict)) return 'not_compared';
+  const decided = verdict => verdict === 'yes' || verdict === 'no';
+  if (gold === newVerdict) return 'same';
+  if (decided(gold)) return decided(newVerdict) ? 'opposite' : 'key_only';
+  return 'new_only';
+}
+
+const SHADOW_RECORD_CODES = ['form_error', 'no_read_grant', 'no_holdings', 'no_inputs', 'inputs_failed', 'timeout', 'error'];
+const SHADOW_VS_SERVED = ['same', 'opposite', 'new_only', 'old_only', 'both_open'];
+const zeroCounts = keys => Object.fromEntries(keys.map(key => [key, 0]));
+
+// Counts-only summary of the shadow columns that runProduct adds in shadow mode. Pure: no ids, questions or reply text are read or returned, so the
+// result is safe to write for a held-out set. Rows without exactly one shadow event count as missing (0) or extra (>1) and compare as not_compared.
+export function summarizeShadow(rows) {
+  const summary = {
+    n: 0, events: 0, missing_events: 0, extra_events: 0,
+    form: { complete: 0, incomplete: 0, error: 0, none: 0 }, form_reason: {},
+    record_code: { ok: 0, ...zeroCounts(SHADOW_RECORD_CODES), other: 0 },
+    new_verdict: { yes: 0, no: 0, depends: 0, other: 0, none: 0 }, decided: 0,
+    vs_key: { same: 0, opposite: 0, new_only: 0, key_only: 0, not_compared: 0 },
+    vs_served: { ...zeroCounts(SHADOW_VS_SERVED), not_compared: 0 },
+    answerable_n: 0, answerable_complete: 0, answerable_form_complete: 0, answerable_new_complete: 0, answerable_term_hit: 0, by_product: [],
+  };
+  const formReasons = new Map();
+  const products = new Map();
+  for (const row of rows) {
+    summary.n += 1;
+    const single = row.shadow_events === 1;
+    if (single) summary.events += 1;
+    else if (row.shadow_events === 0) summary.missing_events += 1;
+    else if (row.shadow_events > 1) summary.extra_events += 1;
+    if (!single) summary.form.none += 1;
+    else if (Object.hasOwn(summary.form, row.shadow_form) && row.shadow_form !== 'none') summary.form[row.shadow_form] += 1;
+    else summary.form.error += 1;
+    if (single && row.shadow_form_reason) formReasons.set(row.shadow_form_reason, (formReasons.get(row.shadow_form_reason) ?? 0) + 1);
+    if (single) {
+      const code = row.shadow_record_code;
+      if (code === null || code === undefined) summary.record_code.ok += 1;
+      else if (SHADOW_RECORD_CODES.includes(code)) summary.record_code[code] += 1;
+      else summary.record_code.other += 1;
+    }
+    const verdict = row.shadow_new_verdict;
+    if (verdict === null || verdict === undefined) summary.new_verdict.none += 1;
+    else if (VERDICT_TOKENS.includes(verdict)) summary.new_verdict[verdict] += 1;
+    else summary.new_verdict.other += 1;
+    const decided = verdict === 'yes' || verdict === 'no';
+    if (decided) summary.decided += 1;
+    const vsKey = Object.hasOwn(summary.vs_key, row.shadow_vs_key) ? row.shadow_vs_key : 'not_compared';
+    summary.vs_key[vsKey] += 1;
+    summary.vs_served[single && SHADOW_VS_SERVED.includes(row.shadow_mismatch) ? row.shadow_mismatch : 'not_compared'] += 1;
+    const answerable = ['wording', 'schedule'].includes(row.answerable);
+    if (answerable) {
+      summary.answerable_n += 1;
+      if (row.shadow_complete === true) summary.answerable_complete += 1;
+      if (row.shadow_form === 'complete') summary.answerable_form_complete += 1;
+      if (row.shadow_new_complete === true) summary.answerable_new_complete += 1;
+      if (row.shadow_term_hit === true) summary.answerable_term_hit += 1;
+    }
+    const key = String(row.uin);
+    const product = products.get(key) ?? { uin: row.uin, seen: row.seen ?? null, terms: row.shadow_terms ?? 0, terms_outcome: row.shadow_terms_outcome ?? null, answerable_n: 0, answerable_complete: 0, decided: 0, opposite: 0 };
+    products.set(key, product);
+    if (answerable) { product.answerable_n += 1; if (row.shadow_complete === true) product.answerable_complete += 1; }
+    if (decided) product.decided += 1;
+    if (vsKey === 'opposite') product.opposite += 1;
+  }
+  summary.form_reason = Object.fromEntries([...formReasons.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
   summary.by_product = [...products.values()];
   return summary;
 }
