@@ -21,6 +21,37 @@ const fmt = value => (value / 10).toFixed(1);
 const sha8 = value => String(value ?? 'unknown').slice(0, 8);
 const sumBy = (products, pick) => products.filter(pick).reduce((total, product) => ({ n: total.n + product.n, strict: total.strict + product.strict_v3 }), { n: 0, strict: 0 });
 
+// S3 gate codes (TPR record-path shadow), in a fixed order, each at most once. Plan: 0 opposite verdicts vs the key and the new path complete (form +
+// record) on at least half of the answerable held-out rows. The other codes keep the run honest: errors, a changed served answer, a missing shadow event.
+export function s3Gate(dev, heldout) {
+  const codes = [];
+  const sets = [dev.shadow, heldout.shadow];
+  if ((dev.errors ?? 0) + (heldout.errors ?? 0) > 0) codes.push('errors');
+  if (sets.some(set => set.old_path_identical !== true)) codes.push('old_path_changed');
+  if (sets.some(set => (set.missing_events ?? 0) + (set.extra_events ?? 0) > 0)) codes.push('shadow_missing');
+  if (sets.some(set => (set.vs_key?.opposite ?? 0) > 0)) codes.push('shadow_opposite');
+  if (heldout.shadow.answerable_n === 0 || 2 * heldout.shadow.answerable_complete < heldout.shadow.answerable_n) codes.push('complete_lt50');
+  return codes;
+}
+
+function shadowTail(dev, heldout) {
+  const ho = heldout.shadow;
+  const dv = dev.shadow;
+  const decided = dv.decided + ho.decided;
+  const pct = (count, n) => `${fmt(tenths(count, n))}%`;
+  const codes = s3Gate(dev, heldout);
+  return [
+    'shadow=on', `decided=${decided}`, `opposite=${dv.vs_key.opposite + ho.vs_key.opposite}/${decided}`,
+    `ho_complete=${pct(ho.answerable_complete, ho.answerable_n)}(${ho.answerable_complete}/${ho.answerable_n})`,
+    `ho_form_complete=${pct(ho.answerable_form_complete, ho.answerable_n)}`, `ho_new_complete=${pct(ho.answerable_new_complete, ho.answerable_n)}`,
+    `ho_term_hit=${pct(ho.answerable_term_hit, ho.answerable_n)}`,
+    `dev_complete=${pct(dv.answerable_complete, dv.answerable_n)}(${dv.answerable_complete}/${dv.answerable_n})`,
+    `old_path_identical=${dv.old_path_identical === true && ho.old_path_identical === true ? 'yes' : 'no'}`,
+    `shadow_missing=${(dv.missing_events ?? 0) + (dv.extra_events ?? 0) + (ho.missing_events ?? 0) + (ho.extra_events ?? 0)}`,
+    `s3=${codes.length ? `FAIL:${codes.join(',')}` : 'PASS'}`,
+  ].join(' ');
+}
+
 export function headline(dev, heldout) {
   const heldoutT = tenths(heldout.strict_v3, heldout.n);
   const devT = tenths(dev.strict_v3, dev.n);
@@ -34,6 +65,7 @@ export function headline(dev, heldout) {
     `code_decided=${fmt(tenths(heldout.code_decided, heldout.answerable_n))}%`, `model_calls_per_q=${perQuestion.toFixed(2)}`,
     `unseen_strict=${fmt(tenths(unseen.strict, unseen.n))}%`, `seen_strict=${fmt(tenths(seen.strict, seen.n))}%`,
     `errors=${dev.errors + heldout.errors}`,
+    ...(dev.shadow && heldout.shadow ? [shadowTail(dev, heldout)] : []),
   ].join(' ');
 }
 
@@ -313,13 +345,18 @@ function main(argv) {
   }
   if (!arg('dev') || !arg('heldout')) { console.error(USAGE); return 2; }
   const branch = { dev: readSummary(arg('dev')), heldout: readSummary(arg('heldout')) };
+  // Base summaries never carry a shadow block, so only the two branch summaries are checked.
+  if (Boolean(branch.dev.shadow) !== Boolean(branch.heldout.shadow)) { console.error('refused: shadow block on one set only'); return 2; }
+  const shadowOn = Boolean(branch.dev.shadow);
   console.log(headline(branch.dev, branch.heldout));
   let codes = [];
   if (arg('base-dev') && arg('base-heldout')) {
     codes = regression({ dev: readSummary(arg('base-dev')), heldout: readSummary(arg('base-heldout')) }, branch);
     if (codes.length) console.log(`regression: ${codes.join(' ')}`);
   }
-  return codes.length || branch.dev.errors > 0 || branch.heldout.errors > 0 ? 1 : 0;
+  const s3Codes = shadowOn ? s3Gate(branch.dev, branch.heldout) : [];
+  if (shadowOn) console.log(s3Codes.length ? `s3: FAIL ${s3Codes.join(' ')}` : 's3: PASS');
+  return codes.length || s3Codes.length || branch.dev.errors > 0 || branch.heldout.errors > 0 ? 1 : 0;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
