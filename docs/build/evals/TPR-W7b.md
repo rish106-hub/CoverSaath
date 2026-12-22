@@ -43,4 +43,3 @@ Expected:
 
 - dev: `{ tree_sha:'abcdef0123', profile:'none', digest:'0123456789', n:10, strict_v3:5, wrong_verdict_v3:0, errors:0, answerable_n:8, code_decided:2, model_calls_answer:0, model_calls_router:0, decline_answered:0, by_product:[], shadow:{ decided:1, vs_key:{opposite:0}, answerable_n:8, answerable_complete:3, answerable_form_complete:4, answerable_new_complete:2, answerable_term_hit:1, old_path_identical:true, missing_events:0, extra_events:0 } }`
 - heldout: same S0 fields except `strict_v3:4, code_decided:1, by_product:[{uin:'A',seen:true,n:5,strict_v3:2,wrong_verdict_v3:0},{uin:'B',seen:false,n:5,strict_v3:2,wrong_verdict_v3:0}]`, `shadow:{ decided:0, vs_key:{opposite:0}, answerable_n:8, answerable_complete:4, answerable_form_complete:5, answerable_new_complete:3, answerable_term_hit:2, old_path_identical:true, missing_events:0, extra_events:0 }`.
-
