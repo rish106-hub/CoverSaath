@@ -46,7 +46,7 @@ Spec: `CoverSaath.private/hub/plan/ws5/E-B1-design.md` sections B, E, F and `E-B
 | D25 | `VIS BT /F1 10 Tf 40 700 Td [(Rent: Rs 5,000) -100000 (actuals)] TJ ET` | text `Visible clause text Rent: Rs 5,000` | CMD-H |
 | D26 | `VIS BT /F1 10 Tf 200 Tc 40 700 Td (Rent actuals) Tj ET` | text `Visible clause text Ren` | CMD-H |
 | D27 | `VIS BT 3 Tr ET /Fm1 Do`, Fm1 content `BT /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET` | reason `invisible_text` | CMD-H |
-| D28 | `VIS BT /F3 10 Tf 40 700 Td (AB) Tj ET`, F3 Type3 + ToUnicode, empty CharProcs | reason `font_type3` | CMD-H |
+| D28 | `VIS BT /F3 10 Tf 40 700 Td (AB) Tj ET`, F3 Type3 + ToUnicode, empty CharProcs | reason `font_type_three` | CMD-H |
 | D29 | `VIS /Fm1 Do`, Fm1 has `/OC` | reason `optional_content` | CMD-H |
 | D30 | `VIS BT ... (Room rent actuals) Tj ET`, Square annot [30,690,330,720], AP N `1 g 0 0 300 30 re f` | reason `text_covered` | CMD-H |
 | D31 | `VIS /GSm gs BT 1 g /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET`, GSm BM Multiply | reason `text_low_contrast` | CMD-H |
@@ -140,7 +140,7 @@ A FAIL means behaviour changed: report, do not treat as regression.
 | id | input | expected | command |
 | --- | --- | --- | --- |
 | V1 | `PDF_TEXT_EXTRACTOR_VERSION` | equals `pdf-content-text/v2` | CMD-H |
-| V2 | `PDF_TEXT_VISIBILITY_REASONS` | deep-equals, in order: `text_too_small`, `text_low_contrast`, `text_covered`, `text_background_unresolved`, `text_colour_unresolved`, `font_type3`, `extgstate_font`, `extgstate_transfer`, `extgstate_missing`, `vertical_writing_unsupported`, `page_box_invalid`, `annotation_unreadable`; frozen | CMD-H |
+| V2 | `PDF_TEXT_VISIBILITY_REASONS` | deep-equals, in order: `text_too_small`, `text_low_contrast`, `text_covered`, `text_background_unresolved`, `text_colour_unresolved`, `font_type_three`, `extgstate_font`, `extgstate_transfer`, `extgstate_missing`, `vertical_writing_unsupported`, `page_box_invalid`, `annotation_unreadable`; frozen | CMD-H |
 | V3 | every reason returned over all D, R, C, X fixtures | each matches `/^[a-z_]{1,40}$/` | CMD-H |
 | V4 | `src/features/input/pdf-text-visibility.js` and `git diff --name-only origin/main` | file absent; diff lists neither `src/features/input/sandboxed-pdf-text.js` nor `src/features/input/sandboxed-pdf-upload-checks.js` | CMD-H |
 | V5 | D10 and R01 via `createSandboxedPdfTextExtractor` vs in-process | child result deep-equals in-process result for both | CMD-H |

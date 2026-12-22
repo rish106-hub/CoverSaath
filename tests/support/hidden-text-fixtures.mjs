@@ -113,7 +113,7 @@ export const FIXTURES = [
   ['D25', 'drop', 'TJ displacement off page', { content: VIS + 'BT /F1 10 Tf 40 700 Td [(Rent: Rs 5,000) -100000 (actuals)] TJ ET' }, { text: 'Visible clause text\nRent: Rs 5,000' }],
   ['D26', 'drop', 'Tc spacing pushes glyphs off page', { content: VIS + 'BT /F1 10 Tf 200 Tc 40 700 Td (Rent actuals) Tj ET' }, { text: 'Visible clause text\nRen' }],
   ['D27', 'drop', 'Tr 3 inherited into a Form XObject', { forms: { Fm1: { content: 'BT /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET' } }, content: VIS + 'BT 3 Tr ET /Fm1 Do' }, { reason: 'invisible_text' }],
-  ['D28', 'drop', 'Type3 font with ToUnicode (empty glyph procs)', { type3: true, content: VIS + 'BT /F3 10 Tf 40 700 Td (AB) Tj ET' }, { reason: 'font_type3' }],
+  ['D28', 'drop', 'Type3 font with ToUnicode (empty glyph procs)', { type3: true, content: VIS + 'BT /F3 10 Tf 40 700 Td (AB) Tj ET' }, { reason: 'font_type_three' }],
   ['D29', 'drop', 'Form XObject with /OC', { forms: { Fm1: { content: 'BT /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET', oc: true } }, content: VIS + '/Fm1 Do' }, { reason: 'optional_content' }],
   ['D30', 'drop', 'opaque Square annotation over the run', { annots: [{ subtype: 'Square', rect: [30, 690, 330, 720], ap: '1 g 0 0 300 30 re f' }], content: VIS + 'BT /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET' }, { reason: 'text_covered' }],
   ['D31', 'drop', 'white text under Multiply blend', { gs: { GSm: { Type: 'ExtGState', BM: 'Multiply' } }, content: VIS + '/GSm gs BT 1 g /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET' }, { reason: 'text_low_contrast' }],

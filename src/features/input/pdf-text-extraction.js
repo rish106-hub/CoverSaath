@@ -31,7 +31,7 @@ export const PDF_TEXT_LIMITS = Object.freeze({
   maxPathPoints: 100_000,
   maxRegionTests: 5_000_000,
 });
-export const PDF_TEXT_VISIBILITY_REASONS = Object.freeze(['text_too_small', 'text_low_contrast', 'text_covered', 'text_background_unresolved', 'text_colour_unresolved', 'font_type3', 'extgstate_font', 'extgstate_transfer', 'extgstate_missing', 'vertical_writing_unsupported', 'page_box_invalid', 'annotation_unreadable']);
+export const PDF_TEXT_VISIBILITY_REASONS = Object.freeze(['text_too_small', 'text_low_contrast', 'text_covered', 'text_background_unresolved', 'text_colour_unresolved', 'font_type_three', 'extgstate_font', 'extgstate_transfer', 'extgstate_missing', 'vertical_writing_unsupported', 'page_box_invalid', 'annotation_unreadable']);
 
 class PageFailure extends Error { constructor(reason) { super(reason); this.reason = reason; } }
 const failPage = reason => { throw new PageFailure(reason); };
@@ -659,7 +659,7 @@ const STANDARD_14 = new Set([...NON_SYMBOLIC_STANDARD, 'Symbol', 'ZapfDingbats']
 const standardWidthCache = new Map();
 /** Glyph advances in glyph units (1/1000 em). Type3 fails; vertical writing fails. */
 function fontMetrics(fontDict, subtype) {
-  if (subtype === 'Type3') failPage('font_type3');
+  if (subtype === 'Type3') failPage('font_type_three');
   if (subtype === 'Type0') {
     const enc = fontDict.lookup(PDFName.of('Encoding'));
     const encName = enc instanceof PDFName ? enc.decodeText() : null;

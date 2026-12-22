@@ -40,14 +40,17 @@ test('V1 extractor version is v2', () => {
 });
 
 test('V2 visibility reasons are a frozen closed list', () => {
-  assert.deepEqual([...PDF_TEXT_VISIBILITY_REASONS], ['text_too_small', 'text_low_contrast', 'text_covered', 'text_background_unresolved', 'text_colour_unresolved', 'font_type3', 'extgstate_font', 'extgstate_transfer', 'extgstate_missing', 'vertical_writing_unsupported', 'page_box_invalid', 'annotation_unreadable']);
+  assert.deepEqual([...PDF_TEXT_VISIBILITY_REASONS], ['text_too_small', 'text_low_contrast', 'text_covered', 'text_background_unresolved', 'text_colour_unresolved', 'font_type_three', 'extgstate_font', 'extgstate_transfer', 'extgstate_missing', 'vertical_writing_unsupported', 'page_box_invalid', 'annotation_unreadable']);
   assert.equal(Object.isFrozen(PDF_TEXT_VISIBILITY_REASONS), true);
 });
 
-test('V3 every reason over the fixtures is a short lowercase code (digits allowed: font_type3)', async () => {
-  for (const [id, , , opts] of FIXTURES) {
+test('V3 every reason is a short lowercase code, so the sandbox validator accepts it', async () => {
+  const strict = /^[a-z_]{1,40}$/;
+  for (const reason of PDF_TEXT_VISIBILITY_REASONS) assert.match(reason, strict, reason);
+  for (const [id, kind, , opts] of FIXTURES) {
+    if (kind !== 'drop' && kind !== 'cost') continue;
     const result = await extractPdfPageTexts(await pdfFor(id, opts));
-    for (const page of result.pages) if (page.reason !== undefined) assert.match(page.reason, /^[a-z0-9_]{1,40}$/, id);
+    for (const page of result.pages) if (page.reason !== undefined) assert.match(page.reason, strict, id);
   }
 });
 
@@ -123,4 +126,27 @@ test('U3 the demo PDFs extract byte-identical text on base and branch', async t 
     if (textOf(before) !== textOf(after)) differences.push(name);
   }
   assert.deepEqual(differences, []);
+});
+
+test('V6 a Type3 font page comes back from the sandboxed child as unestablished, not a failed extraction', async () => {
+  const bytes = await pdfFor('D28', FIXTURES.find(row => row[0] === 'D28')[3]);
+  const result = await createSandboxedPdfTextExtractor().extract(bytes);
+  assert.equal(result.pages[0].status, 'unestablished');
+  assert.equal(result.pages[0].reason, 'font_type_three');
+});
+
+test('V7 the sandboxed child returns the in-process page status and reason for every producible visibility reason', async () => {
+  const extractor = createSandboxedPdfTextExtractor();
+  const seen = new Set();
+  for (const [id, kind, , opts] of FIXTURES) {
+    if (kind !== 'drop' && kind !== 'cost') continue;
+    const bytes = await pdfFor(id, opts);
+    const inProcess = (await extractPdfPageTexts(bytes)).pages[0];
+    if (inProcess.status !== 'unestablished' || !PDF_TEXT_VISIBILITY_REASONS.includes(inProcess.reason) || seen.has(inProcess.reason)) continue;
+    seen.add(inProcess.reason);
+    const viaChild = (await extractor.extract(bytes)).pages[0];
+    assert.deepEqual({ status: viaChild.status, reason: viaChild.reason }, { status: inProcess.status, reason: inProcess.reason }, id);
+  }
+  assert.ok(seen.size >= 6, [...seen].join(','));
+  process.stderr.write(`V7 reasons covered: ${[...seen].join(' ')}\n`);
 });
