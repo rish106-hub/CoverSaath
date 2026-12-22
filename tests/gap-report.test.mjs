@@ -475,3 +475,11 @@ test('row 23: --verify-set also refuses on a file that differs from MANIFEST.sha
   assert.equal(bad.status, 2);
   assert.match(bad.stderr, /differ from MANIFEST/);
 });
+
+test('row 24: decline_answered compares with the base count, not with 0', () => {
+  const base = pair(800, 700, { dev: { declineAnswered: 8 }, heldout: { declineAnswered: 3 } });
+  assert.deepEqual(regression(base, pair(800, 700, { dev: { declineAnswered: 8 }, heldout: { declineAnswered: 3 } })), []);
+  assert.deepEqual(regression(base, pair(800, 700, { dev: { declineAnswered: 2 }, heldout: { declineAnswered: 0 } })), []);
+  assert.deepEqual(regression(base, pair(800, 700, { dev: { declineAnswered: 8 }, heldout: { declineAnswered: 4 } })), ['decline_answered']);
+  assert.deepEqual(regression(base, pair(800, 700, { dev: { declineAnswered: 9 }, heldout: { declineAnswered: 3 } })), ['decline_answered']);
+});
