@@ -217,7 +217,8 @@ export function createProductTermsReadService({
         try {
           result = await gateway.callRouted({ task, input, householdId, signal, authorize });
         } catch (error) {
-          stopCode ??= typeof error?.code === 'string' ? error.code : null;
+          // WHY: latch only a code that ends the model path. A provider failure a reader tolerates must not hide a later budget or consent stop.
+          if (stopOutcome(error?.code)) stopCode ??= error.code;
           counts.calls += 1;
           counts.costUsd += Number(error?.failedUsage?.costUsd) || 0;
           throw error;

@@ -403,6 +403,29 @@ test('run: an unexpected gateway failure is rethrown for the queue to retry, wit
   assert.equal((await w.reads()).filter(row => row.reader !== 'rule').length, 0);
 });
 
+test('run: a provider failure the reader swallows does not mask a later budget stop: budget_refused, rule rows only, no marker', opts, async t => {
+  const pipeline = stubPipeline();
+  // A reader that catches every call error and carries on, the way a per-chunk failure is tolerated.
+  pipeline.readModel = async ({ reader, fragments, call }) => {
+    const task = reader === 'model_a' ? PRODUCT_TERMS_READ_A_TASK : PRODUCT_TERMS_READ_B_TASK;
+    try { await call(task, { payload: { keys: ['wait.ped'], pages: fragments.map(fragment => ({ ref: `p${fragment.page}`, page: fragment.page, text: fragment.text })) } }); } catch { /* tolerated */ }
+    return { candidates: [{ reader, termKey: 'wait.ped' }], dropped: {}, calls: 1, usage: {}, stopped: null };
+  };
+  const w = await world(t, { pipeline });
+  const failures = ['provider_failure', 'budget_refused'];
+  const original = w.gateway.callRouted;
+  w.gateway.callRouted = async args => {
+    w.gateway.failWith = failures.shift() ?? null;
+    return original(args);
+  };
+  const { result, error } = await queueAndRun(w);
+  assert.equal(error, undefined);
+  assert.equal(result.outcome, 'budget_refused');
+  assert.deepEqual(result.counts.rows, { rule: 1, model_a: 0, model_b: 0 });
+  assert.deepEqual(sortedReaders(await w.current()), ['rule']);
+  assert.equal(await w.markerRow(), null);
+});
+
 test('run: a pack 404 gives pack_not_available, 0 writes, no marker; a retryable pack error is rethrown', opts, async t => {
   const w = await world(t);
   w.packState.error = new ReferenceDataError('REFERENCE_DATA_NOT_FOUND', 'gone', { statusCode: 404 });
