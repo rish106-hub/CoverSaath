@@ -258,7 +258,7 @@
       "page_ref": "p99",
       "quote": "(Code - Excl10) Standard exclusion as per regulation.",
       "document_id": "syn-doc-niva-wording",
-      "tag": "both_wrong:page_unknown",
+      "tag": "wrong_citation",
       "expect_drop": "page_unknown"
     },
     {
@@ -507,13 +507,14 @@
       "term_key": "wait.specific.hysterectomy",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "24 months",
+      "value_text": "30 months",
       "per": null,
       "conditions": [],
       "page_ref": "p4",
-      "quote": "Hysterectomy: 24 months",
+      "quote": "Hysterectomy: as per the schedule; Tonsillectomy: 30 months",
       "document_id": "syn-doc-niva-wording",
-      "tag": "correct"
+      "tag": "both_wrong:wait_other_label",
+      "expect_drop": "anchor_gap"
     },
     {
       "term_key": "wait.specific.piles",
@@ -527,6 +528,18 @@
       "document_id": "syn-doc-niva-wording",
       "tag": "both_wrong:table_split",
       "expect_drop": "table_cell_split"
+    },
+    {
+      "term_key": "wait.specific.tonsil",
+      "status": "covered_after_wait",
+      "value_kind": "months",
+      "value_text": "30 months",
+      "per": null,
+      "conditions": [],
+      "page_ref": "p4",
+      "quote": "Tonsillectomy: 30 months",
+      "document_id": "syn-doc-niva-wording",
+      "tag": "correct"
     },
     {
       "term_key": "limit.room_rent",

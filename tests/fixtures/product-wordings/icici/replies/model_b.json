@@ -247,7 +247,7 @@
       "page_ref": "p99",
       "quote": "(Code - Excl10) Standard exclusion as per regulation.",
       "document_id": "syn-doc-icici-wording",
-      "tag": "both_wrong:page_unknown",
+      "tag": "wrong_citation",
       "expect_drop": "page_unknown"
     },
     {
@@ -461,13 +461,14 @@
       "term_key": "wait.specific.hernia",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "2 years",
+      "value_text": "30 months",
       "per": null,
       "conditions": [],
       "page_ref": "p5",
-      "quote": "Hernia: 2 years",
+      "quote": "Hernia: as per the schedule; Piles: 30 months",
       "document_id": "syn-doc-icici-wording",
-      "tag": "correct"
+      "tag": "both_wrong:wait_other_label",
+      "expect_drop": "anchor_gap"
     },
     {
       "term_key": "wait.specific.joint_replacement",
@@ -497,11 +498,11 @@
       "term_key": "wait.specific.piles",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "24 months",
+      "value_text": "30 months",
       "per": null,
       "conditions": [],
       "page_ref": "p5",
-      "quote": "Piles: 24 months",
+      "quote": "Piles: 30 months",
       "document_id": "syn-doc-icici-wording",
       "tag": "correct"
     },

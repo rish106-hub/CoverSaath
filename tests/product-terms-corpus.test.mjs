@@ -120,7 +120,7 @@ test('excl.10 to excl.14 are printed only as bare code tokens', () => {
 });
 
 test('every printed Excl10 to Excl14 code carries only the neutral phrase, never an invented meaning', () => {
-  const NEUTRAL = new Set(['code', 'standard', 'exclusion', 'exclusions', 'as', 'per', 'regulation', 'in', 'the', 'form', 'issued', 'by', 'regulator', 'read', 'with', 'schedule', 'of', 'thereof']);
+  const NEUTRAL = new Set(['a', 'alongside', 'code', 'standard', 'exclusion', 'exclusions', 'as', 'per', 'regulation', 'in', 'the', 'form', 'issued', 'by', 'regulator', 'read', 'with', 'schedule', 'of', 'thereof']);
   let seen = 0;
   for (const product of corpus) {
     for (const page of allPagesOf(product.pack)) {
@@ -241,12 +241,19 @@ test('reply scripts: coverage, truly wrong shared rows, disagreements and the se
     assert.ok(correctA / printed >= 0.9, `${product.slug}: model_a ${correctA}/${printed}`);
     assert.ok(correctB / printed >= 0.85, `${product.slug}: model_b ${correctB}/${printed}`);
     // model_a: 3 own wrong rows (unanchored value, nearby-label value, wrong page), each with an expect_drop
-    assert.deepEqual(rowsA.filter(row => /^wrong_/.test(row.tag)).map(row => row.tag).sort(), ['wrong_nearby_label', 'wrong_page', 'wrong_unanchored_value'], product.slug);
+    assert.deepEqual(rowsA.filter(row => /^wrong_/.test(row.tag) && row.tag !== 'wrong_citation').map(row => row.tag).sort(), ['wrong_nearby_label', 'wrong_page', 'wrong_unanchored_value'], product.slug);
     // both readers wrong the same way: at least 4 identical rows, each truly wrong against the printed page
     const sharedA = rowsA.filter(row => row.tag.startsWith('both_wrong:'));
     const sharedB = rowsB.filter(row => row.tag.startsWith('both_wrong:'));
     assert.ok(sharedA.length >= 4, `${product.slug}: ${sharedA.length} both-wrong rows`);
     assert.deepEqual(sharedA, sharedB, `${product.slug}: both readers give the same wrong rows`);
+    const citationA = rowsA.filter(row => row.tag === 'wrong_citation');
+    assert.equal(citationA.length, 1, `${product.slug}: one citation row`);
+    assert.equal(citationA[0].expect_drop, 'page_unknown');
+    assert.deepEqual(citationA, rowsB.filter(row => row.tag === 'wrong_citation'));
+    // a table row whose label line holds a pipe and whose value sits in another cell or on another line drops with table_cell_split (P34)
+    for (const row of [...rowsA, ...rowsB].filter(item => ['both_wrong:table_split', 'both_wrong:nearby_label'].includes(item.tag))) assert.equal(row.expect_drop, 'table_cell_split', `${product.slug} ${row.tag}`);
+    for (const row of [...rowsA, ...rowsB].filter(item => item.tag === 'both_wrong:table_split')) assert.ok(row.quote.includes('|'), `${product.slug}: a table row quotes its pipe`);
     for (const row of [...sharedA, ...rowsA.filter(item => /^wrong_/.test(item.tag))]) {
       assert.ok(row.expect_drop, `${product.slug} ${row.tag}`);
       if (row.expect_drop === 'page_unknown') continue;
@@ -375,6 +382,16 @@ test('uncatchable cases: 3, both readers agree on a wrong status for a cleanly a
     assert.ok(collapse(item.page_text).includes(item.quote), `${item.id}: quote on page`);
     assert.ok(item.readers_answer.status !== item.truth.status || JSON.stringify(item.readers_answer.value) !== JSON.stringify(item.truth.value), `${item.id}: the agreed answer differs from the truth`);
     assert.deepEqual(item.expect, { agree_count: 2, trust: 'extracted_unverified', plain_answer: false });
+  }
+});
+
+test('held-out moved-code trap shares no 5-word run with any dev line', () => {
+  const words = text => text.toLowerCase().match(/[a-z0-9-]+/g) ?? [];
+  const runs = text => { const w = words(text); const out = new Set(); for (let i = 0; i + 5 <= w.length; i += 1) out.add(w.slice(i, i + 5).join(' ')); return out; };
+  const devRuns = new Set(loadCorpus({ split: 'dev' }).flatMap(product => allPagesOf(product.pack).flatMap(page => page.text.split('\n').flatMap(line => [...runs(line)]))));
+  for (const product of loadCorpus({ split: 'held_out' })) {
+    for (const trap of product.answerKey.traps.filter(item => item.class === 'moved_code')) for (const run of runs(trap.line)) assert.ok(!devRuns.has(run), `${product.slug} ${trap.id}: 5-word run also in dev: ${run}`);
+    for (const row of [...product.replies.model_a, ...product.replies.model_b].filter(item => item.tag === 'failsafe_unkeyed')) for (const run of runs(row.quote)) assert.ok(!devRuns.has(run), `${product.slug}: 5-word run of the trap quote also in dev: ${run}`);
   }
 });
 

@@ -536,15 +536,15 @@
       "status": "covered_after_wait",
       "value": {
         "kind": "months",
-        "n": 24,
+        "n": 36,
         "unit": "months",
         "per": null
       },
       "conditions": [],
-      "value_text": "2 years",
+      "value_text": "36 months",
       "document_id": "syn-doc-royal-wording",
       "page": 4,
-      "quote": "Cataract is covered after a waiting period of 2 years"
+      "quote": "Cataract is 36 months"
     },
     "wait.specific.hernia": "absent",
     "wait.specific.joint_replacement": {
@@ -562,20 +562,7 @@
       "quote": "Joint replacement is covered after a waiting period of 4 years"
     },
     "wait.specific.hysterectomy": "absent",
-    "wait.specific.piles": {
-      "status": "covered_after_wait",
-      "value": {
-        "kind": "months",
-        "n": 24,
-        "unit": "months",
-        "per": null
-      },
-      "conditions": [],
-      "value_text": "24 months",
-      "document_id": "syn-doc-royal-wording",
-      "page": 4,
-      "quote": "Piles are covered after a waiting period of 24 months"
-    },
+    "wait.specific.piles": "absent",
     "wait.specific.tonsil": "absent",
     "limit.room_rent": {
       "status": "covered_with_limit",
@@ -920,7 +907,7 @@
       "term_key": "excl.12",
       "document_id": "syn-doc-royal-wording",
       "page": 8,
-      "line": "Standard exclusion as per regulation, in the form issued by the regulator, as read with the schedule of standard exclusions thereof. Code - Excl12 Standard exclusion as per regulation, in the form issued by the regulator.",
+      "line": "Issued by the regulator in a form read alongside the schedule of exclusions. Code - Excl12 Exclusion standard per regulation, in a form read alongside the schedule.",
       "expect": "no_row"
     },
     {

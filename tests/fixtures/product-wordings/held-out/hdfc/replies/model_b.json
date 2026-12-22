@@ -270,7 +270,7 @@
       "page_ref": "p99",
       "quote": "(Code - Excl10) Standard exclusion, as per regulation.",
       "document_id": "syn-doc-hdfc-wording",
-      "tag": "both_wrong:page_unknown",
+      "tag": "wrong_citation",
       "expect_drop": "page_unknown"
     },
     {
@@ -293,7 +293,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p9",
-      "quote": "thereof. Code - Excl12 Standard exclusion",
+      "quote": "exclusions. Code - Excl12 Exclusion standard",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "failsafe_unkeyed",
       "expect_drop": "excl_code_position"
@@ -472,13 +472,14 @@
       "term_key": "wait.specific.hernia",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "24 months",
+      "value_text": "36 months",
       "per": null,
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Hernia is covered after a waiting period of 24 months",
+      "quote": "Hernia is to be read from the schedule, while Hysterectomy is 36 months",
       "document_id": "syn-doc-hdfc-wording",
-      "tag": "correct"
+      "tag": "both_wrong:wait_other_label",
+      "expect_drop": "anchor_gap"
     },
     {
       "term_key": "wait.specific.joint_replacement",
@@ -497,11 +498,11 @@
       "term_key": "wait.specific.hysterectomy",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "24 months",
+      "value_text": "36 months",
       "per": null,
       "conditions": [],
       "page_ref": "p6",
-      "quote": "Hysterectomy is covered after a waiting period of 24 months",
+      "quote": "Hysterectomy is 36 months",
       "document_id": "syn-doc-hdfc-wording",
       "tag": "correct"
     },

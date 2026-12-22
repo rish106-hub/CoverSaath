@@ -533,34 +533,21 @@
       "quote": "Maternity wait: 36 months"
     },
     "wait.specific.cataract": "absent",
-    "wait.specific.hernia": {
-      "status": "covered_after_wait",
-      "value": {
-        "kind": "months",
-        "n": 24,
-        "unit": "months",
-        "per": null
-      },
-      "conditions": [],
-      "value_text": "24 months",
-      "document_id": "syn-doc-hdfc-wording",
-      "page": 6,
-      "quote": "Hernia is covered after a waiting period of 24 months"
-    },
+    "wait.specific.hernia": "absent",
     "wait.specific.joint_replacement": "absent",
     "wait.specific.hysterectomy": {
       "status": "covered_after_wait",
       "value": {
         "kind": "months",
-        "n": 24,
+        "n": 36,
         "unit": "months",
         "per": null
       },
       "conditions": [],
-      "value_text": "24 months",
+      "value_text": "36 months",
       "document_id": "syn-doc-hdfc-wording",
       "page": 6,
-      "quote": "Hysterectomy is covered after a waiting period of 24 months"
+      "quote": "Hysterectomy is 36 months"
     },
     "wait.specific.piles": "absent",
     "wait.specific.tonsil": {
@@ -938,7 +925,7 @@
       "term_key": "excl.12",
       "document_id": "syn-doc-hdfc-wording",
       "page": 9,
-      "line": "Standard exclusion as per regulation, in the form issued by the regulator, as read with the schedule of standard exclusions thereof. Code - Excl12 Standard exclusion as per regulation, in the form issued by the regulator.",
+      "line": "Issued by the regulator in a form read alongside the schedule of exclusions. Code - Excl12 Exclusion standard per regulation, in a form read alongside the schedule.",
       "expect": "no_row"
     },
     {

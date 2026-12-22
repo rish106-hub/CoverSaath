@@ -535,33 +535,20 @@
       "page": 4,
       "quote": "Knee replacement: 48 months"
     },
-    "wait.specific.hysterectomy": {
-      "status": "covered_after_wait",
-      "value": {
-        "kind": "months",
-        "n": 24,
-        "unit": "months",
-        "per": null
-      },
-      "conditions": [],
-      "value_text": "2 years",
-      "document_id": "syn-doc-bajaj-wording",
-      "page": 4,
-      "quote": "Hysterectomy: 2 years"
-    },
+    "wait.specific.hysterectomy": "absent",
     "wait.specific.piles": {
       "status": "covered_after_wait",
       "value": {
         "kind": "months",
-        "n": 24,
+        "n": 30,
         "unit": "months",
         "per": null
       },
       "conditions": [],
-      "value_text": "24 months",
+      "value_text": "30 months",
       "document_id": "syn-doc-bajaj-wording",
       "page": 4,
-      "quote": "Piles: 24 months"
+      "quote": "Piles: 30 months"
     },
     "wait.specific.tonsil": {
       "status": "covered_after_wait",

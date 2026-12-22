@@ -561,22 +561,22 @@
       "page": 4,
       "quote": "Hip replacement: 4 years"
     },
-    "wait.specific.hysterectomy": {
+    "wait.specific.hysterectomy": "absent",
+    "wait.specific.piles": "absent",
+    "wait.specific.tonsil": {
       "status": "covered_after_wait",
       "value": {
         "kind": "months",
-        "n": 24,
+        "n": 30,
         "unit": "months",
         "per": null
       },
       "conditions": [],
-      "value_text": "24 months",
+      "value_text": "30 months",
       "document_id": "syn-doc-niva-wording",
       "page": 4,
-      "quote": "Hysterectomy: 24 months"
+      "quote": "Tonsillectomy: 30 months"
     },
-    "wait.specific.piles": "absent",
-    "wait.specific.tonsil": "absent",
     "limit.room_rent": {
       "status": "covered_with_limit",
       "value": {

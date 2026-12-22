@@ -520,20 +520,7 @@
       "page": 4,
       "quote": "Cataract: 24 months"
     },
-    "wait.specific.hernia": {
-      "status": "covered_after_wait",
-      "value": {
-        "kind": "months",
-        "n": 24,
-        "unit": "months",
-        "per": null
-      },
-      "conditions": [],
-      "value_text": "24 months",
-      "document_id": "syn-doc-star-wording",
-      "page": 4,
-      "quote": "Hernia: 24 months"
-    },
+    "wait.specific.hernia": "absent",
     "wait.specific.joint_replacement": {
       "status": "covered_after_wait",
       "value": {
@@ -566,15 +553,15 @@
       "status": "covered_after_wait",
       "value": {
         "kind": "months",
-        "n": 24,
+        "n": 30,
         "unit": "months",
         "per": null
       },
       "conditions": [],
-      "value_text": "2 years",
+      "value_text": "30 months",
       "document_id": "syn-doc-star-wording",
       "page": 4,
-      "quote": "Haemorrhoids: 2 years"
+      "quote": "Piles: 30 months"
     },
     "wait.specific.tonsil": "absent",
     "limit.room_rent": {

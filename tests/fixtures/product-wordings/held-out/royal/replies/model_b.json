@@ -259,7 +259,7 @@
       "page_ref": "p99",
       "quote": "(Code - Excl10) Standard exclusion, as per regulation.",
       "document_id": "syn-doc-royal-wording",
-      "tag": "both_wrong:page_unknown",
+      "tag": "wrong_citation",
       "expect_drop": "page_unknown"
     },
     {
@@ -282,7 +282,7 @@
       "per": null,
       "conditions": [],
       "page_ref": "p8",
-      "quote": "thereof. Code - Excl12 Standard exclusion",
+      "quote": "exclusions. Code - Excl12 Exclusion standard",
       "document_id": "syn-doc-royal-wording",
       "tag": "failsafe_unkeyed",
       "expect_drop": "excl_code_position"
@@ -472,11 +472,11 @@
       "term_key": "wait.specific.cataract",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "2 years",
+      "value_text": "36 months",
       "per": null,
       "conditions": [],
       "page_ref": "p4",
-      "quote": "Cataract is covered after a waiting period of 2 years",
+      "quote": "Cataract is 36 months",
       "document_id": "syn-doc-royal-wording",
       "tag": "correct"
     },
@@ -496,13 +496,14 @@
       "term_key": "wait.specific.piles",
       "status": "covered_after_wait",
       "value_kind": "months",
-      "value_text": "24 months",
+      "value_text": "36 months",
       "per": null,
       "conditions": [],
       "page_ref": "p4",
-      "quote": "Piles are covered after a waiting period of 24 months",
+      "quote": "Piles is to be read from the schedule, while Cataract is 36 months",
       "document_id": "syn-doc-royal-wording",
-      "tag": "correct"
+      "tag": "both_wrong:wait_other_label",
+      "expect_drop": "anchor_gap"
     },
     {
       "term_key": "wait.specific.tonsil",

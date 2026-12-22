@@ -507,20 +507,7 @@
       "page": 5,
       "quote": "Cataract: 2 years"
     },
-    "wait.specific.hernia": {
-      "status": "covered_after_wait",
-      "value": {
-        "kind": "months",
-        "n": 24,
-        "unit": "months",
-        "per": null
-      },
-      "conditions": [],
-      "value_text": "2 years",
-      "document_id": "syn-doc-icici-wording",
-      "page": 5,
-      "quote": "Hernia: 2 years"
-    },
+    "wait.specific.hernia": "absent",
     "wait.specific.joint_replacement": {
       "status": "covered_after_wait",
       "value": {
@@ -553,15 +540,15 @@
       "status": "covered_after_wait",
       "value": {
         "kind": "months",
-        "n": 24,
+        "n": 30,
         "unit": "months",
         "per": null
       },
       "conditions": [],
-      "value_text": "24 months",
+      "value_text": "30 months",
       "document_id": "syn-doc-icici-wording",
       "page": 5,
-      "quote": "Piles: 24 months"
+      "quote": "Piles: 30 months"
     },
     "wait.specific.tonsil": {
       "status": "covered_after_wait",
