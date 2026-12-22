@@ -293,6 +293,7 @@ const PLAIN_NUMBERS = {
 
 // Ids that are not a primary or foreign key in the catalog.
 const PLAIN_REFS = {
+  provider_calls: { 'opaque chat turn id the call was made for; not a key because the audit row is written before the turn and is append-only (migration 095); no content': ['turn_id'] },
   app_events: { 'request correlation id and row references (not keys: events outlive their rows), no content': ['request_id', 'household_id', 'adult_user_id', 'case_id', 'consent_grant_id'] },
   api_sessions: { 'id of the client device row of the session (not a key: a device can be removed without ending history), no content': ['device_id'] },
   audit_events: { 'actor and resource ids of the audit chain (append only, no content)': ['actor_id', 'resource_id'] },

@@ -84,7 +84,7 @@ function validateExecutionResult(result, request, mode, { repairChatAnswer = fal
 
 // `onEvent` (optional) hears one metadata-only event per live call: { task, outcome, latencyMs, dispatched, inputTokens,
 // outputTokens, costUsd } plus, once the input is known to be sealed, the counts-only gate summary { gateVersion,
-// gatedSlots, placeholders, reasonCodes, gatedBytes }, and once the prompt is built its version label (promptVersion). It never receives prompt or output text, digests,
+// gatedSlots, placeholders, reasonCodes, gatedBytes }, and once the prompt is built its version label (promptVersion), plus `turnId` when the caller passed one (an opaque id). It never receives prompt or output text, digests,
 // reason codes or placeholder kinds, and a throwing listener cannot affect the call.
 // A provider runner that cannot call out (no key, no SDK, flag off, no route) returns `{ unavailable: true, provider, model,
 // reason }` instead of throwing. The gateway turns it into the task's typed unknown output: nothing was dispatched, the
@@ -145,11 +145,11 @@ export function createModelGateway({ mode, liveRunner, fixtures = {}, budget: ga
   return Object.freeze({
     mode,
     limits: bounded,
-    async execute({ task, input, reservationUsd, signal, householdId = null, provider = null, model = null, budget: callBudget } = {}) {
+    async execute({ task, input, reservationUsd, signal, householdId = null, turnId = null, provider = null, model = null, budget: callBudget } = {}) {
       // A per-call budget scope (per household per day) overrides the gateway-wide one.
       const budget = callBudget ?? gatewayBudget;
       assertModelTask(task);
-      const caller = { ...(householdId ? { householdId } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}) };
+      const caller = { ...(householdId ? { householdId } : {}), ...(typeof turnId === 'string' && turnId ? { turnId } : {}), ...(provider ? { provider } : {}), ...(model ? { model } : {}) };
       // Only an input minted by the privacy gate for this exact task reaches a reservation, a prompt or a
       // provider. Enforced in fixture mode as well, so tests prove the seal too.
       try {
