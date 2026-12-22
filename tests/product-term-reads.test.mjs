@@ -13,6 +13,7 @@ const at = '2026-12-22T10:00:00.000Z';
 const later = '2026-12-23T10:00:00.000Z';
 const QUOTE = 'synthetic quote for a waiting period';
 const VERSION = 'synthetic-version-1';
+const NONE = { kind: 'none', n: null, unit: 'none', per: null };
 const MONTHS = months => ({ kind: 'months', n: months, unit: 'months', per: null });
 const clock = () => new Date(at);
 
@@ -147,7 +148,7 @@ test('row 6: repository validation: each reason has a row and nothing is written
     ['guard_flag', { rows: [read({ guard_flags: ['other'] })], batch: 'b1' }],
     ['agree_count', { rows: [read({ agree_count: 0 })], batch: 'b1' }],
     ['agree_count', { rows: [read({ agree_count: 4 })], batch: 'b1' }],
-    ['agree_count', { rows: [read({ agree_count: 3 })], batch: 'b1' }],
+    ['group_mixed', { rows: [read({ agree_count: 3 })], batch: 'b1' }],
     ['value', { rows: [read({ value_json: [] })], batch: 'b1' }],
     ['value', { rows: [read({ value_json: { kind: 'bogus', n: 1, unit: 'x', per: null } })], batch: 'b1' }],
     ['quote', { rows: [read({ quote: 'a'.repeat(11), char_end: 21 })], batch: 'b1' }],
@@ -155,6 +156,23 @@ test('row 6: repository validation: each reason has a row and nothing is written
     ['span', { rows: [read({ char_end: 10 + QUOTE.length + 1 })], batch: 'b1' }],
     ['catalogue_version', { rows: [read({ catalogue_version: 'policy-terms/v0' })], batch: 'b1' }],
     ['batch', { rows: [read()], batch: '' }],
+    // F1: the whole W1 status rule: group, value kind for the status, required guard flag.
+    ['status', { rows: [read({ term_key: 'excl.04', status: 'covered', value_json: NONE })], batch: 'b1' }],
+    ['status', { rows: [read({ term_key: 'excl.04', status: 'optional_addon', value_json: NONE })], batch: 'b1' }],
+    ['status', { rows: [read({ value_json: NONE })], batch: 'b1' }],
+    ['status', { rows: [read({ value_json: { kind: 'amount', n: 100, unit: 'paise', per: null } })], batch: 'b1' }],
+    ['status', { rows: [read({ term_key: 'cover.maternity', status: 'covered', value_json: { kind: 'amount', n: 100, unit: 'paise', per: null } })], batch: 'b1' }],
+    // F2: NUL bytes never reach SQL; F3: a lone surrogate is refused.
+    ['quote', { rows: [read({ quote: `${'a'.repeat(11)}\u0000`, char_end: 22 })], batch: 'b1' }],
+    ['quote', { rows: [read({ quote2: 'abc\u0000' })], batch: 'b1' }],
+    ['shape', { rows: [read({ scope_note: 'note\u0000' })], batch: 'b1' }],
+    ['shape', { rows: [read({ conditions: ['only\u0000'] })], batch: 'b1' }],
+    ['shape', { rows: [read({ exceptions: ['except\u0000'] })], batch: 'b1' }],
+    ['shape', { rows: [read({ fss_version_id: 'version\u0000' })], batch: 'b1' }],
+    ['quote', { rows: [read({ quote: `\uD800${'a'.repeat(11)}`, char_end: 22 })], batch: 'b1' }],
+    ['quote', { rows: [read({ quote2: '\uD800abc' })], batch: 'b1' }],
+    // F6 limit: 301 code points is over the scope_note limit.
+    ['shape', { rows: [read({ scope_note: '\u{1F600}'.repeat(301) })], batch: 'b1' }],
     ['group_mixed', { rows: [read({ reader: 'rule' }), read({ reader: 'rule' })], batch: 'b1' }],
     ['group_mixed', { rows: [read({ reader: 'rule', agree_count: 2 }), read({ reader: 'model_a', agree_count: 1 })], batch: 'b1' }],
     ['group_mixed', { rows: [read({ reader: 'rule', agree_count: 2 }), read({ reader: 'model_a', agree_count: 2, trust: 'unknown' })], batch: 'b1' }],
@@ -296,4 +314,77 @@ test('row 12: cross-document disagreement is conflicting; unmapped reviewed rows
   const defaultMap = await repo.productTermsFor({ fssVersionId: hiddenVersion, currentDocumentSha256s: [hex('a')] });
   assert.deepEqual(defaultMap.terms, []);
   assert.deepEqual(defaultMap.hidden, { staleSha: 0, oldCatalogue: 1, unknownTermKey: 1, unmappedReviewed: 2 });
+});
+
+test('fix F4: two concurrent replaceReads on one group: one wins, the other is group_changed, one current set remains', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = repoFor(db);
+  let conflicts = 0;
+  // The race is timing dependent, so retry on fresh groups until one overlap is seen; every attempt must still end with exactly one current set.
+  for (let attempt = 0; attempt < 8 && conflicts === 0; attempt += 1) {
+    const stored = { fss_version_id: `synthetic-version-race-${attempt}` };
+    const outcomes = await Promise.allSettled([
+      repo.replaceReads({ rows: group({ ...stored, value_json: MONTHS(24) }), batch: 'race-a' }),
+      repo.replaceReads({ rows: group({ ...stored, value_json: MONTHS(12) }), batch: 'race-b' }),
+    ]);
+    for (const outcome of outcomes) {
+      if (outcome.status === 'rejected') {
+        assert.equal(outcome.reason.code, 'PRODUCT_TERMS_INVALID');
+        assert.equal(outcome.reason.reason, 'group_changed');
+        conflicts += 1;
+      }
+    }
+    assert.equal(outcomes.filter(outcome => outcome.status === 'fulfilled').length + conflicts, 2);
+    const current = await db.many('SELECT read_batch FROM product_term_reads WHERE fss_version_id = ? AND superseded_at IS NULL', [stored.fss_version_id]);
+    assert.equal(current.length, 3);
+    assert.equal(new Set(current.map(row => row.read_batch)).size, 1);
+  }
+  assert.ok(conflicts >= 1, 'an overlapping write was seen');
+});
+
+test('fix F5: the catalogue filter and the row cap apply in SQL; old-catalogue rows are only counted', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = repoFor(db);
+  await repo.recordReads({ rows: [read()], batch: 'current' });
+  await insertRaw(db, rawRow({ id: 'ptr-old-1', catalogue_version: 'policy-terms/v0' }));
+  await insertRaw(db, rawRow({ id: 'ptr-old-2', catalogue_version: 'policy-terms/v0', term_key: 'wait.initial' }));
+  const result = await repo.productTermsFor({ fssVersionId: VERSION, currentDocumentSha256s: [hex('a')] });
+  assert.deepEqual([result.terms.map(term => term.termKey), result.truncated, result.hidden.oldCatalogue], [['wait.ped'], false, 2]);
+  // Over the cap: the whole answer is refused, never a partial list.
+  const cap = TERM_KEYS.length * 3 * 20;
+  const capVersion = 'synthetic-version-cap';
+  await db.run(`INSERT INTO product_term_reads (id, fss_version_id, document_sha256, term_key, status, trust, reader, agree_count, guard_flags, value_json, headline, conditions, exceptions,
+      page_number, page_sha256, quote, char_start, char_end, catalogue_version, read_hash, read_batch, created_at)
+    SELECT 'cap-' || n, ?, ?, 'cover.t' || n, 'covered', 'unknown', 'rule', 1, '{}', CAST(? AS jsonb), false, '{}', '{}', 1, ?, ?, 0, CAST(? AS integer), ?, ?, 'cap-batch', ?
+    FROM generate_series(1, CAST(? AS integer)) AS n`,
+  [capVersion, hex('a'), JSON.stringify(NONE), hex('b'), QUOTE, QUOTE.length, TERM_CATALOGUE_VERSION, hex('c'), at, cap + 1]);
+  const capped = await repo.productTermsFor({ fssVersionId: capVersion, currentDocumentSha256s: [hex('a')] });
+  assert.deepEqual([capped.terms, capped.truncated, capped.oldCatalogue], [[], true, 0]);
+});
+
+test('fix F6: scope_note and condition items are counted in code points', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = repoFor(db);
+  const emoji200 = '\u{1F600}'.repeat(200);
+  assert.deepEqual(await repo.recordReads({ rows: [read({ scope_note: emoji200, conditions: [emoji200], exceptions: [emoji200] })], batch: 'emoji' }), { inserted: 1, repeated: 0 });
+  assert.equal((await db.one('SELECT scope_note FROM product_term_reads')).scope_note, emoji200);
+});
+
+test('fix F7: per-row agreement inside one call', opts, async t => {
+  const { db } = await freshDatabase(t);
+  const repo = repoFor(db);
+  const split = (counts, trust = 'conflicting', version = 'synthetic-version-split') => [
+    read({ fss_version_id: version, reader: 'rule', agree_count: counts[0], trust, value_json: MONTHS(36) }),
+    read({ fss_version_id: version, reader: 'model_a', agree_count: counts[1], trust, value_json: MONTHS(36) }),
+    read({ fss_version_id: version, reader: 'model_b', agree_count: counts[2], trust, value_json: MONTHS(24) }),
+  ];
+  await refused(repo.recordReads({ rows: split([2, 2, 2]), batch: 'b1' }), 'group_mixed');
+  await refused(repo.recordReads({ rows: split([3, 3, 3]), batch: 'b1' }), 'group_mixed');
+  await refused(repo.recordReads({ rows: split([2, 2, 1]).map((row, index) => (index === 0 ? { ...row, trust: 'unknown' } : row)), batch: 'b1' }), 'group_mixed');
+  assert.equal(await total(db), 0);
+  assert.deepEqual(await repo.recordReads({ rows: split([2, 2, 1]), batch: 'b1' }), { inserted: 3, repeated: 0 });
+  assert.deepEqual(await repo.recordReads({ rows: split([2, 2, 1]), batch: 'b2' }), { inserted: 0, repeated: 3 });
+  const agreeing = [read({ fss_version_id: 'synthetic-version-pair', reader: 'rule', agree_count: 1 }), read({ fss_version_id: 'synthetic-version-pair', reader: 'model_a', agree_count: 1 })];
+  await refused(repo.recordReads({ rows: agreeing, batch: 'b1' }), 'group_mixed');
+  assert.deepEqual(await repo.recordReads({ rows: group({ fss_version_id: 'synthetic-version-full' }), batch: 'b1' }), { inserted: 3, repeated: 0 });
 });

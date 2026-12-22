@@ -35,6 +35,8 @@ const isInt = value => Number.isInteger(value) && !Object.is(value, -0);
 const isPlainObject = value => value !== null && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value));
 const codePoints = text => [...text].length;
+// WHY: PostgreSQL text cannot hold U+0000 and rejects lone surrogates; refuse both before SQL so no raw driver error reaches the caller.
+const unsafeText = text => typeof text === 'string' && (text.includes('\u0000') || !text.isWellFormed());
 const validBatch = batch => typeof batch === 'string' && batch.length >= 1 && batch.length <= 100;
 const validVersionId = value => typeof value === 'string' && value.length >= 1 && value.length <= 100;
 
@@ -47,7 +49,8 @@ const canonical = value => {
 const sha256 = text => createHash('sha256').update(text).digest('hex');
 const groupKeyOf = row => [row.fss_version_id, row.document_sha256, row.term_key, row.catalogue_version].join('|');
 
-const textArray = (value, maxItems) => Array.isArray(value) && value.length <= maxItems && value.every(item => typeof item === 'string' && item.length >= 1 && item.length <= 300);
+const textArray = (value, maxItems) => Array.isArray(value) && value.length <= maxItems
+  && value.every(item => typeof item === 'string' && codePoints(item) >= 1 && codePoints(item) <= 300 && !unsafeText(item));
 
 /** Checks one caller row and returns it with defaults applied. Throws PRODUCT_TERMS_INVALID with a closed `reason`. */
 function normaliseRow(row) {
@@ -57,19 +60,28 @@ function normaliseRow(row) {
   if (INPUT_REQUIRED.some(key => !Object.hasOwn(row, key) || row[key] === undefined)) throw invalid('shape');
   const record = { ...row, guard_flags: row.guard_flags ?? [], conditions: row.conditions ?? [], exceptions: row.exceptions ?? [], scope_note: row.scope_note ?? null, quote2: row.quote2 ?? null };
 
+  // Text safety first: a quote with a NUL or a lone surrogate is a `quote` fault, any other free-text field is a `shape` fault.
+  if (unsafeText(record.quote) || unsafeText(record.quote2)) throw invalid('quote');
+  if ([record.fss_version_id, record.scope_note, ...(Array.isArray(record.conditions) ? record.conditions : []),
+    ...(Array.isArray(record.exceptions) ? record.exceptions : [])].some(unsafeText)) throw invalid('shape');
   if (!validVersionId(record.fss_version_id)) throw invalid('version_id');
   if (typeof record.document_sha256 !== 'string' || !SHA256.test(record.document_sha256) || typeof record.page_sha256 !== 'string' || !SHA256.test(record.page_sha256)) throw invalid('sha');
   if (!isTermKey(record.term_key)) throw invalid('term_key');
   const group = TERM_GROUP_OF.get(record.term_key);
-  if (!TERM_STATUS.includes(record.status) || !TERM_STATUS_BY_GROUP[group][record.status]) throw invalid('status');
+  const statusRule = TERM_STATUS.includes(record.status) ? TERM_STATUS_BY_GROUP[group][record.status] : null;
+  if (!statusRule) throw invalid('status');
   if (!MACHINE_TRUST.includes(record.trust)) throw invalid('trust');
   if (!TERM_READERS.includes(record.reader)) throw invalid('reader');
   if (!Array.isArray(record.guard_flags) || record.guard_flags.length > 6 || new Set(record.guard_flags).size !== record.guard_flags.length
     || record.guard_flags.some(flag => !GUARD_FLAGS.includes(flag))) throw invalid('guard_flag');
   if (!isInt(record.agree_count) || record.agree_count < 1 || record.agree_count > 3) throw invalid('agree_count');
   if (!validateTermValue(record.value_json).ok) throw invalid('value');
+  // The rest of the W1 status rule (policy-terms.js checkTermRead): the value kind the status allows and the guard flag it requires.
+  const { kind } = record.value_json;
+  const kindAllowed = statusRule.value === 'none' ? kind === 'none' : statusRule.value === 'days_or_months' ? kind === 'days' || kind === 'months' : kind !== 'none';
+  if (!kindAllowed || (statusRule.requires && !record.guard_flags.includes(statusRule.requires))) throw invalid('status');
   if (typeof record.headline !== 'boolean' || !textArray(record.conditions, 20) || !textArray(record.exceptions, 20)
-    || (record.scope_note !== null && (typeof record.scope_note !== 'string' || record.scope_note.length > 300))
+    || (record.scope_note !== null && (typeof record.scope_note !== 'string' || codePoints(record.scope_note) > 300))
     || !isInt(record.page_number) || record.page_number <= 0
     || (record.headline && (record.conditions.length > 0 || record.exceptions.length > 0))) throw invalid('shape');
   if (typeof record.quote !== 'string' || codePoints(record.quote) < 12 || codePoints(record.quote) > 200) throw invalid('quote');
@@ -96,8 +108,11 @@ function validateWrite({ rows, batch }) {
   }
   for (const members of groups.values()) {
     if (new Set(members.map(member => member.reader)).size !== members.length) throw invalid('group_mixed');
-    if (new Set(members.map(member => member.agree_count)).size !== 1 || new Set(members.map(member => member.trust)).size !== 1) throw invalid('group_mixed');
-    if (members[0].agree_count > members.length) throw invalid('agree_count');
+    if (new Set(members.map(member => member.trust)).size !== 1) throw invalid('group_mixed');
+    // Per-row agreement: a row's agree_count is the number of rows of its group in this call that give the same answer, so a 2-1 split stores 2, 2, 1.
+    const answerOf = member => canonical({ status: member.status, value: member.value_json, conditions: member.conditions, exceptions: member.exceptions });
+    const answers = members.map(answerOf);
+    if (members.some((member, index) => member.agree_count !== answers.filter(answer => answer === answers[index]).length)) throw invalid('group_mixed');
   }
   return { records, groups: [...groups.values()] };
 }
@@ -122,7 +137,7 @@ export class ProductTermRepository {
   async recordReads({ rows, batch }) {
     const { groups } = validateWrite({ rows, batch });
     const now = this.clock().toISOString();
-    return this.database.transaction(async () => {
+    return this.#groupChangedOnConflict(() => this.database.transaction(async () => {
       let inserted = 0;
       let repeated = 0;
       for (const members of groups) {
@@ -148,14 +163,14 @@ export class ProductTermRepository {
         repeated += members.length;
       }
       return { inserted, repeated };
-    });
+    }));
   }
 
   /** Supersedes every current row of each incoming group, then inserts the incoming rows, in one transaction. Returns { inserted, superseded }. */
   async replaceReads({ rows, batch }) {
     const { records, groups } = validateWrite({ rows, batch });
     const now = this.clock().toISOString();
-    return this.database.transaction(async () => {
+    return this.#groupChangedOnConflict(() => this.database.transaction(async () => {
       let superseded = 0;
       for (const [first] of groups) {
         const result = await this.database.run(
@@ -165,7 +180,7 @@ export class ProductTermRepository {
       }
       for (const record of records) await this.#insert(record, batch, now);
       return { inserted: records.length, superseded };
-    });
+    }));
   }
 
   /** Stamps superseded_at on the current rows of one batch. Returns how many rows were retired. */
@@ -186,13 +201,20 @@ export class ProductTermRepository {
     if (!Array.isArray(shas) || shas.length > MAX_SHAS || shas.some(sha => typeof sha !== 'string' || !SHA256.test(sha))) throw invalid('sha');
     const shaSet = new Set(shas);
     const hidden = { staleSha: 0, oldCatalogue: 0, unknownTermKey: 0, unmappedReviewed: 0 };
-    const result = { fssVersionId, catalogueVersion: TERM_CATALOGUE_VERSION, terms: [], hidden };
+    const result = { fssVersionId, catalogueVersion: TERM_CATALOGUE_VERSION, terms: [], truncated: false, hidden };
     if (shaSet.size === 0) return result;
 
     const shaList = [...shaSet];
+    // WHY: the cap applies to current-catalogue rows only; one extra row is fetched to tell "exactly at the cap" from "over it".
     const readRows = await this.database.many(
-      `SELECT * FROM ${TABLE} WHERE fss_version_id = ? AND superseded_at IS NULL AND document_sha256 = ANY(CAST(? AS text[])) ORDER BY term_key, id LIMIT ?`,
-      [fssVersionId, shaList, READ_ROW_LIMIT]);
+      `SELECT * FROM ${TABLE} WHERE fss_version_id = ? AND superseded_at IS NULL AND catalogue_version = ? AND document_sha256 = ANY(CAST(? AS text[])) ORDER BY term_key, id LIMIT ?`,
+      [fssVersionId, TERM_CATALOGUE_VERSION, shaList, READ_ROW_LIMIT + 1]);
+    const oldCatalogueReads = await this.database.one(
+      `SELECT CAST(COUNT(*) AS integer) AS total FROM ${TABLE} WHERE fss_version_id = ? AND superseded_at IS NULL AND catalogue_version <> ? AND document_sha256 = ANY(CAST(? AS text[]))`,
+      [fssVersionId, TERM_CATALOGUE_VERSION, shaList]);
+    hidden.oldCatalogue = Number(oldCatalogueReads?.total ?? 0);
+    // A read set over the cap is refused whole: a partial list could hide the disagreeing read.
+    if (readRows.length > READ_ROW_LIMIT) return { ...result, truncated: true, oldCatalogue: hidden.oldCatalogue };
     const staleReads = await this.database.one(
       `SELECT CAST(COUNT(*) AS integer) AS total FROM ${TABLE} WHERE fss_version_id = ? AND superseded_at IS NULL AND NOT (document_sha256 = ANY(CAST(? AS text[])))`,
       [fssVersionId, shaList]);
@@ -200,7 +222,6 @@ export class ProductTermRepository {
 
     const readsByTerm = new Map();
     for (const row of readRows) {
-      if (row.catalogue_version !== TERM_CATALOGUE_VERSION) { hidden.oldCatalogue += 1; continue; }
       if (!isTermKey(row.term_key)) { hidden.unknownTermKey += 1; continue; }
       if (!readsByTerm.has(row.term_key)) readsByTerm.set(row.term_key, []);
       readsByTerm.get(row.term_key).push(row);
@@ -218,6 +239,17 @@ export class ProductTermRepository {
     const termKeys = [...new Set([...readsByTerm.keys(), ...reviewedByTerm.keys()])].sort();
     result.terms = termKeys.map(termKey => buildTerm(termKey, reviewedByTerm.get(termKey) ?? [], readsByTerm.get(termKey) ?? []));
     return result;
+  }
+
+  // WHY: a concurrent writer of the same group trips the one-current unique index (SQLSTATE 23505, on `sqlstate` once the db layer maps it or on `code` from the raw driver error). The table holds only that
+  // unique index besides the random primary key, so this is the group conflict; it must surface as group_changed, never as a raw driver error.
+  async #groupChangedOnConflict(write) {
+    try {
+      return await write();
+    } catch (error) {
+      if (error?.sqlstate === '23505' || error?.code === '23505') throw invalid('group_changed');
+      throw error;
+    }
   }
 
   #readHash(record) {
