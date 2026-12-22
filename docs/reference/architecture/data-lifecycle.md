@@ -135,6 +135,7 @@ Kinds: `delete` rows removed; `scrub_prune` content scrubbed, then the row is re
 | `reference_cache` | global | - | Public insurer and product reference data fetched from the reference service; no household, case or consent link. |
 | `reference_cache_leases` | global | - | Expiring refresh lease keyed by reference key; random owner token only. |
 | `reviewed_product_terms` | global | - | Product-level reviewed insurer terms (migration 084); no household, case or consent link; retire = superseded_at. |
+| `product_term_reads` | global | - | Machine reads of public insurer wording (migration 096); no household link; no erasure path because nothing derives from a household; retire = superseded_at. |
 | `network_hospitals` | global | - | Public hospital directory synced from the reference service (migration 055); no household, case or consent link. |
 | `schema_migrations` | global | - | Migration ledger. |
 | `coverage_parameter_registry_versions` | global | - | Registry reference data. |

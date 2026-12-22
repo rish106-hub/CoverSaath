@@ -1735,6 +1735,24 @@ test('reviewed product terms are append-only: only superseded_at may be stamped,
   proves('reviewed_product_terms_immutable');
 });
 
+test('product term reads are append-only: only superseded_at may be stamped, once (migration 096)', postgresTestOptions(), async t => {
+  const { pool } = await useTestDatabase(t);
+  const read = {
+    id: 'ptr-trigger-1', fss_version_id: 'synthetic-version-1', document_sha256: hex('a'), term_key: 'wait.ped', status: 'covered_after_wait', trust: 'extracted_unverified',
+    reader: 'rule', agree_count: 1, value_json: '{"kind":"months","n":36,"unit":"months","per":null}', headline: true, page_number: 3, page_sha256: hex('b'),
+    quote: 'synthetic quote for a waiting period', char_start: 10, char_end: 46, catalogue_version: 'policy-terms/v1', read_hash: hex('c'), read_batch: 'synthetic-batch', created_at: at,
+  };
+  const columns = Object.keys(read);
+  await pool.query(`INSERT INTO product_term_reads (${columns.join(', ')}) VALUES (${columns.map((_, index) => `$${index + 1}`).join(', ')})`, columns.map(column => read[column]));
+  await rejects(pool.query("UPDATE product_term_reads SET quote = 'synthetic changed quote text' WHERE id = 'ptr-trigger-1'"), 'product term read is append-only: only superseded_at may be stamped, once');
+  await rejects(pool.query("UPDATE product_term_reads SET superseded_at = $1, headline = false WHERE id = 'ptr-trigger-1'", [later]), 'product term read is append-only: only superseded_at may be stamped, once');
+  assert.equal((await pool.query("UPDATE product_term_reads SET superseded_at = $1 WHERE id = 'ptr-trigger-1'", [later])).rowCount, 1);
+  await rejects(pool.query("UPDATE product_term_reads SET superseded_at = $1 WHERE id = 'ptr-trigger-1'", [later]), 'product term read is append-only: only superseded_at may be stamped, once');
+  await rejects(pool.query("UPDATE product_term_reads SET superseded_at = NULL WHERE id = 'ptr-trigger-1'"), 'product term read is append-only: only superseded_at may be stamped, once');
+  assert.equal((await pool.query("DELETE FROM product_term_reads WHERE id = 'ptr-trigger-1'")).rowCount, 1, 'DELETE stays allowed to retire a product');
+  proves('product_term_reads_immutable');
+});
+
 test('every critical trigger and every catalog trigger has a PostgreSQL behaviour test', postgresTestOptions(), async t => {
   const { pool } = await useTestDatabase(t);
   const catalog = (await pool.query("SELECT tgname FROM pg_trigger WHERE NOT tgisinternal ORDER BY tgname")).rows.map(row => row.tgname);

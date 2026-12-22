@@ -100,6 +100,10 @@ const PLAIN = {
     'public product terms the owner reviewed on the printed wording (migration 084): FSS version id, fact key, value, qualifiers, quotes and import batch; no household link, no person data': ['fss_version_id', 'fact_key', 'value_json', 'headline', 'conditions', 'exceptions', 'scope_note', 'quote', 'quote2', 'reviewed_by', 'import_batch'],
     'the printed page number of the quote': ['page_number'],
   },
+  product_term_reads: {
+    'machine reads of public product wording (migration 096): FSS version id, term key, closed-vocabulary status, trust, reader and guard flags, value, qualifiers, quotes, catalogue version and read batch; no household link, no person data': ['fss_version_id', 'term_key', 'status', 'trust', 'reader', 'guard_flags', 'value_json', 'headline', 'conditions', 'exceptions', 'scope_note', 'quote', 'quote2', 'catalogue_version', 'read_batch'],
+    'the printed page number, the quote character span and the reader agreement count (1-3)': ['page_number', 'char_start', 'char_end', 'agree_count'],
+  },
   network_hospitals: { 'public hospital directory (name, address, city, pincode, cashless flag, source reference), no person data': ['id', 'insurer_id', 'tpa_id', 'name', 'address', 'city', 'pincode', 'lat', 'lng', 'cashless', 'source_ref', 'valid_from', 'valid_to', 'synced_at'] },
   reference_cache_leases: { 'lease key and random per-process owner id, no content': ['key', 'owner'] },
   evidence_claims: { 'random per-process owner id (16-64 chars), no content': ['owner'] },
