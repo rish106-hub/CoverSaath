@@ -14,11 +14,13 @@ export const AI_TASKS = Object.freeze([
   'fact_extract',
   'policy_doc_prose',
   'policy_digest_build',
+  'product_terms_read_a',
+  'product_terms_read_b',
   'embed',
 ]);
 
 // Tasks that run through the provider-routing gateway, behind CHAT_MODEL_ENABLED. Not workflow tasks.
-export const GATEWAY_TASKS = Object.freeze(['chat_answer', 'chat_clarify', 'intent_classify', 'fact_extract', 'policy_doc_prose', 'policy_digest_build', 'embed']);
+export const GATEWAY_TASKS = Object.freeze(['chat_answer', 'chat_clarify', 'intent_classify', 'fact_extract', 'policy_doc_prose', 'policy_digest_build', 'product_terms_read_a', 'product_terms_read_b', 'embed']);
 
 export const DETERMINISTIC_TASKS = Object.freeze([
   'consent_check',
@@ -90,6 +92,8 @@ export const AI_RESPONSIBILITY_MATRIX = Object.freeze({
   fact_extract: 'Propose values for the requested fact keys from the supplied text, each with a verbatim quote. Code validates the quote; the output is never confirmed.',
   policy_doc_prose: 'Reword the sentences of the owner\'s policy summary in plain English. Code owns every number, quote, label and citation (never sent) and serves the plain version when any line fails its guard.',
   policy_digest_build: 'Propose one-claim digest lines (statement, topic and a verbatim quote) from gated policy pages and own facts. Code verifies every quote and number, drops failures, decides conflicts and writes every label and id; the output is never confirmed.',
+  product_terms_read_a: 'Propose closed-list term rows (status, printed value, page, verbatim quote) from gated public insurer wording. Code checks page, quote, label anchor and value, counts agreement and never lets a machine row give a Yes or No; the output is never confirmed.',
+  product_terms_read_b: 'Propose closed-list term rows (status, printed value, page, verbatim quote) from gated public insurer wording. Code checks page, quote, label anchor and value, counts agreement and never lets a machine row give a Yes or No; the output is never confirmed.',
   embed: 'Embed already gated text for retrieval. The vector is derived data and is erased with the household.',
   deterministic: 'Code owns consent, authorization, graph construction, arithmetic, classification, review, state, external actions and release.',
 });
