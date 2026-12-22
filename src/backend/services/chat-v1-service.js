@@ -63,6 +63,7 @@ import { isClaimRouteQuestion } from '../../features/insurance-rules/claim-route
 import { buildClaimRouteScenario, TREATMENT_CATEGORY } from '../../features/insurance-rules/claim-route-inputs.js';
 import { buildClaimRouteCard, buildNeedsAnswersCard, buildSingleCoverCard } from '../../features/insurance-rules/claim-route-card.js';
 import { routeClaim } from '../../features/insurance-rules/claim-route.js';
+import { beginRecordShadow, finishRecordShadow } from './chat-record-path.js';
 
 // Chat v1 (complete.md 3.3): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
 //
@@ -540,7 +541,7 @@ export function stripLeadingYesNo(text) {
   return stripped === original ? stripped : stripped.charAt(0).toUpperCase() + stripped.slice(1);
 }
 
-export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, reviewedTerms = null, fssLinks = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, claimRouteInputs = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
+export function createChatV1Service({ chatRepository, holdingRepository, chunks, clauses, database, memory, providerConsent, gateway = null, insurerWording = null, fssHandoff = null, reviewedTerms = null, fssLinks = null, policyDigests = null, householdMemory = null, holdingMemberRepository = null, getDeclarations = null, memoryFacts = null, sourceView = null, insurerContactLookup = null, loadKnownIdentifiers, env = process.env, clock = () => new Date(), onEvent = null, limitStore = null, claimRouteInputs = null, recordInputs = null, feedbackPerMinute = FEEDBACK_PER_MINUTE, npsPerMinute = NPS_PER_MINUTE, analytics = null }) {
   if (!providerConsent) throw new TypeError('A provider consent resolver is required.');
   const requireEnabled = () => { if (!memoryEnabled(env)) throw coded('MEMORY_DISABLED', 'Memory is disabled.', 503); };
   const voiceAudioRetained = () => env.VOICE_AUDIO_RETAIN === 'true';
@@ -1363,6 +1364,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // decline can never be lifted off a message that another decline would have to refuse.
             const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !medicalSmuggled(text) && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
             stage('declines');
+            // Shadow hook (TPR S3 W7): off unless CHAT_RECORD_SHADOW_ENABLED is 'true'; never changes the turn.
+            const recordShadow = beginRecordShadow({ env, message: declineMessage });
             // Memory-first: an owner's personal cover question is answered by code from the cited memory lines, with no model call.
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
             // A build failure (including the non-owner 404) or no matching line falls through to today's chain.
@@ -2531,6 +2534,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               ...(feedbackOn() ? { nps_due: npsDue } : {}),
             });
             emit('done', {});
+            // Shadow hook (TPR S3 W7): runs after the commit and the last stream event; swallows every failure and never changes the turn.
+            await finishRecordShadow(recordShadow, { onEvent, clock, memoryFacts, holdingMemberRepository, recordInputs, householdId, adultId: principal.adultId, mayReadFacts, holdingIds: context.holdingIds, served: { verdict: cardVerdict, source: answerSource, fallback: outcome.kind } });
             // Counts for product analytics. The route reads this; it is never sent to the client.
             return Object.freeze({
               householdId, intent: CHAT_INTENTS.includes(intent) ? intent : 'unknown', provider: ANALYTICS_PROVIDERS.includes(assistantMeta.provider) ? assistantMeta.provider : 'none',
