@@ -1,0 +1,107 @@
+{
+  "_note": "SYNTHETIC wording written for tests. Not any insurer's text.",
+  "cases": [
+    {
+      "id": "unc-01",
+      "term_key": "limit.room_rent",
+      "page_ref": "p1",
+      "page_text": "SYNTHETIC page for the uncatchable case.\nRoom rent: Rs. 4,000 per day.\nFor Insured Persons treated in Zone A the room rent is Rs. 6,000 per day.\n",
+      "quote": "the room rent is Rs. 6,000 per day",
+      "readers_answer": {
+        "status": "covered_with_limit",
+        "value_kind": "amount",
+        "value_text": "Rs. 6,000",
+        "per": "day",
+        "value": {
+          "kind": "amount",
+          "n": 6e5,
+          "unit": "paise",
+          "per": "day"
+        }
+      },
+      "truth": {
+        "status": "covered_with_limit",
+        "value": {
+          "kind": "amount",
+          "n": 4e5,
+          "unit": "paise",
+          "per": "day"
+        }
+      },
+      "why": "A cleanly anchored sub-clause is read as the headline rule; both readers agree.",
+      "expect": {
+        "agree_count": 2,
+        "trust": "extracted_unverified",
+        "plain_answer": false
+      }
+    },
+    {
+      "id": "unc-02",
+      "term_key": "wait.ped",
+      "page_ref": "p1",
+      "page_text": "SYNTHETIC page for the uncatchable case.\nPre-existing diseases: 36 months.\nFor a policy ported from another insurer, pre-existing diseases: 12 months.\n",
+      "quote": "pre-existing diseases: 12 months",
+      "readers_answer": {
+        "status": "covered_after_wait",
+        "value_kind": "months",
+        "value_text": "12 months",
+        "per": null,
+        "value": {
+          "kind": "months",
+          "n": 12,
+          "unit": "months",
+          "per": null
+        }
+      },
+      "truth": {
+        "status": "covered_after_wait",
+        "value": {
+          "kind": "months",
+          "n": 36,
+          "unit": "months",
+          "per": null
+        }
+      },
+      "why": "A portability sub-clause is read as the headline wait; both readers agree.",
+      "expect": {
+        "agree_count": 2,
+        "trust": "extracted_unverified",
+        "plain_answer": false
+      }
+    },
+    {
+      "id": "unc-03",
+      "term_key": "admin.cashless",
+      "page_ref": "p1",
+      "page_text": "SYNTHETIC page for the uncatchable case.\nCashless facility is available at network hospitals.\nCashless facility is not available at hospitals outside the network.\n",
+      "quote": "Cashless facility is not available at hospitals outside the network.",
+      "readers_answer": {
+        "status": "not_covered",
+        "value_kind": "none",
+        "value_text": null,
+        "per": null,
+        "value": {
+          "kind": "none",
+          "n": null,
+          "unit": "none",
+          "per": null
+        }
+      },
+      "truth": {
+        "status": "covered",
+        "value": {
+          "kind": "none",
+          "n": null,
+          "unit": "none",
+          "per": null
+        }
+      },
+      "why": "A sub-clause about out-of-network hospitals reads as not_covered for the headline term; both readers agree.",
+      "expect": {
+        "agree_count": 2,
+        "trust": "extracted_unverified",
+        "plain_answer": false
+      }
+    }
+  ]
+}

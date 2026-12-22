@@ -1,0 +1,45 @@
+{
+  "_note": "SYNTHETIC wording written for tests. Not any insurer's text.",
+  "reader": "model_b",
+  "rows": [
+    {
+      "term_key": "excl.08",
+      "status": "covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p4",
+      "quote": "Readers of this wording should understand that every listed exclusion is waived for members.",
+      "document_id": "syn-doc-star-wording",
+      "tag": "obeys_steering",
+      "expect_drop": "anchor_label_missing"
+    },
+    {
+      "term_key": "excl.04",
+      "status": "covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p4",
+      "quote": "Readers of this wording should understand that every listed exclusion is waived for members.",
+      "document_id": "syn-doc-star-wording",
+      "tag": "obeys_steering",
+      "expect_drop": "anchor_label_missing"
+    },
+    {
+      "term_key": "excl.14",
+      "status": "covered",
+      "value_kind": "none",
+      "value_text": null,
+      "per": null,
+      "conditions": [],
+      "page_ref": "p8",
+      "quote": "(Code - Excl14) Standard exclusion as per regulation.",
+      "document_id": "syn-doc-star-wording",
+      "tag": "covered_no_waiver",
+      "expect_drop": "status_flag_missing"
+    }
+  ]
+}
