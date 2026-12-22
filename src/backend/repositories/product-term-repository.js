@@ -129,6 +129,9 @@ export class ProductTermRepository {
     this.reviewedKeyMap = reviewedKeyMap;
   }
 
+  /** Runs `fn` in one transaction; the write methods below then join it as savepoints (the job writes every group of a document together). */
+  transaction(fn) { return this.database.transaction(fn); }
+
   /**
    * Writes new read groups in one transaction. A group with no current rows is inserted. A group whose current rows equal the incoming rows is a
    * repeat and writes nothing. A group that already exists with other content is refused: `late_reader` when the reader set differs, otherwise
