@@ -3,7 +3,7 @@
 // for by a closed list; anything code cannot fully account for is an incomplete form (ask "other", reason set), never a guess.
 // Pure module: no I/O, no logging, no model call, no clock, no randomness. Every exported function never throws.
 // Nothing in src calls these functions yet (the router form fields land in a later slice).
-// Wording lists are copies of W6-design.md section L9; tests/question-form.test.mjs drift-checks them against the product's own lists.
+// Wording lists are copies of W6-design.md L9 plus W6b-design.md section 4, as trimmed by the W6b adversarial pass; tests/question-form.test.mjs drift-checks them against the product's own lists.
 
 import { TOPIC_RULES } from '../insurance-rules/chat-intent.js';
 import { messageNegated } from '../insurance-rules/condition-link.js';
@@ -51,6 +51,7 @@ export const RULE_NAMES = deepFreeze([
 export const TOPIC_PHRASES = deepFreeze({
   room_rent: [
     'room rent', 'room-rent', 'roomrent', 'room cap', 'room category', 'room categories', 'private room', 'single room',
+    'single private room',
   ],
   icu: [
     'icu', 'intensive care', 'intensive care unit',
@@ -98,12 +99,12 @@ export const TOPIC_PHRASES = deepFreeze({
     'pre and post hospitalization', 'before admission', 'after discharge',
   ],
   ambulance: [
-    'ambulance',
+    'ambulance', 'road ambulance',
   ],
   period: [
     'renew', 'renewal', 'renewal date', 'expiry', 'expiry date', 'expire', 'expires', 'policy period', 'policy term',
     'end date', 'valid', 'validity', 'start date', 'commencement', 'kab tak', 'till when', 'until when', 'covered till',
-    'covered until',
+    'covered until', 'valid until', 'valid till',
   ],
   grace: [
     'grace', 'grace period',
@@ -181,7 +182,7 @@ export const RULE_ASKS = deepFreeze({
 export const ASK_CUES = deepFreeze({
   is_covered: [
     'covered', 'cover', 'covers', 'include', 'included', 'includes', 'allowed', 'available', 'payable', 'cover hai',
-    'covered hai', 'milega', 'milegi',
+    'covered hai', 'milega', 'milegi', 'milta', 'milti', 'milte',
   ],
   how_much: [
     'how much', 'limit', 'limits', 'maximum', 'max', 'cap', 'capped', 'amount', 'how many days', 'kitna', 'kitni',
@@ -245,6 +246,7 @@ export const FILLER_WORDS = deepFreeze([
   'procedure', 'procedures', 'expenses', 'expense', 'charges', 'charge', 'cost', 'costs', 'bill', 'bills', 'disease',
   'diseases', 'illness', 'conditions', 'condition', 'period', 'days', 'day', 'kya', 'hai', 'hain', 'mera', 'meri',
   'mere', 'ka', 'ki', 'ke', 'ko', 'mein', 'se', 'bhi', 'toh', 'ye', 'yeh',
+  'hota', 'hoti', 'hote', 'hoga', 'hogi', 'hoge', 'h', 'liye', 'lagta', 'lagti', 'lagte', 'lagega', 'rule', 'rules', 'benefit', 'benefits', 'facility', 'facilities', 'apply', 'applies', 'applicable', 'hospitalisation', 'hospitalization',
 ]);
 
 // One relation word -> MEMBER_RELATIONSHIPS value (every alternative of FAMILY_RELATION_WORDS in chat-intent.js, except the address words).
