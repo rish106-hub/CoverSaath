@@ -74,7 +74,7 @@ test('R1: the worked example builds exactly, with no member_age entry', () => {
     product: { linked: true, fssVersionId: 'fss-v-1', catalogueVersion: 'policy-terms/v1', truncated: false,
       terms: [{ termKey: 'sublimit.ophthalmic', source: 'read', trust: 'extracted_unverified', plainAnswer: false, status: 'covered_with_limit',
         value: TERM_VALUE, conditions: [], exceptions: [], scopeNote: null, citation: TERM_CITATION }] },
-    counts: { slots: 9, malformedRows: 0, unknownKeySkipped: 0, declarationSkipped: 1, scopesDropped: 1, duplicateRows: 0, unknownStatusSkipped: 0, invalidHoldingValues: 0, unknownTermSkipped: 0 },
+    counts: { slots: 9, malformedRows: 0, unknownKeySkipped: 0, declarationSkipped: 1, scopesDropped: 1, duplicateRows: 0, unknownStatusSkipped: 0, invalidHoldingValues: 0, unknownTermSkipped: 0, malformedMembers: 0 },
   });
   assert.equal(record.schedule.some(item => item.factKey === 'member_age'), false);
 });
@@ -271,6 +271,30 @@ test('R20: member_age readings never enter the record at any scope', () => {
   assert.deepEqual(record.schedule, []);
   assert.equal(record.counts.scopesDropped, 3);
   assert.equal(record.counts.declarationSkipped, 0);
+});
+
+test('R21: no caller-owned object is frozen, whatever type a pass-through field holds', () => {
+  const input = {
+    holding: { id: 'hold-1', policyId: { p: 1 }, documentId: { d: 1 } },
+    memoryFacts: [],
+    members: [{ id: 'hm-1', ageBand: { band: '36-45' }, insuredSince: { iso: '2020-01-01' }, page: { n: 1 }, listedConditions: { ids: ['c'] } }],
+    productTerms: { fssVersionId: { v: 1 }, catalogueVersion: { c: 1 }, truncated: false, terms: [] },
+  };
+  const first = buildPolicyRecord(input);
+  const second = buildPolicyRecord(input);
+  const objects = [input.holding, input.holding.policyId, input.holding.documentId, input.memoryFacts, input.members, input.members[0], input.members[0].ageBand,
+    input.members[0].insuredSince, input.members[0].page, input.members[0].listedConditions.ids, input.productTerms, input.productTerms.fssVersionId, input.productTerms.catalogueVersion, input.productTerms.terms];
+  for (const object of objects) assert.equal(Object.isFrozen(object), false);
+  assert.deepEqual(first, second);
+  assert.deepEqual(first.members[0].ageBand, { band: '36-45' });
+});
+
+test('R22: a member without a non-empty string id is skipped and counted', () => {
+  const record = build([], { members: [{ id: 'hm-1' }, { id: 7 }] });
+  assert.equal(record.members.length, 1);
+  assert.equal(record.counts.malformedMembers, 1);
+  assert.equal(build([], { members: [{ id: '' }] }).counts.malformedMembers, 1);
+  assert.equal(build([]).counts.malformedMembers, 0);
 });
 
 test('M10: the build makes no network call', () => {

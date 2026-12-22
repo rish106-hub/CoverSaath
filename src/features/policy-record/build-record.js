@@ -67,12 +67,13 @@ function readHoldingFacts(scheduleEntries, counts) {
   };
 }
 
+// Every field is cloned: the record is deep-frozen, and a caller-owned object must never be frozen through it.
 const memberView = member => {
-  const pick = value => (value === undefined ? null : value);
+  const pick = value => clone(value);
   return {
     id: member.id, memberId: pick(member.memberId), state: pick(member.state), source: pick(member.source), relationPrinted: pick(member.relationPrinted),
     relationToOwner: pick(member.relationToOwner), insuredSince: pick(member.insuredSince), ageBand: pick(member.ageBand),
-    listedConditionIds: Array.isArray(member.listedConditions?.ids) ? [...member.listedConditions.ids] : null, page: pick(member.page),
+    listedConditionIds: Array.isArray(member.listedConditions?.ids) ? clone(member.listedConditions.ids) : null, page: pick(member.page),
   };
 };
 
@@ -85,7 +86,7 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
   if (holding === null || typeof holding !== 'object' || typeof holding.id !== 'string' || !Array.isArray(memoryFacts)) throw invalidInput();
   const counts = {
     slots: 0, malformedRows: 0, unknownKeySkipped: 0, declarationSkipped: 0, scopesDropped: 0, duplicateRows: 0, unknownStatusSkipped: 0,
-    invalidHoldingValues: 0, unknownTermSkipped: 0,
+    invalidHoldingValues: 0, unknownTermSkipped: 0, malformedMembers: 0,
   };
 
   // slot -> tier -> the row with the smallest id (a stable pick, so the same input always gives the same record).
@@ -121,7 +122,11 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
 
   const holdingFacts = readHoldingFacts(schedule, counts);
 
-  const memberList = (Array.isArray(members) ? members : []).filter(member => member && typeof member.id === 'string').map(memberView);
+  const memberList = [];
+  for (const member of Array.isArray(members) ? members : []) {
+    if (member && typeof member.id === 'string' && member.id !== '') memberList.push(memberView(member));
+    else counts.malformedMembers += 1;
+  }
 
   let product = { linked: false, fssVersionId: null, catalogueVersion: null, truncated: false, terms: [] };
   if (productTerms !== null && typeof productTerms === 'object') {
@@ -138,12 +143,12 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
       terms.sort((left, right) => compare(left.termKey, right.termKey));
     }
     product = {
-      linked: true, fssVersionId: productTerms.fssVersionId ?? null, catalogueVersion: productTerms.catalogueVersion ?? null, truncated, terms,
+      linked: true, fssVersionId: clone(productTerms.fssVersionId), catalogueVersion: clone(productTerms.catalogueVersion), truncated, terms,
     };
   }
 
   return deepFreeze({
-    recordVersion: POLICY_RECORD_VERSION, holdingId: holding.id, policyId: holding.policyId ?? null, documentId: holding.documentId ?? null,
+    recordVersion: POLICY_RECORD_VERSION, holdingId: clone(holding.id), policyId: clone(holding.policyId), documentId: clone(holding.documentId),
     complete: product.truncated === false, schedule, holdingFacts, members: memberList, product, counts,
   });
 }
