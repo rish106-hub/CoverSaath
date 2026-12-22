@@ -443,7 +443,10 @@ test('F01: R4 member_excluded must-fire', { skip: 'P6: R4 is always false in v1'
 test('F02: a member with a listed condition is ped_listed, never member_excluded (near-miss)', () => {
   check(D(F0, build({ members: [M1('2020-01-01', ['c-synth-1'])] })), dep('ped_listed', 'R8p'));
 });
-test('F03: R5 excluded must-fire', { skip: 'P4: unreachable in S3' }, () => {});
+test('F03: R5 excluded must-fire (W3e regulator-standard term)', () => {
+  const regulatorTerm = { ...P('excl.18', { status: 'not_covered', plain: true }), source: 'regulator', trust: 'regulator_standard', guardFlags: [] };
+  check(D(form(keys('excl.18')), build({ terms: [regulatorTerm] })), { verdict: 'no', reason: 'excluded', row: 'R5', complete: true });
+});
 test('F04: a confirmed false on an exclusion is no_rule, never no', () => {
   check(D(form(keys('excl.08')), build({ facts: [S('clause_exclusion', bool(false), { scope: 'excl08' })] })), dep('no_rule', 'R14'));
 });
@@ -920,10 +923,14 @@ test('M03: value asks only give stated or depends', () => {
   assert.ok(rows.length > 20);
   for (const { result } of rows) assert.ok(['stated', 'depends'].includes(result.verdict), result.verdict);
 });
-test('M04: is_covered only gives yes or depends', () => {
+test('M04: is_covered gives yes or depends, and no only as R5 excluded on a regulator-standard term (W3e)', () => {
   const rows = [...SEEN, ...SWEEP.map(([f, record]) => ({ form: f, result: decide(f, record, T0) }))].filter(({ form: f }) => f?.ask === 'is_covered');
   assert.ok(rows.length > 50);
-  for (const { result } of rows) assert.ok(['yes', 'depends'].includes(result.verdict), result.verdict);
+  for (const { result } of rows) {
+    const regulatorNo = result.verdict === 'no' && result.reason === 'excluded'
+      && result.terms.every(term => term.verdict !== 'no' || (term.row === 'R5' && term.source === 'regulator_standard'));
+    assert.ok(['yes', 'depends'].includes(result.verdict) || regulatorNo, `${result.verdict}/${result.reason}`);
+  }
 });
 const twoKeys = (...facts) => build({ facts: [S('day_care_covered', bool(true)), S('maternity_covered', bool(true)), S('waiting_maternity', days(270)),
   S('continuous_coverage_since', iso('2026-01-01')), ...facts], members: [M1('2026-01-01')] });
@@ -964,7 +971,7 @@ const isDeepFrozen = value => value === null || typeof value !== 'object' || (Ob
 test('O01: every answer carries the same keys', () => {
   for (const result of [D(F0), D(form({ ask: 'process' }))]) {
     assert.deepEqual(Object.keys(result).sort(), OUTPUT_KEYS);
-    assert.equal(result.engineVersion, 'decide/v2');
+    assert.equal(result.engineVersion, 'decide/v3');
     assert.equal(result.tableVersion, DECISION_TABLE_VERSION);
   }
 });

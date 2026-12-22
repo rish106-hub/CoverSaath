@@ -3,7 +3,7 @@
 // clock (the date arrives as the `today` argument), no I/O, no logging, no model call. It never throws and never mutates its input.
 //
 // Why so cautious: a yes or no is returned only when one table row fires on a source the user confirmed (or a reviewed term with a
-// readable plain answer). Every other input answers depends. Date maths uses integer day counts, never a Date object, so the answer
+// readable plain answer, or an exclusion the insurer prints in the regulator's standard words, W3e). Every other input answers depends. Date maths uses integer day counts, never a Date object, so the answer
 // can not drift with the machine clock or time zone.
 import { TERM_GROUPS, TERM_CONDITION_KEYS } from '../../contracts/policy-terms.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
@@ -13,7 +13,7 @@ import {
   PER_BY_FACT_KEY, SHARE_TERM_KEYS, WAITS_FOR_TERM, REQUIRED_WAIT, ANCHOR_FACT_KEY, DERIVED_STATUS, GUARD_DETAILS, ROWS,
 } from './decision-table.js';
 
-export const DECIDE_VERSION = 'decide/v2';
+export const DECIDE_VERSION = 'decide/v3';
 
 const RECORD_VERSION = 'policy-record/v1';
 const GROUP_OF = new Map(Object.entries(TERM_GROUPS).flatMap(([group, keys]) => keys.map(key => [key, group])));
@@ -184,6 +184,9 @@ function deriveStatus(value, group, factKey) {
 }
 
 const isReviewed = src => src.type === 'product' && src.entry.trust === 'reviewed';
+// W3e: an exclusion clause printed word for word in the IRDAI 2019 standard text (Excl04 to Excl18), matched by code, not by a model.
+// It answers plainly only as "the exclusion applies"; it never derives a status from a value. FOR LEGAL REVIEW.
+const isRegulator = src => src.type === 'product' && src.entry.trust === 'regulator_standard';
 const isRegistryShaped = value => isObject(value) && typeof value.kind !== 'string';
 
 function statusOf(src, group) {
@@ -211,12 +214,13 @@ function valueOf(src, group) {
 
 function ynOf(src, group) {
   if (src.type === 'schedule') return src.entry.status === 'user_confirmed' && src.entry.sourceTier === 'user_declaration';
+  if (isRegulator(src)) return group === 'exclusion' && src.entry.plainAnswer === true && src.entry.status === 'not_covered';
   return isReviewed(src) && src.entry.plainAnswer === true && statusOf(src, group) !== 'unclear';
 }
 
 function sourceLabel(src) {
   if (src === null) return 'none';
-  if (src.type === 'product') return isReviewed(src) ? 'reviewed' : 'read';
+  if (src.type === 'product') return isReviewed(src) ? 'reviewed' : isRegulator(src) ? 'regulator_standard' : 'read';
   const { entry } = src;
   if (entry.status === 'user_confirmed') return 'schedule_confirmed';
   if (entry.status === 'reviewed_reference') return 'schedule_reference';
@@ -384,7 +388,7 @@ function guardDetail(ctx, info) {
     const name = `guard_flag_${String(P.guardFlags[0])}`;
     return GUARD_DETAILS.includes(name) ? name : 'guard_flags_unseen';
   }
-  if (P !== null && P.trust === 'reviewed' && !Array.isArray(P.guardFlags)) return 'guard_flags_unseen';
+  if (P !== null && (P.trust === 'reviewed' || P.trust === 'regulator_standard') && !Array.isArray(P.guardFlags)) return 'guard_flags_unseen';
   return null;
 }
 
@@ -545,7 +549,7 @@ function citationsOf(info) {
   const { citation } = info.D.entry;
   const page = citation.pageNumber ?? citation.page;
   return [{
-    termKey: info.key, source: isReviewed(info.D) ? 'reviewed' : 'read', page: Number.isSafeInteger(page) ? page : null,
+    termKey: info.key, source: sourceLabel(info.D), page: Number.isSafeInteger(page) ? page : null,
     quote: typeof citation.quote === 'string' ? citation.quote : null,
     documentSha256: typeof citation.documentSha256 === 'string' ? citation.documentSha256 : null,
   }];
@@ -557,7 +561,7 @@ function decideTerm(ctx, key) {
   const info = analyse(ctx, key);
   const gaps = [];
   if (info.D !== null && info.D.type === 'product' && isReviewed(info.D)) gaps.push('reviewed_status_derived');
-  if (info.group === 'exclusion' && info.D !== null && (info.D.type === 'schedule' || isReviewed(info.D))) gaps.push('exclusion_unclear');
+  if (info.group === 'exclusion' && info.D !== null && (info.D.type === 'schedule' || isReviewed(info.D) || isRegulator(info.D))) gaps.push('exclusion_unclear');
   let fired = null;
   let row = 'R14';
   for (const { id } of ROWS) {

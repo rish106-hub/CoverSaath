@@ -151,7 +151,10 @@ function whyOf(view) {
       case 'conflict': return needsTerm(term => `We read different values for ${term}, so this needs checking with the insurer.`);
       case 'guarded': return needsTerm(term => `The wording for ${term} has a condition or exception that changes the answer, so it depends on the details.`);
       case 'unverified': return needsTerm(term => `The wording for ${term} has been read but not yet checked by us.`);
-      case 'excluded': return needsTerm(term => `Your policy wording excludes ${term}.`);
+      // W3e: name the source when the clause is the regulator's standard text. FOR LEGAL REVIEW.
+      case 'excluded': return needsTerm(term => (view.citations.some(cite => isObject(cite) && cite.source === 'regulator_standard')
+        ? `Your policy wording excludes ${term}, in the standard exclusion words set by IRDAI, the insurance regulator.`
+        : `Your policy wording excludes ${term}.`));
       case 'addon_not_bought': return needsTerm(term => `${term} is only paid with an add-on, and your schedule shows no add-ons bought.`, true);
       case 'addon_unknown': return needsTerm(term => `${term} may only be paid with an add-on, and we could not tell from your schedule if you bought it.`, true);
       case 'wait_not_read': return needsTerm(term => `${term} usually has a waiting period, and we have not confirmed yours yet.`, true);

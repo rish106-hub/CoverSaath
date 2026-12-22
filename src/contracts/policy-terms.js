@@ -136,6 +136,14 @@ export const TERM_TRUST = deepFreeze(['reviewed', 'extracted_unverified', 'confl
 // A machine read is never `reviewed`.
 export const MACHINE_TRUST = deepFreeze(['extracted_unverified', 'conflicting', 'unknown']);
 export const TERM_READERS = deepFreeze(['rule', 'model_a', 'model_b']);
+// W3e: an exclusion clause the insurer prints word for word in the IRDAI 2019 standard text is stored by code (reader irdai_match)
+// with its own trust, distinct from a human 'reviewed' row and from model reads. Only Excl04 to Excl18 (exclusion keys; Excl01 to
+// Excl03 are waits, Excl02 an open list). Not part of TERM_TRUST or TERM_READERS, so agreement and the machine-read rules are unchanged.
+// FOR LEGAL REVIEW.
+export const REGULATOR_TRUST = 'regulator_standard';
+export const REGULATOR_READER = 'irdai_match';
+export const REGULATOR_TERM_KEYS = deepFreeze(['excl.04', 'excl.05', 'excl.06', 'excl.07', 'excl.08', 'excl.09', 'excl.10', 'excl.11', 'excl.12',
+  'excl.13', 'excl.14', 'excl.15', 'excl.16', 'excl.17', 'excl.18']);
 export const GUARD_FLAGS = deepFreeze(['waiver_line', 'buyback_line', 'variant_qualifier', 'exception_list', 'negation_near', 'narrowing_line']);
 
 // What each status means per group, so two readers do not split one line. `value`: none = kind none; any_value = any kind but none;

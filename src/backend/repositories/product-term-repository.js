@@ -2,10 +2,13 @@
 // that later builders (readers, holding record) use to answer "what does this product say about term X". It exists so that every machine read of
 // public wording goes through one repository that enforces the catalogue, the trust rules and the document sha filter in one place.
 // No household, holding, member or owner column ever. A machine read is never `reviewed`: only a row of reviewed_product_terms (084), read through
-// ReviewedTermsRepository, can unlock a plain answer. Nothing outside tests uses this repository in S1.
+// ReviewedTermsRepository, can unlock a plain answer, plus (W3e) a regulator-standard row: an exclusion the insurer prints word for word in
+// the IRDAI 2019 standard text, matched by code (reader irdai_match), which answers plainly only when no other read on the term disagrees.
+// FOR LEGAL REVIEW. Nothing outside tests uses this repository in S1.
 import { createHash, randomUUID } from 'node:crypto';
 import {
   TERM_KEYS, TERM_STATUS, TERM_TRUST, TERM_READERS, GUARD_FLAGS, TERM_CATALOGUE_VERSION, TERM_GROUPS, TERM_STATUS_BY_GROUP, isTermKey, validateTermValue,
+  REGULATOR_TRUST, REGULATOR_READER, REGULATOR_TERM_KEYS,
 } from '../../contracts/policy-terms.js';
 import { ReviewedTermsRepository } from './reviewed-terms-repository.js';
 
@@ -195,7 +198,9 @@ export class ProductTermRepository {
 
   /**
    * Read model for one FSS version. Only rows of the given document shas are served (a changed document hides its old reads and reviews), reads only at
-   * the current catalogue version. A mapped reviewed row is chosen before any machine read; `plainAnswer` is true only for a reviewed headline row.
+   * the current catalogue version. A mapped reviewed row is chosen before any machine read; `plainAnswer` is true only for a reviewed headline row
+   * or (W3e) a regulator-standard row that every other read on the term agrees with. The queries are unchanged: the regulator row comes back in
+   * the same first read-row query.
    * An empty or missing sha set serves nothing.
    */
   async productTermsFor({ fssVersionId, currentDocumentSha256s } = {}) {
@@ -286,9 +291,21 @@ const compareReviewed = (left, right) => Number(right.headline) - Number(left.he
   || (left.created_at < right.created_at ? 1 : left.created_at > right.created_at ? -1 : 0)
   || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 
+const emptyList = value => Array.isArray(value) && value.length === 0;
+// W3e: a regulator-standard row is a valid plain answer only in its exact shape (FOR LEGAL REVIEW).
+const isRegulatorRow = row => row.trust === REGULATOR_TRUST;
+const regulatorShapeOk = (termKey, row) => row.reader === REGULATOR_READER && REGULATOR_TERM_KEYS.includes(termKey) && row.status === 'not_covered'
+  && row.headline === true && emptyList(row.guard_flags) && emptyList(row.conditions) && emptyList(row.exceptions);
+// A machine read that agrees with the regulator text: excluded, unguarded, unconditioned, and not itself a conflict.
+const agreesWithRegulator = row => row.trust === 'extracted_unverified' && row.status === 'not_covered'
+  && emptyList(row.guard_flags) && emptyList(row.conditions) && emptyList(row.exceptions);
+
 function buildTerm(termKey, reviewedRows, readRows) {
-  const reads = [...readRows].sort(compareReads);
-  const readList = reads.map(readSummary);
+  // WHY: the regulator row is kept out of the machine ranking (TRUST_RANK has no rank for it) and listed after the machine reads.
+  const regulatorRows = readRows.filter(isRegulatorRow).sort((left, right) => (left.created_at < right.created_at ? 1 : left.created_at > right.created_at ? -1 : 0)
+    || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
+  const reads = readRows.filter(row => !isRegulatorRow(row)).sort(compareReads);
+  const readList = [...reads, ...regulatorRows].map(readSummary);
   if (reviewedRows.length > 0) {
     const [row] = [...reviewedRows].sort(compareReviewed);
     return {
@@ -298,9 +315,23 @@ function buildTerm(termKey, reviewedRows, readRows) {
       reviewed: { rowId: row.id, factKey: row.fact_key, headline: row.headline, reviewedAt: row.reviewed_at }, reads: readList,
     };
   }
-  const [top] = reads;
+  if (regulatorRows.length > 0) {
+    // W3e: the regulator text answers plainly only when every row on the term agrees with it (D4 at read time, fail-safe).
+    const [row] = regulatorRows;
+    if (regulatorRows.every(one => regulatorShapeOk(termKey, one)) && reads.every(agreesWithRegulator)) {
+      return {
+        termKey, source: 'regulator', trust: REGULATOR_TRUST, plainAnswer: true, status: 'not_covered', value: row.value_json, conditions: [], exceptions: [],
+        guardFlags: [], scopeNote: row.scope_note, citation: { rowId: row.id, documentSha256: row.document_sha256, pageNumber: row.page_number,
+          pageSha256: row.page_sha256, quote: row.quote, quote2: row.quote2, charStart: row.char_start, charEnd: row.char_end },
+        reviewed: null, reads: readList,
+      };
+    }
+  }
+  const [top] = reads.length > 0 ? reads : regulatorRows;
   // WHY: two documents of one pack that print different (status, value) for one term cannot both be right, so the term fails safe to conflicting.
-  const disagree = reads.some(left => reads.some(right => left.document_sha256 !== right.document_sha256 && toSignature(left) !== toSignature(right)));
+  // W3e: a regulator row that does not hold (another read disagrees, or its shape is off) makes the term conflicting too.
+  const disagree = regulatorRows.length > 0
+    || reads.some(left => reads.some(right => left.document_sha256 !== right.document_sha256 && toSignature(left) !== toSignature(right)));
   return {
     termKey, source: 'read', trust: disagree ? 'conflicting' : top.trust, plainAnswer: false, status: top.status, value: top.value_json, conditions: top.conditions,
     exceptions: top.exceptions, scopeNote: top.scope_note, citation: { rowId: top.id, documentSha256: top.document_sha256, pageNumber: top.page_number,
