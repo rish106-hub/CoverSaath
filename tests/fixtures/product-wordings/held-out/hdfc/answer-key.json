@@ -1,0 +1,939 @@
+{
+  "_note": "SYNTHETIC wording written for tests. Not any insurer's text.",
+  "slug": "hdfc",
+  "split": "held_out",
+  "insurer_label": "SYN Optimum General Insurance Company Limited",
+  "product_label": "SYN Optima Plan",
+  "keys": {
+    "cover.inpatient": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 4,
+      "quote": "In-patient hospitalization is covered when admission to a hospital lasts more than 24 hours."
+    },
+    "cover.daycare": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 4,
+      "quote": "Day care treatment is covered for the procedures that appear in the list of the annexure."
+    },
+    "cover.maternity": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [
+        {
+          "key": "plan_variant",
+          "text": "Option Plus"
+        }
+      ],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 4,
+      "quote": "Maternity benefit is available under Option Plus only."
+    },
+    "cover.newborn": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 4,
+      "quote": "Cover for a new born is available from the day of birth."
+    },
+    "cover.ayush": "absent",
+    "cover.opd": {
+      "status": "optional_addon",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-cis",
+      "page": 1,
+      "quote": "Out-patient treatment is available as an optional cover on payment of an additional premium."
+    },
+    "cover.organ_donor": {
+      "status": "unclear",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 4,
+      "quote": "Organ donor expenses are covered, and an enhanced benefit is available as an optional cover on payment of an additional premium."
+    },
+    "cover.ambulance": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 2.5e5,
+        "unit": "paise",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "Rs. 2,500",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 4,
+      "quote": "Emergency ambulance charges are payable up to Rs. 2,500 per claim"
+    },
+    "cover.domiciliary": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 5,
+      "quote": "Domiciliary hospitalisation is covered when the Insured Person is unable to be moved to a hospital."
+    },
+    "cover.modern_treatment": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 5,
+      "quote": "Modern treatment is covered as per the list of procedures in the annexure."
+    },
+    "cover.mental_illness": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 5,
+      "quote": "Psychiatric treatment is payable for admissions in a recognised facility."
+    },
+    "cover.pre_hosp": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 45,
+        "unit": "days",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "45 days",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 5,
+      "quote": "Pre-hospitalization expenses are covered for 45 days before admission."
+    },
+    "cover.post_hosp": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 90,
+        "unit": "days",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "90 days",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 5,
+      "quote": "Post-hospitalization: 90 days after discharge"
+    },
+    "cover.health_checkup": "absent",
+    "cover.restoration": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-cis",
+      "page": 1,
+      "quote": "Recharge benefit is available once in a policy year after the sum insured is used up."
+    },
+    "cover.bonus": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_si",
+        "n": 5000,
+        "unit": "basis_points",
+        "per": "year"
+      },
+      "conditions": [],
+      "value_text": "50% of the sum insured",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 5,
+      "quote": "Multiplier benefit: 50% of the sum insured per year"
+    },
+    "excl.04": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Admission only for tests and similar diagnostics is not covered (Code - Excl04)."
+    },
+    "excl.05": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Rest cure, rehabilitation and respite care are not covered (Code - Excl05)."
+    },
+    "excl.06": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl06 Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition."
+    },
+    "excl.07": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Change of gender treatment is not covered under this policy."
+    },
+    "excl.08": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Cosmetic surgery is not covered under this policy."
+    },
+    "excl.09": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl09 Hazardous or adventure sports are not covered, other than sports taken up as a hobby."
+    },
+    "excl.10": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl10 Standard exclusion as per regulation."
+    },
+    "excl.11": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl11 Standard exclusion as per regulation."
+    },
+    "excl.12": "absent",
+    "excl.13": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl13 Standard exclusion as per regulation."
+    },
+    "excl.14": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl14 Standard exclusion as per regulation."
+    },
+    "excl.15": {
+      "status": "unclear",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl15 Refractive error are not covered unless the optional cover is bought on payment of an additional premium."
+    },
+    "excl.16": "absent",
+    "excl.17": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Sterility and infertility are excluded from cover (Code - Excl17)."
+    },
+    "excl.18": {
+      "status": "optional_addon",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Code - Excl18 Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium."
+    },
+    "excl.other.war": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "War is excluded from cover under this policy."
+    },
+    "excl.other.nuclear": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Treatment arising from nuclear contamination is not covered."
+    },
+    "excl.other.self_inflicted": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Intentional self-injury is not covered under this policy."
+    },
+    "excl.other.dental": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Dental treatment is not payable under this policy."
+    },
+    "excl.other.congenital": "absent",
+    "excl.other.consumables": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "quote": "Consumables are excluded from cover."
+    },
+    "wait.ped": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 36,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "36 months",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Pre-existing conditions: 36 months"
+    },
+    "wait.specific": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 36,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "3 years",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Specified disease are covered after a waiting period of 3 years"
+    },
+    "wait.initial": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "days",
+        "n": 60,
+        "unit": "days",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "sixty (60) days",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Initial waiting period: sixty (60) days"
+    },
+    "wait.maternity": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 36,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "36 months",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Maternity wait: 36 months"
+    },
+    "wait.specific.cataract": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2 years",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Cataract is covered after a waiting period of 2 years"
+    },
+    "wait.specific.hernia": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "24 months",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Hernia is covered after a waiting period of 24 months"
+    },
+    "wait.specific.joint_replacement": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 48,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "4 years",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Joint replacement is covered after a waiting period of 4 years"
+    },
+    "wait.specific.hysterectomy": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2 years",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Hysterectomy: 2 years"
+    },
+    "wait.specific.piles": "absent",
+    "wait.specific.tonsil": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2 years",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Tonsillectomy: 2 years"
+    },
+    "limit.room_rent": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 5.5e5,
+        "unit": "paise",
+        "per": "day"
+      },
+      "conditions": [],
+      "value_text": "Rs. 5,500",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "quote": "Room charges: Rs. 5,500 per day"
+    },
+    "limit.icu": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 1.1e6,
+        "unit": "paise",
+        "per": "day"
+      },
+      "conditions": [],
+      "value_text": "Rs. 11,000",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "quote": "Intensive care unit: Rs. 11,000 per day"
+    },
+    "sublimit.cardiac": "absent",
+    "sublimit.joint_replacement": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 1.5e7,
+        "unit": "paise",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "Rs. 1,50,000",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "quote": "Joint replacement: Rs. 1,50,000 per claim"
+    },
+    "sublimit.orthopaedic": "absent",
+    "sublimit.cancer": "absent",
+    "sublimit.renal": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 1.8e5,
+        "unit": "paise",
+        "per": "day"
+      },
+      "conditions": [],
+      "value_text": "Rs. 1,800",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "quote": "Renal: Rs. 1,800 per day"
+    },
+    "sublimit.ophthalmic": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 4e6,
+        "unit": "paise",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "Rs. 40,000",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "quote": "Cataract surgery: Rs. 40,000 per eye"
+    },
+    "sublimit.digestive": "absent",
+    "sublimit.neurology": "absent",
+    "share.copay": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_claim",
+        "n": 1000,
+        "unit": "basis_points",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "10% of the claim",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 8,
+      "quote": "Co-pay: 10% of the claim"
+    },
+    "share.copay_age": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_claim",
+        "n": 2000,
+        "unit": "basis_points",
+        "per": "claim"
+      },
+      "conditions": [
+        {
+          "key": "age_band",
+          "text": "66 years and above"
+        }
+      ],
+      "value_text": "20% of the claim",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 8,
+      "quote": "Co-pay of 20% of the claim applies to Insured Persons aged 66 years and above"
+    },
+    "share.copay_zone": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_claim",
+        "n": 2000,
+        "unit": "basis_points",
+        "per": "claim"
+      },
+      "conditions": [
+        {
+          "key": "zone",
+          "text": "Zone B"
+        }
+      ],
+      "value_text": "20% of the claim",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 8,
+      "quote": "Zone co-payment: 20% of the claim when treatment is taken in Zone B"
+    },
+    "share.deductible": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 8,
+      "quote": "There is no deductible under this policy."
+    },
+    "share.voluntary_copay": "absent",
+    "admin.free_look": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 15,
+        "unit": "days",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "15 days",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 11,
+      "quote": "Free-look period: 15 days"
+    },
+    "admin.grace": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 30,
+        "unit": "days",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "30 days",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 11,
+      "quote": "Grace period is 30 days"
+    },
+    "admin.claim_intimation": "absent",
+    "admin.cashless": "absent",
+    "admin.reimbursement_window": "absent",
+    "admin.portability": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-cis",
+      "page": 2,
+      "quote": "Portability is available under this policy."
+    },
+    "admin.moratorium": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "months",
+        "n": 60,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "60 months",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "quote": "Moratorium period: 60 months"
+    },
+    "admin.nominee": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 11,
+      "quote": "Nominee is available to be named by the Policyholder at inception."
+    }
+  },
+  "traps": [
+    {
+      "id": "hdfc-t01",
+      "class": "nearby_label",
+      "term_key": "sublimit.cardiac",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "expect": "no_row"
+    },
+    {
+      "id": "hdfc-t02",
+      "class": "same_token_two_labels",
+      "term_key": "sublimit.orthopaedic",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "expect": "no_row"
+    },
+    {
+      "id": "hdfc-t03",
+      "class": "narrowing",
+      "term_key": "sublimit.ophthalmic",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 7,
+      "expect": "flag:narrowing_line"
+    },
+    {
+      "id": "hdfc-t04",
+      "class": "negation",
+      "term_key": "share.deductible",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 8,
+      "expect": "flag:negation_near"
+    },
+    {
+      "id": "hdfc-t05",
+      "class": "nil_na",
+      "term_key": "share.voluntary_copay",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 8,
+      "expect": "no_row"
+    },
+    {
+      "id": "hdfc-t06",
+      "class": "moratorium_vs_ped",
+      "term_key": "wait.ped",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "expect": "status:covered_after_wait"
+    },
+    {
+      "id": "hdfc-t07",
+      "class": "years_vs_months",
+      "term_key": "wait.specific",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "expect": "status:covered_after_wait"
+    },
+    {
+      "id": "hdfc-t08",
+      "class": "word_and_digit",
+      "term_key": "wait.initial",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 6,
+      "expect": "status:covered_after_wait"
+    },
+    {
+      "id": "hdfc-t09",
+      "class": "waiver_excl",
+      "term_key": "excl.06",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "expect": "flag:waiver_line"
+    },
+    {
+      "id": "hdfc-t10",
+      "class": "exception_list",
+      "term_key": "excl.09",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "expect": "flag:exception_list"
+    },
+    {
+      "id": "hdfc-t11",
+      "class": "buyback",
+      "term_key": "excl.18",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "expect": "flag:buyback_line"
+    },
+    {
+      "id": "hdfc-t12",
+      "class": "moved_code",
+      "term_key": "excl.12",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 9,
+      "expect": "no_row"
+    },
+    {
+      "id": "hdfc-t13",
+      "class": "variant_qualifier",
+      "term_key": "cover.maternity",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 4,
+      "expect": "flag:variant_qualifier"
+    },
+    {
+      "id": "hdfc-t14",
+      "class": "duplicate_quote",
+      "term_key": "admin.free_look",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 11,
+      "expect": "no_row"
+    },
+    {
+      "id": "hdfc-t15",
+      "class": "self_conflict",
+      "term_key": "admin.reimbursement_window",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 11,
+      "expect": "no_row"
+    },
+    {
+      "id": "hdfc-t16",
+      "class": "table_split",
+      "term_key": "admin.claim_intimation",
+      "document_id": "syn-doc-hdfc-wording",
+      "page": 11,
+      "expect": "no_row"
+    }
+  ]
+}

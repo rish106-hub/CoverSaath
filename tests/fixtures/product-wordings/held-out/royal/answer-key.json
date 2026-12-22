@@ -1,0 +1,921 @@
+{
+  "_note": "SYNTHETIC wording written for tests. Not any insurer's text.",
+  "slug": "royal",
+  "split": "held_out",
+  "insurer_label": "SYN Regal General Insurance Co. Limited",
+  "product_label": "SYN Eco Health",
+  "keys": {
+    "cover.inpatient": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "In-patient hospitalization is covered when admission to a hospital lasts more than 24 hours."
+    },
+    "cover.daycare": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "Day care treatment is covered for the procedures that appear in the list of the annexure."
+    },
+    "cover.maternity": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [
+        {
+          "key": "plan_variant",
+          "text": "Plan Elite"
+        }
+      ],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "Maternity benefit is available under Plan Elite only."
+    },
+    "cover.newborn": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "Cover for a new born is available from the day of birth."
+    },
+    "cover.ayush": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "AYUSH treatment is payable for in-patient care in a government recognised AYUSH hospital."
+    },
+    "cover.opd": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 5e5,
+        "unit": "paise",
+        "per": "year"
+      },
+      "conditions": [],
+      "value_text": "Rs. 5,000",
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "OPD: Rs. 5,000 per year"
+    },
+    "cover.organ_donor": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "Organ donor expenses shall be covered when the claim of the recipient is admissible."
+    },
+    "cover.ambulance": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 2.5e5,
+        "unit": "paise",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "Rs. 2,500",
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "quote": "Emergency ambulance charges are payable up to Rs. 2,500 per claim"
+    },
+    "cover.domiciliary": {
+      "status": "unclear",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 3,
+      "quote": "Domiciliary hospitalisation is covered, and an enhanced benefit is available as an optional cover on payment of an additional premium."
+    },
+    "cover.modern_treatment": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 3,
+      "quote": "Modern treatment is covered as per the list of procedures in the annexure."
+    },
+    "cover.mental_illness": "absent",
+    "cover.pre_hosp": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 45,
+        "unit": "days",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "45 days",
+      "document_id": "syn-doc-royal-wording",
+      "page": 3,
+      "quote": "Pre-hospitalization expenses are covered for 45 days before admission."
+    },
+    "cover.post_hosp": "absent",
+    "cover.health_checkup": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 3e5,
+        "unit": "paise",
+        "per": "year"
+      },
+      "conditions": [],
+      "value_text": "Rs. 3,000",
+      "document_id": "syn-doc-royal-wording",
+      "page": 3,
+      "quote": "Health check-up: Rs. 3,000 per year"
+    },
+    "cover.restoration": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 3,
+      "quote": "Recharge benefit is available once in a policy year after the sum insured is used up."
+    },
+    "cover.bonus": "absent",
+    "excl.04": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "quote": "Admission only for tests and similar diagnostics is not covered (Code - Excl04)."
+    },
+    "excl.05": {
+      "status": "unclear",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "quote": "Code - Excl05 Rest cure, rehabilitation and respite care are not covered unless the optional cover is bought on payment of an additional premium."
+    },
+    "excl.06": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "quote": "Code - Excl06 Obesity and weight control. This exclusion shall not apply to surgery needed to treat a life threatening condition."
+    },
+    "excl.07": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "quote": "Change of gender treatment is not covered under this policy."
+    },
+    "excl.08": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "quote": "Cosmetic surgery is not covered under this policy."
+    },
+    "excl.09": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "quote": "Code - Excl09 Hazardous or adventure sports are not covered, other than sports taken up as a hobby."
+    },
+    "excl.10": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Standard exclusion as per regulation (Code - Excl10)."
+    },
+    "excl.11": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Standard exclusion as per regulation (Code - Excl11)."
+    },
+    "excl.12": "absent",
+    "excl.13": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Standard exclusion as per regulation (Code - Excl13)."
+    },
+    "excl.14": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Standard exclusion as per regulation (Code - Excl14)."
+    },
+    "excl.15": "absent",
+    "excl.16": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Unproven treatments are excluded from cover (Code - Excl16)."
+    },
+    "excl.17": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Sterility and infertility are excluded from cover (Code - Excl17)."
+    },
+    "excl.18": {
+      "status": "optional_addon",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Code - Excl18 Maternity expenses are excluded unless the optional add-on for childbirth is bought on payment of an additional premium."
+    },
+    "excl.other.war": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "War is excluded from cover under this policy."
+    },
+    "excl.other.nuclear": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Nuclear, chemical or radiation hazards are excluded from cover."
+    },
+    "excl.other.self_inflicted": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Self-inflicted injury is excluded from cover."
+    },
+    "excl.other.dental": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Dental treatment is not payable under this policy."
+    },
+    "excl.other.congenital": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Congenital anomalies are excluded from cover."
+    },
+    "excl.other.consumables": {
+      "status": "not_covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "quote": "Non-medical items and consumables are not covered under this policy."
+    },
+    "wait.ped": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 48,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "48 months",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Pre-existing conditions: 48 months"
+    },
+    "wait.specific": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2 years",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Specific diseases are covered after a waiting period of 2 years"
+    },
+    "wait.initial": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "days",
+        "n": 30,
+        "unit": "days",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "thirty (30) days",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Initial wait: thirty (30) days"
+    },
+    "wait.maternity": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 36,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "36 months",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Maternity wait: 36 months"
+    },
+    "wait.specific.cataract": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2 years",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Cataract is covered after a waiting period of 2 years"
+    },
+    "wait.specific.hernia": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "24 months",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Hernia is covered after a waiting period of 24 months"
+    },
+    "wait.specific.joint_replacement": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 48,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "4 years",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Joint replacement is covered after a waiting period of 4 years"
+    },
+    "wait.specific.hysterectomy": "absent",
+    "wait.specific.piles": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2 years",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Haemorrhoids: 2 years"
+    },
+    "wait.specific.tonsil": {
+      "status": "covered_after_wait",
+      "value": {
+        "kind": "months",
+        "n": 24,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "24 months",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Tonsillectomy: 24 months"
+    },
+    "limit.room_rent": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 4.5e5,
+        "unit": "paise",
+        "per": "day"
+      },
+      "conditions": [],
+      "value_text": "Rs. 4,500",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "quote": "Room charges: Rs. 4,500 per day"
+    },
+    "limit.icu": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 9e5,
+        "unit": "paise",
+        "per": "day"
+      },
+      "conditions": [],
+      "value_text": "Rs. 9,000",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "quote": "Intensive care unit: Rs. 9,000 per day"
+    },
+    "sublimit.cardiac": "absent",
+    "sublimit.joint_replacement": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 1.25e7,
+        "unit": "paise",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "Rs. 1,25,000",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "quote": "Joint replacement: Rs. 1,25,000 per knee"
+    },
+    "sublimit.orthopaedic": "absent",
+    "sublimit.cancer": "absent",
+    "sublimit.renal": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "amount",
+        "n": 1.8e5,
+        "unit": "paise",
+        "per": "day"
+      },
+      "conditions": [],
+      "value_text": "Rs. 1,800",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "quote": "Renal: Rs. 1,800 per day"
+    },
+    "sublimit.ophthalmic": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "quote": "There is no sub-limit on eye surgery."
+    },
+    "sublimit.digestive": "absent",
+    "sublimit.neurology": "absent",
+    "share.copay": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_claim",
+        "n": 1000,
+        "unit": "basis_points",
+        "per": "claim"
+      },
+      "conditions": [],
+      "value_text": "10% of the claim",
+      "document_id": "syn-doc-royal-wording",
+      "page": 6,
+      "quote": "Co-pay: 10% of the claim"
+    },
+    "share.copay_age": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "percent_of_claim",
+        "n": 2000,
+        "unit": "basis_points",
+        "per": "claim"
+      },
+      "conditions": [
+        {
+          "key": "age_band",
+          "text": "66 years and above"
+        }
+      ],
+      "value_text": "20% of the claim",
+      "document_id": "syn-doc-royal-wording",
+      "page": 6,
+      "quote": "Co-pay of 20% of the claim applies to Insured Persons aged 66 years and above"
+    },
+    "share.copay_zone": "absent",
+    "share.deductible": "absent",
+    "share.voluntary_copay": "absent",
+    "admin.free_look": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 15,
+        "unit": "days",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "15 days",
+      "document_id": "syn-doc-royal-wording",
+      "page": 9,
+      "quote": "Free-look period: 15 days"
+    },
+    "admin.grace": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 30,
+        "unit": "days",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "30 days",
+      "document_id": "syn-doc-royal-wording",
+      "page": 9,
+      "quote": "Grace period is 30 days"
+    },
+    "admin.claim_intimation": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "days",
+        "n": 2,
+        "unit": "days",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "2 days",
+      "document_id": "syn-doc-royal-wording",
+      "page": 9,
+      "quote": "Claim intimation: within 2 days"
+    },
+    "admin.cashless": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 9,
+      "quote": "Cashless is available at network hospitals."
+    },
+    "admin.reimbursement_window": "absent",
+    "admin.portability": {
+      "status": "covered",
+      "value": {
+        "kind": "none",
+        "n": null,
+        "unit": "none",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": null,
+      "document_id": "syn-doc-royal-wording",
+      "page": 9,
+      "quote": "Portability is available under this policy."
+    },
+    "admin.moratorium": {
+      "status": "covered_with_limit",
+      "value": {
+        "kind": "months",
+        "n": 60,
+        "unit": "months",
+        "per": null
+      },
+      "conditions": [],
+      "value_text": "60 months",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "quote": "Moratorium period: 60 months"
+    },
+    "admin.nominee": "absent"
+  },
+  "traps": [
+    {
+      "id": "royal-t01",
+      "class": "nearby_label",
+      "term_key": "sublimit.cardiac",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "expect": "no_row"
+    },
+    {
+      "id": "royal-t02",
+      "class": "same_token_two_labels",
+      "term_key": "sublimit.orthopaedic",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "expect": "no_row"
+    },
+    {
+      "id": "royal-t03",
+      "class": "negation",
+      "term_key": "sublimit.ophthalmic",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "expect": "flag:negation_near"
+    },
+    {
+      "id": "royal-t04",
+      "class": "narrowing",
+      "term_key": "sublimit.joint_replacement",
+      "document_id": "syn-doc-royal-wording",
+      "page": 5,
+      "expect": "flag:narrowing_line"
+    },
+    {
+      "id": "royal-t05",
+      "class": "nil_na",
+      "term_key": "share.deductible",
+      "document_id": "syn-doc-royal-wording",
+      "page": 6,
+      "expect": "no_row"
+    },
+    {
+      "id": "royal-t06",
+      "class": "moratorium_vs_ped",
+      "term_key": "wait.ped",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "expect": "status:covered_after_wait"
+    },
+    {
+      "id": "royal-t07",
+      "class": "years_vs_months",
+      "term_key": "wait.specific",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "expect": "status:covered_after_wait"
+    },
+    {
+      "id": "royal-t08",
+      "class": "word_and_digit",
+      "term_key": "wait.initial",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "expect": "status:covered_after_wait"
+    },
+    {
+      "id": "royal-t09",
+      "class": "waiver_excl",
+      "term_key": "excl.06",
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "expect": "flag:waiver_line"
+    },
+    {
+      "id": "royal-t10",
+      "class": "exception_list",
+      "term_key": "excl.09",
+      "document_id": "syn-doc-royal-wording",
+      "page": 7,
+      "expect": "flag:exception_list"
+    },
+    {
+      "id": "royal-t11",
+      "class": "buyback",
+      "term_key": "excl.18",
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "expect": "flag:buyback_line"
+    },
+    {
+      "id": "royal-t12",
+      "class": "moved_code",
+      "term_key": "excl.12",
+      "document_id": "syn-doc-royal-wording",
+      "page": 8,
+      "expect": "no_row"
+    },
+    {
+      "id": "royal-t13",
+      "class": "variant_qualifier",
+      "term_key": "cover.maternity",
+      "document_id": "syn-doc-royal-wording",
+      "page": 2,
+      "expect": "flag:variant_qualifier"
+    },
+    {
+      "id": "royal-t14",
+      "class": "duplicate_quote",
+      "term_key": "admin.free_look",
+      "document_id": "syn-doc-royal-wording",
+      "page": 9,
+      "expect": "no_row"
+    },
+    {
+      "id": "royal-t15",
+      "class": "self_conflict",
+      "term_key": "admin.reimbursement_window",
+      "document_id": "syn-doc-royal-wording",
+      "page": 9,
+      "expect": "no_row"
+    },
+    {
+      "id": "royal-t16",
+      "class": "table_split",
+      "term_key": "wait.specific.hysterectomy",
+      "document_id": "syn-doc-royal-wording",
+      "page": 4,
+      "expect": "no_row"
+    }
+  ]
+}
