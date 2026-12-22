@@ -346,9 +346,9 @@ export const DATA_REGISTRY = Object.freeze({
     ['adult_id', 'household_id', 'created_at', 'updated_at']),
   retrieval_traces: entry('coverage_reconstruction', {},
     ['id', 'household_id', 'thread_id', 'turn_id', 'mode', 'holding_ids', 'fact_ids', 'chunk_ids', 'conflict_ids', 'created_at']),
-  // Provider call audit (migration 056): counts, a sha256 of the redacted payload, usage and cost; never a prompt or a response.
+  // Provider call audit (migration 056): counts, a sha256 of the redacted payload, usage and cost and an opaque turn id; never a prompt or a response.
   provider_calls: entry('service_operations', {},
-    ['id', 'household_id', 'purpose', 'provider', 'model', 'redaction_report_json', 'payload_sha256', 'input_tokens', 'output_tokens', 'cost_paise', 'status', 'created_at']),
+    ['id', 'household_id', 'purpose', 'provider', 'model', 'redaction_report_json', 'payload_sha256', 'input_tokens', 'output_tokens', 'cost_paise', 'status', 'turn_id', 'created_at']),
   // Paid policy slots (migration 067): Razorpay order and payment ids and the amount charged for an extra policy. No payment instrument.
   policy_slot_payments: entry('account_access',
     { financial: ['amount_paise', 'currency', 'status', 'paid_at', 'status_rank', 'attempted_at', 'provider_mode', 'refunded_paise', 'dispute_state', 'reversed_at'], derived_identifier: ['order_id', 'payment_id'] },

@@ -1233,6 +1233,10 @@ test('provider calls name an existing household and are append-only', postgresTe
   await insert(pool, 'provider_calls', { ...row, household_id: a.household });
   await insert(pool, 'provider_calls', { ...row, id: 'call-system', household_id: null });
   await assert.rejects(insert(pool, 'provider_calls', { ...row, id: 'call-hash', household_id: a.household, payload_sha256: 'not-a-digest' }), /violates check constraint/);
+  // N9, N10: turn_id is an opaque id (migration 095): NULL or a short id of the chat API shape, never free text.
+  await assert.rejects(insert(pool, 'provider_calls', { ...row, id: 'call-turn-bad', household_id: a.household, turn_id: 'bad id' }), /violates check constraint/);
+  await insert(pool, 'provider_calls', { ...row, id: 'call-turn-null', household_id: a.household, turn_id: null });
+  await insert(pool, 'provider_calls', { ...row, id: 'call-turn-ok', household_id: a.household, turn_id: 'turn-1' });
   proves('provider_calls_scope_insert');
   await rejects(pool.query("UPDATE provider_calls SET status = 'other' WHERE id = 'call-1'"), 'provider calls are append-only; household erasure deletes them');
   proves('provider_calls_append_only');

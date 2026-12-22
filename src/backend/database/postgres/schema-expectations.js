@@ -179,7 +179,7 @@ export const requiredColumns = Object.freeze({
   erasure_restore_outbox: ['kind', 'id_hash', 'reason', 'occurred_at'],
   policy_slot_payments: ['household_id', 'adult_id', 'provider', 'order_id', 'payment_id', 'amount_paise', 'currency', 'status', 'paid_at', 'plan_id', 'status_rank', 'attempted_at', 'superseded_at', 'updated_at', 'provider_mode', 'erased_at', 'retain_until', 'paid_recorded_at', 'refunded_paise', 'dispute_state', 'reversed_at'],
   payment_events: ['household_id', 'order_row_id', 'provider_event_id', 'body_sha256', 'event_type', 'source', 'order_id', 'payment_id', 'amount_paise', 'currency', 'provider_status', 'error_code', 'provider_object_id', 'received_at'],
-  provider_calls: ['household_id', 'purpose', 'provider', 'model', 'redaction_report_json', 'payload_sha256', 'input_tokens', 'output_tokens', 'cost_paise', 'status'],
+  provider_calls: ['household_id', 'purpose', 'provider', 'model', 'redaction_report_json', 'payload_sha256', 'input_tokens', 'output_tokens', 'cost_paise', 'status', 'turn_id'],
   person_records: ['household_id', 'subject_member_id', 'record_type', 'slot', 'payload_ciphertext', 'completeness', 'source', 'state', 'revision'],
   holding_documents: ['household_id', 'holding_id', 'document_id', 'kind'],
   fss_handoffs: ['household_id', 'holding_id', 'request_id', 'fss_handoff_id', 'fss_version_id', 'state', 'attempts', 'pull_attempts', 'last_outcome', 'decided_at'],

@@ -6,6 +6,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { seedWorld } from './support/postgres-fixtures.mjs';
 import { createModelRouter } from '../src/integrations/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../src/features/ai-analysis/chat-runtime.js';
+import { createMemoryBudget, createModelGateway } from '../src/features/ai-analysis/index.js';
 import { gateText, gateTextForHousehold, sealModelInput } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { validateTaskOutput } from '../src/features/ai-analysis/schemas.js';
 import { unknownOutput } from '../src/features/ai-analysis/gateway-contract.js';
@@ -284,4 +285,86 @@ test('the per-household daily budget over the database ledger accepts a real hou
   await scope.settle(reservation, 0.005);
   const other = budgetFor('household-11111111-2222-3333-4444-555555555555');
   assert.ok(await other.reserve(0.01, { task: 'chat_answer' }), 'each household has its own scope');
+});
+
+// Turn id on the audit row (migration 095). A live stub gateway whose runner cannot call out: no paid call, one event per execute.
+const TURN_TASK = 'chat_answer';
+const unavailableRunner = async () => ({ unavailable: true, provider: 'stub', model: 'stub-m', reason: 'flag_off' });
+const turnGateway = onEvent => createModelGateway({ mode: 'live', budget: createMemoryBudget(1), liveRunner: unavailableRunner, onEvent });
+const turnInput = async householdId => (await chatInput(householdId)).input;
+
+test('N1: execute passes an optional turnId to the event', async () => {
+  const events = [];
+  await turnGateway(event => events.push(event)).execute({ task: TURN_TASK, input: await turnInput('h1'), reservationUsd: 0.001, turnId: 'turn-0001' });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].turnId, 'turn-0001');
+});
+
+test('N2: without a turnId the event has no turnId key', async () => {
+  const events = [];
+  await turnGateway(event => events.push(event)).execute({ task: TURN_TASK, input: await turnInput('h1'), reservationUsd: 0.001 });
+  assert.equal(events.length, 1);
+  assert.equal('turnId' in events[0], false);
+});
+
+test('N11: a turnId that is not an opaque id is dropped from the event', async () => {
+  const events = [];
+  await turnGateway(event => events.push(event)).execute({ task: TURN_TASK, input: await turnInput('h1'), reservationUsd: 0.001, turnId: 'Asha Verma 9876543210' });
+  assert.equal(events.length, 1);
+  assert.equal('turnId' in events[0], false);
+});
+
+test('N3-N8: turn_id is stored on the audit row, is NULL without one, and a bad id never loses the row', opts, async t => {
+  const { services, handle } = await freshDatabase(t);
+  const { household } = await seedWorld(handle.pool, 'tn1');
+  const other = await seedWorld(handle.pool, 'tn2');
+  const pending = [];
+  const gateway = turnGateway(event => pending.push(services.providerCalls.record(event)));
+  const settle = async () => { await Promise.all(pending.splice(0)); };
+  const rowsFor = async householdId => services.providerCalls.listForHousehold(householdId);
+
+  // N3: a call with a turnId stores it.
+  await gateway.execute({ task: TURN_TASK, input: await turnInput(household), reservationUsd: 0.001, householdId: household, turnId: 'turn-0001' });
+  await settle();
+  let rows = await rowsFor(household);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].turn_id, 'turn-0001');
+
+  // N4: a call without one stores NULL.
+  await gateway.execute({ task: TURN_TASK, input: await turnInput(household), reservationUsd: 0.001, householdId: household });
+  await settle();
+  rows = await rowsFor(household);
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter(row => row.turn_id === null).length, 1);
+
+  // N5: an ungated input still carries the turn id on its audit row.
+  const forged = { payload: { question: 'x', history: [], facts: [] } };
+  await assert.rejects(gateway.execute({ task: TURN_TASK, input: forged, reservationUsd: 0.001, householdId: household, turnId: 'turn-ungated' }), { code: 'ungated_model_input' });
+  await settle();
+  rows = await rowsFor(household);
+  const ungated = rows.find(row => row.status === 'ungated_model_input');
+  assert.equal(ungated.turn_id, 'turn-ungated');
+
+  // N6: a malformed turn id is written as NULL and the row still exists.
+  const base = { task: TURN_TASK, outcome: 'ok', provider: 'stub', model: 'stub-m', householdId: household };
+  const before = (await rowsFor(household)).length;
+  await services.providerCalls.record({ ...base, turnId: 'bad id' });
+  await services.providerCalls.record({ ...base, turnId: 'x'.repeat(101) });
+  await services.providerCalls.record({ ...base, turnId: 42 });
+  await services.providerCalls.record({ ...base, turnId: { a: 1 } });
+  rows = await rowsFor(household);
+  assert.equal(rows.length, before + 4);
+  assert.equal(rows.filter(row => row.turn_id === null).length, 5);
+
+  // N7: the row stays append-only.
+  await assert.rejects(handle.pool.query("UPDATE provider_calls SET turn_id = 'x'"), /append-only/);
+
+  // N8: household erasure removes the turn-id row and leaves another household's row.
+  await gateway.execute({ task: TURN_TASK, input: await turnInput(other.household), reservationUsd: 0.001, householdId: other.household, turnId: 'turn-other' });
+  await settle();
+  assert.equal(await services.providerCalls.eraseForHousehold(household), rows.length);
+  assert.equal((await rowsFor(household)).length, 0);
+  const surviving = await rowsFor(other.household);
+  assert.equal(surviving.length, 1);
+  assert.equal(surviving[0].turn_id, 'turn-other');
 });

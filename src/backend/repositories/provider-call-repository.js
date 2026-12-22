@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto';
 const WORD = /^[a-z][a-z0-9_-]{0,39}$/; // provider (migration 056 CHECK)
 const SNAKE = /^[a-z][a-z0-9_]{1,63}$/; // purpose and status (migration 056 CHECK)
 const SHA256 = /^[0-9a-f]{64}$/;
+// Opaque chat turn id (migration 095): same shape as the chat API id, never text or personal data.
+const TURN_ID = /^[A-Za-z0-9_.:-]{1,100}$/;
 // The only keys a redaction report may carry; each is a number (or the gate version string). Anything else is dropped.
 const REPORT_NUMBER_KEYS = ['gatedSlots', 'placeholders', 'reasonCodes', 'gatedBytes'];
 const nonNegativeInt = value => (Number.isInteger(value) && value >= 0 ? Math.min(value, 2_147_483_647) : 0);
@@ -30,7 +32,7 @@ export class ProviderCallRepository {
     this.paisePerUsd = paisePerUsd;
   }
 
-  /** Records one call from a gateway event ({ task, outcome, provider, model, inputTokens, outputTokens, costUsd, payloadSha256, householdId, ...gate counts }). */
+  /** Records one call from a gateway event ({ task, outcome, provider, model, inputTokens, outputTokens, costUsd, payloadSha256, householdId, turnId, ...gate counts }). */
   async record(event) {
     const purpose = typeof event?.task === 'string' && SNAKE.test(event.task) ? event.task : null;
     if (!purpose) throw Object.assign(new Error('A provider call needs a purpose.'), { code: 'PROVIDER_CALL_INVALID' });
@@ -39,12 +41,14 @@ export class ProviderCallRepository {
     const status = typeof event.outcome === 'string' && SNAKE.test(event.outcome.toLowerCase()) ? event.outcome.toLowerCase() : 'error';
     const payloadSha256 = typeof event.payloadSha256 === 'string' && SHA256.test(event.payloadSha256) ? event.payloadSha256 : null;
     const householdId = typeof event.householdId === 'string' && event.householdId.length > 0 && event.householdId.length <= 256 ? event.householdId : null;
+    // A bad turn id becomes NULL rather than throwing: an audit row is never lost.
+    const turnId = typeof event.turnId === 'string' && TURN_ID.test(event.turnId) ? event.turnId : null;
     const costPaise = Number.isFinite(event.costUsd) && event.costUsd > 0 ? Math.min(Math.ceil(event.costUsd * this.paisePerUsd), 2_147_483_647) : 0;
     const id = randomUUID();
     await this.database.run(
-      `INSERT INTO provider_calls (id, household_id, purpose, provider, model, redaction_report_json, payload_sha256, input_tokens, output_tokens, cost_paise, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [id, householdId, purpose, provider, model, JSON.stringify(redactionReport(event)), payloadSha256, nonNegativeInt(event.inputTokens), nonNegativeInt(event.outputTokens), costPaise, status, this.clock().toISOString()],
+      `INSERT INTO provider_calls (id, household_id, turn_id, purpose, provider, model, redaction_report_json, payload_sha256, input_tokens, output_tokens, cost_paise, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [id, householdId, turnId, purpose, provider, model, JSON.stringify(redactionReport(event)), payloadSha256, nonNegativeInt(event.inputTokens), nonNegativeInt(event.outputTokens), costPaise, status, this.clock().toISOString()],
     );
     return id;
   }
