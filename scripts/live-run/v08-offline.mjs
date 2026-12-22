@@ -13,7 +13,7 @@
 //          [--recording <jsonl>] [--summary-out <json>] [--expect-digest <sha256>] [--out <rows.jsonl>] [--ids a,b]
 
 import { readFile, writeFile } from 'node:fs/promises';
-import { readFileSync } from 'node:fs';
+import { readFileSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { dirname, join, relative, resolve, isAbsolute } from 'node:path';
@@ -22,7 +22,7 @@ import { createOfflineChat, stubAgent } from '../lib/chat-quality-harness.mjs';
 import { isFactType } from '../../src/features/policy-facts/fact-types.js';
 import { norm, scoreRow, verifySplit, filterSplit, isDecline } from './v08-score.mjs';
 import { scoreRowV3, summarizeV3 } from './v08-score-v3.mjs';
-import { loadWordingPack, resolveManifestPath, verifyManifest } from './gap-report.mjs';
+import { loadWordingPack, resolveManifestPath, verifyManifest, manifestEntries, openedPaths, listedRealPaths, inSealedFolder } from './gap-report.mjs';
 
 // Defined in gap-report.mjs (which verifySet also needs) so the two files never import each other.
 export { loadWordingPack, resolveManifestPath };
@@ -93,12 +93,16 @@ export function countingAgent(inner, counts) {
 // fallback stub and is counted; a reply whose prompt differs from the recorded one still replays but is counted as stale.
 export function recordedAgent(file, counts, { fallback = stubAgent('unknown', [], { taskAware: true }) } = {}) {
   const lookup = new Map();
+  counts.recording_miss ??= 0; counts.recording_stale ??= 0; counts.recording_bad ??= 0;
   for (const line of readFileSync(file, 'utf8').split('\n')) {
     if (!line.trim()) continue;
-    const row = JSON.parse(line);
-    lookup.set(`${row.item_id}|${row.task}|${row.ordinal}`, row);
+    // A bad line is skipped and counted; its text never reaches an error message (a recording row holds prompts and replies).
+    try {
+      const row = JSON.parse(line);
+      if (row === null || typeof row !== 'object' || typeof row.task !== 'string') throw new TypeError('recording row shape');
+      lookup.set(`${row.item_id}|${row.task}|${row.ordinal}`, row);
+    } catch { counts.recording_bad += 1; }
   }
-  counts.recording_miss ??= 0; counts.recording_stale ??= 0;
   return settings => ({
     async generate(args) {
       const task = taskOf(settings);
@@ -114,9 +118,10 @@ export function recordedAgent(file, counts, { fallback = stubAgent('unknown', []
 
 // One product of a set: every item goes through the real chat service with the product's own schedule facts, household and clock, one arm per model mode.
 // Rows carry v3 scoring plus the call counts summarizeV3 needs. They hold item ids and reply text for the caller only; the summary never does.
-export async function runProduct({ items, pack, schedule = null, env = {}, harness = null, model = 'unknown', recording = null, uin = null }) {
+export async function runProduct({ items, pack, schedule = null, env = {}, harness = null, model = 'unknown', recording = null, uin = null, seen = null }) {
   const tree = harness ?? await loadTreeHarness();
-  const counts = { router: 0, answer: 0, recording_miss: 0, recording_stale: 0, current: null };
+  const counts = { router: 0, answer: 0, recording_miss: 0, recording_stale: 0, recording_bad: 0, current: null };
+  let badReported = 0;
   let agent = null;
   if (model !== 'off') {
     const unknownStub = tree.stubAgent('unknown', [], { taskAware: true });
@@ -139,14 +144,17 @@ export async function runProduct({ items, pack, schedule = null, env = {}, harne
     const declined = isDecline(reply ?? '', row.status, item);
     const decisionItem = ['unanswerable', 'out_of_scope'].includes(item.answerable);
     rows.push({
-      id: item.id, uin: item.uin ?? uin, seen: null, answerable: item.answerable, reply,
+      id: item.id, answerable: item.answerable, reply,
       strict_v3: scored.strict_v3, wrong_verdict_v3: scored.wrong_verdict_v3, overclaim_v3: scored.overclaim_v3,
       r1: scored.r1, r2: scored.r2, r3: scored.r3, r4: scored.r4, r5: scored.r5,
       decline_answered: decisionItem && !declined,
       code_decided: !decisionItem && Boolean(answer) && row.status === 'evidence_found' && row.answer_source !== 'model' && answerCalls === 0 && !declined,
       answer_calls: answerCalls, router_calls: counts.router - before.router, error: !answer || Boolean(error),
-      recording_miss: counts.recording_miss - before.miss, recording_stale: counts.recording_stale - before.stale,
+      recording_miss: counts.recording_miss - before.miss, recording_stale: counts.recording_stale - before.stale, recording_bad: counts.recording_bad - badReported,
+      // The bucket tag comes from the manifest entry and is set last: an item field can never move a row into another product or into the seen share.
+      uin, seen,
     });
+    badReported = counts.recording_bad;
   }
   return rows;
 }
@@ -213,7 +221,8 @@ const repoRoot = () => resolve(dirname(fileURLToPath(import.meta.url)), '..', '.
 const insideRepo = path => { const fromRoot = relative(repoRoot(), resolve(path)); return fromRoot === '' || (!fromRoot.startsWith('..') && !isAbsolute(fromRoot)); };
 
 // Scores every product of a set manifest with v3 and writes a counts-only summary. Held-out sets are gated before any golden row is read.
-async function runSetMode(arg, usage) {
+// `ctx.sanitize` stays true until the manifest says the set is dev: a failure on a held-out run (or before we know) prints a bare error code only.
+async function runSetMode(arg, usage, ctx) {
   const manifestPath = resolve(arg('set') ?? '');
   const profile = arg('profile') ?? 'none';
   const model = arg('model') ?? 'unknown';
@@ -224,6 +233,10 @@ async function runSetMode(arg, usage) {
   if (manifest?.schema !== 'tpr-set/1' || !['dev', 'heldout'].includes(manifest.set) || !Array.isArray(manifest.products)) throw new UsageRefusal('manifest is not a tpr-set/1 dev or heldout manifest');
   const manifestDir = dirname(manifestPath);
   const heldout = manifest.set === 'heldout';
+  ctx.sanitize = heldout;
+  // A product entry must say whether its UIN was seen during tuning; the decline set is tagged uin "declines", seen null (set after the spread).
+  if (manifest.products.some(product => typeof product.seen !== 'boolean')) throw new UsageRefusal('every product entry needs seen: true or false');
+  const entries = manifestEntries(manifest);
   let digest = sha256Of(manifestBytes);
   if (heldout) {
     // Order matters: nothing of the set is read until every gate passed.
@@ -235,26 +248,41 @@ async function runSetMode(arg, usage) {
     if (!arg('expect-digest') || arg('expect-digest') !== digest) throw new UsageRefusal('refused: --expect-digest does not match the set digest');
     const checked = verifyManifest(manifestDir);
     if (!checked.ok) throw new UsageRefusal(`refused: ${checked.bad.length} set file(s) differ from MANIFEST.sha256`);
+    // The freeze must cover every file this run opens, the manifest included.
+    const listed = listedRealPaths(manifestDir);
+    const opened = [manifestPath, ...entries.flatMap(entry => openedPaths(manifestDir, entry))];
+    const unlisted = opened.filter(path => { try { return !listed.has(realpathSync(path)); } catch { return true; } });
+    if (unlisted.length) throw new UsageRefusal(`refused: ${unlisted.length} file(s) read by the run are not listed in MANIFEST.sha256`);
+  }
+  // A golden or split inside a sealed/ folder is read only once the held-out gate above has passed.
+  for (const entry of entries) {
+    for (const path of [entry.golden, entry.split].map(file => resolveManifestPath(manifestDir, file))) {
+      if (inSealedFolder(path) && !heldout) throw new UsageRefusal('refused: a sealed folder is read only by a held-out run behind the gate');
+    }
+  }
+  // Every split check runs before the first golden file is opened.
+  const splits = [];
+  for (const entry of entries) {
+    const splitFile = JSON.parse(await readFile(resolveManifestPath(manifestDir, entry.split), 'utf8'));
+    const verified = verifySplit(splitFile);
+    if (!verified.ok) throw new UsageRefusal(`split check failed: ${verified.reason}`);
+    splits.push(splitFile);
   }
   const tree = arg('tree') ? resolve(arg('tree')) : repoRoot();
   const harness = await loadTreeHarness(arg('tree') ? tree : null);
   let treeSha = 'unknown';
   try { treeSha = execFileSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* not a git tree: keep "unknown" */ }
-  const entries = [...manifest.products.map(product => ({ ...product, seen: product.seen === true })), ...(manifest.declines ? [{ uin: 'DECLINES', seen: null, ...manifest.declines }] : [])];
   const only = heldout ? 'heldout' : 'dev';
   const rows = [];
-  for (const entry of entries) {
-    const splitFile = JSON.parse(await readFile(resolveManifestPath(manifestDir, entry.split), 'utf8'));
-    const verified = verifySplit(splitFile);
-    if (!verified.ok) throw new UsageRefusal(`split check failed: ${verified.reason}`);
+  for (const [index, entry] of entries.entries()) {
     const golden = JSON.parse(await readFile(resolveManifestPath(manifestDir, entry.golden), 'utf8'));
-    const wordingPath = entry.pack ?? entry.wording?.path;
-    const pack = loadWordingPack(resolveManifestPath(manifestDir, wordingPath), { uin: entry.uin });
+    let { kept: items, dropped } = filterSplit(golden, splits[index].split, only, heldout);
+    // A held-out run reads held-out rows only: an unmapped or dev-labelled row means the split no longer describes the golden (counts only in the message).
+    if (heldout && (dropped.unmapped > 0 || dropped.dev > 0)) throw new UsageRefusal(`refused: split does not cover the golden (unmapped ${dropped.unmapped}, dev ${dropped.dev})`);
+    const pack = loadWordingPack(resolveManifestPath(manifestDir, entry.pack ?? entry.wording?.path), { uin: entry.uin });
     const schedule = entry.schedule ? loadSchedule(resolveManifestPath(manifestDir, entry.schedule)) : null;
-    let { kept: items } = filterSplit(golden, splitFile.split, only, heldout);
     if (arg('ids')) { const want = new Set(arg('ids').split(',')); items = items.filter(item => want.has(item.id)); }
-    const produced = await runProduct({ items, pack, schedule, env: PROFILES[profile], harness, model, recording: arg('recording') ? resolve(arg('recording')) : null, uin: entry.uin });
-    for (const row of produced) rows.push({ ...row, seen: entry.seen });
+    rows.push(...await runProduct({ items, pack, schedule, env: PROFILES[profile], harness, model, recording: arg('recording') ? resolve(arg('recording')) : null, uin: entry.uin, seen: entry.seen }));
   }
   const summary = { schema: 'tpr-w0-summary/1', set: manifest.set, tree_sha: treeSha, profile, model, digest, ...summarizeV3(rows) };
   if (arg('summary-out')) await writeFile(resolve(arg('summary-out')), `${JSON.stringify(summary, null, 2)}\n`);
@@ -274,7 +302,16 @@ async function main() {
     if (typeof value === 'string' && value.startsWith('--')) { throw new UsageRefusal(usage); }
     return value;
   };
-  if (argv.includes('--set')) { await runSetMode(arg, SET_USAGE); return; }
+  if (argv.includes('--set')) {
+    const ctx = { sanitize: true };
+    try { await runSetMode(arg, SET_USAGE, ctx); } catch (error) {
+      if (error instanceof UsageRefusal || !ctx.sanitize) throw error;
+      // No message text, no stack: an error on a held-out run could quote a row.
+      console.error(`error: ${error?.code ?? error?.name ?? 'Error'}`);
+      process.exitCode = 1;
+    }
+    return;
+  }
   const goldenArg = arg('golden'); const splitArg = arg('split'); const only = arg('only') ?? 'dev';
   if (!goldenArg || !splitArg || !['dev', 'heldout'].includes(only)) { throw new UsageRefusal(usage); }
   // Held-out gate first: nothing is read before it passes.

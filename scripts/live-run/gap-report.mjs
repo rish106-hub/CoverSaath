@@ -8,7 +8,7 @@
 // Headline sources: tree, profile, digest, code_decided, model_calls_per_q, seen and unseen come from the held-out summary; wrong_verdicts and errors are
 // summed over both sets. code_decided is a share of the answerable rows. The decline set has seen=null and counts in n only.
 
-import { readFileSync, readdirSync, statSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync, writeFileSync, existsSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { join, relative, resolve, isAbsolute, sep } from 'node:path';
@@ -37,18 +37,23 @@ export function headline(dev, heldout) {
   ].join(' ');
 }
 
+// Exact fractions (BigInt), so a 2-point or 5-point boundary never depends on rounding: a share is { n: strict, d: total }, 0 rows count as 0.
+const share = (strict, total) => ({ n: BigInt(total ? strict : 0), d: BigInt(total || 1) });
+const minus = (x, y) => ({ n: x.n * y.d - y.n * x.d, d: x.d * y.d });
+const exceedsPoints = (diff, points) => diff.n * 100n > BigInt(points) * diff.d;
+
 // base and branch are { dev, heldout } summaries. Codes follow the plan: any wrong verdict on either set; held-out strict down more than 2 points;
 // any must-decline row answered; gap up more than 5 points.
 export function regression(base, branch) {
   const codes = [];
   if (branch.dev.wrong_verdict_v3 > 0 || branch.heldout.wrong_verdict_v3 > 0) codes.push('wrong_verdict');
-  const baseHeldout = tenths(base.heldout.strict_v3, base.heldout.n);
-  const branchHeldout = tenths(branch.heldout.strict_v3, branch.heldout.n);
-  if (baseHeldout - branchHeldout > 20) codes.push('heldout_drop_gt2');
+  const baseHeldout = share(base.heldout.strict_v3, base.heldout.n);
+  const branchHeldout = share(branch.heldout.strict_v3, branch.heldout.n);
+  if (exceedsPoints(minus(baseHeldout, branchHeldout), 2)) codes.push('heldout_drop_gt2');
   if (branch.dev.decline_answered > 0 || branch.heldout.decline_answered > 0) codes.push('decline_answered');
-  const baseGap = tenths(base.dev.strict_v3, base.dev.n) - baseHeldout;
-  const branchGap = tenths(branch.dev.strict_v3, branch.dev.n) - branchHeldout;
-  if (branchGap - baseGap > 50) codes.push('gap_up_gt5');
+  const baseGap = minus(share(base.dev.strict_v3, base.dev.n), baseHeldout);
+  const branchGap = minus(share(branch.dev.strict_v3, branch.dev.n), branchHeldout);
+  if (exceedsPoints(minus(branchGap, baseGap), 5)) codes.push('gap_up_gt5');
   return codes;
 }
 
@@ -100,18 +105,45 @@ function filesUnder(root) {
 const frozenFiles = dir => FROZEN_DIRS.flatMap(name => filesUnder(join(dir, name))).map(file => relative(dir, file).split(sep).join('/')).sort();
 const readJsonIf = path => (existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : null);
 
-// Wording sources of the set live outside the set folder (golden-reading-v2 files); they are listed by the path the manifest gives.
-function wordingSources(dir) {
-  const manifest = readJsonIf(join(dir, 'heldout.manifest.json'));
-  return (manifest?.products ?? []).map(product => product.wording?.path).filter(Boolean).map(path => resolveManifestPath(dir, path));
+// Entries of a set manifest: every product plus the decline set. The tag (uin, seen) is set after the spread so a manifest cannot rename them:
+// the decline set is always uin 'declines' with seen null, so it never counts in the seen or unseen share.
+export function manifestEntries(manifest) {
+  return [...(manifest.products ?? []).map(product => ({ ...product })), ...(manifest.declines ? [{ ...manifest.declines, uin: 'declines', seen: null }] : [])];
 }
+// Every file a run opens for one entry: golden, split, the wording (pack or wording.path) and the schedule.
+export const openedPaths = (dir, entry) => [entry.golden, entry.split, entry.pack ?? entry.wording?.path, entry.schedule].filter(Boolean).map(path => resolveManifestPath(dir, path));
+// Every file the freeze must cover: the opened ones plus both spellings of the wording source.
+const frozenPaths = (dir, entry) => [...openedPaths(dir, entry), ...[entry.pack, entry.wording?.path].filter(Boolean).map(path => resolveManifestPath(dir, path))];
+
+const MANIFEST_FILE = 'heldout.manifest.json';
+const listedForm = (dir, absolute) => { const inside = relative(dir, absolute); return inside && !inside.startsWith('..') && !isAbsolute(inside) ? inside.split(sep).join('/') : absolute; };
 
 export function writeManifest(dir) {
-  const lines = [...frozenFiles(dir), ...wordingSources(dir)].sort()
+  if (existsSync(join(dir, 'sealed', '_blind'))) throw Object.assign(new Error('sealed/_blind exists: remove the blind pass before the freeze'), { code: 'BLIND_PRESENT' });
+  const manifest = readJsonIf(join(dir, MANIFEST_FILE));
+  const absolute = new Set(frozenFiles(dir).map(path => join(dir, path)));
+  if (manifest) {
+    absolute.add(join(dir, MANIFEST_FILE));
+    for (const entry of manifestEntries(manifest)) for (const path of frozenPaths(dir, entry)) absolute.add(path);
+  }
+  const lines = [...new Set([...absolute].map(path => listedForm(dir, path)))].sort()
     .map(path => `${sha256Of(readFileSync(isAbsolute(path) ? path : join(dir, path)))}  ${path}`);
   writeFileSync(join(dir, 'MANIFEST.sha256'), `${lines.join('\n')}\n`);
   return lines.length;
 }
+
+// Real paths of every file MANIFEST.sha256 lists (verifyManifest has already compared their hashes).
+export function listedRealPaths(dir) {
+  const listed = new Set();
+  for (const line of readFileSync(join(dir, 'MANIFEST.sha256'), 'utf8').split('\n')) {
+    const match = /^[0-9a-f]{64} {2}(.+)$/.exec(line);
+    if (match && existsSync(isAbsolute(match[1]) ? match[1] : join(dir, match[1]))) listed.add(realpathSync(isAbsolute(match[1]) ? match[1] : join(dir, match[1])));
+  }
+  return listed;
+}
+
+// Paths that hold a "sealed" folder segment once symlinks are resolved: held-out rows live there and are read only behind the held-out gate.
+export const inSealedFolder = path => { let real = path; try { real = realpathSync(path); } catch { /* a missing file is refused later */ } return real.split(sep).includes('sealed'); };
 
 export function verifyManifest(dir) {
   const manifestPath = join(dir, 'MANIFEST.sha256');
@@ -164,19 +196,33 @@ export function rowSchemaOk(row) {
 }
 
 // The per-20 mix of the author brief: 8 plain, 4 Hinglish, 3 typo or story, 3 two-in-one or member (at least 1 of each), 2 must-decline; scaled by rows / 20.
+// Kinds rule: at least 10 yes_no per 20 rows and at least 3 distinct expected kinds in the product.
 function mixOk(rows, rowCount) {
   const k = rowCount / 20;
   const count = mix => rows.filter(row => row.ho_mix === mix).length;
+  const kinds = new Set(rows.map(row => row.expected?.kind));
   return rows.length === rowCount && count('plain') === 8 * k && count('hinglish') === 4 * k && count('typo_story') === 3 * k
-    && count('two_in_one') + count('member') === 3 * k && count('two_in_one') >= k && count('member') >= k && count('decline') === 2 * k;
+    && count('two_in_one') + count('member') === 3 * k && count('two_in_one') >= k && count('member') >= k && count('decline') === 2 * k
+    && rows.filter(row => row.expected?.kind === 'yes_no').length >= 10 * k && kinds.size >= 3;
 }
 
+// Decline set: 46 rows = 30 must-decline, 6 schedule-pointer (schedule items with no own-schedule evidence), 10 must-answer twins (wording items).
+function declineSetOk(rows) {
+  const mustDecline = rows.filter(row => ['unanswerable', 'out_of_scope'].includes(row.answerable)).length;
+  const pointer = rows.filter(row => row.answerable === 'schedule' && !(row.evidence ?? []).some(entry => entry.source === 'own_schedule')).length;
+  const answer = rows.filter(row => row.answerable === 'wording').length;
+  return rows.length === 46 && mustDecline === 30 && pointer === 6 && answer === 10;
+}
+
+// The three fact keys a schedule file may carry (pin P7); every other printed line lives in `pages` only.
+const SCHEDULE_FACT_KEYS = ['policy_period', 'premium_total', 'sum_insured'];
+
+// sealed/_blind (the blind second pass) is never read: only the files the manifest names are opened.
 export function verifySet(dir) {
-  const manifest = JSON.parse(readFileSync(join(dir, 'heldout.manifest.json'), 'utf8'));
+  const manifest = JSON.parse(readFileSync(join(dir, MANIFEST_FILE), 'utf8'));
   const result = { rows: 0, schema_fail: [], quote_fail: [], mix_fail: [] };
   const failed = (list, id) => { if (!list.includes(id)) list.push(id); };
-  const entries = [...manifest.products.map(product => ({ ...product, mix: true })), ...(manifest.declines ? [{ uin: 'DECLINES', mix: false, ...manifest.declines }] : [])];
-  for (const entry of entries) {
+  for (const entry of manifestEntries(manifest)) {
     const rows = JSON.parse(readFileSync(resolveManifestPath(dir, entry.golden), 'utf8'));
     result.rows += rows.length;
     const pack = loadWordingPack(resolveManifestPath(dir, entry.pack ?? entry.wording.path), { uin: entry.uin });
@@ -184,9 +230,10 @@ export function verifySet(dir) {
     for (const chunk of pack.chunks) wordingPages.set(chunk.pageNumber, `${wordingPages.get(chunk.pageNumber) ?? ''} ${squash(chunk.text)}`);
     const schedulePages = new Map();
     if (entry.schedule) {
-      for (const page of JSON.parse(readFileSync(resolveManifestPath(dir, entry.schedule), 'utf8')).pages ?? []) {
-        schedulePages.set(page.page, `${schedulePages.get(page.page) ?? ''} ${(page.blocks ?? []).map(block => squash(block.text)).join(' ')}`);
-      }
+      const schedule = JSON.parse(readFileSync(resolveManifestPath(dir, entry.schedule), 'utf8'));
+      for (const page of schedule.pages ?? []) schedulePages.set(page.page, `${schedulePages.get(page.page) ?? ''} ${(page.blocks ?? []).map(block => squash(block.text)).join(' ')}`);
+      const keys = (schedule.facts ?? []).map(fact => fact.factKey).sort();
+      if (keys.length !== SCHEDULE_FACT_KEYS.length || keys.some((key, index) => key !== SCHEDULE_FACT_KEYS[index])) failed(result.schema_fail, `schedule:${entry.uin}`);
     }
     for (const row of rows) {
       if (!rowSchemaOk(row)) failed(result.schema_fail, row.id);
@@ -195,9 +242,23 @@ export function verifySet(dir) {
         if (!(pages.get(evidence.page) ?? '').includes(squash(evidence.quote))) failed(result.quote_fail, row.id);
       }
     }
-    if (entry.mix && !mixOk(rows, entry.rows ?? 20)) result.mix_fail.push(entry.uin);
+    if (entry.uin === 'declines' ? !declineSetOk(rows) : !mixOk(rows, entry.rows ?? 20)) result.mix_fail.push(entry.uin);
   }
   return result;
+}
+
+// Refuses a golden or split under a "sealed" folder unless the held-out gate has passed; with --pre-freeze (no gate) the folder must be this set's own sealed/.
+export function sealedGuard(dir, { gated, preFreeze = false }) {
+  const manifest = JSON.parse(readFileSync(join(dir, MANIFEST_FILE), 'utf8'));
+  const ownSealed = existsSync(join(dir, 'sealed')) ? realpathSync(join(dir, 'sealed')) : null;
+  for (const entry of manifestEntries(manifest)) {
+    for (const path of [entry.golden, entry.split].filter(Boolean).map(file => resolveManifestPath(dir, file))) {
+      if (!inSealedFolder(path) || gated) continue;
+      const real = existsSync(path) ? realpathSync(path) : path;
+      if (!preFreeze || !ownSealed || !real.startsWith(`${ownSealed}${sep}`)) return 'refused: a sealed folder is read only behind the held-out gate (or from this set\'s own sealed/ with --pre-freeze)';
+    }
+  }
+  return null;
 }
 
 // Same gate as the score run: a post-freeze check needs the env var and the digest; the author-phase check (--pre-freeze) is refused once sealed/ is frozen.
@@ -227,7 +288,9 @@ function main(argv) {
     return typeof value === 'string' && !value.startsWith('--') ? value : '';
   };
   const readSummary = path => JSON.parse(readFileSync(resolve(path), 'utf8'));
-  if (arg('write-manifest')) { console.log(`manifest lines=${writeManifest(resolve(arg('write-manifest')))}`); return 0; }
+  if (arg('write-manifest')) {
+    try { console.log(`manifest lines=${writeManifest(resolve(arg('write-manifest')))}`); return 0; } catch (error) { if (error.code === 'BLIND_PRESENT') { console.error(`refused: ${error.message}`); return 2; } throw error; }
+  }
   if (arg('verify-manifest')) {
     const checked = verifyManifest(resolve(arg('verify-manifest')));
     console.log(checked.ok ? 'manifest ok' : `manifest bad: ${checked.bad.join(' ')}`);
@@ -235,8 +298,15 @@ function main(argv) {
   }
   if (arg('verify-set')) {
     const dir = resolve(arg('verify-set'));
-    const refusal = gateVerifySet(dir, { preFreeze: argv.includes('--pre-freeze'), expectDigest: arg('expect-digest') });
+    const preFreeze = argv.includes('--pre-freeze');
+    const refusal = gateVerifySet(dir, { preFreeze, expectDigest: arg('expect-digest') });
     if (refusal) { console.error(refusal); return 2; }
+    if (!preFreeze) {
+      const frozen = verifyManifest(dir);
+      if (!frozen.ok) { console.error(`refused: ${frozen.bad.length} set file(s) differ from MANIFEST.sha256`); return 2; }
+    }
+    const guard = sealedGuard(dir, { gated: !preFreeze, preFreeze });
+    if (guard) { console.error(guard); return 2; }
     const checked = verifySet(dir);
     console.log(`rows=${checked.rows} schema_fail=${checked.schema_fail.length}${checked.schema_fail.length ? ` [${checked.schema_fail.join(' ')}]` : ''} quote_fail=${checked.quote_fail.length}${checked.quote_fail.length ? ` [${checked.quote_fail.join(' ')}]` : ''} mix_fail=${checked.mix_fail.length}${checked.mix_fail.length ? ` [${checked.mix_fail.join(' ')}]` : ''}`);
     return checked.schema_fail.length || checked.quote_fail.length || checked.mix_fail.length ? 1 : 0;

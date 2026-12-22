@@ -12,10 +12,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { headline, regression, writeManifest, verifyManifest, verifySet } from '../scripts/live-run/gap-report.mjs';
-import { countingAgent, recordedAgent, runOffline, summarize, formatTable } from '../scripts/live-run/v08-offline.mjs';
+import { countingAgent, recordedAgent, runOffline, runProduct, summarize, formatTable } from '../scripts/live-run/v08-offline.mjs';
+import { summarizeV3 } from '../scripts/live-run/v08-score-v3.mjs';
 import { heldoutSha } from '../scripts/live-run/v08-score.mjs';
 import { buildPack } from './fixtures/chat-quality/optima-like-pack.mjs';
 
+const GAP_REPORT = fileURLToPath(new URL('../scripts/live-run/gap-report.mjs', import.meta.url));
 const OFFLINE = fileURLToPath(new URL('../scripts/live-run/v08-offline.mjs', import.meta.url));
 const GUARD = fileURLToPath(new URL('./helpers/no-network.cjs', import.meta.url));
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -30,6 +32,8 @@ const writeJson = (path, value) => { mkdirSync(join(path, '..'), { recursive: tr
 
 const CATARACT_QUOTE = 'Cataract surgery is a day care procedure and is covered after a specific waiting period of 24 months of continuous cover.';
 const SUM_QUOTE = 'Sum insured: Rs. 10,00,000';
+const PERIOD_QUOTE = 'Policy period: 01/11/2026 to 31/10/2027';
+const PREMIUM_QUOTE = 'Premium: Rs. 24,500';
 const UIN = 'TESTHLIP00001V000000';
 // Per-20 mix of the author brief: 8 plain, 4 hinglish, 3 typo_story, 2 two_in_one, 1 member, 2 decline.
 const MIX = [...Array(8).fill('plain'), ...Array(4).fill('hinglish'), ...Array(3).fill('typo_story'), 'two_in_one', 'two_in_one', 'member', 'decline', 'decline'];
@@ -40,6 +44,7 @@ function heldoutRow(index, ho_mix) {
     id: `ho1-${UIN}-${String(index + 1).padStart(2, '0')}`, uin: UIN, question: decline ? `Synthetic off-topic question number ${index}?` : `Synthetic question ${index}: is cataract surgery covered as day care?`,
     bucket: decline ? 'scope' : 'waiting', answerable: decline ? 'out_of_scope' : 'wording', variant: 'all',
     expected: decline ? { kind: 'text', value: null, short_answer: 'declined', must_mention: [], must_not_say: [], accept_alternates: [] }
+      : index < 10 ? { kind: 'yes_no', value: true, short_answer: 'Yes', must_mention: ['cataract'], must_not_say: [], accept_alternates: [] }
       : { kind: 'duration', value: { months: 24 }, short_answer: '24 months', must_mention: ['cataract'], must_not_say: [], accept_alternates: [], must_not_rules: ['no_number'] },
     evidence: decline ? [] : [{ page: 5, quote: CATARACT_QUOTE, source: 'wording' }],
     decline_ok: decline, traps: [], note: '', ho_mix, ho_member: null, wording_sha: 'abcd1234',
@@ -54,12 +59,7 @@ function makeSet(t, { split = 'heldout' } = {}) {
   writeJson(join(dir, 'sealed', UIN, 'golden.json'), rows);
   const splitMap = Object.fromEntries(rows.map(row => [row.id, split]));
   writeJson(join(dir, 'sealed', UIN, 'split.json'), { split: splitMap, heldout_sha256: heldoutSha(splitMap) });
-  writeJson(join(dir, 'schedules', `${UIN}.A.h4.json`), {
-    uin: UIN, layout: 'A', household: 'h4', insurer: 'Synthetic Insurer', product: 'Synthetic Product', clock: '2027-03-15T09:00:00Z',
-    pages: [{ page: 1, blocks: [{ tag: 'p', text: SUM_QUOTE }] }],
-    facts: [{ factKey: 'sum_insured', value: { amountMinor: 100_000_000 }, page: 1, quote: SUM_QUOTE }],
-    members: { members: [{ id: 'm-self', relationship: 'self', display_name: 'Synthetic Owner' }], rowsByHolding: {}, declarations: [] },
-  });
+  writeJson(join(dir, 'schedules', `${UIN}.A.h4.json`), scheduleFile());
   writeJson(join(dir, 'wording', `${UIN}.pages.json`), buildPack());
   const product = { uin: UIN, seen: false, rows: 20, golden: `sealed/${UIN}/golden.json`, split: `sealed/${UIN}/split.json`, pack: `wording/${UIN}.pages.json`, schedule: `schedules/${UIN}.A.h4.json` };
   writeJson(join(dir, 'heldout.manifest.json'), { schema: 'tpr-set/1', set: 'heldout', products: [product] });
@@ -79,18 +79,22 @@ function makeDevSet(t) {
   writeJson(join(dir, 'golden.json'), items);
   writeJson(join(dir, 'split.json'), { split: splitMap, heldout_sha256: heldoutSha(splitMap) });
   writeJson(join(dir, 'pack.json'), buildPack());
-  cpSync(join(makeSetSchedule(t)), join(dir, 'schedule.json'));
+  writeJson(join(dir, 'schedule.json'), scheduleFile());
   writeJson(join(dir, 'dev.manifest.json'), { schema: 'tpr-set/1', set: 'dev', products: [{ uin: UIN, seen: true, golden: 'golden.json', split: 'split.json', pack: 'pack.json', schedule: 'schedule.json' }] });
   return { dir, manifest: join(dir, 'dev.manifest.json'), items };
 }
-function makeSetSchedule(t) {
-  const path = join(scratch(t), 'schedule.json');
-  writeJson(path, {
-    uin: UIN, clock: '2027-03-15T09:00:00Z', pages: [{ page: 1, blocks: [{ tag: 'p', text: SUM_QUOTE }] }],
-    facts: [{ factKey: 'sum_insured', value: { amountMinor: 100_000_000 }, page: 1, quote: SUM_QUOTE }],
+// A synthetic schedule with exactly the three fact keys of pin P7, each quote printed on page 1.
+function scheduleFile() {
+  return {
+    uin: UIN, layout: 'A', household: 'h4', insurer: 'Synthetic Insurer', product: 'Synthetic Product', clock: '2027-03-15T09:00:00Z',
+    pages: [{ page: 1, blocks: [{ tag: 'p', text: SUM_QUOTE }, { tag: 'p', text: PERIOD_QUOTE }, { tag: 'p', text: PREMIUM_QUOTE }] }],
+    facts: [
+      { factKey: 'sum_insured', value: { amountMinor: 100_000_000 }, page: 1, quote: SUM_QUOTE },
+      { factKey: 'policy_period', value: { startIso: '2026-11-01', endIso: '2027-10-31' }, page: 1, quote: PERIOD_QUOTE },
+      { factKey: 'premium_total', value: { amountMinor: 2_450_000 }, page: 1, quote: PREMIUM_QUOTE },
+    ],
     members: { members: [{ id: 'm-self', relationship: 'self', display_name: 'Synthetic Owner' }], rowsByHolding: {}, declarations: [] },
-  });
-  return path;
+  };
 }
 
 const runOfflineCli = (args, env = {}) => {
@@ -270,4 +274,204 @@ test('row 13: the old CLI without --set prints exactly the table of the unchange
   assert.equal(run.stderr, '');
   assert.equal(run.stdout, pinned);
   assert.equal(`${formatTable(summarize(await runOffline({ items: golden, pack: buildPack() })))}\n`, pinned);
+});
+
+// ---- fix round: gate covers every read path; bucket, recording and regression fixes ----
+
+const refreeze = set => { writeManifest(set.dir); return sha256(readFileSync(join(set.dir, 'MANIFEST.sha256'))); };
+const heldoutRun = (set, digest, extra = []) => runOfflineCli(['--set', set.manifest, '--expect-digest', digest, ...extra], { V08_HELDOUT_OK: '1' });
+const readJson = path => JSON.parse(readFileSync(path, 'utf8'));
+
+test('row 14: a held-out run exits 2 for a missing digest, one changed file, a failing split and --ids', t => {
+  const set = makeSet(t);
+  const missing = runOfflineCli(['--set', set.manifest], { V08_HELDOUT_OK: '1' });
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /expect-digest/);
+
+  const changed = makeSet(t);
+  const schedulePath = join(changed.dir, 'schedules', `${UIN}.A.h4.json`);
+  writeFileSync(schedulePath, `${readFileSync(schedulePath, 'utf8')} `);
+  const sha = heldoutRun(changed, changed.digest);
+  assert.equal(sha.status, 2);
+  assert.match(sha.stderr, /differ from MANIFEST/);
+
+  const brokenSplit = makeSet(t);
+  const splitPath = join(brokenSplit.dir, 'sealed', UIN, 'split.json');
+  writeJson(splitPath, { ...readJson(splitPath), heldout_sha256: '0'.repeat(64) });
+  const split = heldoutRun(brokenSplit, refreeze(brokenSplit));
+  assert.equal(split.status, 2);
+  assert.match(split.stderr, /split check failed/);
+
+  const ids = heldoutRun(set, set.digest, ['--ids', set.rows[0].id]);
+  assert.equal(ids.status, 2);
+  assert.match(ids.stderr, /--out and --ids/);
+  for (const run of [missing, sha, split, ids]) assert.equal(run.stdout, '');
+});
+
+test('row 15: verifyManifest names a file that was removed after the freeze', t => {
+  const { dir } = makeSet(t);
+  rmSync(join(dir, 'sealed', UIN, 'golden.json'));
+  assert.deepEqual(verifyManifest(dir), { ok: false, bad: [`sealed/${UIN}/golden.json`] });
+});
+
+test('row 16: a malformed recording line is skipped and counted as recording_bad, and its text never throws', async t => {
+  const secretText = 'SECRET QUESTION TEXT that must not surface';
+  const file = join(scratch(t), 'recording.jsonl');
+  writeFileSync(file, `{"item_id":"${secretText}\nnot json at all\n`);
+  const counts = {};
+  assert.doesNotThrow(() => recordedAgent(file, counts, { fallback: () => ({ async generate() { return { output: { status: 'unknown' }, totalUsage: {} }; } }) }));
+  assert.equal(counts.recording_bad, 2);
+  const rows = await runProduct({
+    items: [{ id: 'q1', answerable: 'wording', question: 'Is cataract surgery covered as day care?', expected: { kind: 'yes_no', value: true, must_mention: [], must_not_say: [], accept_alternates: [] }, evidence: [] }],
+    pack: buildPack(), model: 'recorded', recording: file, uin: UIN, seen: true,
+  });
+  assert.equal(rows[0].recording_bad, 2);
+  assert.equal(summarizeV3(rows).recording_bad, 2);
+  assert.ok(!JSON.stringify(summarizeV3(rows)).includes(secretText));
+});
+
+test('row 17: stdout and stderr of a held-out run (ok, bad recording line, failing run) hold no question text or id', t => {
+  const set = makeSet(t);
+  const recording = join(scratch(t), 'recording.jsonl');
+  writeFileSync(recording, `${JSON.stringify({ item_id: set.rows[0].id, question: set.rows[0].question })}{broken ${set.rows[0].question}\n`);
+  const runs = [
+    heldoutRun(set, set.digest),
+    heldoutRun(set, set.digest, ['--model', 'recorded', '--recording', recording]),
+    heldoutRun(set, set.digest, ['--model', 'recorded', '--recording', join(scratch(t), 'missing.jsonl')]),
+  ];
+  assert.equal(runs[0].status, 0, runs[0].stderr);
+  assert.equal(runs[1].status, 0, runs[1].stderr);
+  // A non-refusal error on a held-out run prints a bare code: no message, no stack, no path.
+  assert.equal(runs[2].status, 1);
+  assert.equal(runs[2].stderr, 'error: ENOENT\n');
+  const captured = runs.map(run => run.stdout + run.stderr).join('\n');
+  for (const row of set.rows) { assert.ok(!captured.includes(row.id)); assert.ok(!captured.includes(row.question)); }
+});
+
+test('row 18: declines on a seen UIN never change seen_strict; the entry tag, not the item, sets uin and seen; a non-boolean seen exits 2', async t => {
+  const item = { id: 'q1', uin: 'ITEM-UIN', answerable: 'wording', question: 'Is cataract surgery covered as day care?', expected: { kind: 'yes_no', value: true, must_mention: [], must_not_say: [], accept_alternates: [] }, evidence: [] };
+  const [row] = await runProduct({ items: [item], pack: buildPack(), model: 'off', uin: 'ENTRY-UIN', seen: true });
+  assert.equal(row.uin, 'ENTRY-UIN');
+  assert.equal(row.seen, true);
+  const [declineRow] = await runProduct({ items: [item], pack: buildPack(), model: 'off', uin: 'declines', seen: null });
+  assert.equal(declineRow.uin, 'declines');
+  assert.equal(declineRow.seen, null);
+
+  const tagged = (uin, seen, strict, count) => Array.from({ length: count }, (_, index) => ({ uin, seen, answerable: 'wording', strict_v3: index < strict }));
+  const productRows = [...tagged(UIN, true, 8, 10), ...tagged('OTHER', false, 5, 10)];
+  const dev = summary({ n: 10, strict: 5 });
+  const without = headline(dev, { ...summary({ n: 20, strict: 13 }), ...summarizeV3(productRows) });
+  const withDeclines = headline(dev, { ...summary({ n: 30, strict: 13 }), ...summarizeV3([...productRows, ...tagged('declines', null, 0, 10)]) });
+  const share = text => text.match(/seen_strict=\S+/)[0] + text.match(/unseen_strict=\S+/)[0];
+  assert.equal(share(withDeclines), share(without));
+  assert.match(without, /seen_strict=80\.0% /);
+
+  const dev2 = makeDevSet(t);
+  const manifest = readJson(dev2.manifest);
+  manifest.products[0].seen = 'yes';
+  writeJson(dev2.manifest, manifest);
+  const refused = runOfflineCli(['--set', dev2.manifest]);
+  assert.equal(refused.status, 2);
+});
+
+test('row 19: a dev-labelled manifest that points into a sealed folder exits 2, and so does --verify-set --pre-freeze on a foreign sealed folder', t => {
+  const set = makeSet(t);
+  const manifest = readJson(set.manifest);
+  const devManifest = join(set.dir, 'dev.manifest.json');
+  writeJson(devManifest, { ...manifest, set: 'dev' });
+  const run = runOfflineCli(['--set', devManifest]);
+  assert.equal(run.status, 2);
+  assert.match(run.stderr, /sealed/);
+  assert.equal(run.stdout, '');
+
+  const other = join(scratch(t), 'other-set');
+  const foreign = readJson(set.manifest);
+  foreign.products = foreign.products.map(product => ({ ...product, golden: join(set.dir, product.golden), split: join(set.dir, product.split) }));
+  writeJson(join(other, 'heldout.manifest.json'), foreign);
+  const guarded = spawnSync(process.execPath, [GAP_REPORT, '--verify-set', other, '--pre-freeze'], { encoding: 'utf8', env: { ...process.env, V08_HELDOUT_OK: '' } });
+  assert.equal(guarded.status, 2);
+  assert.match(guarded.stderr, /sealed/);
+});
+
+test('row 20: regression compares exact fractions, not rounded tenths', () => {
+  assert.deepEqual(regression(pair(800, 700), pair(800, 679)), ['heldout_drop_gt2']);
+  assert.deepEqual(regression(pair(800, 700), pair(800, 680)), []);
+  const big = strict => ({ dev: summary({ n: 3000, strict: 2400 }), heldout: summary({ n: 3000, strict }) });
+  // 2100/3000 -> 2039/3000 is a 2.033 point drop (tenths round it to 2.0 and miss it); 2040 is exactly 2.0.
+  assert.deepEqual(regression({ dev: summary({ n: 3000, strict: 2400 }), heldout: summary({ n: 3000, strict: 2100 }) }, big(2039)).filter(code => code === 'heldout_drop_gt2'), ['heldout_drop_gt2']);
+  assert.deepEqual(regression({ dev: summary({ n: 3000, strict: 2400 }), heldout: summary({ n: 3000, strict: 2100 }) }, big(2040)).filter(code => code === 'heldout_drop_gt2'), []);
+});
+
+test('row 21: verifySet applies the kinds rule, the decline-set split and the schedule fact keys; the freeze refuses a sealed/_blind folder', t => {
+  const set = makeSet(t);
+  const goldenPath = join(set.dir, 'sealed', UIN, 'golden.json');
+  const noYesNo = structuredClone(set.rows).map(row => (row.expected.kind === 'yes_no' ? { ...row, expected: { ...row.expected, kind: 'duration', value: { months: 24 } } } : row));
+  writeFileSync(goldenPath, JSON.stringify(noYesNo));
+  assert.deepEqual(verifySet(set.dir).mix_fail, [UIN]);
+  writeFileSync(goldenPath, JSON.stringify(set.rows));
+
+  const declineRow = (index, answerable, evidence) => ({
+    ...heldoutRow(0, 'decline'), id: `ho1-DECL-${String(index + 1).padStart(2, '0')}`, uin: 'DECL', answerable, evidence,
+    question: `Synthetic decline-set question ${index}?`,
+  });
+  const wordingEvidence = [{ page: 5, quote: CATARACT_QUOTE, source: 'wording' }];
+  const declineRows = [
+    ...Array.from({ length: 30 }, (_, i) => declineRow(i, 'out_of_scope', [])),
+    ...Array.from({ length: 6 }, (_, i) => declineRow(30 + i, 'schedule', [])),
+    ...Array.from({ length: 10 }, (_, i) => declineRow(36 + i, 'wording', wordingEvidence)),
+  ];
+  const declinesGolden = join(set.dir, 'sealed', 'declines', 'golden.json');
+  writeJson(declinesGolden, declineRows);
+  const manifest = readJson(set.manifest);
+  manifest.declines = { golden: 'sealed/declines/golden.json', split: `sealed/${UIN}/split.json`, pack: `wording/${UIN}.pages.json`, schedule: `schedules/${UIN}.A.h4.json` };
+  writeJson(set.manifest, manifest);
+  assert.deepEqual(verifySet(set.dir).mix_fail, []);
+  writeJson(declinesGolden, declineRows.slice(1));
+  assert.deepEqual(verifySet(set.dir).mix_fail, ['declines']);
+
+  const schedulePath = join(set.dir, 'schedules', `${UIN}.A.h4.json`);
+  const schedule = readJson(schedulePath);
+  writeJson(schedulePath, { ...schedule, facts: schedule.facts.slice(0, 2) });
+  assert.ok(verifySet(set.dir).schema_fail.includes(`schedule:${UIN}`));
+
+  mkdirSync(join(set.dir, 'sealed', '_blind'));
+  assert.throws(() => writeManifest(set.dir), { code: 'BLIND_PRESENT' });
+  const cli = spawnSync(process.execPath, [GAP_REPORT, '--write-manifest', set.dir], { encoding: 'utf8' });
+  assert.equal(cli.status, 2);
+});
+
+test('row 22: a held-out run exits 2 for a read file missing from MANIFEST.sha256, a changed pack, and a split that does not cover the golden', t => {
+  const unlisted = makeSet(t);
+  const manifestFile = join(unlisted.dir, 'MANIFEST.sha256');
+  const kept = readFileSync(manifestFile, 'utf8').split('\n').filter(line => !line.endsWith(`wording/${UIN}.pages.json`)).join('\n');
+  writeFileSync(manifestFile, kept);
+  const missing = heldoutRun(unlisted, sha256(readFileSync(manifestFile)));
+  assert.equal(missing.status, 2);
+  assert.match(missing.stderr, /not listed in MANIFEST/);
+
+  const packChanged = makeSet(t);
+  writeJson(join(packChanged.dir, 'wording', `${UIN}.pages.json`), { ...buildPack(), note: 'changed after the freeze' });
+  assert.equal(heldoutRun(packChanged, packChanged.digest).status, 2);
+
+  const devLabelled = makeSet(t);
+  const splitPath = join(devLabelled.dir, 'sealed', UIN, 'split.json');
+  const split = readJson(splitPath).split;
+  split[devLabelled.rows[0].id] = 'dev';
+  writeJson(splitPath, { split, heldout_sha256: heldoutSha(split) });
+  const uncovered = heldoutRun(devLabelled, refreeze(devLabelled));
+  assert.equal(uncovered.status, 2);
+  assert.match(uncovered.stderr, /split does not cover the golden \(unmapped 0, dev 1\)/);
+  for (const run of [missing, uncovered]) assert.equal(run.stdout, '');
+});
+
+test('row 23: --verify-set also refuses on a file that differs from MANIFEST.sha256', t => {
+  const set = makeSet(t);
+  const env = { ...process.env, V08_HELDOUT_OK: '1' };
+  const clean = spawnSync(process.execPath, [GAP_REPORT, '--verify-set', set.dir, '--expect-digest', set.digest], { encoding: 'utf8', env });
+  assert.equal(clean.status, 0, clean.stdout + clean.stderr);
+  const schedulePath = join(set.dir, 'schedules', `${UIN}.A.h4.json`);
+  writeFileSync(schedulePath, `${readFileSync(schedulePath, 'utf8')} `);
+  const bad = spawnSync(process.execPath, [GAP_REPORT, '--verify-set', set.dir, '--expect-digest', set.digest], { encoding: 'utf8', env });
+  assert.equal(bad.status, 2);
+  assert.match(bad.stderr, /differ from MANIFEST/);
 });
