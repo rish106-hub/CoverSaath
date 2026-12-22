@@ -156,3 +156,10 @@ test('G7 visible insurance prose is insurance', async () => {
   const bytes = await buildGatePages([proseLines(GATE_INSURANCE)]);
   assert.equal((await assessInsurancePdf(bytes)).verdict, 'insurance');
 });
+
+test('G8 the real gate child returns undetermined for a G1-shaped PDF', async t => {
+  const gate = createSandboxedInsuranceGate();
+  t.after(() => gate.close());
+  const bytes = await buildGatePages([`BT 1 g /F1 10 Tf 40 700 Td (${GATE_INSURANCE.slice(0, 60)}) Tj ET`, proseLines(GATE_PROSE)]);
+  assert.equal(await gate.assess(new Uint8Array(bytes)), 'undetermined');
+});

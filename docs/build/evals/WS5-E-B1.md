@@ -89,7 +89,7 @@ Spec: `CoverSaath.private/hub/plan/ws5/E-B1-design.md` sections B, E, F and `E-B
 | R15 | `BT /CS1 cs 1 scn /F1 14 Tf 40 760 Td (Brand heading) Tj ET`, Separation Type 2 to CMYK C1=[1,0.7,0,0.1] | text `Brand heading` | CMD-H |
 | R16 | `/GSm gs BT 0 g /F1 10 Tf 40 700 Td (Multiply text) Tj ET`, BM Multiply | text `Multiply text` | CMD-H |
 | R17 | `VIS q /GSw gs BT 0 g /F1 40 Tf 0.7 0.7 -0.7 0.7 150 300 Tm (SPECIMEN) Tj ET Q`, GSw `ca 0.15` | text `Visible clause text SPECIMEN` | CMD-H |
-| R18 | `VIS`, Link + Highlight annots [30,750,330,780], Highlight AP `1 1 0 rg 0 0 300 30 re f` | text `Visible clause text` | CMD-H |
+| R18 | `VIS`, Link + Highlight annots [30,750,330,780], Highlight AP `/GSm gs 1 1 0 rg 0 0 300 30 re f` under ExtGState GSm `BM /Multiply` (amended in fix round 1, R12) | text `Visible clause text` | CMD-H |
 | R19 | `VIS 0 G 0.5 w 40 763 m 140 763 l S` | text `Visible clause text` | CMD-H |
 | R20 | `BT /CS1 cs 1 scn /F1 10 Tf 40 700 Td (Indexed colour text) Tj ET`, Indexed dark entry | text `Indexed colour text` | CMD-H |
 | R21 | `BT /CS1 cs 20 0 0 scn /F1 10 Tf 40 700 Td (Lab text) Tj ET`, Lab | text `Lab text` | CMD-H |
@@ -185,3 +185,4 @@ Total with calibration rows: 113.
 | S1b, S2, S3, S4b, S6 | huge MediaBox with one fill; 99k page fills; 99k-point clip or fill with many glyphs; Type0 `W` with 300k repeats | each ends in under 3,000 ms with the page unestablished, run with a 256 MB heap | `node --max-old-space-size=256 --test tests/pdf-text-hidden.test.mjs` |
 | G8 | G1-shaped PDF through the real gate child | `undetermined` | `node --test tests/pdf-sanitise-gate.test.mjs` |
 | N1 | a glyph whose computed contrast is NaN | page unestablished | `node --test tests/pdf-text-hidden.test.mjs` |
+| D54 | R18's former fixture: Link + Highlight annots [30,750,330,780], Highlight AP `1 1 0 rg 0 0 300 30 re f` with no blend mode, over `VIS` (R12) | unestablished, `text_covered` | `node --test tests/pdf-text-hidden.test.mjs` |

@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { PDF_TEXT_EXTRACTOR_VERSION, PDF_TEXT_VISIBILITY_REASONS, extractPdfPageTexts } from '../src/features/input/pdf-text-extraction.js';
 import { createSandboxedPdfTextExtractor } from '../src/features/input/sandboxed-pdf-text.js';
-import { FIXTURES, build } from './support/hidden-text-fixtures.mjs';
+import { FIXTURES, ROUND_ONE_FIXTURES, build } from './support/hidden-text-fixtures.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const collapse = text => text.replace(/\s+/g, ' ').trim();
@@ -54,10 +54,11 @@ test('V3 every reason is a short lowercase code, so the sandbox validator accept
   }
 });
 
-test('V4 no sibling visibility file and the sandbox children are untouched', () => {
+test('V4 no sibling visibility file and the sandbox children are untouched', t => {
   assert.equal(existsSync(join(repoRoot, 'src/features/input/pdf-text-visibility.js')), false);
-  let changed;
-  try { changed = execFileSync('git', ['diff', '--name-only', 'origin/main'], { cwd: repoRoot, encoding: 'utf8' }).split('\n'); } catch { return; }
+  try { execFileSync('git', ['rev-parse', '--verify', '--quiet', 'origin/main'], { cwd: repoRoot, stdio: 'ignore' }); } catch { t.skip('origin/main not available'); return; }
+  // Git itself failing while origin/main exists is a test failure, not a skip.
+  const changed = execFileSync('git', ['diff', '--name-only', 'origin/main'], { cwd: repoRoot, encoding: 'utf8' }).split('\n');
   assert.equal(changed.includes('src/features/input/sandboxed-pdf-text.js'), false);
   assert.equal(changed.includes('src/features/input/sandboxed-pdf-upload-checks.js'), false);
 });
@@ -150,3 +151,26 @@ test('V7 the sandboxed child returns the in-process page status and reason for e
   assert.ok(seen.size >= 6, [...seen].join(','));
   process.stderr.write(`V7 reasons covered: ${[...seen].join(' ')}\n`);
 });
+
+// ---- Fix round 1 rows: operand shapes, per-point covers, annotations, form boxes, NaN, work bounds -----------------------------
+for (const [id, kind, description, opts, expected] of ROUND_ONE_FIXTURES) {
+  test(`${id} ${kind}: ${description}`, async () => {
+    const bytes = await build(opts);
+    const startedAt = Date.now();
+    const page = (await extractPdfPageTexts(bytes)).pages[0];
+    const elapsedMs = Date.now() - startedAt;
+    if (expected.maxMs) {
+      process.stderr.write(`${id}: ${elapsedMs} ms, ${page.status} ${page.reason ?? ''}\n`);
+      assert.ok(elapsedMs < expected.maxMs, `${id} took ${elapsedMs} ms`);
+    }
+    if (expected.reason) {
+      assert.equal(page.status, 'unestablished', JSON.stringify(page).slice(0, 200));
+      assert.equal(page.reason, expected.reason);
+    } else if (expected.unestablished) {
+      assert.equal(page.status, 'unestablished', JSON.stringify(page).slice(0, 200));
+    } else {
+      assert.equal(page.status, 'established', JSON.stringify(page).slice(0, 200));
+      assert.equal(collapse(page.text), collapse(expected.text));
+    }
+  });
+}

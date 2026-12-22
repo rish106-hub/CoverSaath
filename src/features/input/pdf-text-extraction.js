@@ -15,8 +15,10 @@
 // covered by later paint or annotation appearance, or whose colour or backdrop cannot be resolved fails the page with a
 // reason from PDF_TEXT_VISIBILITY_REASONS. Everything here lives in this one file because the sandboxed children are
 // granted read access to this file by name only.
-// Residuals, not caught: F1, F2, F4, F12, F13 (see the WS5 E:B1 design). Light or mid-grey text over an image or gradient,
+// Residuals, not caught: F1, F2, F4, F12, F13, F15, F17 (see the WS5 E:B1 design); F16: a cover that leaves any of a glyph's nine
+// cover points visible does not count as a cover; and a clip band thinner than a glyph is checked at one height only (L11). Light or mid-grey text over an image or gradient,
 // and images with transparency over text, fail the page instead of being guessed (cost: an OCR fallback).
+// Also a cost: an annotation appearance with no blend mode or alpha is treated as opaque (a Highlight must say Multiply to read through).
 import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFRef, StandardFontEmbedder, decodePDFRawStream } from 'pdf-lib';
 
 export const PDF_TEXT_EXTRACTOR_VERSION = 'pdf-content-text/v2';
@@ -30,6 +32,7 @@ export const PDF_TEXT_LIMITS = Object.freeze({
   maxPaintRegions: 100_000,
   maxPathPoints: 100_000,
   maxRegionTests: 5_000_000,
+  maxGridCells: 2_000_000,
 });
 export const PDF_TEXT_VISIBILITY_REASONS = Object.freeze(['text_too_small', 'text_low_contrast', 'text_covered', 'text_background_unresolved', 'text_colour_unresolved', 'font_type_three', 'extgstate_font', 'extgstate_transfer', 'extgstate_missing', 'vertical_writing_unsupported', 'page_box_invalid', 'annotation_unreadable']);
 
@@ -150,13 +153,14 @@ export const PDF_TEXT_VISIBILITY = Object.freeze({
 const V = PDF_TEXT_VISIBILITY;
 
 // ---- Regions: lists of polygons in default user space with a fill rule --------------------------------------------------------
-function regionOf(polys, rule, minSide) {
+function regionOf(polys, rule) {
   let x0 = Infinity; let y0 = Infinity; let x1 = -Infinity; let y1 = -Infinity;
   for (const poly of polys) for (let k = 0; k < poly.length; k += 2) {
     x0 = Math.min(x0, poly[k]); x1 = Math.max(x1, poly[k]); y0 = Math.min(y0, poly[k + 1]); y1 = Math.max(y1, poly[k + 1]);
   }
   const bbox = [x0, y0, x1, y1];
-  return { polys, rule, bbox, minSide: minSide ?? Math.min(x1 - x0, y1 - y0) };
+  const edges = polys.reduce((sum, poly) => sum + poly.length / 2, 0);
+  return { polys, rule, bbox, edges };
 }
 let regionTests = 0;
 function resetRegionTests() { regionTests = 0; }
@@ -165,6 +169,9 @@ function inRegion(region, x, y) {
   if (regionTests > PDF_TEXT_LIMITS.maxRegionTests) failPage('content_too_large');
   const [x0, y0, x1, y1] = region.bbox;
   if (!(x >= x0 && x <= x1 && y >= y0 && y <= y1)) return false;
+  // The work limit counts polygon edges visited, so one huge polygon tested by many glyphs hits the limit quickly.
+  regionTests += region.edges;
+  if (regionTests > PDF_TEXT_LIMITS.maxRegionTests) failPage('content_too_large');
   let winding = 0; let crossings = 0;
   for (const p of region.polys) {
     const n = p.length / 2;
@@ -180,10 +187,6 @@ function inRegion(region, x, y) {
 }
 const inClip = (clip, x, y) => clip.every(region => inRegion(region, x, y));
 const quad = (m, x0, y0, x1, y1) => [...apply(m, x0, y0), ...apply(m, x1, y0), ...apply(m, x1, y1), ...apply(m, x0, y1)];
-const sideLengths = q => {
-  const d = (i, j) => Math.hypot(q[2 * i] - q[2 * j], q[2 * i + 1] - q[2 * j + 1]);
-  return Math.min(d(0, 1), d(1, 2));
-};
 
 // ---- Colour --------------------------------------------------------------------------------------------------------------------
 const clamp01 = v => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0);
@@ -275,6 +278,9 @@ function resolveSpace(obj, resources, depth = 0) {
 
 /** RGB in 0..1, 'none' for a colour that never paints, or null when it cannot be resolved. */
 function toRgb(space, comps) {
+  // A component list of the wrong length must not reach the arithmetic below: a missing component is NaN, and NaN passes
+  // every "below the threshold" test.
+  if (comps.length !== space.n) return null;
   const c = comps.map(clamp01);
   switch (space.kind) {
     case 'gray': return [c[0], c[0], c[0]];
@@ -324,6 +330,8 @@ function createTracker(box, userUnit) {
   const glyphGrid = new Map();
   const paintGrid = new Map();
   let paints = 0;
+  let gridCells = 0;
+  const countGridCells = n => { gridCells += n; if (gridCells > PDF_TEXT_LIMITS.maxGridCells) failPage('content_too_large'); };
   const cellsOf = bbox => {
     const out = [];
     const gx0 = Math.floor(bbox[0] / cell); const gx1 = Math.floor(bbox[2] / cell);
@@ -331,6 +339,7 @@ function createTracker(box, userUnit) {
     // Clamp to the visible box: glyphs outside it already failed the page.
     const bx0 = Math.floor(box[0] / cell) - 1; const bx1 = Math.floor(box[2] / cell) + 1;
     const by0 = Math.floor(box[1] / cell) - 1; const by1 = Math.floor(box[3] / cell) + 1;
+    countGridCells(Math.max(0, Math.min(gx1, bx1) - Math.max(gx0, bx0) + 1) * Math.max(0, Math.min(gy1, by1) - Math.max(gy0, by0) + 1));
     for (let gx = Math.max(gx0, bx0); gx <= Math.min(gx1, bx1); gx += 1) for (let gy = Math.max(gy0, by0); gy <= Math.min(gy1, by1); gy += 1) out.push(`${gx},${gy}`);
     return out;
   };
@@ -352,8 +361,8 @@ function createTracker(box, userUnit) {
           const throughTextClip = clip.some(r => r.textClip);
           let touched = false;
           for (const p of g.pts) {
-            // I-D3: a paint covers a point only when it also spans the glyph's middle half (25% and 75% of the advance).
-            if (!p.span.every(([qx, qy]) => inRegion(region, qx, qy) && inClip(clip, qx, qy))) continue;
+            // R3: a paint updates exactly the cover points it contains (inside its region and clip), each with its own colours.
+            if (!(inRegion(region, p.x, p.y) && inClip(clip, p.x, p.y))) continue;
             touched = true;
             const known = Array.isArray(rgb) && !softMask && p.fg && p.bg;
             if (throughTextClip) {
@@ -366,8 +375,8 @@ function createTracker(box, userUnit) {
             const bg = known ? composite(p.bg, rgb, alpha, blend) : null;
             if (fg && bg) { p.fg = fg; p.bg = bg; p.contrast = channelDiff(fg, bg); } else { p.fg = null; p.bg = null; p.contrast *= (1 - alpha); }
           }
-          // Hidden when no sample point of the glyph keeps enough contrast (stacked thin covers add up).
-          if (touched && Math.max(...g.pts.map(p => p.contrast)) < V.minContrast - V.contrastEpsilon) failPage('text_covered');
+          // Hidden when none of the glyph's cover points keeps enough contrast (stacked thin covers add up).
+          if (touched && g.pts.every(p => !(p.contrast >= V.minContrast - V.contrastEpsilon))) failPage('text_covered');
         }
       }
     },
@@ -385,6 +394,7 @@ function createTracker(box, userUnit) {
     },
     addGlyph(g) {
       const keys = new Set(g.pts.map(p => `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`));
+      countGridCells(keys.size);
       for (const key of keys) {
         if (!glyphGrid.has(key)) glyphGrid.set(key, []);
         glyphGrid.get(key).push(g);
@@ -408,7 +418,6 @@ function pathPoint(path, gs, x, y) {
   return apply(gs.ctm, x, y);
 }
 function pathOp(op, nums, path, gs) {
-  const last = () => (path.cur && path.cur.pts.length ? [path.cur.pts[path.cur.pts.length - 2], path.cur.pts[path.cur.pts.length - 1]] : null);
   const user = () => path.cur?.userLast ?? [0, 0];
   const bez = (p0u, p1u, p2u, p3u) => {
     for (let k = 1; k <= V.bezierSegments; k += 1) {
@@ -429,19 +438,17 @@ function pathOp(op, nums, path, gs) {
     case 're': {
       const [x, y, w, h] = nums;
       const pts = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]].flatMap(([px, py]) => pathPoint(path, gs, px, py));
-      path.cur = { pts, closed: true, userLast: [x, y], userStart: [x, y], rect: true };
+      path.cur = { pts, closed: true, userLast: [x, y], userStart: [x, y] };
       path.subpaths.push(path.cur);
       break;
     }
     default: break;
   }
-  void last;
 }
 function fillRegion(path, rule) {
   const polys = path.subpaths.filter(s => s.pts.length >= 6).map(s => s.pts);
-  if (!polys.length) return regionOf([], rule, 0);
-  const onlyRect = path.subpaths.length === 1 && path.subpaths[0].rect;
-  return regionOf(polys, rule, onlyRect ? sideLengths(polys[0]) : undefined);
+  if (!polys.length) return regionOf([], rule);
+  return regionOf(polys, rule);
 }
 function strokeRegion(path, gs) {
   const scale = Math.sqrt(Math.abs(gs.ctm[0] * gs.ctm[3] - gs.ctm[1] * gs.ctm[2]));
@@ -460,7 +467,7 @@ function strokeRegion(path, gs) {
       quads.push([x0 + nx, y0 + ny, x1 + nx, y1 + ny, x1 - nx, y1 - ny, x0 - nx, y0 - ny]);
     }
   }
-  return regionOf(quads, 'nonzero', width);
+  return regionOf(quads, 'nonzero');
 }
 function paintPath(op, path, gs, tracker) {
   const fill = ['f', 'F', 'f*', 'B', 'B*', 'b', 'b*'].includes(op);
@@ -471,7 +478,7 @@ function paintPath(op, path, gs, tracker) {
   if (stroke) tracker.paint(strokeRegion(path, gs), gs.clip, paintOpts(gs, true, paintRgb(gs, true)));
 }
 function clipRegionOf(path, rule) { return fillRegion(path, rule); }
-function unitSquareRegion(gs) { const q = quad(gs.ctm, 0, 0, 1, 1); return regionOf([q], 'nonzero', sideLengths(q)); }
+function unitSquareRegion(gs) { const q = quad(gs.ctm, 0, 0, 1, 1); return regionOf([q], 'nonzero'); }
 function paintImage(gs, tracker) { tracker.paint(unitSquareRegion(gs), gs.clip, paintOpts(gs, false, null)); }
 function paintShading(gs, tracker, known = true) {
   if (!known) return; // an sh name missing from Resources/Shading paints nothing
@@ -530,9 +537,12 @@ function colourOp(op, operands, gs, resources) {
 }
 
 // ---- Glyph checks -----------------------------------------------------------------------------------------------------------------
-/** Cover sample points: three heights on the glyph's mid-advance line (the middle one is the position sample). */
-const samplePoints = (trm, w0) => V.coverSampleEm.map(ey => apply(trm, (w0 / 1000) / 2, ey));
-const spanPoints = (trm, w0) => V.coverSampleEm.map(ey => [0.25, 0.5, 0.75].map(fr => apply(trm, (w0 / 1000) * fr, ey)));
+/** Cover points: three heights by three positions (25%, 50%, 75%) across the advance; each keeps its own colours and contrast. */
+const COVER_ADVANCE_FRACTIONS = [0.25, 0.5, 0.75];
+const coverPoints = (trm, w0, best, fg, bg) => V.coverSampleEm.flatMap(ey => COVER_ADVANCE_FRACTIONS.map(fr => {
+  const [x, y] = apply(trm, (w0 / 1000) * fr, ey);
+  return { x, y, contrast: best, fg, bg };
+}));
 /** Called once per shown glyph; returns false when the glyph is not drawn on the visible page (dropped from the text). */
 function checkGlyph({ trm, w0, isWhitespace, gs, tracker, textClipCells }) {
   const sx = Math.hypot(trm[0], trm[1]) * tracker.userUnit;
@@ -545,7 +555,7 @@ function checkGlyph({ trm, w0, isWhitespace, gs, tracker, textClipCells }) {
   const shownAt = ([px, py]) => px >= b[0] - t && px <= b[2] + t && py >= b[1] - t && py <= b[3] + t && inClip(gs.clip, px, py);
   if (!V.visibleAdvanceFractions.some(fr => shownAt(apply(trm, (w0 / 1000) * fr, V.glyphCentreEm)))) return false;
   if (isWhitespace) return true;
-  if (height < V.minGlyphHeightPt || sx < V.minGlyphWidthPt) failPage('text_too_small');
+  if (!(height >= V.minGlyphHeightPt) || !(sx >= V.minGlyphWidthPt)) failPage('text_too_small');
   if (gs.softMask) failPage('text_colour_unresolved');
   const mode = gs.Tr % 4;
   const back = tracker.background(x, y);
@@ -560,8 +570,8 @@ function checkGlyph({ trm, w0, isWhitespace, gs, tracker, textClipCells }) {
   const sides = mode === 0 ? [false] : mode === 1 ? [true] : [false, true];
   if (back.unresolved) {
     const best = Math.max(0, ...sides.map(st => { const rgb = shown(st); return rgb ? alphaOf(st) * channelDiff(rgb, [1, 1, 1]) : 0; }));
-    if (best < V.unresolvedBackdropMinDiff - V.contrastEpsilon) failPage('text_background_unresolved');
-    tracker.addGlyph({ pts: samplePoints(trm, w0).map(([px, py], i) => ({ x: px, y: py, span: spanPoints(trm, w0)[i], contrast: best, fg: null, bg: null })) });
+    if (!(best >= V.unresolvedBackdropMinDiff - V.contrastEpsilon)) failPage('text_background_unresolved');
+    tracker.addGlyph({ pts: coverPoints(trm, w0, best, null, null) });
     return true;
   }
   let best = 0; let bestFg = null;
@@ -573,8 +583,8 @@ function checkGlyph({ trm, w0, isWhitespace, gs, tracker, textClipCells }) {
     const c = channelDiff(fg, back.rgb);
     if (c >= best) { best = c; bestFg = fg; }
   }
-  if (best < V.minContrast - V.contrastEpsilon) failPage('text_low_contrast');
-  tracker.addGlyph({ pts: samplePoints(trm, w0).map(([px, py], i) => ({ x: px, y: py, span: spanPoints(trm, w0)[i], contrast: best, fg: bestFg, bg: back.rgb })) });
+  if (!(best >= V.minContrast - V.contrastEpsilon)) failPage('text_low_contrast');
+  tracker.addGlyph({ pts: coverPoints(trm, w0, best, bestFg, back.rgb) });
   return true;
 }
 
@@ -658,6 +668,7 @@ function streamBytes(stream, budget, limits) {
 const STANDARD_14 = new Set([...NON_SYMBOLIC_STANDARD, 'Symbol', 'ZapfDingbats']);
 const standardWidthCache = new Map();
 /** Glyph advances in glyph units (1/1000 em). Type3 fails; vertical writing fails. */
+const MAX_TYPE0_WIDTH_ENTRIES = 65_536;
 function fontMetrics(fontDict, subtype) {
   if (subtype === 'Type3') failPage('font_type_three');
   if (subtype === 'Type0') {
@@ -671,13 +682,17 @@ function fontMetrics(fontDict, subtype) {
     const widths = new Map();
     const w = cid instanceof PDFDict ? cid.lookup(PDFName.of('W')) : undefined;
     if (w instanceof PDFArray) {
+      // Every width entry counts, repeats and range members included: a /W of many overlapping ranges must not cost
+      // billions of steps while the map itself stays small.
+      let widthEntries = 0;
+      const countWidthEntry = () => { widthEntries += 1; if (widthEntries > MAX_TYPE0_WIDTH_ENTRIES) failPage('content_too_large'); };
       for (let k = 0; k < w.size();) {
         const first = w.lookup(k); const next = w.lookup(k + 1);
         if (!(first instanceof PDFNumber)) break;
-        if (next instanceof PDFArray) { for (let j = 0; j < next.size() && widths.size < 65_536; j += 1) { const v = next.lookup(j); if (v instanceof PDFNumber) widths.set(first.asNumber() + j, v.asNumber()); } k += 2; continue; }
+        if (next instanceof PDFArray) { for (let j = 0; j < next.size(); j += 1) { countWidthEntry(); const v = next.lookup(j); if (v instanceof PDFNumber) widths.set(first.asNumber() + j, v.asNumber()); } k += 2; continue; }
         const third = w.lookup(k + 2);
         if (!(next instanceof PDFNumber) || !(third instanceof PDFNumber)) break;
-        for (let c = first.asNumber(); c <= next.asNumber() && widths.size < 65_536; c += 1) widths.set(c, third.asNumber());
+        for (let c = first.asNumber(); c <= next.asNumber(); c += 1) { countWidthEntry(); widths.set(c, third.asNumber()); }
         k += 3;
       }
     }
@@ -802,7 +817,43 @@ function looksLikeReadableText(text) {
 }
 
 // ---- Page walk -------------------------------------------------------------------------------------------------------------
-const ANNOT_SKIP = new Set(['Link', 'Popup', 'Highlight', 'Underline', 'Squiggly', 'StrikeOut']);
+// Every other subtype paints its Normal appearance: an opaque appearance on a Link or markup annotation covers text as well.
+const ANNOT_SKIP = new Set(['Popup']);
+
+// Operand shapes (n = finite number within 1e9, s = string, a = array, N = name). A viewer may read the last operands of an
+// operator given too many, or skip one given too few; this extractor must not read a different page from the one a viewer
+// paints, so any mismatch fails the page. Operators not listed keep their existing handling.
+const NO_OPERANDS = ['q', 'Q', 'BT', 'ET', 'T*', 'h', 'n', 'W', 'W*', 'f', 'F', 'f*', 'B', 'B*', 'b', 'b*', 'S', 's'];
+const OPERAND_SHAPES = Object.freeze({
+  cm: 'nnnnnn', Tm: 'nnnnnn', Td: 'nn', TD: 'nn',
+  Tz: 'n', Tc: 'n', Tw: 'n', TL: 'n', Ts: 'n', Tr: 'n', w: 'n', g: 'n', G: 'n',
+  rg: 'nnn', RG: 'nnn', k: 'nnnn', K: 'nnnn', Tf: 'Nn', Tj: 's', "'": 's', '"': 'nns', TJ: 'a',
+  gs: 'N', Do: 'N', sh: 'N', cs: 'N', CS: 'N', re: 'nnnn', m: 'nn', l: 'nn', c: 'nnnnnn', v: 'nnnn', y: 'nnnn', d: 'an',
+  ...Object.fromEntries(NO_OPERANDS.map(op => [op, ''])),
+});
+const MAX_OPERAND_MAGNITUDE = 1e9;
+const isOperandNumber = operand => operand?.t === 'num' && Number.isFinite(operand.v) && Math.abs(operand.v) <= MAX_OPERAND_MAGNITUDE;
+const OPERAND_TYPE_CHECKS = Object.freeze({
+  n: isOperandNumber,
+  s: operand => operand?.t === 'str',
+  N: operand => operand?.t === 'name',
+  a: operand => operand?.t === 'arr',
+});
+function operandsMatchShape(op, operands) {
+  if (op === 'sc' || op === 'SC') return operands.length >= 1 && operands.length <= 4 && operands.every(isOperandNumber);
+  if (op === 'scn' || op === 'SCN') {
+    const last = operands.at(-1);
+    const numbers = last?.t === 'name' ? operands.slice(0, -1) : operands;
+    return numbers.length <= 32 && numbers.every(isOperandNumber);
+  }
+  const shape = OPERAND_SHAPES[op];
+  if (shape === undefined) return true;
+  if (operands.length !== shape.length) return false;
+  if (!operands.every((operand, k) => OPERAND_TYPE_CHECKS[shape[k]](operand))) return false;
+  // A TJ array holds only strings and finite numbers.
+  if (op === 'TJ') return operands[0].v.every(item => item.t === 'str' || isOperandNumber(item));
+  return true;
+}
 
 function pageText(contentBytes, resources, budget, limits, depth = 0, vis, annotationMode = false) {
   const lines = [];
@@ -832,18 +883,20 @@ function pageText(contentBytes, resources, budget, limits, depth = 0, vis, annot
     let advance = 0;
     const trm = base.slice();
     for (const g of glyphs) {
+      // Every decoded glyph counts, kept or dropped: a run of off-page glyphs must not buy unlimited work per page.
+      chars += g.text.length;
+      if (chars > limits.maxPageChars) failPage('page_text_too_large');
       trm[4] = base[4] + advance * tmc[0]; trm[5] = base[5] + advance * tmc[1];
       if (checkGlyph({ trm, w0: g.w0, isWhitespace: !/\S/.test(g.text), gs, tracker: vis.tracker, textClipCells: textClip })) text += g.text;
       advance += ((g.w0 / 1000) * gs.Tfs + gs.Tc + (g.space ? gs.Tw : 0)) * gs.Th;
     }
     tm = mul([1, 0, 0, 1, advance, 0], tm);
     line += text;
-    chars += text.length;
-    if (chars > limits.maxPageChars) failPage('page_text_too_large');
   };
   const nums = operands => operands.filter(o => o.t === 'num').map(o => o.v);
   const moveText = (tx, ty) => { tlm = mul([1, 0, 0, 1, tx, ty], tlm); tm = tlm; };
   for (const { op, operands } of operations(contentBytes, limits)) {
+    if (!operandsMatchShape(op, operands)) failPage('content_malformed');
     switch (op) {
       case 'q': states.push({ current, gs: cloneState(gs) }); break;
       case 'Q': if (states.length) { const saved = states.pop(); current = saved.current; gs = saved.gs; } break;
@@ -953,7 +1006,9 @@ function runForm(form, callerGs, resources, budget, limits, depth, vis, annotati
   if (extraMatrix) m = mul(m, extraMatrix);
   gs.ctm = mul(m, gs.ctm);
   const bbox = numArray(form.dict, 'BBox');
-  if (bbox && bbox.length === 4) gs.clip = [...gs.clip, boxRegion(gs.ctm, [Math.min(bbox[0], bbox[2]), Math.min(bbox[1], bbox[3]), Math.max(bbox[0], bbox[2]), Math.max(bbox[1], bbox[3])])];
+  // A Form XObject without a usable BBox has no defined extent: a viewer may draw it anywhere, so the page fails.
+  if (!bbox || bbox.length !== 4 || !bbox.every(Number.isFinite)) failPage('content_malformed');
+  gs.clip = [...gs.clip, boxRegion(gs.ctm, [Math.min(bbox[0], bbox[2]), Math.min(bbox[1], bbox[3]), Math.max(bbox[0], bbox[2]), Math.max(bbox[1], bbox[3])])];
   return pageText(streamBytes(form, budget, limits), lookup(form.dict, 'Resources', PDFDict) ?? resources, budget, limits, depth, { gs, tracker: vis.tracker }, annotationMode);
 }
 
@@ -966,6 +1021,7 @@ function boxArray(value) {
   if (!(value instanceof PDFArray)) return null;
   return normalBox(Array.from({ length: value.size() }, (_, k) => { const v = value.lookup(k); return v instanceof PDFNumber ? v.asNumber() : NaN; }));
 }
+const MAX_PAGE_BOX_UNITS = 14_400;
 function visibleBox(page) {
   let media; let crop;
   try { media = boxArray(page.node.MediaBox()); } catch { media = null; }
@@ -974,6 +1030,8 @@ function visibleBox(page) {
   if (!crop) failPage('page_box_invalid');
   const box = [Math.max(media[0], crop[0]), Math.max(media[1], crop[1]), Math.min(media[2], crop[2]), Math.min(media[3], crop[3])];
   if (!(box[2] > box[0] && box[3] > box[1])) failPage('page_box_invalid');
+  // 14,400 units is the largest page size PDF viewers support; anything larger only inflates the work per page.
+  if (box[2] - box[0] > MAX_PAGE_BOX_UNITS || box[3] - box[1] > MAX_PAGE_BOX_UNITS) failPage('page_box_invalid');
   return box;
 }
 

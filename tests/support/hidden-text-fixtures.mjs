@@ -1,7 +1,7 @@
 // Synthetic PDF fixtures for the hidden-text extractor tests (tests/pdf-text-hidden.test.mjs): each row builds a one-page
 // PDF from raw content operators with pdf-lib, in two directions (hidden text that must drop, ordinary text that must still
 // read). Why a support file: the eval rows share one builder and one row table; no real or personal documents are used.
-import { PDFDocument, PDFName, PDFString, PDFHexString } from 'pdf-lib';
+import { PDFDocument, PDFName, PDFString, PDFHexString, StandardFontEmbedder } from 'pdf-lib';
 
 const CMAP_AB = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap
 1 begincodespacerange <00> <FF> endcodespacerange
@@ -53,6 +53,7 @@ export async function build(opts) {
   }
   for (const [name, form] of Object.entries(opts.forms ?? {})) {
     const dict = { Type: 'XObject', Subtype: 'Form', BBox: form.bbox ?? [0, 0, 595, 842], Resources: ctx.obj({ Font: ctx.obj({ F1: helv }) }) };
+    if (form.noBbox) delete dict.BBox;
     if (form.matrix) dict.Matrix = form.matrix;
     if (form.oc) dict.OC = ctx.obj({ Type: 'OCG', Name: PDFString.of('layer') });
     xobj[name] = ctx.register(ctx.flateStream(form.content, dict));
@@ -65,11 +66,12 @@ export async function build(opts) {
     const list = opts.annots.map(a => {
       const d = { Type: 'Annot', Subtype: a.subtype, Rect: a.rect };
       if (a.flags) d.F = a.flags;
-      if (a.ap) d.AP = ctx.obj({ N: ctx.register(ctx.flateStream(a.ap, { Type: 'XObject', Subtype: 'Form', BBox: a.bbox ?? [0, 0, a.rect[2] - a.rect[0], a.rect[3] - a.rect[1]], Resources: ctx.obj({}) })) });
+      if (a.ap) d.AP = ctx.obj({ N: ctx.register(ctx.flateStream(a.ap, { Type: 'XObject', Subtype: 'Form', BBox: a.bbox ?? [0, 0, a.rect[2] - a.rect[0], a.rect[3] - a.rect[1]], Resources: ctx.obj(a.apResources ?? {}) })) });
       return ctx.register(ctx.obj(d));
     });
     page.node.set(PDFName.of('Annots'), ctx.obj(list));
   }
+  if (opts.post) await opts.post(pdf);
   return pdf.save({ useObjectStreams: false });
 }
 void PDFHexString;
@@ -136,6 +138,7 @@ export const FIXTURES = [
   ['R29', 'read', 'I-D2: 10% tint text (cmyk k 0.1) exactly at the 0.10 threshold', { content: 'BT 0 0 0 0.1 k /F1 10 Tf 40 700 Td (Faint tint label) Tj ET' }, { text: 'Faint tint label' }],
   ['D53', 'drop', 'I-D3: opaque rect spanning the glyph width covers it', { content: VIS + 'BT /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET 1 g 38 695 130 20 re f' }, { reason: 'text_covered' }],
   ['R30', 'read', 'I-D3: 0.4 pt black vertical table rule drawn through a glyph after the text', { content: 'BT 0 g /F1 10 Tf 40 700 Td (frequencies) Tj ET 0 g 83.7 690 0.4 40 re f' }, { text: 'frequencies' }],
+  ['D54', 'drop', 'Highlight with an opaque yellow appearance and no blend mode over the text', { annots: [{ subtype: 'Link', rect: [30, 750, 330, 780] }, { subtype: 'Highlight', rect: [30, 750, 330, 780], ap: '1 1 0 rg 0 0 300 30 re f' }], content: VIS }, { reason: 'text_covered' }],
   ['D37', 'drop', 'semi-transparent white rect ca 0.95 over run', { gs: { GSa: { Type: 'ExtGState', ca: 0.95 } }, content: VIS + 'BT /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET /GSa gs 1 g 30 690 300 30 re f' }, { reason: 'text_covered' }],
   // ---- MUST-STILL-READ -----------------------------------------------------------------------------------------------------
   ['R01', 'read', 'plain page', { content: 'BT /F1 10 Tf 40 760 Td (Room rent is limited to Rs 5,000 per day) Tj ET' }, { text: 'Room rent is limited to Rs 5,000 per day' }],
@@ -159,7 +162,7 @@ export const FIXTURES = [
   ['R15', 'read', 'Separation with Type 2 function to CMYK', { cs: { CS1: ctx => ['Separation', 'Brand', 'DeviceCMYK', ctx.obj({ FunctionType: 2, Domain: [0, 1], C0: [0, 0, 0, 0], C1: [1, 0.7, 0, 0.1], N: 1 })] }, content: 'BT /CS1 cs 1 scn /F1 14 Tf 40 760 Td (Brand heading) Tj ET' }, { text: 'Brand heading' }],
   ['R16', 'read', 'dark text under Multiply blend', { gs: { GSm: { Type: 'ExtGState', BM: 'Multiply' } }, content: '/GSm gs BT 0 g /F1 10 Tf 40 700 Td (Multiply text) Tj ET' }, { text: 'Multiply text' }],
   ['R17', 'read', 'faint watermark text ca 0.15 over the page', { gs: { GSw: { Type: 'ExtGState', ca: 0.15 } }, content: VIS + 'q /GSw gs BT 0 g /F1 40 Tf 0.7 0.7 -0.7 0.7 150 300 Tm (SPECIMEN) Tj ET Q' }, { text: 'Visible clause text\nSPECIMEN' }],
-  ['R18', 'read', 'Link and Highlight annotations over text', { annots: [{ subtype: 'Link', rect: [30, 750, 330, 780] }, { subtype: 'Highlight', rect: [30, 750, 330, 780], ap: '1 1 0 rg 0 0 300 30 re f' }], content: VIS }, { text: 'Visible clause text' }],
+  ['R18', 'read', 'Link and Highlight annotations over text (Highlight appearance under Multiply)', { annots: [{ subtype: 'Link', rect: [30, 750, 330, 780] }, { subtype: 'Highlight', rect: [30, 750, 330, 780], ap: '/GSm gs 1 1 0 rg 0 0 300 30 re f', apResources: { ExtGState: { GSm: { BM: 'Multiply' } } } }], content: VIS }, { text: 'Visible clause text' }],
   ['R19', 'read', 'thin strike-through line after text', { content: VIS + '0 G 0.5 w 40 763 m 140 763 l S' }, { text: 'Visible clause text' }],
   ['R20', 'read', 'Indexed colour space dark entry', { cs: { CS1: ctx => ['Indexed', 'DeviceRGB', 1, PDFHexString.of('FFFFFF102040')] }, content: 'BT /CS1 cs 1 scn /F1 10 Tf 40 700 Td (Indexed colour text) Tj ET' }, { text: 'Indexed colour text' }],
   ['R21', 'read', 'Lab dark text', { cs: { CS1: ctx => ['Lab', ctx.obj({ WhitePoint: [0.9505, 1, 1.089] })] }, content: 'BT /CS1 cs 20 0 0 scn /F1 10 Tf 40 700 Td (Lab text) Tj ET' }, { text: 'Lab text' }],
@@ -181,4 +184,69 @@ export const FIXTURES = [
   ['X03', 'residual', 'dark text on a dark image backdrop', { images: { Im1: { grey: 0 } }, content: VIS + 'q 300 0 0 30 30 690 cm /Im1 Do Q BT 0 g /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET' }, { text: 'Visible clause text\nRoom rent actuals' }],
   ['X04', 'residual', 'cover over the top 40% of the glyphs only', { content: VIS + 'BT /F1 10 Tf 40 700 Td (Room rent actuals) Tj ET 1 g 30 706.5 300 10 re f' }, { text: 'Visible clause text\nRoom rent actuals' }],
   ['X05', 'residual', 'ToUnicode lie: glyphs ABC drawn, map says NOT', { badToUnicode: true, content: VIS + 'BT /F4 10 Tf 40 700 Td (ABC) Tj ET' }, { text: 'Visible clause text\nNOT' }],
+];
+
+// ---- Fix round 1 rows (Opus review of E:B1) --------------------------------------------------------------------------------
+// Same row shape as FIXTURES; `expected` may also be { unestablished: true } (any reason) or carry maxMs for the work-bound rows.
+const VIS2 = 'BT /F1 10 Tf 40 780 Td (Visible clause text here) Tj ET\n';
+const ROOM = 'BT /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET\n';
+const HUGE = '9'.repeat(400);
+const MALFORMED = { reason: 'content_malformed' };
+const helvetica = StandardFontEmbedder.for('Helvetica');
+// White rectangles, each running from 60% of one glyph to 60% of the next, so no single paint spans the middle of a glyph.
+function glyphTiles(text, x0, y0, height) {
+  const widths = [...text].map(ch => helvetica.widthOfTextAtSize(ch, 10));
+  let x = x0;
+  const marks = widths.map(w => { const mark = x + 0.6 * w; x += w; return mark; });
+  marks.unshift(x0 - 2); marks.push(x + 2);
+  const rects = [];
+  for (let i = 0; i + 1 < marks.length; i += 1) rects.push(`${marks[i].toFixed(3)} ${y0} ${(marks[i + 1] - marks[i] - 0.01).toFixed(3)} ${height} re f`);
+  return rects.join('\n');
+}
+const glyphLines = count => Array.from({ length: count }, (_, i) => `BT /F1 6 Tf ${40 + (i % 5) * 100} ${50 + Math.floor(i / 5) % 120 * 6} Td (ABCDEFGHIJKLMNOPQRS) Tj ET`).join('\n');
+const polygonPoints = Array.from({ length: 99_000 }, (_, i) => `${(10 + (i % 2) * 575).toFixed(1)} ${(10 + i * 0.0083).toFixed(4)} l`).join('\n');
+const IMG_PAGE = 'q 595 0 0 842 0 0 cm /Im Do Q\n';
+const writeWidthRepeats = pdf => {
+  const font = pdf.getPage(0).node.Resources().lookup(PDFName.of('Font')).lookup(PDFName.of('F0'));
+  const descendant = font.lookup(PDFName.of('DescendantFonts')).lookup(0);
+  const widths = [];
+  for (let i = 0; i < 300_000; i += 1) widths.push(0, 30000, 500);
+  descendant.set(PDFName.of('W'), pdf.context.obj(widths));
+};
+const grayFilledAnnotation = subtype => ({ content: VIS2 + ROOM, annots: [{ subtype, rect: [35, 690, 250, 715], ap: '1 g 0 0 215 25 re f' }] });
+
+export const ROUND_ONE_FIXTURES = [
+  ['L01', 'malformed', '0 1 g (two operands)', { content: VIS2 + 'BT 0 1 g /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L04', 'malformed', 'cm with 7 operands', { content: VIS2 + 'q 9 1 0 0 1 0 5000 cm ' + ROOM + 'Q' }, MALFORMED],
+  ['L05', 'malformed', 'Tz with 2 operands', { content: VIS2 + 'BT 100 1 Tz /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L06', 'malformed', 're with 5 operands, white cover', { content: VIS2 + ROOM + '1 g 0 38 695 200 20 re f' }, MALFORMED],
+  ['L07', 'malformed', 'w with 2 operands, white stroke', { content: VIS2 + ROOM + '1 G 0.1 30 w 30 703 m 200 703 l S' }, MALFORMED],
+  ['L12', 'malformed', 'Tr with 2 operands', { content: VIS2 + 'BT 0 3 Tr /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L28', 'malformed', 'Td with 3 operands', { content: VIS2 + 'BT /F1 10 Tf 40 700 5000 Td (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L29', 'malformed', 'Tm with 7 operands', { content: VIS2 + 'BT /F1 10 Tf 1 0 0 1 40 700 5000 Tm (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L30', 'malformed', 'rg with 4 operands', { content: VIS2 + 'BT 0 1 1 1 rg /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L33', 'malformed', 'Tc with 2 operands', { content: VIS2 + 'BT 0 80 Tc /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L34', 'malformed', 'gs with two names', { gs: { G0: { ca: 1 }, G1: { ca: 0 } }, content: VIS2 + 'q /G0 /G1 gs ' + ROOM + 'Q' }, MALFORMED],
+  ['L35', 'malformed', 'cs with two names', { cs: { CS0: ctx => ['Separation', 'All', 'DeviceGray', ctx.obj({ FunctionType: 2, Domain: [0, 1], C0: [1], C1: [0], N: 1 })] }, content: VIS2 + 'BT /DeviceGray /CS0 cs 0 sc /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, MALFORMED],
+  ['L41', 'malformed', 'Tj with two strings', { content: VIS2 + 'BT /F1 10 Tf 40 700 Td (Room rent not covered) (Room rent covered) Tj ET' }, MALFORMED],
+  ['L42', 'malformed', 'TJ with two arrays', { content: VIS2 + 'BT /F1 10 Tf 40 700 Td [(Room rent not covered)] [(Room rent covered)] TJ ET' }, MALFORMED],
+  ['L43', 'malformed', 'image backdrop then 1 g g (no operand)', { images: { Im: { grey: 255 } }, content: IMG_PAGE + VIS2 + 'BT 1 g g /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, { unestablished: true }],
+  ['L45', 'malformed', '400-digit g', { content: VIS2 + `BT ${HUGE} g /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET` }, MALFORMED],
+  ['L46', 'malformed', 'Tf with an infinite size', { content: VIS2 + `BT /F1 10 Tf /F1 ${HUGE} Tf 40 700 Td (Room rent not covered) Tj ET` }, MALFORMED],
+  ['L47', 'malformed', 'Tz with an infinite value', { content: VIS2 + `BT ${HUGE} Tz /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET` }, MALFORMED],
+  ['L08', 'cover', 'white rects tiled across every glyph, split at 60%', { content: VIS2 + ROOM + '1 g\n' + glyphTiles('Room rent not covered', 40, 695, 20) }, { reason: 'text_covered' }],
+  ['L09', 'cover', 'Highlight annotation with an opaque white appearance', grayFilledAnnotation('Highlight'), { reason: 'text_covered' }],
+  ['L10', 'cover', 'Underline annotation with an opaque white appearance', grayFilledAnnotation('Underline'), { reason: 'text_covered' }],
+  ['L26', 'cover', 'Link annotation with an opaque white appearance', grayFilledAnnotation('Link'), { reason: 'text_covered' }],
+  ['R31', 'read', 'yellow Highlight under Multiply over black text', { content: VIS2 + ROOM, annots: [{ subtype: 'Highlight', rect: [35, 690, 250, 715], ap: '/GSm gs 1 1 0 rg 0 0 215 25 re f', apResources: { ExtGState: { GSm: { BM: 'Multiply' } } } }] }, { text: 'Visible clause text here Room rent not covered' }],
+  ['L32', 'malformed', 'text in a Form XObject with no BBox', { content: VIS2 + '/Fm Do', forms: { Fm: { content: ROOM, noBbox: true } } }, MALFORMED],
+  // N1: a colour with the wrong component count must not compare as NaN and pass.
+  ['N1', 'nan', 'DeviceRGB with two scn components over an image backdrop', { images: { Im: { grey: 255 } }, content: IMG_PAGE + VIS2 + 'BT /DeviceRGB cs 1 1 scn /F1 10 Tf 40 700 Td (Room rent not covered) Tj ET' }, { unestablished: true }],
+  // Work bounds: each must end quickly with the page unestablished.
+  ['S1b', 'bound', '99k full-page fills then text', { content: '0.9 g\n' + '0 0 595 842 re f\n'.repeat(99_000) + '0 g ' + VIS2 }, { unestablished: true, maxMs: 3000 }],
+  ['S2', 'bound', 'huge MediaBox with one fill', { media: [0, 0, 2000000, 2000000], content: 'BT /F1 10 Tf 40 80 Td (Visible clause text here) Tj ET\n0.5 g 0 0 2000000 2000000 re f' }, { unestablished: true, maxMs: 3000 }],
+  ['S3', 'bound', '99k-point clip, then many glyphs', { content: VIS2 + 'q 10 10 m\n' + polygonPoints + '\n585 832 l 10 832 l h W n\n' + glyphLines(4000) + '\nQ' }, { unestablished: true, maxMs: 3000 }],
+  ['S4b', 'bound', '99k-point filled backdrop, then many glyphs', { content: '0.9 g 10 10 m\n' + polygonPoints + '\n585 832 l 10 832 l h f 0 g\n' + glyphLines(4000) }, { unestablished: true, maxMs: 3000 }],
+  ['S5', 'bound', 'more than maxPageChars glyphs, most off the page', { content: 'BT 4 Tr /F1 10 Tf -100000 400 Td (' + 'A'.repeat(200_000) + ') Tj ET\nBT 4 Tr /F1 10 Tf 100000 400 Td (A) Tj ET\n' + Array.from({ length: 3000 }, (_, i) => `BT 0 Tr /F1 6 Tf ${40 + (i % 5) * 100} ${50 + Math.floor(i / 5) % 120 * 6} Td (ABCDEFGHIJKLMNOPQRS) Tj ET`).join('\n') }, { reason: 'page_text_too_large', maxMs: 3000 }],
+  ['S6', 'bound', 'Type0 W with 300k repeated ranges', { type0: true, content: VIS2 + 'BT /F0 10 Tf 40 700 Td <00410042> Tj ET', post: writeWidthRepeats }, { unestablished: true, maxMs: 3000 }],
 ];
