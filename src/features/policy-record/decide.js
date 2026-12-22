@@ -448,8 +448,15 @@ const PREDICATES = {
     return hit('depends', 'unverified', detail, { gaps: detail === 'schedule_uncited' ? ['schedule_uncited'] : [] });
   },
   R4: () => null,
+  // A regulator-standard exclusion is a category line (IRDAI Excl04 to Excl18 name a whole class of expense). It may say "No, excluded" to a
+  // question about the category itself (no item named), never to a named item: whether that item falls in the class is a person's call (R5n).
   R5(ctx, info) {
-    return ctx.form.ask === 'is_covered' && info.group === 'exclusion' && info.yn && info.st === 'not_covered' ? hit('no', 'excluded') : null;
+    const excluded = ctx.form.ask === 'is_covered' && info.group === 'exclusion' && info.yn && info.st === 'not_covered';
+    return excluded && (!isRegulator(info.D) || ctx.itemIsTerm) ? hit('no', 'excluded') : null;
+  },
+  R5n(ctx, info) {
+    const excluded = ctx.form.ask === 'is_covered' && info.group === 'exclusion' && info.yn && info.st === 'not_covered';
+    return excluded && isRegulator(info.D) && !ctx.itemIsTerm ? hit('depends', 'category_not_item') : null;
   },
   R6(ctx, info) {
     if (ctx.form.ask !== 'is_covered' || !info.yn || info.st !== 'optional_addon') return null;

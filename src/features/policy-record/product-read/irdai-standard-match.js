@@ -9,9 +9,9 @@
 // Pure: no I/O, no clock, no model call. Input is the public wording text layer (pages) and, optionally, the model rows already
 // read for the same document (a reader that disagrees refuses the mark).
 import { IRDAI_STANDARD_EXCLUSIONS } from './irdai-standard-exclusions.js';
-import { EXCL_CODE_TO_TERM_KEY } from '../../../contracts/policy-terms.js';
+import { EXCL_CODE_TO_TERM_KEY, REGULATOR_RELATED_KEYS } from '../../../contracts/policy-terms.js';
 
-export const IRDAI_MATCH_VERSION = 'irdai-match/v1';
+export const IRDAI_MATCH_VERSION = 'irdai-match/v2';
 // D1: exclusion terms only. Excl01 to Excl03 are waits (wait.ped, wait.specific, wait.initial) and Excl02 is an open list.
 export const IRDAI_MATCH_CODES = Object.freeze(['04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '17', '18']);
 
@@ -115,6 +115,7 @@ function clausePatterns(code, { caseFold }) {
   return [new RegExp(`${start}${name}${JOIN}${mark}${JOIN}${body}`, flags), new RegExp(`${start}${name}${JOIN}${body}${JOIN}${mark}`, flags)];
 }
 
+// GUARD BLOCK 1 of 2 START (lists and sentence helpers). Lead fix round swaps blocks 1 and 2 together; keep the exports unchanged.
 // ---- guard lists (D4), closed ------------------------------------------------------------------------------------------
 // Words that show the insurer changes, waives or narrows an exclusion. Matched case-insensitively on word boundaries.
 export const MODIFIER_SIGNALS = Object.freeze([
@@ -122,20 +123,22 @@ export const MODIFIER_SIGNALS = Object.freeze([
   'shall not apply', 'does not apply', 'will not apply', 'covered', 'cover', 'covers', 'payable', 'we will pay', 'benefit', 'reduced',
   'except', 'however', 'subject to', 'unless', 'provided', 'plan', 'variant', 'limit', 'sub-limit', 'up to', 'upto', 'not', 'no', 'never',
   'nil', 'deleted', 'removed', 'notwithstanding',
+  "paid","pay","pays","reimburse","reimbursed","reimbursable","admissible","indemnified","indemnify","honoured","honored","included","eligible","allowed","considered","relaxed","extended","lifted","withdrawn","inapplicable","inoperative","settled","won't","wont","nahi","other than","bought back",
 ]);
 // A sentence about exclusions in general that changes them (G7).
 export const GLOBAL_SIGNALS = Object.freeze([
   'waive', 'waived', 'waiver', 'not applicable', 'shall not apply', 'does not apply', 'will not apply', 'not apply', 'buy back', 'buy-back',
   'buyback', 'add-on', 'optional', 'deleted', 'removed', 'notwithstanding', 'covered under', 'shall be covered', 'are covered', 'is covered',
+  "inapplicable","inoperative","relaxed","lifted","withdrawn","won't apply","paid","pays","reimbursed","nahi","bought back","not be applicable",
 ]);
 // Words that name each exclusion (G3).
 export const NAME_WORDS = Object.freeze({
   '04': ['investigation', 'evaluation'],
-  '05': ['rest cure', 'rehabilitation', 'respite', 'custodial'],
+  '05': ['rest cure', 'rehabilitation', 'respite', 'custodial', 'palliative', 'hospice', 'terminally ill'],
   '06': ['obesity', 'weight control', 'bariatric', 'weight loss'],
-  '07': ['change-of-gender', 'change of gender', 'sex reassignment', 'transgender'],
+  '07': ['change-of-gender', 'change of gender', 'sex reassignment', 'transgender', 'gender reassignment', 'gender affirmation'],
   '08': ['cosmetic', 'plastic surgery'],
-  '09': ['hazardous', 'adventure sport', 'adventure sports'],
+  '09': ['hazardous', 'adventure sport', 'adventure sports', 'para-jumping', 'rock climbing', 'rock climber', 'mountaineering', 'rafting', 'motor racing', 'horse racing', 'scuba diving', 'hand gliding', 'sky diving', 'deep-sea diving'],
   10: ['breach of law', 'criminal intent'],
   11: ['excluded provider', 'excluded providers', 'excluded hospital', 'excluded hospitals'],
   12: ['alcoholism', 'alcohol', 'substance abuse', 'addictive', 'drug abuse'],
@@ -152,7 +155,7 @@ const MODIFIER_RE = phraseRe(MODIFIER_SIGNALS);
 const GLOBAL_RE = phraseRe(GLOBAL_SIGNALS);
 const EXCLUSION_NOUN_RE = /(?<![A-Za-z])exclusions?(?![A-Za-z])/i;
 const NAME_RES = Object.fromEntries(Object.entries(NAME_WORDS).map(([code, words]) => [String(code).padStart(2, '0'), phraseRe(words)]));
-const codeRefRe = code => new RegExp(`excl(?![a-z])\\s*[.\\-\u2013]?\\s*0?${Number(code)}(?!\\d)`, 'gi');
+const codeRefRe5 = code => new RegExp(`exc[lI1](?![a-z])\\s*[.\\-\u2013:]?\\s*0?${Number(code)}(?!\\d)`, 'gi');
 const ANY_CODE_RE = /excl\s*\.?\s*\d{1,2}(?!\d)/i;
 
 // Regulator sentences (all of Excl01 to Excl18, names too) are ignored by the scans: the standard text must not refuse itself.
@@ -161,7 +164,8 @@ const splitUnits = text => String(text).split(/(?<=[.;:?!])\s+/).map(unitKey).fi
 const REGULATOR_UNITS = (() => {
   const exact = new Set();
   const slotted = [];
-  for (const entry of Object.values(IRDAI_STANDARD_EXCLUSIONS)) {
+  for (const [code, entry] of Object.entries(IRDAI_STANDARD_EXCLUSIONS)) {
+    if (['01', '02', '03'].includes(code)) continue;
     for (const piece of [entry.name, ...(entry.name.startsWith(NAME_PREFIX) ? [entry.name.slice(NAME_PREFIX.length)] : []), ...entry.body.map(item => item.replace(/^\u2022 /, ''))]) {
       for (const unit of splitUnits(piece)) {
         if (unit.includes('{d}')) slotted.push(new RegExp(`^${escapeRegex(unit).replace(/\\\{d\\\}|\{d\}/g, '\\d{1,3} (?:days|months|years)')}$`));
@@ -175,11 +179,11 @@ const isRegulatorUnit = key => REGULATOR_UNITS.exact.has(key) || REGULATOR_UNITS
 
 // Units of the normalised text: sentences. A unit runs across plain line wraps and ends at a sentence end, at an item start and at
 // every exact standard span edge (`cuts`), so a unit is either wholly standard text or wholly insurer text. Each keeps [start, end) in s.
-function unitsOf(s, cuts = []) {
+function unitsOf(s, cuts = [], ends = /[.;:?!]/) {
   const edges = new Set([0, s.length, ...cuts]);
   for (let i = 0; i < s.length; i += 1) {
     if (s[i] === ITEM) edges.add(i);
-    else if (/[.;:?!]/.test(s[i]) && s[i + 1] === ' ') edges.add(i + 1);
+    else if (ends.test(s[i]) && s[i + 1] === ' ') edges.add(i + 1);
   }
   const sorted = [...edges].filter(edge => edge >= 0 && edge <= s.length).sort((x, y) => x - y);
   const units = [];
@@ -208,6 +212,7 @@ function runningLines(pages) {
   return new Set([...seen].filter(([, count]) => count >= floor).map(([line]) => line));
 }
 
+// GUARD BLOCK 1 of 2 END
 // ---- matching ----------------------------------------------------------------------------------------------------------
 const STATUS_EXCLUDED = 'not_covered';
 
@@ -224,6 +229,7 @@ export function matchDocument({ pages, modelRows = [], caseFold = false, codes =
   { let at = 0; for (const page of pageList) { pageStarts.push(at); at += String(page.text).length + 1; } }
   const { s, map, tokens } = normaliseText(text);
   const lines = linesOf(s);
+  const g1s = s.replace(/[\uff10-\uff19]/g, d => String.fromCharCode(d.charCodeAt(0) - 0xfee0)).replace(/[\u200b-\u200d\u2060\ufeff\u00b6\u21b5]/g, ' ');
   const running = runningLines(pageList);
   const isRunning = line => running.has(collapse(line.text).replace(/\d+/g, '#'));
   const tokenAt = new Map(tokens.map(t => [t.at, t]));
@@ -244,25 +250,30 @@ export function matchDocument({ pages, modelRows = [], caseFold = false, codes =
   // Running header and footer lines are their own units (cut at their edges), so boilerplate never joins a nearby sentence.
   const runningCuts = lines.filter(isRunning).flatMap(line => [line.start, line.end]);
   const units = unitsOf(s, [...allSpans.flatMap(span => [span.start, span.end]), ...runningCuts]);
+  // The sentence scan also cuts at ';' so a modifier after a semicolon cannot hide inside a longer unit.
+  const scanUnits = unitsOf(s, [...allSpans.flatMap(span => [span.start, span.end]), ...runningCuts], /[.;?!]/);
   const inAnySpan = (start, end) => allSpans.some(span => start >= span.start && end <= span.end);
   const lineIsRegulator = line => units.some(unit => unit.start < line.end && unit.end > line.start && isRegulatorUnit(unit.key));
 
   // G7: a sentence anywhere that names exclusions (the noun) next to a modifier changes exclusions in general and refuses every
   // code, unless its only references are Excl codes (G1 refuses those codes) or one multi-level item id printed exactly once in
   // the document whose item is not a matched standard clause.
-  const multiRef = /exclusions?\s+(?:no\.?\s*)?([A-Z](?:\.[A-Za-z0-9]{1,4}){1,3})(?![A-Za-z0-9])/i;
-  const globalUnit = units.find(unit => {
+  const waitBlocks = [];
+  for (let n = 0; n < lines.length; n += 1) {
+    if (!/excl(?![a-z])\s*[.\-\u2013]?\s*0?[123](?!\d)/i.test(lines[n].text)) continue;
+    let m = n + 1; while (m < lines.length && !ANY_CODE_RE.test(lines[m].text) && !isHeading(lines[m], () => false, lines[m + 1])) m += 1;
+    waitBlocks.push([lines[n].start, m < lines.length ? lines[m].start : s.length]);
+  }
+  const globalUnit = scanUnits.find(unit => {
+    if (waitBlocks.some(([a, b]) => unit.start >= a && unit.start < b) && /\bthis\s+exclusion\b/i.test(unit.text) && !/exclusions/i.test(unit.text)) return false;
     if (!EXCLUSION_NOUN_RE.test(unit.text) || !GLOBAL_RE.test(unit.text) || isRegulatorUnit(unit.key) || inAnySpan(unit.start, unit.end)) return false;
     // A unit whose only exclusion words are Excl code references ("exclusion code (Code-Excl 06) ... deleted") is left to G1.
     const withoutCodes = unit.text.replace(/\(?\s*code\s*[-\u2013:]?\s*excl(?![a-z])\s*[.\-\u2013]?\s*\d{1,2}\s*\)?/gi, ' ')
       .replace(/excl(?![a-z])\s*[.\-\u2013]?\s*\d{1,2}/gi, ' ').replace(/exclusion\s+codes?/gi, ' ');
     if (ANY_CODE_RE.test(unit.text) && !EXCLUSION_NOUN_RE.test(withoutCodes)) return false;
-    const ref = multiRef.exec(unit.text);
-    if (ref) {
-      const id = ref[1].replace(/\.$/, '');
-      const owners = tokens.filter(t => t.token.replace(/\.$/, '') === id);
-      if (owners.length === 1 && !allSpans.some(span => span.start === owners[0].at)) return false;
-    }
+    const refs = [...unit.text.matchAll(/(?:exclusions?\s+(?:no\.?\s*)?|,\s*|\band\s+|\bor\s+)([A-Z](?:\.[A-Za-z0-9]{1,4}){1,3})(?![A-Za-z0-9])/gi)].map(m => m[1].replace(/\.$/, ''));
+    // A unit that only points at another numbered item of the same wording (not at one of our own clauses) is not a modifier of ours.
+    if (refs.length > 0 && refs.every(id => { const owners = tokens.filter(t => t.token.replace(/\.$/, '') === id); return owners.length === 1 && !allSpans.some(span => span.start === owners[0].at); })) return false;
     return true;
   });
 
@@ -282,8 +293,9 @@ export function matchDocument({ pages, modelRows = [], caseFold = false, codes =
     result.slots = span.slots;
 
     // G1: the code printed anywhere outside its exact copies (a second, different print, a note, a table that names it).
+    // GUARD BLOCK 2 of 2 START (per-code guards G1 to G7 and the cross-key check; D2 adds G4b)
     const inOwn = index => spans.some(one => index >= one.start && index < one.end);
-    for (const ref of s.matchAll(codeRefRe(code))) if (!inOwn(ref.index)) { refuse('code_elsewhere', s.slice(Math.max(0, ref.index - 100), ref.index + 60)); break; }
+    for (const ref of g1s.matchAll(codeRefRe5(code))) if (!inOwn(ref.index)) { refuse('code_elsewhere', s.slice(Math.max(0, ref.index - 100), ref.index + 60)); break; }
     // N5: every {D} slot of one clause takes the same duration.
     if (new Set(span.slots.map(collapse)).size > 1) refuse('slots_differ', span.slots.join('|'));
 
@@ -302,17 +314,25 @@ export function matchDocument({ pages, modelRows = [], caseFold = false, codes =
       const coded = ANY_CODE_RE.test(next.text);
       if (next.marker === LINE) {
         if (!coded && !isHeading(next, lineIsRegulator, nextReal(next))) refuse('clause_continues', next.text);
+        else if (!coded && MODIFIER_RE.test(next.text.replace(EXCLUSION_NOUN_RE, ' '))) refuse('next_line_modifier', next.text);
         continue;
       }
       const innerKinds = tokens.filter(t => t.at > one.start && t.at < one.end).map(t => kindOf(t.token));
       const startKind = one.marker === ITEM ? kindOf(tokenAt.get(one.start)?.token ?? '') : 'line';
       const nextKind = kindOf(tokenAt.get(next.start)?.token ?? '');
+      // The specific reason (extra sub-item, sibling with a modifier) is recorded first so the refusal keeps its precise label;
+      // next_item_modifier is the catch-all for an uncoded next item that carries a modifier, whatever its kind.
       if (!coded && innerKinds.includes(nextKind) && nextKind !== startKind) { refuse('extra_sub_item', next.text); continue; }
       if (!coded && nextKind === startKind && MODIFIER_RE.test(next.text) && !lineIsRegulator(next)) refuse('sibling_modifier', next.text);
+      if (!coded && !allSpans.some(sp => sp.start === next.start) && !lineIsRegulator(next) && MODIFIER_RE.test(next.text)) refuse('next_item_modifier', next.text);
     }
 
     // P: the nearest heading before the clause names exclusions and carries no modifier; a lead-in line (ending ':') between the
     // heading and the clause that is insurer text (not standard text, not the first line after a coded line) carries no modifier.
+    for (const one of spans.slice(1)) {
+      const pr = lines.filter(line => line.start < one.start && !isRunning(line));
+      for (let n = pr.length - 1; n >= 0; n -= 1) if (isHeading(pr[n], lineIsRegulator, nextReal(pr[n]))) { if (MODIFIER_RE.test(pr[n].text.replace(/not\s+covered/gi, ' ').replace(EXCLUSION_NOUN_RE, ' '))) refuse('heading_modifier', pr[n].text); break; }
+    }
     const prior = lines.filter(line => line.start < span.start && !isRunning(line));
     let headingAt = -1;
     for (let n = prior.length - 1; n >= 0; n -= 1) if (isHeading(prior[n], lineIsRegulator, nextReal(prior[n]))) { headingAt = n; break; }
@@ -322,7 +342,7 @@ export function matchDocument({ pages, modelRows = [], caseFold = false, codes =
       if (MODIFIER_RE.test(heading.text.replace(/not\s+covered/gi, ' ').replace(EXCLUSION_NOUN_RE, ' '))) refuse('heading_modifier', heading.text);
       for (let n = headingAt + 1; n < prior.length; n += 1) {
         const line = prior[n];
-        if (!/:$/.test(line.text) || ANY_CODE_RE.test(line.text) || inAnySpan(line.start, line.end) || lineIsRegulator(line)) continue;
+        if (!/:\s*[-\u2013]?$/.test(line.text) || ANY_CODE_RE.test(line.text) || inAnySpan(line.start, line.end) || lineIsRegulator(line)) continue;
         // A lead-in that belongs to a coded clause (its item, walking back over plain lines, opens on a coded line) is that
         // clause's own text, not a heading over the list.
         let head = n;
@@ -334,14 +354,31 @@ export function matchDocument({ pages, modelRows = [], caseFold = false, codes =
 
     // G3: any sentence outside the standard text that names this exclusion next to a modifier word.
     const nameRe = NAME_RES[code] ?? null; // Excl01 and Excl03 (report only) have no name list
-    const named = nameRe && units.find(unit => !inAnySpan(unit.start, unit.end) && nameRe.test(unit.text) && MODIFIER_RE.test(unit.text) && !isRegulatorUnit(unit.key));
+    const named = nameRe && scanUnits.find(unit => !inAnySpan(unit.start, unit.end) && nameRe.test(unit.text) && MODIFIER_RE.test(unit.text) && !isRegulatorUnit(unit.key));
     if (named) refuse('name_signal_elsewhere', named.text);
+    else if (nameRe && true) { const amt = scanUnits.find(unit => !inAnySpan(unit.start, unit.end) && nameRe.test(unit.text) && /(?:\bRs\.?|\bINR|\u20b9)\s*[\d,]+/i.test(unit.text) && !isRegulatorUnit(unit.key)); if (amt) refuse('name_amount_elsewhere', amt.text); }
+    if (nameRe && !result.reasons.includes('name_signal_elsewhere')) {
+      const real = lines.filter(l => !isRunning(l));
+      for (let n = 0; n < real.length; n += 1) {
+        const l = real[n]; if (inAnySpan(l.start, l.end) || !nameRe.test(l.text) || l.text.split(/\s+/).length > 8 || /\.$/.test(l.text) || lineIsRegulator(l)) continue;
+        const win = real.slice(n + 1, n + 3).filter(x => !inAnySpan(x.start, x.end) && !lineIsRegulator(x));
+        const hitLine = win.find(x => MODIFIER_RE.test(x.text) || /(?:\bRs\.?|\bINR|\u20b9)\s*[\d,]+/i.test(x.text));
+        if (hitLine) { refuse('name_heading_window', l.text + ' / ' + hitLine.text); break; }
+      }
+    }
     if (globalUnit) refuse('exclusions_modified_doc', globalUnit.text);
 
     // G4: a model reader that read this term in any other way (another status, unclear, a condition or an exception).
     const readRows = (Array.isArray(modelRows) ? modelRows : []).filter(row => row && row.term_key === termKey);
     if (readRows.some(row => row.status !== STATUS_EXCLUDED || (Array.isArray(row.conditions) && row.conditions.length > 0)
       || (Array.isArray(row.exceptions) && row.exceptions.length > 0))) refuse('reader_conflict', JSON.stringify(readRows.map(row => [row.reader, row.status])));
+    // G4b (cross-key): a read of a related cover term (e.g. maternity cover next to the Excl18 maternity exclusion) that says anything
+    // but "not covered / not stated" means the policy may pay for what the exclusion names, so the regulator text is not trusted alone.
+    const relatedKeys = REGULATOR_RELATED_KEYS[termKey] ?? [];
+    const relatedRows = (Array.isArray(modelRows) ? modelRows : []).filter(row => row && relatedKeys.includes(row.term_key)
+      && row.status !== 'not_covered' && row.status !== 'not_stated');
+    if (relatedRows.length > 0) refuse('related_cover_read', JSON.stringify(relatedRows.map(row => [row.term_key, row.status])));
+    // GUARD BLOCK 2 of 2 END
 
     // Citation: the clause start in its page text, at most 200 code points, never past the page end or the clause end.
     const origin = map[span.start + 2] ?? map[span.start];

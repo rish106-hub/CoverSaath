@@ -8,7 +8,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
   TERM_KEYS, TERM_STATUS, TERM_TRUST, TERM_READERS, GUARD_FLAGS, TERM_CATALOGUE_VERSION, TERM_GROUPS, TERM_STATUS_BY_GROUP, isTermKey, validateTermValue,
-  REGULATOR_TRUST, REGULATOR_READER, REGULATOR_TERM_KEYS,
+  REGULATOR_TRUST, REGULATOR_READER, REGULATOR_TERM_KEYS, REGULATOR_RELATED_KEYS,
 } from '../../contracts/policy-terms.js';
 import { ReviewedTermsRepository } from './reviewed-terms-repository.js';
 
@@ -27,7 +27,8 @@ const INSERT_COLUMNS = ['id', 'fss_version_id', 'document_sha256', 'term_key', '
 const SHA256 = /^[0-9a-f]{64}$/;
 const MAX_ROWS = 500;
 const MAX_SHAS = 20;
-const READ_ROW_LIMIT = TERM_KEYS.length * 3 * MAX_SHAS;
+// Room for three machine readers per catalogue term plus one regulator-standard row per regulator term, per document.
+const READ_ROW_LIMIT = (TERM_KEYS.length * 3 + REGULATOR_TERM_KEYS.length) * MAX_SHAS;
 const MACHINE_TRUST = TERM_TRUST.filter(trust => trust !== 'reviewed');
 // Ranking: a conflicting read is shown first so the answer fails safe to Depends.
 const TRUST_RANK = { conflicting: 0, extracted_unverified: 1, unknown: 2 };
@@ -69,12 +70,21 @@ function normaliseRow(row) {
     ...(Array.isArray(record.exceptions) ? record.exceptions : [])].some(unsafeText)) throw invalid('shape');
   if (!validVersionId(record.fss_version_id)) throw invalid('version_id');
   if (typeof record.document_sha256 !== 'string' || !SHA256.test(record.document_sha256) || typeof record.page_sha256 !== 'string' || !SHA256.test(record.page_sha256)) throw invalid('sha');
+  // W3e: the regulator trust and the irdai_match reader exist only together, in the exact shape the table CHECK also enforces (migration 098).
+  // Checked before every other field so a machine row that claims either one is refused as 'trust', whatever else is wrong with it.
+  if (record.trust === REGULATOR_TRUST || record.reader === REGULATOR_READER) {
+    const regulatorShape = record.trust === REGULATOR_TRUST && record.reader === REGULATOR_READER && REGULATOR_TERM_KEYS.includes(record.term_key)
+      && record.status === 'not_covered' && record.headline === true && record.agree_count === 1
+      && Array.isArray(record.guard_flags) && record.guard_flags.length === 0 && Array.isArray(record.conditions) && record.conditions.length === 0
+      && Array.isArray(record.exceptions) && record.exceptions.length === 0;
+    if (!regulatorShape) throw invalid('trust');
+  }
   if (!isTermKey(record.term_key)) throw invalid('term_key');
   const group = TERM_GROUP_OF.get(record.term_key);
   const statusRule = TERM_STATUS.includes(record.status) ? TERM_STATUS_BY_GROUP[group][record.status] : null;
   if (!statusRule) throw invalid('status');
-  if (!MACHINE_TRUST.includes(record.trust)) throw invalid('trust');
-  if (!TERM_READERS.includes(record.reader)) throw invalid('reader');
+  if (!MACHINE_TRUST.includes(record.trust) && record.trust !== REGULATOR_TRUST) throw invalid('trust');
+  if (!TERM_READERS.includes(record.reader) && record.reader !== REGULATOR_READER) throw invalid('reader');
   if (!Array.isArray(record.guard_flags) || record.guard_flags.length > 6 || new Set(record.guard_flags).size !== record.guard_flags.length
     || record.guard_flags.some(flag => !GUARD_FLAGS.includes(flag))) throw invalid('guard_flag');
   if (!isInt(record.agree_count) || record.agree_count < 1 || record.agree_count > 3) throw invalid('agree_count');
@@ -111,11 +121,14 @@ function validateWrite({ rows, batch }) {
   }
   for (const members of groups.values()) {
     if (new Set(members.map(member => member.reader)).size !== members.length) throw invalid('group_mixed');
-    if (new Set(members.map(member => member.trust)).size !== 1) throw invalid('group_mixed');
+    // The irdai_match member is written by code, not agreed by readers: it sits out of the shared-trust and agreement checks, and the
+    // other members are checked among themselves exactly as before.
+    const readerMembers = members.filter(member => member.reader !== REGULATOR_READER);
+    if (new Set(readerMembers.map(member => member.trust)).size > 1) throw invalid('group_mixed');
     // Per-row agreement: a row's agree_count is the number of rows of its group in this call that give the same answer, so a 2-1 split stores 2, 2, 1.
     const answerOf = member => canonical({ status: member.status, value: member.value_json, conditions: member.conditions, exceptions: member.exceptions });
-    const answers = members.map(answerOf);
-    if (members.some((member, index) => member.agree_count !== answers.filter(answer => answer === answers[index]).length)) throw invalid('group_mixed');
+    const answers = readerMembers.map(answerOf);
+    if (readerMembers.some((member, index) => member.agree_count !== answers.filter(answer => answer === answers[index]).length)) throw invalid('group_mixed');
   }
   return { records, groups: [...groups.values()] };
 }
@@ -245,7 +258,13 @@ export class ProductTermRepository {
     }
 
     const termKeys = [...new Set([...readsByTerm.keys(), ...reviewedByTerm.keys()])].sort();
-    result.terms = termKeys.map(termKey => buildTerm(termKey, reviewedByTerm.get(termKey) ?? [], readsByTerm.get(termKey) ?? []));
+    result.terms = termKeys.map(termKey => {
+      // E2: reads of the cover terms that can pay for what a regulator exclusion names. No query change: they come from the same read set.
+      const relatedKeys = REGULATOR_RELATED_KEYS[termKey] ?? [];
+      const relatedRows = relatedKeys.flatMap(key => readsByTerm.get(key) ?? []);
+      const relatedReviewed = relatedKeys.reduce((count, key) => count + (reviewedByTerm.get(key)?.length ?? 0), 0);
+      return buildTerm(termKey, reviewedByTerm.get(termKey) ?? [], readsByTerm.get(termKey) ?? [], relatedRows, relatedReviewed);
+    });
     return result;
   }
 
@@ -300,7 +319,7 @@ const regulatorShapeOk = (termKey, row) => row.reader === REGULATOR_READER && RE
 const agreesWithRegulator = row => row.trust === 'extracted_unverified' && row.status === 'not_covered'
   && emptyList(row.guard_flags) && emptyList(row.conditions) && emptyList(row.exceptions);
 
-function buildTerm(termKey, reviewedRows, readRows) {
+function buildTerm(termKey, reviewedRows, readRows, relatedRows = [], relatedReviewed = 0) {
   // WHY: the regulator row is kept out of the machine ranking (TRUST_RANK has no rank for it) and listed after the machine reads.
   const regulatorRows = readRows.filter(isRegulatorRow).sort((left, right) => (left.created_at < right.created_at ? 1 : left.created_at > right.created_at ? -1 : 0)
     || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
@@ -318,7 +337,10 @@ function buildTerm(termKey, reviewedRows, readRows) {
   if (regulatorRows.length > 0) {
     // W3e: the regulator text answers plainly only when every row on the term agrees with it (D4 at read time, fail-safe).
     const [row] = regulatorRows;
-    if (regulatorRows.every(one => regulatorShapeOk(termKey, one)) && reads.every(agreesWithRegulator)) {
+    // E2: a related cover term (maternity, AYUSH, ...) that is reviewed, or read as anything but excluded or not stated, means the policy may
+    // pay for what the exclusion names, so the regulator row does not answer alone.
+    const relatedClear = relatedReviewed === 0 && relatedRows.every(related => ['not_covered', 'not_stated'].includes(related.status));
+    if (relatedClear && regulatorRows.every(one => regulatorShapeOk(termKey, one)) && reads.every(agreesWithRegulator)) {
       return {
         termKey, source: 'regulator', trust: REGULATOR_TRUST, plainAnswer: true, status: 'not_covered', value: row.value_json, conditions: [], exceptions: [],
         guardFlags: [], scopeNote: row.scope_note, citation: { rowId: row.id, documentSha256: row.document_sha256, pageNumber: row.page_number,
