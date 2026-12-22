@@ -108,7 +108,7 @@ export function createPolicyDigestService({
     const own = Object.fromEntries(DIGEST_GROUPS.map(group => [group, { windows: [], facts: [] }]));
     const facts = [];
     const memory = await holdingRepository.currentMemory({ householdId, holdingId });
-    const candidates = memory.filter(row => row.tier === 'own_pdf' && ['extracted_unverified', 'conflicting'].includes(row.status)
+    const candidates = memory.filter(row => row.scopeKey === '' && row.tier === 'own_pdf' && ['extracted_unverified', 'conflicting'].includes(row.status)
       && (row.factClass === 'product_term' || (row.factClass === 'personal_value' && DIGEST_PERSONAL_VALUE_KEYS.includes(row.factKey))) && groupForFactKey(row.factKey));
     const places = candidates.length > 0 ? await holdingRepository.ownFactSources({ householdId, rows: candidates }) : new Map();
     for (const row of candidates) {

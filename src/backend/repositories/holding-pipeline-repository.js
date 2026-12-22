@@ -22,6 +22,7 @@ import { getPolicyFactKey, POLICY_FACT_REGISTRY_VERSION } from '../../contracts/
 //     a log, an audit payload or a job payload.
 //   * Append-only: a changed reading stamps superseded_at on the current row and inserts a new one (supersedes_id). An unchanged
 //     reading writes nothing, so a re-run is a no-op.
+//   * Scoped slots (TPR S2) are read and written only when the caller passes allScopes (POLICY_RECORD_ENABLED); readers default to scope ''.
 //   * Erasure: every row written here cascades with its holding, document, policy fact and page (FKs of 049/050) and is deleted by the
 //     household, consent and member erasure paths of the facts-schema work.
 
@@ -220,7 +221,7 @@ export class HoldingPipelineRepository {
   }
 
   async openConflictCount({ householdId, holdingId }) {
-    return Number((await this.database.one(`SELECT count(*) AS n FROM memory_conflicts WHERE household_id = ? AND holding_id = ? AND resolution = 'pending'`,
+    return Number((await this.database.one(`SELECT count(*) AS n FROM memory_conflicts WHERE household_id = ? AND holding_id = ? AND resolution = 'pending' AND scope_key = ''`,
       [householdId, holdingId])).n);
   }
 
@@ -238,9 +239,11 @@ export class HoldingPipelineRepository {
    * Own-PDF candidates of a document version: current, unscoped policy_facts with a registry key, each with the source page of its
    * first evidence. A conflicting fact's alternatives are the values its quotes parse to (deterministic normaliser).
    */
-  async ownCandidates({ householdId, documentId, sourceVersion }) {
+  async ownCandidates({ householdId, documentId, sourceVersion, allScopes = false }) {
+    // Scoped readings are returned only for the policy record (allScopes); every other caller sees scope '' as before.
+    const scopeFilter = allScopes ? '' : `AND scope_key = '' `;
     const facts = await this.database.many(`SELECT * FROM policy_facts
-      WHERE household_id = ? AND document_id = ? AND source_version = ? AND superseded_by_fact_id IS NULL AND scope_key = '' AND state <> 'unknown'
+      WHERE household_id = ? AND document_id = ? AND source_version = ? AND superseded_by_fact_id IS NULL ${scopeFilter}AND state <> 'unknown'
       ORDER BY fact_type, ordinal, id LIMIT ?`, [householdId, documentId, sourceVersion, MAX_ROWS]);
     if (facts.length === 0) return [];
     const evidence = await this.database.many(`SELECT evidence.*, page.id AS page_id FROM fact_evidence evidence
@@ -273,7 +276,7 @@ export class HoldingPipelineRepository {
       out.push(Object.freeze({
         factKey: row.fact_type, factId: row.id, documentId, origin: row.origin, state: row.state,
         value: row.state === 'extracted_unverified' ? this.#policyFactValue(row) : null, alternatives,
-        pageId: first.page_id, blockIndex: first.block_index ?? null,
+        pageId: first.page_id, blockIndex: first.block_index ?? null, scopeKey: row.scope_key,
       }));
     }
     return out;
@@ -340,7 +343,7 @@ export class HoldingPipelineRepository {
     if (ids.length === 0) return out;
     const holdings = await this.database.many('SELECT id, reference_outcome, reference_checked_at FROM policy_holdings WHERE household_id = ? AND id = ANY(CAST(? AS text[]))', [householdId, ids]);
     const insurer = await this.database.many(`SELECT DISTINCT holding_id FROM ${MEMORY} WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[]))
-      AND source_tier = 'ida_wording' AND superseded_at IS NULL AND status <> 'unknown'`, [householdId, ids]);
+      AND source_tier = 'ida_wording' AND scope_key = '' AND superseded_at IS NULL AND status <> 'unknown'`, [householdId, ids]);
     const wording = await this.database.many("SELECT DISTINCT holding_id FROM holding_documents WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[])) AND kind = 'wording'", [householdId, ids]);
     // The latest handoff row per holding (same order as FssHandoffRepository.forHolding). Pending while it is open, or matched and not yet pulled.
     const handoffs = await this.database.many(`SELECT DISTINCT ON (holding_id) holding_id, state, last_outcome FROM fss_handoffs
@@ -400,11 +403,12 @@ export class HoldingPipelineRepository {
     return quotes;
   }
 
-  async listConflicts({ householdId, holdingId, pendingOnly = false }) {
-    return (await this.database.many(`SELECT * FROM memory_conflicts WHERE household_id = ? AND holding_id = ?${pendingOnly ? " AND resolution = 'pending'" : ''}
+  // Scoped conflicts (TPR S2) are hidden from every reader unless the caller passes allScopes (the collate writer only).
+  async listConflicts({ householdId, holdingId, pendingOnly = false, allScopes = false }) {
+    return (await this.database.many(`SELECT * FROM memory_conflicts WHERE household_id = ? AND holding_id = ?${pendingOnly ? " AND resolution = 'pending'" : ''}${allScopes ? '' : " AND scope_key = ''"}
       ORDER BY created_at, id LIMIT ?`, [householdId, holdingId, MAX_CONFLICTS])).map(row => Object.freeze({
       id: row.id, factKey: row.fact_key, candidateFactIds: Object.freeze([...row.candidate_fact_ids]), reason: row.reason, resolution: row.resolution,
-      resolvingFactId: row.resolving_fact_id, resolvedBy: row.resolved_by, resolvedAt: row.resolved_at, createdAt: row.created_at,
+      resolvingFactId: row.resolving_fact_id, resolvedBy: row.resolved_by, resolvedAt: row.resolved_at, createdAt: row.created_at, scopeKey: row.scope_key,
     }));
   }
 
@@ -432,8 +436,10 @@ export class HoldingPipelineRepository {
    * Writes one collation of a holding. `slots` are collateSlot() results; `ownByFactId` maps policy fact id -> own candidate (page);
    * `consentGrantId` is the document's processing grant. Unchanged readings are kept; changed ones supersede. Returns counts.
    */
-  async writeCollation({ holding, sourceVersion, consentGrantId, slots, ownByFactId, linkedDocuments = [] }) {
+  async writeCollation({ holding, sourceVersion, consentGrantId, slots, ownByFactId, linkedDocuments = [], allScopes = false }) {
     const householdId = holding.householdId;
+    const slotId = (factKey, scopeKey) => `${factKey}\u0000${scopeKey}`;
+    const inScope = row => allScopes || row.scopeKey === '';
     return this.database.transaction(async () => {
       const at = this.clock().toISOString();
       await this.#requireReadableDocument({ householdId, documentId: holding.documentId, sourceVersion, at });
@@ -450,13 +456,15 @@ export class HoldingPipelineRepository {
       const live = await this.database.one('SELECT status FROM policy_holdings WHERE id = ? AND household_id = ?', [holding.id, householdId]);
       if (!live) throw notReady();
       const current = await this.currentMemory({ householdId, holdingId: holding.id });
-      const currentBy = new Map(current.filter(row => row.scopeKey === '').map(row => [`${row.factKey}|${row.tier}`, row]));
-      const conflicts = await this.listConflicts({ householdId, holdingId: holding.id });
+      const currentBy = new Map(current.filter(inScope).map(row => [`${slotId(row.factKey, row.scopeKey)}|${row.tier}`, row]));
+      const conflicts = await this.listConflicts({ householdId, holdingId: holding.id, allScopes });
       const counts = { written: 0, kept: 0, retired: 0, conflictsOpened: 0, conflictsClosed: 0 };
       const slotKeys = new Set();
 
       for (const slot of slots) {
-        slotKeys.add(slot.factKey);
+        const scopeKey = slot.scopeKey ?? '';
+        if (!allScopes && scopeKey !== '') throw coded('HOLDING_COLLATE_INPUT_INVALID', 'A scoped slot needs the policy record flag.', 500);
+        slotKeys.add(slotId(slot.factKey, scopeKey));
         const ids = {};
         for (const intent of [slot.own, slot.ida]) {
           const tier = intent?.tier;
@@ -468,7 +476,7 @@ export class HoldingPipelineRepository {
             ? { cacheKey: intent.reference.cacheKey ?? null, quote: intent.reference.quote ?? null, refId: intent.reference.refId, version: intent.reference.version ?? null,
               ...(intent.reference.reference ?? {}) }
             : null;
-          const existing = currentBy.get(`${slot.factKey}|${tier}`);
+          const existing = currentBy.get(`${slotId(slot.factKey, scopeKey)}|${tier}`);
           const same = existing && existing.status === intent.status && existing.sealedPayload === payload
             && (existing.policyFactId ?? null) === (intent.policyFactId ?? null)
             // The quote and its page are display evidence, not identity: a refresh that only adds or changes them keeps the row
@@ -481,7 +489,7 @@ export class HoldingPipelineRepository {
           if (tier === 'own_pdf' && !page) throw coded('HOLDING_COLLATE_INPUT_INVALID', 'An own-PDF row needs its page.', 500);
           await this.#insertMemory({
             id, household_id: householdId, holding_id: holding.id, policy_id: holding.policyId, subject_member_id: null, member_scope: 'policy',
-            fact_key: slot.factKey, scope_key: '', key_schema: POLICY_FACT_REGISTRY_VERSION, fact_class: slot.factClass, source_tier: tier, status: intent.status,
+            fact_key: slot.factKey, scope_key: scopeKey, key_schema: POLICY_FACT_REGISTRY_VERSION, fact_class: slot.factClass, source_tier: tier, status: intent.status,
             value_enc: this.crypto.seal(MEMORY, 'value_enc', id, payload), consent_grant_id: (page && linkedBy.get(page.documentId)?.consentGrantId) || consentGrantId,
             source_document_id: (page && linkedBy.has(page.documentId)) ? page.documentId : holding.documentId,
             source_page_id: page?.pageId ?? null, block_index: page?.blockIndex ?? null, policy_fact_id: intent.policyFactId ?? null,
@@ -493,18 +501,18 @@ export class HoldingPipelineRepository {
         }
         // Machine tiers that no longer have a value are retired (the resolver then answers unknown for them).
         for (const tier of ['own_pdf', 'ida_wording']) {
-          const existing = currentBy.get(`${slot.factKey}|${tier}`);
+          const existing = currentBy.get(`${slotId(slot.factKey, scopeKey)}|${tier}`);
           if (existing && !ids[tier]) { await this.#supersede(householdId, existing.id, at); counts.retired += 1; }
         }
-        await this.#reconcileConflict({ householdId, holding, slot, ids, declaration: currentBy.get(`${slot.factKey}|user_declaration`), conflicts, counts, at });
+        await this.#reconcileConflict({ householdId, holding, slot, ids, declaration: currentBy.get(`${slotId(slot.factKey, scopeKey)}|user_declaration`), conflicts, counts, at });
       }
       // Keys with current machine rows that this collation no longer produces at all are retired, and their open conflicts closed.
       for (const row of current) {
-        if (row.tier === 'user_declaration' || row.scopeKey !== '' || slotKeys.has(row.factKey)) continue;
+        if (row.tier === 'user_declaration' || !inScope(row) || slotKeys.has(slotId(row.factKey, row.scopeKey))) continue;
         await this.#supersede(householdId, row.id, at); counts.retired += 1;
       }
       for (const conflict of conflicts) {
-        if (conflict.resolution === 'pending' && !slotKeys.has(conflict.factKey)) await this.#closeByRule(householdId, conflict.id, at, counts);
+        if (conflict.resolution === 'pending' && !slotKeys.has(slotId(conflict.factKey, conflict.scopeKey))) await this.#closeByRule(householdId, conflict.id, at, counts);
       }
       if (counts.written + counts.retired + counts.conflictsOpened + counts.conflictsClosed > 0) {
         await this.audit?.append({ householdId, actorType: 'system', actorId: 'holding-collate', action: 'memory.built', resourceType: 'policy_holding', resourceId: holding.id,
@@ -524,7 +532,8 @@ export class HoldingPipelineRepository {
   // One slot's conflict: the same candidates already recorded (open or resolved) -> nothing; otherwise the stale open one is closed by
   // rule and a new pending one is opened. No conflict wanted -> an open one is closed by rule (the tiers now agree).
   async #reconcileConflict({ householdId, holding, slot, ids, declaration, conflicts, counts, at }) {
-    const mine = conflicts.filter(conflict => conflict.factKey === slot.factKey);
+    const scopeKey = slot.scopeKey ?? '';
+    const mine = conflicts.filter(conflict => conflict.factKey === slot.factKey && conflict.scopeKey === scopeKey);
     const pending = mine.find(conflict => conflict.resolution === 'pending');
     if (!slot.conflict) {
       if (pending) await this.#closeByRule(householdId, pending.id, at, counts);
@@ -537,8 +546,8 @@ export class HoldingPipelineRepository {
     const signature = JSON.stringify([...candidates].sort());
     if (mine.some(conflict => JSON.stringify([...conflict.candidateFactIds].sort()) === signature)) return;
     if (pending) await this.#closeByRule(householdId, pending.id, at, counts);
-    await this.database.run(`INSERT INTO memory_conflicts (id, household_id, holding_id, fact_key, candidate_fact_ids, reason, created_at)
-      VALUES (?, ?, ?, ?, CAST(? AS text[]), ?, ?)`, [`mcf-${randomUUID()}`, householdId, holding.id, slot.factKey, candidates, slot.conflict.reason, at]);
+    await this.database.run(`INSERT INTO memory_conflicts (id, household_id, holding_id, fact_key, scope_key, candidate_fact_ids, reason, created_at)
+      VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), ?, ?)`, [`mcf-${randomUUID()}`, householdId, holding.id, slot.factKey, scopeKey, candidates, slot.conflict.reason, at]);
     counts.conflictsOpened += 1;
   }
 
@@ -554,6 +563,8 @@ export class HoldingPipelineRepository {
       const conflict = await this.database.one('SELECT * FROM memory_conflicts WHERE id = ? AND household_id = ? AND holding_id = ? FOR UPDATE',
         [conflictId, householdId, holding.id]);
       if (!conflict) throw coded('MEMORY_CONFLICT_NOT_FOUND', 'The conflict was not found.', 404);
+      // A scoped conflict (TPR S2) is not resolvable until S4: the resolution below is written at scope '' and would land on the wrong slot.
+      if ((conflict.scope_key ?? '') !== '') throw coded('MEMORY_CONFLICT_NOT_FOUND', 'The conflict was not found.', 404);
       if (!conflict.candidate_fact_ids.includes(chosenFactId)) throw coded('MEMORY_CONFLICT_CHOICE_INVALID', 'The choice is not one of the conflict candidates.', 400);
       const current = await this.currentMemory({ householdId, holdingId: holding.id });
       const chosen = current.find(row => row.id === chosenFactId);

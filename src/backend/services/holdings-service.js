@@ -1,10 +1,11 @@
 import { HOLDING_SUMMARY_HEADLINES as HEADLINE_KEYS, HOLDING_JOB_KINDS, HOLDING_JOB_MAX_ATTEMPTS, HOLDING_JOB_STEPS, REFERENCE_REFRESH_MS, REFERENCE_RETRY_MS, REFERENCE_TRANSIENT_OUTCOMES } from '../../contracts/holdings.js';
 import { LINKED_DOCUMENT_FACTS_STATES, WORDING_STATES } from '../../contracts/holdings.js';
 import { holdingsEnabled } from './holdings-flag.js';
-import { CLAIM_INPUT_FACT_KEYS, POLICY_FACT_KEY_NAMES, getPolicyFactKey } from '../../contracts/policy-facts.js';
+import { CLAIM_INPUT_FACT_KEYS, HOLDING_RECORD_FACT_KEYS, POLICY_FACT_KEY_NAMES, getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { collateSlot, resolveSlot } from '../../features/insurance-rules/collate.js';
 import { nextHoldingStatus } from '../../features/insurance-rules/holding-status.js';
 import { holdingInputSha, holdingJobDedupeKey } from './holding-pipeline.js';
+import { isRecordScope, policyRecordEnabled } from '../../features/policy-record/record-scope.js';
 
 // Holdings pipeline service (complete.md 3.2 steps 3-6 as amended by section 9). Off unless HOLDINGS_ENABLED is exactly "true".
 //
@@ -30,6 +31,8 @@ import { holdingInputSha, holdingJobDedupeKey } from './holding-pipeline.js';
 
 // Claim answers sit under scope 'claim' and are read only by the claim-input adapter, so they are never reported as an unknown fact of a holding.
 const CLAIM_INPUT_KEY_SET = new Set(CLAIM_INPUT_FACT_KEYS);
+// The holding record keys (TPR S2) are filled by a reader later; until then they are not reported as unknown facts either.
+const HOLDING_RECORD_KEY_SET = new Set(HOLDING_RECORD_FACT_KEYS);
 const coded = (code, message, statusCode, extra = {}) => Object.assign(new Error(message), { code, statusCode, ...extra });
 const permanent = (code, message) => coded(code, message, 409, { retryable: false });
 
@@ -38,6 +41,8 @@ export const emptyReferenceFacts = Object.freeze({ async forHolding() { return [
 
 export function createHoldingsService({ repository, jobQueue, fssHandoff = null, policyFacts = null, referenceFacts = emptyReferenceFacts, memory = null, analytics = null, policyDigest = null, holdingMembers = null, insurerWording = null, onEvent = () => {}, env = process.env, clock = () => new Date() }) {
   const enabled = () => holdingsEnabled(env);
+  // Scoped readings are kept and collated only with POLICY_RECORD_ENABLED exactly 'true'; otherwise every path below is the scope '' path of before.
+  const recordOn = () => policyRecordEnabled(env);
   const requireEnabled = () => { if (!enabled()) throw coded('HOLDINGS_DISABLED', 'Holdings are disabled.', 503); };
 
   async function loadHolding(householdId, holdingId) {
@@ -82,11 +87,16 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
   // Candidates of one holding and the identifiers they rest on (the input sha): the holding's document first (it is the cited one), then
   // each readable linked document in link order.
   async function gather(holding, document) {
-    const own = await repository.ownCandidates({ householdId: holding.householdId, documentId: holding.documentId, sourceVersion: document.sourceVersion });
+    const allScopes = recordOn();
+    // With the record flag on, a reading whose scope is outside the closed list (record-scope.js: every scoped member_age, any printed slug) is
+    // dropped here, before it can be stored or hashed, and counted.
+    let scopesDropped = 0;
+    const allowed = items => (allScopes ? items.filter(item => (isRecordScope(item.factKey, item.scopeKey) ? true : (scopesDropped += 1, false))) : items);
+    const own = allowed(await repository.ownCandidates({ householdId: holding.householdId, documentId: holding.documentId, sourceVersion: document.sourceVersion, allScopes }));
     const linkedDocuments = [];
     const ids = [versionId(document.sourceVersion)];
     for (const item of await readableLinked(holding)) {
-      const candidates = await repository.ownCandidates({ householdId: holding.householdId, documentId: item.documentId, sourceVersion: item.sourceVersion });
+      const candidates = allowed(await repository.ownCandidates({ householdId: holding.householdId, documentId: item.documentId, sourceVersion: item.sourceVersion, allScopes }));
       ids.push(item.documentId, versionId(item.sourceVersion));
       if (candidates.length === 0) continue;
       own.push(...candidates);
@@ -94,7 +104,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
     }
     const reference = (await referenceFacts.forHolding({ householdId: holding.householdId, holding })) ?? [];
     ids.push(...own.map(item => item.factId), ...reference.map(item => item.refId));
-    return { own, reference, linkedDocuments, inputSha: holdingInputSha(ids.filter(Boolean)) };
+    return { own, reference, linkedDocuments, inputSha: holdingInputSha(ids.filter(Boolean)), ...(allScopes ? { scopesDropped } : {}) };
   }
 
   // Queues a collate for a holding whose linked documents changed (a link, a stored extraction). Skipped quietly until the holding has parsed
@@ -224,23 +234,31 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       if (!['parsed', 'conflicts', 'ready'].includes(holding.status)) return Object.freeze({ status: holding.status, skipped: true });
       const document = await documentOf(holding);
       await extractLinked(holding);
-      const { own, reference, linkedDocuments, inputSha } = await gather(holding, document);
+      const { own, reference, linkedDocuments, inputSha, scopesDropped } = await gather(holding, document);
       const memory = await repository.currentMemory({ householdId, holdingId });
-      const declarations = new Map(memory.filter(row => row.tier === 'user_declaration' && row.scopeKey === '').map(row => [row.factKey, row]));
-      const keys = new Set([...own.map(item => item.factKey), ...reference.map(item => item.factKey), ...memory.filter(row => row.scopeKey === '' && row.tier !== 'user_declaration').map(row => row.factKey)]);
+      const allScopes = recordOn();
+      const slotId = (factKey, scopeKey) => `${factKey}\u0000${scopeKey}`;
+      const inScope = row => allScopes || row.scopeKey === '';
+      const declarations = new Map(memory.filter(row => row.tier === 'user_declaration' && inScope(row)).map(row => [slotId(row.factKey, row.scopeKey), row]));
+      // Map.set on an existing key keeps its first position, so with every scope '' the slot order is the order of before.
+      const keys = new Map();
+      for (const item of own) keys.set(slotId(item.factKey, item.scopeKey ?? ''), { factKey: item.factKey, scopeKey: item.scopeKey ?? '' });
+      for (const item of reference) keys.set(slotId(item.factKey, ''), { factKey: item.factKey, scopeKey: '' });
+      for (const row of memory) if (inScope(row) && row.tier !== 'user_declaration') keys.set(slotId(row.factKey, row.scopeKey), { factKey: row.factKey, scopeKey: row.scopeKey });
       const slots = [];
-      for (const factKey of keys) {
+      for (const { factKey, scopeKey } of keys.values()) {
         if (!getPolicyFactKey(factKey)) continue;
         slots.push(collateSlot({
-          factKey,
-          own: own.filter(item => item.factKey === factKey),
-          ida: reference.filter(item => item.factKey === factKey),
-          declaration: declarations.get(factKey) ?? null,
+          factKey, scopeKey,
+          own: own.filter(item => item.factKey === factKey && (item.scopeKey ?? '') === scopeKey),
+          // The insurer reading is a product-level fact with no scope, so a scoped slot has none.
+          ida: scopeKey === '' ? reference.filter(item => item.factKey === factKey) : [],
+          declaration: declarations.get(slotId(factKey, scopeKey)) ?? null,
         }));
       }
       const written = await repository.writeCollation({
         holding, sourceVersion: document.sourceVersion, consentGrantId: document.consentGrantId, slots,
-        ownByFactId: new Map(own.map(item => [item.factId, item])), linkedDocuments,
+        ownByFactId: new Map(own.map(item => [item.factId, item])), linkedDocuments, allScopes,
       });
       // The insurer tier can land after fetch_reference stored a failure (the handoff pack is pulled asynchronously and re-queues collate). Once
       // collate has written insurer-tier rows, the stored outcome says so, so a stale failure code
@@ -261,7 +279,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
       if (policyDigest) {
         try { await policyDigest.queueIfStale({ householdId, holdingId }); } catch (error) { try { onEvent({ type: 'policy_digest.queue_failed', code: typeof error?.code === 'string' ? error.code.replace(/[^A-Za-z0-9_]/g, '_').slice(0, 60) : 'UNKNOWN' }); } catch { /* observability never breaks collate */ } }
       }
-      return Object.freeze({ status, ...written });
+      return Object.freeze({ status, ...written, ...(allScopes ? { scopesDropped } : {}) });
     },
 
     // The status is settled first (unresolved conflicts never block); the embedding step follows and is non-fatal by design.
@@ -315,7 +333,7 @@ export function createHoldingsService({ repository, jobQueue, fssHandoff = null,
           sources: [...Object.values(tiers).map(row => sourceView(row, quotes, kinds)), ...(contributing.get(factKey) ?? [])],
         });
       }
-      return { holdingId: holding.id, status: holding.status, facts, unknownKeys: POLICY_FACT_KEY_NAMES.filter(key => !bySlot.has(key) && !CLAIM_INPUT_KEY_SET.has(key)) };
+      return { holdingId: holding.id, status: holding.status, facts, unknownKeys: POLICY_FACT_KEY_NAMES.filter(key => !bySlot.has(key) && !CLAIM_INPUT_KEY_SET.has(key) && !HOLDING_RECORD_KEY_SET.has(key)) };
     },
 
     /**

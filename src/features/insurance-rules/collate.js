@@ -1,7 +1,7 @@
 // Collate: resolver, made deterministic and pure (complete.md section 3.2 step 4, section 9.1 and 9.4). No I/O, no
 // model, no provider call. The holding.collate job feeds it the candidates of one holding and writes what it returns.
 //
-// Per fact key (one slot; scope '' only in this slice) it takes:
+// Per slot (fact key and scope key; a scoped slot only reaches here when the policy record flag is on) it takes:
 //   own          policy_facts rows of the holding's document (own-PDF tier). origin deterministic | model_proposed.
 //   ida          values read by deterministic code from the IDA reference (insurer wording tier). origin reference | model_proposed.
 //   declaration  the current user_declaration memory row of the slot, or null.
@@ -119,12 +119,14 @@ const asConflicting = intent => ({
 });
 
 /**
- * Collates one slot. Returns { factKey, factClass, valueType, own, ida, conflict, refused } where own and ida are row intents or null
- * and conflict is { reason } (between the two written rows, or the own row and the declaration) or null.
+ * Collates one slot. Returns { factKey, scopeKey, factClass, valueType, own, ida, conflict, refused } where own and ida are row intents or null
+ * and conflict is { reason } (between the two written rows, or the own row and the declaration) or null. `scopeKey` is carried through
+ * for the writer; it never changes how the slot resolves.
  */
-export function collateSlot({ factKey, own = [], ida = [], declaration = null }) {
+export function collateSlot({ factKey, scopeKey = '', own = [], ida = [], declaration = null }) {
   const entry = getPolicyFactKey(factKey);
   if (!entry) throw coded('COLLATE_FACT_KEY_UNKNOWN', 'The fact key is not in the registry.');
+  if (typeof scopeKey !== 'string' || !/^[a-z0-9_.:-]{0,64}$/.test(scopeKey)) throw coded('COLLATE_SCOPE_KEY_INVALID', 'The scope key is invalid.');
   const refused = [];
   let ownRow = ownIntent(entry, own, refused);
   let idaRow = idaIntent(entry, ida, refused);
@@ -156,7 +158,7 @@ export function collateSlot({ factKey, own = [], ida = [], declaration = null })
   }
 
   for (const row of [ownRow, idaRow]) if (row) assertMachineRowAuthority(row);
-  return Object.freeze({ factKey, factClass: entry.factClass, valueType: entry.type, own: ownRow, ida: idaRow, conflict, refused: Object.freeze(refused) });
+  return Object.freeze({ factKey, scopeKey, factClass: entry.factClass, valueType: entry.type, own: ownRow, ida: idaRow, conflict, refused: Object.freeze(refused) });
 }
 
 /**

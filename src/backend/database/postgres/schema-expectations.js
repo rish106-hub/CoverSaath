@@ -188,7 +188,7 @@ export const requiredColumns = Object.freeze({
   holding_fss_links: ['household_id', 'fss_product_id', 'fss_version_id', 'matched_by', 'confidence', 'matched_at'],
   policy_holdings: ['household_id', 'policy_id', 'document_id', 'policy_profile_id', 'kind', 'status', 'setup_revision', 'members_refreshed_at', 'members_refresh_outcome', 'kind_source', 'claim_primary'],
   household_memory_facts: ['household_id', 'holding_id', 'fact_key', 'source_tier', 'status', 'value_enc', 'consent_grant_id', 'reference_ref_enc', 'superseded_at'],
-  memory_conflicts: ['household_id', 'holding_id', 'fact_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by', 'resolved_at'],
+  memory_conflicts: ['household_id', 'holding_id', 'fact_key', 'scope_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by', 'resolved_at'],
   member_declarations: ['household_id', 'member_id', 'kind', 'label_enc', 'declared_on', 'declared_to_insurer'],
   holding_members: ['household_id', 'holding_id', 'source', 'document_id', 'consent_grant_id', 'row_key', 'printed_name_enc', 'relation_printed', 'listed_conditions_enc', 'insured_since_enc', 'age_band_enc', 'page', 'member_id', 'relation_to_owner', 'state', 'conditions_answered_at', 'insurer_check_answered_at'],
   premium_payments: ['household_id', 'holding_id', 'amount_enc', 'amount_band', 'paid_on', 'channel', 'paid_via', 'agent_name_enc', 'agent_code_enc'],

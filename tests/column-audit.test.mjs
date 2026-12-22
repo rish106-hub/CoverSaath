@@ -179,7 +179,7 @@ const PLAIN = {
     'ids of the facts this declaration resolves, no content': ['resolves_fact_ids'],
   },
   memory_conflicts: {
-    'public registry key and closed vocabulary: reason, resolution, resolver kind; ids of candidate and resolving facts, no value': ['fact_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by'],
+    'public registry key, slot scope from closed lists (migration 097: print position, exclusion code or product-term category word; classed as health or policy content) and closed vocabulary: reason, resolution, resolver kind; ids of candidate and resolving facts, no value': ['fact_key', 'scope_key', 'candidate_fact_ids', 'reason', 'resolution', 'resolving_fact_id', 'resolved_by'],
   },
   member_declarations: {
     'closed vocabulary: declaration kind (alone it says what sort of declaration a member has; flagged for owner review), calendar day and a flag; the label is sealed': ['kind', 'declared_on', 'declared_to_insurer'],

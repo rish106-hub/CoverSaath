@@ -159,8 +159,8 @@ test('T4 status, trust, reader, flag, condition and status-by-group vocabularies
   assert.equal(terms.TERM_ERROR_CODES.length, 26);
 });
 
-test('T5 family map keys equal the registry (91) and include every fact type (43)', () => {
-  assert.equal(POLICY_FACT_KEY_NAMES.length, 91);
+test('T5 family map keys equal the registry (95) and include every fact type (43)', () => {
+  assert.equal(POLICY_FACT_KEY_NAMES.length, 95);
   assert.deepEqual(Object.keys(FACT_KEY_TO_TERM_FAMILY).sort(), [...POLICY_FACT_KEY_NAMES].sort());
   const mapped = new Set(Object.keys(FACT_KEY_TO_TERM_FAMILY));
   assert.equal(Object.keys(FACT_TYPES).length, 43);
@@ -384,4 +384,12 @@ test('T30 every validator rejects null, a string and an array without throwing',
   }
   assert.doesNotThrow(() => { assert.equal(isTermKey(throwing), false); assert.equal(termFamilyOf(throwing), null); });
   assert.doesNotThrow(() => { assert.equal(termKeyFor(throwing), null); });
+});
+
+test('K1 the four holding record keys are the last keys, in the holding family, and map to no term key', () => {
+  assert.deepEqual(POLICY_FACT_KEY_NAMES.slice(-4), ['plan_variant', 'addons_opted', 'addons_section_read', 'si_basis']);
+  for (const key of POLICY_FACT_KEY_NAMES.slice(-4)) {
+    assert.equal(terms.FACT_KEY_TO_TERM_FAMILY[key], 'holding', key);
+    assert.deepEqual({ ...terms.termKeyFor(key, '') }, { family: 'holding', termKey: null }, key);
+  }
 });

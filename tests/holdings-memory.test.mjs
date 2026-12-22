@@ -4,6 +4,7 @@ import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { createApiServer } from '../src/server/server.js';
 import { at, insert, seedWorld } from './support/postgres-fixtures.mjs';
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
+import { HoldingPipelineRepository } from '../src/backend/repositories/holding-pipeline-repository.js';
 import { MemoryDocumentRepository } from '../src/backend/repositories/memory-document-repository.js';
 import { ERASED_NAME } from '../src/contracts/data-lifecycle.js';
 import {
@@ -152,6 +153,34 @@ test('memory conflicts: one open per key, user choice is a new declaration, rule
   assert.equal((await services.memoryFacts.closeConflictByRule({ householdId: a.household, conflictId: second.id, resolution: 'own_wins' })).resolvedBy, 'rule');
 });
 
+test('C8: a memory conflict is opened once per slot scope and its resolution lands on the same scope', opts, async t => {
+  const { services, a } = await world(t);
+  const holding = await holdingOf(services, a);
+  const base = { householdId: a.household, holdingId: holding.id, consentGrantId: a.coverageGrant, provenance: { sourceDocumentId: a.document, sourcePageId: a.page } };
+  const candidates = {};
+  for (const [scopeKey, own, insurer] of [['cataract', 4_000_000, 5_000_000], ['cardiac', 10_000_000, 15_000_000]]) {
+    const ownRow = (await services.memoryFacts.insertFact({ ...base, factKey: 'sub_limit', scopeKey, tier: 'own_pdf', status: 'extracted_unverified', value: { amountMinor: own } })).fact;
+    const insurerRow = (await services.memoryFacts.insertFact({ ...base, factKey: 'sub_limit', scopeKey, tier: 'ida_wording', status: 'reviewed_reference', value: { amountMinor: insurer }, referenceRef: { k: 1 } })).fact;
+    candidates[scopeKey] = [ownRow.id, insurerRow.id];
+  }
+  const open = scopeKey => services.memoryFacts.openConflict({ householdId: a.household, holdingId: holding.id, factKey: 'sub_limit', scopeKey, candidateFactIds: candidates[scopeKey], reason: 'own_vs_insurer' });
+  const cataract = await open('cataract');
+  const cardiac = await open('cardiac');
+  assert.notEqual(cataract.id, cardiac.id, 'one open conflict per slot scope, not per key');
+  assert.equal(cataract.scopeKey, 'cataract');
+  assert.equal(cardiac.scopeKey, 'cardiac');
+  assert.equal((await open('cataract')).id, cataract.id);
+  assert.equal((await open('cardiac')).id, cardiac.id);
+  await assert.rejects(services.memoryFacts.openConflict({ householdId: a.household, holdingId: holding.id, factKey: 'sub_limit', scopeKey: 'Bad Scope', candidateFactIds: candidates.cardiac, reason: 'own_vs_insurer' }), code('INVALID_REQUEST'));
+  const resolved = await services.memoryFacts.resolveByUser({ householdId: a.household, adultId: a.adult, conflictId: cardiac.id, value: { amountMinor: 15_000_000 }, consentGrantId: a.profileGrant });
+  assert.equal(resolved.fact.scopeKey, 'cardiac');
+  assert.equal(resolved.fact.tier, 'user_declaration');
+  assert.equal(resolved.fact.captureMethod, 'conflict_resolution');
+  assert.equal(resolved.conflict.scopeKey, 'cardiac');
+  const pending = (await services.memoryFacts.listConflicts({ householdId: a.household, adultId: a.adult, holdingId: holding.id, resolution: 'pending' })).map(item => item.id);
+  assert.deepEqual(pending, [cataract.id], 'the cataract conflict is still open');
+});
+
 test('declarations: label sealed, owned by its household, guardian rule on a dependant', opts, async t => {
   const { handle, db, services, a, b } = await world(t);
   const dependent = 'dep-a';
@@ -273,6 +302,117 @@ test('erasure: member removal erases the member declarations and facts; revoke t
   // Revoking the grant through the service erases what was written under it.
   await services.consents.revoke({ grantId: a.coverageGrant, revokedByAdultId: a.adult, reason: 'test' });
   assert.equal(await count('household_memory_facts'), 0);
+});
+
+// Holding record keys and scoped readings (TPR S2, W4): every erasure path is scope-agnostic, and these rows prove it. No member_age row is
+// seeded: a scoped member_age is never stored.
+const RECORD_KEYS = ['plan_variant', 'addons_opted', 'addons_section_read', 'si_basis'];
+async function seedRecordRows(handle, services, w, key) {
+  const holding = await holdingOf(services, w);
+  const dependent = `dep-${key}`;
+  await insert(handle.pool, 'household_members', { id: dependent, household_id: w.household, adult_user_id: null, member_kind: 'dependent' });
+  const own = async (factKey, scopeKey, value, extra = {}) => (await services.memoryFacts.insertFact({
+    householdId: w.household, holdingId: holding.id, factKey, scopeKey, tier: 'own_pdf', status: 'extracted_unverified', value, consentGrantId: w.coverageGrant,
+    provenance: { sourceDocumentId: w.document, sourcePageId: w.page }, ...extra,
+  })).fact;
+  await own('plan_variant', '', { text: 'Gold' });
+  await own('addons_opted', '', { text: 'none' });
+  await own('addons_section_read', '', { value: true });
+  await own('si_basis', '', { value: 'floater' });
+  await own('sub_limit', 'cataract', { amountMinor: 4_000_000 });
+  const cardiac = await own('sub_limit', 'cardiac', { amountMinor: 10_000_000 });
+  await own('waiting_specific', 'hernia', { days: 730 });
+  await own('ncb_tier', 'year_2', { bp: 1000 });
+  await own('waiting_specific', 'cataract', { days: 730 }, { memberId: dependent, memberScope: 'dependent' });
+  const declaration = (await services.memoryFacts.insertFact({
+    householdId: w.household, holdingId: holding.id, factKey: 'sub_limit', scopeKey: 'cardiac', tier: 'user_declaration', status: 'user_confirmed', value: { amountMinor: 15_000_000 },
+    adultId: w.adult, captureMethod: 'conflict_resolution', resolvesFactIds: [cardiac.id], consentGrantId: w.profileGrant,
+  })).fact;
+  await services.memoryFacts.openConflict({ householdId: w.household, holdingId: holding.id, factKey: 'sub_limit', scopeKey: 'cardiac', candidateFactIds: [cardiac.id, declaration.id], reason: 'own_vs_declaration' });
+  return { holding, dependent };
+}
+const recordRows = (count, w) => count('household_memory_facts', "household_id = ? AND (fact_key = ANY(CAST(? AS text[])) OR scope_key <> '')", [w.household, RECORD_KEYS]);
+
+async function recordWorld(t, { both = true } = {}) {
+  const fresh = await world(t);
+  const seeded = { a: await seedRecordRows(fresh.handle, fresh.services, fresh.a, 'a') };
+  if (both) seeded.b = await seedRecordRows(fresh.handle, fresh.services, fresh.b, 'b');
+  return { ...fresh, seeded, rows: w => recordRows(fresh.count, w), conflicts: w => fresh.count('memory_conflicts', 'household_id = ?', [w.household]) };
+}
+
+test('E1: revoking the profile grant removes the declaration and the scoped conflict, and keeps the own readings', opts, async t => {
+  const { db, a, b, rows, conflicts } = await recordWorld(t);
+  assert.deepEqual([await rows(a), await rows(b), await conflicts(a), await conflicts(b)], [10, 10, 1, 1]);
+  await eraseMemoryForConsentGrant(db, { householdId: a.household, consentGrantId: a.profileGrant });
+  assert.equal(await rows(a), 9, 'the declaration is gone, the nine own readings stay');
+  assert.equal(await conflicts(a), 0, 'a conflict never outlives its facts');
+  assert.deepEqual([await rows(b), await conflicts(b)], [10, 1], 'the other household is untouched');
+});
+
+test('E2: removing the linked member removes only that member reading', opts, async t => {
+  const { db, count, a, b, seeded, rows, conflicts } = await recordWorld(t);
+  const removed = await eraseMemoryForMember(db, { householdId: a.household, memberId: seeded.a.dependent });
+  assert.equal(removed.facts, 1);
+  assert.equal(await rows(a), 9);
+  assert.equal(await count('household_memory_facts', "household_id = ? AND fact_key = 'waiting_specific' AND scope_key = 'cataract'", [a.household]), 0);
+  assert.equal(await conflicts(a), 1, 'the conflict cites other readings and stays');
+  assert.deepEqual([await rows(b), await conflicts(b)], [10, 1]);
+});
+
+test('E3: erasing the holding document leaves no new key, no scoped row and no conflict', opts, async t => {
+  const { handle, a, b, rows, conflicts } = await recordWorld(t);
+  await handle.pool.query(`UPDATE document_uploads SET lifecycle_state = 'deletion_requested' WHERE id = $1`, [a.document]);
+  assert.deepEqual([await rows(a), await conflicts(a)], [0, 0]);
+  assert.deepEqual([await rows(b), await conflicts(b)], [10, 1]);
+});
+
+test('E4: household erasure empties every key and scope of that household only', opts, async t => {
+  const { db, a, b, rows, conflicts } = await recordWorld(t);
+  await eraseMemoryForHousehold(db, { householdId: b.household });
+  assert.deepEqual([await rows(b), await conflicts(b)], [0, 0]);
+  assert.deepEqual([await rows(a), await conflicts(a)], [10, 1]);
+});
+
+test('E5: revoking the coverage grant removes every own reading and every conflict citing one', opts, async t => {
+  const { db, count, a, rows, conflicts } = await recordWorld(t, { both: false });
+  await eraseMemoryForConsentGrant(db, { householdId: a.household, consentGrantId: a.coverageGrant });
+  assert.equal(await count('household_memory_facts', "household_id = ? AND source_tier = 'own_pdf'", [a.household]), 0);
+  assert.equal(await conflicts(a), 0);
+  assert.equal(await rows(a), 1, 'only the declaration, written under the profile grant, is left');
+});
+
+test('E6: deleting the holding removes its readings and conflicts through the store cascade', opts, async t => {
+  const { handle, a, seeded, rows, conflicts } = await recordWorld(t, { both: false });
+  await handle.pool.query('DELETE FROM policy_holdings WHERE id = $1', [seeded.a.holding.id]);
+  assert.deepEqual([await rows(a), await conflicts(a)], [0, 0]);
+});
+
+test('M4: confirming a printed reading refuses a scoped reading and accepts an unscoped one', opts, async t => {
+  const { db, services, a } = await world(t);
+  const repository = new HoldingPipelineRepository(db, { columnCrypto: services.columnCrypto });
+  const holding = await holdingOf(services, a);
+  const base = { householdId: a.household, holdingId: holding.id, consentGrantId: a.coverageGrant, tier: 'own_pdf', status: 'extracted_unverified', provenance: { sourceDocumentId: a.document, sourcePageId: a.page } };
+  const scoped = (await services.memoryFacts.insertFact({ ...base, factKey: 'sub_limit', scopeKey: 'cataract', value: { value: { amountMinor: 4_000_000 }, alternatives: [] } })).fact;
+  const unscoped = (await services.memoryFacts.insertFact({ ...base, factKey: 'sum_insured', value: { value: { amountMinor: 50_000_000 }, alternatives: [] } })).fact;
+  await assert.rejects(repository.confirmReading({ holding, factId: scoped.id, adultId: a.adult }), code('MEMORY_FACT_NOT_FOUND'));
+  const confirmed = await repository.confirmReading({ holding, factId: unscoped.id, adultId: a.adult });
+  assert.equal(confirmed.replay, false);
+  assert.equal(confirmed.factKey, 'sum_insured');
+});
+
+test('M5: a user resolution of an unscoped conflict is stored at scope empty and closes the conflict', opts, async t => {
+  const { db, services, a, count } = await world(t);
+  const repository = new HoldingPipelineRepository(db, { columnCrypto: services.columnCrypto });
+  const holding = await holdingOf(services, a);
+  const base = { householdId: a.household, holdingId: holding.id, consentGrantId: a.coverageGrant, provenance: { sourceDocumentId: a.document, sourcePageId: a.page } };
+  const own = (await services.memoryFacts.insertFact({ ...base, factKey: 'waiting_ped', tier: 'own_pdf', status: 'extracted_unverified', value: { value: { days: 730 }, alternatives: [] } })).fact;
+  const insurer = (await services.memoryFacts.insertFact({ ...base, factKey: 'waiting_ped', tier: 'ida_wording', status: 'reviewed_reference', value: { value: { days: 1095 }, alternatives: [] }, referenceRef: { k: 1 } })).fact;
+  const conflict = await services.memoryFacts.openConflict({ householdId: a.household, holdingId: holding.id, factKey: 'waiting_ped', candidateFactIds: [own.id, insurer.id], reason: 'own_vs_insurer' });
+  assert.equal(conflict.scopeKey, '');
+  const result = await repository.resolveConflict({ holding, conflictId: conflict.id, chosenFactId: insurer.id, adultId: a.adult });
+  const resolving = await db.one('SELECT scope_key, source_tier, capture_method FROM household_memory_facts WHERE id = ?', [result.resolvingFactId]);
+  assert.deepEqual({ ...resolving }, { scope_key: '', source_tier: 'user_declaration', capture_method: 'conflict_resolution' });
+  assert.equal(await count('memory_conflicts', "id = ? AND resolution = 'user_chose'", [conflict.id]), 1);
 });
 
 async function startApp(database, env) {

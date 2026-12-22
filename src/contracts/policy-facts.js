@@ -154,6 +154,12 @@ export const POLICY_FACT_KEYS = Object.freeze([
   memory('claim_top_up_deductible', 'enum', 'none', 'claims', 'What is the deductible on this top-up cover?', 'household_declaration'),
   // A sealed list of the owner's cashless answers per hospital, written by the claim-input service (T3), never by a tap.
   memory('claim_cashless_here', 'text', 'none', 'claims', 'Is cashless available at this hospital on this cover?', 'household_declaration'),
+  // ---- Holding record keys (TPR S2, W4): the holding's own state as printed on its schedule. Memory-only until an extractor
+  // (RCA WS2) reads them; FOR LEGAL REVIEW: every label.
+  memory('plan_variant', 'text', 'none', 'cover', 'Which plan variant is this policy?', 'personal_value'),
+  memory('addons_opted', 'text', 'none', 'cover', 'Which optional add-ons were bought with this policy?', 'personal_value'),
+  memory('addons_section_read', 'bool', 'none', 'cover', 'Was the add-on section of the schedule read in full?', 'personal_value'),
+  memory('si_basis', 'enum', 'none', 'cover', 'Is the sum insured for each person or shared by the family (floater)?', 'personal_value'),
 ]);
 
 export const POLICY_FACT_KEY_NAMES = Object.freeze(POLICY_FACT_KEYS.map(entry => entry.key));
@@ -165,6 +171,12 @@ export const CLAIM_INPUT_FACT_KEYS = Object.freeze([
   'claim_maternity_wait_band', 'claim_room_limit_applies', 'claim_room_cap_band', 'claim_copay_applies', 'claim_copay_band', 'claim_used_this_year',
   'claim_si_left_band', 'claim_cb_amount_band', 'claim_top_up_deductible', 'claim_cashless_here',
 ]);
+// The holding record keys (TPR S2). They stay out of the "not yet known" key list, so a holding view is unchanged until a reader fills them.
+export const HOLDING_RECORD_FACT_KEYS = Object.freeze(['plan_variant', 'addons_opted', 'addons_section_read', 'si_basis']);
+// si_basis values; anything else is read as unknown.
+export const SI_BASIS_VALUES = Object.freeze(['individual', 'floater']);
+// addons_opted value: sorted add-on slugs joined by ',' ('none' = no add-on bought). Each slug matches ADDON_SLUG.
+export const ADDON_SLUG = /^[a-z0-9_]{1,60}$/;
 const BY_KEY = new Map(POLICY_FACT_KEYS.map(entry => [entry.key, entry]));
 
 export const isPolicyFactKey = name => typeof name === 'string' && BY_KEY.has(name);
