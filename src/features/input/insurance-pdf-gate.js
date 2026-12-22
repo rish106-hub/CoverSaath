@@ -1,7 +1,7 @@
 // Fast deterministic "is this an insurance document" check on the text layer of the first pages.
 // Pure scoring plus `assessInsurancePdf`, which runs only inside the restricted child (insurance-pdf-gate-child.mjs).
 // A scanned PDF (no text layer) or one whose text cannot be decoded is NOT judged here: OCR-time classification stays.
-import { extractPdfPageTexts } from './pdf-text-extraction.js';
+import { extractPdfPageTexts, PDF_TEXT_VISIBILITY_REASONS } from './pdf-text-extraction.js';
 
 export const INSURANCE_GATE_PAGES = 3;
 export const INSURANCE_GATE_THRESHOLD = 3;
@@ -32,5 +32,11 @@ export function classifyInsuranceText(text, threshold = INSURANCE_GATE_THRESHOLD
 export async function assessInsurancePdf(bytes) {
   const extracted = await extractPdfPageTexts(bytes, { firstPages: INSURANCE_GATE_PAGES });
   const text = extracted.pages.filter(page => page.status === 'established').map(page => page.text).join('\n');
-  return { verdict: classifyInsuranceText(text) };
+  const verdict = classifyInsuranceText(text);
+  // not_insurance rejects the upload. A real schedule whose first page newly fails a hidden-text check (for example a white
+  // heading on an image banner) must not be rejected on the remaining pages alone, so the verdict stays undetermined and the
+  // OCR-time classification decides.
+  const hiddenTextPageFailed = extracted.pages.some(page => page.status === 'unestablished' && PDF_TEXT_VISIBILITY_REASONS.includes(page.reason));
+  if (verdict === 'not_insurance' && hiddenTextPageFailed) return { verdict: 'undetermined' };
+  return { verdict };
 }
