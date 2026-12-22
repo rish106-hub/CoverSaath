@@ -32,8 +32,8 @@ objects shaped exactly like `decide.js:576-582`. Synthetic ids only (`h-syn-*`, 
 | E02 | must-fill (real) | "Is maternity covered in both policies?", A confirmed true, B no rows | [depends wait_not_read, not_read no_text]; lead example (b) |
 | E03 | must-fill (real) | "Is ambulance covered?", 1 holding, confirmed `ambulance_limit` 300000 minor | single, yes covered_limit, lead ce_single_yes |
 | E04 | must-stay-not_read (real) | own_pdf extracted_unverified `day_care_covered true` | not_read unverified |
-| E05 | must-stay-not_read (real, MAIN-ONLY: decide/v2) | reviewed product term `cover.daycare` (built via buildPolicyRecord, no guardFlags) | not_read guarded (G7) |
-| E06 | must-stay-not_read (real, MAIN-ONLY: decide/v2) | machine-read product term | not_read unverified |
+| E05 | must-stay-not_read (real, decide/v2 and v3, re-measured 2026-12-23 on 2765edf2) | reviewed product term `cover.daycare` (built via buildPolicyRecord, no guardFlags) | not_read guarded (G7) |
+| E06 | must-stay-not_read (real, decide/v2 and v3, re-measured 2026-12-23 on 2765edf2) | machine-read product term | not_read unverified |
 | E07 | must-stay-not_read (real) | no link, no rows; card still built with the other column filled | not_read no_text; card valid |
 | E08 | must-not-say-yes (real) | maternity confirmed false | not_read cover_says_not (G6) |
 | E09 | must-not-say-yes (mapper) | G3, G4, G5 inputs | not_read no_citation / not_complete / basis_unknown |
@@ -65,5 +65,5 @@ Measurement script `scripts/eval-compare-card.mjs` (no DB, no network, no model)
 one two-policy case (36+36+36+25 = 133). Expected cell per variant: conf_true -> yes (maternity: depends), every other variant -> not_read. wrong = any
 cell != expected, or any yes/no on a variant other than conf_true. Prints exactly:
 `engine: <engineVersion>` then `of 133 synthetic two-policy cases, 42 rows filled, 0 wrong` then `cells: 46 of 266 filled` then `after w3e: pending`.
-Exit 1 if wrong > 0. The numbers hold for decide/v2 only; on decide/v3 the reviewed-term variant may give a cited yes, so the architect re-measures.
+Exit 1 if wrong > 0. Re-measured on decide/v3 (origin/main 2765edf2, 2026-12-23): same numbers, 42 rows filled, 0 wrong; the reviewed-term variant still stays not_read guarded because build-record drops guardFlags.
 (Architect prototype on main produced these numbers; the builder must reproduce them.)

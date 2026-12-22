@@ -236,15 +236,15 @@ test('E04: an own-PDF reading that is not confirmed stays not_read', () => {
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'unverified']);
 });
 
-test('E05: a reviewed product term stays not_read while guard flags are unseen (decide/v2)', () => {
+test('E05: a reviewed product term stays not_read while guard flags are unseen (decide/v2 and v3)', () => {
   const { card, results } = realRun('Is day care covered?', [['h-syn-a', { productTerms: termRead('cover.daycare', { reviewed: true }) }]]);
-  assert.equal(results[0].engineVersion, 'decide/v2');
+  assert.match(results[0].engineVersion, /^decide\/v[23]$/);
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'guarded']);
 });
 
-test('E06: a machine-read product term stays not_read (decide/v2)', () => {
+test('E06: a machine-read product term stays not_read (decide/v2 and v3)', () => {
   const { card, results } = realRun('Is day care covered?', [['h-syn-a', { productTerms: termRead('cover.daycare') }]]);
-  assert.equal(results[0].engineVersion, 'decide/v2');
+  assert.match(results[0].engineVersion, /^decide\/v[23]$/);
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'unverified']);
 });
 
