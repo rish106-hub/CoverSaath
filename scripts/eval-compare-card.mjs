@@ -19,9 +19,14 @@
 // share inputs (H01 to H12) paired with each other under "Is ambulance covered?", a cell is yes only for a confirmed co-payment (H01), a confirmed
 // deductible (H05) or a reviewed co-payment with a page (H08); never no, never depends.
 //
-// Prints exactly ten lines: the engine version, the case line, the cell line, "after w3e: pending", the waiting_over line over the original cases,
+// CARD-R5 adds two lines for the standard-exclusion note. Over the original cases no clause exists, so every covered_excluded note must be null. Over a
+// grid of eight clause lists (R5-01 to R5-08) paired with each other under an excl.18 question, a note appears only for the four lists that print a
+// usable clause for the asked term (R5-01, R5-05, R5-06, R5-07), with the citation the spec fixes; no note may appear outside covered_excluded.
+//
+// Prints exactly twelve lines: the engine version, the case line, the cell line, "after w3e: pending", the waiting_over line over the original cases,
 // the waiting_over wait-grid line, the limit_payable line over the original cases, the limit_payable limit-grid line, the user_share line over the
-// original cases and the user_share share-grid line. Exit 1 when any cell in any set is wrong.
+// original cases, the user_share share-grid line, the standard_exclusion line over the original cases and the standard_exclusion grid line.
+// Exit 1 when any cell or note in any set is wrong.
 import { fillQuestionForm } from '../src/features/policy-record/question-form.js';
 import { buildPolicyRecord } from '../src/features/policy-record/build-record.js';
 import { decide } from '../src/features/policy-record/decide.js';
@@ -87,6 +92,8 @@ let shareRowsFilled = 0;
 let shareCellsFilled = 0;
 let shareCellsTotal = 0;
 let shareWrong = 0;
+let noteCount = 0;
+let noteWrong = 0;
 for (const question of QUESTIONS) {
   const { form, reason } = fillQuestionForm(question.text);
   if (reason !== null) throw new Error(`question form not filled: ${question.name}`);
@@ -131,6 +138,10 @@ for (const question of QUESTIONS) {
         if (cell.state !== 'not_read') { shareCellsFilled += 1; shareWrong += 1; }
       });
       if (shareCells.some(cell => cell.state !== 'not_read')) shareRowsFilled += 1;
+      // standard_exclusion note: no case prints a standard clause, so every covered_excluded note must be null.
+      cells.forEach(cell => {
+        if (cell.note !== null) { noteCount += 1; noteWrong += 1; }
+      });
     }
   }
 }
@@ -296,6 +307,54 @@ for (const first of SHARE_INPUTS) {
   }
 }
 
+// ---- standard_exclusion note grid (CARD-R5, M2) ----
+const NOTE_FORM = Object.freeze({
+  ask: 'is_covered', term_keys: ['excl.18'], item: { category: 'none', text: '' }, member: 'self', holding: 'all', setting: 'unspecified',
+  confidence: 'high', signals: { negation: false, full_ask: false, amount_named: false },
+});
+const NOTE_SHA = 'a'.repeat(64);
+const NOTE_QUOTE = 'SYN maternity clause quote';
+const clauseOf = (over = {}) => ({ termKey: 'excl.18', code: 'Excl18', documentSha256: NOTE_SHA, pageNumber: 9, quote: NOTE_QUOTE, ...over });
+const citationOf = (over = {}) => ({ page: 9, quote: NOTE_QUOTE, quoteOmitted: false, documentSha256: NOTE_SHA, ...over });
+const NOTE_INPUTS = Object.freeze([
+  { id: 'R5-01', clauses: [clauseOf()], expected: citationOf() },
+  { id: 'R5-02', clauses: [], expected: null },
+  { id: 'R5-03', clauses: [clauseOf({ termKey: 'excl.05', code: 'Excl05' })], expected: null },
+  { id: 'R5-04', clauses: [clauseOf({ pageNumber: 0 })], expected: null },
+  { id: 'R5-05', clauses: [clauseOf({ quote: 'x'.repeat(200) })], expected: citationOf({ quote: null, quoteOmitted: true }) },
+  { id: 'R5-06', clauses: [clauseOf({ documentSha256: 'xyz' })], expected: citationOf({ documentSha256: null }) },
+  { id: 'R5-07', clauses: [clauseOf(), clauseOf({ pageNumber: 11, quote: 'SYN second clause quote' })], expected: citationOf() },
+  { id: 'R5-08', clauses: 'x', expected: null },
+]);
+let noteGridCases = 0;
+let noteGridNotes = 0;
+let noteGridCells = 0;
+let noteGridWrong = 0;
+for (const first of NOTE_INPUTS) {
+  for (const second of NOTE_INPUTS) {
+    const pair = [['h-syn-a', first], ['h-syn-b', second]];
+    const results = pair.map(([holdingId, input]) => decide(NOTE_FORM, buildPolicyRecord({
+      holding: { id: holdingId }, memoryFacts: [], members: [SELF_MEMBER],
+      productTerms: { fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: false, terms: [], standardClauses: input.clauses },
+    }), TODAY));
+    const card = buildCompareCard({ form: NOTE_FORM, results, holdingIds: pair.map(([holdingId]) => holdingId) });
+    noteGridCases += 1;
+    if (card === null) { noteGridWrong += 2; noteGridCells += 2; continue; }
+    card.rows[0].cells.forEach((cell, index) => {
+      noteGridCells += 1;
+      const expected = pair[index][1].expected;
+      if (cell.note !== null) noteGridNotes += 1;
+      const right = expected === null ? cell.note === null
+        : cell.note !== null && cell.note.kind === 'standard_exclusion' && JSON.stringify(cell.note.citation) === JSON.stringify(expected);
+      if (!right) noteGridWrong += 1;
+    });
+    // A note outside covered_excluded is always wrong.
+    card.rows.slice(1).forEach(row => row.cells.forEach(cell => {
+      if (cell.note !== null) noteGridWrong += 1;
+    }));
+  }
+}
+
 console.log(`engine: ${engineVersion}`);
 console.log(`of ${cases} synthetic two-policy cases, ${rowsFilled} rows filled, ${wrong} wrong`);
 console.log(`cells: ${cellsFilled} of ${cellsTotal} filled`);
@@ -306,4 +365,6 @@ console.log(`limit_payable: of ${cases} cases, ${limitRowsFilled} rows filled, $
 console.log(`limit_payable limit grid: of ${limitGridCases} cases, ${limitGridRowsFilled} rows filled, ${limitGridWrong} wrong; cells ${limitGridCellsFilled} of ${limitGridCellsTotal} filled`);
 console.log(`user_share: of ${cases} cases, ${shareRowsFilled} rows filled, ${shareWrong} wrong; cells ${shareCellsFilled} of ${shareCellsTotal} filled`);
 console.log(`user_share share grid: of ${shareGridCases} cases, ${shareGridRowsFilled} rows filled, ${shareGridWrong} wrong; cells ${shareGridCellsFilled} of ${shareGridCellsTotal} filled`);
-process.exit(wrong > 0 || waitWrong > 0 || gridWrong > 0 || limitWrong > 0 || limitGridWrong > 0 || shareWrong > 0 || shareGridWrong > 0 ? 1 : 0);
+console.log(`standard_exclusion note: of ${cases} cases, ${noteCount} notes, ${noteWrong} wrong`);
+console.log(`standard_exclusion note grid: of ${noteGridCases} cases, ${noteGridNotes} notes of ${noteGridCells} cells, ${noteGridWrong} wrong`);
+process.exit(noteWrong > 0 || noteGridWrong > 0 || wrong > 0 || waitWrong > 0 || gridWrong > 0 || limitWrong > 0 || limitGridWrong > 0 || shareWrong > 0 || shareGridWrong > 0 ? 1 : 0);

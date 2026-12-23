@@ -448,7 +448,7 @@ test('E26: a failing or hanging loader is swallowed with a closed code', async (
   await assert.doesNotReject(finishCardShadow({ startedMs: 0, filled: null }, { onEvent: () => { throw new Error('sink down'); } }));
 });
 
-test('E27: every mapped cell carries note null and a non-null note is invalid', () => {
+test('E27: every mapped cell without a printed clause carries note null and a note without a citation is invalid', () => {
   const facts = [confirmed('day_care_covered', { value: true })];
   const cards = [
     realRun('Is day care covered in both policies?', [['h-syn-a', { facts }], ['h-syn-b']]).card,
@@ -898,4 +898,106 @@ test('R3-25: cashless_or_pay_first is still not built and the R3-01 card is vali
   const filled = clone(manualCard(['yes', 'yes']));
   Object.assign(filled.rows[4].cells[0], { state: 'yes', reason: 'covered', basis: 'user_confirmed' });
   assert.ok(validatePolicyCompareCard(filled).errors.includes('cells'));
+});
+
+// ================= CARD-R5: cited standard-exclusion note (docs/build/evals/CARD-R5.md rows R5-01 to R5-19) =================
+
+const R5_SHA = 'a'.repeat(64);
+const R5_QUOTE = 'SYN maternity clause quote';
+const R5_FORM = Object.freeze({
+  ask: 'is_covered', term_keys: ['excl.18'], item: { category: 'none', text: '' }, member: 'self', holding: 'all', setting: 'unspecified',
+  confidence: 'high', signals: { negation: false, full_ask: false, amount_named: false },
+});
+const r5Clause = (over = {}) => ({ termKey: 'excl.18', code: 'Excl18', documentSha256: R5_SHA, pageNumber: 9, quote: R5_QUOTE, ...over });
+const R5_CLAUSES = Object.freeze({
+  'R5-01': [r5Clause()],
+  'R5-02': [],
+  'R5-03': [r5Clause({ termKey: 'excl.05', code: 'Excl05' })],
+  'R5-04': [r5Clause({ pageNumber: 0 })],
+  'R5-05': [r5Clause({ quote: 'x'.repeat(200) })],
+  'R5-06': [r5Clause({ documentSha256: 'xyz' })],
+  'R5-07': [r5Clause({ pageNumber: 9 }), r5Clause({ pageNumber: 11, quote: 'SYN second clause quote' })],
+  'R5-08': 'x',
+});
+const r5Terms = standardClauses => ({ fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: false, terms: [], standardClauses });
+const r5Result = (holdingId, clauses) => decide(R5_FORM, buildPolicyRecord({ holding: { id: holdingId }, memoryFacts: [], members: [SELF_MEMBER], productTerms: r5Terms(clauses) }), TODAY);
+const r5Card = (firstId, secondId = 'R5-02') => buildCompareCard({
+  form: R5_FORM, results: [r5Result('h-syn-a', R5_CLAUSES[firstId]), r5Result('h-syn-b', R5_CLAUSES[secondId])], holdingIds: ['h-syn-a', 'h-syn-b'],
+});
+const r5Note = card => card.rows[0].cells[0].note;
+const R5_NOTE = { kind: 'standard_exclusion', citation: { page: 9, quote: R5_QUOTE, quoteOmitted: false, documentSha256: R5_SHA } };
+
+test('R5-01: one printed clause gives the cited note and leaves the cell state, reason, basis and citation as without the clause', () => {
+  const card = r5Card('R5-01');
+  assert.deepEqual(r5Note(card), R5_NOTE);
+  const plain = r5Card('R5-02').rows[0].cells[0];
+  const { note, ...rest } = card.rows[0].cells[0];
+  const { note: plainNote, ...plainRest } = plain;
+  assert.deepEqual(rest, plainRest);
+  assert.equal(plainNote, null);
+  assert.equal(validatePolicyCompareCard(card).valid, true);
+});
+test('R5-02: no clause gives note null', () => assert.equal(r5Note(r5Card('R5-02')), null));
+test('R5-03: a clause for a term that was not asked gives note null', () => assert.equal(r5Note(r5Card('R5-03')), null));
+test('R5-04: a clause with page 0 gives note null', () => assert.equal(r5Note(r5Card('R5-04')), null));
+test('R5-05: a 200 character quote is dropped whole and flagged omitted', () => {
+  assert.deepEqual(r5Note(r5Card('R5-05')), { kind: 'standard_exclusion', citation: { page: 9, quote: null, quoteOmitted: true, documentSha256: R5_SHA } });
+});
+test('R5-06: a bad document sha is dropped from the citation', () => {
+  assert.deepEqual(r5Note(r5Card('R5-06')), { kind: 'standard_exclusion', citation: { page: 9, quote: R5_QUOTE, quoteOmitted: false, documentSha256: null } });
+});
+test('R5-07: with two clauses for the asked term the first one is the note', () => assert.equal(r5Note(r5Card('R5-07')).citation.page, 9));
+test('R5-08: a non-array clause list gives note null', () => assert.equal(r5Note(r5Card('R5-08')), null));
+test('R5-09: the second column of a card whose first column has the clause carries note null', () => {
+  assert.equal(r5Card('R5-01').rows[0].cells[1].note, null);
+});
+test('R5-10: single mode carries the note on the single cell', () => {
+  const card = buildCompareCard({ form: R5_FORM, results: [r5Result('h-syn-a', R5_CLAUSES['R5-01'])], holdingIds: ['h-syn-a'] });
+  assert.equal(card.mode, 'single');
+  assert.deepEqual(card.rows[0].cells[0].note, R5_NOTE);
+});
+test('R5-11: waiting_over, limit_payable and user_share cells keep note null', () => {
+  const card = r5Card('R5-01', 'R5-01');
+  for (const row of card.rows.slice(1)) for (const cell of row.cells) assert.equal(cell.note, null);
+});
+test('R5-12: a notes getter that throws gives note null and the same cell otherwise', () => {
+  const result = structuredClone(r5Result('h-syn-a', R5_CLAUSES['R5-01']));
+  const base = cellFromDecide(result, 0, 'h-syn-a');
+  delete result.notes;
+  Object.defineProperty(result, 'notes', { get() { throw new Error('SYN getter failure'); }, enumerable: true });
+  const forged = cellFromDecide(result, 0, 'h-syn-a');
+  assert.equal(forged.note, null);
+  assert.deepEqual({ ...forged, note: null }, { ...base, note: null });
+});
+test('R5-13: a holdingId mismatch gives note null', () => {
+  const result = structuredClone(r5Result('h-syn-a', R5_CLAUSES['R5-01']));
+  assert.equal(cellFromDecide(result, 0, 'h-syn-other').note, null);
+});
+test('R5-14: a note on a waiting_over cell is invalid', () => {
+  const card = clone(r5Card('R5-01'));
+  card.rows[1].cells[0].note = clone(R5_NOTE);
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cell_note'));
+});
+test('R5-15: a note with an extra key is invalid', () => {
+  const card = clone(r5Card('R5-01'));
+  card.rows[0].cells[0].note.extra = true;
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cell_note'));
+});
+test('R5-16: a note of another kind is invalid', () => {
+  const card = clone(r5Card('R5-01'));
+  card.rows[0].cells[0].note.kind = 'other';
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cell_note'));
+});
+test('R5-17: a note citation with page 0 is invalid', () => {
+  const card = clone(r5Card('R5-01'));
+  card.rows[0].cells[0].note.citation.page = 0;
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cell_note'));
+});
+test('R5-18: a valid note on a covered_excluded cell is valid', () => {
+  const card = clone(r5Card('R5-01'));
+  assert.notEqual(card.rows[0].cells[0].note, null);
+  assert.equal(validatePolicyCompareCard(card).valid, true);
+});
+test('R5-19: the lead with the note equals the lead without it', () => {
+  assert.deepEqual(r5Card('R5-01').lead, r5Card('R5-02').lead);
 });

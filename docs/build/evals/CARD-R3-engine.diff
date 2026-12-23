@@ -9,16 +9,16 @@ index 32b72a15..e7b0a3d4 100644
 -  PER_BY_FACT_KEY, SHARE_TERM_KEYS, WAITS_FOR_TERM, REQUIRED_WAIT, ANCHOR_FACT_KEY, DERIVED_STATUS, GUARD_DETAILS, ROWS,
 +  PER_BY_FACT_KEY, SHARE_TERM_KEYS, SHARE_MAY_KEYS, WAITS_FOR_TERM, REQUIRED_WAIT, ANCHOR_FACT_KEY, DERIVED_STATUS, GUARD_DETAILS, ROWS,
  } from './decision-table.js';
- 
+
 -export const DECIDE_VERSION = 'decide/v4';
 +export const DECIDE_VERSION = 'decide/v5';
- 
+
  const RECORD_VERSION = 'policy-record/v1';
  const GROUP_OF = new Map(Object.entries(TERM_GROUPS).flatMap(([group, keys]) => keys.map(key => [key, group])));
 @@ -399,6 +399,31 @@ function waitTrace(ctx, termKeys) {
    return entries;
  }
- 
+
 +// ---- share trace (CARD-R3) -------------------------------------------------------------------------------------------------
 +function shareTrace(ctx) {
 +  const entries = [];
@@ -45,7 +45,7 @@ index 32b72a15..e7b0a3d4 100644
 +}
 +
  // ---- rows ------------------------------------------------------------------------------------------------------------------
- 
+
  const hit = (verdict, reason, detail = null, extra = {}) => ({ verdict, reason, detail, values: [], gaps: [], ...extra });
 @@ -611,7 +636,7 @@ function decideTerm(ctx, key) {
  function shell(overrides) {
@@ -59,7 +59,7 @@ index 32b72a15..e7b0a3d4 100644
 @@ -653,6 +678,10 @@ function safeWaitTrace(ctx, termKeys) {
    try { return waitTrace(ctx, termKeys); } catch { return []; }
  }
- 
+
 +function safeShareTrace(ctx) {
 +  try { return shareTrace(ctx); } catch { return []; }
 +}
@@ -74,4 +74,3 @@ index 32b72a15..e7b0a3d4 100644
 +    shares: read.ask === 'is_covered' ? safeShareTrace(ctx) : [],
    }));
  }
- 
