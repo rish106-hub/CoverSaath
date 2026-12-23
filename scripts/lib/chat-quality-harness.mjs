@@ -135,7 +135,7 @@ export function stubHouseholdMemory() {
 
 const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null } = {}) {
   // A pre-marked list would be re-marked here with unreadHoldings 0 and silently lose its own count: pass the plain entries and the count instead.
   if (Object.getOwnPropertySymbols(knownIdentifiers).length > 0) throw new TypeError('knownIdentifiers must be a plain list; pass unreadHoldings separately.');
   const fullEnv = { ...MODEL_ENV, ...env };
@@ -212,6 +212,8 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     holdingRepository, chunks: { async search() { return storedChunks ?? []; } }, clauses, database,
     memory: { async ensureDocumentClauses() {}, async embedQuery() { return storedChunks ? [0.1, 0.2] : null; } },
     providerConsent: providerConsent ?? { async resolve() { return 'grant-quality'; }, async require() {} },
+    // Opt-in (AP-D3): the FSS handoff port a test injects (expedite states); absent, the service has none, as before.
+    ...(fssHandoff ? { fssHandoff } : {}),
     gateway, insurerWording: createInsurerWording({ fssHandoffs, referenceCache, holdingRepository }),
     // Opt-in (r29 T2c): the household's known identifiers (member names) the gate loads; default none, as before.
     // The harness household is fully read; fail-closed rows live in tests/privacy-gate-household-printed-names.test.mjs.

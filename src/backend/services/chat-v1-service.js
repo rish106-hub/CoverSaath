@@ -647,6 +647,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const indicDigitsOn = () => env.CHAT_INDIC_DIGITS_ENABLED === 'true';
   // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
   const feedbackOn = () => env.CHAT_FEEDBACK_ENABLED === 'true';
+  const wordingNotReadOn = () => env.CHAT_WORDING_NOT_READ_ENABLED === 'true';
   // Shared across API machines through `limitStore`; a limiter database failure stays a 503 and fails closed (D11).
   const feedbackLimiter = createSharedWindowLimiter({ limit: feedbackPerMinute, store: limitStore, clock: () => clock().getTime() });
   const npsLimiter = createSharedWindowLimiter({ limit: npsPerMinute, store: limitStore, clock: () => clock().getTime() });
@@ -1840,6 +1841,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let wordingPending = false;
             // The insurer's wording could not be asked for at all (hand-off absent, switched off, or failing): a state line, never a false not-found.
             let wordingUnavailable = false;
+            // AP-D3: the plan's product never matched an FSS pack, so no insurer wording was read for it.
+            let wordingNotRead = false;
             // WHY not for procedure turns: the planner answer rests on stored facts, so a missing pack must not hold the turn; wording found is an extra.
             if (insurerSearched && intent !== 'procedure_planning') stage('wording');
             if (insurerSearched && intent !== 'procedure_planning' && !(await insurerWording.readyFor({ householdId, holdingIds: context.holdingIds }))) {
@@ -1857,6 +1860,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 wordingUnavailable = true;
                 try { onEvent?.({ event: 'chat_wording_unavailable', reason: gapReason }); } catch { /* logging never breaks a turn */ }
               }
+              // WHY: a 'final' handoff state means the product never matched a pack, so no insurer wording was read; any other state keeps today's answer.
+              if (wordingNotReadOn() && !handoffGap && context.holdingIds.length === 1 && states.length === 1 && states[0] === 'final') wordingNotRead = true;
               if (states.some(value => value === 'pending' || value === 'queued')) {
                 wordingPending = true;
                 const waitUntil = Math.min(Date.now() + boundedMs(env.CHAT_WORDING_WAIT_MS, WORDING_WAIT), state.deadlineAt - WORDING_WAIT_RESERVE_MS);
@@ -1914,7 +1919,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            let deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+            let deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, wordingNotRead, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk }), usedFacts: [] };
@@ -1980,7 +1985,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 // The row is the wording evidence the card shows (guard C9 needs the shown clause to contain the row), so it replaces the keyword picks.
                 clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause, documentKind: 'policy_schedule' }];
                 // C05 round 5: the body quotes only the schedule row, so every number in it is in the shown source.
-                deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+                deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, wordingNotRead, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
               }
             }
             // F2b (C08): a named procedure on the printed specified-wait list, one held specific-disease wait and a start date give a Depends lead with the covered-from
@@ -2065,7 +2070,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let claimWaitText = null; let claimWaitFacts = []; let claimWaitLines = [];
             if (claimAfterWait) {
               const claimKeys = CLAIM_PROCESS_KEYS.filter(key => primaryKeys.includes(key));
-              const claimOnly = buildDeterministicAnswer({ intent, factKeys: claimKeys, primaryKeys: claimKeys, facts: relevant, conflictKeys, plan: null, clauses: [], searchedClauses: false, awaitingPlan: false, wordingPending: false, wordingUnavailable: false, missingTopics: [], holdingLines, generalWaiting: false, insurerSearched: false, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+              const claimOnly = buildDeterministicAnswer({ intent, factKeys: claimKeys, primaryKeys: claimKeys, facts: relevant, conflictKeys, plan: null, clauses: [], searchedClauses: false, awaitingPlan: false, wordingPending: false, wordingUnavailable: false, wordingNotRead: false, missingTopics: [], holdingLines, generalWaiting: false, insurerSearched: false, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
               const held = claimOnly.usedFacts.filter(fact => CLAIM_PROCESS_KEYS.includes(fact.factKey));
               if (claimOnly.status === 'evidence_found' && held.some(fact => fact.factKey === 'cashless_non_network')) { claimWaitText = claimOnly.text; claimWaitFacts = claimOnly.usedFacts; }
               else if (insurerWording) {
@@ -2156,7 +2161,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (keptAfterUnknown) { showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = []; }
               }
               if (!keptAfterUnknown && intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!someHoldingAnswersAll || beyondFacts)) || (usedFacts.length > 0 && !someHoldingAnswersAll))) {
-                const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true, namedKeys });
+                const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, wordingNotRead, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true, namedKeys });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }
               // P1: the model found nothing, but code holds a reviewed or confirmed specific-disease wait and the question names a listed condition. When the
