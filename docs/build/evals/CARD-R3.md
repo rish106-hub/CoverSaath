@@ -2,6 +2,9 @@
 
 Shadow only. Flag `CHAT_CARD_SHADOW_ENABLED` stays off.
 
+## Aliases used in the builder contract
+- ENGINE = `src/features/policy-record/decide.js`; ENGINE_TEST = `tests/policy-record-decide.test.mjs`; VERSION_OLD = the string `decide/v4`; VERSION_NEW = `decide/v5`.
+
 ## 0. Why an engine trace
 The engine's share `values` carry `confirmed` but no source, so a card cannot tell a user-confirmed co-payment (basis user_confirmed) from a reviewed
 term (basis wording, needs a page). A verdict-neutral `shares` trace adds the source and citation, exactly like the CARD-R1 `waits` trace.
