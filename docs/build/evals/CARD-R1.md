@@ -97,3 +97,12 @@ G-b. `node scripts/eval-compare-card.mjs`: covered_excluded line unchanged (133 
      yes only for R1-02/R1-10 shapes, no only for R1-01/R1-11 shapes); exit 1 on any wrong cell.
 G-c. Card test files, `npm run test:changed`, `npm run check:architecture`, `npm run eval:safety`, `git diff --check`, full suite on local PostgreSQL with
      `REQUIRE_POSTGRES=1` (contracts tier).
+
+## 6 Measurement script (`scripts/eval-compare-card.mjs`)
+
+M1. Keep the four existing lines with the same values (133 cases, 42 rows filled, 0 wrong; 46 of 266 cells). Header comment says six lines.
+M2. Line 5: `waiting_over: of 133 cases, <r> rows filled, <w> wrong; cells <c> of 266 filled` over the original case set (expected: every cell not_read).
+M3. Line 6: `waiting_over wait grid: of 144 cases, <r> rows filled, <w> wrong; cells <c> of 288 filled` over all ordered pairs of 12 maternity wait
+    variants shaped as R1-01..R1-12. Expected table fixed in the script: R1-01 no, R1-02 yes, R1-10 yes, R1-11 no, every other variant not_read.
+    A cell is wrong on any state mismatch, and also when yes/no comes from any variant other than those four.
+M4. Exit 1 on any wrong cell in any set.
