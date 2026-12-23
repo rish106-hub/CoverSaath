@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { resolveMembers } from '../src/features/household-reasoning/index.js';
 
 // Member resolver (T3.1): pure, synthetic household only (family-eval-v1: Ravi Verma self, Asha spouse, Kabir son, Sunita mother).
@@ -132,7 +133,7 @@ test('hostile input is safe: non-string message, no members, regex characters in
 });
 
 test('V08 sweep: the resolver fires on none of the ground-truth questions', t => {
-  const path = process.env.V08_GT || new URL('../scripts/live-run/v08-ground-truth.json', import.meta.url).pathname;
+  const path = process.env.V08_GT || fileURLToPath(new URL('../scripts/live-run/v08-ground-truth.json', import.meta.url));
   if (!existsSync(path)) { t.skip('v08-ground-truth.json is gitignored and absent here; set V08_GT to run the sweep'); return; }
   const questions = JSON.parse(readFileSync(path, 'utf8')).map(item => item.question);
   assert.equal(questions.length, 504);
