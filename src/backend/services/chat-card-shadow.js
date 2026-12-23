@@ -24,7 +24,7 @@ export function beginCardShadow({ env, message } = {}) {
   if (!cardShadowEnabled(env)) return null;
   const startedMs = Date.now();
   try {
-    return { startedMs, filled: fillQuestionForm(message) };
+    return { startedMs, filled: fillQuestionForm(message, { env }) };
   } catch {
     return { startedMs, filled: null };
   }

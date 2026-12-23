@@ -383,6 +383,134 @@ export const WAIT_CONDITION_BY_PHRASE = deepFreeze({
   tonsils: 'tonsil',
 });
 
+// ---- Word coverage (EB-A2c): flag-gated closed additions, read only when QUESTION_FORM_WORD_COVERAGE_ENABLED is exactly 'true' ----
+// WHY a second table and not longer base lists: with the flag off every input must give the byte-identical result it gives today, and the
+// drift tests pin the base lists. Each addition below is a whole closed phrase. A context word ("before", "after", "paid", "section") only
+// appears inside a phrase that also names its topic or its payer, never as a free filler word. Every topic phrase here must match its
+// chat-intent.js TOPIC_RULES regex on its own (the same drift check as TOPIC_PHRASES), so no topic rule changes.
+
+export const WORD_COVERAGE_FLAG = 'QUESTION_FORM_WORD_COVERAGE_ENABLED';
+export const wordCoverageEnabled = env => env?.[WORD_COVERAGE_FLAG] === 'true';
+
+// Extra topic phrases per topic rule (each must match its rule regex alone).
+export const COVERAGE_TOPIC_PHRASES = deepFreeze({
+  pre_post: [
+    'tests before admission', 'medicines before admission', 'tests after discharge', 'medicines after discharge',
+  ],
+  initial: [
+    'first waiting period', 'first waiting', 'covered immediately after buying',
+    'initial waiting period after the policy starts', 'initial waiting period after policy starts',
+    'initial waiting period after the policy start', 'initial waiting period after buying',
+  ],
+  waiting: [
+    'waiting periods section', 'waiting period section', 'list all the waiting periods', 'list all waiting periods',
+    'list the waiting periods', 'all the waiting periods',
+  ],
+  specific: [
+    'tonsillectomy',
+  ],
+  restoration: [
+    'restored after a claim', 'restore after a claim', 'reinstated after a claim',
+  ],
+  period: [
+    'policy year start', 'policy year starts', 'policy year begin', 'policy year begins', 'till when am i covered',
+    'until when am i covered', 'till when are we covered', 'until when are we covered',
+  ],
+  grace: [
+    'grace period for renewal', 'grace period at renewal', 'grace period on renewal', 'renewal grace period',
+  ],
+});
+
+// Phrases that name both grace and renewal: the renewal words name which grace period, so the period rule adds no keys (one closed list).
+export const COVERAGE_YIELD_PHRASES = deepFreeze({
+  'grace period for renewal': 'period', 'grace period at renewal': 'period', 'grace period on renewal': 'period',
+  'renewal grace period': 'period',
+});
+
+// Extra ask cues. is_covered: passive "paid" and "does the policy pay" name the insurer as payer (never "do I pay", which is out-of-pocket).
+export const COVERAGE_ASK_CUES = deepFreeze({
+  is_covered: [
+    'expenses paid', 'expense paid', 'charges paid', 'costs paid', 'is paid', 'are paid', 'paid by the policy',
+    'paid by this policy', 'paid by my policy', 'paid by the plan', 'paid by my plan', 'paid by the insurer',
+    'does the policy pay', 'does my policy pay', 'does the plan pay', 'does my plan pay', 'will the policy pay',
+    'will my policy pay', 'does the insurer pay', 'will the insurer pay',
+  ],
+  how_much: [
+    'kitne din', 'kitne dino',
+  ],
+  waiting: [
+    'how many months', 'how many years', 'kitne mahine', 'kitne saal',
+  ],
+  process: [
+    'how soon must i', 'how soon should i', 'how soon do i', 'within how many days must i', 'within how many days should i',
+    'within how many days do i',
+  ],
+});
+
+// Waiting cues that already carry "until it is covered": an is_covered cue in the same message is part of the same ask, not a second ask.
+export const COVERAGE_WAIT_COVER_CUES = deepFreeze([
+  'how long before', 'wait before', 'kab cover hoga', 'kab cover hogi', 'kab se cover hoga', 'kab se cover hogi',
+]);
+
+// A waiting cue that only asks for a length ("how long"), read on these rules as the rule's own length ask.
+export const COVERAGE_DURATION_CUES = deepFreeze(['how long']);
+export const COVERAGE_DURATION_ASKS = deepFreeze({
+  pre_post: 'how_much', grace: 'process', free_look: 'process', submit: 'process', intimation: 'process',
+});
+
+// One-rule messages whose cues are exactly how_much and is_covered read as how_much ("how many days ... are covered") on a rule that maps
+// both to themselves. Computed from RULE_ASKS so a rule whose is_covered means something else (copay, cashless) never merges.
+export const COVERAGE_MERGE_RULES = deepFreeze(Object.keys(RULE_ASKS).filter(rule => RULE_ASKS[rule].cues.how_much === 'how_much' && RULE_ASKS[rule].cues.is_covered === 'is_covered'));
+
+// A default ask for a rule whose base default is null. blockedBy: topic phrases naming a state, not the benefit ("is my sum insured
+// exhausted"); blockedWords: words that turn it into a question about what already happened ("was my sum insured restored"), which is a
+// claim-status question, not a benefit question.
+export const COVERAGE_DEFAULT_ASKS = deepFreeze({
+  restoration: {
+    // "policy", "plan" and their plurals turn the ask into reviving or recharging a lapsed policy ("restore my policy benefits").
+    // "can" does the same unless the message names the sum insured ("can the sum insured be reinstated" is a benefit question).
+    ask: 'is_covered', blockedBy: ['exhausted'], blockedWords: ['was', 'were', 'has', 'have', 'had', 'been', 'did', 'policy', 'plan', 'policies', 'plans'],
+    blockedWithoutSumInsured: ['can'],
+    // The default needs the benefit named: "restore my policy" or "reinstate my policy" means reviving a lapsed policy, not the benefit.
+    anchors: ['sum insured', 'benefit', 'benefits'],
+  },
+});
+
+// A payer cue (COVERAGE_ASK_CUES.is_covered) next to one of these words asks whether a past bill was paid: a claim-status question, never
+// a cover question, so the form stays incomplete.
+export const COVERAGE_PAYER_PAST_WORDS = deepFreeze(['was', 'were', 'has', 'have', 'had', 'been', 'did']);
+
+// Phrases that read one rule on their own and so drop any named condition (a PED or specific wait, the policy end date): they complete
+// only when the message names no item.
+export const COVERAGE_NO_ITEM_PHRASES = deepFreeze([
+  'covered immediately after buying', 'policy year start', 'policy year starts', 'policy year begin', 'policy year begins',
+  'till when am i covered', 'until when am i covered', 'till when are we covered', 'until when are we covered',
+]);
+
+// Bare passive payer cues: next to a possessive they name the person's own bill, which is a claim-status ask.
+export const COVERAGE_BARE_PAYER_PHRASES = deepFreeze(['expenses paid', 'expense paid', 'charges paid', 'costs paid', 'is paid', 'are paid']);
+export const COVERAGE_POSSESSIVE_WORDS = deepFreeze(['my', 'our', 'mera', 'meri', 'mere', 'hamara', 'hamari', 'hamare']);
+
+// Fillers that need a guard: "i mean" takes back an earlier ask, so two kept rules cannot be read; "claim documents" and "claim papers"
+// ask for a document list, read only on the claim-process rules; the claims phrases point at claim history when the verb is past tense.
+export const COVERAGE_CORRECTION_FILLERS = deepFreeze(['i mean']);
+export const COVERAGE_DOCUMENT_FILLERS = deepFreeze(['claim documents', 'claim papers']);
+export const COVERAGE_DOCUMENT_RULES = deepFreeze(['submit', 'intimation']);
+export const COVERAGE_CLAIMS_FILLERS = deepFreeze(['to my claims', 'to our claims', 'on my claims', 'on our claims']);
+
+// Extra words and phrases that carry no meaning for the form.
+export const COVERAGE_FILLER_PHRASES = deepFreeze([
+  'i mean', 'is there one', 'inpatient', 'in-patient', 'inpatient care', 'in-patient care', 'inpatient treatment',
+  'in-patient treatment', 'claim documents', 'claim papers', 'to my claims', 'to our claims', 'on my claims', 'on our claims',
+  'policy wording', 'summarise', 'summarize', 'illnesses', 'bimari', 'beemari',
+]);
+
+// Extra item phrases (category values of ITEM_PHRASES) and wait conditions.
+export const COVERAGE_ITEM_PHRASES = deepFreeze({ childbirth: 'maternity', tonsillectomy: 'other' });
+// An item phrase that completes only when this rule is kept ("ICU for childbirth" would carry a maternity item with no maternity term).
+export const COVERAGE_ITEM_NEEDS_RULE = deepFreeze({ childbirth: 'maternity' });
+export const COVERAGE_WAIT_CONDITION_BY_PHRASE = deepFreeze({ tonsillectomy: 'tonsil' });
+
 // ---- Signals: always computed from the person's own message, on every result, complete or not ----
 
 const FULL_ASK_EXTRA = /\b100\s*(?:%|percent\b)|\bhundred\s+percent\b|\bin\s+full\b/i;
@@ -429,31 +557,66 @@ const ERROR_SIGNALS = Object.freeze({ negation: true, full_ask: true, amount_nam
 
 // ---- Phrase table: closed phrase -> tags ----
 
-const TABLE = new Map();
-const addPhrase = (phrase, tag) => {
-  const key = phrase.toLowerCase();
-  if (!TABLE.has(key)) TABLE.set(key, []);
-  TABLE.get(key).push(tag);
-};
-for (const list of Object.values(TOPIC_PHRASES)) for (const phrase of list) addPhrase(phrase, { kind: 'topicword' });
-for (const [ask, list] of Object.entries(ASK_CUES)) for (const phrase of list) addPhrase(phrase, { kind: 'ask', ask });
-for (const phrase of NEGATION_WORDS) addPhrase(phrase, { kind: 'negation' });
-for (const phrase of FILLER_WORDS) addPhrase(phrase, { kind: 'filler' });
-for (const phrase of FULL_ASK_WORDS) addPhrase(phrase, { kind: 'full_ask' });
-addPhrase('in full', { kind: 'full_ask' });
-for (const [relation, list] of Object.entries(RELATION_WORDS)) for (const phrase of list) addPhrase(phrase, { kind: 'member', rel: relation });
-for (const phrase of MULTI_MEMBER_WORDS) addPhrase(phrase, { kind: 'member_multi' });
-for (const phrase of SELF_PHRASES) addPhrase(phrase, { kind: 'member', rel: 'self' });
-for (const phrase of ALL_MEMBER_PHRASES) addPhrase(phrase, { kind: 'member_all' });
-for (const phrase of OTHER_PERSON_WORDS) addPhrase(phrase, { kind: 'other_person', text: phrase });
-for (const phrase of ADDRESS_WORDS) addPhrase(phrase, { kind: 'address' });
-for (const phrase of HOLDING_ALL_PHRASES) addPhrase(phrase, { kind: 'holding_all' });
-for (const phrase of HOLDING_NAMED_WORDS) addPhrase(phrase, { kind: 'holding_named' });
-for (const [setting, list] of Object.entries(SETTING_PHRASES)) for (const phrase of list) addPhrase(phrase, { kind: 'setting', setting });
-for (const [phrase, category] of Object.entries(ITEM_PHRASES)) addPhrase(phrase, { kind: 'item', category, text: phrase });
-// Topic tags come from the product's own rules: a phrase carries every rule whose regex matches the phrase text alone.
-for (const [phrase, list] of TABLE) TOPIC_RULES.forEach((rule, index) => { if (rule.pattern.test(phrase)) list.push({ kind: 'topic', rule: RULE_NAMES[index] }); });
-const MAX_PHRASE_WORDS = Math.max(...[...TABLE.keys()].map(phrase => phrase.split(' ').length));
+// The base table and the word-coverage table are built by the same steps; the coverage table adds the COVERAGE_* lists before the topic
+// tags are attached, so its topic tags also come only from the product's own rules.
+function buildTable(coverage) {
+  const table = new Map();
+  const addPhrase = (phrase, tag) => {
+    const key = phrase.toLowerCase();
+    if (!table.has(key)) table.set(key, []);
+    table.get(key).push(tag);
+  };
+  const topicTag = phrase => (coverage ? { kind: 'topicword', text: phrase, ...(COVERAGE_NO_ITEM_PHRASES.includes(phrase) ? { noItem: true } : {}) } : { kind: 'topicword' });
+  for (const list of Object.values(TOPIC_PHRASES)) for (const phrase of list) addPhrase(phrase, topicTag(phrase));
+  for (const [ask, list] of Object.entries(ASK_CUES)) {
+    for (const phrase of list) addPhrase(phrase, coverage && COVERAGE_DURATION_CUES.includes(phrase) ? { kind: 'ask', ask, duration: true } : { kind: 'ask', ask });
+  }
+  for (const phrase of NEGATION_WORDS) addPhrase(phrase, { kind: 'negation' });
+  for (const phrase of FILLER_WORDS) addPhrase(phrase, { kind: 'filler' });
+  for (const phrase of FULL_ASK_WORDS) addPhrase(phrase, { kind: 'full_ask' });
+  addPhrase('in full', { kind: 'full_ask' });
+  for (const [relation, list] of Object.entries(RELATION_WORDS)) for (const phrase of list) addPhrase(phrase, { kind: 'member', rel: relation });
+  for (const phrase of MULTI_MEMBER_WORDS) addPhrase(phrase, { kind: 'member_multi' });
+  for (const phrase of SELF_PHRASES) addPhrase(phrase, { kind: 'member', rel: 'self' });
+  for (const phrase of ALL_MEMBER_PHRASES) addPhrase(phrase, { kind: 'member_all' });
+  for (const phrase of OTHER_PERSON_WORDS) addPhrase(phrase, { kind: 'other_person', text: phrase });
+  for (const phrase of ADDRESS_WORDS) addPhrase(phrase, { kind: 'address' });
+  for (const phrase of HOLDING_ALL_PHRASES) addPhrase(phrase, { kind: 'holding_all' });
+  for (const phrase of HOLDING_NAMED_WORDS) addPhrase(phrase, { kind: 'holding_named' });
+  for (const [setting, list] of Object.entries(SETTING_PHRASES)) for (const phrase of list) addPhrase(phrase, { kind: 'setting', setting });
+  for (const [phrase, category] of Object.entries(ITEM_PHRASES)) addPhrase(phrase, { kind: 'item', category, text: phrase });
+  if (coverage) {
+    // A coverage phrase holding the word "waiting" also carries the waiting ask, as the base phrase "waiting period" does, so a second
+    // topic in the same message still meets a waiting ask ("what is in the waiting periods section and is maternity covered" stays two asks).
+    for (const list of Object.values(COVERAGE_TOPIC_PHRASES)) {
+      for (const phrase of list) {
+        addPhrase(phrase, topicTag(phrase));
+        if (phrase.split(' ').includes('waiting')) addPhrase(phrase, { kind: 'ask', ask: 'waiting' });
+      }
+    }
+    for (const [phrase, rule] of Object.entries(COVERAGE_YIELD_PHRASES)) addPhrase(phrase, { kind: 'yield', rule });
+    for (const [ask, list] of Object.entries(COVERAGE_ASK_CUES)) for (const phrase of list) addPhrase(phrase, ask === 'is_covered' ? { kind: 'ask', ask, payer: true, ...(COVERAGE_BARE_PAYER_PHRASES.includes(phrase) ? { bare: true } : {}) } : { kind: 'ask', ask });
+    for (const phrase of COVERAGE_WAIT_COVER_CUES) addPhrase(phrase, { kind: 'ask', ask: 'waiting', absorbsCover: true });
+    for (const phrase of COVERAGE_FILLER_PHRASES) {
+      addPhrase(phrase, {
+        kind: 'filler',
+        ...(COVERAGE_CORRECTION_FILLERS.includes(phrase) ? { correction: true } : {}),
+        ...(COVERAGE_DOCUMENT_FILLERS.includes(phrase) ? { documents: true } : {}),
+        ...(COVERAGE_CLAIMS_FILLERS.includes(phrase) ? { claims: true } : {}),
+      });
+    }
+    for (const [phrase, category] of Object.entries(COVERAGE_ITEM_PHRASES)) addPhrase(phrase, { kind: 'item', category, text: phrase });
+  }
+  // Topic tags come from the product's own rules: a phrase carries every rule whose regex matches the phrase text alone.
+  for (const [phrase, list] of table) TOPIC_RULES.forEach((rule, index) => { if (rule.pattern.test(phrase)) list.push({ kind: 'topic', rule: RULE_NAMES[index] }); });
+  return { table, maxWords: Math.max(...[...table.keys()].map(phrase => phrase.split(' ').length)) };
+}
+
+const BASE_TABLE = buildTable(false);
+const COVERAGE_TABLE = buildTable(true);
+const TABLE = BASE_TABLE.table;
+const MAX_PHRASE_WORDS = BASE_TABLE.maxWords;
+const WAIT_CONDITIONS_COVERAGE = Object.freeze({ ...WAIT_CONDITION_BY_PHRASE, ...COVERAGE_WAIT_CONDITION_BY_PHRASE });
 
 const SUBLIMIT_CATEGORY_BY_PHRASE = Object.fromEntries(Object.entries(SUBLIMIT_WORD_TO_CATEGORY).map(([word, category]) => [word.replace(/_/g, ' '), category]));
 
@@ -474,14 +637,14 @@ const publish = (filled, path, extra = {}) => Object.freeze({ form: filled.form,
 
 // Greedy longest-match over the phrase table starting at word i. A possessive ("wife's") counts as its base when the base is a closed phrase;
 // otherwise it is a name or an unknown owner, which the other-person check reads.
-function matchAt(words, index) {
-  for (let size = Math.min(MAX_PHRASE_WORDS, words.length - index); size >= 1; size -= 1) {
+function matchAt(words, index, tab = BASE_TABLE) {
+  for (let size = Math.min(tab.maxWords, words.length - index); size >= 1; size -= 1) {
     const phrase = words.slice(index, index + size).join(' ');
-    if (TABLE.has(phrase)) return { size, list: TABLE.get(phrase), possessiveOther: false };
+    if (tab.table.has(phrase)) return { size, list: tab.table.get(phrase), possessiveOther: false };
   }
   if (/'s$|s'$/.test(words[index])) {
     const base = words[index].replace(/'s$|'$/, '');
-    if (TABLE.has(base)) return { size: 1, list: TABLE.get(base), possessiveOther: false };
+    if (tab.table.has(base)) return { size: 1, list: tab.table.get(base), possessiveOther: false };
     return { size: 0, list: null, possessiveOther: true };
   }
   return { size: 0, list: null, possessiveOther: false };
@@ -514,14 +677,23 @@ const familiesOfRule = rule => {
 };
 const termFamilyOfKey = key => Object.entries(TERM_FAMILIES).find(([, keys]) => keys.includes(key))?.[0] ?? null;
 
-function resolveWaitKey(itemPhrases) {
-  const conditions = [...new Set(itemPhrases.map(phrase => WAIT_CONDITION_BY_PHRASE[phrase]).filter(Boolean))];
+function resolveWaitKey(itemPhrases, conditionsByPhrase = WAIT_CONDITION_BY_PHRASE) {
+  const conditions = [...new Set(itemPhrases.map(phrase => conditionsByPhrase[phrase]).filter(Boolean))];
   return conditions.length === 1 ? `wait.specific.${conditions[0]}` : 'wait.specific';
+}
+
+// The cue asks one rule reads (word coverage only): a duration cue on a COVERAGE_DURATION_ASKS rule reads as that rule's length ask.
+function coverageRuleCues(rule, cueTags) {
+  const durationAsk = COVERAGE_DURATION_ASKS[rule];
+  const waitingTags = cueTags.filter(tag => tag.ask === 'waiting');
+  const durationOnly = durationAsk && waitingTags.length > 0 && waitingTags.every(tag => tag.duration === true);
+  return new Set(cueTags.map(tag => (durationOnly && tag.ask === 'waiting' ? { mapped: durationAsk } : tag.ask)).map(cue => (typeof cue === 'string' ? cue : `=${cue.mapped}`)));
 }
 
 // ---- Code fill ----
 
-function codeFill(message) {
+function codeFill(message, coverage = false) {
+  const tab = coverage ? COVERAGE_TABLE : BASE_TABLE;
   const text = String(message ?? '').normalize('NFKC').trim();
   const signals = signalsOf(message);
   if (text === '') return incomplete(signals, 'empty');
@@ -532,40 +704,81 @@ function codeFill(message) {
   if (text.includes('\u20b9')) return incomplete(signals, 'unaccounted_word');
   const words = tokens(text);
   const tags = [];
+  const hitLists = [];
   for (let index = 0; index < words.length;) {
-    const hit = matchAt(words, index);
+    const hit = matchAt(words, index, tab);
     if (!hit.list) return incomplete(signals, hit.possessiveOther ? 'other_person' : 'unaccounted_word');
     tags.push(...hit.list);
+    hitLists.push(hit.list);
     index += hit.size;
   }
   if (tags.some(tag => tag.kind === 'other_person')) return incomplete(signals, 'other_person');
   // The topic rules are substring regexes, so "environmental" would hit /mental/. The rules hit by the whole message must equal the rules
   // the accounted phrases carry; any extra or missing rule means a word was read through a topic it does not name.
   const lower = text.toLowerCase();
-  const { hitIndexes, kept } = keptTopics(lower);
+  const { hitIndexes, kept: keptRules } = keptTopics(lower);
   const hitNames = new Set(hitIndexes.map(index => RULE_NAMES[index]));
   const phraseRules = new Set(tags.filter(tag => tag.kind === 'topic').map(tag => tag.rule));
   if (hitNames.size !== phraseRules.size || [...hitNames].some(name => !phraseRules.has(name))) return incomplete(signals, 'topic_mismatch');
   if (hitNames.size === 0) return incomplete(signals, 'no_topic');
-  const cues = new Set(tags.filter(tag => tag.kind === 'ask').map(tag => tag.ask));
+  // Word coverage: a closed yield phrase ("grace period for renewal") names which rule adds no keys.
+  // The yield holds only when every word that reads the rule sits inside a yield phrase: a second period word ("when does the policy
+  // expire") is a real period ask the yield must not drop.
+  const yielded = new Set(tags.filter(tag => tag.kind === 'yield').map(tag => tag.rule));
+  for (const rule of [...yielded]) {
+    const loose = hitLists.some(list => !list.some(tag => tag.kind === 'yield' && tag.rule === rule) && list.some(tag => tag.kind === 'topic' && tag.rule === rule));
+    if (loose) yielded.delete(rule);
+  }
+  const kept = coverage ? keptRules.filter(rule => !yielded.has(rule)) : keptRules;
+  let cueTags = tags.filter(tag => tag.kind === 'ask');
+  // Word coverage: a payer phrase in a past-tense question asks about a bill already paid (claim status).
+  // A claims filler ("on my claims") is the same claim-history ask when the verb is past tense.
+  if (coverage && (cueTags.some(tag => tag.payer) || tags.some(tag => tag.claims)) && COVERAGE_PAYER_PAST_WORDS.some(word => words.includes(word))) return incomplete(signals, 'unaccounted_word');
+  // A bare passive payer cue next to a possessive names the person's own bill.
+  if (coverage && cueTags.some(tag => tag.bare) && COVERAGE_POSSESSIVE_WORDS.some(word => words.includes(word))) return incomplete(signals, 'unaccounted_word');
+  // Word coverage: "how long before X is covered" is one waiting ask; its is_covered word is part of it. Each absorbing cue takes at most
+  // one is_covered cue, so a second "is X covered" ask stays and gives two asks as base does.
+  if (coverage) {
+    let absorbable = cueTags.filter(tag => tag.absorbsCover).length;
+    cueTags = cueTags.filter(tag => {
+      if (tag.ask === 'is_covered' && absorbable > 0) { absorbable -= 1; return false; }
+      return true;
+    });
+  }
+  if (coverage && tags.some(tag => tag.correction) && kept.length > 1) return incomplete(signals, 'two_asks');
+  if (coverage && tags.some(tag => tag.documents) && !kept.every(rule => COVERAGE_DOCUMENT_RULES.includes(rule))) return incomplete(signals, 'ask_incompatible');
+  const cues = new Set(cueTags.map(tag => tag.ask));
   const items = [...new Map(tags.filter(tag => tag.kind === 'item').map(tag => [tag.category, tag])).values()];
   if (items.length > 1) return incomplete(signals, 'item_multi');
   const itemTag = items[0] ?? null;
   const itemPhrases = tags.filter(tag => tag.kind === 'item').map(tag => tag.text);
+  if (coverage && itemTag && itemTag.category !== 'none' && tags.some(tag => tag.noItem)) return incomplete(signals, 'scope_unresolved');
+  if (coverage && itemPhrases.some(phrase => COVERAGE_ITEM_NEEDS_RULE[phrase] && !kept.includes(COVERAGE_ITEM_NEEDS_RULE[phrase]))) return incomplete(signals, 'scope_unresolved');
+  const topicWords = new Set(tags.filter(tag => tag.kind === 'topicword' && tag.text).map(tag => tag.text));
   let ask = null;
   const families = [];
   for (const rule of kept) {
     const spec = RULE_ASKS[rule];
     if (spec.low) return incomplete(signals, spec.low);
     let ruleAsk;
-    if (cues.size === 0) {
+    const ruleCues = coverage ? coverageRuleCues(rule, cueTags) : cues;
+    if (ruleCues.size === 0) {
       ruleAsk = spec.def;
+      const extra = coverage ? COVERAGE_DEFAULT_ASKS[rule] : undefined;
+      if (!ruleAsk && extra && !extra.blockedBy.some(phrase => topicWords.has(phrase)) && !extra.blockedWords.some(word => words.includes(word))
+        && !(extra.blockedWithoutSumInsured.some(word => words.includes(word)) && !` ${words.join(' ')} `.includes(' sum insured '))
+        && extra.anchors.some(anchor => ` ${words.join(' ')} `.includes(` ${anchor} `))) ruleAsk = extra.ask;
       if (!ruleAsk) return incomplete(signals, 'no_ask');
     } else {
       const mapped = new Set();
-      for (const cue of cues) {
+      for (const cue of ruleCues) {
+        if (cue.startsWith('=')) { mapped.add(cue.slice(1)); continue; }
         if (!Object.hasOwn(spec.cues, cue)) return incomplete(signals, 'ask_incompatible');
         mapped.add(spec.cues[cue]);
+      }
+      // Word coverage: one rule, cues exactly how_much and is_covered, on a rule mapping both to themselves -> how_much.
+      if (coverage && !signals.negation && mapped.size === 2 && mapped.has('how_much') && mapped.has('is_covered') && kept.length === 1 && COVERAGE_MERGE_RULES.includes(rule)) {
+        mapped.delete('is_covered');
       }
       if (mapped.size > 1) return incomplete(signals, 'two_asks');
       [ruleAsk] = mapped;
@@ -573,6 +786,7 @@ function codeFill(message) {
     if (ask && ask !== ruleAsk) return incomplete(signals, 'two_asks');
     ask = ruleAsk;
     const ruleFamilies = spec.familyByAsk ? spec.familyByAsk[ruleAsk] : familiesOfRule(rule);
+    if (coverage && !ruleFamilies) return incomplete(signals, 'ask_incompatible');
     for (const family of ruleFamilies) if (!families.includes(family)) families.push(family);
   }
   const holdingFamilies = families.filter(family => family === 'holding');
@@ -581,7 +795,7 @@ function codeFill(message) {
   for (const family of families) {
     if (family === 'holding') continue;
     if (family === 'wait.specific') {
-      termKeys.push(resolveWaitKey(itemPhrases));
+      termKeys.push(coverage ? resolveWaitKey(itemPhrases, WAIT_CONDITIONS_COVERAGE) : resolveWaitKey(itemPhrases));
     } else if (family === 'sublimit') {
       const categories = [...new Set(itemPhrases.map(phrase => SUBLIMIT_CATEGORY_BY_PHRASE[phrase]).filter(Boolean))];
       if (categories.length !== 1) return incomplete(signals, 'scope_unresolved');
@@ -640,8 +854,10 @@ function ownAskCues(message) {
   return own;
 }
 
-function fillQuestionFormUnguarded(message) {
-  const first = codeFill(message);
+function fillQuestionFormUnguarded(message, coverage = false) {
+  // Word coverage widens only this first code read. The other-person scan, the bank rescue (its canonical read and the own-cue scan) and
+  // the model hint reader stay on the base table, so every rescue keeps its current guard.
+  const first = codeFill(message, coverage);
   // The pre-checks decide the result; a message that is empty, too long, non-ASCII or a placeholder is never scanned or looked up.
   if (PRE_CHECK_REASONS.has(first.reason)) return publish(first, 'code');
   // Another person's words anywhere in the message (accounted or not, any path) make the form incomplete, and the bank never rescues it.
@@ -676,12 +892,12 @@ function fillQuestionFormUnguarded(message) {
 }
 
 /**
- * Code fill. Returns { form, reason, path } (plus `bank` on a question-bank result). reason is null exactly when the form is complete.
+ * Code fill (word coverage on only when options.env.QUESTION_FORM_WORD_COVERAGE_ENABLED is exactly "true"). Returns { form, reason, path } (plus `bank` on a question-bank result). reason is null exactly when the form is complete.
  * Never throws: an internal error returns the incomplete form with reason 'error' and every signal true.
  */
-export function fillQuestionForm(message) {
+export function fillQuestionForm(message, options = {}) {
   try {
-    return fillQuestionFormUnguarded(message);
+    return fillQuestionFormUnguarded(message, wordCoverageEnabled(options?.env));
   } catch {
     return publish(incomplete(ERROR_SIGNALS, 'error'), 'code');
   }
