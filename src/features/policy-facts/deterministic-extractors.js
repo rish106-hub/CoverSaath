@@ -62,6 +62,14 @@ const SPECS = Object.freeze([
   { factType: 'member_count', label: i(`^(?:number\\s+of\\s+(?:insured\\s+)?members|no\\.?\\s+of\\s+(?:lives|members|insured)|members\\s+(?:insured|covered))$`) },
 ]);
 
+// A5a rule A: a definition sentence is not a schedule value. A cue anywhere in the value text (rest) refuses the pair.
+const DEFINITION_TEXT = /(?:m|rn)ea(?:n|m|rn)s|m\s+e\s+a\s+n\s+s|(?<![\p{L}])(?:(?:m|rn)ea[nm](?:t|ing)?|defined\s+as|denot(?:e|es|ed|ing)|refers\s+to|construed|connot(?:e|es)|signif(?:y|ies)|matlab|arth\s+ha?i|ya+ni|arthat)(?![\p{L}])|मतलब|अर्थ|अभिप्राय|तात्पर्य|परिभाषा/iu;
+// A value cell that opens like a definition sentence ("i.e. ...", "that is ...", "is a ...", "shall be the ...").
+const DEFINITION_LEAD = /^\s*(?:i\.?\s?e\.?|that\s+is|(?:is|are|shall\s+be)\s+(?:a|an|the))(?![\p{L}])/iu;
+// A duration cell that opens with "a/an/the ... period" restates the term ("a period up to 36 months", "the specified period of 30 days").
+const PERIOD_LEAD = /^\s*(?:a|an|the)\s+(?:[\p{L}-]+\s+){0,2}period(?![\p{L}])/iu;
+// A waiting period printed as a bound before a duration ("up to 36 months") is the regulator ceiling, not this policy's period.
+const WAITING_BOUND = /(?<![\p{L}])(?:up\s*-?\s*to|upto|max(?:imum)?|not\s+exceeding)\s*(?:of\s+)?\d{1,3}\s*(?:months?|years?|yrs?|days?)(?![\p{L}])/iu;
 const MAX_LIMIT_TEXT = 60;
 const slug = text => text.toLowerCase().normalize('NFC').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
 
@@ -182,6 +190,7 @@ function readPair({ pair, base, add }) {
       const labelMatch = spec.label.exec(labelText(split.label));
       if (!labelMatch) continue;
       const { rest } = split;
+      if ((spec.factType !== 'seller_name' && (DEFINITION_TEXT.test(rest) || DEFINITION_LEAD.test(rest))) || (FACT_TYPES[spec.factType]?.parse === 'duration' && PERIOD_LEAD.test(rest)) || (spec.factType.startsWith('waiting_') && WAITING_BOUND.test(rest))) continue;
       if (spec.factType === 'ncb_table') {
         const table = parseNcbTiers(rest);
         if (table) {

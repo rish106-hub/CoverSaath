@@ -289,15 +289,24 @@ export function toStorage(valueType, value) {
 
 // ---- compound normalisers used by the extractors ----
 
+const NCB_PERCENT = String.raw`\d{1,3}(?:\.\d{1,2})?\s*(?:%|per\s?cent(?![a-z]))`;
+const NCB_SEP = String.raw`\s*(?:[,;|/&]|and(?![a-z]))\s*`;
+const NCB_YEAR = String.raw`(?:year|yr)\s*\d{1,2}(?:\s*[:\-]\s*|\s+)${NCB_PERCENT}`;
+// A5a rule B: the whole value is a plain percent list or a labelled year list, nothing else (no cap, rate or other word).
+const NCB_PLAIN = new RegExp(`^\\s*${NCB_PERCENT}(?:${NCB_SEP}${NCB_PERCENT})+\\s*\\.?\\s*$`, 'i');
+const NCB_LABELLED = new RegExp(`^\\s*${NCB_YEAR}(?:(?:${NCB_SEP}|\\s+)${NCB_YEAR})*\\s*\\.?\\s*$`, 'i');
+
 /**
  * A no-claim bonus table: "10%, 20%, 30%" (years 1..n) or "Year 1: 10%, Year 2: 20%". Returns { tiers: [{ year, bp }], maxBp } or null.
- * Refuses a table with a repeated year, more than 20 tiers, or fewer than one tier.
+ * Refuses any other word in the value and a plain list that is not k x first. Refuses a table with a repeated year, more than 20 tiers, or fewer than one tier.
  */
 export function parseNcbTiers(text) {
   const source = bounded(text);
-  const labelled = [...source.matchAll(/\b(?:year|yr)\s*(\d{1,2})\s*[:\-]?\s*(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent\b|per cent\b)/gi)]
+  const labelled = [...source.matchAll(/\b(?:year|yr)\s*(\d{1,2})(?:\s*[:\-]\s*|\s+)(\d{1,3}(?:\.\d{1,2})?)\s*(?:%|percent\b|per cent\b)/gi)]
     .map(match => ({ year: Number(match[1]), bp: Math.round(Number(match[2]) * 100) }));
   const percents = valuesIn('percent', source).map(value => value.bp);
+  if (labelled.length > 0 ? !NCB_LABELLED.test(source) : !NCB_PLAIN.test(source)) return null;
+  if (labelled.length === 0 && percents.some((bp, index) => bp !== percents[0] * (index + 1))) return null;
   const tiers = labelled.length > 0 ? labelled : percents.map((bp, index) => ({ year: index + 1, bp }));
   if (tiers.length < 1 || tiers.length > 20) return null;
   if (new Set(tiers.map(tier => tier.year)).size !== tiers.length) return null;
