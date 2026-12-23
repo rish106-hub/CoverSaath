@@ -40,7 +40,7 @@ Engine-backed (build the record, run decide, build a two-column card; second col
 | R2-06 | "Is ambulance covered in full?" + confirmed 300000 | not_read / limit_vs_amount |
 | R2-07 | confirmed `day_care_covered` true | not_read / no_limit_found |
 | R2-08 | confirmed 300000 plus reviewed term 500000 | not_read / no_limit_found |
-| R2-09 | second column (no facts) of any card above | not_read / no_limit_found |
+| R2-09 | second column (no facts) of any card above | not_read / no_text (L4: every term source none) |
 | R2-10 | single mode card (one holding, R2-01 input) | rows length 1, row id covered_excluded |
 Forged results (direct call of `limitCellFromDecide`, base = R2-01 result, one field changed):
 | Id | Change | Expected |
