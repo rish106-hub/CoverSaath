@@ -39,6 +39,13 @@ export const WORDING_UNAVAILABLE_TEXT = "I can't reach your insurer's wording fo
 
 // FOR LEGAL REVIEW: fixed not-found wording. Never interpolates user text (W4). The card offers the fixed follow-up action.
 export const NOT_FOUND_TEXT = "This isn't in your documents or the insurer's wording.";
+// FOR LEGAL REVIEW: shown instead of the not-found line when the plan's insurer wording was never read (the FSS handoff ended without a match).
+// No "yet": a final handoff may never change. Never interpolates user text (W4).
+export const WORDING_NOT_READ_TEXT = "This isn't in your policy documents, and your insurer's policy wording for this plan has not been read, so I can't say what it says about this. Your insurer's policy wording would settle it.";
+// FOR LEGAL REVIEW: named variant of WORDING_NOT_READ_TEXT; `names` are code-owned topic names only.
+export function wordingNotReadNamed(names) {
+  return `I could not find ${names} in your policy documents. Your insurer's policy wording for this plan has not been read, so I can't say what it says about this. Your insurer's policy wording would settle it.`;
+}
 // #701: shown when the model provider failed (quota, server error, timeout, network); never the not-found text.
 export const PROVIDER_UNAVAILABLE_TEXT = "I can't answer this right now because the answer service is not responding. Please try again in a few minutes.";
 
@@ -48,7 +55,7 @@ export const PROVIDER_UNAVAILABLE_TEXT = "I can't answer this right now because 
  * Resolves { text, usedFacts, status, shownConflictKeys } with status evidence_found | unknown. `shownConflictKeys` are the keys whose open
  * conflict the text asks the owner to settle; the caller attaches the choices for them to the card (T3.6c).
  */
-export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, namedKeys = null, question = '', topicPhrase: _ignoredTopicPhrase = '' }) {
+export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], facts, conflictKeys = new Set(), plan = null, clauses = [], searchedClauses = false, awaitingPlan = false, wordingPending = false, wordingUnavailable = false, wordingNotRead = false, missingTopics = [], holdingLines = [], generalWaiting = false, insurerSearched = false, namedKeys = null, question = '', topicPhrase: _ignoredTopicPhrase = '' }) {
   const byKey = new Map();
   for (const fact of facts) if (!byKey.has(fact.factKey)) byKey.set(fact.factKey, fact);
   const lines = [];
@@ -112,8 +119,8 @@ export function buildDeterministicAnswer({ intent, factKeys, primaryKeys = [], f
         // Nothing in the person's documents or the insurer's wording answers: say so plainly. Only code-owned topic names are used, never user words (W4).
         const named = topicList(nameable.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0
-          ? `I could not find ${named.join(' or ')} in your documents or the insurer's wording for your plan.`
-          : NOT_FOUND_TEXT);
+          ? (wordingNotRead ? wordingNotReadNamed(named.join(' or ')) : `I could not find ${named.join(' or ')} in your documents or the insurer's wording for your plan.`)
+          : (wordingNotRead ? WORDING_NOT_READ_TEXT : NOT_FOUND_TEXT));
       } else if (searchedClauses) {
         const named = topicList(nameable.slice(0, 2)).filter(name => name !== 'this');
         lines.push(named.length > 0
