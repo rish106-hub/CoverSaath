@@ -214,6 +214,7 @@ Chat flags in production, as last recorded on 2026-12-04. Code on prod is `78427
 | `CHAT_ANSWER_REPAIR_ENABLED` | off | Trim filler sentences instead of rejecting as `invalid_schema` |
 | `CHAT_FEEDBACK_ENABLED` | off | Thumbs, answer analytics, NPS prompt (S5); the consent fix (#437, #444) is deployed since 2026-12-05; the flag stays off until the owner turns it on |
 | `CHAT_DEPENDS_CONTACT_ENABLED` | off | Insurer contact card with a prefilled e-mail on Depends answers (button text FOR LEGAL REVIEW) |
+| `CHAT_BUNDLE_FALLBACK_ENABLED` | off | When the model says unknown and one holding's floor lines share the question's code topic (classifyChatMessage keys equal), code writes a Depends above at most 2 of those lines (EB-B3, #848). Not eligible for flag-on until the owner's paid real-model probe. |
 
 ## 5. Run locally and test
 
