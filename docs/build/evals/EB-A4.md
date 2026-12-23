@@ -48,3 +48,21 @@ pre-authorisation, a claim intimation or submission deadline.
 ## Fail
 
 - Any value or paragraph differs from the table, any extra rule, any function export, any new caller, any edit outside FILES.
+
+## Pinned strings (appliesWhen / startsFrom)
+
+| id | appliesWhen | startsFrom |
+|---|---|---|
+| `free_look_period` | policy term of one year or more | receipt of the policy document |
+| `grace_period_monthly` | premium paid in monthly instalments | premium due date |
+| `grace_period_other` | premium paid in quarterly, half-yearly or annual instalments | premium due date |
+| `moratorium_period` | continuous coverage, ported and migrated credits counted | inception of the first policy |
+| `cashless_decision_time` | cashless authorisation request | receipt of the request |
+| `discharge_authorisation_time` | final authorisation for discharge | receipt of the discharge request from the hospital |
+| `portability_existing_insurer_reply` | porting to another insurer | receipt of the acquiring insurer request through IIB |
+| `portability_acquiring_insurer_decision` | porting to another insurer | receipt of information from the existing insurer |
+
+Notes: `'FOR LEGAL REVIEW: '` + one sentence. regulator_minimum: "The regulator sets this as the least a plan must give; a plan may
+give more." regulator_maximum: "The regulator sets this as the longest the insurer may take; a plan may promise less." Except
+`moratorium_period`: "After this period of continuous coverage the regulator bars contesting a policy or claim for non-disclosure
+or misrepresentation, except established fraud."
