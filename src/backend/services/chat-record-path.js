@@ -11,6 +11,7 @@ import { fillQuestionForm } from '../../features/policy-record/question-form.js'
 import { buildPolicyRecord } from '../../features/policy-record/build-record.js';
 import { decide } from '../../features/policy-record/decide.js';
 import { combineHoldings } from '../../features/policy-record/combine-holdings.js';
+import { openedMemoryFact } from './memory-fact-rows.js';
 
 export const CHAT_RECORD_SHADOW_VERSION = 'shadow/v1';
 export const SHADOW_CAP_MS = 2000;
@@ -64,12 +65,12 @@ class ShadowStop extends Error {
   constructor(recordCode) { super(recordCode); this.recordCode = recordCode; }
 }
 
-async function loadByDefault({ memoryFacts, holdingMemberRepository, householdId, adultId, holdingIds }) {
+export async function loadByDefault({ memoryFacts, holdingMemberRepository, householdId, adultId, holdingIds }) {
   const loaded = [];
   for (const holdingId of holdingIds) {
     const { facts } = await memoryFacts.listCurrent({ householdId, adultId, holdingId });
     const { members } = await holdingMemberRepository.list({ householdId, adultId, holdingId });
-    loaded.push({ holding: { id: holdingId }, memoryFacts: facts, members, productTerms: null });
+    loaded.push({ holding: { id: holdingId }, memoryFacts: facts.map(openedMemoryFact), members, productTerms: null });
   }
   return loaded;
 }

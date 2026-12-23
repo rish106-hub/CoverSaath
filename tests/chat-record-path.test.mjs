@@ -189,15 +189,21 @@ test('U17: the router form list and the engine list have not drifted', () => {
   assert.deepEqual(Object.keys(fillQuestionForm('Is maternity covered?').form).sort(), [...FORM_KEYS].sort());
 });
 
-test('U18: the module imports only the four engine files and reads no environment', () => {
+test('U18: the module imports only the four engine files and the pure row opener, and reads no environment', () => {
   const source = readFileSync(new URL('../src/backend/services/chat-record-path.js', import.meta.url), 'utf8');
   const specifiers = [...source.matchAll(/^import .* from '([^']+)';/gm)].map(match => match[1]).sort();
   assert.deepEqual(specifiers, [
     '../../features/policy-record/build-record.js', '../../features/policy-record/combine-holdings.js', '../../features/policy-record/decide.js', '../../features/policy-record/question-form.js',
+    './memory-fact-rows.js',
   ]);
-  assert.equal((source.match(/^\s*import\b/gm) ?? []).length, 4);
+  assert.equal((source.match(/^\s*import\b/gm) ?? []).length, 5);
   assert.equal(source.includes('process.env'), false);
   assert.equal(source.includes('console.'), false);
+  // The row opener (EB-A5b) stays pure: no imports, no environment, no logging.
+  const opener = readFileSync(new URL('../src/backend/services/memory-fact-rows.js', import.meta.url), 'utf8');
+  assert.equal((opener.match(/^\s*import\b/gm) ?? []).length, 0);
+  assert.equal(opener.includes('process.env'), false);
+  assert.equal(opener.includes('console.'), false);
 });
 
 test('U19: an unfillable message never throws and compares nothing', async () => {
