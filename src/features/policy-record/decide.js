@@ -13,7 +13,7 @@ import {
   PER_BY_FACT_KEY, SHARE_TERM_KEYS, WAITS_FOR_TERM, REQUIRED_WAIT, ANCHOR_FACT_KEY, DERIVED_STATUS, GUARD_DETAILS, ROWS,
 } from './decision-table.js';
 
-export const DECIDE_VERSION = 'decide/v3';
+export const DECIDE_VERSION = 'decide/v4';
 
 const RECORD_VERSION = 'policy-record/v1';
 const GROUP_OF = new Map(Object.entries(TERM_GROUPS).flatMap(([group, keys]) => keys.map(key => [key, group])));
@@ -364,6 +364,41 @@ function evaluateWaits(ctx, key) {
   return null;
 }
 
+// ---- wait trace (CARD-R1) --------------------------------------------------------------------------------------------------
+// A verdict-neutral reading of every wait that applies to the asked terms, for the comparison card only. It mirrors the states evaluateWaits walks
+// through but feeds no verdict, reason, row, detail, value, gap or citation. Entries carry no member id and no member date: the card may show that a
+// wait is over or running, never whose date decided it. Rejected alternative: reading the verdict's wait_running/wait_end values, because a
+// finished wait leaves no trace in a verdict and an unread wait would look the same as a finished one.
+function waitTrace(ctx, termKeys) {
+  const entries = [];
+  for (const termKey of termKeys) {
+    for (const waitKey of applicableWaits(ctx, termKey)) {
+      const info = analyse(ctx, waitKey);
+      const entry = (state, extra = {}) => ({
+        termKey, waitKey, state, source: sourceLabel(info.D), lengthConfirmed: info.yn, kind: info.nv.kind,
+        n: Number.isSafeInteger(info.nv.n) ? info.nv.n : null, end: null, anchorConfirmed: null, citation: citationsOf(info)[0] ?? null, ...extra,
+      });
+      if (info.D === null) { entries.push(entry('not_read')); continue; }
+      if (info.st === 'not_stated') { entries.push(entry('not_stated')); continue; }
+      const conflicting = info.S.some(item => item.status === 'conflicting') || (info.P !== null && info.P.trust === 'conflicting');
+      const lengthKnown = (info.nv.kind === 'days' || info.nv.kind === 'months') && info.nv.n >= 0;
+      if (conflicting || info.st !== 'covered_after_wait' || !lengthKnown) { entries.push(entry('length_unknown')); continue; }
+      if (info.nv.n === 0) { entries.push(entry('none')); continue; }
+      if (ctx.members.length === 0) { entries.push(entry('anchor_missing')); continue; }
+      const confirmedStart = anchorDate(ctx);
+      for (const member of ctx.members) {
+        const since = isObject(member) ? member.insuredSince : null;
+        if (parseIso(since) === null) { entries.push(entry('anchor_missing')); continue; }
+        const anchor = confirmedStart !== null && confirmedStart > since ? confirmedStart : since;
+        const anchorConfirmed = confirmedStart !== null && confirmedStart >= since;
+        const end = waitEnd(anchor, info.nv);
+        entries.push(entry(ctx.today > end ? 'ended' : 'running', { end, anchorConfirmed }));
+      }
+    }
+  }
+  return entries;
+}
+
 // ---- rows ------------------------------------------------------------------------------------------------------------------
 
 const hit = (verdict, reason, detail = null, extra = {}) => ({ verdict, reason, detail, values: [], gaps: [], ...extra });
@@ -576,7 +611,7 @@ function decideTerm(ctx, key) {
 function shell(overrides) {
   return {
     engineVersion: DECIDE_VERSION, tableVersion: DECISION_TABLE_VERSION, holdingId: null, ask: null, verdict: 'depends', reason: 'form_invalid',
-    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [], notes: [],
+    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [], notes: [], waits: [],
     member: { asked: null, resolvedCount: 0 }, ...overrides,
   };
 }
@@ -613,6 +648,11 @@ function standardNotes(rec, termKeys) {
     .map(clause => ({ kind: 'standard_exclusion', termKey: clause.termKey, code: clause.code, page: clause.pageNumber, quote: clause.quote, documentSha256: clause.documentSha256 }));
 }
 
+// A failure while tracing must never change the verdict: the whole answer would otherwise fall to the P01 stop row.
+function safeWaitTrace(ctx, termKeys) {
+  try { return waitTrace(ctx, termKeys); } catch { return []; }
+}
+
 function run(form, record, today) {
   const base = { holdingId: holdingIdOf(record) };
   const read = readForm(form);
@@ -645,6 +685,7 @@ function run(form, record, today) {
     pages: combined.citations.map(citation => citation.page).filter(page => page !== null),
     quotes: combined.citations.map(citation => citation.quote).filter(quote => quote !== null), gaps: combined.gaps,
     notes: standardNotes(rec, read.termKeys),
+    waits: read.ask === 'is_covered' ? safeWaitTrace(ctx, read.termKeys) : [],
   }));
 }
 

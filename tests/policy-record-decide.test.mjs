@@ -959,13 +959,13 @@ test('M11: several keys, one yes and one no', { skip: 'P4: no no verdict exists 
 // ---- O: output shape ----------------------------------------------------------------------------------------------------------------
 
 const OUTPUT_KEYS = ['ask', 'citations', 'complete', 'detail', 'engineVersion', 'gaps', 'holdingId', 'member', 'notes', 'pages', 'quotes', 'reason', 'row', 'shareClear', 'tableVersion',
-  'termKeys', 'terms', 'values', 'verdict'];
+  'termKeys', 'terms', 'values', 'verdict', 'waits'];
 const isDeepFrozen = value => value === null || typeof value !== 'object' || (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
 
 test('O01: every answer carries the same keys', () => {
   for (const result of [D(F0), D(form({ ask: 'process' }))]) {
     assert.deepEqual(Object.keys(result).sort(), OUTPUT_KEYS);
-    assert.equal(result.engineVersion, 'decide/v3');
+    assert.equal(result.engineVersion, 'decide/v4');
     assert.equal(result.tableVersion, DECISION_TABLE_VERSION);
   }
 });
@@ -1210,4 +1210,381 @@ test('N5: a stop (P05) carries notes [], and a clause for a key that was not ask
   assert.deepEqual(D(form(keys('excl.18')), build({ standardClauses: [CLAUSE('excl.05')] })).notes, []);
   assert.deepEqual(D(form(keys('excl.18')), { ...build(), product: { ...build().product, standardClauses: 'x' } }).notes, []);
   assert.deepEqual(D(form(keys('excl.18')), build({ standardClauses: [null, 5, { termKey: 7 }] })).notes, []);
+});
+
+// ---- WT: verdict-neutral wait trace (CARD-R1, docs/build/evals/CARD-R1.md rows WT-01 to WT-05) -----------------------------------------------
+// The R1 inputs below are the card rows' inputs (R1-01 to R1-16) at engine level: maternity covered, a wait fact or term, a continuous-cover anchor.
+const SYN_QUOTE = 'SYN quote 24 chars here.';
+const waitCite = (over = {}) => ({ pageNumber: 7, quote: SYN_QUOTE, documentSha256: 'a'.repeat(64), ...over });
+const anchorFact = value => S('continuous_coverage_since', iso(value));
+const maternityRecord = ({ facts = [], members = [M1('2020-01-01')], terms = [] } = {}) => build({ facts: [S('maternity_covered', bool(true)), ...facts], members, terms });
+const WT_FORM = maternityF({ member: 'unspecified' });
+const R1_INPUTS = Object.freeze({
+  'R1-01': () => maternityRecord({ facts: [S('waiting_maternity', days(730)), anchorFact('2026-01-01')] }),
+  'R1-02': () => maternityRecord({ facts: [S('waiting_maternity', days(730)), anchorFact('2020-01-01')] }),
+  'R1-03': () => maternityRecord(),
+  'R1-04': () => maternityRecord({ facts: [S('waiting_maternity', days(730)), anchorFact('2020-01-01')], members: [M1(null)] }),
+  'R1-05': () => maternityRecord({ facts: [S('waiting_maternity', days(730))] }),
+  'R1-06': () => maternityRecord({ facts: [own('waiting_maternity', days(730)), anchorFact('2020-01-01')] }),
+  'R1-07': () => maternityRecord({ facts: [S('waiting_maternity', bool(false)), anchorFact('2020-01-01')] }),
+  'R1-08': () => maternityRecord({ facts: [S('waiting_maternity', days(0)), anchorFact('2020-01-01')] }),
+  'R1-09': () => maternityRecord({ facts: [S('waiting_maternity', days(730)), anchorFact('2019-01-01')] }),
+  'R1-10': () => maternityRecord({ facts: [anchorFact('2020-01-01')], terms: [reviewed('wait.maternity', days(730), { cite: waitCite() })] }),
+  'R1-11': () => maternityRecord({ facts: [anchorFact('2026-01-01')], terms: [reviewed('wait.maternity', days(730), { cite: waitCite() })] }),
+  'R1-12': () => maternityRecord({
+    facts: [anchorFact('2020-01-01')],
+    terms: [P('wait.maternity', { status: 'covered_after_wait', value: { kind: 'days', n: 730, unit: 'days', per: null }, cite: waitCite() })],
+  }),
+  'R1-13': () => maternityRecord({ facts: [anchorFact('2020-01-01')], terms: [reviewed('wait.maternity', days(730), { cite: waitCite({ pageNumber: 0 }) })] }),
+  'R1-14': () => maternityRecord({ facts: [anchorFact('2020-01-01')], terms: [reviewed('wait.maternity', days(730), { cite: waitCite({ quote: 'q'.repeat(190) }) })] }),
+  'R1-16': () => maternityRecord({ facts: [S('waiting_maternity', days(730)), anchorFact('2020-01-01')], members: [M1('2020-01-01'), M('spouse', '2025-06-01')] }),
+});
+const R1_DAYCARE = () => build({ facts: [S('day_care_covered', bool(true))] });
+
+// WT-02 literals: the verdict fields each R1 input printed on decide/v3 (origin/main 95525f36), run through the base engine and pasted here.
+// R1-15 is the day care input (no wait applies).
+const DECIDE_V3_PRINTED = {
+  "R1-01": {
+    "verdict": "depends",
+    "reason": "wait_running",
+    "row": "R8",
+    "detail": "anchor_confirmed",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": true
+      },
+      {
+        "termKey": "cover.maternity",
+        "role": "wait_end",
+        "kind": "date",
+        "n": null,
+        "per": null,
+        "iso": "2028-01-01",
+        "confirmed": true
+      }
+    ],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-02": {
+    "verdict": "yes",
+    "reason": "covered",
+    "row": "R11",
+    "detail": null,
+    "values": [],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-03": {
+    "verdict": "depends",
+    "reason": "wait_not_read",
+    "row": "R8a",
+    "detail": null,
+    "values": [],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-04": {
+    "verdict": "depends",
+    "reason": "wait_date_unknown",
+    "row": "R8",
+    "detail": "anchor_missing",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": true
+      }
+    ],
+    "gaps": [
+      "anchor_missing"
+    ],
+    "citations": []
+  },
+  "R1-05": {
+    "verdict": "depends",
+    "reason": "wait_anchor_unconfirmed",
+    "row": "R8",
+    "detail": "anchor_printed",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": true
+      }
+    ],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-06": {
+    "verdict": "depends",
+    "reason": "wait_date_unknown",
+    "row": "R8",
+    "detail": "wait_unverified",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": false
+      }
+    ],
+    "gaps": [
+      "wait_unverified"
+    ],
+    "citations": []
+  },
+  "R1-07": {
+    "verdict": "depends",
+    "reason": "wait_date_unknown",
+    "row": "R8",
+    "detail": "wait_n_unknown",
+    "values": [],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-08": {
+    "verdict": "yes",
+    "reason": "covered",
+    "row": "R11",
+    "detail": null,
+    "values": [],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-09": {
+    "verdict": "depends",
+    "reason": "wait_anchor_unconfirmed",
+    "row": "R8",
+    "detail": "anchor_printed",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": true
+      }
+    ],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-10": {
+    "verdict": "yes",
+    "reason": "covered",
+    "row": "R11",
+    "detail": null,
+    "values": [],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-11": {
+    "verdict": "depends",
+    "reason": "wait_running",
+    "row": "R8",
+    "detail": "anchor_confirmed",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": true
+      },
+      {
+        "termKey": "cover.maternity",
+        "role": "wait_end",
+        "kind": "date",
+        "n": null,
+        "per": null,
+        "iso": "2028-01-01",
+        "confirmed": true
+      }
+    ],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-12": {
+    "verdict": "depends",
+    "reason": "wait_date_unknown",
+    "row": "R8",
+    "detail": "wait_unverified",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": false
+      }
+    ],
+    "gaps": [
+      "wait_unverified"
+    ],
+    "citations": []
+  },
+  "R1-13": {
+    "verdict": "yes",
+    "reason": "covered",
+    "row": "R11",
+    "detail": null,
+    "values": [],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-14": {
+    "verdict": "yes",
+    "reason": "covered",
+    "row": "R11",
+    "detail": null,
+    "values": [],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-16": {
+    "verdict": "depends",
+    "reason": "wait_running",
+    "row": "R8",
+    "detail": "anchor_printed",
+    "values": [
+      {
+        "termKey": "wait.maternity",
+        "role": "wait",
+        "kind": "days",
+        "n": 730,
+        "per": null,
+        "iso": null,
+        "confirmed": true
+      },
+      {
+        "termKey": "cover.maternity",
+        "role": "wait_end",
+        "kind": "date",
+        "n": null,
+        "per": null,
+        "iso": "2027-06-01",
+        "confirmed": true
+      }
+    ],
+    "gaps": [],
+    "citations": []
+  },
+  "R1-15": {
+    "verdict": "yes",
+    "reason": "covered",
+    "row": "R11",
+    "detail": null,
+    "values": [],
+    "gaps": [],
+    "citations": []
+  }
+};
+const verdictFieldsOf = result => ({
+  verdict: result.verdict, reason: result.reason, row: result.row, detail: result.detail, values: result.values, gaps: result.gaps, citations: result.citations,
+});
+const R1_DAYCARE_FORM = form({ ...keys('cover.daycare'), member: 'unspecified' });
+const r1Result = id => (id === 'R1-15' ? D(R1_DAYCARE_FORM, R1_DAYCARE()) : D(WT_FORM, R1_INPUTS[id]()));
+const WAIT_KEYS = ['anchorConfirmed', 'citation', 'end', 'kind', 'lengthConfirmed', 'n', 'source', 'state', 'termKey', 'waitKey'];
+
+test('WT-02: every R1 input keeps the verdict, reason, row, detail, values, gaps and citations decide/v3 printed', () => {
+  assert.equal(Object.keys(DECIDE_V3_PRINTED).length, 16);
+  for (const [id, printed] of Object.entries(DECIDE_V3_PRINTED)) assert.deepEqual(verdictFieldsOf(r1Result(id)), printed, id);
+});
+test('WT-03: waits is [] for ask how_much, waiting and cost_share and for every stop row', () => {
+  const record = R1_INPUTS['R1-02']();
+  for (const f of [howF('limit.room_rent'), form({ ask: 'waiting', ...keys('wait.maternity') }), form({ ask: 'cost_share', ...keys('share.copay') })]) {
+    assert.deepEqual(D(f, record).waits, [], f.ask);
+  }
+  const stops = [
+    ['P01', D(null, record)],
+    ['P02', D(form({ ask: 'process' }), record)],
+    ['P03', D(WT_FORM, record, 'not-a-date')],
+    ['P04', D(WT_FORM, build({ facts: [S('maternity_covered', bool(true))], complete: false }))],
+    ['P05', D(form({ ...keys('share.copay'), member: 'unspecified' }), record)],
+    ['P06', D(maternityF({ member: 'spouse' }), record)],
+  ];
+  for (const [row, result] of stops) {
+    assert.equal(result.row, row);
+    assert.deepEqual(result.waits, [], row);
+  }
+});
+test('WT-04: wait entries carry exactly the trace keys and no member date, member id or holding id', () => {
+  let seen = 0;
+  for (const id of Object.keys(R1_INPUTS)) {
+    const result = r1Result(id);
+    for (const entry of result.waits) {
+      seen += 1;
+      assert.deepEqual(Object.keys(entry).sort(), WAIT_KEYS, id);
+    }
+    const text = JSON.stringify(result.waits);
+    for (const forbidden of ['insuredSince', 'hm-', 'mem-', HOLDING.id]) assert.equal(text.includes(forbidden), false, `${id} ${forbidden}`);
+  }
+  assert.ok(seen >= 15);
+});
+test('WT-05: the R1-02 trace is one ended entry with the end read from waitEnd', () => {
+  // Hand check of waitEnd: 730 days reads as 24 whole months (730 = 2 x 365); 2020-01-01 + 24 months = 2022-01-01 is later than
+  // 2020-01-01 + 730 days = 2021-12-31 (2020 is a leap year), so the later end is taken.
+  assert.deepEqual(r1Result('R1-02').waits, [{
+    termKey: 'cover.maternity', waitKey: 'wait.maternity', state: 'ended', source: 'schedule_confirmed', lengthConfirmed: true, kind: 'days', n: 730,
+    end: '2022-01-01', anchorConfirmed: true, citation: null,
+  }]);
+});
+test('WT-06: trace states for each R1 shape (not_read, none, length_unknown, anchor_missing, running, reviewed citation)', () => {
+  const state = id => r1Result(id).waits.map(entry => entry.state);
+  assert.deepEqual(state('R1-03'), ['not_read']);
+  assert.deepEqual(state('R1-04'), ['anchor_missing']);
+  assert.deepEqual(state('R1-07'), ['length_unknown']);
+  assert.deepEqual(state('R1-08'), ['none']);
+  assert.deepEqual(state('R1-01'), ['running']);
+  assert.deepEqual(state('R1-16'), ['ended', 'running']);
+  assert.deepEqual(r1Result('R1-15').waits, []);
+  const reviewedTrace = r1Result('R1-10').waits[0];
+  assert.equal(reviewedTrace.source, 'reviewed');
+  assert.deepEqual(reviewedTrace.citation, { termKey: 'wait.maternity', source: 'reviewed', page: 7, quote: SYN_QUOTE, documentSha256: 'a'.repeat(64) });
+  assert.equal(r1Result('R1-12').waits[0].lengthConfirmed, false);
+  const noMembers = D(WT_FORM, maternityRecord({ facts: [S('waiting_maternity', days(730))], members: [] }));
+  assert.deepEqual(noMembers.waits.map(entry => entry.state), ['anchor_missing']);
+});
+test('WT-07: the answer with its wait trace stays deep-frozen', () => {
+  assert.equal(isDeepFrozen(r1Result('R1-02')), true);
+  assert.equal(isDeepFrozen(r1Result('R1-10')), true);
+});
+
+test('WT-08: a failure inside the wait trace leaves every verdict field equal and waits empty', () => {
+  const base = maternityRecord({ facts: [anchorFact('2020-01-01')], terms: [reviewed('wait.maternity', days(730), { cite: waitCite() })] });
+  const throwingCitation = {};
+  Object.defineProperty(throwingCitation, 'pageNumber', { get() { throw new Error('synthetic trace failure'); }, enumerable: true });
+  const broken = {
+    ...base,
+    product: { ...base.product, terms: base.product.terms.map(term => (term.termKey === 'wait.maternity' ? { ...term, citation: throwingCitation } : term)) },
+  };
+  const healthy = D(WT_FORM, base);
+  const failed = D(WT_FORM, broken);
+  assert.equal(healthy.waits.length, 1);
+  assert.deepEqual(failed.waits, []);
+  assert.deepEqual(verdictFieldsOf(failed), verdictFieldsOf(healthy));
+  assert.equal(failed.row, healthy.row);
 });

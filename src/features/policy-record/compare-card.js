@@ -30,14 +30,18 @@ const isToken = value => typeof value === 'string' && TOKEN.test(value);
 
 const notRead = (column, reason) => ({ column, state: 'not_read', reason: isToken(reason) ? reason : 'reason_unknown', basis: null, citation: null, note: null });
 
-// WHY: the first citation with a real page. A quote outside 12..160 characters is dropped whole, never cut: a cut can lose an "except" tail.
-function citationOf(result) {
-  const citations = Array.isArray(result.citations) ? result.citations : [];
-  const found = citations.find(citation => isObject(citation) && Number.isInteger(citation.page) && citation.page >= 1);
-  if (!found) return null;
+// WHY: a quote outside 12..160 characters is dropped whole, never cut: a cut can lose an "except" tail.
+function cardCitation(found) {
   const quote = typeof found.quote === 'string' && [...found.quote].length >= COMPARE_CARD_QUOTE_MIN && [...found.quote].length <= COMPARE_CARD_QUOTE_MAX ? found.quote : null;
   const documentSha256 = typeof found.documentSha256 === 'string' && SHA256.test(found.documentSha256) ? found.documentSha256 : null;
   return { page: found.page, quote, quoteOmitted: quote === null, documentSha256 };
+}
+
+// WHY: the first citation with a real page.
+function citationOf(result) {
+  const citations = Array.isArray(result.citations) ? result.citations : [];
+  const found = citations.find(citation => isObject(citation) && Number.isInteger(citation.page) && citation.page >= 1);
+  return found ? cardCitation(found) : null;
 }
 
 /** One covered_excluded cell from one decide result. First matching rule wins (design 4.1, C1 to C13). */
@@ -72,6 +76,49 @@ export function cellFromDecide(result, column, holdingId) {
   }
 }
 
+// Wait-trace states that stop the cell, with the reason shown. Anything else a forged result carries is reason_unknown.
+const WAIT_STATE_REASONS = Object.freeze({
+  not_read: 'wait_not_read', not_stated: 'wait_not_stated', length_unknown: 'wait_length_unknown', none: 'wait_none_unclear', anchor_missing: 'anchor_missing',
+});
+
+/**
+ * One waiting_over cell from one decide result's wait trace (CARD-R1, W1 to W11). First matching rule wins. yes only when every wait on the asked
+ * terms has ended; no only when one is still running. Both need the wait length confirmed (or reviewed, with a page) and the start date confirmed.
+ * A missing member date, an unread wait, a Nil or zero wait, a machine-read length or a printed-only start date is never a yes and never a no.
+ */
+export function waitCellFromDecide(result, column, holdingId) {
+  try {
+    if (!isObject(result) || result.holdingId !== holdingId) return notRead(column, 'holding_mismatch');
+    if (typeof result.row === 'string' && STOP_ROW.test(result.row)) return notRead(column, result.reason);
+    if (result.ask !== 'is_covered') return notRead(column, 'ask_not_cover');
+    const entries = Array.isArray(result.waits) ? result.waits.filter(isObject) : [];
+    if (entries.length === 0) return notRead(column, 'no_wait_found');
+    const stopped = entries.find(entry => entry.state !== 'running' && entry.state !== 'ended');
+    if (stopped) return notRead(column, WAIT_STATE_REASONS[stopped.state] ?? 'reason_unknown');
+    if (entries.some(entry => entry.lengthConfirmed !== true)) return notRead(column, 'wait_unverified');
+    if (entries.some(entry => entry.anchorConfirmed !== true)) return notRead(column, 'anchor_printed');
+    let basis = 'user_confirmed';
+    let citation = null;
+    if (!entries.every(entry => entry.source === 'schedule_confirmed')) {
+      if (!entries.every(entry => entry.source === 'schedule_confirmed' || entry.source === 'reviewed')) return notRead(column, 'basis_unknown');
+      const cited = entries.find(entry => entry.source === 'reviewed' && isObject(entry.citation) && Number.isInteger(entry.citation.page) && entry.citation.page >= 1);
+      if (!cited) return notRead(column, 'no_citation');
+      basis = 'wording';
+      citation = cardCitation(cited.citation);
+    }
+    if (entries.some(entry => entry.state === 'running')) return { column, state: 'no', reason: 'wait_running', basis, citation, note: null };
+    return { column, state: 'yes', reason: 'wait_ended', basis, citation, note: null };
+  } catch {
+    return notRead(column, 'reason_unknown');
+  }
+}
+
+const cellsOfRow = (id, coveredCells, waitCells, holdingIds) => {
+  if (id === 'covered_excluded') return coveredCells;
+  if (id === 'waiting_over') return waitCells;
+  return holdingIds.map((_, index) => notRead(index, COMPARE_CARD_ROW_NOT_BUILT));
+};
+
 /**
  * The card of one question over the household's holdings, in holdingIds order. Returns a deep-frozen valid card, or null when the inputs are
  * unusable (not an is_covered form, not 1 to 5 unique holding ids, results of another length, an invalid card). Never throws.
@@ -87,10 +134,11 @@ export function buildCompareCard({ form, results, holdingIds } = {}) {
     const single = holdingIds.length === 1;
     const columns = holdingIds.map((holdingId, index) => ({ index, holdingId, label: single ? COMPARE_CARD_SINGLE_LABEL : COMPARE_CARD_COLUMN_LABELS[index] }));
     const coveredCells = holdingIds.map((holdingId, index) => cellFromDecide(results[index], index, holdingId));
+    const waitCells = holdingIds.map((holdingId, index) => waitCellFromDecide(results[index], index, holdingId));
     const rowIds = single ? [COMPARE_CARD_ROW_IDS[0]] : COMPARE_CARD_ROW_IDS;
     const rows = rowIds.map(id => ({
       id,
-      cells: id === 'covered_excluded' ? coveredCells : holdingIds.map((_, index) => notRead(index, COMPARE_CARD_ROW_NOT_BUILT)),
+      cells: cellsOfRow(id, coveredCells, waitCells, holdingIds),
     }));
     const engineVersion = isObject(results[0]) && isToken(results[0].engineVersion) ? results[0].engineVersion : null;
     const card = {

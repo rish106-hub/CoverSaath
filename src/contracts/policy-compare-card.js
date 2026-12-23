@@ -2,7 +2,7 @@
 //
 // Why it exists: a household with two or more policies needs each policy's own answer side by side. The card therefore has NO household-level
 // answer field at all (a top-level `verdict` is an invalid key), every cell is filled only from a verdict the engine can defend, and an empty
-// cell ("not read yet") always beats a wrong one. Day 1 fills only the covered_excluded row; the other rows exist so the shape does not change.
+// cell ("not read yet") always beats a wrong one. Rows 1 (covered_excluded) and 2 (waiting_over) are built; the other rows exist so the shape does not change.
 //
 // FOR LEGAL REVIEW: every fixed text in this file (cell text, source lines, lead templates).
 
@@ -18,6 +18,8 @@ export const COMPARE_CARD_QUOTE_MAX = 160;
 export const COMPARE_CARD_QUOTE_MIN = 12;
 export const COMPARE_CARD_LEAD_MAX = 280;
 export const COMPARE_CARD_ROW_NOT_BUILT = 'row_not_built';
+// Rows a cell may be filled in. A cell of any other row must stay not_read / row_not_built.
+export const COMPARE_CARD_BUILT_ROWS = Object.freeze(['covered_excluded', 'waiting_over']);
 // FOR LEGAL REVIEW: shown in a not_read cell.
 export const COMPARE_CARD_NOT_READ_TEXT = 'Not read yet - check with your insurer.';
 // FOR LEGAL REVIEW: source line shown under a yes/no cell.
@@ -115,7 +117,9 @@ function cellErrors(cell, position, rowId, errors) {
   if (!COMPARE_CARD_CELL_STATES.includes(cell.state)) { errors.add('cell_state'); return; }
   if (!isToken(cell.reason)) errors.add('cell_reason');
   if (cell.note !== null) errors.add('cell_note');
-  if (rowId !== 'covered_excluded' && (cell.state !== 'not_read' || cell.reason !== COMPARE_CARD_ROW_NOT_BUILT)) errors.add('cells');
+  if (!COMPARE_CARD_BUILT_ROWS.includes(rowId) && (cell.state !== 'not_read' || cell.reason !== COMPARE_CARD_ROW_NOT_BUILT)) errors.add('cells');
+  // WHY: a wait is over or not over; "it depends" would hide a missing date behind a condition.
+  if (rowId === 'waiting_over' && cell.state === 'depends') errors.add('cells');
   if (cell.state === 'yes' || cell.state === 'no') {
     if (!COMPARE_CARD_BASES.includes(cell.basis)) { errors.add('cell_basis'); return; }
     if (cell.basis === 'wording') citationErrors(cell, errors);
