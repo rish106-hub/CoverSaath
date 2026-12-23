@@ -5,7 +5,7 @@ import { decide } from '../src/features/policy-record/decide.js';
 import { fillQuestionForm } from '../src/features/policy-record/question-form.js';
 import { REASON_CODES } from '../src/features/policy-record/decision-table.js';
 import {
-  cellFromDecide, waitCellFromDecide, buildCompareCard, DEPENDS_NOT_READ, DEPENDS_KEPT, YES_NO_REASONS,
+  cellFromDecide, waitCellFromDecide, limitCellFromDecide, buildCompareCard, DEPENDS_NOT_READ, DEPENDS_KEPT, YES_NO_REASONS,
 } from '../src/features/policy-record/compare-card.js';
 import {
   POLICY_COMPARE_CARD_CONTRACT, COMPARE_CARD_CELL_STATES, COMPARE_CARD_ROW_IDS, COMPARE_CARD_BASIS_TEXT, COMPARE_CARD_NOTE_KINDS, COMPARE_CARD_BUILT_ROWS,
@@ -406,8 +406,9 @@ test('E23: a compare card has five rows in order, rows 3 to 5 are not built and 
   const results = [fake(), fake({ holdingId: 'h-syn-b' })];
   const card = buildCompareCard({ form: FORM, results, holdingIds: ['h-syn-a', 'h-syn-b'] });
   assert.deepEqual(card.rows.map(row => row.id), COMPARE_CARD_ROW_IDS);
-  for (const row of card.rows.slice(2)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
+  for (const row of card.rows.slice(3)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
   assert.deepEqual(card.rows[1].cells, results.map((result, index) => waitCellFromDecide(result, index, ['h-syn-a', 'h-syn-b'][index])));
+  assert.deepEqual(card.rows[2].cells, results.map((result, index) => limitCellFromDecide(result, index, ['h-syn-a', 'h-syn-b'][index])));
   assert.equal(card.rows[1].cells[0].reason, 'no_wait_found');
   assert.equal(Object.isFrozen(card.rows[0].cells[0]), true);
 });
@@ -596,13 +597,13 @@ test('R1-19: results swapped against the holding ids give two holding_mismatch c
 });
 
 test('R1-20: the validator lets waiting_over be yes, no or not_read but never depends, and keeps other rows closed', () => {
-  assert.deepEqual([...COMPARE_CARD_BUILT_ROWS], ['covered_excluded', 'waiting_over']);
+  assert.deepEqual([...COMPARE_CARD_BUILT_ROWS], ['covered_excluded', 'waiting_over', 'limit_payable']);
   assert.equal(Object.isFrozen(COMPARE_CARD_BUILT_ROWS), true);
   const dependsCell = clone(manualCard(['yes', 'yes']));
   Object.assign(dependsCell.rows[1].cells[0], { state: 'depends', reason: 'wait_running' });
   assert.ok(validatePolicyCompareCard(dependsCell).errors.includes('cells'));
   const filledOther = clone(manualCard(['yes', 'yes']));
-  Object.assign(filledOther.rows[2].cells[0], { state: 'yes', reason: 'covered', basis: 'user_confirmed' });
+  Object.assign(filledOther.rows[3].cells[0], { state: 'yes', reason: 'covered', basis: 'user_confirmed' });
   assert.ok(validatePolicyCompareCard(filledOther).errors.includes('cells'));
   const noCitation = clone(manualCard(['yes', 'yes']));
   Object.assign(noCitation.rows[1].cells[0], { state: 'yes', reason: 'wait_ended', basis: 'wording' });
@@ -623,4 +624,168 @@ test('R1-22: the lead is unchanged by the waiting_over row', () => {
   const single = realRun('Is maternity covered?', [['h-syn-a', { facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')) }]]).card;
   assert.equal(single.mode, 'single');
   assert.deepEqual(single.rows.map(row => row.id), ['covered_excluded']);
+});
+
+// ================= CARD-R2: limit_payable row (docs/build/evals/CARD-R2.md rows R2-01 to R2-27) =================
+
+const AMBULANCE = 'Is ambulance covered?';
+const ambulanceLimit = amountMinor => confirmed('ambulance_limit', { amountMinor, currency: 'INR' });
+const limitRow = card => card.rows[2];
+const limitPair = (message, facts, productTerms = null) => realRun(message, [['h-syn-a', { facts, productTerms }], ['h-syn-b']]);
+const ambulanceTerms = ({ reviewed, value, citation = { pageNumber: 4, quote: 'SYN quote text twelve+ chars', documentSha256: SHA_A } }) => ({
+  fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: false,
+  terms: [{
+    termKey: 'cover.ambulance', source: reviewed ? 'reviewed' : 'read', trust: reviewed ? 'reviewed' : 'extracted_unverified', plainAnswer: reviewed,
+    status: reviewed ? null : 'covered', value, conditions: [], exceptions: [], scopeNote: null, citation,
+  }],
+});
+const firstCell = card => [limitRow(card).cells[0].state, limitRow(card).cells[0].reason];
+// A real R2-01 decide result, the base of every forged-result row.
+const limitBase = () => realRun(AMBULANCE, [['h-syn-a', { facts: [ambulanceLimit(300000)] }]]).results[0];
+const forged = change => { const result = structuredClone(limitBase()); change(result); return limitCellFromDecide(result, 0, 'h-syn-a'); };
+const forgedPair = cell => [cell.state, cell.reason];
+
+test('R2-01: a confirmed ambulance limit fills the cell as yes, user_confirmed, no citation', () => {
+  const { card } = limitPair(AMBULANCE, [ambulanceLimit(300000)]);
+  assert.deepEqual(limitRow(card).cells[0], { column: 0, state: 'yes', reason: 'limit_confirmed', basis: 'user_confirmed', citation: null, note: null });
+});
+
+test('R2-02: a confirmed limit of zero is not read', () => {
+  assert.deepEqual(firstCell(limitPair(AMBULANCE, [ambulanceLimit(0)]).card), ['not_read', 'no_limit_found']);
+});
+
+test('R2-03: a printed-only limit is not read', () => {
+  assert.deepEqual(firstCell(limitPair(AMBULANCE, [printed('ambulance_limit', { amountMinor: 300000, currency: 'INR' })]).card), ['not_read', 'no_limit_found']);
+});
+
+test('R2-04: a reviewed term with a page is not read (the engine guards it)', () => {
+  const terms = ambulanceTerms({ reviewed: true, value: { amountMinor: 300000 } });
+  assert.deepEqual(firstCell(limitPair(AMBULANCE, [], terms).card), ['not_read', 'no_limit_found']);
+});
+
+test('R2-05: a machine-read amount term is not read', () => {
+  const terms = ambulanceTerms({ reviewed: false, value: { kind: 'amount', n: 300000, unit: 'minor', per: null } });
+  assert.deepEqual(firstCell(limitPair(AMBULANCE, [], terms).card), ['not_read', 'no_limit_found']);
+});
+
+test('R2-06: "in full" against a confirmed limit gives limit_vs_amount', () => {
+  assert.deepEqual(firstCell(limitPair('Is ambulance covered in full?', [ambulanceLimit(300000)]).card), ['not_read', 'limit_vs_amount']);
+});
+
+test('R2-07: a confirmed plain cover fact with no limit is not read', () => {
+  assert.deepEqual(firstCell(limitPair('Is day care covered?', [confirmed('day_care_covered', { value: true })]).card), ['not_read', 'no_limit_found']);
+});
+
+test('R2-08: a confirmed limit that conflicts with a reviewed term is not read', () => {
+  const terms = ambulanceTerms({ reviewed: true, value: { amountMinor: 500000 } });
+  assert.deepEqual(firstCell(limitPair(AMBULANCE, [ambulanceLimit(300000)], terms).card), ['not_read', 'no_limit_found']);
+});
+
+test('R2-09: the second column with no facts is not read on every card above', () => {
+  const cards = [
+    limitPair(AMBULANCE, [ambulanceLimit(300000)]).card,
+    limitPair(AMBULANCE, [ambulanceLimit(0)]).card,
+    limitPair('Is ambulance covered in full?', [ambulanceLimit(300000)]).card,
+    limitPair('Is day care covered?', [confirmed('day_care_covered', { value: true })]).card,
+  ];
+  for (const card of cards) {
+    const cell = limitRow(card).cells[1];
+    assert.deepEqual([cell.state, cell.reason], ['not_read', 'no_text']);
+  }
+});
+
+test('R2-10: a single-policy card keeps one row and no limit row', () => {
+  const { card } = realRun(AMBULANCE, [['h-syn-a', { facts: [ambulanceLimit(300000)] }]]);
+  assert.equal(card.mode, 'single');
+  assert.equal(card.rows.length, 1);
+  assert.equal(card.rows[0].id, 'covered_excluded');
+});
+
+test('R2-11: a result for another holding is a holding_mismatch', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.holdingId = 'h-syn-other'; })), ['not_read', 'holding_mismatch']);
+});
+
+test('R2-12: a stop row hands on its own reason', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.row = 'P03'; result.reason = 'no_holding'; })), ['not_read', 'no_holding']);
+});
+
+test('R2-13: another ask is ask_not_cover', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.ask = 'what_limit'; })), ['not_read', 'ask_not_cover']);
+});
+
+test('R2-14: an incomplete result is not_complete', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.complete = false; })), ['not_read', 'not_complete']);
+});
+
+test('R2-15: no limit values is limit_value_missing', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.values = []; })), ['not_read', 'limit_value_missing']);
+});
+
+test('R2-16: an unconfirmed limit value is limit_unverified', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.values[0].confirmed = false; })), ['not_read', 'limit_unverified']);
+});
+
+test('R2-17: a limit in days is limit_value_unclear', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.values[0].kind = 'days'; })), ['not_read', 'limit_value_unclear']);
+});
+
+test('R2-18: a limit of n 0 is limit_value_unclear', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.values[0].n = 0; })), ['not_read', 'limit_value_unclear']);
+});
+
+test('R2-19: a reviewed source with a cited page is yes on wording', () => {
+  const cell = forged(result => {
+    result.terms.forEach(term => { term.source = 'reviewed'; });
+    result.citations = [{ termKey: 'cover.ambulance', source: 'reviewed', page: 4, quote: 'SYN quote text twelve+ chars', documentSha256: SHA_A }];
+  });
+  assert.deepEqual([cell.state, cell.reason, cell.basis, cell.citation.page], ['yes', 'limit_confirmed', 'wording', 4]);
+});
+
+test('R2-20: a reviewed source with no citation is no_citation', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.terms.forEach(term => { term.source = 'reviewed'; }); result.citations = []; })), ['not_read', 'no_citation']);
+});
+
+test('R2-21: a mix of confirmed and printed schedule sources is basis_unknown', () => {
+  const cell = forged(result => {
+    const template = result.terms[0];
+    result.terms = [{ ...template, source: 'schedule_confirmed' }, { ...template, source: 'schedule_printed' }];
+  });
+  assert.deepEqual(forgedPair(cell), ['not_read', 'basis_unknown']);
+});
+
+test('R2-22: a depends verdict with a limit_needs reason passes that reason through', () => {
+  assert.deepEqual(forgedPair(forged(result => { result.verdict = 'depends'; result.reason = 'limit_needs_si_band'; })), ['not_read', 'limit_needs_si_band']);
+});
+
+test('R2-23: a result whose values getter throws is reason_unknown', () => {
+  const result = structuredClone(limitBase());
+  delete result.values;
+  Object.defineProperty(result, 'values', { get() { throw new Error('SYN getter failure'); }, enumerable: true });
+  assert.deepEqual(forgedPair(limitCellFromDecide(result, 0, 'h-syn-a')), ['not_read', 'reason_unknown']);
+});
+
+test('R2-24: a confirmed percent-of-sum-insured limit is yes', () => {
+  const cell = forged(result => { result.values[0].kind = 'percent_of_si'; result.values[0].n = 1000; });
+  assert.deepEqual(forgedPair(cell), ['yes', 'limit_confirmed']);
+});
+
+test('R2-25: the validator rejects a no limit_payable cell', () => {
+  const card = clone(manualCard(['yes', 'yes']));
+  Object.assign(card.rows[2].cells[0], { state: 'no', reason: 'limit_confirmed', basis: 'user_confirmed' });
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cells'));
+});
+
+test('R2-26: the validator rejects a depends limit_payable cell', () => {
+  const card = clone(manualCard(['yes', 'yes']));
+  Object.assign(card.rows[2].cells[0], { state: 'depends', reason: 'limit_needs_si_band' });
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cells'));
+});
+
+test('R2-27: the R2-01 card is valid, the other rows are unaffected and rows 4 and 5 stay not built', () => {
+  const { card } = limitPair(AMBULANCE, [ambulanceLimit(300000)]);
+  assert.equal(validatePolicyCompareCard(card).valid, true);
+  assert.deepEqual(card.rows[0].cells.map(cell => cell.state), ['yes', 'not_read']);
+  assert.deepEqual(card.rows[1].cells.map(cell => cell.reason), ['no_wait_found', 'no_wait_found']);
+  for (const row of card.rows.slice(3)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
+  assert.deepEqual(card.rows.map(row => row.id), COMPARE_CARD_ROW_IDS);
 });

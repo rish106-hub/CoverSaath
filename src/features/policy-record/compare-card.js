@@ -113,9 +113,47 @@ export function waitCellFromDecide(result, column, holdingId) {
   }
 }
 
-const cellsOfRow = (id, coveredCells, waitCells, holdingIds) => {
+// Limit kinds a card cell may call confirmed: a money amount or a share of the sum insured. Anything else (days, counts, text) is never shown.
+const LIMIT_KINDS = Object.freeze(['amount', 'percent_of_si']);
+
+/**
+ * One limit_payable cell from one decide result (CARD-R2, rules L1 to L10 in docs/build/evals/CARD-R2.md). First matching rule wins.
+ * yes means "a limit applies" and only when the limit value itself is confirmed (or reviewed with a page). The cell is never no (we never infer
+ * "no limit") and never depends; every other case is not_read with a closed reason. The amount is not in the cell.
+ */
+export function limitCellFromDecide(result, column, holdingId) {
+  try {
+    if (!isObject(result) || result.holdingId !== holdingId) return notRead(column, 'holding_mismatch');
+    if (typeof result.row === 'string' && STOP_ROW.test(result.row)) return notRead(column, result.reason);
+    if (result.ask !== 'is_covered') return notRead(column, 'ask_not_cover');
+    const terms = Array.isArray(result.terms) ? result.terms : [];
+    const sources = terms.map(term => term?.source);
+    if (terms.length === 0 || sources.every(source => source === 'none')) return notRead(column, 'no_text');
+    const { verdict, reason } = result;
+    if (!(verdict === 'yes' && reason === 'covered_limit')) {
+      if (reason === 'limit_vs_amount') return notRead(column, 'limit_vs_amount');
+      if (typeof reason === 'string' && reason.startsWith('limit_needs_')) return notRead(column, reason);
+      return notRead(column, 'no_limit_found');
+    }
+    if (result.complete !== true) return notRead(column, 'not_complete');
+    const limits = (Array.isArray(result.values) ? result.values : []).filter(value => isObject(value) && value.role === 'limit');
+    if (limits.length === 0) return notRead(column, 'limit_value_missing');
+    if (limits.some(value => value.confirmed !== true)) return notRead(column, 'limit_unverified');
+    if (limits.some(value => !LIMIT_KINDS.includes(value.kind) || !Number.isSafeInteger(value.n) || value.n <= 0)) return notRead(column, 'limit_value_unclear');
+    if (sources.every(source => source === 'schedule_confirmed')) return { column, state: 'yes', reason: 'limit_confirmed', basis: 'user_confirmed', citation: null, note: null };
+    if (sources.some(source => typeof source === 'string' && source.startsWith('schedule_'))) return notRead(column, 'basis_unknown');
+    const citation = citationOf(result);
+    if (citation === null) return notRead(column, 'no_citation');
+    return { column, state: 'yes', reason: 'limit_confirmed', basis: 'wording', citation, note: null };
+  } catch {
+    return notRead(column, 'reason_unknown');
+  }
+}
+
+const cellsOfRow = (id, coveredCells, waitCells, limitCells, holdingIds) => {
   if (id === 'covered_excluded') return coveredCells;
   if (id === 'waiting_over') return waitCells;
+  if (id === 'limit_payable') return limitCells;
   return holdingIds.map((_, index) => notRead(index, COMPARE_CARD_ROW_NOT_BUILT));
 };
 
@@ -135,10 +173,11 @@ export function buildCompareCard({ form, results, holdingIds } = {}) {
     const columns = holdingIds.map((holdingId, index) => ({ index, holdingId, label: single ? COMPARE_CARD_SINGLE_LABEL : COMPARE_CARD_COLUMN_LABELS[index] }));
     const coveredCells = holdingIds.map((holdingId, index) => cellFromDecide(results[index], index, holdingId));
     const waitCells = holdingIds.map((holdingId, index) => waitCellFromDecide(results[index], index, holdingId));
+    const limitCells = holdingIds.map((holdingId, index) => limitCellFromDecide(results[index], index, holdingId));
     const rowIds = single ? [COMPARE_CARD_ROW_IDS[0]] : COMPARE_CARD_ROW_IDS;
     const rows = rowIds.map(id => ({
       id,
-      cells: cellsOfRow(id, coveredCells, waitCells, holdingIds),
+      cells: cellsOfRow(id, coveredCells, waitCells, limitCells, holdingIds),
     }));
     const engineVersion = isObject(results[0]) && isToken(results[0].engineVersion) ? results[0].engineVersion : null;
     const card = {

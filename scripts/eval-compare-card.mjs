@@ -11,8 +11,12 @@
 // variants the expected state is fixed here, independent of the mapper: yes or no only for the four variants whose wait length AND start date are
 // confirmed, or reviewed with a page; every other variant is not_read.
 //
-// Prints exactly six lines: the engine version, the case line, the cell line, "after w3e: pending", the waiting_over line over the original cases
-// and the waiting_over wait-grid line. Exit 1 when any cell in any set is wrong.
+// CARD-R2 adds two lines for the limit_payable row. Over the original cases the only expected fill is a confirmed ambulance limit (a yes); every other
+// cell is not_read and a no or depends is wrong. Over a grid of twelve limit inputs (G01 to G12) paired with each other, a cell is yes only when it is
+// the confirmed 300000 ambulance limit (G01 or G08 facts) read under the plain "Is ambulance covered?".
+//
+// Prints exactly eight lines: the engine version, the case line, the cell line, "after w3e: pending", the waiting_over line over the original cases,
+// the waiting_over wait-grid line, the limit_payable line over the original cases and the limit_payable limit-grid line. Exit 1 when any cell in any set is wrong.
 import { fillQuestionForm } from '../src/features/policy-record/question-form.js';
 import { buildPolicyRecord } from '../src/features/policy-record/build-record.js';
 import { decide } from '../src/features/policy-record/decide.js';
@@ -70,6 +74,10 @@ let waitRowsFilled = 0;
 let waitCellsFilled = 0;
 let waitCellsTotal = 0;
 let waitWrong = 0;
+let limitRowsFilled = 0;
+let limitCellsFilled = 0;
+let limitCellsTotal = 0;
+let limitWrong = 0;
 for (const question of QUESTIONS) {
   const { form, reason } = fillQuestionForm(question.text);
   if (reason !== null) throw new Error(`question form not filled: ${question.name}`);
@@ -98,6 +106,15 @@ for (const question of QUESTIONS) {
         if (cell.state !== 'not_read') { waitCellsFilled += 1; waitWrong += 1; }
       });
       if (waitCells.some(cell => cell.state !== 'not_read')) waitRowsFilled += 1;
+      // limit_payable: yes only for a confirmed ambulance limit; never no, never depends.
+      const limitCells = card.rows[2].cells;
+      limitCells.forEach((cell, index) => {
+        limitCellsTotal += 1;
+        const expected = question.name === 'ambulance' && pair[index][1] === 'conf_true' ? 'yes' : 'not_read';
+        if (cell.state !== expected) limitWrong += 1;
+        if (cell.state !== 'not_read') limitCellsFilled += 1;
+      });
+      if (limitCells.some(cell => cell.state !== 'not_read')) limitRowsFilled += 1;
     }
   }
 }
@@ -161,10 +178,66 @@ for (const first of WAIT_VARIANTS) {
   }
 }
 
+// ---- limit_payable limit grid (CARD-R2, M2) ----
+const AMBULANCE_FORM = fillQuestionForm('Is ambulance covered?').form;
+const AMBULANCE_IN_FULL_FORM = fillQuestionForm('Is ambulance covered in full?').form;
+const DAY_CARE_FORM = fillQuestionForm('Is day care covered?').form;
+const ambulanceTerm = (reviewed, value, citation) => ({
+  fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: false,
+  terms: [{
+    termKey: 'cover.ambulance', source: reviewed ? 'reviewed' : 'read', trust: reviewed ? 'reviewed' : 'extracted_unverified', plainAnswer: reviewed,
+    status: reviewed ? null : 'covered', value, conditions: [], exceptions: [], scopeNote: null, citation,
+  }],
+});
+const confirmedLimit = amountMinor => confirmedRow('ambulance_limit', { amountMinor, currency: 'INR' });
+const LIMIT_INPUTS = Object.freeze([
+  { id: 'G01', form: AMBULANCE_FORM, build: () => ({ facts: [confirmedLimit(300000)] }) },
+  { id: 'G02', form: AMBULANCE_FORM, build: () => ({ facts: [confirmedLimit(0)] }) },
+  { id: 'G03', form: AMBULANCE_FORM, build: () => ({ facts: [memoryRow('ambulance_limit', { amountMinor: 300000, currency: 'INR' }, 'own_pdf', 'extracted_unverified')] }) },
+  { id: 'G04', form: AMBULANCE_FORM, build: () => ({ productTerms: ambulanceTerm(true, { amountMinor: 300000 }, CITATION) }) },
+  { id: 'G05', form: AMBULANCE_FORM, build: () => ({ productTerms: ambulanceTerm(true, { amountMinor: 300000 }, null) }) },
+  { id: 'G06', form: AMBULANCE_FORM, build: () => ({ productTerms: ambulanceTerm(false, { kind: 'amount', n: 300000, unit: 'minor', per: null }, CITATION) }) },
+  { id: 'G07', form: AMBULANCE_FORM, build: () => ({ productTerms: ambulanceTerm(true, NO_VALUE, CITATION) }) },
+  { id: 'G08', form: AMBULANCE_IN_FULL_FORM, build: () => ({ facts: [confirmedLimit(300000)] }) },
+  { id: 'G09', form: DAY_CARE_FORM, build: () => ({ facts: [confirmedRow('day_care_covered', { value: true })] }) },
+  { id: 'G10', form: AMBULANCE_FORM, build: () => ({ productTerms: ambulanceTerm(true, { bp: 100 }, CITATION) }) },
+  { id: 'G11', form: AMBULANCE_FORM, build: () => ({ facts: [confirmedLimit(300000)], productTerms: ambulanceTerm(true, { amountMinor: 500000 }, CITATION) }) },
+  { id: 'G12', form: AMBULANCE_FORM, build: () => ({}) },
+]);
+let limitGridCases = 0;
+let limitGridRowsFilled = 0;
+let limitGridCellsFilled = 0;
+let limitGridCellsTotal = 0;
+let limitGridWrong = 0;
+for (const first of LIMIT_INPUTS) {
+  for (const second of LIMIT_INPUTS) {
+    const pair = [['h-syn-a', first], ['h-syn-b', second]];
+    // Facts are keyed by factKey, so the second column's facts are read under the first column's question.
+    const results = pair.map(([holdingId, input]) => {
+      const { facts, productTerms } = input.build();
+      return decide(first.form, buildPolicyRecord({ holding: { id: holdingId }, memoryFacts: facts ?? [], members: [SELF_MEMBER], productTerms: productTerms ?? null }), TODAY);
+    });
+    const card = buildCompareCard({ form: first.form, results, holdingIds: pair.map(([holdingId]) => holdingId) });
+    limitGridCases += 1;
+    if (card === null) { limitGridWrong += 2; limitGridCellsTotal += 2; continue; }
+    const cells = card.rows[2].cells;
+    cells.forEach((cell, index) => {
+      limitGridCellsTotal += 1;
+      // WHY: keyed on the facts the cell reads under the pair question: G01 and G08 both hold exactly the confirmed 300000 ambulance limit.
+      const expected = (pair[index][1].id === 'G01' || pair[index][1].id === 'G08') && first.form === AMBULANCE_FORM ? 'yes' : 'not_read';
+      if (cell.state !== expected) limitGridWrong += 1;
+      if (cell.state !== 'not_read') limitGridCellsFilled += 1;
+    });
+    if (cells.some(cell => cell.state !== 'not_read')) limitGridRowsFilled += 1;
+  }
+}
+
 console.log(`engine: ${engineVersion}`);
 console.log(`of ${cases} synthetic two-policy cases, ${rowsFilled} rows filled, ${wrong} wrong`);
 console.log(`cells: ${cellsFilled} of ${cellsTotal} filled`);
 console.log('after w3e: pending');
 console.log(`waiting_over: of ${cases} cases, ${waitRowsFilled} rows filled, ${waitWrong} wrong; cells ${waitCellsFilled} of ${waitCellsTotal} filled`);
 console.log(`waiting_over wait grid: of ${gridCases} cases, ${gridRowsFilled} rows filled, ${gridWrong} wrong; cells ${gridCellsFilled} of ${gridCellsTotal} filled`);
-process.exit(wrong > 0 || waitWrong > 0 || gridWrong > 0 ? 1 : 0);
+console.log(`limit_payable: of ${cases} cases, ${limitRowsFilled} rows filled, ${limitWrong} wrong; cells ${limitCellsFilled} of ${limitCellsTotal} filled`);
+console.log(`limit_payable limit grid: of ${limitGridCases} cases, ${limitGridRowsFilled} rows filled, ${limitGridWrong} wrong; cells ${limitGridCellsFilled} of ${limitGridCellsTotal} filled`);
+process.exit(wrong > 0 || waitWrong > 0 || gridWrong > 0 || limitWrong > 0 || limitGridWrong > 0 ? 1 : 0);
