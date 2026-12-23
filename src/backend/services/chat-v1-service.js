@@ -353,6 +353,22 @@ export const BOTH_SIDES_SENTENCE = 'The wording both covers and excludes this.';
 export const INSURER_MODEL_LABEL = "Insurer wording for the linked plan (general product text, not the household's uploaded document, not checked)";
 // T3.10 (C): the label of an insurer line that names another plan option of the same product or sits in its add-on list. FOR LEGAL REVIEW: draft.
 export const INSURER_CONDITIONAL_MODEL_LABEL = "Insurer wording for another plan option or an add-on of the linked product (applies only if the household's schedule lists that plan or add-on; general product text, not checked)";
+// AP-D2: the gateway refuses any slot label over 200 characters (ai-analysis/schemas.js, "fact label must be bounded text."), which refused the whole
+// model call when a plan tag made the conditional insurer label too long. The base label is never clipped while a shorter form or the tag can give way.
+export const SLOT_LABEL_MAX = 200;
+// FOR LEGAL REVIEW: draft.
+export const INSURER_CONDITIONAL_MODEL_LABEL_SHORT = "Insurer wording for another plan option or add-on (applies only if the household's schedule lists that plan or add-on; general product text, not checked)";
+const PLAN_TAG_OPEN = ' [plan: ';
+export function fitSlotLabel(base, suffix) {
+  const whole = `${base}${suffix}`;
+  if (whole.length <= SLOT_LABEL_MAX) return whole;
+  const shorter = base === INSURER_CONDITIONAL_MODEL_LABEL ? INSURER_CONDITIONAL_MODEL_LABEL_SHORT : base;
+  if (`${shorter}${suffix}`.length <= SLOT_LABEL_MAX) return `${shorter}${suffix}`;
+  // room: 200 - label - the tag opening - 2 (the "…" and the closing "]").
+  const room = SLOT_LABEL_MAX - shorter.length - PLAN_TAG_OPEN.length - 2;
+  if (suffix.startsWith(PLAN_TAG_OPEN) && suffix.endsWith(']') && room >= 8) return `${shorter}${PLAN_TAG_OPEN}${suffix.slice(PLAN_TAG_OPEN.length, -1).slice(0, room).trimEnd()}…]`;
+  return `${`${shorter}${suffix}`.slice(0, SLOT_LABEL_MAX - 1)}…`;
+}
 // A model answer that rests on insurer lines is framed by code, never by the model: the answer, then the source line.
 // Model text that rests on the insurer's lines alone and calls them the household's own document is refused (deterministic answer instead).
 // (OWN_DOCUMENT_CLAIM is the one shared pattern, features/chat-answer-guard/own-document-claim.js; the digest line validator uses it too.)
@@ -648,6 +664,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // S5: thumbs feedback, answer analytics and the NPS prompt. Off unless exactly 'true'; off is byte-identical to before.
   const feedbackOn = () => env.CHAT_FEEDBACK_ENABLED === 'true';
   const wordingNotReadOn = () => env.CHAT_WORDING_NOT_READ_ENABLED === 'true';
+  // AP-D2: tagged model slot labels are fitted to the gateway's 200-character bound. Off unless exactly 'true'; off is byte-identical to before.
+  const slotLabelFitOn = () => env.CHAT_SLOT_LABEL_FIT_ENABLED === 'true';
   // Shared across API machines through `limitStore`; a limiter database failure stays a 503 and fails closed (D11).
   const feedbackLimiter = createSharedWindowLimiter({ limit: feedbackPerMinute, store: limitStore, clock: () => clock().getTime() });
   const npsLimiter = createSharedWindowLimiter({ limit: npsPerMinute, store: limitStore, clock: () => clock().getTime() });
@@ -1028,7 +1046,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const value = formatFactValue(fact.entry.type, fact.value);
       // The model is told, in the label, that a reading from the household's own document is not confirmed.
       if (value !== null) {
-        await addSlot({ id: fact.sourceIds[0], label: `${modelSlotSuffix(fact) ? `${fact.entry.label} ${modelSlotSuffix(fact)}` : fact.entry.label}${tagOf({ fact })}`, value, fact });
+        const factBaseLabel = modelSlotSuffix(fact) ? `${fact.entry.label} ${modelSlotSuffix(fact)}` : fact.entry.label;
+        const factTag = tagOf({ fact });
+        await addSlot({ id: fact.sourceIds[0], label: slotLabelFitOn() ? fitSlotLabel(factBaseLabel, factTag) : `${factBaseLabel}${factTag}`, value, fact });
         const place = context.places.get(fact.sourceIds[0]);
         // A member's PED end date is answered by code (T3.2); a model span never sources it.
         if (place?.quote) spanCandidates.set(alias(householdId, fact.sourceIds[0]), { printedText: place.quote, documentId: place.documentId ?? null, page: place.page ?? null, excluded: /member/i.test(fact.factKey) && /ped/i.test(fact.factKey) });
@@ -1050,7 +1070,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           ? { printedText: passage.digestLine.quote, documentId: passage.digestLine.documentId ?? null, page: passage.digestLine.page ?? null }
           : { printedText: passage.text, documentId: passage.sourceDocumentId ?? null, page: null });
         const baseLabel = passage.scope === 'ida_wording' ? (passage.line?.conditional ? INSURER_CONDITIONAL_MODEL_LABEL : INSURER_MODEL_LABEL) : passage.scope === 'digest_insurer' ? DIGEST_INSURER_MODEL_LABEL : passage.scope === 'digest_own' ? DIGEST_OWN_MODEL_LABEL : 'Policy passage';
-        slots.push({ fact_id: key, label: gateText(`${baseLabel}${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gated });
+        const passageTag = tagOf({ passage });
+        slots.push({ fact_id: key, label: gateText(slotLabelFitOn() ? fitSlotLabel(baseLabel, passageTag) : `${baseLabel}${passageTag}`, { knownIdentifiers: [] }), value: gated });
         continue;
       }
       if (unread && !STORED_NON_DOCUMENT_SCOPES.has(passage.scope)) continue;
@@ -1058,7 +1079,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       // Stored passages were redacted at write time; their tokens are renamed so they never rehydrate as this question's people.
       const text = passage.text.replace(/\{\{([A-Z][A-Z_]*_\d+)\}\}/g, '{{PASSAGE_$1}}');
       aliasToFact.set(key, { chunkId: passage.id, text: passage.text });
-      slots.push({ fact_id: key, label: gateText(`Policy passage${tagOf({ passage })}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: await loader(), bareNames: true }) });
+      const ownPassageTag = tagOf({ passage });
+      slots.push({ fact_id: key, label: gateText(slotLabelFitOn() ? fitSlotLabel('Policy passage', ownPassageTag) : `Policy passage${ownPassageTag}`, { knownIdentifiers: [] }), value: gateText(text, { regate: true, knownIdentifiers: await loader(), bareNames: true }) });
     }
     const historyGated = [];
     for (const turn of history) {
