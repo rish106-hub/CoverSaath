@@ -2,7 +2,7 @@
 //
 // Why it exists: a household with two or more policies needs each policy's own answer side by side. The card therefore has NO household-level
 // answer field at all (a top-level `verdict` is an invalid key), every cell is filled only from a verdict the engine can defend, and an empty
-// cell ("not read yet") always beats a wrong one. Rows 1 (covered_excluded), 2 (waiting_over) and 3 (limit_payable) are built; the other rows exist so the shape does not change.
+// cell ("not read yet") always beats a wrong one. Rows 1 (covered_excluded), 2 (waiting_over), 3 (limit_payable) and 4 (user_share) are built; the other rows exist so the shape does not change.
 //
 // FOR LEGAL REVIEW: every fixed text in this file (cell text, source lines, lead templates).
 
@@ -19,7 +19,7 @@ export const COMPARE_CARD_QUOTE_MIN = 12;
 export const COMPARE_CARD_LEAD_MAX = 280;
 export const COMPARE_CARD_ROW_NOT_BUILT = 'row_not_built';
 // Rows a cell may be filled in. A cell of any other row must stay not_read / row_not_built.
-export const COMPARE_CARD_BUILT_ROWS = Object.freeze(['covered_excluded', 'waiting_over', 'limit_payable']);
+export const COMPARE_CARD_BUILT_ROWS = Object.freeze(['covered_excluded', 'waiting_over', 'limit_payable', 'user_share']);
 // FOR LEGAL REVIEW: shown in a not_read cell.
 export const COMPARE_CARD_NOT_READ_TEXT = 'Not read yet - check with your insurer.';
 // FOR LEGAL REVIEW: source line shown under a yes/no cell.
@@ -122,6 +122,7 @@ function cellErrors(cell, position, rowId, errors) {
   if (rowId === 'waiting_over' && cell.state === 'depends') errors.add('cells');
   // WHY: a limit cell only says "a limit applies" once confirmed; never inferring "no limit" and never "it depends".
   if (rowId === 'limit_payable' && (cell.state === 'no' || cell.state === 'depends')) errors.add('cells');
+  if (rowId === 'user_share' && (cell.state === 'no' || cell.state === 'depends')) errors.add('cells');
   if (cell.state === 'yes' || cell.state === 'no') {
     if (!COMPARE_CARD_BASES.includes(cell.basis)) { errors.add('cell_basis'); return; }
     if (cell.basis === 'wording') citationErrors(cell, errors);

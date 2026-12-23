@@ -150,10 +150,49 @@ export function limitCellFromDecide(result, column, holdingId) {
   }
 }
 
-const cellsOfRow = (id, coveredCells, waitCells, limitCells, holdingIds) => {
+/**
+ * One user_share cell from one decide result's share trace (CARD-R3, rules U1 to U11 in docs/build/evals/CARD-R3.md). First matching rule wins.
+ * yes means "the household pays a share" and only when every share value is confirmed (or reviewed, with a page) and not conditional. The cell is
+ * never no (a covered yes never proves "no share") and never depends; every other case is not_read with a closed reason. The share is not in the cell.
+ */
+export function shareCellFromDecide(result, column, holdingId) {
+  try {
+    if (!isObject(result) || result.holdingId !== holdingId) return notRead(column, 'holding_mismatch');
+    if (typeof result.row === 'string' && STOP_ROW.test(result.row)) return notRead(column, result.reason);
+    if (result.ask !== 'is_covered') return notRead(column, 'ask_not_cover');
+    const terms = Array.isArray(result.terms) ? result.terms : [];
+    if (terms.length === 0 || terms.map(term => term?.source).every(source => source === 'none')) return notRead(column, 'no_text');
+    if (!(result.verdict === 'depends' && result.reason === 'covered_with_share')) {
+      return notRead(column, result.verdict === 'yes' ? 'no_share_found' : 'cover_not_settled');
+    }
+    if (result.complete !== true) return notRead(column, 'not_complete');
+    const entries = Array.isArray(result.shares) ? result.shares.filter(isObject) : [];
+    if (entries.some(entry => entry.state === 'conflicting' || entry.state === 'unclear')) return notRead(column, 'share_unclear');
+    const shares = entries.filter(entry => entry.state === 'share');
+    if (shares.length === 0) return notRead(column, 'no_share_found');
+    if (shares.some(entry => entry.confirmed !== true)) return notRead(column, 'share_unverified');
+    if (shares.some(entry => entry.conditional === true)) return notRead(column, 'share_conditional');
+    // WHY: two readings of one share term that disagree are never shown as one share.
+    const disagree = shares.some((entry, index) => shares.some((other, otherIndex) => otherIndex > index && other.termKey === entry.termKey && (other.kind !== entry.kind || other.n !== entry.n)));
+    if (disagree) return notRead(column, 'share_unclear');
+    const applies = { column, state: 'yes', reason: 'share_applies' };
+    if (shares.every(entry => entry.source === 'schedule_confirmed')) return { ...applies, basis: 'user_confirmed', citation: null, note: null };
+    const cited = shares.find(entry => entry.source === 'reviewed' && isObject(entry.citation) && Number.isInteger(entry.citation.page) && entry.citation.page >= 1);
+    if (shares.every(entry => entry.source === 'schedule_confirmed' || entry.source === 'reviewed') && cited) {
+      return { ...applies, basis: 'wording', citation: cardCitation(cited.citation), note: null };
+    }
+    if (shares.some(entry => typeof entry.source === 'string' && entry.source.startsWith('schedule_'))) return notRead(column, 'basis_unknown');
+    return notRead(column, 'no_citation');
+  } catch {
+    return notRead(column, 'reason_unknown');
+  }
+}
+
+const cellsOfRow = (id, coveredCells, waitCells, limitCells, shareCells, holdingIds) => {
   if (id === 'covered_excluded') return coveredCells;
   if (id === 'waiting_over') return waitCells;
   if (id === 'limit_payable') return limitCells;
+  if (id === 'user_share') return shareCells;
   return holdingIds.map((_, index) => notRead(index, COMPARE_CARD_ROW_NOT_BUILT));
 };
 
@@ -174,10 +213,11 @@ export function buildCompareCard({ form, results, holdingIds } = {}) {
     const coveredCells = holdingIds.map((holdingId, index) => cellFromDecide(results[index], index, holdingId));
     const waitCells = holdingIds.map((holdingId, index) => waitCellFromDecide(results[index], index, holdingId));
     const limitCells = holdingIds.map((holdingId, index) => limitCellFromDecide(results[index], index, holdingId));
+    const shareCells = holdingIds.map((holdingId, index) => shareCellFromDecide(results[index], index, holdingId));
     const rowIds = single ? [COMPARE_CARD_ROW_IDS[0]] : COMPARE_CARD_ROW_IDS;
     const rows = rowIds.map(id => ({
       id,
-      cells: cellsOfRow(id, coveredCells, waitCells, limitCells, holdingIds),
+      cells: cellsOfRow(id, coveredCells, waitCells, limitCells, shareCells, holdingIds),
     }));
     const engineVersion = isObject(results[0]) && isToken(results[0].engineVersion) ? results[0].engineVersion : null;
     const card = {

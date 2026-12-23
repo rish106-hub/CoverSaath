@@ -15,8 +15,13 @@
 // cell is not_read and a no or depends is wrong. Over a grid of twelve limit inputs (G01 to G12) paired with each other, a cell is yes only when it is
 // the confirmed 300000 ambulance limit (G01 or G08 facts) read under the plain "Is ambulance covered?".
 //
-// Prints exactly eight lines: the engine version, the case line, the cell line, "after w3e: pending", the waiting_over line over the original cases,
-// the waiting_over wait-grid line, the limit_payable line over the original cases and the limit_payable limit-grid line. Exit 1 when any cell in any set is wrong.
+// CARD-R3 adds two lines for the user_share row. Over the original cases no share fact exists, so every cell must stay not_read. Over a grid of twelve
+// share inputs (H01 to H12) paired with each other under "Is ambulance covered?", a cell is yes only for a confirmed co-payment (H01), a confirmed
+// deductible (H05) or a reviewed co-payment with a page (H08); never no, never depends.
+//
+// Prints exactly ten lines: the engine version, the case line, the cell line, "after w3e: pending", the waiting_over line over the original cases,
+// the waiting_over wait-grid line, the limit_payable line over the original cases, the limit_payable limit-grid line, the user_share line over the
+// original cases and the user_share share-grid line. Exit 1 when any cell in any set is wrong.
 import { fillQuestionForm } from '../src/features/policy-record/question-form.js';
 import { buildPolicyRecord } from '../src/features/policy-record/build-record.js';
 import { decide } from '../src/features/policy-record/decide.js';
@@ -78,6 +83,10 @@ let limitRowsFilled = 0;
 let limitCellsFilled = 0;
 let limitCellsTotal = 0;
 let limitWrong = 0;
+let shareRowsFilled = 0;
+let shareCellsFilled = 0;
+let shareCellsTotal = 0;
+let shareWrong = 0;
 for (const question of QUESTIONS) {
   const { form, reason } = fillQuestionForm(question.text);
   if (reason !== null) throw new Error(`question form not filled: ${question.name}`);
@@ -115,6 +124,13 @@ for (const question of QUESTIONS) {
         if (cell.state !== 'not_read') limitCellsFilled += 1;
       });
       if (limitCells.some(cell => cell.state !== 'not_read')) limitRowsFilled += 1;
+      // user_share: no case carries a share fact, so every cell must stay not_read.
+      const shareCells = card.rows[3].cells;
+      shareCells.forEach(cell => {
+        shareCellsTotal += 1;
+        if (cell.state !== 'not_read') { shareCellsFilled += 1; shareWrong += 1; }
+      });
+      if (shareCells.some(cell => cell.state !== 'not_read')) shareRowsFilled += 1;
     }
   }
 }
@@ -232,6 +248,54 @@ for (const first of LIMIT_INPUTS) {
   }
 }
 
+// ---- user_share share grid (CARD-R3, M2) ----
+const copayTerm = (reviewed, value, status = 'covered') => ({
+  fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: false,
+  terms: [{
+    termKey: 'share.copay', source: reviewed ? 'reviewed' : 'read', trust: reviewed ? 'reviewed' : 'extracted_unverified', plainAnswer: reviewed,
+    status: reviewed ? null : status, value, conditions: [], exceptions: [], scopeNote: null, citation: CITATION,
+  }],
+});
+const withLimit = (...facts) => [confirmedLimit(300000), ...facts];
+const SHARE_INPUTS = Object.freeze([
+  { id: 'H01', expected: 'yes', build: () => ({ facts: withLimit(confirmedRow('copay_percent', { bp: 2000 })) }) },
+  { id: 'H02', expected: 'not_read', build: () => ({ facts: withLimit(confirmedRow('copay_percent', { bp: 0 })) }) },
+  { id: 'H03', expected: 'not_read', build: () => ({ facts: withLimit(memoryRow('copay_percent', { bp: 2000 }, 'own_pdf', 'extracted_unverified')) }) },
+  { id: 'H04', expected: 'not_read', build: () => ({ facts: withLimit() }) },
+  { id: 'H05', expected: 'yes', build: () => ({ facts: withLimit(confirmedRow('deductible', { amountMinor: 2500000 })) }) },
+  { id: 'H06', expected: 'not_read', build: () => ({ facts: withLimit(confirmedRow('copay_zone_percent', { bp: 1000 })) }) },
+  { id: 'H07', expected: 'not_read', build: () => ({ facts: withLimit(confirmedRow('copay_percent', { bp: 2000 }), memoryRow('deductible', { amountMinor: 100 }, 'own_pdf', 'extracted_unverified')) }) },
+  { id: 'H08', expected: 'yes', build: () => ({ facts: withLimit(), productTerms: copayTerm(true, { bp: 2000 }) }) },
+  { id: 'H09', expected: 'not_read', build: () => ({ facts: withLimit(), productTerms: copayTerm(false, { kind: 'percent_of_claim', n: 2000, unit: 'bp', per: null }, 'covered_with_limit') }) },
+  { id: 'H10', expected: 'not_read', build: () => ({ facts: withLimit(memoryRow('copay_percent', { bp: 2000 }, 'user_declaration', 'conflicting')) }) },
+  { id: 'H11', expected: 'not_read', build: () => ({ facts: [] }) },
+  { id: 'H12', expected: 'not_read', build: () => ({ facts: withLimit(confirmedRow('copay_percent', { bp: 2000 })), productTerms: copayTerm(true, { bp: 1000 }) }) },
+]);
+let shareGridCases = 0;
+let shareGridRowsFilled = 0;
+let shareGridCellsFilled = 0;
+let shareGridCellsTotal = 0;
+let shareGridWrong = 0;
+for (const first of SHARE_INPUTS) {
+  for (const second of SHARE_INPUTS) {
+    const pair = [['h-syn-a', first], ['h-syn-b', second]];
+    const results = pair.map(([holdingId, input]) => {
+      const { facts, productTerms } = input.build();
+      return decide(AMBULANCE_FORM, buildPolicyRecord({ holding: { id: holdingId }, memoryFacts: facts ?? [], members: [SELF_MEMBER], productTerms: productTerms ?? null }), TODAY);
+    });
+    const card = buildCompareCard({ form: AMBULANCE_FORM, results, holdingIds: pair.map(([holdingId]) => holdingId) });
+    shareGridCases += 1;
+    if (card === null) { shareGridWrong += 2; shareGridCellsTotal += 2; continue; }
+    const cells = card.rows[3].cells;
+    cells.forEach((cell, index) => {
+      shareGridCellsTotal += 1;
+      if (cell.state !== pair[index][1].expected) shareGridWrong += 1;
+      if (cell.state !== 'not_read') shareGridCellsFilled += 1;
+    });
+    if (cells.some(cell => cell.state !== 'not_read')) shareGridRowsFilled += 1;
+  }
+}
+
 console.log(`engine: ${engineVersion}`);
 console.log(`of ${cases} synthetic two-policy cases, ${rowsFilled} rows filled, ${wrong} wrong`);
 console.log(`cells: ${cellsFilled} of ${cellsTotal} filled`);
@@ -240,4 +304,6 @@ console.log(`waiting_over: of ${cases} cases, ${waitRowsFilled} rows filled, ${w
 console.log(`waiting_over wait grid: of ${gridCases} cases, ${gridRowsFilled} rows filled, ${gridWrong} wrong; cells ${gridCellsFilled} of ${gridCellsTotal} filled`);
 console.log(`limit_payable: of ${cases} cases, ${limitRowsFilled} rows filled, ${limitWrong} wrong; cells ${limitCellsFilled} of ${limitCellsTotal} filled`);
 console.log(`limit_payable limit grid: of ${limitGridCases} cases, ${limitGridRowsFilled} rows filled, ${limitGridWrong} wrong; cells ${limitGridCellsFilled} of ${limitGridCellsTotal} filled`);
-process.exit(wrong > 0 || waitWrong > 0 || gridWrong > 0 || limitWrong > 0 || limitGridWrong > 0 ? 1 : 0);
+console.log(`user_share: of ${cases} cases, ${shareRowsFilled} rows filled, ${shareWrong} wrong; cells ${shareCellsFilled} of ${shareCellsTotal} filled`);
+console.log(`user_share share grid: of ${shareGridCases} cases, ${shareGridRowsFilled} rows filled, ${shareGridWrong} wrong; cells ${shareGridCellsFilled} of ${shareGridCellsTotal} filled`);
+process.exit(wrong > 0 || waitWrong > 0 || gridWrong > 0 || limitWrong > 0 || limitGridWrong > 0 || shareWrong > 0 || shareGridWrong > 0 ? 1 : 0);

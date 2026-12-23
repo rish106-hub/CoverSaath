@@ -958,14 +958,14 @@ test('M11: several keys, one yes and one no', { skip: 'P4: no no verdict exists 
 
 // ---- O: output shape ----------------------------------------------------------------------------------------------------------------
 
-const OUTPUT_KEYS = ['ask', 'citations', 'complete', 'detail', 'engineVersion', 'gaps', 'holdingId', 'member', 'notes', 'pages', 'quotes', 'reason', 'row', 'shareClear', 'tableVersion',
+const OUTPUT_KEYS = ['ask', 'citations', 'complete', 'detail', 'engineVersion', 'gaps', 'holdingId', 'member', 'notes', 'pages', 'quotes', 'reason', 'row', 'shareClear', 'shares', 'tableVersion',
   'termKeys', 'terms', 'values', 'verdict', 'waits'];
 const isDeepFrozen = value => value === null || typeof value !== 'object' || (Object.isFrozen(value) && Object.values(value).every(isDeepFrozen));
 
 test('O01: every answer carries the same keys', () => {
   for (const result of [D(F0), D(form({ ask: 'process' }))]) {
     assert.deepEqual(Object.keys(result).sort(), OUTPUT_KEYS);
-    assert.equal(result.engineVersion, 'decide/v4');
+    assert.equal(result.engineVersion, 'decide/v5');
     assert.equal(result.tableVersion, DECISION_TABLE_VERSION);
   }
 });
@@ -1587,4 +1587,46 @@ test('WT-08: a failure inside the wait trace leaves every verdict field equal an
   assert.deepEqual(failed.waits, []);
   assert.deepEqual(verdictFieldsOf(failed), verdictFieldsOf(healthy));
   assert.equal(failed.row, healthy.row);
+});
+
+// ---- SH: share trace (CARD-R3, docs/build/evals/CARD-R3.md rows SH-01 to SH-06) -------------------------------------------------------
+
+const SH_FORM = form({ ...keys('cover.ambulance'), member: 'unspecified' });
+const SH_KEYS = ['share.copay', 'share.copay_zone', 'share.deductible', 'share.coinsurance', 'share.copay_age'];
+const shTraceRecord = (extraFacts = [], terms = []) => build({ facts: [S('ambulance_limit', amt(300000)), ...extraFacts], terms });
+const shTraceEntry = (result, termKey) => result.shares.filter(item => item.termKey === termKey);
+
+test('SH-01: a confirmed 20 percent co-payment gives one share entry and four not_read keys', () => {
+  const result = D(SH_FORM, shTraceRecord([S('copay_percent', pct(20))]));
+  assert.deepEqual(shTraceEntry(result, 'share.copay'), [{
+    termKey: 'share.copay', state: 'share', source: 'schedule_confirmed', confirmed: true, kind: 'percent_of_claim', n: 2000, conditional: false, citation: null,
+  }]);
+  for (const entry of result.shares.filter(item => item.termKey !== 'share.copay')) assert.deepEqual([entry.state, entry.source], ['not_read', 'none']);
+  assert.equal(result.shares.length, 5);
+  assert.equal(SH_KEYS.length, 5);
+});
+test('SH-02: a confirmed zero co-payment reads as none', () => {
+  assert.deepEqual(shTraceEntry(D(SH_FORM, shTraceRecord([S('copay_percent', { bp: 0 })])), 'share.copay').map(item => item.state), ['none']);
+});
+test('SH-03: a confirmed zone co-payment is share and conditional', () => {
+  const entry = shTraceEntry(D(SH_FORM, shTraceRecord([S('copay_zone_percent', { bp: 1000 })])), 'share.copay_zone')[0];
+  assert.deepEqual([entry.state, entry.conditional], ['share', true]);
+});
+test('SH-04: a reviewed co-payment term carries its page, quote and document hash', () => {
+  const entry = shTraceEntry(D(SH_FORM, shTraceRecord([], [reviewed('share.copay', pct(20))])), 'share.copay')[0];
+  assert.deepEqual([entry.state, entry.source, entry.confirmed], ['share', 'reviewed', true]);
+  assert.deepEqual(entry.citation, { page: 4, quote: CITE.quote, documentSha256: CITE.documentSha256 });
+});
+test('SH-05: a how-much question has no share trace', () => {
+  assert.deepEqual(D(form({ ask: 'cost_share', ...keys('share.copay') }), shTraceRecord([S('copay_percent', pct(20))])).shares, []);
+});
+test('SH-06: a failure inside the share trace leaves every verdict field equal and shares empty', () => {
+  const base = shTraceRecord([], [reviewed('share.copay', pct(20))]);
+  const throwingCitation = {};
+  Object.defineProperty(throwingCitation, 'pageNumber', { get() { throw new Error('synthetic trace failure'); }, enumerable: true });
+  const broken = { ...base, product: { ...base.product, terms: base.product.terms.map(term => (term.termKey === 'share.copay' ? { ...term, citation: throwingCitation } : term)) } };
+  const plain = D(SH_FORM, base);
+  const failed = D(SH_FORM, broken);
+  assert.deepEqual(failed.shares, []);
+  assert.deepEqual(verdictFieldsOf(failed), verdictFieldsOf(plain));
 });

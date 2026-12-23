@@ -5,7 +5,7 @@ import { decide } from '../src/features/policy-record/decide.js';
 import { fillQuestionForm } from '../src/features/policy-record/question-form.js';
 import { REASON_CODES } from '../src/features/policy-record/decision-table.js';
 import {
-  cellFromDecide, waitCellFromDecide, limitCellFromDecide, buildCompareCard, DEPENDS_NOT_READ, DEPENDS_KEPT, YES_NO_REASONS,
+  cellFromDecide, waitCellFromDecide, limitCellFromDecide, shareCellFromDecide, buildCompareCard, DEPENDS_NOT_READ, DEPENDS_KEPT, YES_NO_REASONS,
 } from '../src/features/policy-record/compare-card.js';
 import {
   POLICY_COMPARE_CARD_CONTRACT, COMPARE_CARD_CELL_STATES, COMPARE_CARD_ROW_IDS, COMPARE_CARD_BASIS_TEXT, COMPARE_CARD_NOTE_KINDS, COMPARE_CARD_BUILT_ROWS,
@@ -236,15 +236,15 @@ test('E04: an own-PDF reading that is not confirmed stays not_read', () => {
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'unverified']);
 });
 
-test('E05: a reviewed product term stays not_read while guard flags are unseen (decide/v2 to v4)', () => {
+test('E05: a reviewed product term stays not_read while guard flags are unseen (decide/v2 to v5)', () => {
   const { card, results } = realRun('Is day care covered?', [['h-syn-a', { productTerms: termRead('cover.daycare', { reviewed: true }) }]]);
-  assert.match(results[0].engineVersion, /^decide\/v[234]$/);
+  assert.match(results[0].engineVersion, /^decide\/v[2345]$/);
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'guarded']);
 });
 
-test('E06: a machine-read product term stays not_read (decide/v2 to v4)', () => {
+test('E06: a machine-read product term stays not_read (decide/v2 to v5)', () => {
   const { card, results } = realRun('Is day care covered?', [['h-syn-a', { productTerms: termRead('cover.daycare') }]]);
-  assert.match(results[0].engineVersion, /^decide\/v[234]$/);
+  assert.match(results[0].engineVersion, /^decide\/v[2345]$/);
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'unverified']);
 });
 
@@ -406,7 +406,7 @@ test('E23: a compare card has five rows in order, rows 3 to 5 are not built and 
   const results = [fake(), fake({ holdingId: 'h-syn-b' })];
   const card = buildCompareCard({ form: FORM, results, holdingIds: ['h-syn-a', 'h-syn-b'] });
   assert.deepEqual(card.rows.map(row => row.id), COMPARE_CARD_ROW_IDS);
-  for (const row of card.rows.slice(3)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
+  for (const row of card.rows.slice(4)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
   assert.deepEqual(card.rows[1].cells, results.map((result, index) => waitCellFromDecide(result, index, ['h-syn-a', 'h-syn-b'][index])));
   assert.deepEqual(card.rows[2].cells, results.map((result, index) => limitCellFromDecide(result, index, ['h-syn-a', 'h-syn-b'][index])));
   assert.equal(card.rows[1].cells[0].reason, 'no_wait_found');
@@ -597,13 +597,13 @@ test('R1-19: results swapped against the holding ids give two holding_mismatch c
 });
 
 test('R1-20: the validator lets waiting_over be yes, no or not_read but never depends, and keeps other rows closed', () => {
-  assert.deepEqual([...COMPARE_CARD_BUILT_ROWS], ['covered_excluded', 'waiting_over', 'limit_payable']);
+  assert.deepEqual([...COMPARE_CARD_BUILT_ROWS], ['covered_excluded', 'waiting_over', 'limit_payable', 'user_share']);
   assert.equal(Object.isFrozen(COMPARE_CARD_BUILT_ROWS), true);
   const dependsCell = clone(manualCard(['yes', 'yes']));
   Object.assign(dependsCell.rows[1].cells[0], { state: 'depends', reason: 'wait_running' });
   assert.ok(validatePolicyCompareCard(dependsCell).errors.includes('cells'));
   const filledOther = clone(manualCard(['yes', 'yes']));
-  Object.assign(filledOther.rows[3].cells[0], { state: 'yes', reason: 'covered', basis: 'user_confirmed' });
+  Object.assign(filledOther.rows[4].cells[0], { state: 'yes', reason: 'covered', basis: 'user_confirmed' });
   assert.ok(validatePolicyCompareCard(filledOther).errors.includes('cells'));
   const noCitation = clone(manualCard(['yes', 'yes']));
   Object.assign(noCitation.rows[1].cells[0], { state: 'yes', reason: 'wait_ended', basis: 'wording' });
@@ -786,6 +786,116 @@ test('R2-27: the R2-01 card is valid, the other rows are unaffected and rows 4 a
   assert.equal(validatePolicyCompareCard(card).valid, true);
   assert.deepEqual(card.rows[0].cells.map(cell => cell.state), ['yes', 'not_read']);
   assert.deepEqual(card.rows[1].cells.map(cell => cell.reason), ['no_wait_found', 'no_wait_found']);
-  for (const row of card.rows.slice(3)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
+  for (const row of card.rows.slice(4)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
   assert.deepEqual(card.rows.map(row => row.id), COMPARE_CARD_ROW_IDS);
+});
+
+// ================= CARD-R3: user_share row (docs/build/evals/CARD-R3.md rows R3-01 to R3-25) =================
+
+const shareRow = card => card.rows[3];
+const shareTerms = ({ reviewed, value, status = 'covered' }) => ({
+  fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: false,
+  terms: [{
+    termKey: 'share.copay', source: reviewed ? 'reviewed' : 'read', trust: reviewed ? 'reviewed' : 'extracted_unverified', plainAnswer: reviewed,
+    status: reviewed ? null : status, value, conditions: [], exceptions: [], scopeNote: null, citation: { pageNumber: 4, quote: 'SYN quote text twelve+ chars', documentSha256: SHA_A },
+  }],
+});
+const COPAY_20 = { bp: 2000 };
+const SHARE_INPUTS = {
+  H01: () => ({ facts: [ambulanceLimit(300000), confirmed('copay_percent', COPAY_20)] }),
+  H02: () => ({ facts: [ambulanceLimit(300000), confirmed('copay_percent', { bp: 0 })] }),
+  H03: () => ({ facts: [ambulanceLimit(300000), printed('copay_percent', COPAY_20)] }),
+  H04: () => ({ facts: [ambulanceLimit(300000)] }),
+  H05: () => ({ facts: [ambulanceLimit(300000), confirmed('deductible', { amountMinor: 2500000 })] }),
+  H06: () => ({ facts: [ambulanceLimit(300000), confirmed('copay_zone_percent', { bp: 1000 })] }),
+  H07: () => ({ facts: [ambulanceLimit(300000), confirmed('copay_percent', COPAY_20), printed('deductible', { amountMinor: 100 })] }),
+  H08: () => ({ facts: [ambulanceLimit(300000)], productTerms: shareTerms({ reviewed: true, value: COPAY_20 }) }),
+  H09: () => ({ facts: [ambulanceLimit(300000)], productTerms: shareTerms({ reviewed: false, value: { kind: 'percent_of_claim', n: 2000, unit: 'bp', per: null }, status: 'covered_with_limit' }) }),
+  H10: () => ({ facts: [ambulanceLimit(300000), memoryRow('copay_percent', COPAY_20, 'user_declaration', 'conflicting')] }),
+  H11: () => ({ facts: [] }),
+  H12: () => ({ facts: [ambulanceLimit(300000), confirmed('copay_percent', COPAY_20)], productTerms: shareTerms({ reviewed: true, value: { bp: 1000 } }) }),
+};
+const sharePair = id => realRun(AMBULANCE, [['h-syn-a', SHARE_INPUTS[id]()], ['h-syn-b']]);
+const shareCellOf = id => shareRow(sharePair(id).card).cells[0];
+const shareShape = cell => [cell.state, cell.reason];
+const shareBase = () => sharePair('H01').results[0];
+const forgedShare = change => { const result = structuredClone(shareBase()); change(result); return shareCellFromDecide(result, 0, 'h-syn-a'); };
+
+const SHARE_EXPECTED = {
+  H02: ['not_read', 'no_share_found'], H03: ['not_read', 'share_unverified'], H04: ['not_read', 'no_share_found'], H06: ['not_read', 'share_conditional'],
+  H07: ['not_read', 'share_unverified'], H09: ['not_read', 'share_unverified'], H10: ['not_read', 'no_share_found'], H11: ['not_read', 'no_text'],
+  H12: ['not_read', 'share_unclear'],
+};
+test('R3-01: a confirmed co-payment fills the cell as yes, user_confirmed, no citation', () => {
+  assert.deepEqual(shareCellOf('H01'), { column: 0, state: 'yes', reason: 'share_applies', basis: 'user_confirmed', citation: null, note: null });
+  assert.deepEqual(shareRow(sharePair('H01').card).cells[1].reason, 'no_text');
+});
+for (const [id, expected] of Object.entries(SHARE_EXPECTED)) {
+  const row = `R3-${id.slice(1)}`;
+  test(`${row}: input ${id} gives ${expected[1]}`, () => {
+    assert.deepEqual(shareShape(shareCellOf(id)), expected);
+    assert.equal(shareRow(sharePair(id).card).cells[1].reason, 'no_text');
+  });
+}
+test('R3-05: a confirmed deductible fills the cell as yes, user_confirmed', () => {
+  const cell = shareCellOf('H05');
+  assert.deepEqual([cell.state, cell.reason, cell.basis, cell.citation], ['yes', 'share_applies', 'user_confirmed', null]);
+});
+test('R3-08: a reviewed co-payment with a page fills the cell as yes on wording with the page', () => {
+  const cell = shareCellOf('H08');
+  assert.deepEqual([cell.state, cell.reason, cell.basis, cell.citation.page], ['yes', 'share_applies', 'wording', 4]);
+});
+test('R3-13: a maternity question whose engine answer depends on an unread wait is cover_not_settled', () => {
+  const { card } = realRun('Is maternity covered?', [['h-syn-a', { facts: [confirmed('maternity_covered', { value: true }), confirmed('copay_percent', COPAY_20)] }], ['h-syn-b']]);
+  assert.deepEqual(shareShape(shareRow(card).cells[0]), ['not_read', 'cover_not_settled']);
+});
+test('R3-14: a single-policy card keeps one row', () => {
+  const { card } = realRun(AMBULANCE, [['h-syn-a', SHARE_INPUTS.H01()]]);
+  assert.equal(card.mode, 'single');
+  assert.equal(card.rows.length, 1);
+});
+test('R3-15: a result for another holding is a holding_mismatch', () => {
+  assert.deepEqual(shareShape(forgedShare(result => { result.holdingId = 'h-syn-other'; })), ['not_read', 'holding_mismatch']);
+});
+test('R3-16: a stop row hands on its own reason', () => {
+  assert.deepEqual(shareShape(forgedShare(result => { result.row = 'P04'; result.reason = 'record_incomplete'; })), ['not_read', 'record_incomplete']);
+});
+test('R3-17: an incomplete result is not_complete', () => {
+  assert.deepEqual(shareShape(forgedShare(result => { result.complete = false; })), ['not_read', 'not_complete']);
+});
+test('R3-18: an empty share trace is no_share_found', () => {
+  assert.deepEqual(shareShape(forgedShare(result => { result.shares = []; })), ['not_read', 'no_share_found']);
+});
+test('R3-19: an unclear share entry is share_unclear', () => {
+  assert.deepEqual(shareShape(forgedShare(result => { result.shares.find(entry => entry.state === 'share').state = 'unclear'; })), ['not_read', 'share_unclear']);
+});
+test('R3-20: a printed-only share source is basis_unknown', () => {
+  assert.deepEqual(shareShape(forgedShare(result => { result.shares.find(entry => entry.state === 'share').source = 'schedule_printed'; })), ['not_read', 'basis_unknown']);
+});
+test('R3-21: a reviewed share source with no citation is no_citation', () => {
+  assert.deepEqual(shareShape(forgedShare(result => { const entry = result.shares.find(item => item.state === 'share'); entry.source = 'reviewed'; entry.citation = null; })), ['not_read', 'no_citation']);
+});
+test('R3-22: a result whose shares getter throws is reason_unknown', () => {
+  const result = structuredClone(shareBase());
+  delete result.shares;
+  Object.defineProperty(result, 'shares', { get() { throw new Error('SYN getter failure'); }, enumerable: true });
+  assert.deepEqual(shareShape(shareCellFromDecide(result, 0, 'h-syn-a')), ['not_read', 'reason_unknown']);
+});
+test('R3-23: the validator rejects a no user_share cell', () => {
+  const card = clone(manualCard(['yes', 'yes']));
+  Object.assign(card.rows[3].cells[0], { state: 'no', reason: 'share_applies', basis: 'user_confirmed' });
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cells'));
+});
+test('R3-24: the validator rejects a depends user_share cell', () => {
+  const card = clone(manualCard(['yes', 'yes']));
+  Object.assign(card.rows[3].cells[0], { state: 'depends', reason: 'covered_with_share' });
+  assert.ok(validatePolicyCompareCard(card).errors.includes('cells'));
+});
+test('R3-25: cashless_or_pay_first is still not built and the R3-01 card is valid', () => {
+  const { card } = sharePair('H01');
+  assert.equal(validatePolicyCompareCard(card).valid, true);
+  assert.ok(card.rows[4].cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
+  const filled = clone(manualCard(['yes', 'yes']));
+  Object.assign(filled.rows[4].cells[0], { state: 'yes', reason: 'covered', basis: 'user_confirmed' });
+  assert.ok(validatePolicyCompareCard(filled).errors.includes('cells'));
 });
