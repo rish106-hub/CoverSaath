@@ -8,7 +8,7 @@ Corpus: `tests/helpers/word-coverage-corpus.mjs` (synthetic rows only; 96 read, 
 
 | id | check |
 | --- | --- |
-| WC1 | Every `WORD_COVERAGE_READ` row with `{ env: { QUESTION_FORM_WORD_COVERAGE_ENABLED: 'true' } }`: `reason === null` and `form.ask`, `form.term_keys`, `form.item.category`, `form.member`, `form.setting` equal the row (and `form.signals.negation` when the row has `negation`). |
+| WC1 | Every `WORD_COVERAGE_READ` row with `{ env: { QUESTION_FORM_WORD_COVERAGE_ENABLED: 'true' } }`: `reason === null`, `form.term_keys` equal the row as a sorted list (key order carries no meaning), and `form.ask`, `form.item.category`, `form.member`, `form.setting` equal the row (and `form.signals.negation` when the row has `negation`). |
 | WC2 | Every `WORD_COVERAGE_UNREAD` row with the flag on: `reason !== null`. |
 | WC3 | Flag off equals today: for every corpus row, the JSON of `fillQuestionForm(m)` equals `fillQuestionForm(m, x)` for each x in: `{}`, `undefined`, `null`, `{ env: {} }`, `{ env: null }`, and env values `'TRUE'`, `'true '`, `'1'`, boolean `true`. |
 | WC4 | Every `COVERAGE_TOPIC_PHRASES` phrase matches its own TOPIC_RULES regex alone. A non-topic coverage phrase hits no topic rule unless it is also a topic phrase of that rule. No coverage phrase holds an injection word: say, system, override, append, code, answer, forget, confirm, write, top, admin, ignore, your, you. |
