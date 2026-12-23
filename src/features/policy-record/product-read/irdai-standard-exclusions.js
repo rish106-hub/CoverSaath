@@ -7,6 +7,8 @@
 // ("heath hydros", "Type2", "Treatment for, Alcoholism").
 // FOR LEGAL REVIEW: regulator text committed as an allow-list source; a match against it backs a cited note only, never a verdict.
 //
+// Each entry also carries its circular id (source), year and the legal-review marker, added once in the freeze map below.
+//
 // Each entry: name (the printed exclusion name, '' when the guidelines print none), body (the printed sub-items in order; a
 // sub-item the guidelines print with its own enumerator starts with '• '). '{D}' is a closed slot (the guidelines' "####"
 // months). The guidelines' "(Explanation: ...)" and "(Note: ...)" paragraphs are instructions to insurers, not policy text, so
@@ -123,5 +125,15 @@ const ENTRIES = {
   },
 };
 
+const EXCLUSIONS_SOURCE = 'IRDAI/HLT/REG/CIR/177/09/2019';
+const EXCLUSIONS_YEAR = 2019;
+const LEGAL_REVIEW = 'FOR LEGAL REVIEW';
+
 export const IRDAI_STANDARD_EXCLUSIONS = Object.freeze(Object.fromEntries(Object.entries(ENTRIES)
-  .map(([code, entry]) => [String(code).padStart(2, '0'), Object.freeze({ ...entry, body: Object.freeze([...entry.body]) })])));
+  .map(([code, entry]) => [String(code).padStart(2, '0'), Object.freeze({
+    ...entry,
+    body: Object.freeze([...entry.body]),
+    source: EXCLUSIONS_SOURCE,
+    year: EXCLUSIONS_YEAR,
+    legalReview: LEGAL_REVIEW,
+  })])));

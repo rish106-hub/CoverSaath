@@ -1,0 +1,4 @@
+tests/irdai-process-rules.test.mjs
+tests/irdai-standard-match.test.mjs
+tests/irdai-adversarial-match.test.mjs
+tests/product-terms-agent-read.test.mjs
