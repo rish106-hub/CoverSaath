@@ -14,6 +14,7 @@ import { TOPIC_RULES, FAMILY_RELATION_WORDS } from '../src/features/insurance-ru
 import { TREATMENT_CATEGORY } from '../src/features/insurance-rules/claim-route-inputs.js';
 import { ROUTER_FORM_ITEMS } from '../src/features/ai-analysis/gateway-contract.js';
 import { isTermKey, WAIT_CONDITIONS, TERM_FAMILIES, SUBLIMIT_WORD_TO_CATEGORY } from '../src/contracts/policy-terms.js';
+import { READER_GAP_READ_ROWS, READER_GAP_REFUSE_ROWS } from './helpers/reader-gap-corpus.mjs';
 
 // The closed reason list of the spec (section L7), written out here so a change to the module list fails a test.
 const REASONS_L7 = ['empty', 'too_long', 'non_ascii', 'placeholder', 'other_person', 'unaccounted_word', 'topic_mismatch', 'no_topic', 'no_ask', 'ask_incompatible',
@@ -853,3 +854,28 @@ for (const [id, input, reason, ask, termKeys, itemCategory, member, negation] of
     assert.equal(result.form.signals.negation, negation);
   });
 }
+
+// ---- TPR RG1: reader gap corpus (docs/build/evals/TPR-RG1.md); every input is invented text ----
+
+for (const [id, message, ask, termKeys, itemCategory, member, negation] of READER_GAP_READ_ROWS) {
+  test(`QF-RG-${id} ${message}`, () => {
+    const result = fillQuestionForm(message);
+    assert.equal(result.reason, null);
+    assert.equal(result.form.ask, ask);
+    assert.deepEqual([...result.form.term_keys], termKeys);
+    assert.equal(result.form.item.category, itemCategory);
+    assert.equal(result.form.member, member);
+    assert.equal(result.form.signals.negation, negation);
+  });
+}
+
+for (const [id, message, reason] of READER_GAP_REFUSE_ROWS) {
+  test(`QF-RG-${id} ${message}`, () => {
+    assert.equal(fillQuestionForm(message).reason, reason);
+  });
+}
+
+test('QF-RG-count corpus sizes', () => {
+  assert.equal(READER_GAP_READ_ROWS.length, 14);
+  assert.equal(READER_GAP_REFUSE_ROWS.length, 46);
+});
