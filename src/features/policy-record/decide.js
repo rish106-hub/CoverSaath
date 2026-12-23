@@ -10,10 +10,10 @@ import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import {
   DECISION_TABLE_VERSION, FORM_KEYS, FORM_ASKS, ASKS_HANDLED, VALUE_ASKS, ASK_TERM_GROUPS, ITEM_CATEGORIES, FORM_MEMBERS, FORM_SETTINGS,
   FORM_CONFIDENCE, SIGNAL_KEYS, NEGATION_WORDS, NEGATION_PHRASES, NEGATION_RAW, APOSTROPHES, WAIT_CONDITION_PHRASES, BOOL_STATUS_FACT_KEYS,
-  PER_BY_FACT_KEY, SHARE_TERM_KEYS, WAITS_FOR_TERM, REQUIRED_WAIT, ANCHOR_FACT_KEY, DERIVED_STATUS, GUARD_DETAILS, ROWS,
+  PER_BY_FACT_KEY, SHARE_TERM_KEYS, SHARE_MAY_KEYS, WAITS_FOR_TERM, REQUIRED_WAIT, ANCHOR_FACT_KEY, DERIVED_STATUS, GUARD_DETAILS, ROWS,
 } from './decision-table.js';
 
-export const DECIDE_VERSION = 'decide/v4';
+export const DECIDE_VERSION = 'decide/v5';
 
 const RECORD_VERSION = 'policy-record/v1';
 const GROUP_OF = new Map(Object.entries(TERM_GROUPS).flatMap(([group, keys]) => keys.map(key => [key, group])));
@@ -399,6 +399,31 @@ function waitTrace(ctx, termKeys) {
   return entries;
 }
 
+// ---- share trace (CARD-R3) -------------------------------------------------------------------------------------------------
+function shareTrace(ctx) {
+  const entries = [];
+  for (const termKey of SHARE_TERM_KEYS) {
+    const info = analyse(ctx, termKey);
+    const sources = [...info.scheduleSrcs, ...(info.productSrc ? [info.productSrc] : [])];
+    const conditional = SHARE_MAY_KEYS.includes(termKey);
+    if (sources.length === 0) { entries.push({ termKey, state: 'not_read', source: 'none', confirmed: false, kind: 'none', n: null, conditional, citation: null }); continue; }
+    for (const src of sources) {
+      const reading = info.reading(src);
+      const conflicting = src.entry.status === 'conflicting' || src.entry.trust === 'conflicting';
+      let state = 'unclear';
+      if (conflicting) state = 'conflicting';
+      else if (reading.st === 'not_stated') state = 'not_stated';
+      else if (reading.st === 'covered') state = 'none';
+      else if (reading.nv.n > 0 && (reading.nv.kind === 'amount' || reading.nv.kind.startsWith('percent'))) state = 'share';
+      const c = src.type === 'product' && isObject(src.entry.citation) ? src.entry.citation : null;
+      const page = c ? (c.pageNumber ?? c.page) : null;
+      const citation = c ? { page: Number.isSafeInteger(page) ? page : null, quote: typeof c.quote === 'string' ? c.quote : null, documentSha256: typeof c.documentSha256 === 'string' ? c.documentSha256 : null } : null;
+      entries.push({ termKey, state, source: sourceLabel(src), confirmed: reading.yn === true, kind: reading.nv.kind, n: Number.isSafeInteger(reading.nv.n) ? reading.nv.n : null, conditional, citation });
+    }
+  }
+  return entries;
+}
+
 // ---- rows ------------------------------------------------------------------------------------------------------------------
 
 const hit = (verdict, reason, detail = null, extra = {}) => ({ verdict, reason, detail, values: [], gaps: [], ...extra });
@@ -611,7 +636,7 @@ function decideTerm(ctx, key) {
 function shell(overrides) {
   return {
     engineVersion: DECIDE_VERSION, tableVersion: DECISION_TABLE_VERSION, holdingId: null, ask: null, verdict: 'depends', reason: 'form_invalid',
-    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [], notes: [], waits: [],
+    row: 'P01', detail: null, complete: false, termKeys: [], terms: [], values: [], shareClear: null, citations: [], pages: [], quotes: [], gaps: [], notes: [], waits: [], shares: [],
     member: { asked: null, resolvedCount: 0 }, ...overrides,
   };
 }
@@ -653,6 +678,10 @@ function safeWaitTrace(ctx, termKeys) {
   try { return waitTrace(ctx, termKeys); } catch { return []; }
 }
 
+function safeShareTrace(ctx) {
+  try { return shareTrace(ctx); } catch { return []; }
+}
+
 function run(form, record, today) {
   const base = { holdingId: holdingIdOf(record) };
   const read = readForm(form);
@@ -686,6 +715,7 @@ function run(form, record, today) {
     quotes: combined.citations.map(citation => citation.quote).filter(quote => quote !== null), gaps: combined.gaps,
     notes: standardNotes(rec, read.termKeys),
     waits: read.ask === 'is_covered' ? safeWaitTrace(ctx, read.termKeys) : [],
+    shares: read.ask === 'is_covered' ? safeShareTrace(ctx) : [],
   }));
 }
 
