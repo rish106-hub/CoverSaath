@@ -43,7 +43,7 @@ pre-authorisation, a claim intimation or submission deadline.
 - P2 existing eval files unchanged and green: `tests/irdai-standard-match.test.mjs`, `tests/irdai-adversarial-match.test.mjs`,
   `tests/product-terms-agent-read.test.mjs`. Base: 136 tests, 136 pass (PG on). Now: 136 + new rows, 0 fail, 0 skipped.
 - P3 `npm run test:changed`, `npm run check:architecture`, `npm run eval:safety`, `git diff --check origin/main HEAD` exit 0.
-- P4 no file imports the new module (no caller in this PR): `rg -l irdai-process-rules src scripts` lists only the module.
+- P4 no file imports the new module (no caller in this PR): `rg -l irdai-process-rules src scripts` lists no file (the module does not name itself).
 
 ## Fail
 
