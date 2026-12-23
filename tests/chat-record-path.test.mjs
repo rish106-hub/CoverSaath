@@ -245,3 +245,12 @@ test('U22: check order puts the grant before the holdings and the form before th
   assert.equal(events[0].recordCode, 'form_error');
   assert.equal(portA.calls.length + portB.calls.length, 0);
 });
+
+test('WC8 the coverage flag reaches the record shadow form and changes nothing when off', () => {
+  const message = 'Are tests before admission covered?';
+  const on = beginRecordShadow({ env: { CHAT_RECORD_SHADOW_ENABLED: 'true', QUESTION_FORM_WORD_COVERAGE_ENABLED: 'true' }, message });
+  assert.equal(on.filled.reason, null);
+  const off = beginRecordShadow({ env: ON, message });
+  assert.equal(JSON.stringify(off.filled), JSON.stringify(fillQuestionForm(message)));
+  assert.notEqual(off.filled.reason, null);
+});

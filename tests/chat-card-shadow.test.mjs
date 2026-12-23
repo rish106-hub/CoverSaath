@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
-import { CARD_SHADOW_CODES } from '../src/backend/services/chat-card-shadow.js';
+import { CARD_SHADOW_CODES, beginCardShadow } from '../src/backend/services/chat-card-shadow.js';
+import { fillQuestionForm } from '../src/features/policy-record/question-form.js';
 
 // CARD-D1: the comparison card shadow hook behind CHAT_CARD_SHADOW_ENABLED, through the real chat service and the offline harness.
 // Why it exists: proves the flag changes nothing a user sees (stream events, stored exchange, provider calls) and that a turn emits exactly one
@@ -98,4 +99,13 @@ test('C05: card inputs read no product terms through an FSS link owned by anothe
   assert.deepEqual(scoped, ['household-own', 'household-own', 'household-own', 'household-own']);
   assert.equal(reads.length, 1, 'only the own-household link reaches the reference cache');
   assert.ok(!reads.some(key => String(key).includes('version-a')), 'the foreign link version is never read');
+});
+
+test('WC9 the coverage flag reaches the card shadow form and changes nothing when off', () => {
+  const message = 'Are tests before admission covered?';
+  const on = beginCardShadow({ env: { CHAT_CARD_SHADOW_ENABLED: 'true', QUESTION_FORM_WORD_COVERAGE_ENABLED: 'true' }, message });
+  assert.equal(on.filled.reason, null);
+  const off = beginCardShadow({ env: { CHAT_CARD_SHADOW_ENABLED: 'true' }, message });
+  assert.equal(JSON.stringify(off.filled), JSON.stringify(fillQuestionForm(message)));
+  assert.notEqual(off.filled.reason, null);
 });

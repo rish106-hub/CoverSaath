@@ -41,7 +41,7 @@ export function beginRecordShadow({ env, message } = {}) {
   if (!chatRecordShadowEnabled(env)) return null;
   const startedMs = Date.now();
   try {
-    return { startedMs, filled: fillQuestionForm(message) };
+    return { startedMs, filled: fillQuestionForm(message, { env }) };
   } catch {
     return { startedMs, filled: null };
   }

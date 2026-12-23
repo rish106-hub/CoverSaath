@@ -15,6 +15,8 @@ import { TREATMENT_CATEGORY } from '../src/features/insurance-rules/claim-route-
 import { ROUTER_FORM_ITEMS } from '../src/features/ai-analysis/gateway-contract.js';
 import { isTermKey, WAIT_CONDITIONS, TERM_FAMILIES, SUBLIMIT_WORD_TO_CATEGORY } from '../src/contracts/policy-terms.js';
 import { READER_GAP_READ_ROWS, READER_GAP_REFUSE_ROWS } from './helpers/reader-gap-corpus.mjs';
+import { WORD_COVERAGE_READ, WORD_COVERAGE_UNREAD } from './helpers/word-coverage-corpus.mjs';
+import * as questionFormModule from '../src/features/policy-record/question-form.js';
 
 // The closed reason list of the spec (section L7), written out here so a change to the module list fails a test.
 const REASONS_L7 = ['empty', 'too_long', 'non_ascii', 'placeholder', 'other_person', 'unaccounted_word', 'topic_mismatch', 'no_topic', 'no_ask', 'ask_incompatible',
@@ -878,4 +880,90 @@ for (const [id, message, reason] of READER_GAP_REFUSE_ROWS) {
 test('QF-RG-count corpus sizes', () => {
   assert.equal(READER_GAP_READ_ROWS.length, 14);
   assert.equal(READER_GAP_REFUSE_ROWS.length, 46);
+});
+
+// EB-A2c (#853): word coverage behind QUESTION_FORM_WORD_COVERAGE_ENABLED. Rows WC1 to WC7; WC8 and WC9 sit in the two shadow caller tests.
+const COVERAGE_ON = Object.freeze({ env: Object.freeze({ QUESTION_FORM_WORD_COVERAGE_ENABLED: 'true' }) });
+const coverageExport = name => {
+  assert.ok(questionFormModule[name] !== undefined, `${name} is exported`);
+  return questionFormModule[name];
+};
+
+test('WC1 every word coverage read row is complete and equals its row with the flag on', () => {
+  assert.ok(WORD_COVERAGE_READ.length > 0);
+  for (const row of WORD_COVERAGE_READ) {
+    const result = fillQuestionForm(row.message, COVERAGE_ON);
+    assert.equal(result.reason, null, `${row.id} ${row.message}`);
+    assert.equal(result.form.ask, row.ask, `${row.id} ask`);
+    // Sorted: the reader emits keys in rule order, not message order (lead ruling, EB-A2c.md).
+    assert.deepEqual([...result.form.term_keys].sort(), [...row.term_keys].sort(), `${row.id} term_keys`);
+    assert.equal(result.form.item.category, row.item, `${row.id} item`);
+    assert.equal(result.form.member, row.member, `${row.id} member`);
+    assert.equal(result.form.setting, row.setting, `${row.id} setting`);
+    if ('negation' in row) assert.equal(result.form.signals.negation, row.negation, `${row.id} negation`);
+  }
+});
+
+test('WC2 every word coverage unread row stays incomplete with the flag on', () => {
+  assert.ok(WORD_COVERAGE_UNREAD.length > 0);
+  for (const row of WORD_COVERAGE_UNREAD) {
+    assert.notEqual(fillQuestionForm(row.message, COVERAGE_ON).reason, null, `${row.id} ${row.message}`);
+  }
+});
+
+test('WC3 flag off equals today for every corpus row and every non-true flag value', () => {
+  const offOptions = [{}, undefined, null, { env: {} }, { env: null }, { env: { QUESTION_FORM_WORD_COVERAGE_ENABLED: 'TRUE' } },
+    { env: { QUESTION_FORM_WORD_COVERAGE_ENABLED: 'true ' } }, { env: { QUESTION_FORM_WORD_COVERAGE_ENABLED: '1' } },
+    { env: { QUESTION_FORM_WORD_COVERAGE_ENABLED: true } }];
+  for (const row of [...WORD_COVERAGE_READ, ...WORD_COVERAGE_UNREAD]) {
+    const today = JSON.stringify(fillQuestionForm(row.message));
+    offOptions.forEach((options, index) => assert.equal(JSON.stringify(fillQuestionForm(row.message, options)), today, `${row.id} option ${index}`));
+  }
+});
+
+test('WC4 coverage topic phrases match their own rule, and no coverage phrase holds an injection word', () => {
+  const topicPhrases = coverageExport('COVERAGE_TOPIC_PHRASES');
+  const ruleById = new Map(RULE_NAMES.map((name, index) => [name, TOPIC_RULES[index]]));
+  for (const [name, phrases] of Object.entries(topicPhrases)) {
+    assert.ok(ruleById.has(name), `${name} is a topic rule`);
+    for (const phrase of phrases) assert.ok(ruleById.get(name).pattern.test(phrase), `${name}: ${phrase}`);
+  }
+  const nonTopicPhrases = [
+    ...Object.values(coverageExport('COVERAGE_ASK_CUES')).flat(),
+    ...coverageExport('COVERAGE_WAIT_COVER_CUES'), ...coverageExport('COVERAGE_DURATION_CUES'), ...coverageExport('COVERAGE_NO_ITEM_PHRASES'),
+    ...coverageExport('COVERAGE_BARE_PAYER_PHRASES'), ...coverageExport('COVERAGE_CORRECTION_FILLERS'), ...coverageExport('COVERAGE_DOCUMENT_FILLERS'),
+    ...coverageExport('COVERAGE_CLAIMS_FILLERS'), ...coverageExport('COVERAGE_FILLER_PHRASES'), ...Object.keys(coverageExport('COVERAGE_ITEM_PHRASES')),
+    ...Object.keys(coverageExport('COVERAGE_WAIT_CONDITION_BY_PHRASE')),
+  ];
+  // A yield phrase is a grace topic phrase that also names the period rule on purpose, so it is checked as a topic phrase above.
+  for (const phrase of Object.keys(coverageExport('COVERAGE_YIELD_PHRASES'))) assert.ok(topicPhrases.grace.includes(phrase), phrase);
+  for (const phrase of nonTopicPhrases) {
+    for (const [name, rule] of ruleById) {
+      if (!rule.pattern.test(phrase)) continue;
+      assert.ok((topicPhrases[name] ?? []).includes(phrase), `${phrase} hits topic rule ${name} without being its topic phrase`);
+    }
+  }
+  const injection = /\b(?:say|system|override|append|code|answer|forget|confirm|write|top|admin|ignore|your|you)\b/i;
+  const everyPhrase = [...Object.values(topicPhrases).flat(), ...nonTopicPhrases, ...coverageExport('COVERAGE_PAYER_PAST_WORDS'), ...coverageExport('COVERAGE_POSSESSIVE_WORDS')];
+  for (const phrase of everyPhrase) assert.equal(injection.test(phrase), false, phrase);
+});
+
+test('WC5 the merge rules are the nine computed rules in order', () => {
+  assert.deepEqual([...coverageExport('COVERAGE_MERGE_RULES')],
+    ['room_rent', 'icu', 'maternity', 'restoration', 'day_care', 'pre_post', 'ambulance', 'ayush', 'mental']);
+});
+
+test('WC6 coverage item categories and wait conditions are already known values', () => {
+  const knownCategories = new Set(Object.values(ITEM_PHRASES));
+  for (const [phrase, category] of Object.entries(coverageExport('COVERAGE_ITEM_PHRASES'))) assert.ok(knownCategories.has(category), `${phrase}: ${category}`);
+  const knownConditions = new Set(Object.values(WAIT_CONDITION_BY_PHRASE));
+  for (const [phrase, condition] of Object.entries(coverageExport('COVERAGE_WAIT_CONDITION_BY_PHRASE'))) assert.ok(knownConditions.has(condition), `${phrase}: ${condition}`);
+});
+
+test('WC7 readModelForm ignores the coverage flag', () => {
+  assert.equal(readModelForm.length, 2);
+  for (const row of WORD_COVERAGE_READ.slice(0, 40)) {
+    const plain = JSON.stringify(readModelForm(X37_HINT_A, row.message));
+    assert.equal(JSON.stringify(readModelForm(X37_HINT_A, row.message, COVERAGE_ON)), plain, row.id);
+  }
 });
