@@ -16,6 +16,7 @@ import { mapPrintedRelation } from '../../features/policy-members/relation-map.j
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { askTermsOf, clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
 import { MEDICAL_ADVICE_ANSWER, PRODUCT_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute, scopeDecline } from '../../features/insurance-rules/chat-router.js';
+import { BUNDLE_UNKNOWN_REASON, BUNDLE_UNKNOWN_REASON_VERDICT, sameCodeTopic } from '../../features/insurance-rules/bundle-fallback.js';
 import { CLAIM_DECISION_ANSWER, CLAIM_PROCESS_KEYS, PERSONAL_DATA_ANSWER, TOPIC_RULES, classifyChatMessage, isCaseQuestion, treatmentWordsIn, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, NOMINATION_TITLE, NOMINEE_ANSWER, nomineeWordingAnswer, REGISTRY_ID_ANSWER, schedulePointerAnswer } from '../../features/insurance-rules/chat-intent.js';
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
@@ -615,6 +616,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const claimRouteHouseholds = () => new Set(String(env.CHAT_CLAIM_ROUTE_HOUSEHOLDS ?? '').split(',').map(id => id.trim()).filter(Boolean));
   const claimRouteOn = householdId => env.CHAT_CLAIM_ROUTE_ENABLED === 'true' || (typeof householdId === 'string' && claimRouteHouseholds().has(householdId));
   // EXCL9: code-read Yes / No from one printed wording clause (clause-verdict.js). Needs the verdict switch too. Off unless exactly 'true'; off is byte-identical.
+  const bundleOn = () => env.CHAT_BUNDLE_FALLBACK_ENABLED === 'true';
   const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
   // dep-contact: the insurer contact card on a Depends answer. Off unless exactly "true"; off, every card is byte-identical to before.
   const dependsContactOn = () => env.CHAT_DEPENDS_CONTACT_ENABLED === 'true' && Boolean(insurerContactLookup);
@@ -1850,6 +1852,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // a weak own hit (a schedule row that only names the topic) must not hide the wording that answers it (G5). The lines are the model's extra
             // passages in the SAME call (one call per turn), labelled as the insurer's text; with no model they answer only when nothing of the person's own does.
             let insurerLines = [];
+            let bundleFloor = [];
             let admissionLines = [];
             let admissionFallback = false;
             let insurerModelLines = [];
@@ -1901,6 +1904,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // The ranked query is widened with IRDAI terms for lay wording; the floor query is not.
               const insurerQuestion = generalExclusion ? 'excluded' : retrievalAsked;
               insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3, ...(partFloor && insurerQuestion === retrievalAsked ? { partFloor, askTerms } : {}) });
+              bundleFloor = insurerLines;
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
               const layTerms = expandLay(insurerQuestion);
               // WHY ranked lines only when own facts do not fully answer (#255 regression; the strict predicate, so room rent and co-pay facets keep them): ranked lines have no floor, so an off-topic question
@@ -2550,6 +2554,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // #701: the provider was down and the turn would show the not-found text. That text is false (the model never read the documents),
               // so code shows the honest retry text. A turn whose model call did not fail (a real not-found), a code memory answer and a code checklist ask are unchanged.
+              // B3 (model_unknown sub-branch): the model read the lines and said unknown and the turn ends on the generic not-found text, but code holds
+              // floor-passing printed lines: code writes a Depends with why and what settles it, above those lines. One holding only; never model text.
+              if (bundleOn() && modelSaidUnknown && status === 'unknown' && declineKind === null && memoryAnswer === null && holdingLines.length === 0 && clarifyResult?.source !== 'checklist'
+                && intent !== 'procedure_planning' && !caseQuestion && context.holdingIds.length === 1 && bundleFloor.length > 0 && guarded.released) {
+                // Topic-equality rule: a floor pass alone is not enough; a line is shown only when its code topic equals the question's.
+                const bLines = bundleFloor.filter(item => sameCodeTopic(item.line, asked)).slice(0, 2);
+                if (bLines.length > 0) {
+                  const bText = insurerPassageAnswer(bLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, reason: verdictAsk ? BUNDLE_UNKNOWN_REASON_VERDICT : BUNDLE_UNKNOWN_REASON });
+                  const bSources = bLines.map(item => ({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}`, holding_id: item.holdingId ?? null }));
+                  const bWording = [];
+                  for (const item of bLines) bWording.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: `${item.chunkId}|${createHash('sha256').update(item.line).digest('hex').slice(0, 16)}`, text: item.line, tier: 'ida_wording', holdingId: item.holdingId, view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
+                  const bGuarded = guardTurnAnswer({ ...guardTurn, status: 'evidence_found', text: bText, headline: null, claimNote: false, caseQuestion: false, wording: bWording, facts: [], clarifications: null }, { contacts: {} });
+                  if (bGuarded.released) { guarded = bGuarded; text = bGuarded.card.answer; status = 'evidence_found'; sources = bSources; usedFacts = []; factIds = []; clarifications = null; }
+                }
+              }
               const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : undefined;
               if (status === 'unknown' && declineKind === null && memoryAnswer === null && clarifyResult?.source !== 'checklist' && PROVIDER_DOWN_CLASSES.includes(providerDownClass)) {
                 clarifications = null; sources = []; usedFacts = []; factIds = [];
