@@ -150,6 +150,11 @@ async function scenario(t, { env: extraEnv = {}, routes = [], clock = () => new 
       householdId: a.household, holdingId: second.id, consentGrantId: a.coverageGrant, provenance: { sourceDocumentId: 'document-a2', sourcePageId: 'page-a2' },
       factKey: 'room_rent_limit', tier: 'own_pdf', status: 'extracted_unverified', value: { value: { amountMinor: 700_000 }, alternatives: [] },
     });
+    // #679: coverage is keyed per holding, so the second holding holds its own PED wait; without it the PED question is not fully answered by code.
+    await services.memoryFacts.insertFact({
+      householdId: a.household, holdingId: second.id, consentGrantId: a.coverageGrant, provenance: { sourceDocumentId: 'document-a2', sourcePageId: 'page-a2' },
+      factKey: 'waiting_ped', tier: 'own_pdf', status: 'extracted_unverified', value: { value: { days: 730 }, alternatives: [] },
+    });
   }
   // One printed clause of the first holding's document (own wording), page 2.
   const clauseText = 'Cataract surgery is covered after a waiting period of 24 months of continuous coverage under this policy.';

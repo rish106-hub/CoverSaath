@@ -185,6 +185,50 @@ export function keepWaitRow({ lines, ranked, keep = [], modelCap, charBudget, mi
   if (count + adds.length > modelCap || chars + addChars > charBudget) return lines;
   return [...lines.filter(item => !dropped.has(lineKey(item))), ...adds];
 }
+/**
+ * #679: the insurer lines a model call receives when a turn spans two or more holdings. Each holding is selected on its own lines only (its own
+ * pack's scores, so per-pack IDF scores are never compared across packs), with floor(modelCap / holdings) lines and floor(charBudget / holdings)
+ * characters; a holding with any ranked line scoring above minScore gets at least one line. Floor lines (the code answer's quotes) are never cut,
+ * as in selectInsurerModelLines. Fewer than two holdings: exactly selectInsurerModelLines. Pure.
+ */
+export function selectInsurerModelLinesPerHolding({ holdingIds = [], floorLines, ranked, modelCap, charBudget, minScore }) {
+  if (holdingIds.length < 2) return selectInsurerModelLines({ floorLines, ranked, modelCap, charBudget, minScore });
+  const capShare = Math.floor(modelCap / holdingIds.length);
+  const charShare = Math.floor(charBudget / holdingIds.length);
+  const known = new Set(holdingIds);
+  const selected = floorLines.filter(item => !known.has(item.holdingId));
+  for (const holdingId of holdingIds) {
+    const own = item => item.holdingId === holdingId;
+    const rankedOwn = ranked.filter(own);
+    const scored = rankedOwn.some(item => item.score > minScore);
+    selected.push(...selectInsurerModelLines({ floorLines: floorLines.filter(own), ranked: rankedOwn, modelCap: Math.max(capShare, scored ? 1 : 0), charBudget: charShare, minScore }));
+  }
+  return selected;
+}
+/**
+ * #679: the code answer when a turn spans two or more holdings (holdingTags: Map<holdingId, plan tag>, planTagsFor). Each holding is answered from
+ * its own facts only (a fact with no holding counts for every holding), each line starts with the holding's plan tag, and a holding that lacks a
+ * topic another holding answers says it has not read it: a fact of one policy never stands in for another. When no holding answers, the answer is
+ * exactly buildDeterministicAnswer over all facts. FOR LEGAL REVIEW: user-facing wording. Pure.
+ */
+export function buildPerHoldingAnswer(args, holdingTags) {
+  const factsOf = holdingId => args.facts.filter(fact => fact.holdingId == null || fact.holdingId === holdingId);
+  const parts = [...holdingTags].map(([holdingId, tag]) => ({ tag, answer: buildDeterministicAnswer({ ...args, facts: factsOf(holdingId) }) }));
+  if (!parts.some(part => part.answer.usedFacts.length > 0)) return buildDeterministicAnswer(args);
+  const answeredKeys = new Set(parts.flatMap(part => part.answer.usedFacts.map(fact => fact.factKey)));
+  const lines = [];
+  const used = [];
+  const shown = new Set();
+  for (const { tag, answer } of parts) {
+    const cited = new Set(answer.usedFacts.map(fact => fact.factKey));
+    if (answer.usedFacts.length > 0 || answer.shownConflictKeys.length > 0) for (const line of answer.text.split('\n')) lines.push(`${tag}: ${line.replace(/^- /, '')}`);
+    const notRead = [...new Set([...answeredKeys].filter(key => !cited.has(key) && !answer.shownConflictKeys.includes(key)).map(topicName))].filter(name => name !== 'this');
+    if (notRead.length > 0) lines.push(`${tag}: I have not read ${notRead.join(' or ')} for this policy yet.`);
+    for (const fact of answer.usedFacts) if (!used.includes(fact)) used.push(fact);
+    for (const key of answer.shownConflictKeys) shown.add(key);
+  }
+  return Object.freeze({ text: lines.join('\n'), usedFacts: used, shownConflictKeys: [...shown], status: 'evidence_found' });
+}
 const WORDING_WAIT_RESERVE_MS = 12000;
 // T3.8e (M2 run): the turn deadline is 25 s but one model call may run 30 s, so a slow call used to time the whole turn out while a code answer was
 // ready. The router gets its own short budget, and an answer call must stop this long before the turn deadline so the code answer can still be served.
@@ -621,6 +665,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     return lines.length > 0 ? lines : ['- The insurer and plan are not confirmed yet. Confirm it on the Add a cover page, then ask again.'];
   }
 
+  // #263 / #679: Map<holdingId, plan tag> for an owner's household-wide turn over two or more linked policies; empty otherwise. The tag is the public
+  // catalogue name of the holding's insurer pack, else a neutral letter label: the sealed or typed plan name is never read here. A failed name read
+  // leaves every holding with its neutral label.
+  async function planTagsOfTurn({ householdId, context }) {
+    if (context.mayReadFacts !== true || context.holdingIds.length < 2) return new Map();
+    let names = new Map();
+    try { names = await insurerWording?.planNamesFor?.({ householdId, holdingIds: context.holdingIds }) ?? new Map(); } catch { names = new Map(); }
+    return planTagsFor({
+      holdingIds: context.holdingIds, productNames: new Map([...names].map(([id, entry]) => [id, entry.productName])),
+      gateUnchanged: name => gateText(name, { knownIdentifiers: [] }).text === name,
+    });
+  }
+
   // The facts, conflicts and holdings in scope of a thread.
   async function gatherContext({ householdId, thread, mayReadFacts }) {
     const holdingRows = thread.holdingId ? [{ id: thread.holdingId }]
@@ -951,15 +1008,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // #263: with two or more linked policies in an owner's household-wide turn, each slot label names the policy it came from. The name is the public
     // catalogue name of the holding's insurer pack, else a neutral letter label: the sealed or typed plan name is never read here. A non-owner turn and a
     // single holding get no tag, so their prompt is unchanged. A failed name read leaves every holding with its neutral label.
-    let tags = new Map();
-    if (context.mayReadFacts === true && context.holdingIds.length >= 2) {
-      let names = new Map();
-      try { names = await insurerWording?.planNamesFor?.({ householdId, holdingIds: context.holdingIds }) ?? new Map(); } catch { names = new Map(); }
-      tags = planTagsFor({
-        holdingIds: context.holdingIds, productNames: new Map([...names].map(([id, entry]) => [id, entry.productName])),
-        gateUnchanged: name => gateText(name, { knownIdentifiers: [] }).text === name,
-      });
-    }
+    const tags = await planTagsOfTurn({ householdId, context });
     const tagOf = ({ fact = null, passage = null } = {}) => planTagSuffix(tags, slotHoldingIds({ fact, passage, documents: context.documents }));
     const aliasToFact = new Map();
     // T3.7b: the printed text, document and page behind each slot, so a model evidence span can become a display quote (evidence-span.js).
@@ -1650,8 +1699,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const answersTopic = primaryKeys.some(hasFact);
             // The topics the question names, each with its fact keys. A rule lists alternative keys of ONE term (policy period: renewal, end, period, start), so one held
             // key answers it. The waiting-period rule and the pre/post-hospitalisation rule name several separate terms: every key must be held.
-            // WHY / TODO: coverage is not keyed per holding. Multi-policy work must key it by (holding, topic) and treat a question that names two or more policies as
-            // not fully answered, or a fact of one policy would stand in for the other.
+            // #679: coverage is keyed by (holding, topic). In an owner's household-wide turn over two or more holdings, a topic is covered only when every
+            // holding holds it (a fact with no holding counts for every holding), so a fact of one policy never stands in for another. One holding:
+            // the union key set, exactly as before.
+            const holdingTags = await planTagsOfTurn({ householdId, context });
+            const perHolding = holdingTags.size >= 2;
+            const coveredFor = (facts, predicate) => (perHolding
+              ? [...holdingTags.keys()].every(holdingId => predicate(new Set(facts.filter(fact => fact.holdingId == null || fact.holdingId === holdingId).map(fact => fact.factKey))))
+              : predicate(new Set(facts.map(fact => fact.factKey))));
+            // The code answer: per holding, each line tagged with its policy, when the turn spans two or more holdings (not the planner, not the plan-name lines).
+            const deterministicFor = args => (perHolding && args.intent !== 'procedure_planning' && (args.holdingLines ?? []).length === 0 ? buildPerHoldingAnswer(args, holdingTags) : buildDeterministicAnswer(args));
             const loweredAsked = asked.normalize('NFKC').toLowerCase();
             const matchedRules = TOPIC_RULES.filter(rule => rule.pattern.test(loweredAsked));
             const matchedRuleIds = new Set(matchedRules.map(rule => rule.id).filter(Boolean));
@@ -1662,7 +1719,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // MODEL needs the strict one: only the policy-period rule lists interchangeable keys of one term; every other rule (room rent limit, text and category, co-pay
             // and its zone share) names facets that a single held key does not fully answer, so the model still reads the facts and code checks its numbers.
             const topicsFullyCovered = keySet => topicGroups.length > 0 && topicGroups.every(group => (group.alternatives ? group.keys.some(key => keySet.has(key)) : group.keys.every(key => keySet.has(key))));
-            const answersAllTopics = topicsCovered(new Set(context.facts.map(fact => fact.factKey)));
+            const answersAllTopics = coveredFor(context.facts, topicsCovered);
+            // #679: the after-unknown decline below asks whether any holding's facts answer: the per-holding code answer then names each policy and is
+            // true, so it is not swapped for a not-found line. One holding: the same value as answersAllTopics.
+            const someHoldingAnswersAll = perHolding ? topicsCovered(new Set(context.facts.map(fact => fact.factKey))) : answersAllTopics;
             // What the question asks beyond the stored values (a condition, a process, a yes/no about something else). The fact's own label, the plain topic
             // names and the words the topic rules matched are not "beyond". Generic words only, no plan wording.
             const coveredTexts = [];
@@ -1701,9 +1761,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             if (digestOn && gateway?.enabled && mayReadFacts && holdingLines.length === 0 && !awaitingPlan && !generalWaiting && context.holdingIds.length > 0) {
               let codeAnswers = false;
               if (codeFullyAnswers && intent !== 'procedure_planning') {
-                const early = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, namedKeys, topicPhrase: topicPhrase(asked) });
-                const earlyCited = new Set(early.usedFacts.map(fact => fact.factKey));
-                codeAnswers = early.status === 'evidence_found' && topicsFullyCovered(earlyCited) && !primaryKeys.some(key => conflictKeys.has(key));
+                const early = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: [], searchedClauses: false, awaitingPlan, wordingPending: false, missingTopics: [], holdingLines, generalWaiting, insurerSearched: false, namedKeys, topicPhrase: topicPhrase(asked) });
+                codeAnswers = early.status === 'evidence_found' && coveredFor(early.usedFacts, topicsFullyCovered) && !primaryKeys.some(key => conflictKeys.has(key));
               }
               if (!codeAnswers) {
                 const digest = await policyDigests.readFor({ householdId, adultId: principal.adultId, holdingIds: context.holdingIds });
@@ -1820,9 +1879,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY ranked lines only when own facts do not fully answer (#255 regression; the strict predicate, so room rent and co-pay facets keep them): ranked lines have no floor, so an off-topic question
               // ("home loan EMI", "best hospital in Pune") got a loosely matching quote, and a fully answered one ("illnesses covered immediately",
               // initial wait held) got a war-exclusion quote next to its own fact.
-              const rankedWanted = !topicsFullyCovered(new Set(context.facts.map(fact => fact.factKey))) || beyondFacts;
+              const rankedWanted = !coveredFor(context.facts, topicsFullyCovered) || beyondFacts;
               const ranked = rankedWanted ? await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: [insurerQuestion, layTerms, overCap ? OVER_CAP_RANKED_TERMS : ''].filter(Boolean).join(' '), rawQuestion: message, topicQuestion: insurerQuestion, limit: Math.max(modelCap, INSURER_RANKED_POOL), mode: 'ranked' }) : [];
-              insurerModelLines = selectInsurerModelLines({ floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
+              insurerModelLines = selectInsurerModelLinesPerHolding({ holdingIds: perHolding ? [...holdingTags.keys()] : [], floorLines: insurerLines, ranked, modelCap, charBudget, minScore });
               insurerRanked = ranked;
             }
             // #393 F3: admission focus.
@@ -1833,7 +1892,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (illness.length > 0 && !named) {
                 admissionLines = (await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: INPATIENT_QUERY, limit: 3 })).filter(item => !item.excluded && INPATIENT_LINE.test(item.line)).slice(0, 1);
                 const { modelCap } = insurerBudgetFromEnv(env);
-                insurerModelLines = [...admissionLines.filter(item => !insurerModelLines.some(other => other.line === item.line)), ...insurerModelLines].slice(0, Math.max(modelCap, 1));
+                // #679: over two or more holdings the admission line is added on top, so the cap never cuts a holding's only line.
+                const merged = [...admissionLines.filter(item => !insurerModelLines.some(other => other.line === item.line)), ...insurerModelLines];
+                insurerModelLines = perHolding ? merged : merged.slice(0, Math.max(modelCap, 1));
               }
             }
             // #623 review: the code answers that read the sent insurer lines (listed-condition wait, limit-depends co-pay marks, voluntary co-pay pool)
@@ -1842,7 +1903,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // R29-2: after the selection and the admission merge, a wait-list row of the question's row topic and its lead are kept inside the same limits.
             if (insurerRanked.length > 0) {
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
-              insurerModelLines = keepWaitRow({ lines: insurerModelLines, ranked: insurerRanked, keep: [...insurerLines, ...admissionLines], modelCap, charBudget, minScore });
+              // #679: over two or more holdings each holding's first sent line is kept too, so the wait row never drops a holding's only line.
+              const holdingFirsts = perHolding ? [...holdingTags.keys()].map(holdingId => insurerModelLines.find(item => item.holdingId === holdingId)).filter(Boolean) : [];
+              insurerModelLines = keepWaitRow({ lines: insurerModelLines, ranked: insurerRanked, keep: [...insurerLines, ...admissionLines, ...holdingFirsts], modelCap, charBudget, minScore });
             }
 
             // Off: the meta event stays here, byte-identical. On: it is sent once the digest step and any fallback call are done, so it can
@@ -1851,7 +1914,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const metaCounts = { facts_available: context.facts.length, open_conflicts: context.conflicts.length };
             if (!digestOn) emit('meta', { ...metaBase, retrieval_mode: mode, ...metaCounts });
 
-            let deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+            let deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
             const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk }), usedFacts: [] };
@@ -1877,7 +1940,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // Gated on the facts the code answer actually cites (a stored fact is not always served, e.g. one without a quote), not on key presence.
             const citedKeys = new Set(deterministicBase.usedFacts.map(fact => fact.factKey));
             const factsAnswerAll = intent !== 'procedure_planning' && deterministicBase.status === 'evidence_found' && primaryKeys.length > 0 && missingTopics.length === 0
-              && topicsFullyCovered(citedKeys) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
+              && coveredFor(deterministicBase.usedFacts, topicsFullyCovered) && !primaryKeys.some(key => conflictKeys.has(key)) && !beyondFacts;
             // A coverage yes/no question answered from the household's own facts gets its verdict from code (fact-verdict.js), never from the model. No model call then.
             // WHY these conditions: a decline, a memory or digest answer, or a planner turn already has its own answer; the verdict applies to none of them.
             // A question about one named member (memberPrefix) is decided only from facts of a holding that member is listed on; facts of two holdings never back a Yes or No.
@@ -1917,7 +1980,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 // The row is the wording evidence the card shows (guard C9 needs the shown clause to contain the row), so it replaces the keyword picks.
                 clauseHits = [{ ...scheduleRowHit, window: scheduleRowHit.clause, documentKind: 'policy_schedule' }];
                 // C05 round 5: the body quotes only the schedule row, so every number in it is in the shown source.
-                deterministicBase = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
+                deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
               }
             }
             // F2b (C08): a named procedure on the printed specified-wait list, one held specific-disease wait and a start date give a Depends lead with the covered-from
@@ -2092,7 +2155,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   excl08Filler: env.CHAT_EXCL08_FILLER_ENABLED === 'true', topicCore: env.CHAT_TOPIC_CORE_ENABLED === 'true' });
                 if (keptAfterUnknown) { showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = []; }
               }
-              if (!keptAfterUnknown && intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
+              if (!keptAfterUnknown && intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!someHoldingAnswersAll || beyondFacts)) || (usedFacts.length > 0 && !someHoldingAnswersAll))) {
                 const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true, namedKeys });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }
