@@ -6,6 +6,7 @@ import { execFile } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { createDatabase } from '../src/backend/database/postgres/db.js';
 import { createBackendServices } from '../src/backend/services/index.js';
@@ -19,8 +20,8 @@ import { insert, seedWorld } from './support/postgres-fixtures.mjs';
 const run = promisify(execFile);
 const opts = postgresTestOptions();
 const SALT = 'restore-ledger-test-salt-0123456789abcdef';
-const SCRIPT = new URL('../scripts/restore-ledger-reapply.mjs', import.meta.url).pathname;
-const SHIPPER = new URL('../ops/aws/restore-ledger-ship.sh', import.meta.url).pathname;
+const SCRIPT = fileURLToPath(new URL('../scripts/restore-ledger-reapply.mjs', import.meta.url));
+const SHIPPER = fileURLToPath(new URL('../ops/aws/restore-ledger-ship.sh', import.meta.url));
 
 async function ledgerWorld(t, env = { ERASURE_RESTORE_LEDGER_SALT: SALT }) {
   const handle = await useTestDatabase(t);

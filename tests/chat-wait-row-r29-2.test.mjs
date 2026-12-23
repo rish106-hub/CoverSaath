@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
 import { packCacheKey, signatureFor } from '../src/backend/services/reference-data-port.js';
 import { createInsurerWording } from '../src/backend/services/insurer-wording-service.js';
 import { keepWaitRow } from '../src/backend/services/chat-v1-service.js';
@@ -262,7 +263,7 @@ test('W2b stays off: cataract printed only in a sibling clause of the lead-in ma
 // the provider stub still receives the lead-in and the cataract row (keepWaitRow); and the listed-condition wait code answer reads the lines from
 // before keepWaitRow, so the kept row (which names cataract, a wait cue and a duration) never turns the reply into that code answer (before this
 // round it did: "Your plan's wording lists cataract under a waiting period: ...").
-const tree = await loadTree(new URL('..', import.meta.url).pathname);
+const tree = await loadTree(fileURLToPath(new URL('..', import.meta.url)));
 const SERVICE_ROW = 'Hydrocele, varicocele, rectocele, spermatocele, hernia of all types, fistula in anus, piles xii. Cataract and glaucoma are covered on expiry of 24 months of continuous coverage xiii. Unless malignant, all internal and external tumors, cysts and nodules.';
 test('S1 service path: the provider receives the lead-in and the row, and the listed-wait code answer does not read the kept row', async () => {
   const log = [];
