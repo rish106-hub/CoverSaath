@@ -44,33 +44,55 @@ function citationOf(result) {
   return found ? cardCitation(found) : null;
 }
 
-/** One covered_excluded cell from one decide result. First matching rule wins (design 4.1, C1 to C13). */
+/**
+ * The cited standard-exclusion note of one decide result (CARD-R5, rules N1 to N6 in docs/build/evals/CARD-R5.md), or null.
+ * WHY: a note is a cited fact about printed wording, never a verdict, so it is read on its own and can never change a cell's state, reason,
+ * basis or citation. Only a note for a term the question asked about, with a real page, is kept; the first such entry wins.
+ */
+function noteOfResult(result, holdingId) {
+  try {
+    if (!isObject(result) || result.holdingId !== holdingId) return null;
+    if ((typeof result.row === 'string' && STOP_ROW.test(result.row)) || result.ask !== 'is_covered') return null;
+    if (!Array.isArray(result.notes)) return null;
+    const askedKeys = Array.isArray(result.termKeys) ? result.termKeys : [];
+    const entry = result.notes.find(candidate => isObject(candidate) && candidate.kind === 'standard_exclusion' && askedKeys.includes(candidate.termKey)
+      && Number.isInteger(candidate.page) && candidate.page >= 1);
+    if (!entry) return null;
+    return { kind: 'standard_exclusion', citation: cardCitation({ page: entry.page, quote: entry.quote, documentSha256: entry.documentSha256 }) };
+  } catch {
+    return null;
+  }
+}
+
+/** One covered_excluded cell from one decide result. First matching rule wins (design 4.1, C1 to C13). A cited standard-exclusion note rides along (CARD-R5). */
 export function cellFromDecide(result, column, holdingId) {
   try {
     if (!isObject(result) || result.holdingId !== holdingId) return notRead(column, 'holding_mismatch');
-    if (typeof result.row === 'string' && STOP_ROW.test(result.row)) return notRead(column, result.reason);
-    if (result.ask !== 'is_covered') return notRead(column, 'ask_not_cover');
+    const note = noteOfResult(result, holdingId);
+    const unread = (column, reason) => ({ ...notRead(column, reason), note });
+    if (typeof result.row === 'string' && STOP_ROW.test(result.row)) return unread(column, result.reason);
+    if (result.ask !== 'is_covered') return unread(column, 'ask_not_cover');
     const terms = Array.isArray(result.terms) ? result.terms : [];
     const sources = terms.map(term => term?.source);
-    if (terms.length === 0 || sources.every(source => source === 'none')) return notRead(column, 'no_text');
+    if (terms.length === 0 || sources.every(source => source === 'none')) return unread(column, 'no_text');
     const { verdict, reason } = result;
     if (verdict === 'yes' || verdict === 'no') {
-      if (result.complete !== true) return notRead(column, 'not_complete');
-      if (!isToken(reason)) return notRead(column, 'reason_unknown');
+      if (result.complete !== true) return unread(column, 'not_complete');
+      if (!isToken(reason)) return unread(column, 'reason_unknown');
       if (sources.every(source => source === 'schedule_confirmed')) {
-        return { column, state: verdict, reason, basis: 'user_confirmed', citation: null, note: null };
+        return { column, state: verdict, reason, basis: 'user_confirmed', citation: null, note };
       }
-      if (sources.some(source => typeof source === 'string' && source.startsWith('schedule_'))) return notRead(column, 'basis_unknown');
+      if (sources.some(source => typeof source === 'string' && source.startsWith('schedule_'))) return unread(column, 'basis_unknown');
       const citation = citationOf(result);
-      if (citation === null) return notRead(column, 'no_citation');
-      return { column, state: verdict, reason, basis: 'wording', citation, note: null };
+      if (citation === null) return unread(column, 'no_citation');
+      return { column, state: verdict, reason, basis: 'wording', citation, note };
     }
     if (verdict === 'depends') {
-      if (DEPENDS_NOT_READ.includes(reason) || (reason === 'guarded' && result.detail === 'guard_flags_unseen')) return notRead(column, reason);
-      if (terms.some(term => term?.status === 'not_covered')) return notRead(column, 'cover_says_not');
-      if (DEPENDS_KEPT.includes(reason)) return { column, state: 'depends', reason, basis: null, citation: null, note: null };
+      if (DEPENDS_NOT_READ.includes(reason) || (reason === 'guarded' && result.detail === 'guard_flags_unseen')) return unread(column, reason);
+      if (terms.some(term => term?.status === 'not_covered')) return unread(column, 'cover_says_not');
+      if (DEPENDS_KEPT.includes(reason)) return { column, state: 'depends', reason, basis: null, citation: null, note };
     }
-    return notRead(column, reason);
+    return unread(column, reason);
   } catch {
     return notRead(column, 'reason_unknown');
   }

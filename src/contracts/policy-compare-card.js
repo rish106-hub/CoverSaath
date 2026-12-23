@@ -24,7 +24,7 @@ export const COMPARE_CARD_BUILT_ROWS = Object.freeze(['covered_excluded', 'waiti
 export const COMPARE_CARD_NOT_READ_TEXT = 'Not read yet - check with your insurer.';
 // FOR LEGAL REVIEW: source line shown under a yes/no cell.
 export const COMPARE_CARD_BASIS_TEXT = Object.freeze({ user_confirmed: 'You confirmed this', wording: 'From your policy wording' });
-// Reserved slot for a cited 'standard exclusion, see clause' note. Day 1: every cell note must be null.
+// A cited standard-exclusion note may sit in a covered_excluded cell (CARD-R5); every other cell note is null.
 export const COMPARE_CARD_NOTE_KINDS = Object.freeze(['standard_exclusion']);
 export const COMPARE_CARD_ERRORS = Object.freeze([
   'card_not_object', 'keys', 'contract', 'mode', 'engine_version', 'question', 'columns', 'column_label', 'rows', 'row_order', 'cells', 'cell_column',
@@ -46,6 +46,7 @@ const QUESTION_KEYS = ['ask', 'termKeys', 'member'];
 const COLUMN_KEYS = ['index', 'holdingId', 'label'];
 const ROW_KEYS = ['id', 'cells'];
 const CELL_KEYS = ['column', 'state', 'reason', 'basis', 'citation', 'note'];
+const NOTE_KEYS = ['kind', 'citation'];
 const CITATION_KEYS = ['page', 'quote', 'quoteOmitted', 'documentSha256'];
 const LEAD_KEYS = ['templateId', 'text'];
 
@@ -111,12 +112,20 @@ function citationErrors(cell, errors) {
   if (citation.documentSha256 !== null && !(typeof citation.documentSha256 === 'string' && SHA256.test(citation.documentSha256))) errors.add('cell_citation');
 }
 
+// WHY: a note is a cited fact in one row only; it carries kind and citation and nothing else, so it can never smuggle a verdict.
+function noteErrors(note, rowId, errors) {
+  if (rowId !== 'covered_excluded' || !hasExactKeys(note, NOTE_KEYS) || !COMPARE_CARD_NOTE_KINDS.includes(note.kind)) { errors.add('cell_note'); return; }
+  const found = new Set();
+  citationErrors({ citation: note.citation }, found);
+  if (found.size > 0) errors.add('cell_note');
+}
+
 function cellErrors(cell, position, rowId, errors) {
   if (!hasExactKeys(cell, CELL_KEYS)) { errors.add('cells'); return; }
   if (cell.column !== position) errors.add('cell_column');
   if (!COMPARE_CARD_CELL_STATES.includes(cell.state)) { errors.add('cell_state'); return; }
   if (!isToken(cell.reason)) errors.add('cell_reason');
-  if (cell.note !== null) errors.add('cell_note');
+  if (cell.note !== null) noteErrors(cell.note, rowId, errors);
   if (!COMPARE_CARD_BUILT_ROWS.includes(rowId) && (cell.state !== 'not_read' || cell.reason !== COMPARE_CARD_ROW_NOT_BUILT)) errors.add('cells');
   // WHY: a wait is over or not over; "it depends" would hide a missing date behind a condition.
   if (rowId === 'waiting_over' && cell.state === 'depends') errors.add('cells');
