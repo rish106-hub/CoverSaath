@@ -44,7 +44,7 @@ const lineWith = (text, needle) => text.split('\n').find(line => line.includes(n
 test('M1: a fact read from policy A only is never borrowed for policy B; B is named as not read', async () => {
   const chat = twoPolicyChat({ factsByHolding: { 'hold-a': [{ factKey: 'waiting_ped', value: { days: 1095 } }], 'hold-b': [{ factKey: 'sum_insured', value: { amountMinor: 50_000_000 } }] } });
   const { answer, error } = await chat.ask(PED_QUESTION);
-  assert.equal(error, undefined);
+  assert.equal(error ?? null, null);
   const text = answer.answer;
   assert.ok(lineWith(text, NAME_A).includes('1095 days'), text);
   const lineB = lineWith(text, NAME_B);
