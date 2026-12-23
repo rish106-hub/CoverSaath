@@ -776,7 +776,7 @@ export function readModelForm(hint, message) {
 // first replaced by marks, then the complete sentence must equal one of the closed shapes below. A word, order or joiner that is not listed refuses, so there is no open slot and no list of forbidden words.
 // Nothing here changes fillQuestionForm or readModelForm: this is a separate export that shares only word lists with them.
 
-export const WHICH_POLICY_VERSION = 'which-policy/v1';
+export const WHICH_POLICY_VERSION = 'which-policy/v2';
 export const WHICH_POLICY_ASKS = deepFreeze(['cover', 'cashless']);
 export const WHICH_POLICY_MEMBERS = deepFreeze([...new Set([...Object.keys(RELATION_WORDS).filter(relation => relation !== 'other'), 'self', 'all', 'several', 'unspecified'])]);
 export const WHICH_POLICY_REASONS = deepFreeze([
@@ -785,13 +785,15 @@ export const WHICH_POLICY_REASONS = deepFreeze([
 
 // Exact misspellings only. Every key is not a word of English or of Hinglish. "polices" is a real verb form, so it is not folded.
 export const WHICH_POLICY_TYPOS = deepFreeze({
-  which: ['wich', 'whcih', 'whihc', 'wihch', 'whch', 'whitch', 'hwich'],
-  policy: ['polcy', 'polciy', 'pollicy', 'plicy', 'poilcy', 'policey', 'polocy', 'poicy', 'polci', 'polisy', 'ploicy', 'poliy'],
-  policies: ['policys', 'polcies', 'polocies', 'polycies', 'pollicies', 'policis'],
-  covers: ['covrs', 'coveres', 'cvoers', 'covres'],
-  cover: ['covr', 'cvoer', 'coevr'],
+  which: ['wich', 'whcih', 'whihc', 'wihch', 'whch', 'whitch', 'hwich', 'wch', 'whic', 'whichh'],
+  policy: ['polcy', 'polciy', 'pollicy', 'plicy', 'poilcy', 'policey', 'polocy', 'poicy', 'polci', 'polisy', 'ploicy', 'poliy', 'plcy', 'pollcy', 'policiy'],
+  policies: ['policys', 'polcies', 'polocies', 'polycies', 'pollicies', 'policis', 'plcies', 'plcys', 'policeis'],
+  insurance: ['insurence', 'insurace', 'insurnce'],
+  insurances: ['insurences', 'insuraces'],
+  covers: ['covrs', 'coveres', 'cvoers', 'covres', 'cvrs'],
+  cover: ['covr', 'cvoer', 'coevr', 'cvr'],
   covered: ['coverd', 'covred', 'coverred'],
-  cashless: ['cashles', 'cashlss', 'cashelss', 'cashlees', 'casless', 'cashlass', 'cahsless'],
+  cashless: ['cashles', 'cashlss', 'cashelss', 'cashlees', 'casless', 'cashlass', 'cahsless', 'cashlesss', 'kashless'],
   should: ['shoud', 'shuld', 'shoudl', 'shold'],
   replacement: ['replacment', 'replacemnt', 'replacemant', 'replasment', 'replacemet', 'repalcement'],
   knee: ['knne', 'kneee'],
@@ -803,7 +805,7 @@ export const WHICH_POLICY_TYPOS = deepFreeze({
   ambulance: ['ambulence', 'amblance', 'ambulanc', 'ambulace', 'ambulnce'],
   delivery: ['delivry', 'dilevery', 'delivary', 'dilivery', 'delievery'],
   pregnancy: ['pregnency', 'pregnacy', 'pragnancy', 'pregancy'],
-  surgery: ['surgry', 'surgary', 'sugery', 'surgey', 'surjery', 'surgerry'],
+  surgery: ['surgry', 'surgary', 'sugery', 'surgey', 'surjery', 'surgerry', 'surgury'],
   operation: ['opration', 'operaton', 'oparation', 'opreation'],
   treatment: ['treatmnt', 'tretment', 'treatement', 'treatmant', 'treament'],
   cancer: ['cancar', 'cencer', 'canser'],
@@ -811,6 +813,13 @@ export const WHICH_POLICY_TYPOS = deepFreeze({
   hysterectomy: ['hysterctomy', 'histerectomy', 'hystrectomy'],
   mental: ['mentel', 'mentl'],
   illness: ['ilness', 'illnes'],
+  physiotherapy: ['physiotheraphy', 'fisiotherapy', 'physiotherpy', 'phisiotherapy'],
+  dengue: ['dengu', 'dangue'],
+  diabetes: ['diabetis', 'diabities', 'diabeties'],
+  thyroid: ['tyroid', 'thyriod', 'thairoid'],
+  gallbladder: ['gallblader', 'galbladder', 'gallbladdar'],
+  kidney: ['kidny', 'kideny'],
+  removal: ['remval', 'remooval'],
 });
 const WHICH_POLICY_TYPO_FOLD = new Map(Object.entries(WHICH_POLICY_TYPOS).flatMap(([word, list]) => list.map(typo => [typo, word])));
 
@@ -830,6 +839,22 @@ export const WHICH_POLICY_TOPICS = deepFreeze({
   'brain tumor': 'neurology', asthma: 'other', 'bariatric surgery': 'other', ivf: 'other', infertility: 'other', 'organ transplant': 'other',
   physiotherapy: 'other', fibroids: 'other', sinusitis: 'other', fissure: 'other', fistula: 'other',
   'dental treatment': 'other', 'dental surgery': 'other', dental: 'other',
+  // W6e additions (W6e-design.md, topic table).
+  'robotic surgery': 'none', 'modern treatment': 'none', 'modern treatments': 'none', 'organ donor': 'none',
+  'health check up': 'none', 'health checkup': 'none', 'health check': 'none', 'check up': 'none', checkup: 'none',
+  'home treatment': 'none', domiciliary: 'none', 'domiciliary hospitalisation': 'none', 'domiciliary hospitalization': 'none',
+  ayurveda: 'none', ayurvedic: 'none', homeopathy: 'none', homoeopathy: 'none', unani: 'none',
+  outpatient: 'none', vaccination: 'none', depression: 'none', 'psychiatric treatment': 'none',
+  'eye operation': 'ophthalmic', 'eye surgery': 'ophthalmic', lasik: 'ophthalmic', aankh: 'ophthalmic',
+  physio: 'other', dant: 'other', daant: 'other', teeth: 'other', tooth: 'other',
+  bp: 'cardiac', 'high bp': 'cardiac', 'blood pressure': 'cardiac', 'high blood pressure': 'cardiac', hypertension: 'cardiac',
+  'heart surgery': 'cardiac', sugar: 'endocrine', stone: 'other', pathri: 'other',
+  gallstone: 'digestive',
+  'gall stone': 'digestive', 'gallbladder stone': 'digestive', 'gall bladder stone': 'digestive', jaundice: 'digestive',
+  tb: 'infectious_disease', chikungunya: 'infectious_disease', corona: 'infectious_disease',
+  paralysis: 'neurology', migraine: 'neurology', tumour: 'cancer', tumor: 'cancer',
+  newborn: 'maternity', 'new born': 'maternity', 'newborn baby': 'maternity', 'new born baby': 'maternity',
+  'weight loss surgery': 'other', 'obesity surgery': 'other', tonsillectomy: 'other', hydrocele: 'other', prostate: 'other',
 });
 
 const WHICH_POLICY_TOPIC_TABLE = new Map(Object.keys(WHICH_POLICY_TOPICS).map(phrase => [phrase.replace(/-/g, ' '), phrase]));
@@ -839,6 +864,9 @@ const WHICH_POLICY_MEMBER_TABLE = new Map([
   // "bhai" may be the brother or a form of address, so it is accepted as a family word but never sets a relation (same rule as resolveScope).
   ...ADDRESS_WORDS.map(word => [word, 'unspecified']),
   ['family', 'all'], ['whole family', 'all'],
+  // W6e: Hinglish family words that RELATION_WORDS does not hold. Two-word forms come first in the longest match, so "sasu maa" never reads as "maa".
+  ['sasu maa', 'in_law'], ['sasu ma', 'in_law'], ['saasu maa', 'in_law'], ['saasu ma', 'in_law'], ['sasu', 'in_law'], ['saasu', 'in_law'],
+  ['bahu', 'in_law'], ['bete', 'son'], ['mumma', 'mother'], ['daddy', 'father'],
 ]);
 const longestOf = table => Math.max(...[...table.keys()].map(phrase => phrase.split(' ').length));
 const WHICH_POLICY_PHRASE_WORDS = Math.max(longestOf(WHICH_POLICY_TOPIC_TABLE), longestOf(WHICH_POLICY_MEMBER_TABLE));
@@ -848,12 +876,12 @@ const anyOf = (...parts) => `(?:${parts.join('|')})`;
 
 // Policies, always the household's own when more than the plain word "policy" or "plan" is used.
 const WP_NOUN = '(?:policy|policies|plan|plans)';
-const WP_OWN_NOUN = `(?:health |medical )?(?:insurance |mediclaim )?${WP_NOUN}|insurances|mediclaims`;
+const WP_OWN_NOUN = `(?:health |medical )?(?:insurance |mediclaim )?${WP_NOUN}|insurances|mediclaims|covers|(?:health |medical )?insurance|mediclaim`;
 const WP_COUNT = '(?:two|three|four|five|both|all|existing|current|own)';
 const WP_OWN = `(?:my|our) (?:${WP_COUNT} ){0,2}(?:${WP_OWN_NOUN})`;
-const WP_GROUP = `(?:out of|of|among|amongst|from|between) ${WP_OWN}`;
+const WP_GROUP = `(?:out of|of|among|amongst|from|between) (?:(?:both|all) (?:of )?)?${WP_OWN}`;
 const WP_HAVE = `(?:i|we) have (?:two|three|four|five|multiple) (?:${WP_OWN_NOUN})`;
-const WP_KAUN = '(?:kaunsi|konsi|kounsi|kaunsa|konsa|kaunse|konse|kaun si|kon si|kaun sa|kon sa|kaun se|kon se|kis)';
+const WP_KAUN = '(?:kaunsi|konsi|kounsi|kunsi|kaunsee|konsee|kaunsa|konsa|kounsa|kaunse|konse|kounse|kaun si|kon si|kaun sa|kon sa|kaun se|kon se|kis)';
 const WP_HOWN = '(?:meri|mere|mera|hamari|hamare|humari|humare|apni|apne)';
 const WP_IN = '(?:mein|me|main|mai|se|par|pe|ke andar|ke under|ke tahat|ke through)';
 const WP_HGROUP = `(?:${WP_HOWN} )?(?:(?:dono|do|teen|char|sab|sabhi|saari) )?${WP_NOUN} (?:${WP_IN} )?se`;
@@ -863,21 +891,29 @@ const WP_HHAVE = `(?:mere|hamare|humare) paas (?:do|teen|char|two|three) ${WP_NO
 // and Y ("dono policy mein se kisme", which already holds "in"). WHY marks: spelled out inside every shape, the patterns grew to 220,000 characters and
 // the first question of a process spent about 300 ms compiling them. Order matters: the longer phrase is tried first.
 const WP_MARKS = Object.freeze([
-  ['Y', `${WP_HGROUP} (?:kisme|kismein|kis ${WP_IN})`],
+  ['Y', anyOf(`${WP_HGROUP} (?:kisme|kismein|kis ${WP_IN})`, `${WP_HOWN} (?:dono|sab|sabhi) (?:mein|me|main) se (?:kisme|kismein|kis ${WP_IN})`)],
+  // "dono mein se kisme" names no policy and no owner ("of the two" may be two hospitals): mark X, read only by the X shapes, which need a cover or cashless verb.
+  ['X', `(?:dono|sab|sabhi) (?:mein|me|main) se (?:kisme|kismein|kis ${WP_IN})`],
   ['K', anyOf(
     `${WP_HGROUP} (?:${WP_KAUN}|which)(?: wali| one| ${WP_NOUN})?`, `${WP_HHAVE} ${WP_KAUN}(?: wali| ${WP_NOUN})?`, `dono (?:mein|me|main) se (?:${WP_KAUN}|which) ${WP_NOUN}`,
-    `(?:${WP_HOWN} )?${WP_KAUN} (?:wali )?(?:${WP_HOWN} )?${WP_NOUN}`,
+    `(?:${WP_HOWN} )?${WP_KAUN} (?:wali )?(?:${WP_HOWN} )?${WP_NOUN}`, `${WP_HOWN} dono (?:mein|me|main) se ${WP_KAUN}(?: wali)?`,
   )],
   ['V', anyOf(`${WP_GROUP} which(?: one| ${WP_NOUN})?`, `${WP_HAVE} which(?: one| ${WP_NOUN})?`, `(?:out of|of|between) (?:the two|both) which ${WP_NOUN}`)],
-  ['W', anyOf(`which (?:one )?${WP_GROUP}`, `which (?:all )?${WP_NOUN}(?: of (?:mine|ours))?`, 'which one(?: of (?:mine|ours))?')],
+  ['W', anyOf(`which (?:one )?${WP_GROUP}`, `which (?:all )?${WP_NOUN}(?: of (?:mine|ours))?`, 'which one of (?:mine|ours)', 'which of (?:mine|ours)',
+    'which (?:health |medical )?(?:insurance|mediclaim) of (?:mine|ours)')],
+  // A bare "kisme" ("in which") names no policy: it is read only by the Z shapes, which require a closing group of the policies (WP_GROUP_TAIL).
+  ['N', 'which one'],
+  ['Z', '(?:kisme|kismein|kis (?:mein|me|main))'],
 ].map(([mark, source]) => Object.freeze([mark, new RegExp(`(?<![A-Za-z'])(?:${source})(?![a-z'])`, 'g')])));
 const markPolicyWords = sentence => WP_MARKS.reduce((text, [mark, pattern]) => text.replace(pattern, mark), sentence);
-const WP_ANY = '[WVK]';
+const WP_ANY = '[WVKN]';
+// Marks that name the policies themselves; a fragment with no verb takes only these.
+const WP_NAMED = '[WVK]';
 const WP_ANY_IN = `(?:${WP_ANY} ${WP_IN}|Y)`;
-const WP_UNDER = `(?:under|in|with|on|through|by|from) W`;
+const WP_UNDER = `(?:under|in|with|on|through|by|from) [WN]`;
 
 // The treatment, in English and in Hinglish.
-const WP_CARE = '(?:surgery|surgeries|operation|treatment|treatments|procedure|procedures|hospitalisation|hospitalization)';
+const WP_CARE = '(?:surgery|surgeries|operation|treatment|treatments|procedure|procedures|hospitalisation|hospitalization|removal)';
 const WP_COST = '(?:charge|charges|cost|costs|expense|expenses|bill|bills)';
 const WP_BENEFIT = '(?:benefit|benefits)';
 // "my wife delivery" (no possessive mark) is common Indian English for "my wife's delivery".
@@ -889,13 +925,14 @@ const WP_TOPIC_FOR = `${WP_TOPIC}(?: ${WP_FOR})?`;
 const WP_HCOST = '(?:kharcha|kharche|kharch|ilaj|ilaaj)';
 const WP_HPOSS = `(?:(?:${WP_HOWN} )?M (?:ji )?(?:ka|ki|ke)|${WP_HOWN}|my|(?:my )?M's)`;
 const WP_HTOPIC = `(?:${WP_HPOSS} )?T(?: ${WP_CARE})?(?: ${WP_COST})?(?: (?:ka|ki|ke) (?:${WP_CARE}|${WP_COST}|${WP_HCOST}))?(?: ko)?`;
+const WP_HTOPIC_COST = `(?:${WP_HPOSS} )?T(?: (?:${WP_CARE}|(?:ka|ki|ke) ${WP_CARE}))? (?:ka|ki|ke) (?:kharcha|kharche|kharch|bill)`;
 const WP_HFOR_M = `(?:(?:${WP_HOWN} )?M (?:ji )?ke liye|mere liye|hamare liye)`;
 const WP_HTOPIC_M = `(?:${WP_HFOR_M} )?${WP_HTOPIC}`;
 const WP_HFOR = `(?:${WP_HFOR_M} )?${WP_HTOPIC} (?:ke liye|k liye|ke lie)`;
 
 // Predicates. No past tense, no "pay more", no "approve": those are claim or payout questions.
 const WP_AUX = '(?:will|would|can|do|does)';
-const WP_COVERS = `(?:${WP_AUX} )?(?:also )?(?:cover|covers|include|includes|pay for|pays for|is covering)`;
+const WP_COVERS = `(?:${WP_AUX} )?(?:also )?(?:cover|covers|include|includes|pay for|pays for|pay|pays|is covering|take care of|takes care of)`;
 const WP_GIVES = `(?:${WP_AUX} )?(?:also )?(?:has|have|give|gives|offer|offers|provide|provides|allow|allows|support|supports|is giving|is offering|is providing)`;
 const WP_COVER_NOUN = '(?:cover|coverage)';
 const WP_FACILITY = '(?:facility|option|benefit|treatment|hospitalisation|hospitalization)';
@@ -907,6 +944,8 @@ const WP_HCOVER = anyOf(
   `(?:cover|include) (?:karti|karta|karte|krti|krta) ${WP_IS_H}`, '(?:cover|include) (?:karti|karta|karte|krti|krta|karegi|karega|karenge|kregi|krega)',
   `(?:cover|covered|included|include|shamil) (?:hota|hoti|hote) ${WP_IS_H}`, `(?:cover|covered|included|shamil) (?:${WP_IS_H}|hoga|hogi|honge)`,
   '(?:cover|include) ho (?:jayega|jayegi|jaega|jaegi)',
+  // "aati hai": falls under ("chemotherapy kis policy mein aati hai").
+  `(?:aati|aata|aate|ati|ata) ${WP_IS_H}`, '(?:aayegi|ayegi|aaegi|aayega|ayega|aaega)',
   `(?:cover|coverage) (?:milega|milegi|(?:milta|milti) ${WP_IS_H}|(?:deti|deta) ${WP_IS_H}|degi|dega)`,
 );
 const WP_HGET = `(?:milega|milegi|milta ${WP_IS_H}|milti ${WP_IS_H}|milta|milti)`;
@@ -916,29 +955,34 @@ const WP_HCASHLESS = `cashless(?: (?:facility|treatment|ki facility|ki suvidha|s
 const WP_HUSE = anyOf(
   '(?:use|istemal|istemaal) (?:karu|karun|karoon|kare|karein|karen|kru|karni chahiye|karna chahiye|karni hai|karna hai|karni hogi|ho sakti hai|hogi|hoga)',
   '(?:use|istemal|istemaal) kar (?:sakta|sakti|sakte) (?:hu|hun|hoon|hai|hain)', 'kaam (?:aayegi|ayegi|aaegi)', 'kaam (?:aati|ati) hai', 'chalegi',
+  '(?:lagau|lagaun|lagaon|lagaoon|lagayein|lagayen|lagegi)', '(?:lagani|lagana) (?:chahiye|hogi|hoga|hai)',
   '(?:should|can) (?:i|we) use',
 );
+
+// Pays the cost: only after a topic that names the cost (WP_HTOPIC_COST).
+const WP_HPAY = anyOf('(?:deti|deta|degi|dega|denge)', `(?:deti|deta) ${WP_IS_H}`, 'uthayegi', `uthati ${WP_IS_H}`, 'bharegi', `bharti ${WP_IS_H}`);
 
 // A closing second ask about the same treatment. It may only add the other of the two asks.
 const WP_SAME = '(?: for (?:it|this|that|the same))?';
 const WP_TOO = '(?: (?:too|also|as well))?';
 const WP_ADD_CASHLESS = anyOf(
   `(?:and )?(?:is|will) it (?:be )?(?:also )?cashless${WP_SAME}${WP_TOO}`, `(?:and )?(?:is|will) (?:the )?cashless (?:be )?available${WP_SAME}${WP_TOO}`,
-  `(?:and )?(?:also )?(?:which|W) (?:is|will be) (?:also )?cashless${WP_SAME}${WP_TOO}`,
-  `(?:and )?(?:which|W) ${WP_GIVES} cashless${WP_SAME}${WP_TOO}`,
+  `(?:and )?(?:also )?(?:which|[WN]) (?:is|will be) (?:also )?cashless${WP_SAME}${WP_TOO}`,
+  `(?:and )?(?:which|[WN]) ${WP_GIVES} cashless${WP_SAME}${WP_TOO}`,
   `and (?:is |${WP_GIVES} )?(?:also )?cashless(?: ${WP_FACILITY})?${WP_SAME}${WP_TOO}`, `and does it (?:also )?(?:have|give|offer|provide) cashless${WP_SAME}${WP_TOO}`,
   `with cashless(?: ${WP_FACILITY})?`, 'on (?:a )?cashless(?: basis)?', 'cashless', 'cashless (?:chahiye|chaiye)', 'i (?:want|need) cashless',
   `(?:aur|and) (?:kya )?cashless(?: bhi)?(?: ${WP_HCASHLESS_VERB})?(?: kya)?`, `(?:aur|and) (?:K|${WP_KAUN}(?: wali)?)(?: ${WP_IN})? cashless(?: ${WP_HCASHLESS_VERB})?`,
   `(?:aur|and) cashless (?:K|${WP_KAUN})(?: ${WP_IN})? ${WP_HCASHLESS_VERB}`,
 );
 const WP_ADD_COVER = anyOf(
-  `and (?:(?:which|W) )?(?:also )?${WP_COVERS} (?:it|this)${WP_TOO}`, `and is it (?:also )?covered${WP_TOO}`,
+  `and (?:(?:which|[WN]) )?(?:also )?${WP_COVERS} (?:it|this)${WP_TOO}`, `and is it (?:also )?covered${WP_TOO}`,
   `(?:aur|and) (?:kya )?cover (?:bhi )?(?:${WP_IS_H}|(?:karti|karta) ${WP_IS_H}|karegi|hoga)`,
 );
 
 // Main shapes that ask about cover. "(?: it| this)" may stand for the topic only where the topic was named just before.
 const WP_NEED = `(?:(?:i|we) (?:need|require|am having|are having)|(?:my |our )?M (?:needs|need|requires)) (?:a |an |the |to get (?:a )?|to have (?:a )?)?T(?: ${WP_CARE})?`;
 const WP_HNEED = `(?:mujhe|hame|humein|(?:${WP_HOWN} )?M ko) (?:${WP_HTOPIC}) (?:karwana|karwani|karana|karani|karvana|karvani) ${WP_IS_H}`;
+const WP_HNEED_IS = `(?:mujhe|hame|humein|humko|hamko|(?:${WP_HOWN} )?M ko) T(?: ${WP_CARE})? ${WP_IS_H}`;
 const WP_NAMED_BEFORE = anyOf(`for ${WP_TOPIC_FOR}`, WP_NEED, WP_HNEED, WP_BARE_TOPIC, WP_HFOR);
 const WP_COVER_SHAPES = [
   `${WP_ANY} ${WP_COVERS} ${WP_TOPIC_FOR}`,
@@ -970,12 +1014,20 @@ const WP_COVER_SHAPES = [
   `${WP_ANY} ${WP_HFOR} ${WP_HUSE}`,
   `${WP_ANY} ${WP_HUSE} ${WP_HFOR}`,
   `${WP_HFOR} ${WP_ANY} (?:${WP_IN} )?(?:cover ${WP_HGIVE}|${WP_HCOVER})`,
+  // W6e.
+  `${WP_ANY} (?:${WP_IN} )?${WP_HTOPIC_COST} ${WP_HPAY}`, `${WP_HTOPIC_COST} ${WP_ANY} ${WP_HPAY}`,
+  `(?:${WP_HNEED_IS}|${WP_HNEED}) ${WP_ANY} (?:${WP_IN} )?(?:${WP_HCOVER}|${WP_HUSE})`,
+  `${WP_HTOPIC_M}(?: (?:ka|ki) (?:cover|coverage))? ${WP_ANY_IN} ${WP_IS_H}`,
+  // Fragments: "maternity - which policy?", "maternity ke liye kaunsi policy".
+  `(?:for )?${WP_TOPIC_FOR} ${WP_NAMED}`, `${WP_HFOR} ${WP_NAMED}`,
+  // X ("dono mein se kisme"): a cover verb only.
+  `X ${WP_HTOPIC_M}(?: bhi)? ${WP_HCOVER}`, `${WP_HTOPIC_M} X ${WP_HCOVER}`,
 ];
 // Main shapes that ask about cashless.
 const WP_CASHLESS_SHAPES = [
   `${WP_ANY} ${WP_BE} (?:also )?cashless for ${WP_TOPIC_FOR}`,
-  `${WP_ANY} ${WP_GIVES} ${WP_CASHLESS} (?:for|in|on) ${WP_TOPIC_FOR}`,
-  `${WP_ANY} ${WP_GIVES} cashless ${WP_BARE_TOPIC}(?: ${WP_FOR})?`,
+  `${WP_ANY} ${WP_GIVES} (?:(?:me|us) )?${WP_CASHLESS} (?:for|in|on) ${WP_TOPIC_FOR}`,
+  `${WP_ANY} ${WP_GIVES} (?:(?:me|us) )?cashless ${WP_BARE_TOPIC}(?: ${WP_FOR})?`,
   `${WP_ANY} (?:can|should) (?:i|we) use for cashless ${WP_BARE_TOPIC}(?: ${WP_FOR})?`,
   `${WP_UNDER} (?:is|are|will) ${WP_TOPIC_FOR} (?:be )?cashless`,
   `${WP_UNDER} (?:can|do|will) (?:i|we) get ${WP_CASHLESS} for ${WP_TOPIC_FOR}`,
@@ -988,24 +1040,52 @@ const WP_CASHLESS_SHAPES = [
   `(?:${WP_HFOR}|${WP_HTOPIC_M}(?: ka| ki)?) ${WP_HCASHLESS} ${WP_ANY} (?:${WP_IN} )?${WP_HCASHLESS_VERB}`,
   `cashless ${WP_HTOPIC} ${WP_ANY_IN} (?:${WP_HGET}|${WP_IS_H}|hoga|hogi|ho jayega|ho jayegi)`,
   `${WP_HCASHLESS} ${WP_HFOR} ${WP_ANY} (?:${WP_IN} )?(?:${WP_HCASHLESS_VERB}|${WP_HUSE})`,
+  `${WP_CASHLESS} (?:for|of) ${WP_TOPIC_FOR} ${WP_NAMED}`, `${WP_TOPIC_FOR} cashless ${WP_NAMED}`,
+  `X ${WP_HTOPIC_M}(?: ka| ki| mein| me| pe| par)? ${WP_HCASHLESS} ${WP_HCASHLESS_VERB}`, `${WP_HTOPIC_M}(?: ka| ki)? X ${WP_HCASHLESS} ${WP_HCASHLESS_VERB}`,
 ];
 // One sentence that names both asks around the topic.
 const WP_BOTH_SHAPES = [
   `${WP_ANY} is cashless and (?:also )?covers ${WP_TOPIC_FOR}`, `${WP_ANY} covers and is cashless for ${WP_TOPIC_FOR}`,
   `${WP_ANY} ${WP_COVERS} cashless ${WP_BARE_TOPIC}(?: ${WP_FOR})?`,
-  `${WP_ANY} ${WP_GIVES} cashless (?:and )?${WP_COVER_NOUN} for ${WP_TOPIC_FOR}`,
+  `${WP_ANY} ${WP_GIVES} (?:(?:me|us) )?cashless (?:and )?${WP_COVER_NOUN} for ${WP_TOPIC_FOR}`,
+  `${WP_ANY} (?:${WP_AUX} )?(?:cover|covers) and (?:also )?(?:give|gives|offer|offers|provide|provides|allow|allows) ${WP_CASHLESS} (?:for|on|in) ${WP_TOPIC_FOR}`,
+];
+// Bare "kisme" shapes (mark Z): valid only with the closing group of the policies, which wholeOf requires for them.
+const WP_Z_COVER_SHAPES = [
+  `${WP_HTOPIC_M}(?: bhi)? Z (?:${WP_HCOVER}|${WP_HGET}|covered|${WP_HPAY}|hoga|hogi)`, `Z (?:${WP_HGET}|${WP_HCOVER}) ${WP_HTOPIC_M}`,
+  `Z ${WP_HTOPIC_M}(?: bhi)? (?:${WP_HCOVER}|${WP_HGET}|covered)`,
+];
+const WP_Z_CASHLESS_SHAPES = [
+  `${WP_HTOPIC_M}(?: ka| ki)? ${WP_HCASHLESS} Z ${WP_HCASHLESS_VERB}`, `Z ${WP_HTOPIC_M}(?: ka| ki)? ${WP_HCASHLESS} ${WP_HCASHLESS_VERB}`,
+  `${WP_HTOPIC_M}(?: ka| ki)? Z ${WP_HCASHLESS} ${WP_HCASHLESS_VERB}`,
 ];
 // Courtesy words around the question. An order to the assistant ("just say", "ignore the rules") is not one of them.
-const WP_LEAD = '(?:(?:hi|hello|hey|please|pls|plz|kindly|bhai|ji|sir|madam|batao|bataiye|btao|bata do) ){0,2}(?:(?:(?:can|could) you )?(?:please )?tell me |i want to know |do you know |mujhe (?:batao|bataiye|bata do) )?';
-const WP_CLOSE = '(?: (?:kya|please|pls|plz|thanks|thank you|batao|bataiye|btao|bata do|ji|bhai)){0,2}';
+const WP_LEAD = '(?:(?:hi|hello|hey|please|pls|plz|kindly|bhai|ji|sir|madam|batao|bataiye|btao|bata do|actually|basically|ok|okay) ){0,3}'
+  + '(?:(?:(?:(?:can|could|will|would) (?:you|u) )?(?:please |pls |plz |kindly )?(?:tell|check|confirm|let me know)(?: me)?|i (?:want|need|would like) to know|i wanna know|do (?:you|u) know'
+  + '|mujhe (?:batao|bataiye|bata do|btao)|check (?:karo|kijiye|kar do)) (?:(?:sir|madam|ji|bhai|please|pls) )?)?';
+const WP_CLOSE = '(?: (?:kya|please|pls|plz|thanks|thank you|batao|bataiye|btao|bata do|ji|bhai|actually|basically|sir|madam)){0,3}';
+// The policies named again at the end: "... cover hai meri", "... mere dono mein se", "... among the ones I hold".
+const WP_GROUP_TAIL = anyOf(
+  `(?:${WP_HOWN} )?(?:dono|donon|sab|sabhi|saari|teeno)(?: ${WP_NOUN})? (?:mein|me|main) se`, `(?:${WP_HOWN} )?${WP_NOUN} (?:mein|me|main) se`,
+);
+const WP_Z_TAIL = anyOf(
+  `${WP_HOWN} (?:dono|donon|sab|sabhi|saari|teeno)(?: ${WP_NOUN})? (?:mein|me|main) se`,
+  `(?:${WP_HOWN} )?(?:(?:dono|donon|sab|sabhi|saari|teeno) )?${WP_NOUN} (?:mein|me|main) se`,
+);
+const WP_TAIL = anyOf(WP_GROUP_TAIL, WP_HOWN, '(?:among|amongst|out of|of|from) (?:the ones|the policies|the plans|those) (?:i|we) (?:hold|have|own)');
 // The one capture group is the closing second ask, so a match says whether both asks were made.
-const wholeOf = (shapes, second = null) => new RegExp(`^${WP_LEAD}(?:${shapes.join('|')})${second === null ? '' : `( ${second})?`}${WP_CLOSE}$`);
+const wholeOf = (shapes, second = null, tail = `(?:(?: kya)? ${WP_TAIL})?`) => new RegExp(`^${WP_LEAD}(?:${shapes.join('|')})${second === null ? '' : `( ${second})?`}${tail}${WP_CLOSE}$`);
 const WHICH_POLICY_GRAMMAR = Object.freeze({
   cover: wholeOf(WP_COVER_SHAPES, WP_ADD_CASHLESS), cashless: wholeOf(WP_CASHLESS_SHAPES, WP_ADD_COVER), both: wholeOf(WP_BOTH_SHAPES),
+  zCover: wholeOf(WP_Z_COVER_SHAPES, null, `(?: kya)? ${WP_Z_TAIL}`), zCashless: wholeOf(WP_Z_CASHLESS_SHAPES, null, `(?: kya)? ${WP_Z_TAIL}`),
 });
 
 // The asks of a marked sentence, or null when it is not one of the shapes. The cashless shapes are tried only when the word is there.
 function whichPolicyAsks(spoken) {
+  if (/\bZ\b/.test(spoken)) {
+    if (WHICH_POLICY_GRAMMAR.zCover.test(spoken)) return ['cover'];
+    return /\bcashless\b/.test(spoken) && WHICH_POLICY_GRAMMAR.zCashless.test(spoken) ? ['cashless'] : null;
+  }
   const cover = WHICH_POLICY_GRAMMAR.cover.exec(spoken);
   if (cover) return cover[1] === undefined ? ['cover'] : ['cover', 'cashless'];
   if (!/\bcashless\b/.test(spoken)) return null;
@@ -1047,8 +1127,8 @@ function readWhichPolicyUnguarded(message) {
   if (message.length > 200) return refuseWhichPolicy('too_long');
   const text = message.normalize('NFKC').toLowerCase().replace(/[\u2018\u2019`\u00b4\u02bc\u2032]/g, "'").trim();
   // Letters, spaces and plain sentence marks only: a digit, a money sign, a bracket, a slash or another script is never read.
-  if (!/^[a-z\s'?!.,-]+$/.test(text)) return refuseWhichPolicy('bad_character');
-  const words = text.replace(/[\s?!.,-]+/g, ' ').trim().split(' ').map(word => WHICH_POLICY_TYPO_FOLD.get(word) ?? word);
+  if (!/^[a-z\s'?!.,:\u2013\u2014-]+$/.test(text)) return refuseWhichPolicy('bad_character');
+  const words = text.replace(/[\s?!.,:\u2013\u2014-]+/g, ' ').trim().split(' ').map(word => WHICH_POLICY_TYPO_FOLD.get(word) ?? word);
   if (whichPolicyDeclined(message) || whichPolicyDeclined(words.join(' '))) return refuseWhichPolicy('declined');
   if (words.some(word => OTHER_PERSON_WORDS.includes(word.replace(/'s$/, '')))) return refuseWhichPolicy('other_person');
   const { sentence, topics, members } = markWhichPolicyWords(words);
@@ -1061,7 +1141,7 @@ function readWhichPolicyUnguarded(message) {
   // "for me" next to a family word names two people: which of them needs the treatment is not known.
   if (named.length + (self ? 1 : 0) > 1) return refuseWhichPolicy('two_members');
   // Every shape holds a policy mark or a "both or only one" word, so a message with neither stops before the shapes are compiled or run.
-  if (!/[WVKY]|\b(?:both|all|dono)\b/.test(spoken)) return refuseWhichPolicy('not_which_policy');
+  if (!/[WVKNXYZ]|\b(?:both|all|dono)\b/.test(spoken)) return refuseWhichPolicy('not_which_policy');
   const asks = whichPolicyAsks(spoken);
   if (asks === null) return refuseWhichPolicy('shape');
   const member = named[0] ?? (/\bfor (?:me|myself)\b|\b(?:cover|covers|include|includes|pay for|pays for|covering) me for\b|\bmere liye\b/.test(spoken) ? 'self' : 'unspecified');
