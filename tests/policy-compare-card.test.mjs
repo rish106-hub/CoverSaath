@@ -5,10 +5,10 @@ import { decide } from '../src/features/policy-record/decide.js';
 import { fillQuestionForm } from '../src/features/policy-record/question-form.js';
 import { REASON_CODES } from '../src/features/policy-record/decision-table.js';
 import {
-  cellFromDecide, buildCompareCard, DEPENDS_NOT_READ, DEPENDS_KEPT, YES_NO_REASONS,
+  cellFromDecide, waitCellFromDecide, buildCompareCard, DEPENDS_NOT_READ, DEPENDS_KEPT, YES_NO_REASONS,
 } from '../src/features/policy-record/compare-card.js';
 import {
-  POLICY_COMPARE_CARD_CONTRACT, COMPARE_CARD_CELL_STATES, COMPARE_CARD_ROW_IDS, COMPARE_CARD_BASIS_TEXT, COMPARE_CARD_NOTE_KINDS,
+  POLICY_COMPARE_CARD_CONTRACT, COMPARE_CARD_CELL_STATES, COMPARE_CARD_ROW_IDS, COMPARE_CARD_BASIS_TEXT, COMPARE_CARD_NOTE_KINDS, COMPARE_CARD_BUILT_ROWS,
   renderCompareLead, validatePolicyCompareCard,
 } from '../src/contracts/index.js';
 import { createCardInputs } from '../src/backend/services/card-inputs.js';
@@ -43,7 +43,7 @@ const termRead = (termKey, { reviewed = false } = {}) => ({
     value: NO_VALUE, conditions: [], exceptions: [], scopeNote: null, citation: { pageNumber: 4, quote: 'SYN quote text twelve+ chars', documentSha256: SHA_A },
   }],
 });
-const inputOf = (id, { facts = [], productTerms = null } = {}) => ({ holding: { id }, memoryFacts: facts, members: [SELF_MEMBER], productTerms });
+const inputOf = (id, { facts = [], productTerms = null, members = [SELF_MEMBER] } = {}) => ({ holding: { id }, memoryFacts: facts, members, productTerms });
 
 // The real chain: question text -> form -> per-holding record -> decide -> card.
 function realRun(message, holdings) {
@@ -236,15 +236,15 @@ test('E04: an own-PDF reading that is not confirmed stays not_read', () => {
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'unverified']);
 });
 
-test('E05: a reviewed product term stays not_read while guard flags are unseen (decide/v2 and v3)', () => {
+test('E05: a reviewed product term stays not_read while guard flags are unseen (decide/v2 to v4)', () => {
   const { card, results } = realRun('Is day care covered?', [['h-syn-a', { productTerms: termRead('cover.daycare', { reviewed: true }) }]]);
-  assert.match(results[0].engineVersion, /^decide\/v[23]$/);
+  assert.match(results[0].engineVersion, /^decide\/v[234]$/);
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'guarded']);
 });
 
-test('E06: a machine-read product term stays not_read (decide/v2 and v3)', () => {
+test('E06: a machine-read product term stays not_read (decide/v2 to v4)', () => {
   const { card, results } = realRun('Is day care covered?', [['h-syn-a', { productTerms: termRead('cover.daycare') }]]);
-  assert.match(results[0].engineVersion, /^decide\/v[23]$/);
+  assert.match(results[0].engineVersion, /^decide\/v[234]$/);
   assert.deepEqual([coveredCells(card)[0].state, coveredCells(card)[0].reason], ['not_read', 'unverified']);
 });
 
@@ -402,10 +402,13 @@ test('E22: no lead for any state combination of 1 to 3 columns holds a banned wo
   assert.equal(checked, 4 + 16 + 64);
 });
 
-test('E23: a compare card has five rows in order and rows 2 to 5 are not built', () => {
-  const card = buildCompareCard({ form: FORM, results: [fake(), fake({ holdingId: 'h-syn-b' })], holdingIds: ['h-syn-a', 'h-syn-b'] });
+test('E23: a compare card has five rows in order, rows 3 to 5 are not built and waiting_over cells come from the mapper', () => {
+  const results = [fake(), fake({ holdingId: 'h-syn-b' })];
+  const card = buildCompareCard({ form: FORM, results, holdingIds: ['h-syn-a', 'h-syn-b'] });
   assert.deepEqual(card.rows.map(row => row.id), COMPARE_CARD_ROW_IDS);
-  for (const row of card.rows.slice(1)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
+  for (const row of card.rows.slice(2)) assert.ok(row.cells.every(cell => cell.state === 'not_read' && cell.reason === 'row_not_built'));
+  assert.deepEqual(card.rows[1].cells, results.map((result, index) => waitCellFromDecide(result, index, ['h-syn-a', 'h-syn-b'][index])));
+  assert.equal(card.rows[1].cells[0].reason, 'no_wait_found');
   assert.equal(Object.isFrozen(card.rows[0].cells[0]), true);
 });
 
@@ -455,4 +458,169 @@ test('E27: every mapped cell carries note null and a non-null note is invalid', 
   const forged = clone(cards[0]);
   forged.rows[0].cells[0].note = { kind: COMPARE_CARD_NOTE_KINDS[0] };
   assert.ok(validatePolicyCompareCard(forged).errors.includes('cell_note'));
+});
+
+// ================= CARD-R1: waiting_over row (docs/build/evals/CARD-R1.md rows R1-01 to R1-22) =================
+
+const SYN_WAIT_QUOTE = 'SYN quote 24 chars here.';
+const waitCitation = (over = {}) => ({ pageNumber: 7, quote: SYN_WAIT_QUOTE, documentSha256: SHA_A, ...over });
+const waitTerms = ({ reviewed = true, cite = waitCitation() } = {}) => ({
+  fssVersionId: 'fss-syn-1', catalogueVersion: 'policy-terms/v1', truncated: false,
+  terms: [{
+    termKey: 'wait.maternity', source: reviewed ? 'reviewed' : 'read', trust: reviewed ? 'reviewed' : 'extracted_unverified', plainAnswer: reviewed,
+    status: reviewed ? null : 'covered_after_wait', value: reviewed ? { days: 730 } : { kind: 'days', n: 730, unit: 'days', per: null },
+    conditions: [], exceptions: [], scopeNote: null, citation: cite,
+  }],
+});
+const anchorFact = iso => confirmed('continuous_coverage_since', { iso });
+const maternityFacts = (...facts) => [confirmed('maternity_covered', { value: true }), ...facts];
+const WAIT_730 = () => confirmed('waiting_maternity', { days: 730 });
+const spouseMember = since => ({ ...SELF_MEMBER, id: 'hm-syn-2', memberId: 'mem-syn-2', relationPrinted: 'spouse', relationToOwner: 'spouse', insuredSince: since });
+// The first policy is the one under test; the second is an unread filler so the card is in compare mode (single mode has one row).
+function waitCardOf(options) {
+  const { card } = realRun('Is maternity covered?', [['h-syn-a', options], ['h-syn-b']]);
+  return card;
+}
+const waitCell = options => waitCardOf(options).rows[1].cells[0];
+const ended = (over = {}) => ({
+  termKey: 'cover.maternity', waitKey: 'wait.maternity', state: 'ended', source: 'schedule_confirmed', lengthConfirmed: true, kind: 'days', n: 730, end: '2022-01-01',
+  anchorConfirmed: true, citation: null, ...over,
+});
+
+test('R1-01: a confirmed wait still running is a no from the user confirmation', () => {
+  const cell = waitCell({ facts: maternityFacts(WAIT_730(), anchorFact('2026-01-01')) });
+  assert.deepEqual(cell, { column: 0, state: 'no', reason: 'wait_running', basis: 'user_confirmed', citation: null, note: null });
+});
+
+test('R1-02: a confirmed wait that has ended is a yes from the user confirmation', () => {
+  const cell = waitCell({ facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')) });
+  assert.deepEqual(cell, { column: 0, state: 'yes', reason: 'wait_ended', basis: 'user_confirmed', citation: null, note: null });
+});
+
+test('R1-03: an unread wait is not_read and stays distinguishable from an ended one', () => {
+  const unread = waitCell({ facts: maternityFacts() });
+  assert.deepEqual([unread.state, unread.reason], ['not_read', 'wait_not_read']);
+  const endedCell = waitCell({ facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')) });
+  assert.notDeepEqual([unread.state, unread.reason], [endedCell.state, endedCell.reason]);
+});
+
+test('R1-04: a member with no insured-since date is never a no', () => {
+  const cell = waitCell({ facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')), members: [{ ...SELF_MEMBER, insuredSince: null }] });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'anchor_missing']);
+});
+
+test('R1-05: a confirmed wait with only a printed start date is not read', () => {
+  const cell = waitCell({ facts: maternityFacts(WAIT_730()) });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'anchor_printed']);
+});
+
+test('R1-06: a printed (unconfirmed) wait length is not read', () => {
+  const cell = waitCell({ facts: maternityFacts(printed('waiting_maternity', { days: 730 }), anchorFact('2020-01-01')) });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'wait_unverified']);
+});
+
+test('R1-07: a Nil wait cell is not read as a length', () => {
+  const cell = waitCell({ facts: maternityFacts(confirmed('waiting_maternity', { value: false }), anchorFact('2020-01-01')) });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'wait_length_unknown']);
+});
+
+test('R1-08: a zero wait is neither yes nor no', () => {
+  const cell = waitCell({ facts: maternityFacts(confirmed('waiting_maternity', { days: 0 }), anchorFact('2020-01-01')) });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'wait_none_unclear']);
+});
+
+test('R1-09: a start date before the insured-since date is not confirmed', () => {
+  const cell = waitCell({ facts: maternityFacts(WAIT_730(), anchorFact('2019-01-01')) });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'anchor_printed']);
+});
+
+test('R1-10: a reviewed wait that has ended is a yes from the wording with its page and quote', () => {
+  const cell = waitCell({ facts: maternityFacts(anchorFact('2020-01-01')), productTerms: waitTerms() });
+  assert.deepEqual(cell, {
+    column: 0, state: 'yes', reason: 'wait_ended', basis: 'wording', citation: { page: 7, quote: SYN_WAIT_QUOTE, quoteOmitted: false, documentSha256: SHA_A }, note: null,
+  });
+});
+
+test('R1-11: a reviewed wait still running is a no from the wording', () => {
+  const cell = waitCell({ facts: maternityFacts(anchorFact('2026-01-01')), productTerms: waitTerms() });
+  assert.deepEqual([cell.state, cell.reason, cell.basis, cell.citation.page], ['no', 'wait_running', 'wording', 7]);
+});
+
+test('R1-12: a machine-read wait length is not read', () => {
+  const cell = waitCell({ facts: maternityFacts(anchorFact('2020-01-01')), productTerms: waitTerms({ reviewed: false }) });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'wait_unverified']);
+});
+
+test('R1-13: a reviewed wait whose citation has page 0 is not read', () => {
+  const cell = waitCell({ facts: maternityFacts(anchorFact('2020-01-01')), productTerms: waitTerms({ cite: waitCitation({ pageNumber: 0 }) }) });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'no_citation']);
+});
+
+test('R1-14: a 190-character quote is dropped whole and the page is kept', () => {
+  const cell = waitCell({ facts: maternityFacts(anchorFact('2020-01-01')), productTerms: waitTerms({ cite: waitCitation({ quote: 'q'.repeat(190) }) }) });
+  assert.equal(cell.state, 'yes');
+  assert.deepEqual(cell.citation, { page: 7, quote: null, quoteOmitted: true, documentSha256: SHA_A });
+});
+
+test('R1-15: a day care answer with no wait data has no wait to read', () => {
+  const { card } = realRun('Is day care covered in both policies?', [['h-syn-a', { facts: [confirmed('day_care_covered', { value: true })] }], ['h-syn-b']]);
+  assert.deepEqual([card.rows[1].cells[0].state, card.rows[1].cells[0].reason], ['not_read', 'no_wait_found']);
+});
+
+test('R1-16: a second member whose start date is not confirmed keeps the whole cell not read', () => {
+  const cell = waitCell({ facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')), members: [SELF_MEMBER, spouseMember('2025-06-01')] });
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'anchor_printed']);
+});
+
+test('R1-17: a forged ended entry from a read source is not read', () => {
+  const result = fake({ ask: 'is_covered', waits: [ended({ source: 'read' })] });
+  const cell = waitCellFromDecide(result, 0, 'h-syn-a');
+  assert.deepEqual([cell.state, cell.reason, cell.basis, cell.citation], ['not_read', 'basis_unknown', null, null]);
+});
+
+test('R1-18: a forged entry with an unknown state is reason_unknown', () => {
+  const cell = waitCellFromDecide(fake({ waits: [ended({ state: 'zzz' })] }), 0, 'h-syn-a');
+  assert.deepEqual([cell.state, cell.reason], ['not_read', 'reason_unknown']);
+  for (const waits of [undefined, 'ended', [null], []]) assert.equal(waitCellFromDecide(fake({ waits }), 0, 'h-syn-a').reason, 'no_wait_found');
+  assert.equal(waitCellFromDecide(null, 0, 'h-syn-a').reason, 'holding_mismatch');
+  assert.equal(waitCellFromDecide(fake({ row: 'P02', reason: 'ask_not_handled' }), 0, 'h-syn-a').reason, 'ask_not_handled');
+  assert.equal(waitCellFromDecide(fake({ ask: 'how_much', waits: [ended()] }), 0, 'h-syn-a').reason, 'ask_not_cover');
+});
+
+test('R1-19: results swapped against the holding ids give two holding_mismatch cells', () => {
+  const { results, holdingIds, filled } = realRun('Is maternity covered?', [
+    ['h-syn-a', { facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')) }], ['h-syn-b', { facts: maternityFacts(WAIT_730(), anchorFact('2026-01-01')) }],
+  ]);
+  const card = buildCompareCard({ form: filled.form, results: [results[1], results[0]], holdingIds });
+  assert.deepEqual(card.rows[1].cells.map(cell => [cell.state, cell.reason]), [['not_read', 'holding_mismatch'], ['not_read', 'holding_mismatch']]);
+});
+
+test('R1-20: the validator lets waiting_over be yes, no or not_read but never depends, and keeps other rows closed', () => {
+  assert.deepEqual([...COMPARE_CARD_BUILT_ROWS], ['covered_excluded', 'waiting_over']);
+  assert.equal(Object.isFrozen(COMPARE_CARD_BUILT_ROWS), true);
+  const dependsCell = clone(manualCard(['yes', 'yes']));
+  Object.assign(dependsCell.rows[1].cells[0], { state: 'depends', reason: 'wait_running' });
+  assert.ok(validatePolicyCompareCard(dependsCell).errors.includes('cells'));
+  const filledOther = clone(manualCard(['yes', 'yes']));
+  Object.assign(filledOther.rows[2].cells[0], { state: 'yes', reason: 'covered', basis: 'user_confirmed' });
+  assert.ok(validatePolicyCompareCard(filledOther).errors.includes('cells'));
+  const noCitation = clone(manualCard(['yes', 'yes']));
+  Object.assign(noCitation.rows[1].cells[0], { state: 'yes', reason: 'wait_ended', basis: 'wording' });
+  assert.ok(validatePolicyCompareCard(noCitation).errors.includes('cell_citation'));
+  const fine = clone(manualCard(['yes', 'yes']));
+  Object.assign(fine.rows[1].cells[0], { state: 'no', reason: 'wait_running', basis: 'user_confirmed' });
+  assert.equal(validatePolicyCompareCard(fine).valid, true);
+});
+
+test('R1-22: the lead is unchanged by the waiting_over row', () => {
+  const { card } = realRun('Is maternity covered?', [
+    ['h-syn-a', { facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')) }], ['h-syn-b', { facts: maternityFacts() }],
+  ]);
+  assert.deepEqual(card.rows[1].cells.map(cell => cell.state), ['yes', 'not_read']);
+  const blanked = clone(card);
+  blanked.rows[1].cells = blanked.rows[1].cells.map((cell, index) => ({ column: index, state: 'not_read', reason: 'row_not_built', basis: null, citation: null, note: null }));
+  assert.deepEqual(card.lead, renderCompareLead(blanked));
+  const single = realRun('Is maternity covered?', [['h-syn-a', { facts: maternityFacts(WAIT_730(), anchorFact('2020-01-01')) }]]).card;
+  assert.equal(single.mode, 'single');
+  assert.deepEqual(single.rows.map(row => row.id), ['covered_excluded']);
 });
