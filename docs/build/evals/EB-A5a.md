@@ -31,7 +31,7 @@ a correct twin sharing its opening words.
 
 - P1 new `tests/schedule-reader-definitions.test.mjs`: for every corpus row read from the helper, `extractFacts([chunk(text)])`
   formatted with the review's formatter (`A5a-REVIEW.md` section 6 head, verbatim) equals `expected`; row counts per set are
-  69 / 55 / 5 / 1; every `out` and `cost` row expects `none`.
+  69 / 55 / 5 / 1; every `out` and `cost` row expects `none`, except three rows that also hold a genuine row, which is still read: `A-O24` `grace_period/-=30`, `A-O40` `free_look_period/-=15`, `B-O24` `ncb_max/-=5000`.
 - P2 `tests/policy-facts-normalisers.test.mjs:88` ("10%, 20%, 30%" -> years 1-3) and the labelled `Year N:` rows pass unchanged.
 - P3 base-vs-branch probe (lead runs `probe2.mjs` base vs branch): every `out` row differs from base, every `in` row equals base,
   0 mismatches.
