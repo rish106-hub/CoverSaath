@@ -1720,6 +1720,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // and its zone share) names facets that a single held key does not fully answer, so the model still reads the facts and code checks its numbers.
             const topicsFullyCovered = keySet => topicGroups.length > 0 && topicGroups.every(group => (group.alternatives ? group.keys.some(key => keySet.has(key)) : group.keys.every(key => keySet.has(key))));
             const answersAllTopics = coveredFor(context.facts, topicsCovered);
+            // #679: the after-unknown decline below asks whether any holding's facts answer: the per-holding code answer then names each policy and is
+            // true, so it is not swapped for a not-found line. One holding: the same value as answersAllTopics.
+            const someHoldingAnswersAll = perHolding ? topicsCovered(new Set(context.facts.map(fact => fact.factKey))) : answersAllTopics;
             // What the question asks beyond the stored values (a condition, a process, a yes/no about something else). The fact's own label, the plain topic
             // names and the words the topic rules matched are not "beyond". Generic words only, no plan wording.
             const coveredTexts = [];
@@ -2152,7 +2155,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   excl08Filler: env.CHAT_EXCL08_FILLER_ENABLED === 'true', topicCore: env.CHAT_TOPIC_CORE_ENABLED === 'true' });
                 if (keptAfterUnknown) { showInsurerDeterministic = true; text = insurerDeterministic.text; usedFacts = []; }
               }
-              if (!keptAfterUnknown && intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!answersAllTopics || beyondFacts)) || (usedFacts.length > 0 && !answersAllTopics))) {
+              if (!keptAfterUnknown && intent !== 'procedure_planning' && answerSource === 'deterministic' && modelSaidUnknown && ((insurerLines.length > 0 && (!someHoldingAnswersAll || beyondFacts)) || (usedFacts.length > 0 && !someHoldingAnswersAll))) {
                 const decline = buildDeterministicAnswer({ intent, factKeys, primaryKeys, facts: [], conflictKeys, plan: null, clauses: [], searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, missingTopics, holdingLines, generalWaiting: false, insurerSearched: true, namedKeys });
                 text = decline.text; usedFacts = []; showInsurerDeterministic = false; declinedAfterUnknown = true;
               }
