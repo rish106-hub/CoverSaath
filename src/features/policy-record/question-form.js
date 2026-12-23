@@ -3,7 +3,7 @@
 // for by a closed list; anything code cannot fully account for is an incomplete form (ask "other", reason set), never a guess.
 // Pure module: no I/O, no logging, no model call, no clock, no randomness. Every exported function never throws.
 // Nothing in src calls these functions yet (the router form fields land in a later slice).
-// Wording lists are copies of W6-design.md L9 plus W6b-design.md section 4, as trimmed by the W6b adversarial pass; tests/question-form.test.mjs drift-checks them against the product's own lists.
+// Wording lists are copies of W6-design.md L9 plus W6b-design.md section 4, as trimmed by the W6b adversarial pass, plus the seven TPR-RG1 filler words (docs/build/evals/TPR-RG1.md); tests/question-form.test.mjs drift-checks them against the product's own lists.
 
 import {
   TOPIC_RULES, isClaimDecisionQuestion, isIdentityQuestion, isPersonalDataQuestion, isRegistryIdQuestion, schedulePointerAnswer,
@@ -250,6 +250,7 @@ export const FILLER_WORDS = deepFreeze([
   'diseases', 'illness', 'conditions', 'condition', 'period', 'days', 'day', 'kya', 'hai', 'hain', 'mera', 'meri',
   'mere', 'ka', 'ki', 'ke', 'ko', 'mein', 'se', 'bhi', 'toh', 'ye', 'yeh',
   'hota', 'hoti', 'hote', 'hoga', 'hogi', 'hoge', 'h', 'liye', 'lagta', 'lagti', 'lagte', 'lagega', 'rule', 'rules', 'benefit', 'benefits', 'facility', 'facilities', 'apply', 'applies', 'applicable', 'hospitalisation', 'hospitalization',
+  'koi', 'hamara', 'hamari', 'hamare', 'humara', 'humari', 'humare',
 ]);
 
 // One relation word -> MEMBER_RELATIONSHIPS value (every alternative of FAMILY_RELATION_WORDS in chat-intent.js, except the address words).
