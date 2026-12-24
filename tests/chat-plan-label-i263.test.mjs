@@ -190,7 +190,8 @@ test('R12: the identity answer still shows the owner the confirmed plan and make
 });
 
 test('R13 unit: planNamesFor checks ownership, readability, pack and the 20-holding cap', async () => {
-  const body = packOf('a', NAME_A, LINE_A);
+  const packA = packOf('a', NAME_A, LINE_A);
+  const body = { ...packA, product: { ...packA.product, insurerName: 'Zentiva General Insurance' } };
   const nullBody = packOf('n', null, LINE_A);
   const build = ({ links, readable = true, bodies = { ver_i263_a: body, ver_i263_n: nullBody }, reads = [] }) => createInsurerWording({
     fssHandoffs: { linkFor: async holdingId => links[holdingId] ?? null },
@@ -200,12 +201,17 @@ test('R13 unit: planNamesFor checks ownership, readability, pack and the 20-hold
   const own = { householdId: 'hh-1', versionId: 'ver_i263_a' };
   const names = await build({ links: { 'hold-a': own } }).planNamesFor({ householdId: 'hh-1', holdingIds: ['hold-a'] });
   assert.equal(names.get('hold-a').productName, NAME_A);
+  assert.equal(names.get('hold-a').insurerName, 'Zentiva General Insurance');
   assert.equal((await build({ links: { 'hold-a': { ...own, householdId: 'hh-other' } } }).planNamesFor({ householdId: 'hh-1', holdingIds: ['hold-a'] })).has('hold-a'), false);
   assert.equal((await build({ links: { 'hold-a': own }, readable: false }).planNamesFor({ householdId: 'hh-1', holdingIds: ['hold-a'] })).has('hold-a'), false);
   assert.equal((await build({ links: { 'hold-a': own }, bodies: {} }).planNamesFor({ householdId: 'hh-1', holdingIds: ['hold-a'] })).has('hold-a'), false);
   const nulled = await build({ links: { 'hold-n': { householdId: 'hh-1', versionId: 'ver_i263_n' } } }).planNamesFor({ householdId: 'hh-1', holdingIds: ['hold-n'] });
   assert.ok(nulled.has('hold-n'));
   assert.equal(nulled.get('hold-n').productName, null);
+  assert.equal(nulled.get('hold-n').insurerName, null);
+  const numbered = { ...packA, product: { ...packA.product, insurerName: 42 } };
+  const nonText = await build({ links: { 'hold-a': own }, bodies: { ver_i263_a: numbered } }).planNamesFor({ householdId: 'hh-1', holdingIds: ['hold-a'] });
+  assert.equal(nonText.get('hold-a').insurerName, null);
   const reads = [];
   const many = Array.from({ length: 21 }, (_, i) => `hold-${i}`);
   await build({ links: Object.fromEntries(many.map(id => [id, own])), reads }).planNamesFor({ householdId: 'hh-1', holdingIds: many });
