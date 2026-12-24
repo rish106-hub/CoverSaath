@@ -13,6 +13,7 @@ import { BUNDLE_TEXT_MAX, renderBundleAnswer, renderBundleItem } from '../../fea
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
 import { extractNumbers, isGrounded } from '../../features/chat-answer-guard/number-normaliser.js';
 import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
+import { splitAnswerText } from './chat-answer-card.js';
 
 // Not measured yet: everything from the first await to the last gets 4 s together.
 export const BUNDLE_ANSWER_BUDGET_MS = 4000;
@@ -39,12 +40,14 @@ const factOf = (item, facts) => {
 
 // The answer guard (C3) drops a whole answer with a number its source does not hold, and by then today's answer can no longer run. So each line is
 // checked first, against the evidence chat-answer-card.js gives that same fact: its quote, plus the formatted value unless it is an unchecked insurer fact.
-const numbersBacked = (line, fact, places) => {
+const evidenceNumbers = (fact, places) => {
   const quote = places.get(fact.sourceIds[0])?.quote || '';
   const quoteOnly = fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified';
-  const pool = extractNumbers(quoteOnly ? quote : [quote, formatFactValue(fact.entry.type, fact.value)].filter(Boolean).join(' '));
-  return extractNumbers(line).every(number => isGrounded(number, pool));
+  return extractNumbers(quoteOnly ? quote : [quote, formatFactValue(fact.entry.type, fact.value)].filter(Boolean).join(' '));
 };
+const numbersBacked = (text, pool) => extractNumbers(text).every(number => isGrounded(number, pool));
+// The guard reads the card's headline and explanation, and their length cut can split a number ("Rs 2 lakh" becomes "Rs 2").
+const cardBacked = (text, pool) => { const { headline, explanation } = splitAnswerText(text); return numbersBacked(headline, pool) && numbersBacked(explanation, pool); };
 
 // null is "this turn has none"; undefined means the caller forgot to pass it, and a guard never runs on a guess.
 const QUESTION_TEXTS = Object.freeze({ raw: false, asked: false, canonical: true, decline: false });
@@ -111,7 +114,10 @@ async function answer(args, note) {
   if (renderBundleAnswer({ bundle, lines: longest.lines, tags, holdingIds: context.holdingIds }) === null) refuse('unrenderable');
   // A fact past the card's source limit has no evidence there, so its numbers would be dropped too.
   const lineOf = item => `${context.holdingIds.length > 1 ? `${tags.get(item.holdingId)}: ` : ''}${renderBundleItem(item, { all: candidates, tags })}`;
-  if (candidates.length > ANSWER_CARD_LIMITS.sources || !candidates.every(item => numbersBacked(lineOf(item), factOf(item, context.facts), context.places))) refuse('unrenderable');
+  if (candidates.length > ANSWER_CARD_LIMITS.sources || !candidates.every(item => {
+    const pool = evidenceNumbers(factOf(item, context.facts), context.places);
+    return numbersBacked(lineOf(item), pool) && cardBacked(lineOf(item), pool);
+  })) refuse('unrenderable');
   // A refused bundle call must leave room for today's answer call and the code that follows it.
   if (deadlineAt - Date.now() < BUNDLE_ANSWER_BUDGET_MS + reserves.answerCallMs + reserves.codeMs) refuse('no_time');
 
@@ -147,6 +153,8 @@ async function answer(args, note) {
     const byId = new Map(candidates.map(item => [item.id, item]));
     const usedFacts = rendered.itemIds.map(id => (byId.has(id) ? factOf(byId.get(id), context.facts) : null));
     if (usedFacts.includes(null)) refuse('unmapped');
+    // The order and joining words the model picked can move the cut, so the exact text is checked once more.
+    if (!cardBacked(rendered.text, usedFacts.flatMap(fact => evidenceNumbers(fact, context.places)))) refuse('unrenderable');
 
     // Consent may have been withdrawn while the model ran: the same grant must still hold for the provider that answered.
     const grantId = result.authorization?.grantId ?? null;

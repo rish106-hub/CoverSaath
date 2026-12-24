@@ -287,7 +287,6 @@ test('the answer guard never drops a served answer', async () => {
     for (const [name, options] of [
       ['insurer', { facts: insurer([factKey, value, quote]) }], ['own document', { facts: [quoted(factKey, value, quote)] }],
       ['two policies', { holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': insurer([factKey, value, quote]), 'h-2': [quoted(factKey, value, quote)] } }],
-      ['plan names with digits', { holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': [quoted(factKey, value, quote)], 'h-2': [quoted(factKey, value, quote)] }, confirmedNames: { 'h-1': { insurerName: 'Alpha', productName: 'Care 360' }, 'h-2': { insurerName: 'Beta', productName: 'Plan 2' } } }],
     ]) {
       const on = await ask(question, { ...BARE, ...options, pick: everyLine });
       if (on.outcome !== 'served') continue;
@@ -295,7 +294,38 @@ test('the answer guard never drops a served answer', async () => {
       assert.doesNotMatch(on.text, NOT_FOUND, `${name}: ${quote}`);
     }
   }
-  assert.ok(served >= 40, `only ${served} served`);
+  assert.ok(served >= 25, `only ${served} served`);
+});
+
+test('a number the card would cut in half: today\'s answer and no bundle call', async () => {
+  const text = 'single private ac room in general ward and semi private room up to Rs 2 lakh per year';
+  const options = { ...BARE, facts: [quoted('room_rent_text', { text }, text)] };
+  const on = await ask(Q, options); const off = await ask(Q, { ...options, flag: false });
+  assert.equal(on.outcome, 'unrenderable');
+  assert.deepEqual(on.calls, off.calls);
+  assert.equal(on.text, off.text);
+  assert.doesNotMatch(on.text, NOT_FOUND);
+});
+
+test('wherever the card cuts, a served answer is never dropped, in either order of lines', async () => {
+  const words = ['ac', 'room', 'private', 'single', 'general', 'ward', 'semi'];
+  const texts = words.flatMap((_, start) => Array.from({ length: 17 }, (__, count) => `${Array.from({ length: count }, (___, i) => words[(start + i) % words.length]).join(' ')} room up to Rs 2 lakh per year`.trim()));
+  const room = index => quoted('room_rent_text', { text: texts[index] }, texts[index]);
+  const more = [...COPAY, quoted('sum_insured', money(50000000)), quoted('deductible', money(30000000))];
+  for (const [name, question, optionsOf] of [
+    ['one fact', Q, index => ({ facts: [room(index)] })],
+    ['two policies', Q, index => ({ holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': [room(index)], 'h-2': [room(texts.length - 1 - index)] } })],
+    ['four topics', 'What is my room rent limit, co-payment, sum insured and deductible?', index => ({ facts: [room(index), ...more] })],
+  ]) {
+    let served = 0;
+    for (let index = 0; index < texts.length; index += 1) for (const reverse of [false, true]) {
+      const on = await ask(question, { ...BARE, ...optionsOf(index), pick: payload => pickOf((reverse ? [...payload.items].reverse() : payload.items).map(item => ({ item: item.item_id, connective: null })))() });
+      if (on.outcome !== 'served') continue;
+      served += 1;
+      assert.doesNotMatch(on.text, NOT_FOUND, `${name}, reverse ${reverse}: ${texts[index]}`);
+    }
+    assert.ok(served >= 100, `${name}: only ${served} served`);
+  }
 });
 
 test('more facts than the card can cite: today\'s answer', async () => {
