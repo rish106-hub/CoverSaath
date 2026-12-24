@@ -65,7 +65,7 @@ export function overlayReviewedTerms({ facts, reviewed, holdingId, conflictKeys 
   const places = new Map();
   for (const row of Array.isArray(reviewed) ? reviewed : []) {
     if (row?.headline !== true || row.superseded_at != null || blocked.has(row.fact_key)) continue;
-    // The note can hold a limit (an accident exemption, credit for earlier cover) and no answer prints it, so the term is not served without it.
+    // The note can hold a limit (an accident exemption, credit for earlier cover) and no answer built from these facts prints it, so the term is not served without it.
     if (hasScopeNote(row)) continue;
     const built = reviewedFactOf(row, holdingId);
     if (!built) continue;
