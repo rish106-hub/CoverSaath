@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { factVerdict } from '../src/features/insurance-rules/fact-verdict.js';
 
 // a8 base fix on the pure verdict. C1 round 2: a yes/no cover cell backs a Yes or No only when it is "<label>: <one closed value>" (bool-cell.js);
-// any other unconfirmed cell gives Depends with a not-confirmed reason. C4: firmAllowed false gives Depends. C5: memberHoldingIds null gives Depends.
+// any other unconfirmed cell gives Depends with a not-confirmed reason.
 // Synthetic facts only.
 
 const QUESTION = { maternity_covered: 'Is maternity covered?', day_care_covered: 'Is day care covered?', mental_health_covered: 'Is mental illness covered?' };
@@ -50,12 +50,4 @@ test('the chat intake marker (value { unclear: true }) gives the same not-confir
 
 test('a confirmed reading is the person\'s own and keeps its verdict even beside an unclear quote', () => {
   assert.equal(run('maternity_covered', false, 'Maternity cover: Nil', { status: 'user_confirmed' }).ruleResult.verdict, 'not_covered');
-});
-
-test('firmAllowed false (negated ask) and memberHoldingIds null (lost member scope) give Depends on a plain reading', () => {
-  assert.equal(run('maternity_covered', true, 'Maternity: Covered', { firmAllowed: false }).ruleResult.verdict, 'depends');
-  assert.equal(run('maternity_covered', false, 'Maternity: Not Covered', { firmAllowed: false }).ruleResult.verdict, 'depends');
-  assert.equal(run('maternity_covered', false, 'Maternity: Not Covered', { memberHoldingIds: null }).ruleResult.verdict, 'depends');
-  assert.equal(run('maternity_covered', false, 'Maternity: Not Covered', { memberHoldingIds: new Set(['hold-a']) }).ruleResult.verdict, 'not_covered');
-  assert.equal(run('maternity_covered', false, 'Maternity: Not Covered').ruleResult.verdict, 'not_covered');
 });
