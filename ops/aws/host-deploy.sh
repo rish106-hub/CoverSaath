@@ -66,6 +66,11 @@ trap finish EXIT
 require_root
 take_lock
 new_tag="pre-$(date -u +%Y-%m-%d-%H%M%S)"
+# Decided once, before anything changes: the switch phase rewrites what this looks at.
+if is_same_commit_redeploy "$sha"; then
+  # shellcheck disable=SC2034 # read by deploy-lib.sh
+  SAME_COMMIT=1
+fi
 phase build do_build "$src" "$sha"
 phase install do_install "$src"
 phase migrate do_migrate
