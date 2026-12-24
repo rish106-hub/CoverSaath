@@ -29,6 +29,7 @@ import { buildTurnCardDraft, guardTurnAnswer, quoteFrom } from './chat-answer-ca
 import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, IDENTITY_LINE_SHAPE, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insurance-rules/plan-tag.js';
+import { namedHolding } from '../../features/insurance-rules/named-holding.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
@@ -241,6 +242,20 @@ export const CLARIFY_BUDGET_MS = 6000;
 // dep-contact: the insurer contact lookup of a Depends answer (holding, insurer, cached contacts) gets this long; past it the answer goes out without the card.
 export const DEPENDS_CONTACT_BUDGET_MS = 1500;
 export const MODEL_ANSWER_RESERVE_MS = 4000;
+// The turn's context for a question that names one policy (#844): only that holding's facts, conflicts and documents. Items with no holding are
+// household-wide and stay. `awaiting` is decided for the named holding alone: another policy still waiting for confirmation must not put the
+// confirm-your-plan text on a question about this one.
+export function narrowContext(context, holdingId, awaitingRows) {
+  const ofHolding = item => item.holdingId === holdingId || item.holdingId == null;
+  return { ...context, holdingIds: [holdingId], facts: context.facts.filter(ofHolding), conflicts: context.conflicts.filter(ofHolding), documents: context.documents.filter(ofHolding), awaiting: awaitingRows.some(row => row.id === holdingId) };
+}
+
+// A model answer resting on two or more policies must say which is which, or one policy's terms read as the other's. A holding with no
+// plan tag cannot be named, so citing it beside another also counts (fail closed).
+function citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text }) {
+  return citedHoldingIds.size >= 2 && [...citedHoldingIds].some(id => !holdingTags.get(id) || !String(text).includes(holdingTags.get(id)));
+}
+
 /**
  * True when a model answer rests only on stored facts of other topics than the one asked, although a stored fact of the asked topic exists and the
  * model cites no passage or insurer line (a waiting-period question answered with the room rent limit). Code rejects such an answer and the code answer
@@ -682,6 +697,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const wordingNotReadOn = () => env.CHAT_WORDING_NOT_READ_ENABLED === 'true';
   // AP-D2: tagged model slot labels are fitted to the gateway's 200-character bound. Off unless exactly 'true'; off is byte-identical to before.
   const slotLabelFitOn = () => env.CHAT_SLOT_LABEL_FIT_ENABLED === 'true';
+  // #844: a question naming one held policy is answered from it, and a model answer mixing policies without naming them is not served.
+  const multiPolicyOn = () => env.CHAT_MULTI_POLICY_ENABLED === 'true';
   // Shared across API machines through `limitStore`; a limiter database failure stays a 503 and fails closed (D11).
   const feedbackLimiter = createSharedWindowLimiter({ limit: feedbackPerMinute, store: limitStore, clock: () => clock().getTime() });
   const npsLimiter = createSharedWindowLimiter({ limit: npsPerMinute, store: limitStore, clock: () => clock().getTime() });
@@ -714,6 +731,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   }
 
   // The facts, conflicts and holdings in scope of a thread.
+  function holdingsAwaitingConfirmation(householdId) {
+    return database.many(`SELECT holding.id FROM policy_holdings holding LEFT JOIN policy_profiles profile ON profile.id = holding.policy_profile_id AND profile.household_id = holding.household_id
+      WHERE holding.household_id = ? AND holding.status IN ('uploaded', 'insurer_pending', 'product_reported') AND profile.confirmed_at IS NULL
+      ORDER BY holding.created_at, holding.id LIMIT ?`, [householdId, MAX_HOLDINGS]);
+  }
+
   async function gatherContext({ householdId, thread, mayReadFacts }) {
     const holdingRows = thread.holdingId ? [{ id: thread.holdingId }]
       : await database.many(`SELECT id FROM policy_holdings WHERE household_id = ? AND status IN ('parsed', 'conflicts', 'ready') ORDER BY created_at, id LIMIT ?`, [householdId, MAX_HOLDINGS]);
@@ -792,9 +815,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // A holding whose plan the person has not confirmed yet has no facts in scope: chat says so instead of searching passages (a heading is not an answer).
     // A plan the owner already confirmed is not awaiting: the holding stays product_reported until the insurer pack lands, and that window is the
     // chat sync point's (wordingPending), never "confirm your plan" (2026-11-24 V08 run: the early question got the confirm-plan text, then the guard's card).
-    const awaiting = mayReadFacts && (await database.many(`SELECT holding.id FROM policy_holdings holding LEFT JOIN policy_profiles profile ON profile.id = holding.policy_profile_id AND profile.household_id = holding.household_id
-      WHERE holding.household_id = ? AND holding.status IN ('uploaded', 'insurer_pending', 'product_reported') AND profile.confirmed_at IS NULL
-      ORDER BY holding.created_at, holding.id LIMIT ?`, [householdId, MAX_HOLDINGS])).some(row => !thread.holdingId || row.id === thread.holdingId);
+    const awaiting = mayReadFacts && (await holdingsAwaitingConfirmation(householdId)).some(row => !thread.holdingId || row.id === thread.holdingId);
     return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, awaiting, mayReadFacts };
   }
 
@@ -1188,7 +1209,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // W2 spec D3 to D6. One model call over the selected digest lines (labelled, gated, numbers re-checked in modelAnswer). Accepted only when the
   // model answered, cited a digest line or fact, did not rest on nothing, and the guard releases the card; the card's evidence is the verbatim quote of
   // each cited line (never the statement), with the tier explicit. Anything else returns { served: null, reason } and chat takes today's path.
-  async function answerFromDigest({ householdId, adultId, message, history, context, relevant, plan, lines, startedAt, signal, deadlineAt, membersLoaded = true }) {
+  async function answerFromDigest({ householdId, adultId, message, history, context, relevant, plan, lines, startedAt, signal, deadlineAt, membersLoaded = true, holdingTags = new Map(), narrowed = false }) {
     const sha = value => createHash('sha256').update(String(value), 'utf8').digest('hex').slice(0, 32);
     const passages = lines.map(line => ({
       id: `digest:${line.id}`, text: `${line.statement} Quote: "${line.quote}"`, scope: line.source === 'own_pdf' ? 'digest_own' : 'digest_insurer', unredacted: true, digestLine: line,
@@ -1203,6 +1224,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const citesInsurer = cited.some(item => item.scope === 'digest_insurer');
     const citesOwn = cited.some(item => item.scope === 'digest_own') || model.usedFacts.length > 0;
     if (restsOnNothing({ citesInsurer, citesOwn, text: model.text })) return { served: null, reason: 'rests_on_nothing', calls, sentIds, spent };
+    if (multiPolicyOn() && !narrowed && holdingTags.size >= 2) {
+      const citedHoldingIds = new Set([...model.usedFacts.flatMap(fact => slotHoldingIds({ fact })), ...cited.flatMap(passage => slotHoldingIds({ passage }))]);
+      if (citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text: model.text })) {
+        try { onEvent?.({ event: 'chat_answer_dropped', checks: ['holding_scope'] }); } catch { /* logging never breaks a turn */ }
+        return { served: null, reason: 'guard', calls, sentIds, spent };
+      }
+    }
     // Code frames an answer that rests on the insurer's wording; only own lines or facts give no insurer framing.
     let text = citesInsurer ? insurerModelAnswer(model.text, { withOwn: citesOwn }) : model.text;
     // A cited own line that is a reading of a stored fact (of:<row id>) shows as that fact; the rest show as wording or insurer wording.
@@ -1243,7 +1271,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       const valueText = [formatFactValue(fact.entry.type, fact.value), checkDetail.get(fact.sourceIds[0])].filter(Boolean).join(' ');
       factEvidence.push({ factId: fact.sourceIds[0], factKey: fact.factKey, status: fact.status, tier: fact.sourceTier, page: place?.page ?? null, quote: spanQuoteFor(model, householdId, fact)?.quote || place?.quote || '', valueText, notConfirmed: fact.checkWithInsurer === true, holdingId: fact.holdingId, view: await ownView(householdId, place?.documentId, place?.page), ...(isReviewedTermSourceId(fact.sourceIds[0]) ? { label: INSURER_REVIEWED_LABEL } : {}) });
     }
-    const guarded = guardTurnAnswer({ status: 'evidence_found', text, headline: citesInsurer ? null : model.headline, wording, facts: factEvidence, focus: insurerQuoteFocus(message) });
+    const guarded = guardTurnAnswer({ status: 'evidence_found', text, headline: citesInsurer ? null : model.headline, wording, facts: factEvidence, focus: insurerQuoteFocus(message) }, { holdingScope: multiPolicyOn() && narrowed ? context.holdingIds : null });
     if (!guarded.released) {
       try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
       return { served: null, reason: 'guard', calls, sentIds, spent };
@@ -1651,7 +1679,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const limitYesNoAsk = verdictOn() && !verdictAsk && (isLimitYesNoQuestion(asked) || isLimitYesNoQuestion(declineAsked) || isLimitAsk(asked, { ped: true }) !== null);
             // S2: the answer to a case question always carries the claim line (appended by code after the guard); a decline reply never does.
             const caseQuestion = verdictOn() && (isClaimDecisionQuestion(declineAsked) ? !claimDecisionDeclines(declineAsked) : !claimDecisionDeclines(declineMessage)) && (isCaseQuestion(declineAsked) || isCaseQuestion(declineMessage));
-            const context = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
+            const gathered = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
+            let context = gathered;
+            let narrowed = false;
+            if (multiPolicyOn() && gathered.mayReadFacts === true && gathered.holdingIds.length >= 2) {
+              let names = new Map();
+              try { names = await insurerWording?.planNamesFor?.({ householdId, holdingIds: gathered.holdingIds }) ?? new Map(); } catch { names = new Map(); }
+              const named = namedHolding({ message: declineAsked, holdingIds: gathered.holdingIds, names });
+              if (named) {
+                context = narrowContext(gathered, named, await holdingsAwaitingConfirmation(householdId));
+                narrowed = true;
+              }
+            }
             // R3c NF3: see settleClashLines.
             const settled = settleClashLines(memoryAnswer, context.conflicts);
             memoryAnswer = settled.memoryAnswer;
@@ -1826,7 +1865,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 else if (lines.length === 0) fallbackReason = 'no_lines';
                 else if (digest) {
                   stage('model');
-                  const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded });
+                  const tried = await answerFromDigest({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant, plan, lines, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded, holdingTags, narrowed });
                   digestCalls = tried.calls; digestSent = tried.sentIds;
                   if (tried.served) { digestAnswer = tried.served; fallbackReason = null; } else { fallbackReason = tried.reason; digestSpent = tried.spent; digestErrorClass = tried.errorClass;
                     if (digestErrorClass) { try { onEvent?.({ event: 'chat_model_failed', code: tried.errorCode ?? digestErrorClass, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ } }
@@ -2147,6 +2186,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
                 model = { failed: 'off_topic_citation', calls: model.calls, meta: model.meta };
+              }
+              if (multiPolicyOn() && perHolding && !narrowed && model && !model.failed) {
+                const citedPassageSlots = [...modelPassages, ...insurerPassages].filter(passage => model.usedChunks.includes(passage.id));
+                const citedHoldingIds = new Set([...model.usedFacts.flatMap(fact => slotHoldingIds({ fact })), ...citedPassageSlots.flatMap(passage => slotHoldingIds({ passage, documents: context.documents }))]);
+                if (citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text: model.text })) model = { failed: 'cross_holding_citation', calls: model.calls, meta: model.meta };
               }
 
               // One variable decides which side shows: the text, the sources and the guard's evidence all read it (a text on one side and evidence on the other would
@@ -2554,12 +2598,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (pedLead) usedFacts = pedLeadFactRows;
               const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead);
               const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
-              guarded = guardTurnAnswer(guardTurn, { contacts: memoryAnswer?.contacts ?? {} });
+              // Every retry that can still show this turn's evidence keeps the same holding scope, so a retry never releases what the scope check dropped.
+              const guardOptions = { contacts: memoryAnswer?.contacts ?? {}, holdingScope: narrowed && answerSource === 'model' ? context.holdingIds : null };
+              guarded = guardTurnAnswer(guardTurn, guardOptions);
               if (!guarded.released && clarifications) {
                 try { onEvent?.({ event: 'chat_clarify_failed', code: 'CLARIFY_GUARD_DROPPED', checks: guarded.failedChecks, latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
                 clarifications = null;
                 text = pedApplied ? `${preClarifyText}\n\n${pedContext.lines.map(line => line.text).join('\n')}` : preClarifyText;
-                guarded = guardTurnAnswer({ ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null }, { contacts: memoryAnswer?.contacts ?? {} });
+                guarded = guardTurnAnswer({ ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null }, guardOptions);
               }
               if (clarifications && guarded.released) {
                 try { onEvent?.({ event: 'chat_clarify_asked', questions: clarifications.questions.length, hints: clarifyResult?.hintCount ?? 0, source: clarifyResult?.source ?? 'model', latencyMs: Date.now() - startedAt }); } catch { /* logging never breaks a turn */ }
@@ -2567,7 +2613,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // DG27: a nominee pointer whose cited clause the guard refuses keeps today's pointer (no page, no source), never the documents-don't-say card.
               if (!guarded.released && pointerLines.length > 0) {
                 text = NOMINEE_ANSWER; status = 'unknown'; sources = [];
-                guarded = guardTurnAnswer({ ...guardTurn, status, text, wording: [] }, { contacts: memoryAnswer?.contacts ?? {} });
+                guarded = guardTurnAnswer({ ...guardTurn, status, text, wording: [] }, guardOptions);
               }
               // dep-contact: a released Depends answer to the owner's yes/no question may also show the insurer's phone and e-mail (and an e-mail draft).
               // The answer text, status and sources never change; with no contact the first card stands.

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { ANSWER_CARD_CONTRACT, ANSWER_CARD_LIMIT_VERDICT, ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, ASK_FOLLOWUP_LABEL, ANSWER_CARD_VERDICTS, FINAL_CLAIM_DECISION_LINE, isValidClarifications, isValidView, isValidChoice, ANSWER_CARD_SOURCE_STATUSES, ANSWER_CARD_SOURCE_TIERS } from '../../contracts/answer-card.js';
 import { AS_PRINTED_CHIP, INSURER_UNCHECKED_LABEL, NOT_CONFIRMED_CHIP, OWN_UNCONFIRMED_CHIP } from '../../features/insurance-rules/fact-source-label.js';
-import { guardAnswerCard } from '../../features/chat-answer-guard/index.js';
+import { guardAnswerCard, unknownCard } from '../../features/chat-answer-guard/index.js';
 import { extractNumbers, isGrounded, toCanonicalValues } from '../../features/chat-answer-guard/number-normaliser.js';
 import { quoteAround } from '../../features/insurance-rules/quote-window.js';
 
@@ -203,7 +203,10 @@ export function buildTurnCardDraft({ status, text, wording = [], facts = [], act
 }
 
 /** Builds, guards and returns { card, released, failedChecks }. `card` is always a guard-released card (never the raw draft). */
-export function guardTurnAnswer(turn, { contacts = {} } = {}) {
+export function guardTurnAnswer(turn, { contacts = {}, holdingScope = null } = {}) {
+  // A turn narrowed to named holdings (#844) is dropped whole when any evidence belongs to another: an answer resting on it cannot be repaired.
+  const outOfScope = item => typeof item.holdingId === 'string' && !holdingScope.includes(item.holdingId);
+  if (holdingScope?.length > 0 && [...(turn.wording ?? []), ...(turn.facts ?? [])].some(outOfScope)) return { card: unknownCard(), released: false, failedChecks: ['holding_scope'] };
   let { card, evidence, ruleResults } = buildTurnCardDraft(turn);
   let result = guardAnswerCard({ card, evidence, ruleResults, mode: 'text', contacts });
   // A model headline that the guard refuses (banned phrase, certainty) must not drop an otherwise good card: retry once with the first sentence.

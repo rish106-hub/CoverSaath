@@ -1,0 +1,83 @@
+// A8 T3 (#844): behind CHAT_MULTI_POLICY_ENABLED a question naming one of two held policies is answered from that policy only.
+// Synthetic policies and offline ports. The "twin" is the same question from a household that holds only the named policy.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
+import { narrowContext } from '../src/backend/services/chat-v1-service.js';
+
+const HOLDINGS = {
+  'hold-a': { productName: 'Zentiva Care Shield', insurerName: 'HDFC ERGO', facts: [
+    { factKey: 'copay_percent', value: { bp: 2000 }, page: 1, quote: 'Co-payment: 20%' }, { factKey: 'room_rent_text', value: { text: 'Single private room' }, page: 1, quote: 'Room rent: Single private room' }],
+    wording: ['Maternity expenses are excluded under this policy.', 'Ambulance charges are payable up to Rs 2,000 per hospitalisation.', 'Bariatric surgery is excluded.'] },
+  'hold-b': { productName: 'Morvane Health Plus', insurerName: 'Star Health', facts: [
+    { factKey: 'room_rent_text', value: { text: 'No capping on room rent' }, page: 1, quote: 'Room rent: No capping on room rent' }],
+    wording: ['Maternity expenses are covered up to Rs 50,000 after a waiting period of 9 months.', 'Ambulance charges are payable up to Rs 5,000 per hospitalisation.', 'Bariatric surgery is covered for a body mass index of 40 or above.'] },
+};
+const suffix = id => id.slice(-1);
+const packOf = id => ({
+  packVersion: 'e'.repeat(64), product: { productId: `prod_${suffix(id)}`, productName: HOLDINGS[id].productName, insurerName: HOLDINGS[id].insurerName },
+  version: { versionId: `ver_${suffix(id)}`, termState: 'matched' },
+  documents: [{ documentId: `doc_${suffix(id)}`, sha256: 'd'.repeat(64), pages: [{ pageNumber: 1, pageSha256: 'a'.repeat(64) }] }],
+  chunks: [{ id: `doc_${suffix(id)}:p1:c0`, documentId: `doc_${suffix(id)}`, pageNumber: 1, text: HOLDINGS[id].wording.join('\n') }],
+});
+const household = (holdingIds, env = {}) => ({
+  holdingIds,
+  linkedPacks: Object.fromEntries(holdingIds.map(id => [id, packOf(id)])),
+  factsByHolding: Object.fromEntries(holdingIds.map(id => [id, HOLDINGS[id].facts])),
+  confirmedNames: Object.fromEntries(holdingIds.map(id => [id, { insurerName: HOLDINGS[id].insurerName, productName: HOLDINGS[id].productName }])),
+  clauseDocumentByHolding: Object.fromEntries(holdingIds.map(id => [id, `doc_${suffix(id)}`])),
+  ownFacts: [], ownClauses: [], env: { ...PROFILES['prod-2026-12-07'], ...env },
+});
+const BOTH = ['hold-a', 'hold-b'];
+const ON = { CHAT_MULTI_POLICY_ENABLED: 'true' };
+
+const NAMED = [
+  ['Is maternity covered in my Morvane Health Plus policy?', 'hold-b'],
+  ['Is maternity covered under my HDFC ERGO policy?', 'hold-a'],
+  ['What is the ambulance limit in my HDFC ERGO plan?', 'hold-a'],
+  ['Does my Star Health policy cover bariatric surgery?', 'hold-b'],
+  ['Star Health policy me co-pay hai kya?', 'hold-b'],
+];
+const MODELS = { off: { mode: 'off' }, down: { mode: 'failure', taskAware: true }, cite: { mode: 'cite', taskAware: true } };
+const ask = async (holdingIds, env, model, question) => (await createOfflineChat({ ...household(holdingIds, env), ...MODELS[model] }).ask(question)).answer;
+
+for (const model of Object.keys(MODELS)) {
+  test(`flag on, model ${model}: a named-policy question reads the same as for a household holding only that policy`, async () => {
+    for (const [question, holdingId] of NAMED) {
+      const both = await ask(BOTH, ON, model, question);
+      const twin = await ask([holdingId], ON, model, question);
+      assert.equal(both.answer, twin.answer, question);
+    }
+  });
+}
+
+test('flag off or set to anything but "true": the other policy is still read', async () => {
+  const [question] = NAMED[4];
+  const off = await ask(BOTH, {}, 'off', question);
+  assert.equal((await ask(BOTH, { CHAT_MULTI_POLICY_ENABLED: '1' }, 'off', question)).answer, off.answer);
+  assert.notEqual(off.answer, (await ask(BOTH, ON, 'off', question)).answer);
+});
+
+test('flag on: a question naming both policies or no policy keeps both', async () => {
+  for (const question of ['Compare ambulance cover across my policies.', 'What is the ambulance limit?', 'Not my Star Health policy, what is the ambulance limit?']) {
+    assert.equal((await ask(BOTH, ON, 'off', question)).answer, (await ask(BOTH, {}, 'off', question)).answer, question);
+  }
+});
+
+test('narrowing keeps only the named policy and household-wide items', () => {
+  const item = holdingId => ({ holdingId });
+  const context = { holdingIds: BOTH, facts: [item('hold-a'), item('hold-b'), item(null)], conflicts: [item('hold-a'), item('hold-b')], documents: [item('hold-b'), {}], places: new Map(), awaiting: true, mayReadFacts: true };
+  const narrowed = narrowContext(context, 'hold-b', []);
+  assert.deepEqual(narrowed.holdingIds, ['hold-b']);
+  assert.deepEqual(narrowed.facts, [item('hold-b'), item(null)]);
+  assert.deepEqual(narrowed.conflicts, [item('hold-b')]);
+  assert.deepEqual(narrowed.documents, [item('hold-b'), {}]);
+  assert.equal(narrowed.places, context.places);
+});
+
+test('awaiting confirmation follows the named policy, not the other one', () => {
+  const context = { holdingIds: BOTH, facts: [], conflicts: [], documents: [], awaiting: true, mayReadFacts: true };
+  assert.equal(narrowContext(context, 'hold-b', [{ id: 'hold-a' }]).awaiting, false);
+  assert.equal(narrowContext(context, 'hold-b', [{ id: 'hold-b' }]).awaiting, true);
+});
