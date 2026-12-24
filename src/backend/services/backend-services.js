@@ -32,6 +32,7 @@ import { HoldingMemberRepository } from '../repositories/holding-member-reposito
 import { createPolicyDigestService } from './policy-digest-service.js';
 import { PolicyDigestRepository } from '../repositories/policy-digest-repository.js';
 import { ProductTermRepository } from '../repositories/product-term-repository.js';
+import { CHECKED_TERM_KEYS, createCheckedTermsLoader } from './checked-terms-loader.js';
 import { createCardInputs } from './card-inputs.js';
 import { createProductTermsReadService, PRODUCT_READ_LIMITS, productTermsDailyBudgetUsd } from './product-terms-read-service.js';
 import { createFssReferenceFacts } from './fss-reference-facts.js';
@@ -250,12 +251,16 @@ export function createBackendServices(database, options = {}) {
   const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
   // FS1 T4: the owner-reviewed insurer terms (global table) and the holding's FSS link, read by chat only when REVIEWED_TERMS_ENABLED is exactly "true".
   const reviewedTerms = new ReviewedTermsRepository(database, { clock: options.clock });
+  const checkedTerms = createCheckedTermsLoader({ env, fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository, productTerms: new ProductTermRepository(database, { clock: options.clock, reviewedKeyMap: CHECKED_TERM_KEYS }) });
   const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, reviewedTerms, fssLinks: fssHandoffs, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, insurerContactLookup: { forHolding: args => holdingContactLookup.forHolding(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock, limitStore, analytics,
     // #501/#503 R19: the claim-route card reads the owner's stored claim answers through this port; built below, after its stores (same late-binding
     // closure as householdMemory). Used only under CHAT_CLAIM_ROUTE_ENABLED exactly "true". Or for a household listed in CHAT_CLAIM_ROUTE_HOUSEHOLDS (#504).
     claimRouteInputs: { load: args => claimRoutePort.load(args) },
     // CARD-D1 (#814): the comparison-card shadow inputs; built below with the memory store. Used only under CHAT_CARD_SHADOW_ENABLED exactly "true".
-    cardInputs: { load: args => cardInputs.load(args) } });
+    cardInputs: { load: args => cardInputs.load(args) },
+    // EB-A3 (#839): checked insurer terms for the evidence bundle.
+    // Ignored until the chat hook lands.
+    checkedTerms });
   const chatTurnRecovery = createChatTurnRecovery({ chatRepository, env });
   // Adult attestation (B21). Recording is always on. Enforcement is off unless the flag is exactly "true", so with the flag unset every
   // consent path behaves as before; the flag flips only after the app shows the attestation card to existing users.

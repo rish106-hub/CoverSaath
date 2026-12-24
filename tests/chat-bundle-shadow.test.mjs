@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { CHAT_BUNDLE_SHADOW_VERSION, bundleShadowEnabled, runBundleShadow } from '../src/backend/services/chat-bundle-shadow.js';
+import { createCheckedTermsLoader } from '../src/backend/services/checked-terms-loader.js';
 import { serviceEventLevel } from '../src/shared/logging/index.js';
 
 const KEYS = [
@@ -84,4 +85,39 @@ test('a throwing listener is swallowed and the input is left unchanged', () => {
 
 test('the event is logged at info level', () => {
   assert.equal(serviceEventLevel('chat_bundle_shadow'), 'info');
+});
+
+// A loader over synthetic ports: one reviewed waiting-period term for the first holding.
+const loadProducts = async env => createCheckedTermsLoader({
+  env,
+  fssHandoffs: { async linkFor() { return { householdId: 'house-1', versionId: 'synthetic-version-1', confidence: 'high' }; } },
+  referenceCache: { async get() { return { fresh: true, body: { version: { versionId: 'synthetic-version-1' }, documents: [{ sha256: 'a'.repeat(64) }] } }; } },
+  productTerms: {
+    async productTermsFor() {
+      return { truncated: false, standardClauses: [], terms: [{
+        termKey: 'wait.ped', source: 'reviewed', trust: 'reviewed', plainAnswer: true, status: null, value: { days: 1095 }, conditions: [], exceptions: [], scopeNote: null,
+        citation: { documentSha256: 'a'.repeat(64), pageNumber: 7, quote: 'Pre-existing diseases are covered after 36 months of cover', quote2: null },
+        reviewed: { factKey: 'waiting_ped' }, reads: [],
+      }] };
+    },
+  },
+  holdingRepository: { async currentMemory() { return []; } },
+}).load({ householdId: 'house-1', holdingIds: ['holding-sentinel-a'], mayReadFacts: true });
+
+const PED_ASK = { factKeys: ['sum_insured', 'waiting_ped'] };
+const untimed = ([event]) => ({ ...event, ms: 0 });
+
+test('E1 a run without products reports the same event as one with an empty map', () => {
+  assert.deepEqual(untimed(run(PED_ASK)), untimed(run({ ...PED_ASK, products: new Map() })));
+  assert.equal(run(PED_ASK)[0].policyTerms, 'empty:no_wording');
+});
+
+test('E2 a loaded product fills the policy terms slot and adds one cited item', async () => {
+  const [before] = run(PED_ASK);
+  const [after] = run({ ...PED_ASK, products: await loadProducts({ CHAT_CHECKED_TERMS_ENABLED: 'true' }) });
+  assert.deepEqual([after.code, after.policyTerms, after.cited], ['built', 'ok:1', before.cited + 1]);
+});
+
+test('E3 a loader with its flag off leaves the event unchanged', async () => {
+  assert.deepEqual(untimed(run({ ...PED_ASK, products: await loadProducts({}) })), untimed(run(PED_ASK)));
 });
