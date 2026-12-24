@@ -37,7 +37,7 @@ It ships the committed `HEAD` to the host and runs the phases build, install, mi
 ssh coversaath-syd sudo /opt/coversaath/rollback.sh
 ```
 
-Rollback puts the previous image back and runs the smoke test. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
+Rollback puts the previous image back and runs the smoke test. The scanner image is rolled back with the API image. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
 
 ### Turn a feature flag on or off
 

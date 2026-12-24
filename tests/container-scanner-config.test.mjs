@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -103,5 +103,39 @@ test('the scanner entrypoint still logs after clamd has answered, and a clean cl
   assert.equal(code, 1);
   assert.match(logged, /"event":"clamd_ready"/);
   assert.match(logged, /updater_ran/);
+  assert.ok(logged.indexOf('"event":"clamd_ready"') < logged.indexOf('updater_ran'), logged);
   assert.match(logged, /"event":"clamd_stopped"/);
+});
+
+test('a stop waits for clamd to remove its scan files before the container ends', async (t) => {
+  const bin = mkdtempSync(join(tmpdir(), 'coversaath-clamd-stop-'));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  const started = join(bin, 'started');
+  const cleaned = join(bin, 'cleaned');
+  // Takes a second to clean up on TERM. It sleeps in the background because bash defers a trap behind a foreground child.
+  const clamd = `/bin/sleep 30 >/dev/null 2>&1 &\nnap=$!\ntrap '/bin/sleep 1; echo clamd_cleaned > "${cleaned}"; kill $nap; exit 0' TERM\n: > "${started}"\nwait`;
+  for (const [name, body] of [['clamd', clamd], ['runuser', 'exit 0'], ['sleep', '/bin/sleep 0.2']]) {
+    writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  const server = createServer(socket => socket.once('data', () => socket.end('PONG\0')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+
+  const child = spawn('/bin/bash', [fileURLToPath(new URL('../docker/clamd-entrypoint.sh', import.meta.url))], {
+    env: { PATH: `${bin}:${process.env.PATH}`, CLAMD_PORT: String(server.address().port) }, timeout: 20_000,
+  });
+  child.stderr.resume();
+  const closed = new Promise(resolve => child.on('close', resolve));
+  // "exit" and not "close": the stub clamd holds stderr open, so "close" would wait for its cleanup by itself.
+  const exited = new Promise(resolve => child.on('exit', code => resolve({ code, cleaned: existsSync(cleaned) })));
+  while (!existsSync(started)) await new Promise(resolve => setTimeout(resolve, 20));
+  child.kill('SIGTERM');
+  assert.deepEqual(await exited, { code: 0, cleaned: true });
+  await closed;
+});
+
+test('the scanner container unpacks uploads in memory, so nothing is left on disk after a crash', () => {
+  const start = readFileSync(new URL('../ops/aws/start.sh', import.meta.url), 'utf8');
+  assert.match(start, /--tmpfs \/tmp:size=256m,mode=1777/);
 });

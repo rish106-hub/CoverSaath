@@ -22,7 +22,7 @@ RUN mkdir -p /data /run/clamav \
  && chown clamav:clamav /run/clamav \
  && chown -R clamav:clamav /var/lib/clamav
 
-# Only the scanner's own files: this image must stay the same across code deploys, or the running clamd is replaced.
+# Only the scanner's own files: its layers and config must stay the same across code deploys, or the running clamd is replaced.
 COPY --chmod=755 docker/clamd-entrypoint.sh /app/docker/
 COPY docker/clamd.conf docker/freshclam.conf /app/docker/
 ENTRYPOINT ["/app/docker/clamd-entrypoint.sh"]

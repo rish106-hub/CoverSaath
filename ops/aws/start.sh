@@ -47,6 +47,26 @@ app.$host {
 EOF
 }
 
+# The only place the scanner is started. clamd unpacks uploads into /tmp; in memory they are gone when the container
+# stops, also after a crash. A full /tmp makes the scan fail, which refuses the upload.
+start_scanner() {
+  docker rm -f coversaath-clamd >/dev/null 2>&1 || true
+  docker run -d --name coversaath-clamd --restart unless-stopped --network host \
+    --log-opt max-size=10m --log-opt max-file=3 --label "coversaath.scanner-key=$scanner_key" \
+    --tmpfs /tmp:size=256m,mode=1777 "$SCANNER_IMAGE" >/dev/null
+}
+
+# True when clamd answers PING on loopback. Same check as clamd_ping in docker/clamd-entrypoint.sh.
+scanner_answers() {
+  local reply=""
+  # The braces matter: redirecting stderr on the exec itself would keep it closed for every later message.
+  { exec 3<>"/dev/tcp/127.0.0.1/${CLAMD_PORT:-3310}"; } 2>/dev/null || return 1
+  printf 'zPING\0' >&3
+  IFS= read -r -d '' -t 3 reply <&3 || true
+  exec 3>&-
+  [ "$reply" = "PONG" ]
+}
+
 if [ "${PRINT_CADDYFILE_ONLY:-}" = 1 ]; then
   render_caddyfile
   exit 0
@@ -74,18 +94,25 @@ docker rm -f coversaath-api >/dev/null 2>&1 || true
 
 # clamd runs in its own container only when the API can reach it on the host's loopback and the API image knows not to
 # start a second one. An older image (after a rollback) has no label and listens on the same port itself.
-scanner_id=$(docker image inspect -f '{{.Id}}' "$SCANNER_IMAGE:latest" 2>/dev/null) || scanner_id=""
+# The scanner is compared by its layers, environment and entrypoint: the image ID can change on a rebuild with identical
+# content, and replacing a running scanner for that would load the signatures again.
+scanner_key=$(docker image inspect -f '{{json .RootFS.Layers}}{{json .Config.Env}}{{json .Config.Entrypoint}}' "$SCANNER_IMAGE:latest" 2>/dev/null) || scanner_key=""
 external_label=$(docker image inspect -f '{{ index .Config.Labels "coversaath.external-clamd" }}' "$IMAGE" 2>/dev/null) || external_label=""
 scanner_env=()
-if [ "${network[*]}" = "--network host" ] && [ -n "$scanner_id" ] && [ "$external_label" = 1 ] \
+kept_scanner=false
+if [ "${network[*]}" = "--network host" ] && [ -n "$scanner_key" ] && [ "$external_label" = 1 ] \
   && grep -qx 'DOCUMENT_SCAN_MODE=clamd' "$APP_DIR/app.env"; then
-  scanner_env=(-e CLAMD_IN_CONTAINER=false)
-  # Kept when it already runs this image: replacing it means loading the signatures again.
-  scanner_state=$(docker container inspect -f '{{.State.Running}} {{.Image}}' coversaath-clamd 2>/dev/null) || scanner_state=""
-  if [ "$scanner_state" != "true $scanner_id" ]; then
+  # Kept when it already runs this content: replacing it means loading the signatures again.
+  scanner_state=$(docker container inspect -f '{{.State.Running}} {{index .Config.Labels "coversaath.scanner-key"}}' coversaath-clamd 2>/dev/null) || scanner_state=""
+  if [ "$scanner_state" = "true $scanner_key" ]; then
+    kept_scanner=true
+    scanner_env=(-e CLAMD_IN_CONTAINER=false)
+  elif start_scanner; then
+    scanner_env=(-e CLAMD_IN_CONTAINER=false)
+  else
+    # Scanning stays mandatory: without the external flag the API starts its own clamd.
+    echo "Could not start the scanner container; the API runs its own." >&2
     docker rm -f coversaath-clamd >/dev/null 2>&1 || true
-    docker run -d --name coversaath-clamd --restart unless-stopped --network host \
-      --log-opt max-size=10m --log-opt max-file=3 "$SCANNER_IMAGE" >/dev/null
   fi
 else
   docker rm -f coversaath-clamd >/dev/null 2>&1 || true
@@ -99,11 +126,19 @@ docker run -d --name coversaath-api --restart unless-stopped "${network[@]}" ${s
 echo "Waiting for the API to be ready (up to 4 minutes)..."
 body=""
 deadline=$((SECONDS + 240))
+# A kept scanner gets this long before it is asked: at boot it needs up to 40 s to load its signatures.
+replace_at=$((SECONDS + 90))
 while [ "$SECONDS" -lt "$deadline" ]; do
   body=$(curl -s -m 5 -H "Host: $host" http://127.0.0.1:8080/api/v1/ready || true)
   if grep -Eq '"status": ?"ready"' <<<"$body"; then
     echo "$body"
     exit 0
+  fi
+  # A kept scanner that is running but silent would keep the API unready for good. Replaced once; the API container stays.
+  if [ "$kept_scanner" = true ] && [ "$SECONDS" -ge "$replace_at" ] && ! scanner_answers; then
+    echo "The scanner does not answer; replacing it."
+    kept_scanner=false
+    start_scanner || echo "Could not start the scanner."
   fi
   sleep 1
 done

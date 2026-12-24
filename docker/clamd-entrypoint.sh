@@ -18,7 +18,8 @@ clamd_ping() {
 
 clamd_pid=""
 updater_pid=""
-trap 'kill ${clamd_pid:-} ${updater_pid:-} 2>/dev/null || true; exit 0' TERM INT
+# clamd removes its scan files on a clean stop; ending before it has would have it killed mid-scan.
+trap 'kill ${clamd_pid:-} ${updater_pid:-} 2>/dev/null || true; [ -z "$clamd_pid" ] || wait "$clamd_pid" 2>/dev/null || true; exit 0' TERM INT
 
 clamd --config-file=/app/docker/clamd.conf &
 clamd_pid=$!

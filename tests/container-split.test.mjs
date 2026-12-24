@@ -21,6 +21,11 @@ const PORT = '13310';
 
 const docker = async (...args) => (await run('docker', args, { maxBuffer: 64 * 1024 * 1024 })).stdout.trim();
 const imageId = (image) => docker('image', 'inspect', '-f', '{{.Id}}', image);
+// The format start.sh compares to decide whether the running scanner is kept, read from the script so both stay equal.
+const scannerKey = () => {
+  const [, format] = /scanner_key=\$\(docker image inspect -f '([^']+)'/.exec(readFileSync(path.join(ROOT, 'ops', 'aws', 'start.sh'), 'utf8'));
+  return docker('image', 'inspect', '-f', format, SCANNER_IMAGE);
+};
 const inApiImage = (entrypoint, ...args) =>
   docker('run', '--rm', '--name', 'coversaath-test-client', '--network', 'host', '--entrypoint', entrypoint, API_IMAGE, ...args);
 
@@ -60,7 +65,7 @@ test('the scanner container serves the API image and survives code deploys and c
   const config = path.join(dir, 'clamd.conf');
   writeFileSync(config, readFileSync(path.join(ROOT, 'docker', 'clamd.conf'), 'utf8').replace(/^TCPSocket .*$/m, `TCPSocket ${PORT}`));
   await docker('run', '-d', '--name', SCANNER, '--restart', 'unless-stopped', '--network', 'host',
-    '-e', `CLAMD_PORT=${PORT}`, '-v', `${config}:/app/docker/clamd.conf:ro`, SCANNER_IMAGE);
+    '--tmpfs', '/tmp:size=256m,mode=1777', '-e', `CLAMD_PORT=${PORT}`, '-v', `${config}:/app/docker/clamd.conf:ro`, SCANNER_IMAGE);
   await waitFor('the first PONG', async () => (await pingFromApiImage()) === 'PONG');
 
   // EICAR is assembled inside the container so no file holds it verbatim.
@@ -70,7 +75,7 @@ test('the scanner container serves the API image and survives code deploys and c
     console.log((await createClamdScanner({ host: '127.0.0.1', port: ${PORT} }).scan(eicar)).status);`;
   assert.equal(await inApiImage('node', '--input-type=module', '-e', scan), 'blocked');
 
-  scannerBefore = await imageId(SCANNER_IMAGE);
+  scannerBefore = await scannerKey();
   const context = path.join(dir, 'context');
   for (const entry of ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src', 'scripts', 'docker']) {
     if (existsSync(path.join(ROOT, entry))) cpSync(path.join(ROOT, entry), path.join(context, entry), { recursive: true });
@@ -79,7 +84,7 @@ test('the scanner container serves the API image and survives code deploys and c
   apiBefore = await imageId(API_IMAGE);
   await build(context);
   assert.notEqual(await imageId(API_IMAGE), apiBefore, 'the code change reached the API image');
-  assert.equal(await imageId(SCANNER_IMAGE), scannerBefore, 'a code change keeps the scanner image');
+  assert.equal(await scannerKey(), scannerBefore, 'a code change keeps the scanner content');
 
   // The exec can report failure: the container it runs in stops as soon as clamd dies. The restart check below is the proof.
   await docker('exec', SCANNER, 'bash', '-c',
