@@ -120,6 +120,8 @@ function factsOf(cover) {
   if (cover.deductibleInr > 0) facts.push(withPlace('deductible', { amountMinor: cover.deductibleInr * 100 }));
   const maternity = cover.waits.find(wait => wait.category === 'maternity');
   if (maternity) facts.push(withPlace('waiting_maternity', { days: daysOf(maternity.months) }));
+  // A maternity claim is not routed on an unread wait, so a cover with no wait in the scenario states a zero-day one.
+  else facts.push({ factKey: 'waiting_maternity', value: { days: 0 } });
   const cashless = quoteFor('cashless_non_network');
   if (cashless !== undefined) facts.push({ factKey: 'cashless_non_network', value: { text: 'reimbursement' }, page: 1, quote: cashless });
   return facts;

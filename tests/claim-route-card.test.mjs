@@ -226,3 +226,35 @@ test('single cover card: four fixed lines, no numerals, no rule result, no wordi
   assert.deepEqual(card.wording, []);
   assert.ok(card.lines.every((line) => !/\d/.test(line.text)));
 });
+
+// ---- unread limits (#839) ----
+const unreadEntry = (unread, holdingId) => ({ ref: null, unread, holdingId });
+
+test('unread: one line per item in fixed order after the money line, labels joined, never returned as wording', () => {
+  const scenario = row('S12');
+  const [first, second] = scenario.covers.map((cover) => cover.id);
+  const entries = ['bonus', 'deductible', 'sub_limit', 'room', 'copay'].map((item) => unreadEntry(item, first));
+  entries.push(unreadEntry('copay', second));
+  const { card } = cardOf(scenario, [...wordingOf(scenario), ...entries]);
+  assert.deepEqual(card.lines.slice(1, 7).map((line) => line.id), ['money', 'unread_copay', 'unread_room', 'unread_sub_limit', 'unread_deductible', 'unread_bonus']);
+  assert.ok(card.lines[1].text.startsWith('Money, before the items I have not read: '));
+  assert.equal(card.lines[2].text, 'I have not read the co-pay for Policy A and Policy B, so you may pay more.');
+  assert.deepEqual(card.lines[2].templateIds, ['unread_copay']);
+  assert.ok(card.wording.every((item) => !item.unread));
+});
+
+test('unread: with no money line the lines still follow the route and hospital lines', () => {
+  const result = routeClaim(inputOf(row('S12')), { asOf: AS_OF });
+  const card = buildClaimRouteCard({ result, labels: new Map(), wording: [unreadEntry('room', 'x')], hospital: 'City Care' });
+  assert.deepEqual(card.lines.slice(0, 3).map((line) => line.id), ['route', 'hospital', 'unread_room']);
+  assert.equal(card.lines[2].text, 'I have not read the room rent limit for any of your covers, so you may pay more.');
+});
+
+test('unread: a forced cash route shows no unread line and keeps the money line', () => {
+  const card = buildClaimRouteCard({
+    result: { route: { kind: 'cash', coverIds: [] }, runnerUp: null, reasons: [{ code: 'EXCLUDED_ALL', refs: ['h.t1'] }], askFirst: [], showValues: { cashCostInr: 40000 } },
+    labels: new Map(), wording: [{ ref: 'h.t1', text: 'x' }, unreadEntry('copay', 'h')], exclusionsRead: true,
+  });
+  assert.equal(card.lines[1].text, 'Money: paying yourself costs Rs 40,000.');
+  assert.ok(!card.lines.some((line) => line.id.startsWith('unread_')));
+});

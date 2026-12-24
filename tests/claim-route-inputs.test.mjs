@@ -78,8 +78,19 @@ test('b: full answers build a scenario routeClaim accepts, for 1 and 2 holdings'
   }
 });
 
+// Fills the limits the base fixture leaves unread, for rows whose subject is the wording list itself.
+const withEveryLimitRead = (input) => {
+  for (const holdingId of HOLDINGS) {
+    for (const [factKey, amountMinor] of [['room_rent_limit', 500000], ['sub_limit', 10000000], ['deductible', 0]]) {
+      input.facts.push({ factKey, value: { amountMinor }, sourceIds: [`${holdingId}-${factKey}`], holdingId, status: 'extracted_unverified', sourceTier: 'own_pdf' });
+    }
+    input.places.set(`${holdingId}-deductible`, { documentId: 'doc-x', page: 3, quote: 'Deductible: Rs 0' });
+  }
+  return input;
+};
+
 test('b: wording items carry the cited quote, cover ref, document, page and tier', () => {
-  const out = run(baseInput());
+  const out = run(withEveryLimitRead(baseInput()));
   assert.deepEqual(out.wording.map((item) => item.ref), ['h-group.t1', 'h-retail.t1']);
   assert.deepEqual(out.wording[0], {
     ref: 'h-group.t1', documentId: 'doc-g', page: 2, text: 'The sum insured is Rs 5,00,000 per policy year.', tier: 'own_pdf', holdingId: 'h-group',
@@ -109,6 +120,7 @@ const REMOVALS = {
   cover_start: (input) => { input.facts = input.facts.filter((f) => !(f.holdingId === 'h-retail' && f.factKey === 'start_date')); },
   doc_sum_insured: (input) => { input.facts = input.facts.filter((f) => !(f.holdingId === 'h-retail' && f.factKey === 'sum_insured')); },
   doc_ped_wait: (input) => { input.facts = input.facts.filter((f) => !(f.holdingId === 'h-retail' && f.factKey === 'waiting_ped')); },
+  doc_maternity_wait: (input) => { input.message = 'Asha needs a caesarean delivery, the bill is Rs 90,000'; },
   doc_deductible: (input) => { input.answers.covers['h-retail'].kind = 'top_up'; },
   doc_conflict: (input) => { input.conflicts = [{ factKey: 'copay_percent', holdingId: 'h-retail' }]; },
   ped_declared: (input) => { input.declarations = [{ memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension' }]; input.memberRows['h-retail'][1].listedConditions = null; },
@@ -199,6 +211,8 @@ test('g: every treatment category resolves from its words; two categories give t
     for (const word of words) {
       const input = baseInput();
       input.message = `Asha needs ${word} treatment, the bill is Rs 90,000`;
+      // A maternity claim is not routed until each cover's maternity wait has been read.
+      if (category === 'maternity') for (const holdingId of HOLDINGS) input.facts.push({ factKey: 'waiting_maternity', value: { days: 0 }, sourceIds: ['mat'], holdingId, status: 'extracted_unverified' });
       const out = run(input);
       assert.equal(out.kind, 'scenario', `${category}/${word}: ${out.missing && JSON.stringify(out.missing)}`);
       assert.equal(out.scenario.event.category, category, word);
@@ -281,6 +295,7 @@ test('r1: an absent copay_percent keeps the default and builds a scenario', () =
   const out = run(input);
   assert.equal(out.kind, 'scenario');
   assert.equal(out.scenario.covers[0].copayPct, 0);
+  assert.ok(out.wording.some((entry) => entry.unread === 'copay' && entry.holdingId === 'h-group' && entry.ref === null));
 });
 
 // F4: one cover in play -> a direct single_cover answer, no cover-comparison questions.
@@ -412,4 +427,100 @@ test('G2 F3: a govt cover answered primary reaches the engine cover; otherwise p
   assert.equal(build(undefined).primary, false);
   assert.equal(build(false).primary, false);
   assert.equal(build(true, 'group_health').primary, false);
+});
+
+// ---- unread limits are named, never treated as "none" (#839) ----
+const unreadOf = (out, holdingId = 'h-retail') => out.wording.filter((entry) => entry.unread && entry.holdingId === holdingId).map((entry) => entry.unread);
+const withFact = (factKey, value, { quote = null, ...extra } = {}) => {
+  const input = baseInput();
+  input.facts = input.facts.filter((f) => !(f.holdingId === 'h-retail' && f.factKey === factKey));
+  input.facts.push({ factKey, value, sourceIds: [`x-${factKey}`], holdingId: 'h-retail', status: 'extracted_unverified', sourceTier: 'own_pdf', ...extra });
+  if (quote !== null) input.places.set(`x-${factKey}`, { documentId: 'doc-r', page: 5, quote });
+  return input;
+};
+const ZERO_ITEMS = Object.freeze([['copay', 'copay_percent', { bp: 0 }], ['deductible', 'deductible', { amountMinor: 0 }], ['bonus', 'ncb_current', { bp: 0 }]]);
+
+test('unread: items follow the cover facts and leave the scenario values as before', () => {
+  const input = baseInput();
+  input.facts = input.facts.filter((f) => !['copay_percent', 'ncb_current'].includes(f.factKey));
+  const out = run(input);
+  assert.deepEqual(unreadOf(out), ['copay', 'room', 'sub_limit', 'deductible', 'bonus']);
+  assert.deepEqual(unreadOf(out, 'h-group'), ['copay', 'room', 'sub_limit', 'deductible'], 'a group cover carries no bonus item');
+  const cover = out.scenario.covers.find((c) => c.id === 'h-retail');
+  assert.deepEqual([cover.copayPct, cover.roomCapInrPerDay, cover.deductibleInr, cover.cumulativeBonusInr], [0, null, 0, 0]);
+});
+
+test('unread: a zero counts as read only when the quote prints it after its label', () => {
+  const printed = [
+    ['copay', 'Co-pay: 0%'], ['copay', 'Copayment Rs. 0.00'], ['copay', 'co payment ₹0'],
+    ['deductible', 'Deductible: Rs 0/-'], ['deductible', 'Excess INR 0'], ['bonus', 'No-claim bonus: 0%'], ['bonus', 'NCB 0%'],
+  ];
+  const notPrinted = [
+    ['copay', 'Co-pay: Nil'], ['copay', 'Co-pay NA'], ['copay', 'Co-pay | 0'], ['copay', 'Co-pay 0-60 years'], ['copay', 'Co-pay 0 to 60 years'],
+    ['copay', 'Co-pay 0.05'], ['copay', 'Co-pay not applicable, 0'], ['copay', 'Deductible: 0'], ['copay', 'Co-pay: 10%'], ['copay', null],
+    ['deductible', 'Deductible: 0,000'], ['deductible', 'Deductible 0/2'], ['bonus', 'NCB - nil'],
+  ];
+  for (const [rows, read] of [[printed, true], [notPrinted, false]]) {
+    for (const [item, quote] of rows) {
+      const [, factKey, value] = ZERO_ITEMS.find(([name]) => name === item);
+      assert.equal(unreadOf(run(withFact(factKey, value, { quote }))).includes(item), !read, `${item}: ${quote}`);
+    }
+  }
+});
+
+test('unread: a positive value needs no quote', () => {
+  for (const [factKey, value, item] of [['room_rent_limit', { amountMinor: 500000 }, 'room'], ['deductible', { amountMinor: 100 }, 'deductible'], ['copay_percent', { bp: 1000 }, 'copay'], ['ncb_current', { bp: 500 }, 'bonus']]) {
+    assert.equal(unreadOf(run(withFact(factKey, value))).includes(item), false, item);
+  }
+  assert.equal(unreadOf(run(withFact('room_rent_limit', { amountMinor: 0 }))).includes('room'), true);
+});
+
+test('unread: a sub-limit is read only for its own treatment or when unscoped', () => {
+  const eye = { message: 'Asha needs cataract surgery, the bill is Rs 90,000' };
+  const knee = { message: 'Asha needs a knee replacement, the bill is Rs 90,000' };
+  const scoped = (scopeKey, message, extra = {}) => Object.assign(withFact('sub_limit', { amountMinor: 100 }, { scopeKey, ...extra }), message);
+  assert.equal(unreadOf(run(scoped('cataract', eye))).includes('sub_limit'), false);
+  assert.equal(unreadOf(run(scoped('cataract', knee))).includes('sub_limit'), true);
+  assert.equal(unreadOf(run(scoped('', knee))).includes('sub_limit'), false);
+  const two = scoped('cataract', knee);
+  two.facts.push({ factKey: 'sub_limit', scopeKey: 'knee_replacement', value: { amountMinor: 100 }, sourceIds: ['k'], holdingId: 'h-retail', status: 'extracted_unverified' });
+  assert.equal(unreadOf(run(two)).includes('sub_limit'), false, 'every sub-limit fact is scanned');
+  assert.equal(unreadOf(run(scoped('', knee, { status: 'conflicting' }))).includes('sub_limit'), true);
+  const open = scoped('', knee);
+  open.conflicts = [{ factKey: 'sub_limit', holdingId: 'h-retail' }];
+  assert.equal(unreadOf(run(open)).includes('sub_limit'), true);
+});
+
+test('unread: only covers the patient is on get items, and a conflicting reading is asked, not listed', () => {
+  const input = baseInput();
+  input.memberRows['h-group'] = [{ memberId: 'm-ravi', state: 'confirmed' }];
+  const out = run(input);
+  assert.deepEqual(unreadOf(out, 'h-group'), []);
+  assert.ok(unreadOf(out).includes('room'));
+  const conflicted = baseInput();
+  conflicted.facts = [...conflicted.facts, ...['room_rent_limit', 'deductible'].map((factKey) => (
+    { factKey, value: { amountMinor: 100 }, sourceIds: [factKey], holdingId: 'h-retail', status: 'conflicting' }))];
+  conflicted.facts = conflicted.facts.map((f) => (f.holdingId === 'h-retail' && ['copay_percent', 'ncb_current'].includes(f.factKey) ? { ...f, status: 'conflicting' } : f));
+  const asked = run(conflicted);
+  assert.ok(keysOf(asked).includes('doc_conflict'));
+});
+
+test('unread: a top-up with a zero deductible that is not printed is asked for it', () => {
+  const topUp = (quote) => Object.assign(withFact('deductible', { amountMinor: 0 }, { quote }), {});
+  for (const [quote, asked] of [['Deductible: Nil', true], ['Deductible: Rs 0', false]]) {
+    const input = topUp(quote);
+    input.answers.covers['h-retail'].kind = 'top_up';
+    const out = run(input);
+    assert.equal(out.kind === 'needs_answers' && keysOf(out).includes('doc_deductible'), asked, quote);
+    if (!asked) assert.equal(unreadOf(out).includes('deductible'), false);
+  }
+});
+
+test('unread: a maternity claim asks for an unread maternity wait on every cover', () => {
+  const input = baseInput();
+  input.message = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
+  const out = run(input);
+  assert.deepEqual(out.missing.filter((item) => item.key === 'doc_maternity_wait').map((item) => item.coverId), [...HOLDINGS]);
+  for (const holdingId of HOLDINGS) input.facts.push({ factKey: 'waiting_maternity', value: { days: 0 }, sourceIds: ['m'], holdingId, status: 'extracted_unverified' });
+  assert.equal(run(input).kind, 'scenario');
 });

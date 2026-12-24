@@ -1,3 +1,4 @@
+import { buildClaimRouteScenario } from '../src/features/insurance-rules/claim-route-inputs.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -386,4 +387,91 @@ test('21 (F4): "will my claim be approved" keeps the claim-decision decline and 
   const question = 'Will my claim be approved?';
   assert.deepEqual(shape(await on.chat.ask(question)), shape(await off.chat.ask(question)));
   assert.equal(guarded.calls.length, 0);
+});
+
+// ---- unread limits through the real service and the real scenario builder (#839) ----
+const UNREAD_FACTS = Object.freeze({
+  copay: ['copay_percent', { bp: 1000 }],
+  room: ['room_rent_limit', { amountMinor: 500000 }],
+  sub_limit: ['sub_limit', { amountMinor: 10000000 }],
+  deductible: ['deductible', { amountMinor: 0 }, 'Deductible: Rs 0/-'],
+  bonus: ['ncb_current', { bp: 5000 }],
+});
+const BYPASS = 'Asha needs a heart bypass, the bill is Rs 90,000';
+const DELIVERY = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
+const SECOND_HOLDING = 'hold-second';
+const realPort = ({ omit = [], message = BYPASS, maternity = false, covers = 1 }) => ({
+  async load() {
+    const places = new Map();
+    const facts = [];
+    const holdingIds = [HOLDING, SECOND_HOLDING].slice(0, covers);
+    const add = (factKey, value, quote = null) => {
+      const id = `src-${factKey}`;
+      // With no holdingId a fact applies to every cover in play.
+      facts.push({ factKey, value, sourceIds: [id], holdingId: null, status: 'extracted_unverified', sourceTier: 'own_pdf' });
+      if (quote) places.set(id, { documentId: DOCUMENT, page: 1, quote });
+    };
+    add('sum_insured', { amountMinor: 50000000 }, 'The sum insured is Rs 5,00,000 per policy year.');
+    add('start_date', { iso: '2022-04-01' });
+    if (maternity) add('waiting_maternity', { days: 0 }, 'Maternity is covered from the first day.');
+    for (const [item, [factKey, value, quote]] of Object.entries(UNREAD_FACTS)) if (!omit.includes(item)) add(factKey, value, quote);
+    return buildClaimRouteScenario({
+      holdingIds, facts, places, memberRows: Object.fromEntries(holdingIds.map(id => [id, [{ memberId: 'm-asha', state: 'confirmed' }]])),
+      members: [{ id: 'm-asha', relation: 'spouse', names: ['Asha'] }], resolved: { hits: [{ memberId: 'm-asha', relation: 'spouse' }], ambiguous: false },
+      message, today: AS_OF,
+      // Little sum insured is left, so a reason cites the sum insured quote and the card shows its money line.
+      answers: { household: { priority: 'money', cashComfortInr: 1000, groupExitWithinMonths: null }, covers: {
+        [HOLDING]: { kind: 'retail_health', cashlessHere: true, siLeftInr: 50000, cbOnClaim: 'kept' },
+        [SECOND_HOLDING]: { kind: 'group_health', cashlessHere: false, siLeftInr: 500000, cbOnClaim: 'kept' },
+      } },
+    });
+  },
+});
+const askUnread = async (options) => {
+  const { chat } = chatWith({ env: ENV_ON, port: realPort(options) });
+  const { answer, error } = await chat.ask(PHRASING[0]);
+  assert.equal(error, null);
+  return answer.answer;
+};
+const LINE_OF = Object.freeze({
+  copay: 'I have not read the co-pay for your personal policy, so you may pay more.',
+  room: 'I have not read the room rent limit for your personal policy, so you may pay more.',
+  sub_limit: 'I have not read any limit for this treatment on your personal policy, so you may pay more.',
+  deductible: 'I have not read the deductible for your personal policy, so you may pay more.',
+  bonus: 'I have not read the no-claim bonus for your personal policy, so a claim may cost you a bonus I have not counted.',
+});
+
+test('unread: everything read gives the card with no unread line and the usual money line', async () => {
+  const text = await askUnread({});
+  // The whole answer, as origin/main gives it: a card with everything read must not change.
+  assert.equal(text, [
+    'Claim this on your personal policy.',
+    'Money: the personal policy pays Rs 50,000; you pay Rs 40,000 yourself.',
+    'Why, for you: Your personal policy is cashless at this hospital. Your personal policy has less sum insured left than the bill.',
+    'I have not checked exclusions for this treatment.',
+    "The final claim decision is your insurer's.",
+  ].join('\n'));
+});
+
+for (const [item, line] of Object.entries(LINE_OF)) {
+  test(`unread: ${item} not read is told to the user`, async () => {
+    const text = await askUnread({ omit: [item] });
+    assert.ok(text.split('\n').includes(line), text);
+    assert.match(text, /^Money, before the items I have not read: /m);
+    assert.equal(text.split('\n').filter((entry) => entry.startsWith('I have not read')).length, 1, text);
+  });
+}
+
+test('unread: all five unread items reach the user in order', async () => {
+  const text = await askUnread({ omit: Object.keys(LINE_OF) });
+  assert.deepEqual(text.split('\n').filter((entry) => entry.startsWith('I have not read')), Object.values(LINE_OF));
+});
+
+test('unread: a read maternity wait routes the claim and an unread one is asked', async () => {
+  // Two covers: a single cover is answered directly, with no amounts and no questions.
+  const read = await askUnread({ message: DELIVERY, maternity: true, covers: 2 });
+  assert.equal(read.includes('waiting period for maternity'), false, read);
+  assert.match(read, /^Claim (this )?on /);
+  const unread = await askUnread({ message: DELIVERY, covers: 2 });
+  assert.ok(unread.includes('Your documents do not show the waiting period for maternity for your personal policy yet.'), unread);
 });

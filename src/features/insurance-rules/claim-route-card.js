@@ -65,6 +65,19 @@ export const SHOW_VALUE_PHRASES = Object.freeze({
   waitEndsOn: 'the waiting period ends on {V}',
 });
 
+// FOR LEGAL REVIEW: one line per limit that was not read for a cover that can pay, so silence is never taken as "no limit". Key order is
+// the order on the card. {L} is one or more cover labels.
+export const UNREAD_LINES = Object.freeze({
+  copay: 'I have not read the co-pay for {L}, so you may pay more.',
+  room: 'I have not read the room rent limit for {L}, so you may pay more.',
+  sub_limit: 'I have not read any limit for this treatment on {L}, so you may pay more.',
+  deductible: 'I have not read the deductible for {L}, so you may pay more.',
+  bonus: 'I have not read the no-claim bonus for {L}, so a claim may cost you a bonus I have not counted.',
+});
+// FOR LEGAL REVIEW: the money line opener while something that could change the amounts is unread.
+const MONEY_OPENER = 'Money: ';
+const MONEY_OPENER_UNREAD = 'Money, before the items I have not read: ';
+
 // FOR LEGAL REVIEW: fixed condition line shown while exclusions are not read (#503 does not read them).
 // FOR LEGAL REVIEW: the hospital line of a route that used a stored cashless answer (#501/#503 R19). {H} is the owner's stored hospital name.
 export const HOSPITAL_LINE = 'For {H}.';
@@ -77,6 +90,7 @@ const DOC_TOPICS = Object.freeze({
   doc_sum_insured: 'sum insured',
   doc_ped_wait: 'waiting period for pre-existing diseases',
   doc_deductible: 'deductible',
+  doc_maternity_wait: 'waiting period for maternity',
 });
 export const NEEDS_QUESTIONS = Object.freeze({
   member: 'Who is the treatment for?',
@@ -89,6 +103,7 @@ export const NEEDS_QUESTIONS = Object.freeze({
   cover_start: 'When did {L} first start without a break?',
   doc_sum_insured: `Your documents do not show the ${DOC_TOPICS.doc_sum_insured} for {L} yet.`,
   doc_ped_wait: `Your documents do not show the ${DOC_TOPICS.doc_ped_wait} for {L} yet.`,
+  doc_maternity_wait: `Your documents do not show the ${DOC_TOPICS.doc_maternity_wait} for {L} yet.`,
   doc_deductible: `Your documents do not show the ${DOC_TOPICS.doc_deductible} for {L} yet.`,
   doc_conflict: 'Your documents show two different readings of a limit on {L} (co-payment, room rent, deductible or no-claim bonus). Please check it with your insurer.',
   ped_declared: 'Was this condition told to the insurer when the policy was bought?',
@@ -125,7 +140,16 @@ function coverOfReason(reason) {
   return null;
 }
 
-function moneyLine(showValues) {
+function unreadLines(entries, labels) {
+  return Object.entries(UNREAD_LINES).flatMap(([item, template]) => {
+    const names = [...new Set(entries.filter((entry) => entry.unread === item).map((entry) => labelOf(labels, entry.holdingId, UNKNOWN_COVER_LABEL)))];
+    if (names.length === 0) return [];
+    const joined = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+    return [{ id: `unread_${item}`, text: template.replace('{L}', joined), templateIds: [`unread_${item}`] }];
+  });
+}
+
+function moneyLine(showValues, opener) {
   const phrases = [];
   const templateIds = [];
   // Object order is the engine's insertion order (the key order of the `show` block in claim-route.js).
@@ -141,7 +165,7 @@ function moneyLine(showValues) {
     } else continue;
     templateIds.push(`money.${key}`);
   }
-  return phrases.length ? { text: `Money: ${phrases.join('; ')}.`, templateIds } : null;
+  return phrases.length ? { text: `${opener}${phrases.join('; ')}.`, templateIds } : null;
 }
 
 // The values the answer guard may ground the Money line on: money in paise, the wait end date. Nothing else carries a number.
@@ -172,15 +196,20 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   const forced = route.kind === 'cash' && runnerUp === null && !reasonCodes.includes('UNDER_CASH_COMFORT');
 
   const citedRefs = new Set(reasons.flatMap((reason) => reason.refs));
-  const shownWording = wording.filter((item) => citedRefs.has(item.ref));
+  // Unread entries are markers, not sources: they become lines here and never leave as wording.
+  const unreadEntries = wording.filter((item) => item.unread);
+  const shownWording = wording.filter((item) => !item.unread && citedRefs.has(item.ref));
+  // When no cover pays, the family pays the whole bill, so an unread limit cannot change the amount.
+  const unread = forced ? [] : unreadLines(unreadEntries, labels);
   const memberIds = [...new Set(reasons.flatMap((reason) => reason.refs).map((ref) => /^members\.([^.]+)\./.exec(ref)?.[1]).filter(Boolean))];
 
   const lines = [{ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] }];
   // FOR LEGAL REVIEW: names the hospital the stored cashless answers are for, so the user can see which hospital the route assumed.
   if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()), templateIds: ['hospital'] });
   // With no cited wording the card has no source for the numbers, so it shows none.
-  const money = shownWording.length > 0 ? moneyLine(showValues) : null;
+  const money = shownWording.length > 0 ? moneyLine(showValues, unread.length > 0 ? MONEY_OPENER_UNREAD : MONEY_OPENER) : null;
   if (money) lines.push({ id: 'money', ...money });
+  lines.push(...unread);
   const sentences = reasons.map((reason) => {
     const template = REASON_SENTENCES[reason.code];
     if (!template) return null;
