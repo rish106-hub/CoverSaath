@@ -12,7 +12,15 @@ test('plain cells read their value', () => {
     ['maternity_covered', 'Maternity : NOT  COVERED .', false], ['day_care_covered', 'Day Care Procedures: No', false], ['maternity_covered', 'Maternity Benefit: Not Available', false],
     ['restoration_available', 'Restore Benefit: Yes', true], ['cashless_non_network', 'Cashless Treatment: No', false], ['maternity_covered', 'Maternity hospitalisation expenses: Covered', true],
     ['mental_health_covered', 'Mental illness treatment: Yes', true], ['maternity_covered', 'Maternity: Co\u200bvered', true], ['maternity_covered', '  Maternity: Covered  ', true],
+    // Round 3b: each topic's own closed words (mental health "health"; cashless "at non-network hospitals"; restoration "of sum insured").
+    ['mental_health_covered', 'Mental health treatment: Yes', true], ['mental_health_covered', 'Mental health: Covered', true],
+    ['cashless_non_network', 'Cashless at non-network hospitals: No', false], ['restoration_available', 'Restoration of Sum Insured: Yes', true],
   ]) assert.equal(boolCellReading(key, quote), reading, quote);
+  // Topic words are closed per topic and exact: another topic's word, a near phrase or a free word is still unclear.
+  for (const [key, quote] of [['maternity_covered', 'Maternity health: Covered'], ['cashless_non_network', 'Cashless at network hospitals: No'],
+    ['cashless_non_network', 'Cashless at non-network: Yes'], ['restoration_available', 'Restoration of the sum insured: Yes'], ['mental_health_covered', 'Mental health opted: Yes']]) {
+    assert.equal(boolCellReading(key, quote), null, quote);
+  }
 });
 
 test('any other text after the label is unclear', () => {

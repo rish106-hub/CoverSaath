@@ -21,7 +21,17 @@ const FILLER = ['benefits?', 'cover', 'coverage', 'expenses', 'treatments?', 'pr
 // Closed whole values, from fact-verdict.js POSITIVE_TOKEN / NEGATIVE_TOKEN trimmed to whole values.
 const POSITIVE_VALUES = ['covered', 'yes', 'available', 'included'];
 const NEGATIVE_VALUES = ['not\\s+covered', 'no', 'not\\s+available', 'excluded'];
-const cellPattern = key => new RegExp(`^(?:${BOOL_COVER_STEMS[key].source})\\p{L}*(?:[\\s-]+(?:${FILLER.join('|')}))*[\\s-]*:\\s*(${[...NEGATIVE_VALUES, ...POSITIVE_VALUES].join('|')})\\s*\\.?\\s*$`, 'iu');
+// Each topic's own label words (lead pin round 3b), closed and per key, read from the topic's display names: fact-verdict.js BOOL_TOPICS topic
+// ("mental health treatment", "cashless treatment at non-network hospitals", "restoring the sum insured") and fact-answer-phrases.js labels
+// ("Cashless at non-network hospitals", "Sum insured restored"). Multi-word entries are exact phrases.
+const TOPIC_WORDS = Object.freeze({
+  maternity_covered: [],
+  day_care_covered: [],
+  mental_health_covered: ['health'],
+  restoration_available: ['of\\s+sum\\s+insured'],
+  cashless_non_network: ['at\\s+non[\\s-]*network\\s+hospitals'],
+});
+const cellPattern = key => new RegExp(`^(?:${BOOL_COVER_STEMS[key].source})\\p{L}*(?:[\\s-]+(?:${[...FILLER, ...TOPIC_WORDS[key]].join('|')}))*[\\s-]*:\\s*(${[...NEGATIVE_VALUES, ...POSITIVE_VALUES].join('|')})\\s*\\.?\\s*$`, 'iu');
 const CELLS = Object.freeze(Object.fromEntries(Object.keys(BOOL_COVER_STEMS).map(key => [key, cellPattern(key)])));
 const NEGATIVE = new RegExp(`^(?:${NEGATIVE_VALUES.join('|')})$`, 'i');
 
