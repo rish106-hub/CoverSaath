@@ -51,6 +51,10 @@ in=/opt/coversaath/src.in-$(date -u +%Y%m%d%H%M%S)-$short
 unpack="sudo mkdir -p $in && sudo tar -xzf - -C $in"
 remote="sudo bash $in/ops/aws/host-deploy.sh $in $sha"
 
+# Only what the host uses: tests and docs are more than half of the full upload (4.8 MB against 1.9 MB) and are not in
+# the image. A cut upload is less likely the less there is to send.
+deploy_paths=(Dockerfile .dockerignore package.json package-lock.json src scripts docker ops/aws)
+
 # One shared connection: each new one costs about 4 s.
 ssh_options() {
   opts=(-o ControlMaster=auto -o "ControlPath=$1/s" -o ControlPersist=60 -o ConnectTimeout=15 -o ServerAliveInterval=15)
@@ -58,7 +62,7 @@ ssh_options() {
 
 if [ "${DRY_RUN:-}" = 1 ]; then
   ssh_options /tmp/cs-deploy.XXXXXX
-  echo "+ git archive --format=tar.gz HEAD | ssh ${opts[*]} $host \"$unpack\""
+  echo "+ git archive --format=tar.gz HEAD -- ${deploy_paths[*]} | ssh ${opts[*]} $host \"$unpack\""
   echo "+ ssh -n ${opts[*]} $host \"$remote\""
   DRY_RUN=1 bash ops/aws/host-deploy.sh "$in" "$sha"
   exit 0
@@ -73,8 +77,23 @@ close_connection() {
 trap close_connection EXIT
 
 started=$(date +%s)
-if ! git archive --format=tar.gz HEAD | ssh "${opts[@]}" "$host" "$unpack"; then
-  echo "Production still runs the old image." >&2
+# A file, not a pipe: the shared connection stays open in the background and would hold a pipe for stderr.
+errors=$ctl/ship.err
+: > "$errors"
+set +e
+git archive --format=tar.gz HEAD -- "${deploy_paths[@]}" 2>>"$errors" | ssh "${opts[@]}" "$host" "$unpack" 2>>"$errors"
+shipped=("${PIPESTATUS[@]}")
+set -e
+cat "$errors" >&2
+if [ "${shipped[0]}" != 0 ] || [ "${shipped[1]}" != 0 ]; then
+  last=$(grep -v '^[[:space:]]*$' "$errors" | tail -n 1) || last=""
+  # The ssh status comes first: when ssh ends early, git archive fails only because its reader is gone.
+  case ${shipped[1]} in
+    255) cause="the connection to $host was lost while sending the source; run deploy.sh again." ;;
+    0) cause="git archive failed: ${last:-exit status ${shipped[0]}}" ;;
+    *) cause="the host could not unpack the source: ${last:-exit status ${shipped[1]}}" ;;
+  esac
+  echo "Production still runs the old image. Cause: $cause" >&2
   exit 1
 fi
 echo "Shipped in $(($(date +%s) - started)) s"
@@ -89,4 +108,6 @@ case $status in
     echo "It worked when the last line is: Deployed ${sha:0:7}." >&2
     ;;
 esac
+# The host's timing table does not include the upload.
+[ "$status" != 0 ] || echo "Total with upload: $(($(date +%s) - started)) s"
 exit "$status"

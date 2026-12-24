@@ -45,7 +45,7 @@ finish() {
     [ "$status" = 0 ] && status=1
     case $CURRENT_PHASE in
       build | install | migrate)
-        echo "Production still runs the old image." >&2
+        echo "Production still runs the old image. Cause: the $CURRENT_PHASE phase failed; its error is above the timing table." >&2
         status=1
         ;;
       switch | start | smoke)

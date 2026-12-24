@@ -31,7 +31,7 @@ DRY_RUN=1 bash ops/aws/deploy.sh     # prints every step, connects to nothing
 
 It deploys only a commit with a green CI push run on `main`; anything else is refused before the host is contacted (a run cancelled by a newer push counts as red, so deploy the newer commit). In an emergency `DEPLOY_WITHOUT_GREEN_CI=1 bash ops/aws/deploy.sh` overrides this with a warning.
 
-It ships the committed `HEAD` to the host and runs the phases build, install, migrate, switch, start, smoke and prune there, then prints a timing table. A failure before the `switch` phase leaves production on the old image. A failure in switch, start or smoke prints the rollback command. A failed prune means the deploy is live and only old images were left behind.
+It ships the parts of the committed `HEAD` that the host uses (`deploy_paths` in `deploy.sh`) to the host and runs the phases build, install, migrate, switch, start, smoke and prune there, then prints a timing table. A failure before the `switch` phase leaves production on the old image. A failure in switch, start or smoke prints the rollback command. A failed prune means the deploy is live and only old images were left behind.
 
 A deploy or rollback runs on the host as its own systemd unit, so Ctrl-C on the laptop or a lost connection no longer stops it. Its log is `/opt/coversaath/last-deploy.log`, and the newest 10 are in `/opt/coversaath/deploy-logs/`.
 

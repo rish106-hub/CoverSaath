@@ -245,6 +245,8 @@ do_prune() {
   run docker rmi "$IMAGE:next"
   run docker rmi "$SCANNER_IMAGE:next" || echo "Could not remove $SCANNER_IMAGE:next; left in place." >&2
   run rm -f "$MARKER"
+  # A cut upload leaves a partial source directory behind. The age limit spares one that is being filled now.
+  run find "$APP_DIR" -maxdepth 1 -type d -name 'src.in-*' -mmin +60 -exec rm -rf {} +
 }
 
 # Prints the tag to roll back to. Read-only, so it also runs in a dry run.

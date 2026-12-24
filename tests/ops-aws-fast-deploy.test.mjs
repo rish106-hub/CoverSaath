@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import {
   chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
-  symlinkSync, writeFileSync,
+  symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -56,7 +56,10 @@ printf 'ssh %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
   *"-O exit"*) exit 0 ;;
   *host-deploy.sh*) exit "\${STUB_SSH_EXIT:-0}" ;;
-  *) cat > /dev/null ;;
+  *)
+    cat > "$STUB_LOG.archive"
+    [ -z "\${STUB_UPLOAD_ERR:-}" ] || echo "$STUB_UPLOAD_ERR" >&2
+    exit "\${STUB_UPLOAD_EXIT:-0}" ;;
 esac
 `;
 
@@ -815,6 +818,102 @@ test('D6 a lost connection tells the person where to see how the deploy ended', 
   }
 });
 
+// --- saying why and sending less --------------------------------------------------------------------------------------
+
+const lastLine = (text) => text.trimEnd().split('\n').at(-1);
+const shippedFiles = (box) => execFileSync('tar', ['-tzf', `${box.log}.archive`], { encoding: 'utf8' }).split('\n').filter(Boolean);
+
+test('E1 a failed upload ends with its cause and the host script is never started', async () => {
+  const lost = 'Production still runs the old image. Cause: the connection to coversaath-syd was lost while sending the source; run deploy.sh again.';
+  const cases = [
+    [{ STUB_UPLOAD_EXIT: '255' }, lost],
+    [{ STUB_UPLOAD_EXIT: '1', STUB_UPLOAD_ERR: 'tar: Unexpected EOF' },
+      'Production still runs the old image. Cause: the host could not unpack the source: tar: Unexpected EOF'],
+    [{ STUB_UPLOAD_EXIT: '2' }, 'Production still runs the old image. Cause: the host could not unpack the source: exit status 2'],
+  ];
+  for (const [extraEnv, line] of cases) {
+    const box = makeRepo();
+    try {
+      const result = await box.deploy(extraEnv);
+      assert.equal(result.code, 1);
+      assert.equal(lastLine(result.stderr), line);
+      if (extraEnv.STUB_UPLOAD_ERR) assert.ok(result.stderr.includes(`${extraEnv.STUB_UPLOAD_ERR}\n`));
+      assert.ok(!calls(box).some((call) => call.includes('host-deploy.sh')));
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('E2 a failed git archive is named as the cause', async () => {
+  const box = makeRepo();
+  try {
+    box.git('rm', '--quiet', '-r', 'docker');
+    box.git('commit', '--quiet', '-m', 'synthetic removal');
+    box.git('push', '--quiet', 'origin', 'main');
+    const result = await box.deploy();
+    assert.equal(result.code, 1);
+    assert.match(lastLine(result.stderr), /^Production still runs the old image\. Cause: git archive failed: .*docker/);
+    assert.ok(!calls(box).some((call) => call.includes('host-deploy.sh')));
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('E3 only what the host uses is sent, and a good run prints the time with the upload', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy();
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(lastLine(result.stdout), /^Total with upload: \d+ s$/);
+    const files = shippedFiles(box);
+    for (const file of ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src/a.js', 'scripts/a.mjs',
+      'docker/a.conf', 'ops/aws/host-deploy.sh']) assert.ok(files.includes(file), file);
+    assert.deepEqual(files.filter((file) => /^(tests|docs)\//.test(file)), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('E4 everything the image build and the host install read is in the upload', () => {
+  const sent = readFileSync(path.join(OPS, 'deploy.sh'), 'utf8').match(/^deploy_paths=\((.*)\)$/m)[1].split(' ');
+  const inside = (file) => sent.some((entry) => file === entry || file.startsWith(`${entry}/`));
+  const copied = readFileSync(path.join(ROOT, 'Dockerfile'), 'utf8').split('\n')
+    .filter((line) => line.startsWith('COPY ') && !line.includes('--from='))
+    .flatMap((line) => line.split(/\s+/).slice(1).filter((word) => !word.startsWith('--')).slice(0, -1))
+    .map((source) => source.replace(/^\.\//, ''));
+  assert.ok(copied.length >= 5, copied.join(' '));
+  const { scripts, files } = hostArrays();
+  for (const file of [...copied, ...[...scripts, ...files].map((name) => `ops/aws/${name}`)]) assert.ok(inside(file), file);
+});
+
+test('E5 a failed build ends with the phase that failed', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box, { extraEnv: { STUB_FAIL_ON: 'build' } });
+    assert.equal(result.code, 1);
+    assert.equal(lastLine(result.stderr), 'Production still runs the old image. Cause: the build phase failed; its error is above the timing table.');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('E6 a good deploy removes a source directory left by a cut upload and spares a fresh one', async () => {
+  const box = makeHost();
+  try {
+    const [stale, fresh] = ['src.in-stale', 'src.in-fresh'].map((name) => path.join(box.app, name));
+    for (const dir of [stale, fresh]) mkdirSync(dir);
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(stale, twoHoursAgo, twoHoursAgo);
+    const result = await hostDeploy(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(existsSync(stale), false);
+    assert.ok(existsSync(fresh));
+  } finally {
+    cleanup(box);
+  }
+});
+
 // --- laptop side -----------------------------------------------------------------------------------------------------
 
 function makeRepo() {
@@ -833,6 +932,12 @@ function makeRepo() {
   box.git = (...args) => execFileSync('git', args, { cwd: repo, env: box.env, encoding: 'utf8' }).trim();
   for (const script of ['deploy.sh', 'host-deploy.sh', 'deploy-lib.sh']) {
     copyFileSync(path.join(OPS, script), path.join(repo, 'ops', 'aws', script));
+  }
+  // Every path the upload names, and two that it must leave out.
+  for (const file of ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src/a.js', 'scripts/a.mjs',
+    'docker/a.conf', 'tests/a.mjs', 'docs/a.md']) {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    writeFileSync(path.join(repo, file), 'synthetic\n');
   }
   execFileSync('git', ['init', '--quiet', '--bare', origin], { env: box.env });
   box.git('init', '--quiet', '--initial-branch=main');
@@ -877,7 +982,7 @@ test('F3 a dry run prints every host phase in order and calls neither ssh nor do
     const result = await box.deploy({ DRY_RUN: '1' });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /^\+ git fetch --quiet origin main$/m);
-    assert.match(result.stdout, /^\+ git archive --format=tar\.gz HEAD \| ssh /m);
+    assert.match(result.stdout, /^\+ git archive --format=tar\.gz HEAD -- Dockerfile \.dockerignore package\.json package-lock\.json src scripts docker ops\/aws \| ssh /m);
     assert.match(result.stdout, /^\+ ssh -n .*host-deploy\.sh/m);
     assert.deepEqual([...result.stdout.matchAll(/^== (\w+)$/gm)].map((match) => match[1]), PHASES);
     assert.match(result.stdout, new RegExp(`^\\+ check that CI is green for ${box.git('rev-parse', 'HEAD')}$`, 'm'));
