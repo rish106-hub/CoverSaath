@@ -115,3 +115,17 @@ test('p2-5 a claim-shaped Depends keeps its fixed last line, and the rest of the
   assert.equal(answer.answer.replace(/\n\n(?:Why it depends:|What settles it:)[^\n]*/, ''), base.answer.answer);
   assert.match(answer.answer, /What settles it:/);
 });
+
+test('p2-6 a waiting-period answer for a named member: the reply is the card text, with what settles it and no second "why"', async () => {
+  const PED = { CHAT_VERDICT_ENABLED: 'true', CHAT_PED_CONTEXT_ENABLED: 'true', CHAT_CONTACT_MEMBERS_ENABLED: 'true', CHAT_MEMBER_ANSWERS_ENABLED: 'true', CHAT_DEPENDS_CONTACT_ENABLED: 'true' };
+  for (const ask of ["Sunita's diabetes waiting period", 'Is diabetes covered for my father?']) {
+    const options = { pedFamily: true, insurerContactLookup: lookupFor('star') };
+    const base = await chatFor({ ...options, env: PED }).ask(ask);
+    const { answer } = await chatFor({ ...options, env: { ...PED, CHAT_DEPENDS_REASON_ENABLED: 'true' } }).ask(ask);
+    assert.equal(base.answer.card.verdict, 'depends', ask);
+    assert.equal(answer.card.verdict, 'depends', ask);
+    assert.equal(answer.answer, answer.card.answer, ask);
+    assert.match(answer.answer, /What settles it:/, ask);
+    assert.doesNotMatch(answer.answer, /Why it depends:/, ask);
+  }
+});

@@ -2559,19 +2559,20 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // dep-contact: a released Depends answer to the owner's yes/no question may also show the insurer's phone and e-mail (and an e-mail draft).
               // The answer text, status and sources never change; with no contact the first card stands.
               // With CHAT_DEPENDS_REASON_ENABLED every released Depends answer, not only a yes/no ask, also gets the reason line.
+              let reasonAdded = false;
               const dependsReleased = !clarifications && guarded.released && DEPENDS_CARD_VERDICTS.includes(guarded.card.verdict);
               if (dependsReleased && (dependsReasonOn() || (dependsContactOn() && mayReadFacts && verdictAsk))) {
-                // A model answer or a code rule already gives its own reason; only bare printed lines, or none, need the "why" sentence.
-                const ownReason = answerSource === 'model' || Boolean(codeVerdict) || Boolean(clauseRule) || Boolean(specLead) || pedLead || Boolean(limitDepends);
+                // A model answer, a member answer or a code rule already gives its own reason; only bare printed lines, or none, need the "why" sentence.
+                const ownReason = answerSource === 'model' || memoryAnswer !== null || Boolean(codeVerdict) || Boolean(clauseRule) || Boolean(specLead) || pedLead || Boolean(limitDepends);
                 const reasonBasis = !dependsReasonOn() ? null : ownReason ? 'rule' : (guarded.card.sources ?? []).length > 0 ? 'wording' : 'none';
                 // A dropped clarify step released a newer text than guardTurn holds, so the reason line is added to the released one.
                 const releasedTurn = reasonBasis === null ? guardTurn : { ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null };
                 const withContact = await dependsContactCard({ householdId, turnInput: releasedTurn, contacts: memoryAnswer?.contacts ?? {}, card: guarded.card, holdingIds: context.holdingIds, question: storedMessage,
                   lookup: dependsContactOn() && mayReadFacts, reasonBasis });
-                if (withContact) guarded = withContact;
+                if (withContact) { reasonAdded = reasonBasis !== null && withContact.card.answer !== guarded.card.answer; guarded = withContact; }
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead) && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead || reasonAdded) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }

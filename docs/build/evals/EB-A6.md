@@ -33,3 +33,5 @@ Flag `CHAT_DEPENDS_REASON_ENABLED`, off unless exactly `true`.
 - p2-2. No contact, a lookup error or the contact switch off: the reason stays and no contact is named.
 - p2-3. Flag off or any other value: the reply, card and sources are identical to base.
 - p2-4. Only Depends answers get the line; no verdict changes.
+- p2-5. A claim-shaped Depends keeps its fixed last line; only the reason line is added.
+- p2-6. A waiting-period answer for a named member: the reply equals the card text, says what settles it and has no second "why".
