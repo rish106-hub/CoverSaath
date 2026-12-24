@@ -11,7 +11,7 @@ import { test } from 'node:test';
 
 const run = promisify(execFile);
 const ROOT = path.resolve(import.meta.dirname, '..');
-const skip = process.env.CONTAINER_TESTS === '1' ? false : 'set CONTAINER_TESTS=1 to run against real Docker';
+const skip = false; // TEMPORARY: one CI run against real Docker; reverted before merge
 
 const SCANNER = 'coversaath-test-clamd';
 const SCANNER_IMAGE = 'coversaath-test-scanner';
