@@ -72,3 +72,21 @@ Base row unless a row says otherwise: reviewed `waiting_ped` `{days:1095}`, head
 | E3 | loader with the flag off fed to the shadow | event equal to E1 |
 | E4 | `tests/card-inputs.test.mjs` | unchanged and passing, including a `medium` confidence link still serving terms (new row) |
 | E5 | every CHECKED_TERM_KEYS entry | 20 keys, a product_term registry key, termKeyFor gives the mapped term, no two keys share a term |
+
+## F. Rows from the review of the built code
+
+The quote check is default deny: after the one value is removed, every word must be on the closed list of that fact key (`checked-term-quote.js`).
+
+| ID | Input | Expected |
+|---|---|---|
+| F1 | `tests/fixtures/checked-term-quotes.json`, rows with `stated: false` (163) | none is backed |
+| F2 | the same file, rows with `stated: true` (72) | at least 42 are backed, including every row `r024` to `r035` |
+| F3 | own `clause_exclusion` with scope `excl18` beside a firm `maternity_covered` true | Depends only |
+| F4 | same-document machine read `cover.maternity` `not_covered` beside a firm `maternity_covered` true | Depends only |
+| F5 | machine read `excl.18` `not_covered` (not a regulator row) beside a firm `maternity_covered` true | Depends only |
+| F6 | control for F3 to F5: the same maternity row with none of them | firm |
+| F7 | one row each with a single planted reason: `headline` false, one condition, one exception | Depends only, three separate asserts |
+| F8 | a machine read of the same term from another document, status not `not_stated` (Depends only); the same read with `not_stated` (firm) | as given |
+| F9 | a regulator standard clause unrelated to the term (firm); a related one (Depends only) | as given |
+| F10 | `load(null)`, `load()`, `holdingIds: 5` with the flag on | an empty Map, 0 reads, no throw |
+| F11 | linked pages with `documents` not a list, with no valid sha, and a terms read that is not an object | `{ failed: 'source_error' }` for that holding, the other holding still loads |

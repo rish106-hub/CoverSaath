@@ -9,8 +9,7 @@ import { packCacheKey } from './reference-data-port.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { FACT_KEY_TO_TERM_FAMILY, MACHINE_TRUST, REGULATOR_RELATED_KEYS, termFamilyOf, termKeyFor } from '../../contracts/policy-terms.js';
 import { equalityKey, sameFactValue } from '../../features/policy-facts/fact-equality.js';
-import { valuesIn } from '../../features/policy-facts/normalisers.js';
-import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
+import { quoteStatesValue } from './checked-term-quote.js';
 
 export const checkedTermsEnabled = env => env?.CHAT_CHECKED_TERMS_ENABLED === 'true';
 
@@ -43,13 +42,12 @@ const CHECKED_FAMILIES = new Set(Object.values(CHECKED_TERM_KEYS).map(termFamily
 const OWN_FACT_KEYS = Object.freeze([
   ...Object.keys(FACT_KEY_TO_TERM_FAMILY).filter(factKey => CHECKED_FAMILIES.has(FACT_KEY_TO_TERM_FAMILY[factKey])),
   'addons_opted',
+  'clause_exclusion',
 ]);
 const OWN_TIERS = new Set(['own_pdf', 'user_declaration']);
 const SHA256 = /^[0-9a-f]{64}$/;
 // The key of a fact-shaped value that its registry type reads.
 const VALUE_KEY_BY_TYPE = Object.freeze({ money: 'amountMinor', duration: 'days', percent: 'bp', bool: 'value' });
-const NEGATION = /\b(?:not|no|nor|never|neither|without|cannot|excluding|excluded|exclusions?|excludes|except|unless|nil)\b|n['’]t\b/i;
-
 /**
  * The product terms of one holding through its insurer-wording link, or null when there is no usable link. Throws when the link is usable
  * but the wording behind it cannot be trusted, so a caller can tell "nothing to show" from "could not read".
@@ -78,17 +76,7 @@ const hasCitation = citation => typeof citation?.documentSha256 === 'string' && 
 
 const quoteTextOf = ({ quote, quote2 }) => (isFilled(quote2) ? `${quote} … ${quote2}` : quote);
 
-// The stored value must be what the quote says. For numbers, one candidate reading of the quote has to print exactly one value, this one.
-function quoteBacks(type, value, text) {
-  if (type === 'bool') return NEGATION.test(text) === (value.value === false);
-  if (type !== 'duration' && type !== 'money' && type !== 'percent') return false;
-  const expected = equalityKey(type, value);
-  // WHY the second candidate: insurers repeat a number in words, "36 (Thirty six) months", which only parses without the brackets.
-  return [text, text.replace(/\([^()]*\)/g, ' ')].some(candidate => {
-    const found = new Set(valuesIn(type, candidate).map(entry => equalityKey(type, entry)));
-    return found.size === 1 && found.has(expected) && (type !== 'duration' || quoteHoldsValue(type, value, candidate));
-  });
-}
+const relatedTo = (otherTermKey, termKey) => REGULATOR_RELATED_KEYS[otherTermKey]?.includes(termKey) === true;
 
 function trustOfReviewed({ term, type, read, ownRows }) {
   const { factKey } = term.reviewed;
@@ -105,10 +93,13 @@ function trustOfReviewed({ term, type, read, ownRows }) {
   const narrowed = term.plainAnswer !== true
     || term.conditions?.length > 0 || term.exceptions?.length > 0 || isFilled(term.scopeNote)
     // Another key or scope of the same family, or an add-on, can change what this term means for this household.
-    || ownRows.some(row => (FACT_KEY_TO_TERM_FAMILY[row.factKey] === family && !sameTerm(row)) || row.factKey === 'addons_opted')
-    || (term.reads ?? []).some(entry => entry.documentSha256 !== term.citation.documentSha256 && entry.status !== 'not_stated')
-    || (read.standardClauses ?? []).some(clause => REGULATOR_RELATED_KEYS[clause.termKey]?.includes(term.termKey))
-    || !quoteBacks(type, term.value, quoteTextOf(term.citation));
+    || ownRows.some(row => (FACT_KEY_TO_TERM_FAMILY[row.factKey] === family && !sameTerm(row)) || row.factKey === 'addons_opted'
+      || relatedTo(termKeyFor(row.factKey, row.scopeKey)?.termKey, term.termKey))
+    || (term.reads ?? []).some(entry => (entry.documentSha256 !== term.citation.documentSha256 && entry.status !== 'not_stated') || entry.status === 'not_covered')
+    || (read.standardClauses ?? []).some(clause => relatedTo(clause.termKey, term.termKey))
+    // An exclusion read elsewhere in the wording may take this cover away.
+    || read.terms.some(other => other !== term && other.status === 'not_covered' && relatedTo(other.termKey, term.termKey))
+    || !quoteStatesValue({ factKey, type, value: term.value, quote: quoteTextOf(term.citation) });
   return narrowed ? 'extracted_unverified' : 'reviewed';
 }
 
@@ -138,10 +129,11 @@ export function createCheckedTermsLoader({ env, fssHandoffs, referenceCache, pro
     return { ...read, terms: read.terms.map(term => checkedTermOf(term, read, ownRows)) };
   }
 
-  async function load({ householdId, holdingIds, mayReadFacts } = {}) {
+  async function load(args) {
+    const { householdId, holdingIds, mayReadFacts } = args ?? {};
     const products = new Map();
-    if (!checkedTermsEnabled(env) || mayReadFacts !== true) return products;
-    for (const holdingId of holdingIds ?? []) {
+    if (!checkedTermsEnabled(env) || mayReadFacts !== true || !Array.isArray(holdingIds)) return products;
+    for (const holdingId of holdingIds) {
       try {
         products.set(holdingId, await productOf({ householdId, holdingId }));
       } catch {
