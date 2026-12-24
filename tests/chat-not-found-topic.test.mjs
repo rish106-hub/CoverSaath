@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 import { NOT_FOUND_TEXT, buildDeterministicAnswer } from '../src/features/insurance-rules/chat-answer.js';
 import { NOT_IN_DOCUMENTS_TEXT } from '../src/features/insurance-rules/clause-answer.js';
+import { CLAIM_HISTORY_ANSWER } from '../src/features/insurance-rules/general-decline.js';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const tree = await loadTree(join(HERE, '..'));
@@ -30,11 +31,13 @@ test('dg30: a router rewrite that reads as the claim deadline topic gets the gen
   for (const canonical of ['At which hospital did I last file a claim?', 'Which hospital did I submit my last claim to?', 'Which hospital did I get reimbursement from last time?']) {
     const { reply, routerCalls } = await ask(DG30, { route: routeTo(canonical) });
     assert.equal(routerCalls, 1, 'the dg30 question must reach the router, or this row tests nothing');
-    assert.equal(reply, NOT_FOUND_TEXT, canonical);
+    // A past-claim question now gets the general claim-history decline (#852), never the router-chosen deadline topic.
+    assert.equal(reply, CLAIM_HISTORY_ANSWER, canonical);
+    assert.notEqual(reply, DEADLINE, canonical);
   }
-  // Unchanged: no router rewrite (router unknown, or the canonical repeats the question) already gave the generic line.
-  assert.equal((await ask(DG30)).reply, NOT_FOUND_TEXT);
-  assert.equal((await ask(DG30, { route: routeTo(DG30) })).reply, NOT_FOUND_TEXT);
+  // No router rewrite (router unknown, or the canonical repeats the question): the same decline.
+  assert.equal((await ask(DG30)).reply, CLAIM_HISTORY_ANSWER);
+  assert.equal((await ask(DG30, { route: routeTo(DG30) })).reply, CLAIM_HISTORY_ANSWER);
 });
 
 test('dg30 near cases: a topic the person named is still named, with or without a router rewrite', async () => {
@@ -57,7 +60,7 @@ test('dg30 keeps the #402 fix: a router "history" label does not serve the earli
   const dg30 = await ask(DG30, { history, route: { status: 'extracted_unverified', intent: 'general', canonical_question: DG30, sources: ['history'] } });
   assert.doesNotMatch(dg30.reply, /^From this conversation:/);
   assert.doesNotMatch(dg30.reply, /room rent limit\?/);
-  assert.equal(dg30.reply, NOT_FOUND_TEXT);
+  assert.equal(dg30.reply, CLAIM_HISTORY_ANSWER);
   const earlier = await ask('What did I ask earlier?', { history });
   assert.match(earlier.reply, /^From this conversation: you asked earlier/);
 });
