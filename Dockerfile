@@ -14,6 +14,13 @@ RUN apt-get update \
  && ls /var/lib/clamav/main.c?d /var/lib/clamav/daily.c?d >/dev/null \
  && clamd --version >/dev/null
 
+# The runtime signature updater (docker/entrypoint.sh) runs as the clamav user and writes /var/lib/clamav.
+# Kept above the application copies: chown writes a full copy of the signatures (113 MB) into its layer, so below them every
+# code change would write it again.
+RUN mkdir -p /data /run/clamav \
+ && chown clamav:clamav /run/clamav \
+ && chown -R clamav:clamav /var/lib/clamav
+
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
@@ -21,11 +28,7 @@ COPY src ./src
 COPY scripts ./scripts
 COPY docker ./docker
 
-# The runtime signature updater (docker/entrypoint.sh) runs as the clamav user and writes /var/lib/clamav.
-RUN chmod +x docker/entrypoint.sh \
- && mkdir -p /data /run/clamav \
- && chown clamav:clamav /run/clamav \
- && chown -R clamav:clamav /var/lib/clamav
+RUN chmod +x docker/entrypoint.sh
 
 ENV HOST=0.0.0.0 PORT=8080
 EXPOSE 8080
