@@ -29,7 +29,7 @@ const EXPECTED_SERVICE_EVENTS = new Set([
   'policy_digest_queued', 'policy_digest_superseded', 'policy_digest_no_consent', 'policy_digest_lease_lost', 'policy_digest_consent_revoked',
   'policy_digest_stored', 'policy_digest_not_stored',
   'policy_doc_prose_fallback', 'chat_wording_wait', 'chat_answer_repaired', 'chat_ped_context', 'chat_typo_route',
-  'chat_clarify_asked', 'chat_clarify_failed', 'chat_bundle_shadow',
+  'chat_clarify_asked', 'chat_clarify_failed', 'chat_bundle_shadow', 'chat_bundle_answer',
   'fss_pull_skipped', 'fss_pull_dropped', 'fss_notice_dropped', 'fss_handoff_states', 'fss_handoff_state', 'fss_backfilled', 'fss_redriven',
   'fss_send_resumed', 'fss_pull_stored', 'fss_pull_busy', 'fss_chat_expedite',
   'product_terms_read_queued', 'product_terms_read_skipped', 'product_terms_read_quarantined', 'product_terms_read_stored',

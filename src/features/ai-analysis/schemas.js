@@ -1,6 +1,6 @@
 import { assertModelTask } from './responsibility-matrix.js';
 import { CLARIFY_FORBIDDEN_ASK } from '../../contracts/answer-card.js';
-import { CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HEADER_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_INTRO_MAX, CHAT_CLARIFY_OPTION_DESC_MAX, CHAT_CLARIFY_OPTION_LABEL_MAX, CHAT_CLARIFY_OPTIONS_MAX, CHAT_CLARIFY_OPTIONS_MIN, CHAT_CLARIFY_PROMPT_MAX, CHAT_CLARIFY_QUESTION_ID_PATTERN, CHAT_CLARIFY_QUESTIONS_MAX, CHAT_CLARIFY_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, PRODUCT_TERMS_MAX_PAGES, PRODUCT_TERMS_MAX_ROWS, PRODUCT_TERMS_MODEL_STATUSES, PRODUCT_TERMS_PAGE_REF, PRODUCT_TERMS_PER, PRODUCT_TERMS_QUOTE_MAX, PRODUCT_TERMS_QUOTE_MIN, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK, PRODUCT_TERMS_VALUE_KINDS, PRODUCT_TERMS_VALUE_TEXT_MAX, isGatewayTask } from './gateway-contract.js';
+import { CHAT_ANSWER_BUNDLE_ALIASES, CHAT_ANSWER_BUNDLE_CONNECTIVES, CHAT_ANSWER_BUNDLE_KEYS, CHAT_ANSWER_BUNDLE_MAX_ITEMS, CHAT_ANSWER_BUNDLE_POLICIES, CHAT_ANSWER_BUNDLE_TASK, CHAT_ANSWER_MAX, CHAT_ANSWER_SENTENCES_MAX, CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINT_MAX, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HEADER_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_INTRO_MAX, CHAT_CLARIFY_OPTION_DESC_MAX, CHAT_CLARIFY_OPTION_LABEL_MAX, CHAT_CLARIFY_OPTIONS_MAX, CHAT_CLARIFY_OPTIONS_MIN, CHAT_CLARIFY_PROMPT_MAX, CHAT_CLARIFY_QUESTION_ID_PATTERN, CHAT_CLARIFY_QUESTIONS_MAX, CHAT_CLARIFY_TASK, CHAT_EVIDENCE_MAX, CHAT_EVIDENCE_SPAN_MAX, CHAT_HEADLINE_MAX, CHAT_INTENTS, CHAT_MEMBER_RELATIONS, ROUTER_QUESTION_MAX, ROUTER_SOURCES, FACT_EXTRACT_TASK, GATEWAY_OUTPUT_SCHEMAS, GATEWAY_PAYLOAD_KEYS, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, MODEL_STATUSES, POLICY_DOC_PROSE_LINE_MAX, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_MAX_LINES, POLICY_DIGEST_QUOTE_MAX, POLICY_DIGEST_STATEMENT_MAX, POLICY_DIGEST_SUBS, POLICY_DIGEST_GROUPS, POLICY_DIGEST_SOURCES, PRODUCT_TERMS_MAX_PAGES, PRODUCT_TERMS_MAX_ROWS, PRODUCT_TERMS_MODEL_STATUSES, PRODUCT_TERMS_PAGE_REF, PRODUCT_TERMS_PER, PRODUCT_TERMS_QUOTE_MAX, PRODUCT_TERMS_QUOTE_MIN, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK, PRODUCT_TERMS_VALUE_KINDS, PRODUCT_TERMS_VALUE_TEXT_MAX, isGatewayTask } from './gateway-contract.js';
 import { TERM_CONDITION_KEYS, TERM_KEYS } from '../../contracts/policy-terms.js';
 import { EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, STRUCTURING_EXTRACT_TASK, STRUCTURING_OUTPUT_SCHEMAS, isStructuringTask } from './structuring-contract.js';
 
@@ -272,6 +272,14 @@ function validateGatewayInput(task, input) {
     boundedArray(payload.facts, 0, 60, 'facts');
     for (const fact of payload.facts) { exactObject(fact, ['fact_id', 'label', 'value'], 'fact'); text(fact.fact_id, 64, 'fact id'); text(fact.label, 200, 'fact label'); text(fact.value, 600, 'fact value'); }
     if (new Set(payload.facts.map(fact => fact.fact_id)).size !== payload.facts.length) fail('invalid_schema', 'Fact ids must be unique.');
+  } else if (task === CHAT_ANSWER_BUNDLE_TASK) {
+    text(payload.question, 2000, 'question');
+    boundedArray(payload.items, 1, CHAT_ANSWER_BUNDLE_MAX_ITEMS, 'items');
+    for (const item of payload.items) {
+      exactObject(item, ['item_id', 'key', 'policy', 'value'], 'bundle item'); text(item.value, 120, 'item value');
+      if (!CHAT_ANSWER_BUNDLE_ALIASES.includes(item.item_id) || !CHAT_ANSWER_BUNDLE_KEYS.includes(item.key) || !CHAT_ANSWER_BUNDLE_POLICIES.includes(item.policy)) fail('invalid_schema', 'A bundle item code is not in its closed list.');
+    }
+    if (new Set(payload.items.map(item => item.item_id)).size !== payload.items.length) fail('invalid_schema', 'Bundle item ids must be unique.');
   } else if (task === CHAT_CLARIFY_TASK) {
     text(payload.question, 2000, 'question');
     boundedArray(payload.history, 0, 8, 'history');
@@ -410,6 +418,17 @@ function validateGatewayOutput(task, output, input) {
     if (output.status === 'extracted_unverified' && output.factsUsed.length === 0) fail('missing_citation', 'An answer must cite the facts it used.');
     const supplied = payload.facts.map(fact => comparableText(fact.value));
     if (assertionHasUnsupportedCertainty(output.answer, supplied) || assertionHasUnsupportedCertainty(output.headline, supplied)) fail('unsupported_claim', 'Output contains unsupported insurance certainty.');
+  } else if (task === CHAT_ANSWER_BUNDLE_TASK) {
+    exactObject(output, ['status', 'lines'], 'bundle pick');
+    if (output.status === 'conflicting') fail('invalid_schema', 'A bundle pick is extracted_unverified or unknown.');
+    boundedArray(output.lines, 0, CHAT_ANSWER_BUNDLE_MAX_ITEMS, 'lines');
+    if (output.status === 'unknown' && output.lines.length > 0) fail('unknown_not_preserved', 'An unknown pick carries no lines.');
+    const offered = new Set(payload.items.map(item => item.item_id));
+    for (const line of output.lines) {
+      exactObject(line, ['item', 'connective'], 'pick line');
+      if (!offered.has(line.item)) fail('missing_citation', 'A pick line must name a supplied item.');
+      if (line.connective !== null && !CHAT_ANSWER_BUNDLE_CONNECTIVES.includes(line.connective)) fail('invalid_schema', 'A connective is not in the closed list.');
+    }
   // chat_clarify output is untrusted: re-check every field the JSON schema states, plus digits, identity asks and advice, before any of it reaches the card.
   } else if (task === CHAT_CLARIFY_TASK) {
     exactObject(output, ['status', 'intro', 'questions'], 'chat clarify');

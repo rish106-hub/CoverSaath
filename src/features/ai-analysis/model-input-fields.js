@@ -10,7 +10,7 @@
 // docs/reference/architecture/dpdp-purpose-registry.md).
 import { CLAUSE_KINDS } from '../../contracts/policy-evidence.js';
 import { POLICY_PARAMETER_REGISTRY_VERSION, POLICY_PARAMETER_VALUE_TYPES, getPolicyParameterRegistry } from '../coverage-analysis/policy-parameter-registry.js';
-import { CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, PRODUCT_TERMS_MAX_PAGES, PRODUCT_TERMS_PAGE_REF, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK } from './gateway-contract.js';
+import { CHAT_ANSWER_BUNDLE_ALIASES, CHAT_ANSWER_BUNDLE_KEYS, CHAT_ANSWER_BUNDLE_MAX_ITEMS, CHAT_ANSWER_BUNDLE_POLICIES, CHAT_ANSWER_BUNDLE_TASK, CHAT_ANSWER_TASK, CHAT_CLARIFY_CONTEXT_HINTS_MAX, CHAT_CLARIFY_HINT_ID_PATTERN, CHAT_CLARIFY_TASK, CHAT_INTENTS, EMBED_TASK, FACT_EXTRACT_TASK, INTENT_CLASSIFY_TASK, MAX_EMBED_TEXTS, POLICY_DIGEST_BUILD_TASK, POLICY_DIGEST_GROUPS, POLICY_DIGEST_REF_PATTERN, POLICY_DIGEST_SOURCES, POLICY_DOC_PROSE_MAX_LINES, POLICY_DOC_PROSE_TASK, PRODUCT_TERMS_MAX_PAGES, PRODUCT_TERMS_PAGE_REF, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK } from './gateway-contract.js';
 import { TERM_KEYS } from '../../contracts/policy-terms.js';
 import {
   EVIDENCE_INVESTIGATE_TASK, EVIDENCE_SWEEP_TASK, INVESTIGATION_CHECKLIST_KINDS, STRUCTURING_CHUNK_KINDS,
@@ -110,6 +110,15 @@ export const MODEL_INPUT_FIELDS = Object.freeze({
       question: gated,
       history: array(object({ role: enumOf(['user', 'assistant']), text: gated }), 0, 8),
       facts: array(object({ fact_id: id(/^fact_[0-9a-f]{24}$/), label: gated, value: gated }), 0, 60),
+    }),
+  }),
+  // Only the question and the short value are gated text; alias, key and policy letter are closed code lists (never a record id or a plan name).
+  [CHAT_ANSWER_BUNDLE_TASK]: object({
+    payload: object({
+      question: gated,
+      items: array(object({
+        item_id: enumOf(CHAT_ANSWER_BUNDLE_ALIASES), key: enumOf(CHAT_ANSWER_BUNDLE_KEYS), policy: enumOf(CHAT_ANSWER_BUNDLE_POLICIES), value: gated,
+      }), 1, CHAT_ANSWER_BUNDLE_MAX_ITEMS),
     }),
   }),
   [CHAT_CLARIFY_TASK]: object({
