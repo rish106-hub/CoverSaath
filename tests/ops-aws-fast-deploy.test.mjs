@@ -123,12 +123,11 @@ function logStub(name, exitVariable) {
   return `#!/bin/bash\nprintf '${name} %s\\n' "\${IMAGE:-}" >> "$STUB_LOG"\nexit "\${${exitVariable}:-0}"\n`;
 }
 
-// A good start makes the container run whatever `latest` is, as the real script does.
+// The container runs whatever `latest` is, also when the start then fails: the real script leaves it up on a time-out.
 const START_STUB = `#!/bin/bash
 printf 'start.sh %s\\n' "\${IMAGE:-}" >> "$STUB_LOG"
-rm -f "$STUB_STATE/running"
-[ "\${STUB_START_EXIT:-0}" = 0 ] || exit "$STUB_START_EXIT"
 cp "$STUB_STATE/tags/latest" "$STUB_STATE/running"
+exit "\${STUB_START_EXIT:-0}"
 `;
 
 function makeStubs() {
@@ -794,19 +793,45 @@ test('U3 a failed smoke test on the same commit still leaves a marker that rolls
   }
 });
 
-test('U4 the same commit with no or several rollback images adds and removes none', async () => {
-  for (const tags of [[], ['pre-a', 'pre-b']]) {
-    const box = makeHost();
-    try {
-      for (const tag of tags) setTag(box, tag, 'old');
-      const result = await hostDeploy(box, { sha: OLD_SHA });
-      assert.equal(result.code, 0, result.stderr);
-      assert.ok(result.stdout.includes(SAME_COMMIT_LINE));
-      assert.deepEqual(rollbackTags(box), tags);
-      assert.equal(existsSync(marker(box)), false);
-    } finally {
-      cleanup(box);
-    }
+test('U4 the same commit with several rollback images removes none', async () => {
+  const box = makeHost();
+  try {
+    for (const tag of ['pre-a', 'pre-b']) setTag(box, tag, 'old');
+    const result = await hostDeploy(box, { sha: OLD_SHA });
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stdout.includes(SAME_COMMIT_LINE));
+    assert.deepEqual(rollbackTags(box), ['pre-a', 'pre-b']);
+    assert.equal(existsSync(marker(box)), false);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('U8 the same commit with no rollback image keeps the proven image, so a bad rebuild can be undone', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box, { sha: OLD_SHA, extraEnv: { STUB_SMOKE_EXIT: '1' } });
+    assert.equal(result.code, 3);
+    assert.ok(!result.stdout.includes(SAME_COMMIT_LINE));
+    assert.notEqual(imageOf(box, 'latest'), 'old');
+    const back = await rollback(box);
+    assert.equal(back.code, 0, back.stderr);
+    assert.equal(imageOf(box, 'latest'), 'old');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('U9 a deploy of the live commit stops before the build when docker cannot list the rollback images', async () => {
+  const box = makeHost();
+  try {
+    setTag(box, 'pre-a', 'old');
+    const result = await hostDeploy(box, { sha: OLD_SHA, extraEnv: { STUB_FAIL_ON: 'image ls' } });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Could not list the rollback images\./);
+    assert.ok(!calls(box).some((line) => /^docker (build|tag|rmi)/.test(line)));
+  } finally {
+    cleanup(box);
   }
 });
 
@@ -823,16 +848,30 @@ test('U5 a version file that disagrees with the live image is not trusted', asyn
   }
 });
 
+// Smoke tests fail as often as `smokeFailures` says, then pass.
+function installRunScripts(box, smokeFailures = 0) {
+  writeScript(path.join(box.app, 'start.sh'), START_STUB);
+  writeFileSync(path.join(box.state, 'smoke-failures'), 'x'.repeat(smokeFailures));
+  writeScript(path.join(box.app, 'smoke.sh'), `#!/bin/bash
+printf 'smoke.sh\\n' >> "$STUB_LOG"
+left="$(cat "$STUB_STATE/smoke-failures")"
+[ -n "$left" ] || exit 0
+printf '%s' "\${left#x}" > "$STUB_STATE/smoke-failures"
+exit 1
+`);
+}
+
 test('U6 a rollback to the commit that already runs is refused and changes nothing', async () => {
   for (const args of [[], ['pre-copy']]) {
     const box = makeHost();
     try {
       setTag(box, 'pre-copy', 'old');
+      installRunScripts(box);
       const result = await rollback(box, args);
       assert.equal(result.code, 1);
-      assert.match(result.stderr, /Nothing to roll back to: coversaath-api:pre-copy is commit a{7}, which is already running\./);
+      assert.match(result.stderr, /Nothing to roll back to: coversaath-api:pre-copy is commit a{7}, which is already running and healthy\./);
       assert.ok(!result.stdout.includes('Rolled back'));
-      assert.ok(!calls(box).some((line) => /^(docker tag|start\.sh|smoke\.sh)/.test(line)));
+      assert.ok(!calls(box).some((line) => /^(docker tag|start\.sh)/.test(line)));
       assert.equal(failedShas(box), '');
     } finally {
       cleanup(box);
@@ -840,18 +879,45 @@ test('U6 a rollback to the commit that already runs is refused and changes nothi
   }
 });
 
-test('U7 a rollback whose start failed can be run again, also without a marker', async () => {
-  const box = makeHost();
-  try {
-    assert.equal((await hostDeploy(box)).code, 0);
-    assert.equal((await rollback(box, [], { STUB_START_EXIT: '1' })).code, 1);
-    const again = await rollback(box);
-    assert.equal(again.code, 0, again.stderr);
-    assert.equal(imageOf(box, 'latest'), 'old');
-    // Now it runs, so a further rollback has nowhere to go.
-    assert.equal((await rollback(box)).code, 1);
-  } finally {
-    cleanup(box);
+test('U7 a rollback without a marker that failed its start or smoke test can be run again', async () => {
+  for (const failure of ['start', 'smoke']) {
+    const box = makeHost();
+    try {
+      assert.equal((await hostDeploy(box)).code, 0);
+      // The second smoke failure is the health check of the run after it.
+      installRunScripts(box, failure === 'smoke' ? 2 : 1);
+      const failed = await rollback(box, [], failure === 'start' ? { STUB_START_EXIT: '1' } : {});
+      assert.equal(failed.code, 1);
+      assert.equal(existsSync(marker(box)), false);
+      const again = await rollback(box);
+      assert.equal(again.code, 0, again.stderr);
+      assert.equal(imageOf(box, 'latest'), 'old');
+      // Now it runs well, so a further rollback has nowhere to go.
+      const further = await rollback(box);
+      assert.equal(further.code, 1);
+      assert.match(further.stderr, /Nothing to roll back to/);
+      assert.equal(failedShas(box), `${NEW_SHA}\n`);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('U10 a rollback to the same commit still runs after an unfinished deploy or when the API is down', async () => {
+  for (const state of ['unfinished', 'down']) {
+    const box = makeHost();
+    try {
+      setTag(box, 'pre-copy', 'old');
+      installRunScripts(box);
+      if (state === 'unfinished') writeFileSync(marker(box), 'pre-copy\n');
+      else rmSync(path.join(box.state, 'running'));
+      const result = await rollback(box);
+      assert.equal(result.code, 0, `${state}: ${result.stderr}`);
+      assert.ok(calls(box).some((line) => line.startsWith('start.sh')), state);
+      assert.equal(existsSync(marker(box)), false);
+    } finally {
+      cleanup(box);
+    }
   }
 });
 

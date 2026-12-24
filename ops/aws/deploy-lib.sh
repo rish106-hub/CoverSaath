@@ -171,11 +171,17 @@ unproven_rollback_tag() {
 
 # True when this deploy puts the live, proven commit on the host again. Tagging `latest` for rollback would then replace
 # the real older image with a copy of the live one. The image is asked too: the version file alone could be out of date.
+# With no rollback image there is nothing to protect, so `latest` is tagged as usual: a rebuild of the same commit can
+# still fail, and then the proven image is needed.
 is_same_commit_redeploy() {
+  local tags
   is_dry_run && return 1
   [ -f "$DEPLOYED_SHA_FILE" ] && [ "$(cat "$DEPLOYED_SHA_FILE")" = "$1" ] || return 1
   [ -z "$(unproven_rollback_tag)" ] || return 1
-  [ "$(image_revision "$IMAGE:latest")" = "$1" ]
+  [ "$(image_revision "$IMAGE:latest")" = "$1" ] || return 1
+  # Stops the deploy: read as "no images", no answer from docker would lead to the older image being pruned.
+  tags=$(rollback_tags) || { echo "Could not list the rollback images." >&2; exit 1; }
+  [ -n "$tags" ]
 }
 
 # The marker names the rollback tag from the moment `latest` changes until a smoke test passes. Without it a second
@@ -184,11 +190,10 @@ do_switch() {
   local new_tag=$1 kept="" existing
   is_dry_run || kept=$(unproven_rollback_tag)
   if [ "$SAME_COMMIT" = 1 ]; then
-    # The marker still has to exist until the smoke test passes. It names the newest existing rollback tag. With none
-    # it names an image that does not exist, so a rollback stops with "No such image".
+    # The marker still has to exist until the smoke test passes. It names the newest existing rollback tag.
     existing=$(rollback_tags)
     existing=$(printf '%s\n' "$existing" | sort | tail -n 1)
-    write_line "$MARKER" "${existing:-$new_tag}"
+    write_line "$MARKER" "$existing"
     echo "Same commit redeployed; rollback target unchanged"
   elif [ -n "$kept" ]; then
     echo "The last deploy never passed its smoke test; keeping rollback image $kept."
@@ -404,15 +409,18 @@ running_revision() {
     coversaath-api 2>/dev/null || true
 }
 
-# Fails when the rollback image is the commit that already runs, so a rollback that changes nothing is not reported as
-# done. An unfinished deploy or rollback (marker present) or a stopped API still needs the restart, so it is let through.
+# Fails when the rollback image is the commit that already runs well, so a rollback that changes nothing is not reported
+# as done. Let through, because the restart may be what brings the API back: an unfinished deploy (marker present), a
+# stopped API, and an API that fails the smoke test, as after a rollback that failed (which leaves no marker).
 require_older_rollback() {
   local target LC_ALL=C
   [ -s "$MARKER" ] && return 0
   target=$(image_revision "$IMAGE:$1")
   [[ $target =~ ^[0-9a-f]{40}$ ]] || return 0
   [ "$(image_revision "$IMAGE:latest")" = "$target" ] && [ "$(running_revision)" = "$target" ] || return 0
-  echo "Nothing to roll back to: $IMAGE:$1 is commit ${target:0:7}, which is already running. To go further back, deploy an older main commit." >&2
+  echo "The rollback image is the commit that already runs; checking whether it is healthy."
+  run "$APP_DIR/smoke.sh" || return 0
+  echo "Nothing to roll back to: $IMAGE:$1 is commit ${target:0:7}, which is already running and healthy. To go further back, deploy an older main commit." >&2
   return 1
 }
 

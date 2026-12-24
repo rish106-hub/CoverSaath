@@ -41,7 +41,7 @@ A deploy or rollback runs on the host as its own systemd unit, so Ctrl-C on the 
 ssh coversaath-syd sudo /opt/coversaath/rollback.sh
 ```
 
-Rollback puts the previous image back and runs the smoke test. Deploying the live commit again keeps the existing rollback image. When the rollback image is the commit that already runs, for example right after a rollback, `rollback.sh` changes nothing and exits 1 with the reason; to go further back, deploy an older `main` commit. The scanner image is rolled back with the API image. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
+Rollback puts the previous image back and runs the smoke test. Deploying the live commit again keeps the existing rollback image. When the rollback image is the commit that already runs and passes the smoke test, for example right after a rollback, `rollback.sh` changes nothing and exits 1 with the reason; to go further back, deploy an older `main` commit. After a deploy or rollback that did not finish, or when the API is down or unhealthy, it can always be run again. The scanner image is rolled back with the API image. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
 
 ### Automatic deploy
 
