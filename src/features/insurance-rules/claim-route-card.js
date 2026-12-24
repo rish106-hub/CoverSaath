@@ -5,6 +5,7 @@
 
 import { FINAL_CLAIM_DECISION_LINE } from '../../contracts/answer-card.js';
 import { MISSING_KEYS } from './claim-route-inputs.js';
+import { showInputsOf } from './claim-route.js';
 
 export const CLAIM_ROUTE_RULE_ID = 'claim_route';
 const MAX_QUESTIONS = 5;
@@ -126,35 +127,43 @@ function coverOfReason(reason) {
 
 function moneyLine(showValues) {
   const phrases = [];
+  const templateIds = [];
   // Object order is the engine's insertion order (the key order of the `show` block in claim-route.js).
   for (const [key, value] of Object.entries(showValues ?? {})) {
     const phrase = SHOW_VALUE_PHRASES[key];
     if (!phrase) continue;
     if (key === 'waitEndsOn') {
       const date = longDate(value);
-      if (date) phrases.push(phrase.replace('{V}', date));
+      if (!date) continue;
+      phrases.push(phrase.replace('{V}', date));
     } else if (Number.isInteger(value) && value >= 0) {
       phrases.push(phrase.replace('{V}', rupees(value)));
-    }
+    } else continue;
+    templateIds.push(`money.${key}`);
   }
-  return phrases.length ? `Money: ${phrases.join('; ')}.` : null;
+  return phrases.length ? { text: `Money: ${phrases.join('; ')}.`, templateIds } : null;
 }
 
 // The values the answer guard may ground the Money line on: money in paise, the wait end date. Nothing else carries a number.
-function ruleResultOf(showValues) {
+function ruleResultOf(result) {
   const values = [];
-  for (const [key, value] of Object.entries(showValues ?? {})) {
+  const traces = [];
+  const showInputs = showInputsOf(result);
+  for (const [key, value] of Object.entries(result.showValues ?? {})) {
     if (key === 'waitEndsOn') values.push({ kind: 'date', iso: value });
     else if (Number.isInteger(value) && value >= 0) values.push({ kind: 'money', amountMinor: value * 100 });
+    else continue;
+    // No recorded inputs means no trace: a source is never invented. It is kept out of `inputs`, which guard C9 reads.
+    if (showInputs[key]) traces.push({ key, rule: `${CLAIM_ROUTE_RULE_ID}.${key}`, computedFrom: [...showInputs[key]] });
   }
   // The verdict stays `unknown`: a route is a suggestion, not a covered / not covered decision, and the card contract has no route verdict.
-  return { ruleResultId: CLAIM_ROUTE_RULE_ID, verdict: 'unknown', values, inputs: [] };
+  return { ruleResultId: CLAIM_ROUTE_RULE_ID, verdict: 'unknown', values, inputs: [], traces };
 }
 
 /**
  * @param {{result:object, labels:Map<string,string>|object, wording:object[], exclusionsRead:boolean, hospital?:string|null}} input
  *   hospital: the one hospital the cashless answers were taken for (#501/#503 R19, stored by the owner); the card names it under the route line.
- * @returns {{lines:{id:string,text:string}[], ruleResult:object, wording:object[], codeRuleId:'claim_route', memberIds:string[]}}
+ * @returns {{lines:{id:string,text:string,templateIds:string[]}[], ruleResult:object, wording:object[], codeRuleId:'claim_route', memberIds:string[]}}
  */
 export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRead = false, hospital = null }) {
   const { route, runnerUp, reasons, showValues } = result;
@@ -166,33 +175,35 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   const shownWording = wording.filter((item) => citedRefs.has(item.ref));
   const memberIds = [...new Set(reasons.flatMap((reason) => reason.refs).map((ref) => /^members\.([^.]+)\./.exec(ref)?.[1]).filter(Boolean))];
 
-  const lines = [{ id: 'route', text: routeLine(route, labels, { forced }) }];
+  const lines = [{ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] }];
   // FOR LEGAL REVIEW: names the hospital the stored cashless answers are for, so the user can see which hospital the route assumed.
-  if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()) });
+  if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()), templateIds: ['hospital'] });
   // With no cited wording the card has no source for the numbers, so it shows none.
   const money = shownWording.length > 0 ? moneyLine(showValues) : null;
-  if (money) lines.push({ id: 'money', text: money });
+  if (money) lines.push({ id: 'money', ...money });
   const sentences = reasons.map((reason) => {
     const template = REASON_SENTENCES[reason.code];
     if (!template) return null;
     const label = labelOf(labels, coverOfReason(reason), UNKNOWN_COVER_LABEL);
     // The label may open the sentence ("your personal policy ..."), so the first character is upper-cased after it is filled in.
-    return upperFirst(template.replace('{X}', label));
+    return { text: upperFirst(template.replace('{X}', label)), templateId: `reason.${reason.code}` };
   }).filter(Boolean);
-  if (sentences.length) lines.push({ id: 'why', text: `Why, for you: ${sentences.join(' ')}` });
+  if (sentences.length) {
+    lines.push({ id: 'why', text: `Why, for you: ${sentences.map((sentence) => sentence.text).join(' ')}`, templateIds: sentences.map((sentence) => sentence.templateId) });
+  }
   if (runnerUp) {
     const other = routeLine(runnerUp, labels);
-    if (other) lines.push({ id: 'other_option', text: `Other option: ${lowerFirst(other)}` });
+    if (other) lines.push({ id: 'other_option', text: `Other option: ${lowerFirst(other)}`, templateIds: [`other_option.${runnerUp.kind}`] });
   }
-  if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED });
-  lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE });
+  if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED, templateIds: ['exclusions_not_checked'] });
+  lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE, templateIds: ['final_decision'] });
 
-  return { lines, ruleResult: ruleResultOf(showValues), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
+  return { lines, ruleResult: ruleResultOf(result), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
 }
 
 /**
  * @param {{missing:{key:string, coverId:string|null}[], labels:Map<string,string>|object}} input
- * @returns {{lines:{id:string,text:string}[]}}
+ * @returns {{lines:{id:string,text:string,templateIds:string[]}[]}}
  */
 export function buildNeedsAnswersCard({ missing, labels }) {
   const ordered = missing
@@ -203,10 +214,17 @@ export function buildNeedsAnswersCard({ missing, labels }) {
   const questions = [];
   for (const { key, coverId } of ordered) {
     const text = NEEDS_QUESTIONS[key].replace('{L}', labelOf(labels, coverId, UNKNOWN_COVER_LABEL));
-    if (!questions.includes(text)) questions.push(text);
+    if (!questions.some((question) => question.text === text)) questions.push({ key, text });
     if (questions.length === MAX_QUESTIONS) break;
   }
-  return { lines: [{ id: 'lead', text: NEEDS_LEAD }, ...questions.map((text, index) => ({ id: `question_${index + 1}`, text: `- ${text}` }))] };
+  // Ids come from the missing key, not the position, so a question keeps its id whatever else is asked.
+  const asked = new Map();
+  const lines = questions.map(({ key, text }) => {
+    const nth = (asked.get(key) ?? 0) + 1;
+    asked.set(key, nth);
+    return { id: nth === 1 ? `question_${key}` : `question_${key}_${nth}`, text: `- ${text}`, templateIds: [`needs.${key}`] };
+  });
+  return { lines: [{ id: 'lead', text: NEEDS_LEAD, templateIds: ['needs.lead'] }, ...lines] };
 }
 
 // FOR LEGAL REVIEW: the answer for a household with exactly one cover in play: no cover comparison is asked.
@@ -217,13 +235,16 @@ export const SINGLE_COVER_LINES = Object.freeze([
   'If you hold another cover (for example from work) that is not added here, add it to compare.', // FOR LEGAL REVIEW
 ]);
 
+export const SINGLE_COVER_LINE_IDS = Object.freeze(['route', 'single_cover_planned_stay', 'single_cover_reimbursement', 'single_cover_other_cover']);
+const SINGLE_COVER_TEMPLATE_IDS = Object.freeze(['single_cover.only_policy', 'single_cover.planned_stay', 'single_cover.reimbursement', 'single_cover.other_cover']);
+
 /**
  * @param {{labels:Map<string,string>|object, holdingId:string}} input  labels and holdingId are kept for the caller's trace; the lines are fixed.
- * @returns {{lines:{id:string,text:string}[], ruleResult:null, wording:object[], codeRuleId:null, memberIds:string[]}}
+ * @returns {{lines:{id:string,text:string,templateIds:string[]}[], ruleResult:null, wording:object[], codeRuleId:null, memberIds:string[]}}
  */
 export function buildSingleCoverCard({ labels, holdingId }) { // eslint-disable-line no-unused-vars
   return {
-    lines: SINGLE_COVER_LINES.map((text, index) => ({ id: index === 0 ? 'route' : `single_cover_${index}`, text })),
+    lines: SINGLE_COVER_LINES.map((text, index) => ({ id: SINGLE_COVER_LINE_IDS[index], text, templateIds: [SINGLE_COVER_TEMPLATE_IDS[index]] })),
     ruleResult: null, wording: [], codeRuleId: null, memberIds: [],
   };
 }

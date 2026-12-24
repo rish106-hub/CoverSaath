@@ -308,6 +308,13 @@ function assignRefs(reasons, coversById, termApplies) {
   });
 }
 
+// The trace rides beside the frozen output so the output shape stays exactly as is; a result the engine did not make has no trace.
+const SHOW_INPUTS = new WeakMap();
+
+export function showInputsOf(result) {
+  return SHOW_INPUTS.get(result) ?? Object.freeze({});
+}
+
 /**
  * @param {object} scenario household, members, covers, event (the #500 key shape without `expected`)
  * @param {{asOf:string}} options asOf is the event date, passed in so the function stays pure
@@ -523,30 +530,57 @@ export function routeClaim(scenario, { asOf } = {}) {
 
   // showValues (ADDED R16: which values show, see design.md).
   const show = {};
-  const put = (key, value) => { if (!(key in show)) show[key] = value; };
-  if (firstLeg) put(`${SHOW_PREFIX[firstLeg.kind]}PaysInr`, route.legs[0].pays);
-  if (route.kind === 'cover_then_balance') { put('balanceInr', route.legs[1].pays); put('outOfPocketInr', route.oop); }
-  else if (route.kind === 'cover' && route.oop > 0) put('outOfPocketInr', route.oop);
-  if (route.kind === 'cash' || runnerUp?.kind === 'cash') put('cashCostInr', bill);
-  for (const c of roomCapCovers) { put('roomDeductionInr', payouts.get(c.id).roomDeductionInr); put(`${SHOW_PREFIX[c.kind]}PaysInr`, payouts.get(c.id).pays); }
-  for (const c of copayCovers) put('copayInr', payouts.get(c.id).copayInr);
-  const waitEnds = gates.map((g) => g.block?.waitEndsOn).filter(Boolean).sort();
-  if (waitEnds.length) put('waitEndsOn', waitEnds[0]);
+  const showInputs = {};
+  // First write wins, so the recorded inputs always belong to the cover whose value is shown.
+  const put = (key, value, refs) => {
+    if (key in show) return;
+    show[key] = value;
+    showInputs[key] = [...new Set(refs)];
+  };
+  // A cut is listed only when it took part: an input that changed nothing must not appear in a trace.
+  const roomRefs = (c) => (payouts.get(c.id).roomDeductionInr <= 0 ? [] : [`covers.${c.id}.roomCapInrPerDay`, 'event.roomRentInrPerDay']);
+  const copayRefs = (c) => (c.copayPct === 0 ? [] : [`covers.${c.id}.copayPct`]);
+  const deductibleRefs = (c) => (c.deductibleInr === 0 ? [] : [`covers.${c.id}.deductibleInr`]);
+  const payRefs = (c) => ['event.billInr', ...roomRefs(c), ...copayRefs(c), ...deductibleRefs(c), `covers.${c.id}.siLeftInr`];
+  const legRefs = () => route.legs.flatMap((leg) => payRefs(leg.cover));
+  const bonusRefs = (list) => list.map((c) => `covers.${c.id}.cumulativeBonusInr`);
+  if (firstLeg) put(`${SHOW_PREFIX[firstLeg.kind]}PaysInr`, route.legs[0].pays, payRefs(firstLeg));
+  if (route.kind === 'cover_then_balance') { put('balanceInr', route.legs[1].pays, legRefs()); put('outOfPocketInr', route.oop, legRefs()); }
+  else if (route.kind === 'cover' && route.oop > 0) put('outOfPocketInr', route.oop, legRefs());
+  if (route.kind === 'cash' || runnerUp?.kind === 'cash') put('cashCostInr', bill, ['event.billInr']);
+  for (const c of roomCapCovers) {
+    put('roomDeductionInr', payouts.get(c.id).roomDeductionInr, ['event.billInr', ...roomRefs(c)]);
+    put(`${SHOW_PREFIX[c.kind]}PaysInr`, payouts.get(c.id).pays, payRefs(c));
+  }
+  for (const c of copayCovers) put('copayInr', payouts.get(c.id).copayInr, ['event.billInr', ...roomRefs(c), ...copayRefs(c)]);
+  // Stable sort: on equal end dates the first gate wins.
+  const waiting = gates.filter((g) => g.block?.waitEndsOn).sort((a, b) => a.block.waitEndsOn.localeCompare(b.block.waitEndsOn));
+  if (waiting.length) {
+    const { cover, block } = waiting[0];
+    const months = block.code === 'PED_WAIT_NOT_SERVED'
+      ? `covers.${cover.id}.pedWaitMonths`
+      : `covers.${cover.id}.waits.${cover.waits.findIndex((w) => w.category === event.category)}.months`;
+    put('waitEndsOn', block.waitEndsOn, [`covers.${cover.id}.coverStart`, months]);
+  }
   for (const { cover, block } of gates) {
-    if (block?.code === 'SI_EXHAUSTED') put(`${SHOW_PREFIX[cover.kind]}SiLeftInr`, cover.siLeftInr);
-    if (block?.paysNothing) put(`${SHOW_PREFIX[cover.kind]}PaysInr`, 0);
+    if (block?.code === 'SI_EXHAUSTED') put(`${SHOW_PREFIX[cover.kind]}SiLeftInr`, cover.siLeftInr, [`covers.${cover.id}.siLeftInr`]);
+    if (block?.paysNothing) put(`${SHOW_PREFIX[cover.kind]}PaysInr`, 0, payRefs(cover));
   }
   const keptSum = keptCovers.reduce((sum, c) => sum + c.cumulativeBonusInr, 0);
   const cashInvolved = route.kind === 'cash' || runnerUp?.kind === 'cash';
-  if (cashInvolved && keptSum > 0) put('cbAtRiskInr', keptSum);
-  else if (!cashInvolved && keptSum > 0) put('cbKeptInr', keptSum);
-  if (!('cbAtRiskInr' in show) && route.cbLost > 0 && runnerUp && runnerUp.oop > 0) put('cbAtRiskInr', route.cbLost);
+  if (cashInvolved && keptSum > 0) put('cbAtRiskInr', keptSum, bonusRefs(keptCovers));
+  else if (!cashInvolved && keptSum > 0) put('cbKeptInr', keptSum, bonusRefs(keptCovers));
+  if (!('cbAtRiskInr' in show) && route.cbLost > 0 && runnerUp && runnerUp.oop > 0) {
+    put('cbAtRiskInr', route.cbLost, bonusRefs(route.legs.map((leg) => leg.cover).filter((c) => cbLostOnClaim(c) > 0)));
+  }
 
-  return freeze({
+  const output = freeze({
     route: { kind: route.kind, coverIds: [...route.coverIds] },
     runnerUp: runnerUp ? { kind: runnerUp.kind, coverIds: [...runnerUp.coverIds] } : null,
     reasons: outReasons,
     askFirst,
     showValues: show,
   });
+  SHOW_INPUTS.set(output, freeze(showInputs));
+  return output;
 }
