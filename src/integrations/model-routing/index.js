@@ -20,6 +20,7 @@ const CHAT_ORDER = ['gemini', 'anthropic', 'openai', 'deepseek', 'kimi'];
 const chatRoute = tier => Object.freeze(CHAT_ORDER.map(provider => Object.freeze({ provider, tier })));
 export const MODEL_ROUTES = Object.freeze({
   chat_answer: chatRoute('default'),
+  chat_answer_bundle: chatRoute('classify'),
   chat_clarify: chatRoute('classify'),
   intent_classify: chatRoute('classify'),
   fact_extract: chatRoute('default'),

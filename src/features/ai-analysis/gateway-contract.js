@@ -1,5 +1,6 @@
 import { TERM_CONDITION_KEYS, TERM_KEYS } from '../../contracts/policy-terms.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
+import { POLICY_FACT_KEY_NAMES } from '../../contracts/policy-facts.js';
 
 // Provider-routing gateway tasks: chat_answer, intent_classify, fact_extract, embed.
 // Data only: closed vocabularies, JSON output schemas and the typed-unknown builder. Validation lives in schemas.js.
@@ -52,7 +53,16 @@ export const CHAT_CLARIFY_CONTEXT_HINTS_MAX = 12;
 export const CHAT_CLARIFY_CONTEXT_HINT_MAX = 300;
 export const CHAT_CLARIFY_QUESTION_ID_PATTERN = /^q[1-3]$/;
 export const CHAT_CLARIFY_HINT_ID_PATTERN = /^hint_[0-9a-f]{24}$/;
-export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, CHAT_CLARIFY_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK]);
+// Orders evidence-bundle items for a chat answer. The output holds aliases and closed codes only; code writes every word the person reads.
+export const CHAT_ANSWER_BUNDLE_TASK = 'chat_answer_bundle';
+export const CHAT_ANSWER_BUNDLE_MAX_ITEMS = 24;
+// The schema of a task is fixed (model-gateway.js reads TASK_OUTPUT_SCHEMAS[task]), so the closed list is every possible alias; schemas.js then
+// allows only the aliases of this payload.
+export const CHAT_ANSWER_BUNDLE_ALIASES = Object.freeze(Array.from({ length: CHAT_ANSWER_BUNDLE_MAX_ITEMS }, (_, index) => `i${index + 1}`));
+export const CHAT_ANSWER_BUNDLE_CONNECTIVES = Object.freeze(['also', 'separately']);
+export const CHAT_ANSWER_BUNDLE_POLICIES = Object.freeze(Array.from({ length: 20 }, (_, index) => String.fromCharCode(65 + index)));
+export const CHAT_ANSWER_BUNDLE_KEYS = POLICY_FACT_KEY_NAMES;
+export const GATEWAY_TASK_LIST = Object.freeze([CHAT_ANSWER_TASK, CHAT_ANSWER_BUNDLE_TASK, CHAT_CLARIFY_TASK, INTENT_CLASSIFY_TASK, FACT_EXTRACT_TASK, EMBED_TASK, POLICY_DOC_PROSE_TASK, POLICY_DIGEST_BUILD_TASK, PRODUCT_TERMS_READ_A_TASK, PRODUCT_TERMS_READ_B_TASK]);
 export function isGatewayTask(task) { return GATEWAY_TASK_LIST.includes(task); }
 
 export const MODEL_STATUSES = Object.freeze(['extracted_unverified', 'conflicting', 'unknown']);
@@ -92,6 +102,7 @@ export const CHAT_SCHEMA_FIELDS = Object.freeze(['keys', 'status_enum', 'headlin
 
 export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
   [CHAT_ANSWER_TASK]: ['question', 'history', 'facts'],
+  [CHAT_ANSWER_BUNDLE_TASK]: ['question', 'items'],
   [CHAT_CLARIFY_TASK]: ['question', 'history', 'context_hints'],
   [INTENT_CLASSIFY_TASK]: ['text', 'intents'],
   [FACT_EXTRACT_TASK]: ['text', 'keys'],
@@ -104,6 +115,7 @@ export const GATEWAY_PAYLOAD_KEYS = Object.freeze({
 
 export const GATEWAY_INSTRUCTIONS = Object.freeze({
   [CHAT_ANSWER_TASK]: 'You answer one household insurance question in plain language using only the supplied facts. Placeholders such as {{PERSON_1}} or <NAME_1> stand for redacted personal data: keep them as printed. List the fact_id of every fact you used in factsUsed. If the facts do not answer the question, set status to unknown and say what is missing. Never state a number that is not in a fact. status is extracted_unverified or unknown.',
+  [CHAT_ANSWER_BUNDLE_TASK]: 'You choose which supplied policy items answer one household insurance question, and in what order. You return item ids and closed connective codes only; code writes the answer. You never write text, a verdict, a number or a date. status is extracted_unverified or unknown.',
   [CHAT_CLARIFY_TASK]: 'You help clarify an ambiguous household health insurance question by proposing 1 to 3 short, plain-language multi-option questions anchored to request.question and context_hints. Never put digits in intro, never ask for personal data or identifiers, and never give advice or claim promises. status is extracted_unverified or unknown.',
   [INTENT_CLASSIFY_TASK]: 'You read one household insurance question (it may have typos, or be Hinglish or Hindi) and return: one intent from the supplied list or unknown, the same question rewritten in plain English with no names or numbers added, and up to three sources that could answer it. The output is an unverified hint; code decides routing and never acts on it alone. status is extracted_unverified or unknown.',
   [FACT_EXTRACT_TASK]: 'You propose values for the requested fact keys from the supplied text. For each fact copy quote verbatim from the text and keep the value as printed. Omit a key the text does not state. status is extracted_unverified, conflicting (the text states two different values) or unknown.',
@@ -151,6 +163,16 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
         properties: { fact_id: { type: 'string', minLength: 1, maxLength: 64 }, span: { type: 'string', minLength: 1, maxLength: CHAT_EVIDENCE_SPAN_MAX } },
       } },
       factsUsed: { type: 'array', maxItems: 60, uniqueItems: true, items: { type: 'string', minLength: 1, maxLength: 64 } },
+    },
+  },
+  // chat_answer_bundle output: an ordered pick of supplied items. No free-text field exists.
+  [CHAT_ANSWER_BUNDLE_TASK]: {
+    type: 'object', additionalProperties: false, required: ['status', 'lines'], properties: {
+      status: { type: 'string', enum: ['extracted_unverified', 'unknown'] },
+      lines: { type: 'array', maxItems: CHAT_ANSWER_BUNDLE_MAX_ITEMS, items: {
+        type: 'object', additionalProperties: false, required: ['item', 'connective'],
+        properties: { item: { type: 'string', enum: CHAT_ANSWER_BUNDLE_ALIASES }, connective: { type: ['string', 'null'], enum: [...CHAT_ANSWER_BUNDLE_CONNECTIVES, null] } },
+      } },
     },
   },
   // chat_clarify output: 1 to 3 tap questions with closed, length-capped options; status never 'conflicting', since a clarify question asserts nothing about the policy.
@@ -232,6 +254,7 @@ export const GATEWAY_OUTPUT_SCHEMAS = Object.freeze({
 export function unknownOutput(task) {
   switch (task) {
     case CHAT_ANSWER_TASK: return { status: 'unknown', headline: 'No model answer is available right now.', answer: 'No model answer is available right now.', member: null, evidence: [], factsUsed: [] };
+    case CHAT_ANSWER_BUNDLE_TASK: return { status: 'unknown', lines: [] };
     case CHAT_CLARIFY_TASK: return { status: 'unknown', intro: '', questions: [] };
     case INTENT_CLASSIFY_TASK: return { status: 'unknown', intent: 'unknown', canonical_question: '', sources: [] };
     case FACT_EXTRACT_TASK: return { status: 'unknown', facts: [] };

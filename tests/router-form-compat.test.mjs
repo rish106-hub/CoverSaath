@@ -126,7 +126,7 @@ test('RF19 the returned hint is a copy that later input changes never reach', ()
 // ---- Compatibility: nothing the router or the validator does has changed ----
 
 test('CP1 the full router output-schema table is byte-identical to the base commit', () => {
-  assert.equal(sha256(GATEWAY_OUTPUT_SCHEMAS), 'c4d21ff80603201c3b295a5c78be58b3b78827c5605c777e085084a1bebffac2');
+  assert.equal(sha256(GATEWAY_OUTPUT_SCHEMAS), 'af652590dd245b1751e87cf907e1ce191bf85cbe626ea08bdaf4dd53430848c5');
 });
 
 test('CP2 the router output schema alone is byte-identical to the base commit', () => {

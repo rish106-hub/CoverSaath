@@ -37,7 +37,7 @@ test('1d: other Gemini models and a missing model send thinkingLevel low for dig
   for (const provider of ['gemini', 'google']) {
     for (const model of ['gemini-3-flash', 'gemini-3.8-flash', null]) {
       for (const task of GATEWAY_TASKS) {
-        const expected = ['policy_digest_build', 'chat_answer', 'intent_classify', 'chat_clarify'].includes(task) ? level : {};
+        const expected = ['policy_digest_build', 'chat_answer', 'intent_classify', 'chat_clarify', 'chat_answer_bundle'].includes(task) ? level : {};
         assert.deepEqual(providerOptionsFor(provider, task, model === null ? {} : { model }), expected, `${provider} ${model} ${task}`);
       }
     }
