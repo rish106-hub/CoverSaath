@@ -2,8 +2,10 @@
 // createCheckedTermsLoader, the real ProductTermRepository and then buildEvidenceBundle. Synthetic data only: no real policy text, no UIN.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { freshDatabase, postgresTestOptions } from './support/pg.mjs';
 import { CHECKED_TERM_KEYS, checkedTermsEnabled, createCheckedTermsLoader } from '../src/backend/services/checked-terms-loader.js';
+import { quoteStatesValue } from '../src/backend/services/checked-term-quote.js';
 import { ProductTermRepository } from '../src/backend/repositories/product-term-repository.js';
 import { bundleAskOf, buildEvidenceBundle } from '../src/features/evidence-bundle/index.js';
 import { getPolicyFactKey } from '../src/contracts/policy-facts.js';
@@ -85,7 +87,7 @@ test('A2 own schedule printing the same value keeps it firm', async () => {
 });
 
 test('A3 a number repeated in words is still backed', async () => {
-  assert.equal((await only({ reviewedRows: [reviewed({ quote: 'Covered after 36 (Thirty six) months of cover' })] })).trust, 'reviewed');
+  assert.equal((await only({ reviewedRows: [reviewed({ quote: 'Pre-existing diseases are covered after 36 (Thirty six) months of cover' })] })).trust, 'reviewed');
 });
 
 test('A4 a machine row is Depends only, from a term read', async () => {
@@ -231,6 +233,81 @@ test('B19 a conflicting machine row is a conflict', async () => {
 test('B20 an unknown own row or an insurer wording row does not block', async () => {
   for (const row of [own('waiting_ped', { days: 730 }, { status: 'unknown' }), own('waiting_ped', { days: 730 }, { tier: 'ida_wording' })]) {
     assert.equal((await only({ ownRows: [row] })).trust, 'reviewed', row.tier);
+  }
+});
+
+const QUOTES = JSON.parse(readFileSync(new URL('./fixtures/checked-term-quotes.json', import.meta.url), 'utf8'));
+const NO_VALUE = { kind: 'none', n: null, unit: 'none', per: null };
+const maternity = (overrides = {}) => reviewed({ fact_key: 'maternity_covered', value_json: { value: true }, quote: 'Maternity expenses are covered', ...overrides });
+const trustOfMaternity = async planted => (await only({ reviewedRows: [maternity()], ...planted }, ['maternity_covered'])).trust;
+
+test('F1 no quote that does not state its value is backed', () => {
+  assert.equal(QUOTES.length, 235);
+  assert.deepEqual(QUOTES.filter(row => !row.stated && quoteStatesValue(row)).map(row => row.id), []);
+});
+
+test('F2 ordinary wording is still backed', () => {
+  const backed = new Set(QUOTES.filter(row => row.stated && quoteStatesValue(row)).map(row => row.id));
+  assert.ok(backed.size >= 42, `${backed.size} backed`);
+  for (let n = 24; n <= 35; n += 1) assert.ok(backed.has(`r0${n}`), `r0${n}`);
+});
+
+test('F3 an exclusion printed in the own papers lowers the related cover', async () => {
+  assert.equal(await trustOfMaternity({ ownRows: [own('clause_exclusion', { value: true }, { scopeKey: 'excl18' })] }), 'extracted_unverified');
+  assert.equal(await trustOfMaternity({ ownRows: [own('clause_exclusion', { value: true }, { scopeKey: 'excl05' })] }), 'reviewed', 'unrelated exclusion');
+});
+
+test('F4 a machine read of the same page set that says not covered lowers the term', async () => {
+  const machineRows = [machine({ term_key: 'cover.maternity', status: 'not_covered', value_json: NO_VALUE })];
+  assert.equal(await trustOfMaternity({ machineRows }), 'extracted_unverified');
+});
+
+test('F5 a machine-read exclusion lowers the related cover', async () => {
+  const machineRows = [machine({ term_key: 'excl.18', status: 'not_covered', value_json: NO_VALUE })];
+  assert.equal(await trustOfMaternity({ machineRows }), 'extracted_unverified');
+});
+
+test('F6 the same maternity row alone is firm', async () => {
+  assert.equal(await trustOfMaternity({}), 'reviewed');
+});
+
+test('F7 each narrowing column alone gives Depends only', async () => {
+  await dependsOnly({ reviewedRows: [reviewed({ headline: false })] }, undefined, 'headline');
+  await dependsOnly({ reviewedRows: [reviewed({ conditions: ['synthetic condition'] })] }, undefined, 'condition');
+  await dependsOnly({ reviewedRows: [reviewed({ exceptions: ['synthetic exception'] })] }, undefined, 'exception');
+});
+
+test('F8 a read of another document lowers the term only when it states it', async () => {
+  const pages = pagesEntry({ shas: [hex('a'), hex('d')] });
+  await dependsOnly({ pages, machineRows: [machine({ document_sha256: hex('d') })] });
+  const silent = machine({ document_sha256: hex('d'), status: 'not_stated', value_json: NO_VALUE });
+  assert.equal((await only({ pages, machineRows: [silent] })).trust, 'reviewed');
+});
+
+test('F9 only a related standard exclusion lowers a cover', async () => {
+  const clause = termKey => machine({ term_key: termKey, status: 'not_covered', trust: 'regulator_standard', reader: 'irdai_match', headline: true, value_json: NO_VALUE });
+  assert.equal(await trustOfMaternity({ machineRows: [clause('excl.05')] }), 'reviewed');
+  assert.equal(await trustOfMaternity({ machineRows: [clause('excl.18')] }), 'extracted_unverified');
+});
+
+test('F10 malformed arguments load nothing and do not throw', async () => {
+  const { loader, load, calls } = harness();
+  for (const products of [await loader.load(null), await loader.load(), await load({ holdingIds: 5 })]) assert.equal(products.size, 0);
+  assert.deepEqual(calls, { link: [], pages: [], terms: [], own: [] });
+});
+
+test('F11 an unusable document list or terms read fails its own holding only', async () => {
+  const good = pagesEntry();
+  const bad = documents => ({ fresh: true, body: { version: { versionId: VERSION }, documents } });
+  const cases = [
+    ['documents not a list', { pages: (_key, call) => (call === 1 ? bad('x') : good) }],
+    ['no valid sha', { pages: (_key, call) => (call === 1 ? bad([{ sha256: 'x' }]) : good) }],
+    ['terms not an object', { terms: (args, call) => (call === 1 ? null : productTermsOver({ reviewedRows: [reviewed()] }).productTermsFor(args)) }],
+  ];
+  for (const [name, ports] of cases) {
+    const products = await harness({ ports }).load({ holdingIds: [HOLDING, 'hold-2'] });
+    assert.deepEqual(products.get(HOLDING), { failed: 'source_error' }, name);
+    assert.equal(products.get('hold-2').terms[0].trust, 'reviewed', name);
   }
 });
 
