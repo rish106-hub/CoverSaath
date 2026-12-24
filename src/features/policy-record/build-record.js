@@ -38,6 +38,20 @@ const tierRow = row => (row ? {
   resolvesFactIds: clone(row.resolvesFactIds ?? []),
 } : null);
 
+// Where the policy's own document prints a slot's value, or null. A citation is attached only when the answer value is exactly what
+// that one own-PDF reading says: a conflict, an unconfirmed status mismatch or another source's value must never borrow its page.
+function printedPlaceOf(resolved, own) {
+  if (!own || resolved.status === 'conflicting' || own.status !== 'extracted_unverified' || !resolved.sourceIds.includes(own.id)) return null;
+  if (JSON.stringify(own.value) !== JSON.stringify(resolved.value)) return null;
+  const { place } = own;
+  if (place === null || typeof place !== 'object' || !Number.isInteger(place.page) || place.page < 1) return null;
+  return {
+    page: place.page,
+    quote: typeof place.quote === 'string' && place.quote !== '' ? place.quote : null,
+    documentId: typeof place.documentId === 'string' ? place.documentId : null,
+  };
+}
+
 function readHoldingFacts(scheduleEntries, counts) {
   const unscoped = new Map(scheduleEntries.filter(item => item.scopeKey === '').map(item => [item.factKey, item]));
   // Returns { status, value } where value is set only for a stated status and a value that passes `parse`; a failing value counts once.
@@ -87,14 +101,19 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
   const counts = {
     slots: 0, malformedRows: 0, unknownKeySkipped: 0, declarationSkipped: 0, scopesDropped: 0, duplicateRows: 0, unknownStatusSkipped: 0,
     invalidHoldingValues: 0, unknownTermSkipped: 0, malformedMembers: 0,
+    foreignHoldingSkipped: 0, memberScopedSkipped: 0,
   };
 
   // slot -> tier -> the row with the smallest id (a stable pick, so the same input always gives the same record).
   const slots = new Map();
   for (const row of memoryFacts) {
     if (isMalformed(row)) { counts.malformedRows += 1; continue; }
+    // A row without the holding field (current-memory readers) is kept; an explicit other or household-level holding is not this policy's.
+    if (row.holdingId === null || (typeof row.holdingId === 'string' && row.holdingId !== holding.id)) { counts.foreignHoldingSkipped += 1; continue; }
     if (!getPolicyFactKey(row.factKey)) { counts.unknownKeySkipped += 1; continue; }
     if (FACT_KEY_TO_TERM_FAMILY[row.factKey] === 'declaration') { counts.declarationSkipped += 1; continue; }
+    // A reading about one person must never read as the policy's own.
+    if (typeof row.memberId === 'string') { counts.memberScopedSkipped += 1; continue; }
     if (!isRecordScope(row.factKey, row.scopeKey)) { counts.scopesDropped += 1; continue; }
     const slotId = `${row.factKey}\u0000${row.scopeKey}`;
     if (!slots.has(slotId)) slots.set(slotId, { factKey: row.factKey, scopeKey: row.scopeKey, tiers: new Map() });
@@ -115,6 +134,7 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
       factKey: slot.factKey, scopeKey: slot.scopeKey, family: FACT_KEY_TO_TERM_FAMILY[slot.factKey], termKey: termKeyFor(slot.factKey, slot.scopeKey)?.termKey ?? null,
       factClass: registryEntry.factClass, valueType: registryEntry.type, unit: registryEntry.unit, status: resolved.status, value: resolved.value,
       sourceTier: resolved.sourceTier, sourceIds: [...resolved.sourceIds], alternatives: [...resolved.alternatives], checkWithInsurer: resolved.checkWithInsurer,
+      citation: printedPlaceOf(resolved, slot.tiers.get('own_pdf')),
     });
   }
   schedule.sort((left, right) => compare(left.factKey, right.factKey) || compare(left.scopeKey, right.scopeKey));
@@ -124,8 +144,9 @@ export function buildPolicyRecord({ holding, memoryFacts = [], members = [], pro
 
   const memberList = [];
   for (const member of Array.isArray(members) ? members : []) {
-    if (member && typeof member.id === 'string' && member.id !== '') memberList.push(memberView(member));
-    else counts.malformedMembers += 1;
+    if (!member || typeof member.id !== 'string' || member.id === '') counts.malformedMembers += 1;
+    else if (typeof member.holdingId === 'string' && member.holdingId !== holding.id) counts.foreignHoldingSkipped += 1;
+    else memberList.push(memberView(member));
   }
 
   let product = { linked: false, fssVersionId: null, catalogueVersion: null, truncated: false, terms: [] };

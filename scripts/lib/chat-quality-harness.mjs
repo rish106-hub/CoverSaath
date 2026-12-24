@@ -107,7 +107,8 @@ const familyPorts = (rowState = 'confirmed', { pedFamily = false, pedDisputes = 
 
 // Opt-in `household` ({ members, rowsByHolding, declarations }): a household of the caller's own shape (the claims-expert e2e builds one per answer-key row),
 // served through the same three member ports as the family. Default null leaves createOfflineChat on the family path or on no member ports, as before.
-const householdPorts = ({ members, rowsByHolding = {}, declarations = [] }) => ({
+const householdPorts = ({ members, rowsByHolding = {}, declarations = [], memoryFacts = null }) => ({
+  memoryFacts,
   households: { async listMembers() { return members.map(member => ({ id: member.id, relationship: member.relationship, display_name: member.display_name, aliases: [], adult_user_id: member.relationship === 'self' ? ADULT : null })); } },
   holdingMemberRepository: { async list({ holdingId }) { return { truncated: false, members: rowsByHolding[holdingId] ?? [] }; } },
   getDeclarations: () => ({ async list() { return { truncated: false, declarations }; } }),
@@ -133,7 +134,7 @@ export function stubHouseholdMemory() {
   return { async build() { return structuredClone(composed); } };
 }
 
-const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
+const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: fact.scopeKey ?? '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
 export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null } = {}) {
   // A pre-marked list would be re-marked here with unreadHoldings 0 and silently lose its own count: pass the plain entries and the count instead.
@@ -230,7 +231,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     // The family clock still wins when `family` is true; a plain `clock` (a Date or an ISO string) only fixes "today" for date arithmetic.
     ...(clock !== null && !familyOn ? { clock: () => new Date(clock) } : {}),
     ...(familyOn ? { holdingMemberRepository: familyOn.holdingMemberRepository, getDeclarations: familyOn.getDeclarations, ...(familyOn.memoryFacts ? { memoryFacts: familyOn.memoryFacts } : {}), clock: () => new Date(FAMILY_TODAY) } : {}),
-    ...(householdOn ? { holdingMemberRepository: householdOn.holdingMemberRepository, getDeclarations: householdOn.getDeclarations } : {}),
+    ...(householdOn ? { holdingMemberRepository: householdOn.holdingMemberRepository, getDeclarations: householdOn.getDeclarations, ...(householdOn.memoryFacts ? { memoryFacts: householdOn.memoryFacts } : {}) } : {}),
   });
   return {
     sent,

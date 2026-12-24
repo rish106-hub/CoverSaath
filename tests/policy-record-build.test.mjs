@@ -41,7 +41,7 @@ const workedFacts = () => [
   row('hmf-11', 'claim_priority', 'claim', { value: 'cashless' }, { tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'typed' }),
 ];
 const entry = (factKey, scopeKey, family, termKey, factClass, valueType, unit, status, value, sourceTier, sourceIds, extra = {}) => ({
-  factKey, scopeKey, family, termKey, factClass, valueType, unit, status, value, sourceTier, sourceIds, alternatives: [], checkWithInsurer: false, ...extra,
+  factKey, scopeKey, family, termKey, factClass, valueType, unit, status, value, sourceTier, sourceIds, alternatives: [], checkWithInsurer: false, ...extra, citation: null,
 });
 
 test('R1: the worked example builds exactly, with no member_age entry', () => {
@@ -74,7 +74,7 @@ test('R1: the worked example builds exactly, with no member_age entry', () => {
     product: { linked: true, fssVersionId: 'fss-v-1', catalogueVersion: 'policy-terms/v1', truncated: false, standardClauses: [],
       terms: [{ termKey: 'sublimit.ophthalmic', source: 'read', trust: 'extracted_unverified', plainAnswer: false, status: 'covered_with_limit',
         value: TERM_VALUE, conditions: [], exceptions: [], scopeNote: null, citation: TERM_CITATION }] },
-    counts: { slots: 9, malformedRows: 0, unknownKeySkipped: 0, declarationSkipped: 1, scopesDropped: 1, duplicateRows: 0, unknownStatusSkipped: 0, invalidHoldingValues: 0, unknownTermSkipped: 0, malformedMembers: 0 },
+    counts: { slots: 9, malformedRows: 0, unknownKeySkipped: 0, declarationSkipped: 1, scopesDropped: 1, duplicateRows: 0, unknownStatusSkipped: 0, invalidHoldingValues: 0, unknownTermSkipped: 0, malformedMembers: 0, foreignHoldingSkipped: 0, memberScopedSkipped: 0 },
   });
   assert.equal(record.schedule.some(item => item.factKey === 'member_age'), false);
 });
@@ -331,4 +331,35 @@ test('the record flag is on only for the exact string true', () => {
   assert.equal(policyRecordEnabled({ POLICY_RECORD_ENABLED: 'true' }), true);
   for (const value of [undefined, 'false', 'TRUE', '1', ' true', 'true ', true]) assert.equal(policyRecordEnabled({ POLICY_RECORD_ENABLED: value }), false, String(value));
   assert.equal(policyRecordEnabled(undefined), false);
+});
+
+test('R21: a row or member of another holding is skipped and counted', () => {
+  const facts = [
+    { ...row('h-1', 'sum_insured', '', { amountMinor: 100 }), holdingId: 'hold-2' },
+    { ...row('h-2', 'sum_insured', '', { amountMinor: 200 }), holdingId: null },
+    { ...row('h-3', 'sum_insured', '', { amountMinor: 300 }), holdingId: 'hold-1' },
+  ];
+  const record = build(facts, { members: [{ id: 'hm-2', holdingId: 'hold-2', memberId: 'mem-2', state: 'confirmed' }, { id: 'hm-3', memberId: 'mem-3', state: 'confirmed' }] });
+  assert.deepEqual(record.schedule.map(item => item.sourceIds), [['h-3']]);
+  assert.deepEqual(record.members.map(item => item.id), ['hm-3']);
+  assert.equal(record.counts.foreignHoldingSkipped, 3);
+});
+
+test('R22: a member-scoped reading never reads as the policy value', () => {
+  const record = build([{ ...row('m-1', 'sum_insured', '', { amountMinor: 100 }), memberId: 'mem-1' }]);
+  assert.deepEqual(record.schedule, []);
+  assert.equal(record.counts.memberScopedSkipped, 1);
+});
+
+test('R23: a citation is attached only when the own reading is the value shown', () => {
+  const place = { documentId: 'doc-1', page: 4, quote: 'Synthetic quote' };
+  const cited = (value, options = {}, extra = { place }) => ({ ...row('c-1', 'sum_insured', '', value, options), ...extra });
+  const citationOf = facts => build(facts).schedule[0].citation;
+  assert.deepEqual(citationOf([cited({ amountMinor: 1 })]), place);
+  assert.deepEqual(citationOf([cited({ amountMinor: 1 }, {}, { place: { page: 4 } })]), { page: 4, quote: null, documentId: null });
+  for (const page of [0, 1.5, null]) assert.equal(citationOf([cited({ amountMinor: 1 }, {}, { place: { ...place, page } })]), null, String(page));
+  assert.equal(citationOf([cited({ amountMinor: 1 }, {}, {})]), null);
+  assert.equal(citationOf([cited(null, { status: 'conflicting', alternatives: [{ amountMinor: 1 }, { amountMinor: 2 }] })]), null);
+  const overridden = build([cited({ amountMinor: 1 }), row('c-2', 'sum_insured', '', { amountMinor: 2 }, { tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'typed' })]);
+  assert.equal(overridden.schedule[0].citation, null);
 });

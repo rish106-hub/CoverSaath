@@ -601,11 +601,12 @@ const PREDICATES = {
 };
 
 function citationsOf(info) {
-  if (info.D === null || info.D.type !== 'product' || !isObject(info.D.entry.citation)) return [];
+  if (info.D === null || !isObject(info.D.entry.citation)) return [];
   const { citation } = info.D.entry;
   const page = citation.pageNumber ?? citation.page;
+  const source = info.D.type === 'schedule' ? 'schedule' : (isReviewed(info.D) ? 'reviewed' : 'read');
   return [{
-    termKey: info.key, source: isReviewed(info.D) ? 'reviewed' : 'read', page: Number.isSafeInteger(page) ? page : null,
+    termKey: info.key, source, page: Number.isSafeInteger(page) ? page : null,
     quote: typeof citation.quote === 'string' ? citation.quote : null,
     documentSha256: typeof citation.documentSha256 === 'string' ? citation.documentSha256 : null,
   }];

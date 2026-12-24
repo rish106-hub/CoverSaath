@@ -286,7 +286,7 @@ export function createBackendServices(database, options = {}) {
   // Holdings and memory (migrations 048-052). Behaviour behind them is off unless HOLDINGS_ENABLED is exactly "true".
   const policyHoldings = new PolicyHoldingRepository(database, { ...shared, households });
   const memoryFacts = new MemoryFactRepository(database, { ...shared, households });
-  const cardInputs = createCardInputs({ memoryFacts, holdingMemberRepository, fssHandoffs, referenceCache: referenceCacheRepository, productTerms: new ProductTermRepository(database, { clock: options.clock }) });
+  const cardInputs = createCardInputs({ holdingRepository: holdingPipelineRepository, memoryFacts, holdingMemberRepository, fssHandoffs, referenceCache: referenceCacheRepository, productTerms: new ProductTermRepository(database, { clock: options.clock }) });
   // Intake questions (question planner, catalogue v1): answers are user_declaration memory facts; no new store.
   const intakeQuestions = createIntakeQuestionsService({ database, memoryFacts, clock: options.clock });
   // Claim questions (#501 T2): household memory facts under scope 'claim' plus the cover kind and primary flag of a holding.

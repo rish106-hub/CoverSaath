@@ -993,7 +993,7 @@ test('O04: no member id, name, condition id or member date appears in the output
     for (const secret of ['m-synth-1', 'Synth Name', '2019-07-07', 'c-synth-1']) assert.ok(!json.includes(secret), secret);
   }
 });
-test('O05: citations come only from a product term that is the deciding source', () => {
+test('O05: citations come only from the deciding source', () => {
   const cite = { quote: 'synthetic q', page: 4 };
   const fromTerm = D(F0, termOnly(P('cover.daycare', { cite })));
   assert.equal(fromTerm.citations.length, 1);
@@ -1002,6 +1002,12 @@ test('O05: citations come only from a product term that is the deciding source',
   assert.deepEqual(fromTerm.pages, [4]);
   const fromSchedule = D(F0, build({ terms: [P('cover.daycare', { cite })] }));
   assert.deepEqual([fromSchedule.citations, fromSchedule.pages, fromSchedule.quotes], [[], [], []]);
+  const printed = own('day_care_covered', bool(true));
+  const uncited = D(F0, build({ facts: [printed] }));
+  const cited = D(F0, build({ facts: [{ ...printed, place: { documentId: 'doc-1', page: 6, quote: 'synthetic schedule line' } }] }));
+  assert.deepEqual(cited.citations, [{ termKey: 'cover.daycare', source: 'schedule', page: 6, quote: 'synthetic schedule line', documentSha256: null }]);
+  assert.deepEqual([cited.pages, cited.quotes], [[6], ['synthetic schedule line']]);
+  for (const field of ['verdict', 'reason', 'row', 'terms', 'values', 'gaps', 'notes', 'complete']) assert.deepEqual(cited[field], uncited[field], field);
 });
 test('O06: the member echo', () => {
   const spouse = D(form({ member: 'spouse' }), build({ members: [M('spouse', '2020-01-01')] }));
