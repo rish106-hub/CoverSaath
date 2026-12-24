@@ -1,0 +1,219 @@
+#!/bin/bash
+# Shared host-side deploy logic, sourced by host-deploy.sh, rollback.sh and flag.sh. It runs on the API host.
+# All host steps live here so a later automatic deploy can reuse them. Sourcing runs nothing.
+set -euo pipefail
+
+APP_DIR=${APP_DIR:-/opt/coversaath}
+SECRETS=${SECRETS:-/etc/coversaath/secrets.env}
+LOCK_FILE=${LOCK_FILE:-/run/coversaath-deploy.lock}
+UNIT_DIR=${UNIT_DIR:-/etc/systemd/system}
+IMAGE=coversaath-api
+MARKER=$APP_DIR/deploy-unverified
+DEPLOYED_SHA_FILE=$APP_DIR/DEPLOYED_SHA
+
+HOST_SCRIPTS=(start.sh migrate.sh connect-db.sh local-db.sh smoke.sh set-razorpay-webhook-secret.sh frontend.sh deploy-lib.sh host-deploy.sh rollback.sh flag.sh)
+HOST_FILES=(app.env init-db.mjs frontend.Dockerfile)
+
+CURRENT_PHASE=""
+TIMING_ROWS=()
+TIMING_TOTAL=0
+
+is_dry_run() {
+  [ "${DRY_RUN:-}" = 1 ]
+}
+
+# Every changing command goes through here, so a dry run can print it instead.
+run() {
+  if is_dry_run; then
+    echo "+ $*"
+    return 0
+  fi
+  "$@"
+}
+
+# Written through a temporary file so a reader never sees half a value.
+write_line() {
+  if is_dry_run; then
+    echo "+ write $1"
+    return 0
+  fi
+  printf '%s\n' "$2" > "$1.tmp"
+  mv "$1.tmp" "$1"
+}
+
+require_root() {
+  is_dry_run && return 0
+  [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
+}
+
+# The kernel drops the lock when the process ends, so a crash cannot leave it stuck.
+take_lock() {
+  [ "${DEPLOY_LOCK_HELD:-}" = 1 ] && return 0
+  if is_dry_run; then
+    echo "+ flock $LOCK_FILE"
+    return 0
+  fi
+  exec 9>"$LOCK_FILE"
+  flock -n 9 || { echo "Another deploy, rollback or flag change is running on this host." >&2; exit 75; }
+}
+
+# Call this as a plain command, never inside `if`, `||` or `&&`: bash switches `set -e` off there, also inside the
+# subshell, and a half-failed phase would be reported as ok.
+phase() {
+  local name=$1 started seconds status result=ok
+  shift
+  CURRENT_PHASE=$name
+  echo "== $name"
+  started=$(date +%s)
+  set +e
+  ( set -e; "$@" )
+  status=$?
+  set -e
+  seconds=$(($(date +%s) - started))
+  [ "$status" = 0 ] || result=FAILED
+  TIMING_ROWS+=("$(printf '%-7s %-9s %s' "$name" "$seconds" "$result")")
+  TIMING_TOTAL=$((TIMING_TOTAL + seconds))
+  return "$status"
+}
+
+print_timings() {
+  local row
+  printf '%-7s %-9s %s\n' Phase Seconds Result
+  for row in ${TIMING_ROWS[@]+"${TIMING_ROWS[@]}"}; do
+    echo "$row"
+  done
+  printf '%-7s %s\n' total "$TIMING_TOTAL"
+}
+
+# Built as :next, so a failed build or migration leaves `latest`, which a reboot starts, untouched.
+do_build() {
+  run docker build -t "$IMAGE:next" --label "org.opencontainers.image.revision=$2" "$1"
+}
+
+do_install() {
+  local src=$1 name
+  for name in "${HOST_SCRIPTS[@]}"; do
+    run install -m 755 "$src/ops/aws/$name" "$APP_DIR/"
+  done
+  for name in "${HOST_FILES[@]}"; do
+    run install -m 644 "$src/ops/aws/$name" "$APP_DIR/"
+  done
+  run install -m 644 "$src/ops/aws/coversaath.service" "$UNIT_DIR/"
+  run systemctl daemon-reload
+  run systemctl enable coversaath.service
+  # Replaced whole, so files deleted in git do not stay on the host.
+  run rm -rf "$APP_DIR/src"
+  run mv "$src" "$APP_DIR/src"
+}
+
+do_migrate() {
+  run env "IMAGE=$IMAGE:next" "$APP_DIR/migrate.sh"
+}
+
+# The marker names the rollback tag from the moment `latest` changes until a smoke test passes. Without it a second
+# deploy after a bad one would tag the bad image for rollback and prune the good one.
+do_switch() {
+  local new_tag=$1 kept=""
+  if ! is_dry_run && [ -s "$MARKER" ]; then
+    kept=$(cat "$MARKER")
+    docker image inspect "$IMAGE:$kept" >/dev/null 2>&1 || kept=""
+  fi
+  if [ -n "$kept" ]; then
+    echo "The last deploy never passed its smoke test; keeping rollback image $kept."
+  else
+    run docker tag "$IMAGE:latest" "$IMAGE:$new_tag"
+    write_line "$MARKER" "$new_tag"
+  fi
+  run docker tag "$IMAGE:next" "$IMAGE:latest"
+  record_deployed_sha
+}
+
+# An image built by hand has no revision label. The file is then removed: an unknown version must not look known.
+record_deployed_sha() {
+  local label LC_ALL=C
+  if is_dry_run; then
+    echo "+ write $DEPLOYED_SHA_FILE"
+    return 0
+  fi
+  label=$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE:latest") || label=""
+  if [[ $label =~ ^[0-9a-f]{40}$ ]]; then
+    write_line "$DEPLOYED_SHA_FILE" "$label"
+  else
+    rm -f "$DEPLOYED_SHA_FILE"
+  fi
+}
+
+do_start() {
+  run "$APP_DIR/start.sh"
+}
+
+do_smoke() {
+  run "$APP_DIR/smoke.sh"
+}
+
+# One tag per line. Fails when docker cannot answer, so "no answer" is never read as "no images".
+rollback_tags() {
+  local all tag
+  all=$(docker image ls --format '{{.Tag}}' "$IMAGE") || return 1
+  for tag in $all; do
+    case $tag in
+      pre-*) echo "$tag" ;;
+    esac
+  done
+}
+
+do_prune() {
+  local keep="" tags tag
+  if is_dry_run; then
+    # A dry run wrote no marker and must not call docker.
+    echo "+ docker rmi every $IMAGE:pre-* tag except the rollback tag"
+  else
+    [ -s "$MARKER" ] && keep=$(cat "$MARKER")
+    if [ -z "$keep" ]; then
+      echo "No rollback tag recorded in $MARKER; nothing removed." >&2
+      return 1
+    fi
+    tags=$(rollback_tags)
+    for tag in $tags; do
+      [ "$tag" = "$keep" ] || run docker rmi "$IMAGE:$tag"
+    done
+  fi
+  run docker rmi "$IMAGE:next"
+  run rm -f "$MARKER"
+}
+
+# Prints the tag to roll back to. Read-only, so it also runs in a dry run.
+pick_rollback_tag() {
+  local tag=${1:-} tags
+  if [ -z "$tag" ] && [ -s "$MARKER" ]; then
+    tag=$(cat "$MARKER")
+  fi
+  if [ -z "$tag" ]; then
+    tags=$(rollback_tags) || return 1
+    if [ -z "$tags" ]; then
+      echo "No rollback image ($IMAGE:pre-*) on this host." >&2
+      return 1
+    fi
+    if [ "$(printf '%s\n' "$tags" | wc -l)" -gt 1 ]; then
+      echo "Several rollback images:" >&2
+      printf '%s\n' "$tags" >&2
+      echo "Pass one of them as the argument." >&2
+      return 1
+    fi
+    tag=$tags
+  fi
+  if ! docker image inspect "$IMAGE:$tag" >/dev/null 2>&1; then
+    echo "No such image: $IMAGE:$tag" >&2
+    return 1
+  fi
+  echo "$tag"
+}
+
+# Never touches the database: applied migrations stay.
+do_rollback() {
+  run docker tag "$IMAGE:$1" "$IMAGE:latest"
+  record_deployed_sha
+  do_start
+  do_smoke
+  run rm -f "$MARKER"
+}

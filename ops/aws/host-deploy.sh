@@ -1,0 +1,72 @@
+#!/bin/bash
+# Deploys one shipped source directory on the API host: build, install, migrate, switch, start, smoke, prune.
+# Run as root by deploy.sh: host-deploy.sh <src dir> <40-hex sha>
+# It exists so a failed or repeated deploy stops at a known step and keeps the last good image.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=deploy-lib.sh
+. "$here/deploy-lib.sh"
+
+usage() {
+  echo "usage: host-deploy.sh <$APP_DIR/src.in-* directory> <40-hex commit sha>" >&2
+  exit 2
+}
+
+LC_ALL=C
+[ "$#" = 2 ] || usage
+src=$1
+sha=$2
+[[ $sha =~ ^[0-9a-f]{40}$ ]] || usage
+case $src in
+  # One directory name only: a further slash could lead elsewhere through `..`.
+  "$APP_DIR"/src.in-*/*) usage ;;
+  "$APP_DIR"/src.in-*) ;;
+  *) usage ;;
+esac
+# A dry run is run from a laptop, where the host directory does not exist.
+if ! is_dry_run; then
+  { [ -d "$src" ] && [ -f "$src/Dockerfile" ] && [ -f "$src/ops/aws/deploy-lib.sh" ]; } || usage
+fi
+
+completed=0
+finish() {
+  local status=$?
+  set +e
+  [ -d "$src" ] && run rm -rf "$src"
+  [ -n "$CURRENT_PHASE" ] && print_timings
+  if [ "$completed" != 1 ]; then
+    # An interrupted run can reach here with status 0.
+    [ "$status" = 0 ] && status=1
+    case $CURRENT_PHASE in
+      build | install | migrate)
+        echo "Production still runs the old image." >&2
+        status=1
+        ;;
+      switch | start | smoke)
+        echo "Production may be on the new image and it failed. Roll back: sudo $APP_DIR/rollback.sh" >&2
+        status=3
+        ;;
+      prune)
+        echo "The deploy is live; only the clean-up failed." >&2
+        status=4
+        ;;
+    esac
+  fi
+  exit "$status"
+}
+# Armed only after the path check, so an unvalidated path is never removed.
+trap finish EXIT
+
+require_root
+take_lock
+new_tag="pre-$(date -u +%Y-%m-%d-%H%M%S)"
+phase build do_build "$src" "$sha"
+phase install do_install "$src"
+phase migrate do_migrate
+phase switch do_switch "$new_tag"
+phase start do_start
+phase smoke do_smoke
+phase prune do_prune
+completed=1
+echo "Deployed ${sha:0:7}."
