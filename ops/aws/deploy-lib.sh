@@ -8,6 +8,7 @@ SECRETS=${SECRETS:-/etc/coversaath/secrets.env}
 LOCK_FILE=${LOCK_FILE:-/run/coversaath-deploy.lock}
 UNIT_DIR=${UNIT_DIR:-/etc/systemd/system}
 IMAGE=coversaath-api
+SCANNER_IMAGE=coversaath-clamd
 MARKER=$APP_DIR/deploy-unverified
 DEPLOYED_SHA_FILE=$APP_DIR/DEPLOYED_SHA
 
@@ -88,6 +89,8 @@ print_timings() {
 
 # Built as :next, so a failed build or migration leaves `latest`, which a reboot starts, untouched.
 do_build() {
+  # The scanner image is tagged on its own so start.sh can run it; its layers are reused by the API build below.
+  run docker build --target scanner -t "$SCANNER_IMAGE:next" "$1"
   run docker build -t "$IMAGE:next" --label "org.opencontainers.image.revision=$2" "$1"
 }
 
@@ -122,9 +125,14 @@ do_switch() {
   if [ -n "$kept" ]; then
     echo "The last deploy never passed its smoke test; keeping rollback image $kept."
   else
+    # A host from before the split has no scanner image yet. Tagged before the marker names this tag.
+    if is_dry_run || docker image inspect "$SCANNER_IMAGE:latest" >/dev/null 2>&1; then
+      run docker tag "$SCANNER_IMAGE:latest" "$SCANNER_IMAGE:$new_tag"
+    fi
     run docker tag "$IMAGE:latest" "$IMAGE:$new_tag"
     write_line "$MARKER" "$new_tag"
   fi
+  run docker tag "$SCANNER_IMAGE:next" "$SCANNER_IMAGE:latest"
   run docker tag "$IMAGE:next" "$IMAGE:latest"
   record_deployed_sha
 }
@@ -154,8 +162,8 @@ do_smoke() {
 
 # One tag per line. Fails when docker cannot answer, so "no answer" is never read as "no images".
 rollback_tags() {
-  local all tag
-  all=$(docker image ls --format '{{.Tag}}' "$IMAGE") || return 1
+  local image=${1:-$IMAGE} all tag
+  all=$(docker image ls --format '{{.Tag}}' "$image") || return 1
   for tag in $all; do
     case $tag in
       pre-*) echo "$tag" ;;
@@ -168,6 +176,7 @@ do_prune() {
   if is_dry_run; then
     # A dry run wrote no marker and must not call docker.
     echo "+ docker rmi every $IMAGE:pre-* tag except the rollback tag"
+    echo "+ docker rmi every $SCANNER_IMAGE:pre-* tag except the rollback tag"
   else
     [ -s "$MARKER" ] && keep=$(cat "$MARKER")
     if [ -z "$keep" ]; then
@@ -178,8 +187,15 @@ do_prune() {
     for tag in $tags; do
       [ "$tag" = "$keep" ] || run docker rmi "$IMAGE:$tag"
     done
+    # A running scanner can still use an old scanner image, so a refused removal is reported and does not fail the deploy.
+    tags=$(rollback_tags "$SCANNER_IMAGE")
+    for tag in $tags; do
+      [ "$tag" = "$keep" ] || run docker rmi "$SCANNER_IMAGE:$tag" \
+        || echo "Could not remove $SCANNER_IMAGE:$tag; left in place." >&2
+    done
   fi
   run docker rmi "$IMAGE:next"
+  run docker rmi "$SCANNER_IMAGE:next" || echo "Could not remove $SCANNER_IMAGE:next; left in place." >&2
   run rm -f "$MARKER"
 }
 
@@ -212,6 +228,10 @@ pick_rollback_tag() {
 
 # Never touches the database: applied migrations stay.
 do_rollback() {
+  # An API image from before the split has no scanner tag and starts its own clamd.
+  if docker image inspect "$SCANNER_IMAGE:$1" >/dev/null 2>&1; then
+    run docker tag "$SCANNER_IMAGE:$1" "$SCANNER_IMAGE:latest"
+  fi
   run docker tag "$IMAGE:$1" "$IMAGE:latest"
   record_deployed_sha
   do_start

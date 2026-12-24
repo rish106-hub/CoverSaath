@@ -28,20 +28,25 @@ printf 'docker %s\\n' "$*" >> "$STUB_LOG"
 if [ -n "\${STUB_FAIL_ON:-}" ]; then case "$*" in *"$STUB_FAIL_ON"*) exit 1 ;; esac; fi
 tags="$STUB_STATE/tags"
 labels="$STUB_STATE/labels"
+# The API and scanner images keep separate tags; a reference without a tag means latest, as in docker.
+dir_of() { case "$1" in coversaath-clamd|coversaath-clamd:*) echo "$STUB_STATE/scanner-tags" ;; *) echo "$tags" ;; esac; }
+file_of() { case "$1" in *:*) echo "$(dir_of "$1")/\${1#*:}" ;; *) echo "$(dir_of "$1")/latest" ;; esac; }
+for ref in "$@"; do :; done
 case "$1" in
   build)
-    id="img$(ls "$labels" | wc -l | tr -d ' ')"
+    count="$(ls "$labels" | wc -l | tr -d ' ')"
+    case "$*" in *"--target scanner"*) printf 'scanner%s' "$count" > "$(file_of "$5")"; exit 0 ;; esac
+    id="img$count"
     sha=""
     for a in "$@"; do case "$a" in org.opencontainers.image.revision=*) sha="\${a#*=}" ;; esac; done
     printf '%s' "$sha" > "$labels/$id"
     printf '%s' "$id" > "$tags/next" ;;
-  tag) cp "$tags/\${2#*:}" "$tags/\${3#*:}" ;;
-  rmi) rm "$tags/\${2#*:}" ;;
+  tag) cp "$(file_of "$2")" "$(file_of "$3")" ;;
+  rmi) rm "$(file_of "$2")" ;;
   image)
-    if [ "$2" = ls ]; then ls "$tags"; exit 0; fi
-    for ref in "$@"; do :; done
-    [ -f "$tags/\${ref#*:}" ] || exit 1
-    if [ "$3" = -f ]; then cat "$labels/$(cat "$tags/\${ref#*:}")"; echo; fi ;;
+    if [ "$2" = ls ]; then ls "$(dir_of "$ref")"; exit 0; fi
+    [ -f "$(file_of "$ref")" ] || exit 1
+    if [ "$3" = -f ]; then cat "$labels/$(cat "$(file_of "$ref")")"; echo; fi ;;
 esac
 `;
 
@@ -113,12 +118,13 @@ function makeHost({ oldLabel = OLD_SHA } = {}) {
   const box = makeStubs();
   box.app = path.join(box.dir, 'app');
   box.state = path.join(box.dir, 'docker-state');
-  for (const dir of [box.app, path.join(box.app, 'src'), path.join(box.dir, 'units'), path.join(box.state, 'tags'), path.join(box.state, 'labels')]) {
+  for (const dir of [box.app, path.join(box.app, 'src'), path.join(box.dir, 'units'), path.join(box.state, 'tags'), path.join(box.state, 'scanner-tags'), path.join(box.state, 'labels')]) {
     mkdirSync(dir, { recursive: true });
   }
   writeFileSync(path.join(box.app, 'src', 'old-only.txt'), 'deleted in git\n');
   writeFileSync(path.join(box.state, 'labels', 'old'), oldLabel);
   setTag(box, 'latest', 'old');
+  setScannerTag(box, 'latest', 'scanner-old');
   if (oldLabel) writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${oldLabel}\n`);
   Object.assign(box.env, {
     APP_DIR: box.app,
@@ -133,6 +139,9 @@ const setTag = (box, tag, id) => writeFileSync(path.join(box.state, 'tags', tag)
 const tagNames = (box) => readdirSync(path.join(box.state, 'tags')).sort();
 const imageOf = (box, tag) => readFileSync(path.join(box.state, 'tags', tag), 'utf8');
 const rollbackTags = (box) => tagNames(box).filter((tag) => tag.startsWith('pre-'));
+const setScannerTag = (box, tag, id) => writeFileSync(path.join(box.state, 'scanner-tags', tag), id);
+const scannerTagNames = (box) => readdirSync(path.join(box.state, 'scanner-tags')).sort();
+const scannerImageOf = (box, tag) => readFileSync(path.join(box.state, 'scanner-tags', tag), 'utf8');
 const marker = (box) => path.join(box.app, 'deploy-unverified');
 const deployedShaFile = (box) => path.join(box.app, 'DEPLOYED_SHA');
 
@@ -178,6 +187,10 @@ test('H1 a good deploy switches the image, keeps one rollback tag and replaces t
       assert.notEqual(at, -1, `${step} missing or out of order in ${order.join(' | ')}`);
       from = at + 1;
     }
+    const builds = calls(box).filter((line) => line.startsWith('docker build'));
+    assert.equal(builds.length, 2);
+    assert.match(builds[0], /^docker build --target scanner -t coversaath-clamd:next /);
+    assert.match(builds[1], /^docker build -t coversaath-api:next /);
     assert.notEqual(imageOf(box, 'latest'), 'old');
     assert.equal(rollbackTags(box).length, 1);
     assert.equal(imageOf(box, rollbackTags(box)[0]), 'old');
@@ -290,6 +303,91 @@ test('H8 prune with an empty marker deletes nothing and fails', async () => {
     assert.deepEqual(tagNames(box), ['latest', 'pre-older']);
   } finally {
     cleanup(box);
+  }
+});
+
+test('S1 the scanner image is built as :next and switched with a rollback tag, like the API image', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(calls(box).some((line) => line.startsWith('docker build --target scanner -t coversaath-clamd:next ')));
+    const [rollbackTag] = rollbackTags(box);
+    assert.deepEqual(scannerTagNames(box), ['latest', rollbackTag]);
+    assert.equal(scannerImageOf(box, rollbackTag), 'scanner-old');
+    assert.equal(scannerImageOf(box, 'latest'), 'scanner1');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('S2 a failed build or migration leaves the scanner image on latest untouched', async () => {
+  for (const extraEnv of [{ STUB_FAIL_ON: 'build -t coversaath-api' }, { STUB_MIGRATE_EXIT: '1' }]) {
+    const box = makeHost();
+    try {
+      const result = await hostDeploy(box, { extraEnv });
+      assert.notEqual(result.code, 0);
+      assert.equal(scannerImageOf(box, 'latest'), 'scanner-old', JSON.stringify(extraEnv));
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('S3 a deploy after a bad one keeps the good scanner image for rollback', async () => {
+  const box = makeHost();
+  try {
+    assert.equal((await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' }, name: 'src.in-bad' })).code, 3);
+    const kept = readFileSync(marker(box), 'utf8').trim();
+    assert.equal(scannerImageOf(box, kept), 'scanner-old');
+    clearCalls(box);
+    const result = await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' }, name: 'src.in-again' });
+    assert.equal(result.code, 3, result.stderr);
+    assert.ok(!calls(box).some((line) => line.startsWith('docker tag coversaath-clamd:latest ')));
+    assert.equal(scannerImageOf(box, kept), 'scanner-old');
+    assert.equal(scannerImageOf(box, 'latest'), 'scanner2');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('S4 prune removes old scanner tags, and a refused removal does not fail the deploy', async () => {
+  for (const refused of [false, true]) {
+    const box = makeHost();
+    try {
+      setScannerTag(box, 'pre-older', 'scanner-older');
+      const result = await hostDeploy(box, { extraEnv: refused ? { STUB_FAIL_ON: 'rmi coversaath-clamd:pre-older' } : {} });
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(scannerTagNames(box).includes('pre-older'), refused);
+      assert.ok(!scannerTagNames(box).includes('next'));
+      if (refused) assert.match(result.stderr, /Could not remove coversaath-clamd:pre-older; left in place\./);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('S5 rollback restores the scanner image with the API, and skips it when there is none', async () => {
+  for (const hasScannerTag of [true, false]) {
+    const box = makeHost();
+    try {
+      setTag(box, 'latest', 'old');
+      setTag(box, 'pre-only', 'old');
+      setScannerTag(box, 'latest', 'scanner-bad');
+      if (hasScannerTag) setScannerTag(box, 'pre-only', 'scanner-old');
+      writeScript(path.join(box.app, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+      writeScript(path.join(box.app, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
+      const result = await rollback(box);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(scannerImageOf(box, 'latest'), hasScannerTag ? 'scanner-old' : 'scanner-bad');
+      const tagCalls = calls(box).filter((line) => line.startsWith('docker tag '));
+      assert.deepEqual(tagCalls, [
+        ...(hasScannerTag ? ['docker tag coversaath-clamd:pre-only coversaath-clamd:latest'] : []),
+        'docker tag coversaath-api:pre-only coversaath-api:latest',
+      ]);
+    } finally {
+      cleanup(box);
+    }
   }
 });
 
@@ -642,8 +740,8 @@ test('I1 the files the deploy installs exist and match the runbook tar line', ()
 
 const hasShellcheck = (process.env.PATH ?? '').split(':').some((dir) => existsSync(path.join(dir, 'shellcheck')));
 
-// Often skipped on a laptop. CI runners have shellcheck, and any change under ops/ runs the full suite there.
-test('L1 shellcheck passes on the five deploy scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
-  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh'];
+// Often skipped on a laptop. CI runners have shellcheck, and any change under ops/ or docker/ runs the full suite there.
+test('L1 shellcheck passes on the deploy, start and scanner scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
+  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh', 'start.sh', '../../docker/clamd-entrypoint.sh'];
   await run('shellcheck', ['-S', 'warning', '-x', ...scripts], { cwd: OPS });
 });

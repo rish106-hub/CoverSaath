@@ -1,6 +1,7 @@
-# CoverSaath API on Fly.io: the Node server and a clamd sidecar in one container,
-# because uploads are scanned before storage and the scanner must be on loopback.
-FROM node:26-bookworm-slim
+# CoverSaath images. Uploads are scanned before storage and the scanner must be on loopback.
+# Stage "scanner" is clamd alone: the host runs it as a long-lived container, so an API restart does not reload signatures.
+# Stage "api" adds the Node server on top and keeps ClamAV inside, for hosts without the host network and for rollback.
+FROM node:26-bookworm-slim AS scanner
 
 ENV NODE_ENV=production
 RUN apt-get update \
@@ -20,6 +21,15 @@ RUN apt-get update \
 RUN mkdir -p /data /run/clamav \
  && chown clamav:clamav /run/clamav \
  && chown -R clamav:clamav /var/lib/clamav
+
+# Only the scanner's own files: its layers and config must stay the same across code deploys, or the running clamd is replaced.
+COPY --chmod=755 docker/clamd-entrypoint.sh /app/docker/
+COPY docker/clamd.conf docker/freshclam.conf /app/docker/
+ENTRYPOINT ["/app/docker/clamd-entrypoint.sh"]
+
+FROM scanner AS api
+# ops/aws/start.sh reads this label: an older image without it starts its own clamd and must not get a second one.
+LABEL coversaath.external-clamd=1
 
 WORKDIR /app
 COPY package.json package-lock.json ./
