@@ -4,6 +4,7 @@
 // Insurer names follow raw-docs links/insurer-contacts.csv (purpose shapes per insurer); every contact VALUE here is synthetic. No database, no network.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { FINAL_CLAIM_DECISION_LINE } from '../src/contracts/answer-card.js';
 import { readFileSync } from 'node:fs';
 import { ANSWER_CARD_CONTRACT, EMAIL_DRAFT_LIMITS, SHOW_CONTACT_LABELS, validateAnswerCardShape } from '../src/contracts/answer-card.js';
 import { GUARD_CHECK_IDS, containsContactValue, containsIdentifier, guardAnswerCard } from '../src/features/chat-answer-guard/index.js';
@@ -97,9 +98,20 @@ test('p2-4 no answer other than Depends gets the line, and no verdict changes', 
     const base = await chatFor({ env: FLAGS }).ask(row.question);
     const on = await chatFor({ env: REASON, insurerContactLookup: lookupFor('star') }).ask(row.question);
     assert.equal(on.answer?.card?.verdict, base.answer?.card?.verdict, row.question);
-    if (isDepends(base.answer)) continue;
+    if (isDepends(base.answer)) { assert.match(on.answer.answer, /What settles it:/, row.question); continue; }
     others += 1;
     assert.equal(on.answer?.answer, base.answer?.answer, row.question);
   }
   assert.ok(others > 0);
+});
+
+test('p2-5 a claim-shaped Depends keeps its fixed last line, and the rest of the answer is unchanged around the reason line', async () => {
+  const ask = 'Can I claim for cataract surgery?';
+  const base = await chatFor({ env: FLAGS }).ask(ask);
+  assert.equal(base.answer.card.verdict, 'depends');
+  assert.ok(base.answer.answer.endsWith(FINAL_CLAIM_DECISION_LINE));
+  const { answer } = await chatFor({ env: REASON, insurerContactLookup: lookupFor('star') }).ask(ask);
+  assert.ok(answer.answer.endsWith(FINAL_CLAIM_DECISION_LINE));
+  assert.equal(answer.answer.replace(/\n\n(?:Why it depends:|What settles it:)[^\n]*/, ''), base.answer.answer);
+  assert.match(answer.answer, /What settles it:/);
 });

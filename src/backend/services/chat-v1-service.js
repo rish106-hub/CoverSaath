@@ -658,11 +658,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const withContact = plain?.ok && plain.shown ? { card: plain.result.card, released: true, failedChecks: [] } : null;
     if (reasonBasis === null) return withContact;
     // The line names a contact only when the card really shows it. A line the guard refuses is left out; the answer without it stands.
+    // Taking the line out must give back the released answer exactly (a claim answer keeps its fixed last line after it).
     const shownIds = new Set((withContact?.card.actions ?? []).map(action => action.contactId));
     const named = withContact ? { phone: shownIds.has(held.phone?.id) ? held.phone : null, email: shownIds.has(held.email?.id) ? held.email : null } : null;
     const line = dependsReasonLine({ text: card.answer, basis: reasonBasis, held: named });
     const reasoned = line ? build(`${turnInput.text}\n\n${line}`) : null;
-    return reasoned?.ok && reasoned.result.card.answer.startsWith(card.answer) && reasoned.result.card.answer.includes(line) ? { card: reasoned.result.card, released: true, failedChecks: [] } : withContact;
+    return reasoned?.ok && reasoned.result.card.answer !== card.answer && reasoned.result.card.answer.replace(`\n\n${line}`, () => '') === card.answer ? { card: reasoned.result.card, released: true, failedChecks: [] } : withContact;
   }
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
