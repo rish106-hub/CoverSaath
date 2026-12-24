@@ -2,7 +2,7 @@
 //
 // Why it exists: before any chat stage reads the bundle, the owner needs to see how often each slot can be filled with cited items.
 // This module builds the bundle from the context the chat service already gathered and emits ONE `chat_bundle_shadow` event of closed
-// codes and counts only (no ids, keys, values, quotes or message text). No caller yet, and nothing a user sees changes.
+// codes and counts only (no ids, keys, values, quotes or message text). The chat service calls it on answered turns; nothing a user sees changes.
 //
 // Invariant: nothing here may change the turn. It is synchronous, never throws, never mutates its input and logs nothing itself.
 import { BUNDLE_SLOTS } from '../../contracts/evidence-bundle.js';
@@ -35,12 +35,12 @@ const payloadOf = ({ code, holdings, coverage, ms }) => ({
   ms,
 });
 
-const holdingsOf = context => context.holdingIds.map(holdingId => ({
+const holdingsOf = (context, products) => context.holdingIds.map(holdingId => ({
   holdingId,
   hasDocument: context.documents.some(document => document.holdingId === holdingId && document.own === true),
   facts: context.facts.filter(fact => fact.holdingId === holdingId),
   places: context.places,
-  product: null,
+  product: products?.get?.(holdingId) ?? null,
 }));
 
 export function runBundleShadow(args) {
@@ -59,7 +59,7 @@ export function runBundleShadow(args) {
     const holdingIds = context?.holdingIds;
     if (!Array.isArray(holdingIds) || holdingIds.length === 0) return;
     holdingCount = holdingIds.length;
-    const bundle = buildEvidenceBundle({ ask: bundleAskOf({ intent, factKeys }), holdings: holdingsOf(context) });
+    const bundle = buildEvidenceBundle({ ask: bundleAskOf({ intent, factKeys }), holdings: holdingsOf(context, args.products) });
     emit('built', bundleCoverage(bundle));
   } catch (error) {
     // onEvent is read only after the flag and the grant pass, so an earlier failure stays silent.

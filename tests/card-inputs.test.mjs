@@ -58,3 +58,16 @@ test('a throwing lookup or no lookup leaves the facts uncited', async () => {
     assert.equal(loaded[0], row);
   }
 });
+
+test('E4 a medium confidence link still serves the product terms to the card', async () => {
+  const read = { terms: [] };
+  const inputs = createCardInputs({
+    memoryFacts: { async listCurrent() { return { facts: [] }; } },
+    holdingMemberRepository: { async list() { return { members: [] }; } },
+    fssHandoffs: { async linkFor() { return { householdId: 'house-1', versionId: 'synthetic-version-1', confidence: 'medium' }; } },
+    referenceCache: { async get() { return { fresh: true, body: { version: { versionId: 'synthetic-version-1' }, documents: [{ sha256: 'a'.repeat(64) }] } }; } },
+    productTerms: { async productTermsFor() { return read; } },
+  });
+  const [loaded] = await inputs.load({ householdId: 'house-1', adultId: 'adult-1', holdingIds: ['hold-1'] });
+  assert.equal(loaded.productTerms, read);
+});
