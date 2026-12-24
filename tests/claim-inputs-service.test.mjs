@@ -248,13 +248,13 @@ test('a retail holding with stale group rows gets the caveat path, never copay 0
   }
 });
 
-test('with REVIEWED_TERMS_ENABLED on and a matching link a reviewed waiting_ped fills pedWaitMonths; with the flag off it does not', opts, async t => {
-  for (const [flag, expected] of [['true', 36], ['false', 0]]) {
+test('with REVIEWED_TERMS_ENABLED on and a matching link a reviewed waiting_ped fills pedWaitMonths; with the flag off, or with a scope note on the row (#839), it does not', opts, async t => {
+  for (const [flag, scopeNote, expected] of [['true', null, 36], ['true', 'Earlier continuous cover can shorten it.', 0], ['false', null, 0]]) {
     const w = await world(t, { env: { REVIEWED_TERMS_ENABLED: flag } });
     await w.services.fssHandoffs.link({ householdId: w.a.household, holdingId: w.holding.id, productId: 'prod_x', versionId: 'ver_x', matchedBy: 'uin', confidence: 'high' });
     await new ReviewedTermsRepository(w.db, { clock: () => new Date(NOW) }).importBatch({
       rows: [{
-        id: 'rpt-1', fss_version_id: 'ver_x', document_sha256: hex('a'), fact_key: 'waiting_ped', value_json: { days: 1095 }, headline: true, conditions: [], exceptions: [], scope_note: null,
+        id: 'rpt-1', fss_version_id: 'ver_x', document_sha256: hex('a'), fact_key: 'waiting_ped', value_json: { days: 1095 }, headline: true, conditions: [], exceptions: [], scope_note: scopeNote,
         page_number: 3, page_sha256: hex('b'), quote: 'synthetic quote for a waiting period of 36 months', quote2: null, review_hash: hex('c'), reviewed_by: 'owner', reviewed_at: NOW,
         import_batch: 'synthetic-batch', superseded_at: null, created_at: NOW,
       }], batch: 'synthetic-batch',
@@ -263,9 +263,11 @@ test('with REVIEWED_TERMS_ENABLED on and a matching link a reviewed waiting_ped 
     await w.record(true);
     const out = await w.scenarioFor();
     assert.equal(out.ready, true, JSON.stringify(out.missing));
-    assert.equal(out.scenario.covers[0].pedWaitMonths, expected, `flag ${flag}`);
-    assert.equal(out.provenance[`${w.holding.id}.pedWaitMonths`], flag === 'true' ? 'reviewed' : 'default');
-    if (flag === 'true') assert.equal(out.scenario.covers[0].terms.some(term => term.topic === 'ped_wait'), true);
+    assert.equal(out.scenario.covers[0].pedWaitMonths, expected, `flag ${flag}, note ${scopeNote}`);
+    assert.equal(out.provenance[`${w.holding.id}.pedWaitMonths`], expected === 36 ? 'reviewed' : 'default');
+    assert.equal(out.scenario.covers[0].terms.some(term => term.topic === 'ped_wait'), expected === 36);
+    // A zero that nobody stated is listed as unknown, never passed on as a known wait.
+    assert.equal(out.unknown.some(item => item.field === 'pedWaitMonths' && item.reason === 'not_known'), expected === 0);
   }
 });
 
