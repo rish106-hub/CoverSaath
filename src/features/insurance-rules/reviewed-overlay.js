@@ -10,6 +10,7 @@
 //   unchecked insurer fact (ida_wording, extracted_unverified)  replaced by the reviewed fact
 //   an already reviewed fact (collate)                          kept
 //   no fact                                                     reviewed fact added
+// A reviewed row with a scope note is never served, whatever facts exist (#839).
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { equalityKey } from '../policy-facts/fact-equality.js';
 import { valuesIn } from '../policy-facts/normalisers.js';
@@ -34,6 +35,9 @@ function withPrintedUnit(entry, value, quote) {
   }
   return spellings.size === 1 ? { ...value, original: [...spellings.values()][0] } : value;
 }
+
+// Blank text is no note, as in checked-terms-loader.js. Any other value that is not text is unreadable and counts as a note.
+const hasScopeNote = row => (typeof row.scope_note === 'string' ? row.scope_note.trim() !== '' : row.scope_note != null);
 
 function reviewedFactOf(row, holdingId) {
   const entry = getPolicyFactKey(row.fact_key);
@@ -61,6 +65,8 @@ export function overlayReviewedTerms({ facts, reviewed, holdingId, conflictKeys 
   const places = new Map();
   for (const row of Array.isArray(reviewed) ? reviewed : []) {
     if (row?.headline !== true || row.superseded_at != null || blocked.has(row.fact_key)) continue;
+    // The note can hold a limit (an accident exemption, credit for earlier cover) and no answer built from these facts prints it, so the term is not served without it.
+    if (hasScopeNote(row)) continue;
     const built = reviewedFactOf(row, holdingId);
     if (!built) continue;
     const existing = merged.filter(fact => fact.holdingId === holdingId && fact.factKey === row.fact_key);

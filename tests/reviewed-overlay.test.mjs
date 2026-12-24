@@ -225,6 +225,30 @@ test('(i) a non-headline row is never served and (j) a superseded row is never s
   }
 });
 
+test('(l) a reviewed wait with a scope note is never served, and one with no note or a blank note still is (#839)', async () => {
+  const question = 'How long is the waiting period for pre-existing diseases?';
+  const wait = scopeNote => reviewedRow({ fact_key: 'waiting_ped', value_json: { days: 1095 }, quote: 'Pre-existing diseases are covered after 36 months of continuous coverage.', scope_note: scopeNote });
+  const off = await createReviewedChat({ rows: [], reviewed: [wait(null)], flag: null }).ask(question);
+  assert.equal(JSON.stringify(off).includes('1095 days'), false);
+  for (const note of ['Earlier continuous cover can shorten it.', '  Not for accident claims. ', '-']) {
+    assert.deepEqual(await createReviewedChat({ rows: [], reviewed: [wait(note)] }).ask(question), off, note);
+  }
+  for (const note of [null, undefined, '', ' \n\t ']) {
+    const { answer } = await createReviewedChat({ rows: [], reviewed: [wait(note)] }).ask(question);
+    assert.match(JSON.stringify(answer), /1095 days/, JSON.stringify(note));
+    assert.equal(JSON.stringify(answer).includes(INSURER_REVIEWED_LABEL), true);
+  }
+});
+
+test('(m) a noted reviewed row leaves the existing facts as they are and does not stop another row', () => {
+  const existing = [fact('waiting_ped', { days: 730 }, { sourceTier: 'ida_wording' })];
+  const noted = reviewedRow({ id: 'rpt_noted', fact_key: 'waiting_ped', value_json: { days: 1095 }, scope_note: 'Not for accident claims.' });
+  assert.deepEqual(overlay(existing, [noted]).facts, existing);
+  assert.equal(overlay(existing, [noted]).places.size, 0);
+  assert.deepEqual(overlay([], [noted, reviewedRow({ scope_note: null })]).facts.map(item => item.factKey), ['maternity_covered']);
+  assert.deepEqual(overlay([], [reviewedRow({ scope_note: { text: 'unreadable' } })]).facts, []);
+});
+
 test('(k) a non-owner member gets no reviewed facts and no repository call', async () => {
   const chat = createReviewedChat({ rows: [], mayReadFacts: false });
   const { answer } = await chat.ask();
