@@ -2229,7 +2229,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !claimLead && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
                 ? await (stage('model'), answerFromBundle({
                   env, gateway, authorize: chatAuthorizer({ householdId, adultId: principal.adultId }), loadKnownIdentifiers, onEvent, householdId, context, intent,
-                  questionTexts: { raw: rawMessage, asked, canonical: route?.canonical || null, decline: declineMessage, earlier: history.filter(turn => turn.role === 'user').map(turn => turn.text) },
+                  questionTexts: { raw: rawMessage, asked, canonical: route?.canonical || null, decline: declineMessage, earlier: history.filter(turn => turn.role === 'user').flatMap(turn => [turn.text, withRelationWords(resolveMembers(turn.text, members).tokenised)]) },
                   askedKeys: primaryKeys, namedKeys: topicGroups.flatMap(group => group.keys), droppedKeys: context.droppedKeys, holdingTags, passageCount: modelPassages.length, yesNoAsk: verdictAsk || limitYesNoAsk,
                   beyondFacts: Boolean(beyondFacts || overCap || caseQuestion || memoryAnswer !== null), memberNamed: resolved.hits.length > 0 || resolved.ambiguous, membersLoaded,
                   startedAt, deadlineAt: state.deadlineAt, reserves: { answerCallMs: WORDING_WAIT_RESERVE_MS, codeMs: MODEL_ANSWER_RESERVE_MS }, signal,

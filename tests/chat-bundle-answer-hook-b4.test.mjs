@@ -22,13 +22,13 @@ const BARE = { linked: false, ownClauses: [] };
 const pickOf = lines => () => ({ status: 'extracted_unverified', lines });
 const firstItem = payload => pickOf(payload.items.slice(0, 1).map(item => ({ item: item.item_id, connective: null })))();
 
-async function ask(question, { flag = true, canonical = null, pick = firstItem, onBundle = null, facts = FACTS, exchanges = [], ...options } = {}) {
+async function ask(question, { flag = true, canonical = null, pick = firstItem, onBundle = null, facts = FACTS, exchanges = [], usage = { inputTokens: 10, outputTokens: 5 }, ...options } = {}) {
   const calls = []; const events = []; const prompts = [];
   const agent = settings => ({ async generate(request) {
     if (/chat_answer_bundle/.test(request.prompt)) {
       calls.push('bundle'); prompts.push(request.prompt);
       onBundle?.();
-      return { output: pick(parseRenderedReference(request.prompt).payload), totalUsage: { inputTokens: 10, outputTokens: 5 } };
+      return { output: pick(parseRenderedReference(request.prompt).payload), totalUsage: usage };
     }
     if (canonical && /canonical_question/.test(String(settings.instructions))) {
       return { output: { status: 'extracted_unverified', intent: 'coverage_question', canonical_question: canonical, sources: ['own_facts'] }, totalUsage: { inputTokens: 1, outputTokens: 1 } };
@@ -99,11 +99,12 @@ test('flag on, refused pick: one bundle call, then one answer call, and today\'s
   }
 });
 
-test('flag on, refused pick: its tokens join the turn', async () => {
-  const refused = await ask(Q, { ...BARE, pick: () => ({ status: 'unknown', lines: [] }) });
+test('flag on, refused pick: its tokens and cost join the turn', async () => {
+  const refused = await ask(Q, { ...BARE, usage: { inputTokens: 1_600, outputTokens: 400 }, pick: () => ({ status: 'unknown', lines: [] }) });
   const off = await ask(Q, { ...BARE, flag: false });
-  assert.equal(refused.exchanges[0].assistant.tokensIn, off.exchanges[0].assistant.tokensIn + 10);
-  assert.equal(refused.exchanges[0].assistant.tokensOut, off.exchanges[0].assistant.tokensOut + 5);
+  assert.equal(refused.exchanges[0].assistant.tokensIn, off.exchanges[0].assistant.tokensIn + 1_600);
+  assert.equal(refused.exchanges[0].assistant.tokensOut, off.exchanges[0].assistant.tokensOut + 400);
+  assert.ok(refused.exchanges[0].assistant.costPaise > off.exchanges[0].assistant.costPaise, 'the refused call is paid for in the turn cost');
 });
 
 test('flag on, provider error: today\'s answer', async () => {
@@ -143,12 +144,13 @@ test('consent replaced by another grant while the bundle call runs: the pick is 
   assert.equal(on.text, (await ask(Q, { flag: false })).text);
 });
 
-test('every decline still fires before the hook, also when the question asks a servable fact too', async () => {
+test('declines (personal data, scope, medical, policy number, claim decision) still fire before the hook, also when the question asks a servable fact too', async () => {
   for (const [kind, question] of [
     ['personal data', 'What is my Aadhaar number?'], ['personal data', 'What is my Aadhaar number and my room rent limit?'],
     ['scope', 'Who won the cricket match yesterday?'], ['scope', 'Which insurer is the best?'],
     ['medical', 'Should I take insulin?'], ['medical', 'Should I take insulin and what is my room rent limit?'],
-    ['schedule', 'What is my policy number?'], ['schedule', 'What is my policy number and room rent limit?'],
+    ['policy number', 'What is my policy number?'], ['policy number', 'What is my policy number and room rent limit?'],
+    ['claim decision', 'Will my claim be approved?'], ['claim decision', 'Will my claim be approved and what is my room rent limit?'],
   ]) {
     const on = await ask(question); const off = await ask(question, { flag: false });
     assert.ok(!on.calls.includes('bundle'), `${kind}: ${question}`);
@@ -174,6 +176,8 @@ test('questions the bundle must not answer: today\'s answer and no bundle call',
     ['What is the cashless process?', CASHLESS],
     // A row that was read but not served.
     ['What is my co-payment?', [...COPAY, { ...quoted('deductible', money(500000)), scopeKey: 'base' }]],
+    // The same key read twice: once for the whole policy (served) and once for a part of it (not served).
+    [Q, [...ROOM, { ...quoted('room_rent_limit', money(900000)), scopeKey: 'base' }]],
     // Readings that cannot be right.
     ['What is my co-payment?', [quoted('copay_percent', { bp: 50000 })]], [Q, [quoted('room_rent_limit', money(0))]],
   ]) {
@@ -182,6 +186,32 @@ test('questions the bundle must not answer: today\'s answer and no bundle call',
     assert.deepEqual(on.calls, off.calls, question);
     assert.equal(on.text, off.text, question);
   }
+});
+
+test('a saved member named in an earlier turn: today\'s answer and no bundle call', async () => {
+  for (const [name, bundled] of [['my mother', false], ['Sunita', false], ['my policy period', true]]) {
+    const options = { ...BARE, family: true, facts: COPAY, ...earlier(`Tell me about cover for ${name}`) };
+    const on = await ask('What is the co-payment?', options); const off = await ask('What is the co-payment?', { ...options, flag: false });
+    assert.equal(on.calls.includes('bundle'), bundled, name);
+    if (!bundled) assert.equal(on.text, off.text, name);
+  }
+});
+
+test('a row read but not served in one of two policies: today\'s answer', async () => {
+  for (const [name, second] of [['scoped', [{ ...quoted('room_rent_limit', money(900000)), scopeKey: 'base' }]], ['scoped beside a served one', [...ROOM, { ...quoted('sub_limit', money(900000)), scopeKey: 'base' }]]]) {
+    const options = { ...BARE, holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': ROOM, 'h-2': second } };
+    const on = await ask(Q, options); const off = await ask(Q, { ...options, flag: false });
+    assert.ok(!on.calls.includes('bundle'), name);
+    assert.equal(on.outcome, 'conflict', name);
+    assert.equal(on.text, off.text, name);
+  }
+});
+
+test('a non-owner member: no fact and no bundle call', async () => {
+  const on = await ask(Q, { mayReadFacts: false }); const off = await ask(Q, { mayReadFacts: false, flag: false });
+  assert.ok(!on.calls.includes('bundle'));
+  assert.equal(on.text, off.text);
+  assert.doesNotMatch(on.text, /INR 5,000/);
 });
 
 test('a scoped row of an unrelated topic does not stop a served answer', async () => {
