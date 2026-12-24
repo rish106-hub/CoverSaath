@@ -1,6 +1,6 @@
 #!/bin/bash
-# Shared host-side deploy logic, sourced by host-deploy.sh, rollback.sh and flag.sh. It runs on the API host.
-# All host steps live here so a later automatic deploy can reuse them. Sourcing runs nothing.
+# Shared deploy logic, sourced on the API host by host-deploy.sh, rollback.sh, flag.sh and auto-deploy.sh, and on a
+# laptop by deploy.sh for the CI check. Host steps and that check live here so there is one copy. Sourcing runs nothing.
 set -euo pipefail
 
 APP_DIR=${APP_DIR:-/opt/coversaath}
@@ -11,8 +11,12 @@ IMAGE=coversaath-api
 SCANNER_IMAGE=coversaath-clamd
 MARKER=$APP_DIR/deploy-unverified
 DEPLOYED_SHA_FILE=$APP_DIR/DEPLOYED_SHA
+# Commits that must never be deployed automatically again: they failed, or a person rolled away from them.
+FAILED_FILE=${FAILED_FILE:-$APP_DIR/auto-deploy.failed}
+# Not overridable: this is the repository whose CI verdict is trusted.
+REPO=rish106-hub/CoverSaath
 
-HOST_SCRIPTS=(start.sh migrate.sh connect-db.sh local-db.sh smoke.sh set-razorpay-webhook-secret.sh frontend.sh deploy-lib.sh host-deploy.sh rollback.sh flag.sh)
+HOST_SCRIPTS=(start.sh migrate.sh connect-db.sh local-db.sh smoke.sh set-razorpay-webhook-secret.sh frontend.sh deploy-lib.sh host-deploy.sh rollback.sh flag.sh auto-deploy.sh)
 HOST_FILES=(app.env init-db.mjs frontend.Dockerfile)
 
 CURRENT_PHASE=""
@@ -226,8 +230,70 @@ pick_rollback_tag() {
   echo "$tag"
 }
 
+append_line() {
+  printf '%s\n' "$2" >> "$1"
+}
+
+# Only a full commit id is recorded, once. The redirect sits inside append_line so a dry run does not perform it.
+mark_failed_sha() {
+  local sha=$1 LC_ALL=C
+  [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 1
+  if [ -f "$FAILED_FILE" ] && grep -qxF "$sha" "$FAILED_FILE"; then
+    return 0
+  fi
+  run append_line "$FAILED_FILE" "$sha"
+}
+
+# Prints green, red, pending, none or invalid for one commit from a saved GitHub workflow-runs answer. Only the newest
+# push run on main of this repository's ci.yml counts, so a fork, a pull request or an older green run cannot vouch.
+ci_verdict() {
+  local verdict
+  verdict=$(jq -r --arg sha "$2" --arg repo "$REPO" '
+    if (.workflow_runs | type) != "array" then error("no runs list") else . end
+    | [.workflow_runs[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main"
+        and .path == ".github/workflows/ci.yml" and .repository.full_name == $repo
+        and .head_repository.full_name == $repo)]
+    | if length == 0 then "none"
+      else max_by(.id)
+        | if .status != "completed" then "pending" elif .conclusion == "success" then "green" else "red" end
+      end' "$1" 2>/dev/null) || verdict=invalid
+  # jq exits 0 and prints nothing for an empty file, so only the known words pass.
+  case $verdict in
+    green | red | pending | none) echo "$verdict" ;;
+    *) echo invalid ;;
+  esac
+}
+
+# Asks GitHub for the CI result of one commit. Always prints one word and returns 0:
+# green | red | pending | none | invalid | rate-limited | unreachable. Anything but green means "do not deploy".
+# The body is a subshell so that its clean-up trap cannot replace the caller's EXIT trap.
+ci_state() (
+  sha=$1
+  { command -v jq && command -v curl; } >/dev/null 2>&1 || { echo unreachable; exit 0; }
+  answer=$(mktemp "${TMPDIR:-/tmp}/cs-ci.XXXXXX") || { echo unreachable; exit 0; }
+  trap 'rm -f "$answer"' EXIT
+  # No -L: a redirect is not an answer about this repository.
+  status=$(curl -sS --proto '=https' --max-time 20 --max-filesize 5000000 -o "$answer" -w '%{http_code}' \
+    -H 'User-Agent: coversaath-auto-deploy' -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
+    "https://api.github.com/repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&branch=main&per_page=20" \
+    2>/dev/null) || status=failed
+  case $status in
+    200) ci_verdict "$answer" "$sha" ;;
+    403 | 429) echo rate-limited ;;
+    *) echo unreachable ;;
+  esac
+  exit 0
+)
+
 # Never touches the database: applied migrations stay.
 do_rollback() {
+  # Recorded before the version file is rewritten, so the next automatic deploy does not put this commit back.
+  # A failed record (full disk) is reported but never stops the rollback itself.
+  local leaving=""
+  [ -f "$DEPLOYED_SHA_FILE" ] && leaving=$(cat "$DEPLOYED_SHA_FILE")
+  if [ -n "$leaving" ]; then
+    mark_failed_sha "$leaving" || echo "Could not record the rolled back commit in $FAILED_FILE." >&2
+  fi
   # An API image from before the split has no scanner tag and starts its own clamd.
   if docker image inspect "$SCANNER_IMAGE:$1" >/dev/null 2>&1; then
     run docker tag "$SCANNER_IMAGE:$1" "$SCANNER_IMAGE:latest"

@@ -59,6 +59,29 @@ case "$*" in
 esac
 `;
 
+// Answers the CI question for whatever commit the URL names. Logged apart from calls.log, so ssh order rows stay exact.
+const CURL_STUB = `#!/bin/bash
+url="" out=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac
+  shift
+done
+printf '%s\\n' "$url" >> "$STUB_LOG.curl"
+[ -z "\${STUB_CURL_EXIT:-}" ] || exit "$STUB_CURL_EXIT"
+sha="\${url#*head_sha=}"; sha="\${sha%%&*}"
+repo='{"full_name":"rish106-hub/CoverSaath"}'
+run='{"id":1,"head_sha":"'$sha'","event":"push","head_branch":"main","path":".github/workflows/ci.yml","repository":'$repo',"head_repository":'$repo
+case "\${STUB_CI:-green}" in
+  green) runs="$run"',"status":"completed","conclusion":"success"}' ;;
+  red) runs="$run"',"status":"completed","conclusion":"failure"}' ;;
+  cancelled) runs="$run"',"status":"completed","conclusion":"cancelled"}' ;;
+  pending) runs="$run"',"status":"in_progress","conclusion":null}' ;;
+  none) runs="" ;;
+esac
+printf '{"workflow_runs":[%s]}' "$runs" > "$out"
+printf '%s' "\${STUB_CI_STATUS:-200}"
+`;
+
 function writeScript(file, body) {
   writeFileSync(file, body);
   chmodSync(file, 0o755);
@@ -75,6 +98,7 @@ function makeStubs() {
   writeScript(path.join(bin, 'id'), '#!/bin/bash\necho 0\n');
   writeScript(path.join(bin, 'docker'), DOCKER_STUB);
   writeScript(path.join(bin, 'ssh'), SSH_STUB);
+  writeScript(path.join(bin, 'curl'), CURL_STUB);
   writeScript(path.join(bin, 'flock'), '#!/bin/bash\nexit "${STUB_FLOCK_EXIT:-0}"\n');
   writeScript(
     path.join(bin, 'systemctl'),
@@ -86,6 +110,8 @@ function makeStubs() {
   delete env.DRY_RUN;
   delete env.DEPLOY_HOST;
   delete env.DEPLOY_LOCK_HELD;
+  delete env.DEPLOY_WITHOUT_GREEN_CI;
+  delete env.FAILED_FILE;
   return { dir, env, log };
 }
 
@@ -690,7 +716,9 @@ test('F3 a dry run prints every host phase in order and calls neither ssh nor do
     assert.match(result.stdout, /^\+ git archive --format=tar\.gz HEAD \| ssh /m);
     assert.match(result.stdout, /^\+ ssh -n .*host-deploy\.sh/m);
     assert.deepEqual([...result.stdout.matchAll(/^== (\w+)$/gm)].map((match) => match[1]), PHASES);
+    assert.match(result.stdout, new RegExp(`^\\+ check that CI is green for ${box.git('rev-parse', 'HEAD')}$`, 'm'));
     assert.deepEqual(calls(box), []);
+    assert.deepEqual(curlCalls(box), []);
   } finally {
     cleanup(box);
   }
@@ -726,6 +754,84 @@ test('F5 a host status 3 is passed on with the rollback command', async () => {
   }
 });
 
+// --- the CI check before a manual deploy ------------------------------------------------------------------------------
+
+const curlCalls = (box) => (existsSync(`${box.log}.curl`) ? readFileSync(`${box.log}.curl`, 'utf8').split('\n').filter(Boolean) : []);
+
+const refusal = (state, short) =>
+  `Refusing to deploy: CI is ${state} for ${short}. Wait for a green run on main, or set DEPLOY_WITHOUT_GREEN_CI=1 in an emergency.`;
+
+test('F6 a green commit ships after one CI question for its full sha', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy();
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(calls(box).some((line) => line.includes('host-deploy.sh')));
+    assert.deepEqual(curlCalls(box), [
+      'https://api.github.com/repos/rish106-hub/CoverSaath/actions/workflows/ci.yml/runs'
+        + `?head_sha=${box.git('rev-parse', 'HEAD')}&event=push&branch=main&per_page=20`,
+    ]);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F7 anything but a green run is refused without a connection', async () => {
+  const cases = [
+    [{ STUB_CI: 'red' }, 'red'],
+    [{ STUB_CI: 'cancelled' }, 'red'],
+    [{ STUB_CI: 'pending' }, 'pending'],
+    [{ STUB_CI: 'none' }, 'none'],
+    [{ STUB_CI_STATUS: '403' }, 'rate-limited'],
+    [{ STUB_CURL_EXIT: '6' }, 'unreachable'],
+    [{ DEPLOY_WITHOUT_GREEN_CI: 'true', STUB_CI: 'red' }, 'red'],
+  ];
+  for (const [extraEnv, state] of cases) {
+    const box = makeRepo();
+    try {
+      const result = await box.deploy(extraEnv);
+      assert.equal(result.code, 1, state);
+      assert.ok(result.stderr.includes(refusal(state, box.git('rev-parse', '--short', 'HEAD'))), result.stderr);
+      assert.deepEqual(calls(box), []);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('F8 without jq the CI state is unreachable and nothing ships', async () => {
+  const box = makeRepo();
+  try {
+    // A PATH holding only what the script needs, so a system jq cannot be found.
+    const tools = path.join(box.dir, 'no-jq');
+    mkdirSync(tools);
+    for (const tool of ['bash', 'git', 'dirname', 'mktemp', 'rm', 'date']) {
+      const real = execFileSync('bash', ['-c', 'command -v "$1"', '_', tool], { encoding: 'utf8' }).trim();
+      writeScript(path.join(tools, tool), `#!/bin/sh\nexec "${real}" "$@"\n`);
+    }
+    for (const stub of ['ssh', 'curl']) copyFileSync(path.join(box.dir, 'bin', stub), path.join(tools, stub));
+    const result = await box.deploy({ PATH: tools });
+    assert.equal(result.code, 1);
+    assert.ok(result.stderr.includes(refusal('unreachable', box.git('rev-parse', '--short', 'HEAD'))), result.stderr);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F9 the exact override ships a red commit with a warning', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy({ STUB_CI: 'red', DEPLOY_WITHOUT_GREEN_CI: '1' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stderr.includes(`WARNING: deploying ${box.git('rev-parse', '--short', 'HEAD')} although CI is red.`), result.stderr);
+    assert.equal(curlCalls(box).length, 1);
+    assert.ok(calls(box).some((line) => line.includes('host-deploy.sh')));
+  } finally {
+    cleanup(box);
+  }
+});
+
 // --- shipping list and lint ------------------------------------------------------------------------------------------
 
 test('I1 the files the deploy installs exist and match the runbook tar line', () => {
@@ -742,6 +848,6 @@ const hasShellcheck = (process.env.PATH ?? '').split(':').some((dir) => existsSy
 
 // Often skipped on a laptop. CI runners have shellcheck, and any change under ops/ or docker/ runs the full suite there.
 test('L1 shellcheck passes on the deploy, start and scanner scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
-  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh', 'start.sh', '../../docker/clamd-entrypoint.sh'];
+  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh', 'auto-deploy.sh', 'start.sh', '../../docker/clamd-entrypoint.sh'];
   await run('shellcheck', ['-S', 'warning', '-x', ...scripts], { cwd: OPS });
 });

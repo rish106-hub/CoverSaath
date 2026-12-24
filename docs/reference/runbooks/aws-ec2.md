@@ -29,6 +29,8 @@ bash ops/aws/deploy.sh
 DRY_RUN=1 bash ops/aws/deploy.sh     # prints every step, connects to nothing
 ```
 
+It deploys only a commit with a green CI push run on `main`; anything else is refused before the host is contacted (a run cancelled by a newer push counts as red, so deploy the newer commit). In an emergency `DEPLOY_WITHOUT_GREEN_CI=1 bash ops/aws/deploy.sh` overrides this with a warning.
+
 It ships the committed `HEAD` to the host and runs the phases build, install, migrate, switch, start, smoke and prune there, then prints a timing table. A failure before the `switch` phase leaves production on the old image. A failure in switch, start or smoke prints the rollback command. A failed prune means the deploy is live and only old images were left behind.
 
 ### Roll back
@@ -38,6 +40,32 @@ ssh coversaath-syd sudo /opt/coversaath/rollback.sh
 ```
 
 Rollback puts the previous image back and runs the smoke test. The scanner image is rolled back with the API image. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
+
+### Automatic deploy
+
+On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. It ships code dark: it never changes flags or secrets. A batch that holds a migration is never deployed automatically; use `deploy.sh`, which also means "deploy now".
+
+Turn on (once), on the host after a deploy has installed the scripts:
+
+```sh
+sudo install -m 644 /opt/coversaath/src/ops/aws/auto-deploy.service /opt/coversaath/src/ops/aws/auto-deploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now auto-deploy.timer
+```
+
+- Turn off: `sudo touch /etc/coversaath/auto-deploy.off`. On again: `sudo rm /etc/coversaath/auto-deploy.off`.
+- Last decision: `sudo journalctl -u auto-deploy.service -n 20 --no-pager`. Next run: `systemctl list-timers auto-deploy.timer`.
+- Roll back: `rollback.sh` as above. That commit is then never deployed automatically again, but a newer commit on `main` is, so touch the kill switch until the fix is merged.
+
+Interval: the `OnCalendar=` line of `/etc/systemd/system/auto-deploy.timer`, then `sudo systemctl daemon-reload && sudo systemctl restart auto-deploy.timer`.
+
+| Every | `OnCalendar=` |
+| --- | --- |
+| 30 min | `*:0/30` |
+| 1 h | `hourly` |
+| 2 h (now) | `0/2:00` |
+| 5 h | `0/5:00` |
+| 10 h | `0/10:00` |
+| daily at day end | `23:30 Asia/Kolkata` |
 
 ### Turn a feature flag on or off
 
@@ -53,7 +81,7 @@ Use this only if `deploy.sh` itself is broken. From the repository root on a lap
 
 ```sh
 git archive --format=tar.gz HEAD | ssh coversaath-syd 'sudo mkdir -p /opt/coversaath/src && sudo tar -xzf - -C /opt/coversaath/src'
-COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh migrate.sh connect-db.sh local-db.sh init-db.mjs smoke.sh set-razorpay-webhook-secret.sh frontend.sh frontend.Dockerfile coversaath.service deploy-lib.sh host-deploy.sh rollback.sh flag.sh \
+COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh migrate.sh connect-db.sh local-db.sh init-db.mjs smoke.sh set-razorpay-webhook-secret.sh frontend.sh frontend.Dockerfile coversaath.service deploy-lib.sh host-deploy.sh rollback.sh flag.sh auto-deploy.sh \
   | ssh coversaath-syd 'cd /tmp && tar -xzf - && sudo install -m 755 *.sh /opt/coversaath/ && sudo install -m 644 app.env init-db.mjs frontend.Dockerfile /opt/coversaath/ \
      && sudo install -m 644 coversaath.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable coversaath.service'
 ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build --target scanner -t coversaath-clamd . && sudo docker build -t coversaath-api . && sudo /opt/coversaath/migrate.sh && sudo /opt/coversaath/start.sh && sudo /opt/coversaath/smoke.sh'

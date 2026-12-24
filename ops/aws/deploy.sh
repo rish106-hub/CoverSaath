@@ -1,11 +1,11 @@
 #!/bin/bash
 # One-command production deploy, run on a laptop: bash ops/aws/deploy.sh (DRY_RUN=1 only prints).
 # It ships the committed HEAD of a clean checkout to the API host and runs host-deploy.sh there, so that nobody types
-# the deploy steps by hand.
+# the deploy steps by hand. A commit without a green CI run on main is refused.
 set -euo pipefail
 
 if [ "$#" != 0 ]; then
-  echo "usage: bash ops/aws/deploy.sh   (env: DRY_RUN=1, DEPLOY_HOST)" >&2
+  echo "usage: bash ops/aws/deploy.sh   (env: DRY_RUN=1, DEPLOY_HOST, DEPLOY_WITHOUT_GREEN_CI=1)" >&2
   exit 2
 fi
 host=${DEPLOY_HOST:-coversaath-syd}
@@ -17,6 +17,8 @@ refuse() {
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+# shellcheck source=deploy-lib.sh
+. "$root/ops/aws/deploy-lib.sh"
 changes=$(git status --porcelain)
 [ -z "$changes" ] || refuse "the working tree has uncommitted changes."
 if [ "${DRY_RUN:-}" = 1 ]; then
@@ -31,6 +33,18 @@ short=$(git rev-parse --short HEAD)
 echo "Deploying $short $(git log -1 --format=%s)"
 ahead=$(git rev-list --count HEAD..origin/main)
 [ "$ahead" = 0 ] || echo "Note: origin/main is $ahead commits ahead."
+
+if [ "${DRY_RUN:-}" = 1 ]; then
+  echo "+ check that CI is green for $sha"
+else
+  ci=$(ci_state "$sha")
+  if [ "$ci" != green ]; then
+    # Only the exact value 1 overrides, for an emergency such as GitHub itself being down.
+    [ "${DEPLOY_WITHOUT_GREEN_CI:-}" = 1 ] \
+      || refuse "CI is $ci for $short. Wait for a green run on main, or set DEPLOY_WITHOUT_GREEN_CI=1 in an emergency."
+    echo "WARNING: deploying $short although CI is $ci." >&2
+  fi
+fi
 
 # A fresh directory per deploy, so files deleted in git do not stay on the host.
 in=/opt/coversaath/src.in-$(date -u +%Y%m%d%H%M%S)-$short
