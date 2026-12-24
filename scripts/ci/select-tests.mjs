@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Grades the tests a pull request needs by change type: docs (none), targeted (direct and one-hop importer tests), full (everything).
 // Why: a docs PR should finish in about a minute and a code PR should run only tests its change can break, while
-// high-risk paths (database, security, AI, HTTP, contracts, CI itself) never skip the full suite.
+// high-risk paths (database, security, AI, HTTP, contracts, deploy and image files, CI itself) never skip the full suite.
 // Usage: node scripts/ci/select-tests.mjs <file>... | --base <ref> [--list]
 import fs from 'node:fs';
 import path from 'node:path';
@@ -18,6 +18,9 @@ const FULL_SUITE_PATHS = [
   /^package(-lock)?\.json$/,
   /^\.github\//,
   /^scripts\/ci\//,
+  /^ops\//,
+  /^docker\//,
+  /^Dockerfile$/,
   /^tests\/(helpers|fixtures|support)\//,
 ];
 const NON_CODE_EXTENSION = /\.(txt|png|jpe?g|svg)$/;
