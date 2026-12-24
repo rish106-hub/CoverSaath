@@ -1,5 +1,5 @@
 // Real Docker proof that the scanner container and the API image work apart: the API image reaches clamd on the host's
-// loopback, EICAR is blocked, a code change keeps the scanner image, and Docker restarts a dead clamd. Static and stubbed
+// loopback, EICAR is blocked, a code change keeps the scanner content, and Docker restarts a dead clamd. Static and stubbed
 // tests cannot show any of this. Opt-in because it builds images: CONTAINER_TESTS=1 node --test tests/container-split.test.mjs
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
