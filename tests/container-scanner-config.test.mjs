@@ -40,3 +40,13 @@ test('entrypoint starts clamd and the updater only in clamd mode and lets only t
   // The API never runs as root.
   assert.match(script, /runuser -u node -- node \/app\/src\/server\/server\.js/);
 });
+
+test('Dockerfile copies the application last, so a code change does not rewrite the signature layer', () => {
+  const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+  const chown = dockerfile.indexOf('chown -R clamav:clamav /var/lib/clamav');
+  const signatures = dockerfile.indexOf('freshclam --quiet');
+  const dependencies = dockerfile.indexOf('RUN npm ci --omit=dev');
+  const source = dockerfile.indexOf('COPY src ./src');
+  assert.ok(signatures !== -1 && chown > signatures && dependencies > chown && source > dependencies);
+  assert.doesNotMatch(dockerfile.slice(source), /clamav/);
+});
