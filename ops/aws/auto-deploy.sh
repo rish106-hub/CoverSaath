@@ -40,6 +40,14 @@ repo_git() {
   git --git-dir="$GIT_DIR_PATH" "$@"
 }
 
+# Stops unless one folder is the same in both commits. A git error stops too: it must never be read as "no change".
+# --no-renames so that a file moved out of the folder still counts.
+require_unchanged() {
+  local changes
+  changes=$(repo_git diff --no-renames --name-only "$1" "$2" -- "$3") || stop "$4"
+  [ -z "$changes" ] || stop "$4"
+}
+
 # Fails when the new source cannot be laid out; production is untouched at that point.
 unpack_source() {
   mkdir -m 755 "$1" && repo_git archive "$2" | tar -xf - -C "$1"
@@ -66,6 +74,8 @@ deploy_commit() {
     4) fail "deployed $short, clean-up failed" ;;
     3)
       record_failure "$tip"
+      # The marker is written before `latest` moves, so without it production never changed and there is nothing to undo.
+      [ -s "$MARKER" ] || fail "$short failed before the switch, production unchanged"
       bash "$APP_DIR/rollback.sh" || fail "$short failed and the rollback failed, needs a person now"
       fail "$short failed, rolled back"
       ;;
@@ -77,11 +87,15 @@ deploy_commit() {
 }
 
 main() {
-  local LC_ALL=C deployed="" answer pattern tip short state changes
+  local LC_ALL=C deployed="" answer pattern tip short state tool
   [ "$#" = 0 ] || { echo "usage: sudo auto-deploy.sh   (env: DRY_RUN=1)" >&2; exit 2; }
   require_root
   # Before anything else, so switching automatic deploys off needs neither network nor a healthy host.
   [ ! -e "$KILL_SWITCH" ] || stop "off (kill switch $KILL_SWITCH)"
+  # A missing tool would otherwise look like an everyday "not yet" for ever.
+  for tool in git jq curl tar timeout flock; do
+    command -v "$tool" >/dev/null 2>&1 || fail "missing tool $tool"
+  done
   [ -f "$DEPLOYED_SHA_FILE" ] && deployed=$(cat "$DEPLOYED_SHA_FILE")
   [[ $deployed =~ ^[0-9a-f]{40}$ ]] || stop "deployed version unknown, needs one manual deploy"
 
@@ -127,10 +141,9 @@ main() {
     || stop "main moved during the check, not yet"
   repo_git merge-base --is-ancestor "$deployed" "$tip" 2>/dev/null \
     || stop "deployed version is not behind main, needs a manual deploy"
-  # A git error stops too: it must never be read as "no migrations".
-  changes=$(repo_git diff --name-only "$deployed" "$tip" -- "$MIGRATIONS") \
-    || stop "migration batch, needs a manual deploy"
-  [ -z "$changes" ] || stop "migration batch, needs a manual deploy"
+  require_unchanged "$deployed" "$tip" "$MIGRATIONS" "migration batch, needs a manual deploy"
+  # A deploy replaces the host's scripts and app.env, and a rollback restores images only, so a person ships these.
+  require_unchanged "$deployed" "$tip" ops/aws/ "host scripts changed, needs a manual deploy"
 
   say "deploying ${deployed:0:7} -> $short"
   is_dry_run && return 0

@@ -18,7 +18,7 @@ The project allows only `ap-southeast-2`; any other Region fails at sign-in.
    `aws ec2 create-key-pair --key-name coversaath-syd --key-type ed25519 --query KeyMaterial --output text > ~/.ssh/coversaath-syd.pem && chmod 400 ~/.ssh/coversaath-syd.pem`
 2. Security group in the default VPC: TCP 22 from `$(curl -s https://checkip.amazonaws.com)/32`, TCP 80 and 443 from `0.0.0.0/0`.
 3. Instance: AMI from `/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64`, `t4g.small`, `HttpTokens=required`, 20 GB gp3 `Encrypted=true`, public IP, tag `Name=coversaath-api`.
-4. On the host: `dnf install docker`, enable it, add a 2 GB `/swapfile`.
+4. On the host: `dnf install docker git jq`, enable it, add a 2 GB `/swapfile`.
 
 ## Deploy or update the code
 
@@ -43,7 +43,7 @@ Rollback puts the previous image back and runs the smoke test. The scanner image
 
 ### Automatic deploy
 
-On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. It ships code dark: it never changes flags or secrets. A batch that holds a migration is never deployed automatically; use `deploy.sh`, which also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
+On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. It ships code dark: it never changes flags or secrets. A release that changes `ops/aws/` or holds a migration is never deployed automatically: it waits for a manual `deploy.sh`, and so does everything merged after it. `deploy.sh` also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
 
 Turn on (once), on the host after a deploy has installed the scripts:
 
@@ -52,6 +52,7 @@ sudo install -m 644 /opt/coversaath/src/ops/aws/auto-deploy.service /opt/coversa
 sudo systemctl daemon-reload && sudo systemctl enable --now auto-deploy.timer
 ```
 
+- A commit that failed once is not retried, also when the reason was passing, such as a download error. To allow it again, remove its line from `/opt/coversaath/auto-deploy.failed`, or run `deploy.sh`.
 - Turn off: `sudo touch /etc/coversaath/auto-deploy.off`. On again: `sudo rm /etc/coversaath/auto-deploy.off`.
 - Last decision: `sudo journalctl -u auto-deploy.service -n 20 --no-pager`. Next run: `systemctl list-timers auto-deploy.timer`.
 - Roll back: `rollback.sh` as above. That commit is then never deployed automatically again, but a newer commit on `main` is, so touch the kill switch until the fix is merged.
@@ -66,6 +67,8 @@ Interval: the `OnCalendar=` line of `/etc/systemd/system/auto-deploy.timer`, the
 | 5 h | `0/5:00` |
 | 10 h | `0/10:00` |
 | daily at day end | `23:30 Asia/Kolkata` |
+
+The 5 h and 10 h schedules restart at midnight, so the last gap of the day is 4 h. Times are in the host's time zone (UTC) unless the line names a zone.
 
 ### Turn a feature flag on or off
 

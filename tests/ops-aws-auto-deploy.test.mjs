@@ -18,21 +18,28 @@ const REPO = 'rish106-hub/CoverSaath';
 const REPO_URL = `https://github.com/${REPO}.git`;
 const REAL_GIT = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 
+const MIGRATIONS = path.join('src', 'backend', 'database', 'postgres', 'migrations');
+
 function writeScript(file, body) {
   writeFileSync(file, body);
   chmodSync(file, 0o755);
 }
 
 const STUBS = {
-  id: '#!/bin/bash\necho 0\n',
+  id: '#!/bin/bash\necho "${STUB_UID:-0}"\n',
   flock: '#!/bin/bash\nprintf \'flock\\n\' >> "$STUB_LOG"\nexit "${STUB_FLOCK_EXIT:-0}"\n',
   timeout: '#!/bin/bash\nshift\nexec "$@"\n',
   docker: `#!/bin/bash
 printf 'docker %s\\n' "$*" >> "$STUB_LOG"
-if [ "$1 $2 $3" = "image inspect -f" ]; then cat "$STUB_LABEL"; fi
+# Two images: \`latest\` and the rollback one. Tagging the rollback image as latest moves its label over.
+if [ "$1 $2 $3" = "image inspect -f" ]; then
+  case "$5" in *:latest) cat "$STUB_LABEL.latest" ;; *) cat "$STUB_LABEL" ;; esac
+fi
+case "$1 $2 $3" in "tag coversaath-api:pre-"*" coversaath-api:latest") cp "$STUB_LABEL" "$STUB_LABEL.latest" ;; esac
 `,
   systemctl: '#!/bin/bash\nprintf \'systemctl %s\\n\' "$*" >> "$STUB_LOG"\n',
   curl: `#!/bin/bash
+printf '%s\\n' "$*" >> "$STUB_LOG.curlargs"
 url="" out=""
 while [ "$#" -gt 0 ]; do
   case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac
@@ -49,9 +56,19 @@ args=()
 remote=""
 for a in "$@"; do
   if [ "$a" = "${REPO_URL}" ]; then a="$STUB_ORIGIN"; fi
-  case "$a" in ls-remote|fetch) remote="$a" ;; esac
+  case "$a" in ls-remote|fetch|diff) remote="$a" ;; esac
   args+=("$a")
 done
+if [ "$remote" = diff ]; then
+  printf 'diff %s\\n' "$*" >> "$STUB_LOG.git"
+  if [ -n "\${STUB_DIFF_FAIL:-}" ]; then case "$*" in *"$STUB_DIFF_FAIL"*) exit 128 ;; esac; fi
+fi
+if [ "$remote" = ls-remote ] || [ "$remote" = fetch ]; then
+  fd9=closed
+  if { : >&9; } 2>/dev/null; then fd9=open; fi
+  printf '%s fd9=%s system=%s global=%s prompt=%s\\n' "$remote" "$fd9" "\${GIT_CONFIG_NOSYSTEM:-unset}" \
+    "\${GIT_CONFIG_GLOBAL:-unset}" "\${GIT_TERMINAL_PROMPT:-unset}" >> "$STUB_LOG.git"
+fi
 if [ "$remote" = ls-remote ]; then printf 'ls-remote\\n' >> "$STUB_LOG"; fi
 if [ "$remote" = ls-remote ] && [ -n "\${STUB_LS_REMOTE:-}" ]; then printf '%b\\n' "$STUB_LS_REMOTE"; exit 0; fi
 if [ "$remote" = fetch ] && [ -n "\${STUB_MOVE_MAIN:-}" ]; then "${REAL_GIT}" --git-dir="$STUB_ORIGIN" update-ref refs/heads/main "$STUB_MOVE_MAIN"; fi
@@ -59,11 +76,11 @@ exec "${REAL_GIT}" "\${args[@]}"
 `,
 };
 
-const exitStub = (name, variable) =>
-  `#!/bin/bash\nprintf '${name} %s lock=%s\\n' "$*" "\${DEPLOY_LOCK_HELD:-}" >> "$STUB_LOG"\nexit "\${${variable}:-0}"\n`;
+const exitStub = (name, variable, after) =>
+  `#!/bin/bash\nprintf '${name} %s lock=%s\\n' "$*" "\${DEPLOY_LOCK_HELD:-}" >> "$STUB_LOG"\n${after}\nexit "\${${variable}:-0}"\n`;
 
 // A host one commit behind main: `deployed` is in production, `tip` is what main points at.
-function makeHost({ migration = false } = {}) {
+function makeHost({ migration = false, changed: changedPath = 'change.txt' } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'ops-aws-auto-'));
   const box = {
     dir,
@@ -106,11 +123,13 @@ function makeHost({ migration = false } = {}) {
   box.git = git;
   execFileSync(REAL_GIT, ['init', '--quiet', '--bare', '--initial-branch=main', box.origin], { env: box.env });
   git('init', '--quiet', '--initial-branch=main');
-  writeScript(path.join(box.work, 'ops', 'aws', 'host-deploy.sh'), exitStub('host-deploy.sh', 'STUB_DEPLOY_EXIT'));
+  writeScript(path.join(box.work, 'ops', 'aws', 'host-deploy.sh'), exitStub('host-deploy.sh', 'STUB_DEPLOY_EXIT',
+    // As do_switch does before it moves \`latest\`.
+    '[ -z "${STUB_SWITCHED:-}" ] || echo pre-synthetic > "$APP_DIR/deploy-unverified"'));
   git('add', '.');
   git('commit', '--quiet', '-m', 'synthetic release one');
   box.deployed = git('rev-parse', 'HEAD');
-  const changed = migration ? path.join('src', 'backend', 'database', 'postgres', 'migrations', '001.sql') : 'change.txt';
+  const changed = migration ? path.join(MIGRATIONS, '001.sql') : changedPath;
   mkdirSync(path.join(box.work, path.dirname(changed)), { recursive: true });
   writeFileSync(path.join(box.work, changed), 'synthetic\n');
   git('add', '.');
@@ -120,7 +139,8 @@ function makeHost({ migration = false } = {}) {
 
   // The installed copies: the real script and library beside a stub rollback.sh, as in /opt/coversaath.
   for (const script of ['auto-deploy.sh', 'deploy-lib.sh']) copyFileSync(path.join(OPS, script), path.join(box.app, script));
-  writeScript(path.join(box.app, 'rollback.sh'), exitStub('rollback.sh', 'STUB_ROLLBACK_EXIT'));
+  writeScript(path.join(box.app, 'rollback.sh'), exitStub('rollback.sh', 'STUB_ROLLBACK_EXIT',
+    '[ "${STUB_ROLLBACK_EXIT:-0}" != 0 ] || rm -f "$APP_DIR/deploy-unverified"'));
   writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${box.deployed}\n`);
   answer(box, [ciRun(box.tip)]);
   return box;
@@ -152,7 +172,16 @@ async function exec(script, args, env) {
   }
 }
 
-const tick = (box, extraEnv = {}, args = []) => exec(path.join(box.app, 'auto-deploy.sh'), args, { ...box.env, ...extraEnv });
+// The script has to set the git protections itself, so the ones the fixture uses are taken away. HOME keeps git off the
+// developer's own settings.
+function tickEnv(box, extraEnv) {
+  const env = { ...box.env, HOME: box.dir, XDG_CONFIG_HOME: box.dir, ...extraEnv };
+  for (const name of ['GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'GIT_TERMINAL_PROMPT']) delete env[name];
+  return env;
+}
+
+const tick = (box, extraEnv = {}, args = []) => exec(path.join(box.app, 'auto-deploy.sh'), args, tickEnv(box, extraEnv));
+const logged = (box, kind) => (existsSync(`${box.log}.${kind}`) ? readFileSync(`${box.log}.${kind}`, 'utf8').split('\n').filter(Boolean) : []);
 const calls = (box, name) => readFileSync(box.log, 'utf8').split('\n').filter((line) => line && (!name || line.startsWith(name)));
 const clearCalls = (box) => writeFileSync(box.log, '');
 const decisions = (result) => result.stdout.split('\n').filter((line) => line.startsWith('auto-deploy: ')).map((line) => line.slice(13));
@@ -288,7 +317,7 @@ test('A8 main moving, a rewritten history and a migration batch wait for the nex
 });
 
 test('A9 a failure after the switch is recorded, rolled back once and not retried', () => withHost({}, async (box) => {
-  const result = await tick(box, { STUB_DEPLOY_EXIT: '3' });
+  const result = await tick(box, { STUB_DEPLOY_EXIT: '3', STUB_SWITCHED: '1' });
   assert.equal(result.code, 1);
   assert.deepEqual(decisions(result), [deployingLine(box), `${short(box.tip)} failed, rolled back`]);
   assert.deepEqual(calls(box, 'rollback.sh'), ['rollback.sh  lock=1']);
@@ -303,13 +332,13 @@ test('A9 a failure after the switch is recorded, rolled back once and not retrie
 
 test('A10 a failed rollback asks for a person, and an unwritable record does not stop the rollback', async () => {
   await withHost({}, async (box) => {
-    const result = await tick(box, { STUB_DEPLOY_EXIT: '3', STUB_ROLLBACK_EXIT: '1' });
+    const result = await tick(box, { STUB_DEPLOY_EXIT: '3', STUB_SWITCHED: '1', STUB_ROLLBACK_EXIT: '1' });
     assert.equal(result.code, 1);
     assert.equal(decisions(result).at(-1), `${short(box.tip)} failed and the rollback failed, needs a person now`);
     assert.equal(failedShas(box), `${box.tip}\n`);
   });
   await withHost({}, async (box) => {
-    const result = await tick(box, { STUB_DEPLOY_EXIT: '3', FAILED_FILE: path.join(box.dir, 'absent', 'failed') });
+    const result = await tick(box, { STUB_DEPLOY_EXIT: '3', STUB_SWITCHED: '1', FAILED_FILE: path.join(box.dir, 'absent', 'failed') });
     assert.equal(result.code, 1);
     assert.equal(decisions(result).at(-1), `${short(box.tip)} failed, rolled back`);
     assert.equal(calls(box, 'rollback.sh').length, 1);
@@ -338,6 +367,7 @@ test('A12 a manual rollback records the commit it leaves, so it is not deployed 
   writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${box.tip}\n`);
   writeFileSync(path.join(box.app, 'deploy-unverified'), 'pre-synthetic\n');
   writeFileSync(box.label, `${box.deployed}\n`);
+  writeFileSync(`${box.label}.latest`, `${box.tip}\n`);
   for (const script of ['start.sh', 'smoke.sh']) writeScript(path.join(box.app, script), '#!/bin/bash\n');
   copyFileSync(path.join(OPS, 'rollback.sh'), path.join(box.app, 'rollback.sh'));
 
@@ -397,6 +427,101 @@ test('A15 an unfinished deploy stops every automatic deploy before the network i
 test('A16 a running deploy that holds the marker is reported as running, not as unfinished', () => withHost({}, async (box) => {
   writeFileSync(path.join(box.app, 'deploy-unverified'), 'pre-synthetic\n');
   await assertStops(box, 'another deploy is running', { extraEnv: { STUB_FLOCK_EXIT: '1' }, curls: 0 });
+}));
+
+test('A17 a change to the host scripts waits for a manual deploy', () => withHost(
+  { changed: path.join('ops', 'aws', 'app.env') },
+  (box) => assertStops(box, 'host scripts changed, needs a manual deploy'),
+));
+
+// Commits a file, pushes it and makes that commit the one in production.
+function deployCommit(box, file) {
+  mkdirSync(path.join(box.work, path.dirname(file)), { recursive: true });
+  writeFileSync(path.join(box.work, file), 'synthetic\n');
+  box.git('add', '.');
+  box.git('commit', '--quiet', '-m', 'synthetic deployed');
+  writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${box.git('rev-parse', 'HEAD')}\n`);
+}
+
+test('A18 a file renamed out of the migrations folder stops', () => withHost({}, async (box) => {
+  const file = path.join(MIGRATIONS, '001.sql');
+  deployCommit(box, file);
+  box.git('mv', file, 'moved.sql');
+  box.git('commit', '--quiet', '-m', 'synthetic move');
+  box.git('push', '--quiet', box.origin, 'main');
+  answer(box, [ciRun(box.git('rev-parse', 'HEAD'))]);
+  await assertStops(box, 'migration batch, needs a manual deploy');
+  for (const line of logged(box, 'git').filter((each) => each.startsWith('diff '))) assert.match(line, / --no-renames /);
+}));
+
+test('A19 a git error on either folder check stops', async () => {
+  const cases = [
+    ['migrations', 'migration batch, needs a manual deploy'],
+    ['ops/aws', 'host scripts changed, needs a manual deploy'],
+  ];
+  for (const [folder, line] of cases) await withHost({}, (box) => assertStops(box, line, { extraEnv: { STUB_DIFF_FAIL: folder } }));
+});
+
+test('A20 a deployed commit that is known but not behind main stops', () => withHost({}, async (box) => {
+  box.git('checkout', '--quiet', '-b', 'side', box.deployed);
+  box.git('commit', '--quiet', '--allow-empty', '-m', 'synthetic side');
+  box.git('push', '--quiet', box.origin, 'side');
+  const bare = path.join(box.app, 'repo.git');
+  box.git('init', '--quiet', '--bare', bare);
+  box.git(`--git-dir=${bare}`, 'fetch', '--quiet', box.origin, 'side');
+  writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${box.git('rev-parse', 'side')}\n`);
+  await assertStops(box, 'deployed version is not behind main, needs a manual deploy');
+}));
+
+test('A21 status 3 without a marker records the commit and rolls nothing back', () => withHost({}, async (box) => {
+  const result = await tick(box, { STUB_DEPLOY_EXIT: '3' });
+  assert.equal(result.code, 1);
+  assert.equal(decisions(result).at(-1), `${short(box.tip)} failed before the switch, production unchanged`);
+  assert.deepEqual(calls(box, 'rollback.sh'), []);
+  assert.equal(failedShas(box), `${box.tip}\n`);
+}));
+
+test('A22 a missing tool fails the run', () => withHost({}, async (box) => {
+  // A PATH holding only what the script needs, so a system jq cannot be found.
+  const tools = path.join(box.dir, 'no-jq');
+  mkdirSync(tools);
+  for (const tool of ['bash', 'dirname', 'tar', 'id', 'git', 'curl', 'timeout', 'flock']) {
+    const real = execFileSync('bash', ['-c', 'command -v "$1"', '_', tool], { env: box.env, encoding: 'utf8' }).trim();
+    writeScript(path.join(tools, tool), `#!/bin/sh\nexec "${real}" "$@"\n`);
+  }
+  const result = await tick(box, { PATH: tools });
+  assert.equal(result.code, 1, result.stderr);
+  assert.deepEqual(decisions(result), ['missing tool jq']);
+  assert.deepEqual(calls(box), []);
+}));
+
+test('A23 the newest run decides whatever order GitHub lists them in', async () => {
+  const runs = (sha) => [ciRun(sha, { id: 11, conclusion: 'failure' }), ciRun(sha, { id: 10 })];
+  for (const order of [(list) => list, (list) => list.reverse()]) {
+    await withHost({}, async (box) => {
+      answer(box, order(runs(box.tip)));
+      await assertStops(box, `CI red for ${short(box.tip)}, not yet`);
+    });
+  }
+});
+
+test('A24 the request is https only, follows no redirect, and git runs locked down', () => withHost({}, async (box) => {
+  const result = await tick(box);
+  assert.equal(result.code, 0, result.stderr);
+  const [args] = logged(box, 'curlargs');
+  assert.match(args, /--proto =https /);
+  assert.doesNotMatch(args, /(^| )(-[a-zA-Z]*L[a-zA-Z]*|--location)( |$)/);
+  const remote = logged(box, 'git').filter((line) => !line.startsWith('diff '));
+  assert.equal(remote.length, 2);
+  for (const line of remote) assert.match(line, / system=1 global=\/dev\/null prompt=0$/);
+  // A background git gc started by the fetch must not keep the deploy lock.
+  assert.match(remote[1], /^fetch fd9=closed /);
+}));
+
+test('A25 a user other than root is refused before any network call', () => withHost({}, async (box) => {
+  const result = await tick(box, { STUB_UID: '1000' });
+  assert.equal(result.code, 1);
+  assert.deepEqual(calls(box), []);
 }));
 
 test('U1 the units run every two hours and no deploy script installs or enables them', () => {

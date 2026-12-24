@@ -141,6 +141,11 @@ do_switch() {
   record_deployed_sha
 }
 
+# The commit an image was built from, or nothing. Never fails.
+image_revision() {
+  docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$1" 2>/dev/null || true
+}
+
 # An image built by hand has no revision label. The file is then removed: an unknown version must not look known.
 record_deployed_sha() {
   local label LC_ALL=C
@@ -148,7 +153,7 @@ record_deployed_sha() {
     echo "+ write $DEPLOYED_SHA_FILE"
     return 0
   fi
-  label=$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "$IMAGE:latest") || label=""
+  label=$(image_revision "$IMAGE:latest")
   if [[ $label =~ ^[0-9a-f]{40}$ ]]; then
     write_line "$DEPLOYED_SHA_FILE" "$label"
   else
@@ -287,11 +292,13 @@ ci_state() (
 
 # Never touches the database: applied migrations stay.
 do_rollback() {
-  # Recorded before the version file is rewritten, so the next automatic deploy does not put this commit back.
-  # A failed record (full disk) is reported but never stops the rollback itself.
-  local leaving=""
-  [ -f "$DEPLOYED_SHA_FILE" ] && leaving=$(cat "$DEPLOYED_SHA_FILE")
-  if [ -n "$leaving" ]; then
+  # The commit being left is recorded so the next automatic deploy does not put it back. It is read from the images,
+  # before any tag moves: the version file can be behind `latest` after a cut, and a repeated rollback must not record
+  # the good commit it already restored. A failed record (full disk) is reported but never stops the rollback itself.
+  local leaving target LC_ALL=C
+  leaving=$(image_revision "$IMAGE:latest")
+  target=$(image_revision "$IMAGE:$1")
+  if [[ $leaving =~ ^[0-9a-f]{40}$ ]] && [ "$leaving" != "$target" ]; then
     mark_failed_sha "$leaving" || echo "Could not record the rolled back commit in $FAILED_FILE." >&2
   fi
   # An API image from before the split has no scanner tag and starts its own clamd.

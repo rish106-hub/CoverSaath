@@ -651,6 +651,40 @@ test('G8 a failed restart prints how to restore the secrets file', async () => {
   }
 });
 
+// --- what a rollback records -----------------------------------------------------------------------------------------
+
+const failedShas = (box) => {
+  const file = path.join(box.app, 'auto-deploy.failed');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+};
+
+test('R7 a rollback run again after a failed start does not record the good commit', async () => {
+  const box = makeHost();
+  try {
+    assert.equal((await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' } })).code, 3);
+    assert.equal((await rollback(box, [], { STUB_START_EXIT: '1' })).code, 1);
+    const again = await rollback(box);
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(failedShas(box), `${NEW_SHA}\n`);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('R8 a rollback after a cut before the version file was written records the bad commit', async () => {
+  const box = makeHost();
+  try {
+    assert.equal((await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' } })).code, 3);
+    // As left by a cut between tagging \`latest\` and writing the file.
+    writeFileSync(deployedShaFile(box), `${OLD_SHA}\n`);
+    const result = await rollback(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(failedShas(box), `${NEW_SHA}\n`);
+  } finally {
+    cleanup(box);
+  }
+});
+
 // --- laptop side -----------------------------------------------------------------------------------------------------
 
 function makeRepo() {
