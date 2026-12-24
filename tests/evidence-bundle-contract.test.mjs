@@ -283,3 +283,32 @@ test('hostile inputs are refused without throwing', () => {
     assert.ok(Object.isFrozen(outcome));
   }
 });
+
+test('further accept and reject rows for verdict, slot state, computed inputs and unreadable input', () => {
+  const sure = input();
+  const verdict = derived('code_verdict', [sure.id], 'user_confirmed', { value: { kind: 'verdict', v: 'partly_covered' } });
+  assertOk(bundleOf([sure, verdict]));
+  assertErrors(bundleOf([item({ slot: 'irdai_rules', sourceKind: 'irdai_rule', holdingId: null, trust: 'regulator_standard' })]),
+    ['SOURCE_PROVENANCE_MISMATCH']);
+
+  const slot = state => bundleOf([], { slots: { household: state } });
+  assertErrors(slot({ status: 'ok', reason: null, items: [] }), ['BAD_SLOT_STATE']);
+  const held = input({ slot: 'household' });
+  assertErrors(slot({ status: 'ok', reason: 'uncited', items: [held] }), ['BAD_SLOT_STATE']);
+  assertErrors(slot({ status: 'not_configured', reason: null, items: [held] }), ['BAD_SLOT_STATE']);
+
+  const from = (computedFrom, ruleName = 'synthetic_rule') => bundleOf([
+    sure, derived('computed', computedFrom, 'user_confirmed', { provenance: { computedFrom, rule: ruleName } }),
+  ]);
+  const many = Array.from({ length: 51 }, (_, index) => `eb:schedule_facts:${index + 1}`);
+  for (const computedFrom of [[], [sure.id, sure.id], many]) assertErrors(from(computedFrom), ['BAD_PROVENANCE'], `${computedFrom.length}`);
+  assertErrors(from([sure.id], 'x'.repeat(121)), ['BAD_PROVENANCE']);
+  assertErrors(bundleOf([item({ provenance: { source: 's', year: 2101 }, sourceKind: 'household_record' })]), ['BAD_PROVENANCE']);
+
+  const badMembers = bundleOf();
+  badMembers.scope.memberIds = [''];
+  assertErrors(badMembers, ['BAD_SCOPE']);
+  const getter = bundleOf();
+  Object.defineProperty(getter, 'gaps', { enumerable: true, get() { throw new Error('boom'); } });
+  assertErrors(getter, ['UNREADABLE_INPUT']);
+});

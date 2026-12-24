@@ -238,3 +238,18 @@ test('coverage holds counts and closed codes only', () => {
     assert.ok(!text.includes(secret), secret);
   }
 });
+
+test('every claim scenario builds a valid bundle and a two leg route numbers its legs', () => {
+  let twoLegRoutes = 0;
+  for (const scenario of SCENARIOS) {
+    const claimRoute = claimRouteOf(scenario);
+    const bundle = build(ask([]), holdingsOf(scenario), claimRoute);
+    assert.deepEqual(validateEvidenceBundle(bundle), { ok: true, errors: [] }, scenario.id);
+    const routes = itemsOf(bundle, 'insurer_process').filter(item => item.key === 'route');
+    if (claimRoute.result.route.kind !== 'cover_then_balance' || routes.length === 0) continue;
+    twoLegRoutes += 1;
+    assert.deepEqual(routes.map(item => item.conditions), [['leg 1 of 2'], ['leg 2 of 2']], scenario.id);
+    assert.deepEqual(routes.map(item => item.holdingId), claimRoute.result.route.coverIds, scenario.id);
+  }
+  assert.ok(twoLegRoutes > 0, 'no scenario exercised the two leg path');
+});
