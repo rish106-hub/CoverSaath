@@ -12,6 +12,7 @@ import { stripIdentifiers } from '../../features/insurance-rules/identifier-stri
 import { foldIndicDigits } from '../../features/insurance-rules/indic-digits.js';
 import { resolveMembers } from '../../features/household-reasoning/index.js';
 import { asksAboutCover, buildMemberAnswer, classifyMemberQuestion, labelOfRelation, scrubMemberPlaceholders, buildPrintedMembersAnswer } from './member-answer.js';
+import { scopedFactAnswer, scopedFactAsk } from './scoped-fact-answer.js';
 import { mapPrintedRelation } from '../../features/policy-members/relation-map.js';
 import { expandLay } from '../../features/insurance-rules/insurance-synonyms.js';
 import { askTermsOf, clearsRelevanceFloor, contentTerms, expandQuery, residualTerms, selectClauseAnswer, selectTopicAnswers, exclusionWindows, topicPhrase } from '../../features/insurance-rules/clause-answer.js';
@@ -1466,7 +1467,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const memberPlan = memberEligible && holdingMemberRepository && getDeclarations && memoryFacts && !factKeys.some(key => !key.startsWith('waiting_')) ? classifyMemberQuestion(message, resolved, members) : null;
             let earlyContext = null;
             let memberAnswer = null;
-            if (memberPlan !== null) {
+            // EB-A5: a whole-question ask for one printed schedule fact of one member is answered from that member's own policies only. Any failure leaves the slot empty.
+            if (env.CHAT_MEMBER_FACTS_ENABLED === 'true' && memberEligible && membersLoaded && cardInputs && scopedFactAsk(declineMessage) !== null) {
+              try {
+                earlyContext = await gatherContext({ householdId, thread, mayReadFacts });
+                const inputs = await cardInputs.load({ householdId, adultId: principal.adultId, holdingIds: earlyContext.holdingIds });
+                const planTags = await planTagsOfTurn({ householdId, context: earlyContext });
+                memberAnswer = scopedFactAnswer({ question: declineMessage, resolved, members: members.map(member => ({ id: member.id, relation: member.relation, name: member.names[0] ?? '' })), inputs, planTags });
+              } catch { memberAnswer = null; }
+            }
+            if (memberAnswer === null && memberPlan !== null) {
               stage('member');
               try {
                 earlyContext = await gatherContext({ householdId, thread, mayReadFacts });
