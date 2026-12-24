@@ -62,6 +62,7 @@ take_lock() {
 phase() {
   local name=$1 started seconds status result=ok
   shift
+  # shellcheck disable=SC2034 # read by host-deploy.sh, which sources this file
   CURRENT_PHASE=$name
   echo "== $name"
   started=$(date +%s)
