@@ -56,7 +56,7 @@ import { insurerFactPlaces } from './fss-reference-facts.js';
 import { isValidContact, pickInsurerContact } from '../../features/chat-answer-guard/insurer-contact.js';
 import { containsContactValue, containsIdentifier, guardAnswerCard } from '../../features/chat-answer-guard/index.js';
 import { ADVICE_PHRASES, OUTCOME_PROMISE_PHRASES, firstMatch } from '../../features/chat-answer-guard/banned-phrases.js';
-import { DEPENDS_CARD_VERDICTS } from '../../features/chat-answer-guard/depends-contact.js';
+import { DEPENDS_CARD_VERDICTS, dependsHoldingId, dependsReasonLine, readDependsContact } from '../../features/chat-answer-guard/depends-contact.js';
 import { OWN_DOCUMENT_CLAIM } from '../../features/chat-answer-guard/own-document-claim.js';
 import { selectDigestLines } from './digest-retrieval.js';
 import { PROVIDER_ERROR_CLASSES, PROVIDER_ERROR_CODES } from '../../features/ai-analysis/provider-error-class.js';
@@ -623,6 +623,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   const clauseVerdictOn = () => env.CHAT_CLAUSE_VERDICT_ENABLED === 'true';
   // dep-contact: the insurer contact card on a Depends answer. Off unless exactly "true"; off, every card is byte-identical to before.
   const dependsContactOn = () => env.CHAT_DEPENDS_CONTACT_ENABLED === 'true' && Boolean(insurerContactLookup);
+  // #842: every Depends answer says why it depends and what settles it, and names the held contact by its label. Off unless exactly "true"; off is byte-identical.
+  const dependsReasonOn = () => env.CHAT_DEPENDS_REASON_ENABLED === 'true';
   // FS1 T4: owner-reviewed insurer terms overlaid on a holding's facts (reviewed-overlay.js). Off unless exactly "true" and both ports exist; off makes no repository call.
   const reviewedTermsOn = () => env.REVIEWED_TERMS_ENABLED === 'true' && Boolean(reviewedTerms) && Boolean(fssLinks);
 
@@ -633,28 +635,35 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
    * the first card stands. The card is rebuilt from the same turn input (buildTurnCardDraft is deterministic; a verdict ask never carries a model
    * headline, so guardTurnAnswer's headline retry never applied) and released only through guardAnswerCard, which attaches the values and the draft.
    */
-  async function dependsContactCard({ householdId, turnInput, contacts, card, holdingIds, question }) {
-    const cited = [...new Set((card.sources ?? []).map(source => source.holdingId).filter(id => typeof id === 'string' && id.length > 0))];
-    const holdingId = cited.length === 1 ? cited[0] : cited.length === 0 && holdingIds.length === 1 ? holdingIds[0] : null;
-    if (holdingId === null || !holdingIds.includes(holdingId)) return null;
-    let timer;
+  async function dependsContactCard({ householdId, turnInput, contacts, card, holdingIds, question, lookup = true, reasonBasis = null }) {
+    const holdingId = lookup ? dependsHoldingId({ sources: card.sources ?? [], holdingIds }) : null;
     let found = null;
-    try {
-      found = await Promise.race([
-        insurerContactLookup.forHolding({ householdId, holdingId }),
-        new Promise(resolve => { timer = setTimeout(() => resolve(null), DEPENDS_CONTACT_BUDGET_MS); }),
-      ]);
-    } catch { found = null; } finally { clearTimeout(timer); }
-    const list = Array.isArray(found?.contacts) ? found.contacts : [];
-    const phone = pickInsurerContact(list.filter(contact => contact?.kind === 'phone'), { use: 'holder' });
-    const email = pickInsurerContact(list.filter(contact => contact?.kind === 'email'), { use: 'holder' });
-    if (!phone && !email) return null;
-    const trusted = { ...contacts, ...(phone ? { [phone.id]: phone } : {}), ...(email ? { [email.id]: email } : {}) };
-    const draft = buildTurnCardDraft(turnInput);
-    const result = guardAnswerCard({ ...draft, mode: 'text', contacts: trusted,
-      dependsContact: { phoneId: phone?.id ?? null, emailId: email?.id ?? null, question, planName: found.planName ?? null } });
-    const added = result.released && result.card.verdict === card.verdict && result.card.actions.some(action => action.kind === 'show_contact' && (action.contactId === phone?.id || action.contactId === email?.id));
-    return added ? { card: result.card, released: true, failedChecks: [] } : null;
+    if (holdingId !== null) {
+      let timer;
+      try {
+        found = await Promise.race([
+          insurerContactLookup.forHolding({ householdId, holdingId }),
+          new Promise(resolve => { timer = setTimeout(() => resolve(null), DEPENDS_CONTACT_BUDGET_MS); }),
+        ]);
+      } catch { found = null; } finally { clearTimeout(timer); }
+    }
+    const held = readDependsContact(found);
+    const build = text => {
+      const result = guardAnswerCard({ ...buildTurnCardDraft({ ...turnInput, text }), mode: 'text', contacts: { ...contacts, ...(held?.contacts ?? {}) },
+        ...(held ? { dependsContact: { phoneId: held.phone?.id ?? null, emailId: held.email?.id ?? null, question, planName: held.planName } } : {}) });
+      const shown = held !== null && (result.card.actions ?? []).some(action => action.kind === 'show_contact' && (action.contactId === held.phone?.id || action.contactId === held.email?.id));
+      return { result, shown, ok: result.released && result.card.verdict === card.verdict };
+    };
+    const plain = held ? build(turnInput.text) : null;
+    const withContact = plain?.ok && plain.shown ? { card: plain.result.card, released: true, failedChecks: [] } : null;
+    if (reasonBasis === null) return withContact;
+    // The line names a contact only when the card really shows it. A line the guard refuses is left out; the answer without it stands.
+    // Taking the line out must give back the released answer exactly (a claim answer keeps its fixed last line after it).
+    const shownIds = new Set((withContact?.card.actions ?? []).map(action => action.contactId));
+    const named = withContact ? { phone: shownIds.has(held.phone?.id) ? held.phone : null, email: shownIds.has(held.email?.id) ? held.email : null } : null;
+    const line = dependsReasonLine({ text: card.answer, basis: reasonBasis, held: named });
+    const reasoned = line ? build(`${turnInput.text}\n\n${line}`) : null;
+    return reasoned?.ok && reasoned.result.card.answer !== card.answer && reasoned.result.card.answer.replace(`\n\n${line}`, () => '') === card.answer ? { card: reasoned.result.card, released: true, failedChecks: [] } : withContact;
   }
   // S3: over-cap bill facts and story-focused retrieval. Off unless exactly 'true'; off is byte-identical to before.
   const caseRetrievalOn = () => env.CHAT_CASE_RETRIEVAL_ENABLED === 'true';
@@ -2549,12 +2558,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
               // dep-contact: a released Depends answer to the owner's yes/no question may also show the insurer's phone and e-mail (and an e-mail draft).
               // The answer text, status and sources never change; with no contact the first card stands.
-              if (!clarifications && dependsContactOn() && mayReadFacts && verdictAsk && guarded.released && DEPENDS_CARD_VERDICTS.includes(guarded.card.verdict)) {
-                const withContact = await dependsContactCard({ householdId, turnInput: guardTurn, contacts: memoryAnswer?.contacts ?? {}, card: guarded.card, holdingIds: context.holdingIds, question: storedMessage });
-                if (withContact) guarded = withContact;
+              // With CHAT_DEPENDS_REASON_ENABLED every released Depends answer, not only a yes/no ask, also gets the reason line.
+              let reasonAdded = false;
+              const dependsReleased = !clarifications && guarded.released && DEPENDS_CARD_VERDICTS.includes(guarded.card.verdict);
+              if (dependsReleased && (dependsReasonOn() || (dependsContactOn() && mayReadFacts && verdictAsk))) {
+                // A model answer, a member answer or a code rule already gives its own reason; only bare printed lines, or none, need the "why" sentence.
+                const ownReason = answerSource === 'model' || memoryAnswer !== null || Boolean(codeVerdict) || Boolean(clauseRule) || Boolean(specLead) || pedLead || Boolean(limitDepends);
+                const reasonBasis = !dependsReasonOn() ? null : ownReason ? 'rule' : (guarded.card.sources ?? []).length > 0 ? 'wording' : 'none';
+                // A dropped clarify step released a newer text than guardTurn holds, so the reason line is added to the released one.
+                const releasedTurn = reasonBasis === null ? guardTurn : { ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null };
+                const withContact = await dependsContactCard({ householdId, turnInput: releasedTurn, contacts: memoryAnswer?.contacts ?? {}, card: guarded.card, holdingIds: context.holdingIds, question: storedMessage,
+                  lookup: dependsContactOn() && mayReadFacts, reasonBasis });
+                if (withContact) { reasonAdded = reasonBasis !== null && withContact.card.answer !== guarded.card.answer; guarded = withContact; }
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead) && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead || reasonAdded) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
