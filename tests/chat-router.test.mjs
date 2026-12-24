@@ -13,6 +13,7 @@ import { planProcedure } from '../src/features/insurance-rules/procedure-plannin
 import { formatFactValue } from '../src/features/insurance-rules/fact-format.js';
 import { eraseMemoryForConsentGrant, eraseMemoryForDocuments, eraseMemoryForHousehold } from '../src/backend/repositories/memory-erasure.js';
 import { createApiServer } from '../src/server/server.js';
+import { CLAIM_HISTORY_ANSWER } from '../src/features/insurance-rules/general-decline.js';
 import { MEDICAL_ADVICE_ANSWER, SCOPE_SENTENCE, historyAnswer, isHistoryQuestion, needsRouter, readRoute } from '../src/features/insurance-rules/chat-router.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { V6_FIELDS } from './support/chat-v6-fields.mjs';
@@ -204,9 +205,9 @@ test('router: a "history" label alone does not serve the earlier-questions list 
   assert.doesNotMatch(answer.answer, /^From this conversation:/);
   assert.doesNotMatch(answer.answer, /what is the room rent limit\?/);
   assert.equal(s.calls.router, 1); // the dg30 question must reach the router, or this row tests nothing
-  // This harness has no insurer hand-off, so a wording question with no matching fact or clause ends at the wording state line
-  // (chat-answer.js WORDING_UNAVAILABLE_TEXT) before any answer-model call. That line, not the history list, proves the history branch was skipped.
-  assert.equal(answer.answer, "I can't reach your insurer's wording for this plan right now.");
+  // A past-claim question gets the general claim-history decline (#852, general-decline.js) before any answer-model call.
+  // That line, not the history list, proves the history branch was skipped.
+  assert.equal(answer.answer, CLAIM_HISTORY_ANSWER);
   assert.equal(s.calls.answer, 1); // only the first, room rent question reached the answer model
 });
 
