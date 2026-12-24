@@ -227,6 +227,8 @@ const BOOL_TOPICS = Object.freeze({
   restoration_available: { topic: 'restoring the sum insured after it is used up', stem: /restor|recharge|reinstat|refill/i },
   cashless_non_network: { topic: 'cashless treatment at non-network hospitals', stem: /cashless/i },
 });
+// #844 T5b: the boolean verdict topics, read by the per-holding verdict in two-policy turns (chat-v1-service.js composePerHoldingVerdict).
+export const BOOL_VERDICT_KEYS = Object.freeze(Object.keys(BOOL_TOPICS));
 // Priority when a day-one question names several waiting periods: the most specific wait that is held answers it.
 const WAIT_PRIORITY = Object.freeze(['waiting_maternity', 'waiting_specific', 'waiting_ped', 'waiting_initial']);
 const WAIT_TOPICS = Object.freeze({
