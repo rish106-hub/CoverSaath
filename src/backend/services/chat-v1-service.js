@@ -29,7 +29,7 @@ import { buildTurnCardDraft, guardTurnAnswer, quoteFrom } from './chat-answer-ca
 import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, IDENTITY_LINE_SHAPE, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insurance-rules/plan-tag.js';
-import { heldCompareNames, mayNameComparedInsurer, namedHolding, unheldComparedInsurers } from '../../features/insurance-rules/named-holding.js';
+import { heldCompareNames, heldCompareText, mayNameComparedInsurer, namedHolding, unheldComparedInsurers } from '../../features/insurance-rules/named-holding.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
@@ -1740,10 +1740,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const gathered = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
             let context = gathered;
             let narrowed = false;
+            let planNames = new Map();
             if (multiPolicyOn() && gathered.mayReadFacts === true && gathered.holdingIds.length >= 2) {
-              let names = new Map();
-              try { names = await insurerWording?.planNamesFor?.({ householdId, holdingIds: gathered.holdingIds }) ?? new Map(); } catch { names = new Map(); }
-              const named = namedHolding({ message: declineAsked, holdingIds: gathered.holdingIds, names });
+              try { planNames = await insurerWording?.planNamesFor?.({ householdId, holdingIds: gathered.holdingIds }) ?? new Map(); } catch { planNames = new Map(); }
+              const named = namedHolding({ message: declineAsked, holdingIds: gathered.holdingIds, names: planNames });
               if (named) {
                 context = narrowContext(gathered, named, await holdingsAwaitingConfirmation(householdId));
                 narrowed = true;
@@ -1759,12 +1759,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // S5a: which decline (if any) produced holdingLines, stored on the assistant turn. Memory, identity and history branches are answers, so they leave it null.
             let declineKind = null;
             let general = null;
+            // #844: a compare of the household's own insurers is not an "other insurer" question. Every other decline is re-run on the
+            // message minus the two names, so lifting this one never lifts another.
+            let heldCompareLift = false;
+            if (multiPolicyOn() && context.mayReadFacts === true && context.holdingIds.length >= 2 && scopeDeclineHere(declineAsked) === 'other_insurer') {
+              const stripped = heldCompareText({ message: declineAsked, names: planNames });
+              // WHY the person's own words too: declineAsked may be the router's rewrite, which can drop a second ask.
+              heldCompareLift = stripped !== null && heldCompareText({ message: declineMessage, names: planNames }) !== null && !isRegistryIdQuestion(stripped) && !claimDecisionDeclines(stripped)
+                && !isPersonalDataQuestion(stripped) && !medicalSmuggled(stripped) && schedulePointerAnswer(stripped) === null && generalDecline(stripped) === null;
+            }
             if (isRegistryIdQuestion(declineAsked)) { holdingLines = [REGISTRY_ID_ANSWER]; declineKind = 'registry_id'; }
             else if (claimDecisionDeclines(declineAsked)) { holdingLines = [CLAIM_DECISION_ANSWER]; declineKind = 'claim_decision'; }
             else if (memoryAnswer !== null) holdingLines = memoryAnswer.lines.map(line => line.text);
             else if (isPersonalDataQuestion(declineAsked)) { holdingLines = [PERSONAL_DATA_ANSWER]; declineKind = 'personal_data'; }
             else if (scopeDeclineHere(declineAsked) === 'medical_advice') { holdingLines = [MEDICAL_ADVICE_ANSWER]; declineKind = 'medical_advice'; }
-            else if (scopeDeclineHere(declineAsked) === 'other_insurer') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'other_insurer'; }
+            else if (scopeDeclineHere(declineAsked) === 'other_insurer' && !heldCompareLift) { holdingLines = [SCOPE_SENTENCE]; declineKind = 'other_insurer'; }
             else if (scopeDeclineHere(declineAsked) === 'product_advice') { holdingLines = [PRODUCT_ADVICE_ANSWER]; declineKind = 'product_advice'; }
             else if (schedulePointerAnswer(declineAsked) !== null) { holdingLines = [schedulePointerAnswer(declineAsked)]; declineKind = 'schedule_pointer'; }
             // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.

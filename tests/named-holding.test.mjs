@@ -2,8 +2,9 @@
 // so most rows prove the cases that must stay un-narrowed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { NAMED_INSURER_PATTERNS, OTHER_INSURER } from '../src/features/insurance-rules/chat-router.js';
-import { namedHolding } from '../src/features/insurance-rules/named-holding.js';
+import { COMPARE_TOPIC_WORDS, heldCompareText, namedHolding } from '../src/features/insurance-rules/named-holding.js';
 
 const HDFC = { productName: 'Zentiva Care Shield', insurerName: 'HDFC ERGO General Insurance Company Limited' };
 const STAR = { productName: 'Morvane Health Plus', insurerName: 'Star Health and Allied Insurance Company Limited' };
@@ -50,4 +51,66 @@ test('stays open when the pack has no insurer name', () => {
 
 test('stays open when only one policy is held', () => {
   assert.equal(resolve('Star Health policy me co-pay hai kya?', new Map([['hold-b', STAR]])), null);
+});
+
+const compared = (message, names = new Map([['hold-a', HDFC], ['hold-b', STAR]])) => heldCompareText({ message, names });
+
+test('lock: the compare topic words are the topic-core words plus ped', () => {
+  const source = readFileSync(new URL('../src/features/insurance-rules/topic-core.js', import.meta.url), 'utf8');
+  const block = source.slice(source.indexOf('const TOPIC_WORDS'), source.indexOf('// Filler:')).replace(/\/\/[^\n]*/g, '');
+  assert.deepEqual([...COMPARE_TOPIC_WORDS], [...block.matchAll(/'([^'\n]+)'/g)].map(match => match[1]).concat('ped'));
+});
+
+const LIFTED = [
+  'Is my Star Health policy better than my HDFC ERGO policy for maternity?',
+  'Compare Star Health and HDFC ERGO maternity cover for me.',
+  'Does my Star Health plan have a shorter PED waiting than my HDFC ERGO plan?',
+  'Does Star Health have a longer PED wait than HDFC ERGO?',
+  'Is Star Health better than HDFC ERGO for cosmetic?',
+  'Compare Star Health and HDFC ERGO cosmetic cover',
+  'Is my Star Health plan better than my HDFC ERGO plan for ayurveda?',
+  'Compare Star Health and HDFC ERGO ayurveda cover for me',
+  'Is Star Health better than HDFC ERGO for homeopathy?',
+  'Compare my Star Health policy and my HDFC ERGO policy homeopathy cover',
+  'Compare Morvane Health Plus with Zentiva Care Shield',
+  'Star Health vs HDFC ERGO for maternity',
+  'Which is better Star Health or HDFC ERGO?',
+  'Star Health or HDFC ERGO which is better',
+  'Star Health ya HDFC ERGO me kaun better hai?',
+];
+for (const message of LIFTED) {
+  test(`compare of held policies: ${message}`, () => {
+    const rest = compared(message);
+    assert.equal(typeof rest, 'string');
+    assert.doesNotMatch(rest, /star health|hdfc ergo|morvane|zentiva/);
+  });
+}
+
+const KEPT = [
+  'Star Health is better, should my mother see a doctor?',
+  'Is Acko better than my Star Health policy?',
+  'Is Niva Bupa better than my Star Health policy?',
+  'Compare my Star Health policy with ICICI Lombard',
+  'Not my Star Health, compare Star Health and HDFC ERGO',
+  'Compare Star Health and Star Health',
+  'Which is better Star Health or HDFC ERGO, also should I stop insulin',
+  'Is Star Health better than HDFC ERGO for maternity, should my mother see a doctor?',
+  'Compare Star Health and HDFC ERGO, what is my PAN number?',
+  'Will Star Health approve my claim compared to HDFC ERGO?',
+  'Is the superstar health plan better than HDFC ERGO?',
+];
+for (const message of KEPT) {
+  test(`not a compare of held policies: ${message}`, () => {
+    assert.equal(compared(message), null);
+  });
+}
+
+test('not a compare of held policies when HDFC ERGO is not held', () => {
+  const CARE = { productName: 'Zentiva Care Shield', insurerName: 'Care Health' };
+  assert.equal(compared('Is Star Health better than HDFC ERGO?', new Map([['hold-a', CARE], ['hold-b', STAR]])), null);
+});
+
+test('not a compare of held policies when two holdings share the named insurer', () => {
+  const names = new Map([['hold-a', { ...STAR, productName: 'Zentiva Care Shield' }], ['hold-b', STAR], ['hold-c', HDFC]]);
+  assert.equal(compared('Compare Star Health and HDFC ERGO', names), null);
 });
