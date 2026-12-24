@@ -8,7 +8,7 @@
 // address rides separately on action.contact.
 // The card goes on a Depends answer: final verdict `depends` or `partly_covered`, both shown with the same Depends lead.
 import { ANSWER_CARD_LIMITS, ANSWER_CARD_VERDICT_LEADS, EMAIL_DRAFT_LIMITS, SHOW_CONTACT_LABELS, validateAnswerCardShape } from '../../contracts/answer-card.js';
-import { isValidContact } from './insurer-contact.js';
+import { isValidContact, pickInsurerContact } from './insurer-contact.js';
 
 // FOR LEGAL REVIEW: every user-visible string of the e-mail draft. Plain words; no promise, no advice, no claim outcome.
 export const DEPENDS_EMAIL_COPY = Object.freeze({
@@ -126,4 +126,53 @@ export function attachDependsContact(card, contacts, dependsContact, { unsafe = 
   if (actions.length === before) return card;
   const next = { ...card, actions };
   return validateAnswerCardShape(next).valid ? next : card;
+}
+
+/**
+ * The one holding a Depends answer is about: the single cited holding, or the only one in scope when nothing is cited. With two candidates, or a
+ * cited holding outside the scope, there is no safe insurer to show, so null.
+ */
+export function dependsHoldingId({ sources = [], holdingIds = [] } = {}) {
+  const cited = [...new Set(sources.map(source => source?.holdingId).filter(id => typeof id === 'string' && id.length > 0))];
+  const candidate = cited.length === 1 ? cited[0] : cited.length === 0 && holdingIds.length === 1 ? holdingIds[0] : null;
+  return holdingIds.includes(candidate) ? candidate : null;
+}
+
+/** The holder phone and e-mail of a contact lookup result, or null when neither is a valid claims or service contact. */
+export function readDependsContact(found) {
+  const list = Array.isArray(found?.contacts) ? found.contacts : [];
+  const [phone, email] = ['phone', 'email'].map(kind => pickInsurerContact(list.filter(contact => contact?.kind === kind), { use: 'holder' }));
+  if (!phone && !email) return null;
+  const contacts = Object.fromEntries([phone, email].filter(Boolean).map(contact => [contact.id, contact]));
+  return { phone, email, contacts, planName: found.planName ?? null };
+}
+
+// FOR LEGAL REVIEW: every user-visible string of the reason line. {A} and {B} are contact labels, never contact values.
+export const DEPENDS_REASON_COPY = Object.freeze({
+  wording: "Why it depends: the printed lines are the plan's general text and do not settle your case on their own.",
+  none: 'Why it depends: I found no printed line that settles this.',
+  settle: 'What settles it: your insurer can confirm whether this applies to you.',
+  one: 'The {A} is shown with this answer.',
+  two: 'The {A} and the {B} are shown with this answer.',
+});
+
+/**
+ * Why the answer depends and what settles it, or null when there is nothing to add. `basis`: 'wording' (printed lines only), 'none' (no line found),
+ * 'rule' (the answer already gives its own reason). An unknown basis is treated as 'rule', so no reason is claimed that code cannot back.
+ */
+export function dependsReasonLine({ text = '', basis = 'wording', held = null } = {}) {
+  const C = DEPENDS_REASON_COPY;
+  const parts = [];
+  if (!text.includes('What settles it:')) {
+    const why = basis === 'wording' ? C.wording : basis === 'none' ? C.none : null;
+    if (why && !text.includes('Why it depends:')) parts.push(why);
+    parts.push(C.settle);
+  }
+  const labels = [held?.phone, held?.email]
+    .filter(contact => isValidContact(contact))
+    .map(contact => SHOW_CONTACT_LABELS[contact.kind][contact.purpose])
+    .filter(Boolean)
+    .map(label => label[0].toLowerCase() + label.slice(1));
+  if (labels.length > 0) parts.push((labels.length === 2 ? C.two : C.one).replace('{A}', labels[0]).replace('{B}', labels[1]));
+  return parts.length > 0 ? parts.join(' ') : null;
 }
