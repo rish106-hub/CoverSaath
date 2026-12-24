@@ -61,7 +61,15 @@ test('flag off or set to anything but "true": the other policy is still read', a
 
 test('flag on: a question naming both policies or no policy keeps both', async () => {
   for (const question of ['Compare ambulance cover across my policies.', 'What is the ambulance limit?', 'Not my Star Health policy, what is the ambulance limit?']) {
-    assert.equal((await ask(BOTH, ON, 'off', question)).answer, (await ask(BOTH, {}, 'off', question)).answer, question);
+    const on = (await ask(BOTH, ON, 'off', question)).answer;
+    const off = (await ask(BOTH, {}, 'off', question)).answer;
+    const quotesOf = answer => new Set(answer.match(/"[^"\n]*"/g) ?? []);
+    if (quotesOf(on).size === 0) { assert.equal(on, off, question); continue; }
+    // With the flag on each quote is tagged with its policy, so the text differs while the quoted wording must not.
+    assert.deepEqual(quotesOf(on), quotesOf(off), question);
+    const names = [HOLDINGS['hold-a'].productName, HOLDINGS['hold-b'].productName];
+    for (const line of on.split('\n').filter(text => text.includes('"'))) assert.ok(names.some(name => line.split('"')[0].includes(name)), `${question}: ${line}`);
+    for (const name of names) assert.ok(on.includes(name), `${question}: ${name}`);
   }
 });
 

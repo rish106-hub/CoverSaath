@@ -407,7 +407,8 @@ const hasTopicWords = (text, hasProcedure) => {
 };
 
 export const insurerQuoteFocus = question => [...contentTerms(question), ...(String(question ?? '').match(/\d+(?:\.\d+)?%?/g) ?? [])];
-export function insurerPassageAnswer(lines, { focus = [], question = '', verdictLead = false, reason = null } = {}) {
+export function insurerPassageAnswer(lines, { focus = [], question = '', verdictLead = false, reason = null, tags = new Map(), byHolding = null } = {}) {
+  if (tags.size >= 2) return taggedPassageAnswer(lines, { focus, question, verdictLead, reason, tags, byHolding });
   const shown = lines.slice(0, 2);
   const ordered = [...shown.filter(item => !item.excluded), ...shown.filter(item => item.excluded)];
   const quotes = ordered.map(item => displayQuote(quoteAround(item.line, focus))).join('\n');
@@ -418,6 +419,37 @@ export function insurerPassageAnswer(lines, { focus = [], question = '', verdict
   // EXCL9: a code-read clause verdict brings its own reason (clause-verdict.js), which replaces the B6 line.
   const polarity = reason ?? (verdictLead ? polarityResult.reason : polarityResult.text);
   return `${polarity ? `${polarity}\n\n` : ''}From the insurer's wording for your plan:\n${quotes}${conflict}\n\n${INSURER_SOURCE_LINE}`;
+}
+
+// FOR LEGAL REVIEW: draft wording, not final. Head and not-found line of an insurer answer that spans two or more policies.
+export const INSURER_MULTI_HEADER = "From the insurers' wording for your plans:";
+export const INSURER_NOT_READ_LINE = tag => `${tag}: I have not read a line on this in the insurer's wording for this policy yet.`;
+// A8 T2 (#844): every quote, conflict and coded exclusion is worked out and labelled per policy, because one policy's term read as the
+// other's is a wrong answer. A conflict therefore never spans policies.
+function taggedPassageAnswer(lines, { focus, question, verdictLead, reason, tags, byHolding }) {
+  // byHolding holds each policy's own search, so one policy's higher-ranked lines cannot crowd the other's out. An empty list is a
+  // real result (not read), never a reason to fall back to the shared lines.
+  const policies = [...tags].map(([holdingId, tag]) => ({ tag, shown: (byHolding?.get(holdingId)
+    ?? lines.filter(item => item.holdingId === holdingId || item.alsoHoldingIds?.includes(holdingId))).slice(0, 2) }));
+  // Matched by text, not only alsoHoldingIds: two single-policy searches return the same printed line separately.
+  const holdersOf = text => policies.filter(policy => policy.shown.some(item => item.line === text)).map(policy => policy.tag).join('; ');
+  const printed = new Set();
+  const body = policies.flatMap(({ tag, shown }) => {
+    if (shown.length === 0) return [INSURER_NOT_READ_LINE(tag)];
+    const ordered = [...shown.filter(item => !item.excluded), ...shown.filter(item => item.excluded)];
+    const quotes = ordered.filter(item => !printed.has(item.line)).map((item) => {
+      printed.add(item.line);
+      return `${holdersOf(item.line)}: ${displayQuote(quoteAround(item.line, focus))}`;
+    });
+    const conflict = shown.some(item => item.excluded) && shown.some(item => !item.excluded);
+    return conflict ? [...quotes, `${tag}: ${BOTH_SIDES_SENTENCE}`] : quotes;
+  });
+  const polarity = reason ?? policies.map(({ tag, shown }) => {
+    const result = polarityLine({ question, lines: shown });
+    const text = verdictLead ? result.reason : result.text;
+    return text ? `${tag}: ${text}` : '';
+  }).filter(Boolean).join('\n');
+  return `${polarity ? `${polarity}\n\n` : ''}${INSURER_MULTI_HEADER}\n${body.join('\n')}\n\n${INSURER_SOURCE_LINE}`;
 }
 
 // The labels of a policy digest line sent to the model. A digest line is a model-written summary of a quote, never the document itself.
@@ -1920,6 +1952,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // a weak own hit (a schedule row that only names the topic) must not hide the wording that answers it (G5). The lines are the model's extra
             // passages in the SAME call (one call per turn), labelled as the insurer's text; with no model they answer only when nothing of the person's own does.
             let insurerLines = [];
+            let insurerLinesByHolding = null;
             let bundleFloor = [];
             let admissionLines = [];
             let admissionFallback = false;
@@ -1973,6 +2006,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const insurerQuestion = generalExclusion ? 'excluded' : retrievalAsked;
               insurerLines = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: insurerQuestion, limit: 3, ...(partFloor && insurerQuestion === retrievalAsked ? { partFloor, askTerms } : {}) });
               bundleFloor = insurerLines;
+              // A8 T2 (#844): the code wording answer quotes each policy from its own search. Model lines and evidence stay on the shared search.
+              if (multiPolicyOn() && perHolding) {
+                insurerLinesByHolding = new Map();
+                for (const holdingId of holdingTags.keys()) {
+                  insurerLinesByHolding.set(holdingId, await insurerWording.linesFor({ householdId, holdingIds: [holdingId], question: insurerQuestion, limit: 3, ...(partFloor && insurerQuestion === retrievalAsked ? { partFloor, askTerms } : {}) }));
+                }
+              }
               const { modelCap, charBudget, minScore } = insurerBudgetFromEnv(env);
               const layTerms = expandLay(insurerQuestion);
               // WHY ranked lines only when own facts do not fully answer (#255 regression; the strict predicate, so room rent and co-pay facets keep them): ranked lines have no floor, so an off-topic question
@@ -2016,7 +2056,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let deterministicBase = deterministicFor({ intent, factKeys, primaryKeys, facts: relevant, conflictKeys, plan, clauses: clauseHits, searchedClauses, awaitingPlan, wordingPending, wordingUnavailable, wordingNotRead, missingTopics, holdingLines, generalWaiting: generalWaitingAsked, insurerSearched, namedKeys, question: asked, topicPhrase: topicPhrase(retrievalAsked) });
             // The own answer, or (nothing of the person's own answers) the insurer's wording as whole sentences.
             const ownEmpty = clauseHits.length === 0 && passages.length === 0;
-            const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk }), usedFacts: [] };
+            const insurerDeterministic = { ...deterministicBase, text: insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, tags: multiPolicyOn() ? holdingTags : new Map(), byHolding: insurerLinesByHolding }), usedFacts: [] };
             // No current chat grant for any ready provider (purpose + recipient + scope) means no model call: the deterministic answer stands (audit F1).
             // Nothing in the wording or the facts speaks to a coverage question: no model call, the fixed unknown answer stands.
             const nothingRelevant = searchedClauses && clauseHits.length === 0 && passages.length === 0 && insurerModelLines.length === 0 && !answersTopic;
@@ -2171,7 +2211,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 let found = [];
                 try { found = await insurerWording.linesFor({ householdId, holdingIds: context.holdingIds, question: 'cashless reimbursement network hospital pre-authorisation claim', limit: 3 }); } catch { found = []; }
                 claimWaitLines = found.filter(item => !item.excluded && !item.addOn && !item.conditional && !item.variantPage && claimRouteLine(String(item.line ?? ''))).slice(0, 1);
-                if (claimWaitLines.length > 0) claimWaitText = insurerPassageAnswer(claimWaitLines, { focus: ['cashless', 'reimbursement'], question: asked, verdictLead: false }).replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE);
+                if (claimWaitLines.length > 0) claimWaitText = insurerPassageAnswer(claimWaitLines, { focus: ['cashless', 'reimbursement'], question: asked, verdictLead: false, tags: multiPolicyOn() ? holdingTags : new Map() }).replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE);
               }
               if (claimWaitText === null) claimWaitText = CLAIM_AFTER_WAIT_NOT_FOUND;
             }
@@ -2242,7 +2282,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // WHY the quote check: a long line cut to the quote limit can lose the very words that say the rule applies or not (a cut before "will not be
               // applicable"). Code then shows nothing it cannot quote whole, and the model answer stays as today.
               if (applySides && applySides.lines.every(item => applySide(quoteAround(item.line, applyFocus).quote) === applySide(item.line))) {
-                text = insurerPassageAnswer(applySides.lines, { focus: applyFocus, question: asked, verdictLead: verdictAsk });
+                text = insurerPassageAnswer(applySides.lines, { focus: applyFocus, question: asked, verdictLead: verdictAsk, tags: multiPolicyOn() ? holdingTags : new Map() });
                 answerSource = 'deterministic'; usedFacts = []; usedChunks = []; showInsurerDeterministic = true; insurerLines = applySides.lines;
               }
               // Model said unknown: the fixed not-found text, built by code from code-owned topic names only (W4). With no insurer line and no partial fact, an own clause hit stays as it is; when the decline shows, no clause is listed as its source. Procedure turns keep the planner text instead.
@@ -2291,12 +2331,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // #393 F3a: listed specific-wait condition.
               const listed = env.CHAT_ADMISSION_FOCUS_ENABLED === 'true' && (declinedAfterUnknown || (!showInsurerDeterministic && usedFacts.length === 0 && clauseHits.length === 0)) && answerSource === 'deterministic' && !codeVerdict && holdingLines.length === 0 && model && factKeys.every(key => key.startsWith('waiting_')) ? listedConditionWait({ question: declineMessage, lines: insurerCodeLines }) : null;
               if (listed) {
-                text = `${listedWaitLead(listed.label)}\n\n${insurerPassageAnswer(listed.lines, { focus: listed.focus, question: asked, verdictLead: verdictAsk })}`; usedFacts = []; declinedAfterUnknown = false;
+                text = `${listedWaitLead(listed.label)}\n\n${insurerPassageAnswer(listed.lines, { focus: listed.focus, question: asked, verdictLead: verdictAsk, tags: multiPolicyOn() ? holdingTags : new Map() })}`; usedFacts = []; declinedAfterUnknown = false;
                 showInsurerDeterministic = true; insurerLines = listed.lines; admissionFallback = true;
               }
               // #393 F3 fallback: the model did not answer an admission question for an unnamed illness; code quotes the in-patient line.
               if (admissionLines.length > 0 && answerSource === 'deterministic' && !codeVerdict && !specLead && holdingLines.length === 0) {
-                text = `${ADMISSION_LEAD}\n\n${insurerPassageAnswer(admissionLines, { focus: [], question: asked, verdictLead: verdictAsk })}`; usedFacts = []; declinedAfterUnknown = false;
+                text = `${ADMISSION_LEAD}\n\n${insurerPassageAnswer(admissionLines, { focus: [], question: asked, verdictLead: verdictAsk, tags: multiPolicyOn() ? holdingTags : new Map() })}`; usedFacts = []; declinedAfterUnknown = false;
                 showInsurerDeterministic = true; insurerLines = admissionLines; admissionFallback = true;
               }
               // #393 F4: an over-cap bill turn the model did not answer keeps the held facts and the insurer's restoration/bonus lines, never the not-found text.
@@ -2327,7 +2367,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (hit) {
                   const shown = marked.filter(item => limitDependsReason([item.line], { topic: 'copay' }).kind === hit.kind).slice(0, 2);
                   limitUnknown = hit; insurerLines = shown; showInsurerDeterministic = true; declinedAfterUnknown = false; usedFacts = [];
-                  text = `${hit.reason}\n\n${insurerPassageAnswer(shown, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: false })}`;
+                  text = `${hit.reason}\n\n${insurerPassageAnswer(shown, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: false, tags: multiPolicyOn() ? holdingTags : new Map() })}`;
                 }
               }
               // I513-Q07-R2: when every co-payment line the answer saw is voluntary/opted/optional AND the household's own schedule facts show no co-payment,
@@ -2504,7 +2544,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (answerSource === 'model') {
                   text = `${clauseHit.reason}\n\n${displayQuote(quoteAround(clauseHit.clause, insurerQuoteFocus(asked)))}${clauseHit.tier === 'ida_wording' ? `\n\n${INSURER_SOURCE_LINE}` : ''}`;
                 } else if (showInsurerDeterministic) {
-                  text = insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, reason: clauseHit.reason });
+                  text = insurerPassageAnswer(insurerLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, reason: clauseHit.reason, tags: multiPolicyOn() ? holdingTags : new Map() });
                 } else text = `${clauseHit.reason}\n\n${text}`;
               }
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
@@ -2645,7 +2685,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 // Topic-equality rule: a floor pass alone is not enough; a line is shown only when its code topic equals the question's.
                 const bLines = bundleFloor.filter(item => sameCodeTopic(item.line, asked)).slice(0, 2);
                 if (bLines.length > 0) {
-                  const bText = insurerPassageAnswer(bLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, reason: verdictAsk ? BUNDLE_UNKNOWN_REASON_VERDICT : BUNDLE_UNKNOWN_REASON });
+                  const bText = insurerPassageAnswer(bLines, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: verdictAsk, reason: verdictAsk ? BUNDLE_UNKNOWN_REASON_VERDICT : BUNDLE_UNKNOWN_REASON, tags: multiPolicyOn() ? holdingTags : new Map() });
                   const bSources = bLines.map(item => ({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}`, holding_id: item.holdingId ?? null }));
                   const bWording = [];
                   for (const item of bLines) bWording.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: `${item.chunkId}|${createHash('sha256').update(item.line).digest('hex').slice(0, 16)}`, text: item.line, tier: 'ida_wording', holdingId: item.holdingId, view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
