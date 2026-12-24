@@ -29,7 +29,7 @@ import { buildTurnCardDraft, guardTurnAnswer, quoteFrom } from './chat-answer-ca
 import { resolveEvidenceSpans } from './evidence-span.js';
 import { CLASH_TAIL, IDENTITY_LINE_SHAPE, memoryIntent, selectMemoryLines } from '../../features/household-memory/index.js';
 import { planTagSuffix, planTagsFor, slotHoldingIds } from '../../features/insurance-rules/plan-tag.js';
-import { namedHolding } from '../../features/insurance-rules/named-holding.js';
+import { heldCompareNames, mayNameComparedInsurer, namedHolding, unheldComparedInsurers } from '../../features/insurance-rules/named-holding.js';
 import { strictMemoryIntent } from '../../features/household-memory/select.js';
 import { MEMBER_RELATIONSHIPS } from '../../contracts/member-relationships.js';
 import { matchQuestion } from '../../features/question-bank/index.js';
@@ -1501,17 +1501,29 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }
             // R3 F1: every decline below reads this copy, where a tokenised name is its relation word again.
             const declineMessage = withRelationWords(message);
+            // A8: every decline below reads scopeDeclineHere, which is today's scopeDecline plus the held-aware insurer check for compare questions.
+            // A compare naming an insurer the household does not hold (Acko, Care Health, ICICI Lombard) gets today's other-insurer decline. It only
+            // adds a decline: whatever scopeDecline returns is kept as it is, so no decline of today's is lifted here (a held insurer's own compare
+            // that today's list declines, such as a Star Health holder's, is T4's change behind CHAT_MULTI_POLICY_ENABLED). An insurer the household
+            // holds never counts as another insurer. comparedHeld stays null (today's result, byte for byte) unless the message is compare-shaped,
+            // names a listed insurer and every holding's insurer name is known.
+            let comparedHeld = null;
+            const scopeDeclineHere = (text) => {
+              const kind = scopeDecline(text);
+              if (kind !== null || comparedHeld === null) return kind;
+              return unheldComparedInsurers({ message: text, held: comparedHeld }).length > 0 ? 'other_insurer' : null;
+            };
             // S2: with the verdict switch on, a claim-shaped question that names a treatment is answered from the policy, so the claim-decision declines below step aside for it.
             // Every other decline still runs first and unchanged. Off, the switch leaves today's chain byte for byte.
             // WHY the whole message with the claim word removed: scopeDecline skips any text that mentions a claim, so "will my diabetes claim be paid lekin should papa take insulin"
             // slipped past it. Without the claim word the same text is judged as the medical question it also is. A clause splitter was rejected: a joiner it does not list
             // ("lekin", "also", "but", "&", a line break) hides the second ask again.
-            const medicalSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); return scopeDecline(stripped) !== null || SAFE_TO_STOP_ASK.test(stripped) || MEDICINE_ASK.test(stripped); };
+            const medicalSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); return scopeDeclineHere(stripped) !== null || SAFE_TO_STOP_ASK.test(stripped) || MEDICINE_ASK.test(stripped); };
             // WHY one question mark at most: scopeDecline exempts any message that mentions a claim, so "will my knee claim be paid? should I take insulin?" would not be seen as
             // medical advice on the whole text. A message that asks a second question keeps today's reply instead of answering one half and skipping the other's decline.
             // WHY it also yields only when no other decline matches: a combined question ("will my cataract claim be paid? show my Aadhaar number") keeps today's reply, so the claim
             // decline can never be lifted off a message that another decline would have to refuse.
-            const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !medicalSmuggled(text) && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDecline(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
+            const claimDecisionDeclines = text => isClaimDecisionQuestion(text) && !(verdictOn() && isCaseQuestion(text) && (text.match(/\?/g) ?? []).length <= 1 && !medicalSmuggled(text) && !isRegistryIdQuestion(text) && !isPersonalDataQuestion(text) && scopeDeclineHere(text) === null && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text));
             stage('declines');
             // Shadow hook (TPR S3 W7): off unless CHAT_RECORD_SHADOW_ENABLED is 'true'; never changes the turn.
             const recordShadow = beginRecordShadow({ env, message: declineMessage });
@@ -1520,10 +1532,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // It runs on the person's own words before the router, and yields to personal-data, scope and schedule declines.
             // A build failure (including the non-owner 404) or no matching line falls through to today's chain.
             const mayReadFacts = await chatRepository.mayReadHoldingFacts({ householdId, adultId: principal.adultId });
+            // A8: names are read only for a compare naming a listed insurer, from every holding of the household (not the thread's one), via the
+            // catalogue pack names (planNamesFor). Any failure, a holding without a pack, or a non-owner leaves comparedHeld null.
+            if (mayReadFacts && mayNameComparedInsurer(declineMessage)) {
+              try {
+                const holdingRows = await database.many('SELECT id FROM policy_holdings WHERE household_id = ? ORDER BY created_at, id LIMIT ?', [householdId, MAX_HOLDINGS + 1]);
+                const holdingIds = holdingRows.map(row => row.id);
+                if (holdingIds.length <= MAX_HOLDINGS) comparedHeld = heldCompareNames({ holdingIds, names: await insurerWording?.planNamesFor?.({ householdId, holdingIds }) ?? new Map() });
+              } catch { comparedHeld = null; }
+            }
             // T3.2: a question about one family member (PED, declared conditions, who is covered) is answered by code from the member table, after every
             // decline above (the same exclusions as memory-first, plus identity and history). It takes the memory-answer slot, so memory-first and the router
             // are skipped and no model runs. Any load or build failure leaves the slot empty and today's chain answers.
-            const memberEligible = mayReadFacts && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage);
+            const memberEligible = mayReadFacts && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDeclineHere(declineMessage) === null && schedulePointerAnswer(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage);
             // R3 F3: a question that names a fact outside the waiting-period family (room rent, sub-limit, ...) is a normal fact question; the member table never answers it.
             const memberPlan = memberEligible && holdingMemberRepository && getDeclarations && memoryFacts && !factKeys.some(key => !key.startsWith('waiting_')) ? classifyMemberQuestion(message, resolved, members) : null;
             let earlyContext = null;
@@ -1559,10 +1580,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // WHY routeSmuggled and not medicalSmuggled: medicalSmuggled also returns true for the product-advice decline, and "Which insurance is better to claim
             // from, office or personal?" is a route question that product advice would otherwise refuse. Every other decline must still be clear (same rule as
             // memberEligible). The raw claim-decision predicate is used, never the S2 lift: an insurer-outcome ask keeps its decline.
-            const routeSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); const kind = scopeDecline(stripped); return (kind !== null && kind !== 'product_advice') || SAFE_TO_STOP_ASK.test(stripped) || ROUTE_MEDICINE_ASK.test(stripped) || ROUTE_TREATMENT_DECISION.test(stripped); };
+            const routeSmuggled = text => { const stripped = text.replace(/\bclaims?\b/gi, ' '); const kind = scopeDeclineHere(stripped); return (kind !== null && kind !== 'product_advice') || SAFE_TO_STOP_ASK.test(stripped) || ROUTE_MEDICINE_ASK.test(stripped) || ROUTE_TREATMENT_DECISION.test(stripped); };
             const claimRouteEligible = text => claimRouteOn(householdId) && mayReadFacts && membersLoaded && procedure === null && isClaimRouteQuestion(text) && !routeSmuggled(text)
               && !isRegistryIdQuestion(text) && !isClaimDecisionQuestion(text) && !isPersonalDataQuestion(text)
-              && (scopeDecline(text) === null || scopeDecline(text) === 'product_advice') && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text);
+              && (scopeDeclineHere(text) === null || scopeDeclineHere(text) === 'product_advice') && schedulePointerAnswer(text) === null && !isIdentityQuestion(text) && !isHistoryQuestion(text);
             if (memoryAnswer === null && (claimRouteInputs || (holdingMemberRepository && getDeclarations)) && claimRouteEligible(declineMessage)) {
               stage('member');
               try {
@@ -1616,7 +1637,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // The flag path needs the strict whole-question matcher to agree with the loose intent: a deny-list veto can never be complete.
             const strictIntent = strictMemoryIntent(message);
             const contactMembersAsked = env.CHAT_CONTACT_MEMBERS_ENABLED === 'true' && Boolean(householdMemory) && strictIntent !== null && strictIntent === memoryIntent(message);
-            const memoryAsked = (memoryOn() || contactMembersAsked) && mayReadFacts && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDecline(declineMessage) === null && schedulePointerAnswer(declineMessage) === null ? memoryIntent(message) : null;
+            const memoryAsked = (memoryOn() || contactMembersAsked) && mayReadFacts && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && scopeDeclineHere(declineMessage) === null && schedulePointerAnswer(declineMessage) === null ? memoryIntent(message) : null;
             if (memoryAsked !== null && memoryAnswer === null) {
               stage('memory');
               let composed = null;
@@ -1636,7 +1657,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             }
             // Only when the free keyword path is unsure (no topic, or not plain ASCII), and never for the fixed registry-id answer.
             let route = null;
-            const routable = memoryAnswer === null && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && schedulePointerAnswer(declineMessage) === null && scopeDecline(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
+            const routable = memoryAnswer === null && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage) && schedulePointerAnswer(declineMessage) === null && scopeDeclineHere(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage) && needsRouter({ message, factKeys, hasProcedure: procedure !== null });
             // Question bank: a common question asked in other words (or Hinglish) gets its plain canonical question from code, so the router model is not called.
             // Same conditions as the router (after every decline, only when the keyword path is unsure), with or without CHAT_ROUTER_ENABLED; a miss leaves the
             // router path unchanged. WHY the canonical may stand in for `asked`: a bank hit accounts for every word of the message (matchQuestion), so the canonical
@@ -1667,7 +1688,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // predicate is re-checked first (same conjunction as `routable`, minus needsRouter) and re-reads the fixed text below; modelRouted stays false.
             if (route === null && !routable && env.CHAT_TYPO_ROUTE_ENABLED === 'true' && env.CHAT_ROUTER_ENABLED === 'true' && mayReadFacts && insurerWording
               && memoryAnswer === null && procedure === null && !isRegistryIdQuestion(declineMessage) && !claimDecisionDeclines(declineMessage) && !isPersonalDataQuestion(declineMessage)
-              && schedulePointerAnswer(declineMessage) === null && scopeDecline(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage)) {
+              && schedulePointerAnswer(declineMessage) === null && scopeDeclineHere(declineMessage) === null && !isIdentityQuestion(declineMessage) && !isHistoryQuestion(declineMessage)) {
               try {
                 const candidates = typoSuspects(message);
                 if (candidates.length > 0) {
@@ -1737,12 +1758,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (claimDecisionDeclines(declineAsked)) { holdingLines = [CLAIM_DECISION_ANSWER]; declineKind = 'claim_decision'; }
             else if (memoryAnswer !== null) holdingLines = memoryAnswer.lines.map(line => line.text);
             else if (isPersonalDataQuestion(declineAsked)) { holdingLines = [PERSONAL_DATA_ANSWER]; declineKind = 'personal_data'; }
-            else if (scopeDecline(declineAsked) === 'medical_advice') { holdingLines = [MEDICAL_ADVICE_ANSWER]; declineKind = 'medical_advice'; }
-            else if (scopeDecline(declineAsked) === 'other_insurer') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'other_insurer'; }
-            else if (scopeDecline(declineAsked) === 'product_advice') { holdingLines = [PRODUCT_ADVICE_ANSWER]; declineKind = 'product_advice'; }
+            else if (scopeDeclineHere(declineAsked) === 'medical_advice') { holdingLines = [MEDICAL_ADVICE_ANSWER]; declineKind = 'medical_advice'; }
+            else if (scopeDeclineHere(declineAsked) === 'other_insurer') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'other_insurer'; }
+            else if (scopeDeclineHere(declineAsked) === 'product_advice') { holdingLines = [PRODUCT_ADVICE_ANSWER]; declineKind = 'product_advice'; }
             else if (schedulePointerAnswer(declineAsked) !== null) { holdingLines = [schedulePointerAnswer(declineAsked)]; declineKind = 'schedule_pointer'; }
             // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
-            else if (scopeDecline(declineAsked) === 'off_topic') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'off_topic'; }
+            else if (scopeDeclineHere(declineAsked) === 'off_topic') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'off_topic'; }
             // A5b (#852): one closed rule for the rest of the out-of-scope asks, run on every turn so the reply is the same whether the model is up, down or unsure.
             // WHY after every decline above and before identity and history: a question those answer keeps its own reply, and the rule's own fail-safes (negation, policy-question phrases) already return null for real policy questions.
             else if ((general = generalDecline(declineAsked) ?? generalDecline(declineMessage)) !== null) { holdingLines = [GENERAL_DECLINE_LINE[GENERAL_DECLINE_TEXT[general.cls]]]; declineKind = general.kind; }
