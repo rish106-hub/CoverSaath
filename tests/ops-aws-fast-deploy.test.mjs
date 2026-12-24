@@ -642,6 +642,8 @@ test('I1 the files the deploy installs exist and match the runbook tar line', ()
 
 const hasShellcheck = (process.env.PATH ?? '').split(':').some((dir) => existsSync(path.join(dir, 'shellcheck')));
 
+// Often skipped on a laptop. CI runners have shellcheck, but a pull request that changes only ops/aws/*.sh selects no tests,
+// so touch this file in the same change to have CI lint the scripts before the merge.
 test('L1 shellcheck passes on the five deploy scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
   const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh'];
   await run('shellcheck', ['-S', 'warning', '-x', ...scripts], { cwd: OPS });
