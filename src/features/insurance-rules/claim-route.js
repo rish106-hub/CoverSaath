@@ -538,12 +538,12 @@ export function routeClaim(scenario, { asOf } = {}) {
     showInputs[key] = [...new Set(refs)];
   };
   // A cut is listed only when it took part: an input that changed nothing must not appear in a trace.
-  const roomRefs = (c) => (payouts.get(c.id).roomDeductionInr <= 0 ? [] : [`covers.${c.id}.roomCapInrPerDay`, 'event.roomRentInrPerDay']);
+  const roomRefs = (c) => (payouts.get(c.id).roomDeductionInr <= 0 ? [] : [`covers.${c.id}.proportionalDeduction`, `covers.${c.id}.roomCapInrPerDay`, 'event.roomRentInrPerDay']);
   const copayRefs = (c) => (c.copayPct === 0 ? [] : [`covers.${c.id}.copayPct`]);
   const deductibleRefs = (c) => (c.deductibleInr === 0 ? [] : [`covers.${c.id}.deductibleInr`]);
   const payRefs = (c) => ['event.billInr', ...roomRefs(c), ...copayRefs(c), ...deductibleRefs(c), `covers.${c.id}.siLeftInr`];
   const legRefs = () => route.legs.flatMap((leg) => payRefs(leg.cover));
-  const bonusRefs = (list) => list.map((c) => `covers.${c.id}.cumulativeBonusInr`);
+  const bonusRefs = (list) => list.flatMap((c) => [`covers.${c.id}.cbOnClaim`, `covers.${c.id}.cumulativeBonusInr`]);
   if (firstLeg) put(`${SHOW_PREFIX[firstLeg.kind]}PaysInr`, route.legs[0].pays, payRefs(firstLeg));
   if (route.kind === 'cover_then_balance') { put('balanceInr', route.legs[1].pays, legRefs()); put('outOfPocketInr', route.oop, legRefs()); }
   else if (route.kind === 'cover' && route.oop > 0) put('outOfPocketInr', route.oop, legRefs());

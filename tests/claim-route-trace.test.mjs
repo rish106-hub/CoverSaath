@@ -163,12 +163,13 @@ test('2c every listed input can change the number', () => {
   const cuts = { roomCapInrPerDay: 5000, proportionalDeduction: true, copayPct: 10, deductibleInr: 1000 };
   const base = tracesOf(scenarioWith(cuts));
   assert.deepEqual(base.inputs.retailPaysInr, [
-    'event.billInr', 'covers.c1.roomCapInrPerDay', 'event.roomRentInrPerDay', 'covers.c1.copayPct', 'covers.c1.deductibleInr', 'covers.c1.siLeftInr',
+    'event.billInr', 'covers.c1.proportionalDeduction', 'covers.c1.roomCapInrPerDay', 'event.roomRentInrPerDay', 'covers.c1.copayPct', 'covers.c1.deductibleInr', 'covers.c1.siLeftInr',
   ]);
-  assert.deepEqual(base.inputs.roomDeductionInr, ['event.billInr', 'covers.c1.roomCapInrPerDay', 'event.roomRentInrPerDay']);
-  assert.deepEqual(base.inputs.copayInr, ['event.billInr', 'covers.c1.roomCapInrPerDay', 'event.roomRentInrPerDay', 'covers.c1.copayPct']);
+  assert.deepEqual(base.inputs.roomDeductionInr, ['event.billInr', 'covers.c1.proportionalDeduction', 'covers.c1.roomCapInrPerDay', 'event.roomRentInrPerDay']);
+  assert.deepEqual(base.inputs.copayInr, ['event.billInr', 'covers.c1.proportionalDeduction', 'covers.c1.roomCapInrPerDay', 'event.roomRentInrPerDay', 'covers.c1.copayPct']);
   const changed = [
     scenarioWith(cuts, { billInr: 200000 }),
+    scenarioWith({ ...cuts, proportionalDeduction: false }),
     scenarioWith({ ...cuts, roomCapInrPerDay: 6000 }),
     scenarioWith(cuts, { roomRentInrPerDay: 8000 }),
     scenarioWith({ ...cuts, copayPct: 20 }),
@@ -196,4 +197,20 @@ test('2e a result the engine did not produce gets no traces', () => {
   const card = buildClaimRouteCard({ result: structuredClone(result), labels: labelsOf(row), wording: wordingOf(row) });
   assert.ok(card.ruleResult.values.length > 0);
   assert.deepEqual(card.ruleResult.traces, []);
+});
+
+test('2c: a room cut names its on/off field, and a bonus names the field that says a claim loses it', () => {
+  let rooms = 0;
+  let bonuses = 0;
+  for (const scenario of SCENARIOS) {
+    const { id: _id, title: _title, expected: _expected, ...input } = structuredClone(scenario);
+    const refs = showInputsOf(routeClaim(input, { asOf: AS_OF }));
+    if (refs.roomDeductionInr) { rooms += 1; assert.ok(refs.roomDeductionInr.some((ref) => ref.endsWith('.proportionalDeduction')), scenario.id); }
+    for (const list of [refs.cbKeptInr, refs.cbAtRiskInr].filter(Boolean)) {
+      bonuses += 1;
+      const covers = (field) => list.filter((ref) => ref.endsWith(field)).length;
+      assert.ok(covers('.cbOnClaim') > 0 && covers('.cbOnClaim') === covers('.cumulativeBonusInr'), scenario.id);
+    }
+  }
+  assert.ok(rooms > 0 && bonuses > 0);
 });
