@@ -1,0 +1,16 @@
+# One automatic deploy check on the API host. Started by auto-deploy.timer; a failed unit means a deploy failed.
+# No deploy installs this unit: turning automatic deploys on is a deliberate step (see the AWS runbook).
+[Unit]
+Description=CoverSaath automatic deploy of CI-green main
+# coversaath.service ends only when the API is ready, so this runs after that.
+After=network-online.target docker.service coversaath.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/coversaath/auto-deploy.sh
+# docker build looks for its config there.
+Environment=HOME=/root
+TimeoutStartSec=1800
+Nice=10

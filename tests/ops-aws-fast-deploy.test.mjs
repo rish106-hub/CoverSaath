@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
+  symlinkSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -55,8 +56,61 @@ printf 'ssh %s\\n' "$*" >> "$STUB_LOG"
 case "$*" in
   *"-O exit"*) exit 0 ;;
   *host-deploy.sh*) exit "\${STUB_SSH_EXIT:-0}" ;;
-  *) cat > /dev/null ;;
+  *)
+    cat > "$STUB_LOG.archive"
+    [ -z "\${STUB_UPLOAD_ERR:-}" ] || echo "$STUB_UPLOAD_ERR" >&2
+    exit "\${STUB_UPLOAD_EXIT:-0}" ;;
 esac
+`;
+
+// Answers the CI question for whatever commit the URL names. Logged apart from calls.log, so ssh order rows stay exact.
+const CURL_STUB = `#!/bin/bash
+url="" out=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac
+  shift
+done
+printf '%s\\n' "$url" >> "$STUB_LOG.curl"
+[ -z "\${STUB_CURL_EXIT:-}" ] || exit "$STUB_CURL_EXIT"
+# The job list is asked by run id, so the commit of the runs question is kept for it.
+case "$url" in
+  */jobs*)
+    sha="$(cat "$STUB_LOG.sha")"
+    jobs='{"name":"verify","head_sha":"'$sha'","conclusion":"success"}'
+    [ -n "\${STUB_NO_SHARDS:-}" ] || jobs="$jobs"',{"name":"tests (1/1)","head_sha":"'$sha'","conclusion":"success"}'
+    count=2; [ -z "\${STUB_NO_SHARDS:-}" ] || count=1
+    printf '{"total_count":%s,"jobs":[%s]}' "$count" "$jobs" > "$out"
+    printf '200'
+    exit 0 ;;
+esac
+sha="\${url#*head_sha=}"; sha="\${sha%%&*}"
+printf '%s' "$sha" > "$STUB_LOG.sha"
+repo='{"full_name":"rish106-hub/CoverSaath"}'
+run='{"id":1,"head_sha":"'$sha'","event":"push","head_branch":"main","path":".github/workflows/ci.yml","repository":'$repo',"head_repository":'$repo
+case "\${STUB_CI:-green}" in
+  green) runs="$run"',"status":"completed","conclusion":"success"}' ;;
+  red) runs="$run"',"status":"completed","conclusion":"failure"}' ;;
+  cancelled) runs="$run"',"status":"completed","conclusion":"cancelled"}' ;;
+  pending) runs="$run"',"status":"in_progress","conclusion":null}' ;;
+  none) runs="" ;;
+esac
+printf '{"workflow_runs":[%s]}' "$runs" > "$out"
+printf '%s' "\${STUB_CI_STATUS:-200}"
+`;
+
+// Stands in for systemd: logs its arguments and runs the command with the given settings, output appended to the log.
+const SYSTEMD_RUN_STUB = `#!/bin/bash
+printf '%s\\n' "$*" >> "$STUB_LOG.systemd"
+log="" settings=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --property=StandardOutput=append:*) log="\${1#*append:}" ;;
+    --setenv=*) settings+=("\${1#--setenv=}") ;;
+    /bin/bash) shift; break ;;
+  esac
+  shift
+done
+env "\${settings[@]}" bash "$@" >> "$log" 2>&1
 `;
 
 function writeScript(file, body) {
@@ -75,6 +129,8 @@ function makeStubs() {
   writeScript(path.join(bin, 'id'), '#!/bin/bash\necho 0\n');
   writeScript(path.join(bin, 'docker'), DOCKER_STUB);
   writeScript(path.join(bin, 'ssh'), SSH_STUB);
+  writeScript(path.join(bin, 'curl'), CURL_STUB);
+  writeScript(path.join(bin, 'systemd-run'), SYSTEMD_RUN_STUB);
   writeScript(path.join(bin, 'flock'), '#!/bin/bash\nexit "${STUB_FLOCK_EXIT:-0}"\n');
   writeScript(
     path.join(bin, 'systemctl'),
@@ -86,6 +142,10 @@ function makeStubs() {
   delete env.DRY_RUN;
   delete env.DEPLOY_HOST;
   delete env.DEPLOY_LOCK_HELD;
+  delete env.DEPLOY_LOG;
+  delete env.DETACHED;
+  delete env.DEPLOY_WITHOUT_GREEN_CI;
+  delete env.FAILED_FILE;
   return { dir, env, log };
 }
 
@@ -130,6 +190,8 @@ function makeHost({ oldLabel = OLD_SHA } = {}) {
     APP_DIR: box.app,
     UNIT_DIR: path.join(box.dir, 'units'),
     LOCK_FILE: path.join(box.dir, 'deploy.lock'),
+    // Rows about the deploy itself run as if already inside the unit; the detach rows clear this.
+    DETACHED: '1',
     STUB_STATE: box.state,
   });
   return box;
@@ -625,6 +687,233 @@ test('G8 a failed restart prints how to restore the secrets file', async () => {
   }
 });
 
+// --- what a rollback records -----------------------------------------------------------------------------------------
+
+const failedShas = (box) => {
+  const file = path.join(box.app, 'auto-deploy.failed');
+  return existsSync(file) ? readFileSync(file, 'utf8') : '';
+};
+
+test('R7 a rollback run again after a failed start does not record the good commit', async () => {
+  const box = makeHost();
+  try {
+    assert.equal((await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' } })).code, 3);
+    assert.equal((await rollback(box, [], { STUB_START_EXIT: '1' })).code, 1);
+    const again = await rollback(box);
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(failedShas(box), `${NEW_SHA}\n`);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('R8 a rollback after a cut before the version file was written records the bad commit', async () => {
+  const box = makeHost();
+  try {
+    assert.equal((await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' } })).code, 3);
+    // As left by a cut between tagging \`latest\` and writing the file.
+    writeFileSync(deployedShaFile(box), `${OLD_SHA}\n`);
+    const result = await rollback(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(failedShas(box), `${NEW_SHA}\n`);
+  } finally {
+    cleanup(box);
+  }
+});
+
+// --- surviving a lost connection -------------------------------------------------------------------------------------
+
+const systemdCalls = (box) => (existsSync(`${box.log}.systemd`) ? readFileSync(`${box.log}.systemd`, 'utf8').split('\n').filter(Boolean) : []);
+const logDir = (box) => path.join(box.app, 'deploy-logs');
+const lastLog = (box) => path.join(box.app, 'last-deploy.log');
+const ATTACHED = { DETACHED: '' };
+
+test('D1 a deploy runs as a systemd unit, and its output and log reach the caller', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box, { extraEnv: ATTACHED });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^Deployed bbbbbbb\.$/m);
+    const [unit, ...more] = systemdCalls(box);
+    assert.deepEqual(more, []);
+    assert.match(unit, /^--quiet --collect --wait --unit=coversaath-deploy-\d{14}-\d+ /);
+    assert.match(unit, / --setenv=HOME=\/root --setenv=DETACHED=1 --setenv=DEPLOY_LOG=\S+\.log \/bin\/bash /);
+    assert.ok(unit.endsWith(`/ops/aws/host-deploy.sh ${result.incoming} ${NEW_SHA}`), unit);
+    // The lost-connection message of deploy.sh tells people to look for this as the last line.
+    assert.equal(readFileSync(lastLog(box), 'utf8').trimEnd().split('\n').at(-1), 'Deployed bbbbbbb.');
+    assert.equal(statSync(logDir(box)).mode & 0o777, 0o750);
+    assert.equal(statSync(lastLog(box)).mode & 0o777, 0o640);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D2 the exit status of the unit reaches the caller', async () => {
+  const box = makeHost();
+  try {
+    const failed = await hostDeploy(box, { extraEnv: { ...ATTACHED, STUB_SMOKE_EXIT: '1' } });
+    assert.equal(failed.code, 3);
+    assert.match(failed.stdout, /Roll back: sudo /);
+    const rolled = await rollback(box, [], ATTACHED);
+    assert.equal(rolled.code, 0, rolled.stderr);
+    assert.match(rolled.stdout, /^Rolled back to coversaath-api:pre-/m);
+    assert.match(systemdCalls(box).at(-1), /\/ops\/aws\/rollback\.sh$/);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D3 a refused second run passes 75 on and leaves the running log link', async () => {
+  const box = makeHost();
+  try {
+    symlinkSync('the-running-one.log', lastLog(box));
+    const result = await hostDeploy(box, { extraEnv: { ...ATTACHED, STUB_FLOCK_EXIT: '1' } });
+    assert.equal(result.code, 75);
+    assert.equal(readlinkSync(lastLog(box)), 'the-running-one.log');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D4 a dry run, a run inside the unit and the automatic deploy are not detached again', async () => {
+  for (const extraEnv of [{ ...ATTACHED, DRY_RUN: '1' }, { DETACHED: '1' }, { ...ATTACHED, DEPLOY_LOCK_HELD: '1' }]) {
+    const box = makeHost();
+    try {
+      assert.equal((await hostDeploy(box, { extraEnv })).code, 0);
+      assert.deepEqual(systemdCalls(box), []);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('D5 only the newest ten logs are kept', async () => {
+  const box = makeHost();
+  try {
+    mkdirSync(logDir(box));
+    const old = Array.from({ length: 12 }, (_, index) => `202001${String(index + 1).padStart(2, '0')}000000-1.log`);
+    for (const name of old) writeFileSync(path.join(logDir(box), name), 'old\n');
+    assert.equal((await hostDeploy(box, { extraEnv: ATTACHED })).code, 0);
+    const kept = readdirSync(logDir(box)).sort();
+    assert.equal(kept.length, 10);
+    assert.deepEqual(kept.slice(0, 9), old.slice(3));
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D6 a lost connection tells the person where to see how the deploy ended', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy({ STUB_SSH_EXIT: '255' });
+    assert.equal(result.code, 255);
+    assert.ok(result.stderr.endsWith([
+      'Lost the connection. If the deploy had started, it keeps running on the host.',
+      'See how it ended: ssh coversaath-syd sudo tail -n 40 /opt/coversaath/last-deploy.log',
+      `It worked when the last line is: Deployed ${box.git('rev-parse', 'HEAD').slice(0, 7)}.`,
+      '',
+    ].join('\n')), result.stderr);
+  } finally {
+    cleanup(box);
+  }
+});
+
+// --- saying why and sending less --------------------------------------------------------------------------------------
+
+const lastLine = (text) => text.trimEnd().split('\n').at(-1);
+const shippedFiles = (box) => execFileSync('tar', ['-tzf', `${box.log}.archive`], { encoding: 'utf8' }).split('\n').filter(Boolean);
+
+test('E1 a failed upload ends with its cause and the host script is never started', async () => {
+  const lost = 'Production still runs the old image. Cause: the connection to coversaath-syd was lost while sending the source; run deploy.sh again.';
+  const cases = [
+    [{ STUB_UPLOAD_EXIT: '255' }, lost],
+    [{ STUB_UPLOAD_EXIT: '1', STUB_UPLOAD_ERR: 'tar: Unexpected EOF' },
+      'Production still runs the old image. Cause: the host could not unpack the source: tar: Unexpected EOF'],
+    [{ STUB_UPLOAD_EXIT: '2' }, 'Production still runs the old image. Cause: the host could not unpack the source: exit status 2'],
+  ];
+  for (const [extraEnv, line] of cases) {
+    const box = makeRepo();
+    try {
+      const result = await box.deploy(extraEnv);
+      assert.equal(result.code, 1);
+      assert.equal(lastLine(result.stderr), line);
+      if (extraEnv.STUB_UPLOAD_ERR) assert.ok(result.stderr.includes(`${extraEnv.STUB_UPLOAD_ERR}\n`));
+      assert.ok(!calls(box).some((call) => call.includes('host-deploy.sh')));
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('E2 a failed git archive is named as the cause', async () => {
+  const box = makeRepo();
+  try {
+    box.git('rm', '--quiet', '-r', 'docker');
+    box.git('commit', '--quiet', '-m', 'synthetic removal');
+    box.git('push', '--quiet', 'origin', 'main');
+    const result = await box.deploy();
+    assert.equal(result.code, 1);
+    assert.match(lastLine(result.stderr), /^Production still runs the old image\. Cause: git archive failed: .*docker/);
+    assert.ok(!calls(box).some((call) => call.includes('host-deploy.sh')));
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('E3 only what the host uses is sent, and a good run prints the time with the upload', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy();
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(lastLine(result.stdout), /^Total with upload: \d+ s$/);
+    const files = shippedFiles(box);
+    for (const file of ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src/a.js', 'scripts/a.mjs',
+      'docker/a.conf', 'ops/aws/host-deploy.sh']) assert.ok(files.includes(file), file);
+    assert.deepEqual(files.filter((file) => /^(tests|docs)\//.test(file)), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('E4 everything the image build and the host install read is in the upload', () => {
+  const sent = readFileSync(path.join(OPS, 'deploy.sh'), 'utf8').match(/^deploy_paths=\((.*)\)$/m)[1].split(' ');
+  const inside = (file) => sent.some((entry) => file === entry || file.startsWith(`${entry}/`));
+  const copied = readFileSync(path.join(ROOT, 'Dockerfile'), 'utf8').split('\n')
+    .filter((line) => line.startsWith('COPY ') && !line.includes('--from='))
+    .flatMap((line) => line.split(/\s+/).slice(1).filter((word) => !word.startsWith('--')).slice(0, -1))
+    .map((source) => source.replace(/^\.\//, ''));
+  assert.ok(copied.length >= 5, copied.join(' '));
+  const { scripts, files } = hostArrays();
+  for (const file of [...copied, ...[...scripts, ...files].map((name) => `ops/aws/${name}`)]) assert.ok(inside(file), file);
+});
+
+test('E5 a failed build ends with the phase that failed', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box, { extraEnv: { STUB_FAIL_ON: 'build' } });
+    assert.equal(result.code, 1);
+    assert.equal(lastLine(result.stderr), 'Production still runs the old image. Cause: the build phase failed; its error is above the timing table.');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('E6 a good deploy removes a source directory left by a cut upload and spares a fresh one', async () => {
+  const box = makeHost();
+  try {
+    const [stale, fresh] = ['src.in-stale', 'src.in-fresh'].map((name) => path.join(box.app, name));
+    for (const dir of [stale, fresh]) mkdirSync(dir);
+    const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000);
+    utimesSync(stale, twoHoursAgo, twoHoursAgo);
+    const result = await hostDeploy(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(existsSync(stale), false);
+    assert.ok(existsSync(fresh));
+  } finally {
+    cleanup(box);
+  }
+});
+
 // --- laptop side -----------------------------------------------------------------------------------------------------
 
 function makeRepo() {
@@ -643,6 +932,12 @@ function makeRepo() {
   box.git = (...args) => execFileSync('git', args, { cwd: repo, env: box.env, encoding: 'utf8' }).trim();
   for (const script of ['deploy.sh', 'host-deploy.sh', 'deploy-lib.sh']) {
     copyFileSync(path.join(OPS, script), path.join(repo, 'ops', 'aws', script));
+  }
+  // Every path the upload names, and two that it must leave out.
+  for (const file of ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src/a.js', 'scripts/a.mjs',
+    'docker/a.conf', 'tests/a.mjs', 'docs/a.md']) {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true });
+    writeFileSync(path.join(repo, file), 'synthetic\n');
   }
   execFileSync('git', ['init', '--quiet', '--bare', origin], { env: box.env });
   box.git('init', '--quiet', '--initial-branch=main');
@@ -687,10 +982,12 @@ test('F3 a dry run prints every host phase in order and calls neither ssh nor do
     const result = await box.deploy({ DRY_RUN: '1' });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /^\+ git fetch --quiet origin main$/m);
-    assert.match(result.stdout, /^\+ git archive --format=tar\.gz HEAD \| ssh /m);
+    assert.match(result.stdout, /^\+ git archive --format=tar\.gz HEAD -- Dockerfile \.dockerignore package\.json package-lock\.json src scripts docker ops\/aws \| ssh /m);
     assert.match(result.stdout, /^\+ ssh -n .*host-deploy\.sh/m);
     assert.deepEqual([...result.stdout.matchAll(/^== (\w+)$/gm)].map((match) => match[1]), PHASES);
+    assert.match(result.stdout, new RegExp(`^\\+ check that CI is green for ${box.git('rev-parse', 'HEAD')}$`, 'm'));
     assert.deepEqual(calls(box), []);
+    assert.deepEqual(curlCalls(box), []);
   } finally {
     cleanup(box);
   }
@@ -726,6 +1023,86 @@ test('F5 a host status 3 is passed on with the rollback command', async () => {
   }
 });
 
+// --- the CI check before a manual deploy ------------------------------------------------------------------------------
+
+const curlCalls = (box) => (existsSync(`${box.log}.curl`) ? readFileSync(`${box.log}.curl`, 'utf8').split('\n').filter(Boolean) : []);
+
+const refusal = (state, short) =>
+  `Refusing to deploy: CI is ${state} for ${short}. Wait for a green run on main, or set DEPLOY_WITHOUT_GREEN_CI=1 in an emergency.`;
+
+test('F6 a green commit ships after the run and job questions for its full sha', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy();
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(calls(box).some((line) => line.includes('host-deploy.sh')));
+    assert.deepEqual(curlCalls(box), [
+      'https://api.github.com/repos/rish106-hub/CoverSaath/actions/workflows/ci.yml/runs'
+        + `?head_sha=${box.git('rev-parse', 'HEAD')}&event=push&branch=main&per_page=20`,
+      'https://api.github.com/repos/rish106-hub/CoverSaath/actions/runs/1/jobs?filter=latest&per_page=100',
+    ]);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F7 anything but a green run is refused without a connection', async () => {
+  const cases = [
+    [{ STUB_CI: 'red' }, 'red'],
+    [{ STUB_CI: 'cancelled' }, 'red'],
+    [{ STUB_CI: 'pending' }, 'pending'],
+    [{ STUB_CI: 'none' }, 'none'],
+    [{ STUB_NO_SHARDS: '1' }, 'unproven'],
+    [{ STUB_CI_STATUS: '403' }, 'rate-limited'],
+    [{ STUB_CURL_EXIT: '6' }, 'unreachable'],
+    [{ DEPLOY_WITHOUT_GREEN_CI: 'true', STUB_CI: 'red' }, 'red'],
+  ];
+  for (const [extraEnv, state] of cases) {
+    const box = makeRepo();
+    try {
+      const result = await box.deploy(extraEnv);
+      assert.equal(result.code, 1, state);
+      assert.ok(result.stderr.includes(refusal(state, box.git('rev-parse', '--short', 'HEAD'))), result.stderr);
+      assert.deepEqual(calls(box), []);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('F8 without jq the CI state is unreachable and nothing ships', async () => {
+  const box = makeRepo();
+  try {
+    // A PATH holding only what the script needs, so a system jq cannot be found.
+    const tools = path.join(box.dir, 'no-jq');
+    mkdirSync(tools);
+    for (const tool of ['bash', 'git', 'dirname', 'mktemp', 'rm', 'date']) {
+      const real = execFileSync('bash', ['-c', 'command -v "$1"', '_', tool], { encoding: 'utf8' }).trim();
+      writeScript(path.join(tools, tool), `#!/bin/sh\nexec "${real}" "$@"\n`);
+    }
+    for (const stub of ['ssh', 'curl']) copyFileSync(path.join(box.dir, 'bin', stub), path.join(tools, stub));
+    const result = await box.deploy({ PATH: tools });
+    assert.equal(result.code, 1);
+    assert.ok(result.stderr.includes(refusal('unreachable', box.git('rev-parse', '--short', 'HEAD'))), result.stderr);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F9 the exact override ships a red commit with a warning', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy({ STUB_CI: 'red', DEPLOY_WITHOUT_GREEN_CI: '1' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stderr.includes(`WARNING: deploying ${box.git('rev-parse', '--short', 'HEAD')} although CI is red.`), result.stderr);
+    assert.equal(curlCalls(box).length, 1);
+    assert.ok(calls(box).some((line) => line.includes('host-deploy.sh')));
+  } finally {
+    cleanup(box);
+  }
+});
+
 // --- shipping list and lint ------------------------------------------------------------------------------------------
 
 test('I1 the files the deploy installs exist and match the runbook tar line', () => {
@@ -742,6 +1119,6 @@ const hasShellcheck = (process.env.PATH ?? '').split(':').some((dir) => existsSy
 
 // Often skipped on a laptop. CI runners have shellcheck, and any change under ops/ or docker/ runs the full suite there.
 test('L1 shellcheck passes on the deploy, start and scanner scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
-  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh', 'start.sh', '../../docker/clamd-entrypoint.sh'];
+  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh', 'auto-deploy.sh', 'start.sh', '../../docker/clamd-entrypoint.sh'];
   await run('shellcheck', ['-S', 'warning', '-x', ...scripts], { cwd: OPS });
 });

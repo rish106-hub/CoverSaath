@@ -1,0 +1,13 @@
+# How often the host looks for a new CI-green main. To change the interval, edit only the OnCalendar= line below, then
+# run: systemctl daemon-reload && systemctl restart auto-deploy.timer
+[Unit]
+Description=Check for a new CoverSaath release
+
+[Timer]
+OnCalendar=0/2:00
+Persistent=true
+RandomizedDelaySec=120
+Unit=auto-deploy.service
+
+[Install]
+WantedBy=timers.target
