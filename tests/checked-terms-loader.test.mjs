@@ -311,6 +311,16 @@ test('F11 an unusable document list or terms read fails its own holding only', a
   }
 });
 
+test('F12 a quote of known words that says something else is not backed', () => {
+  const days = { days: 1095 };
+  for (const [factKey, type, value, quote] of [
+    ['waiting_ped', 'duration', days, 'Waiting period: pre-existing diseases are covered for the first 36 months'],
+    ['waiting_ped', 'duration', days, 'Pre-existing diseases 36 months'],
+    ['ambulance_limit', 'money', { amountMinor: 200000 }, 'Ambulance charges up to Rs. 2,000 per policy'],
+    ['maternity_covered', 'bool', { value: false }, 'Maternity expenses are included and delivery is not covered'],
+  ]) assert.equal(quoteStatesValue({ factKey, type, value, quote }), false, quote);
+});
+
 test('C1 a link of another household reads nothing further', async () => {
   const { load, calls } = harness({ link: linkTo({ householdId: 'house-2' }) });
   assert.equal((await load()).get(HOLDING), null);

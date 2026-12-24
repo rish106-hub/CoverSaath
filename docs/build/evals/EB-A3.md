@@ -90,3 +90,4 @@ The quote check is default deny: after the one value is removed, every word must
 | F9 | a regulator standard clause unrelated to the term (firm); a related one (Depends only) | as given |
 | F10 | `load(null)`, `load()`, `holdingIds: 5` with the flag on | an empty Map, 0 reads, no throw |
 | F11 | linked pages with `documents` not a list, with no valid sha, and a terms read that is not an object | `{ failed: 'source_error' }` for that holding, the other holding still loads |
+| F12 | quotes made only of known words that reverse the wait, print a bare number, use another basis, or state two things | not backed |
