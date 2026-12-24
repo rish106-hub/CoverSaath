@@ -88,6 +88,8 @@ print_timings() {
 
 # Built as :next, so a failed build or migration leaves `latest`, which a reboot starts, untouched.
 do_build() {
+  # The scanner image is tagged on its own so start.sh can run it; its layers are reused by the API build below.
+  run docker build --target scanner -t coversaath-clamd "$1"
   run docker build -t "$IMAGE:next" --label "org.opencontainers.image.revision=$2" "$1"
 }
 

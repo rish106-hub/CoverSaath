@@ -30,6 +30,7 @@ tags="$STUB_STATE/tags"
 labels="$STUB_STATE/labels"
 case "$1" in
   build)
+    case "$*" in *"--target scanner"*) exit 0 ;; esac
     id="img$(ls "$labels" | wc -l | tr -d ' ')"
     sha=""
     for a in "$@"; do case "$a" in org.opencontainers.image.revision=*) sha="\${a#*=}" ;; esac; done
@@ -178,6 +179,10 @@ test('H1 a good deploy switches the image, keeps one rollback tag and replaces t
       assert.notEqual(at, -1, `${step} missing or out of order in ${order.join(' | ')}`);
       from = at + 1;
     }
+    const builds = calls(box).filter((line) => line.startsWith('docker build'));
+    assert.equal(builds.length, 2);
+    assert.match(builds[0], /^docker build --target scanner -t coversaath-clamd /);
+    assert.match(builds[1], /^docker build -t coversaath-api:next /);
     assert.notEqual(imageOf(box, 'latest'), 'old');
     assert.equal(rollbackTags(box).length, 1);
     assert.equal(imageOf(box, rollbackTags(box)[0]), 'old');
@@ -644,7 +649,7 @@ const hasShellcheck = (process.env.PATH ?? '').split(':').some((dir) => existsSy
 
 // Often skipped on a laptop. CI runners have shellcheck, but a pull request that changes only ops/aws/*.sh selects no tests,
 // so touch this file in the same change to have CI lint the scripts before the merge.
-test('L1 shellcheck passes on the five deploy scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
-  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh'];
+test('L1 shellcheck passes on the deploy, start and scanner scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
+  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh', 'start.sh', '../../docker/clamd-entrypoint.sh'];
   await run('shellcheck', ['-S', 'warning', '-x', ...scripts], { cwd: OPS });
 });

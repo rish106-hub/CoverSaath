@@ -22,7 +22,10 @@ clamd_ping() {
 
 clamd_pid=""
 freshclam_pid=""
-if [ "${DOCUMENT_SCAN_MODE:-disabled}" = "clamd" ]; then
+# CLAMD_IN_CONTAINER=false (set by ops/aws/start.sh) means clamd runs in its own container on the host's loopback.
+if [ "${DOCUMENT_SCAN_MODE:-disabled}" = "clamd" ] && [ "${CLAMD_IN_CONTAINER:-true}" = "false" ]; then
+  log clamd_external
+elif [ "${DOCUMENT_SCAN_MODE:-disabled}" = "clamd" ]; then
   clamd --config-file=/app/docker/clamd.conf &
   clamd_pid=$!
   # Keep signatures fresh. Never fatal: if freshclam cannot reach its mirror, clamd keeps the signatures baked in at build

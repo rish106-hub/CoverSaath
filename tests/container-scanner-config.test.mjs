@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { MAX_DOCUMENT_BYTES } from '../src/features/input/contracts.js';
 
 // Static guards for the files that make the container able to scan (no clamd, Docker or network needed).
@@ -49,4 +54,54 @@ test('Dockerfile copies the application last, so a code change does not rewrite 
   const source = dockerfile.indexOf('COPY src ./src');
   assert.ok(signatures !== -1 && chown > signatures && dependencies > chown && source > dependencies);
   assert.doesNotMatch(dockerfile.slice(source), /clamav/);
+});
+
+test('clamd inside the API container stays the default; only CLAMD_IN_CONTAINER=false turns it off', () => {
+  const script = read('entrypoint.sh');
+  assert.match(script, /CLAMD_IN_CONTAINER:-true\}" = "false" \]; then\n\s+log clamd_external\n/);
+});
+
+test('Dockerfile builds a scanner stage and an API stage on top of it that says it accepts an external clamd', () => {
+  const dockerfile = readFileSync(new URL('../Dockerfile', import.meta.url), 'utf8');
+  const [, scanner, api] = dockerfile.split(/^FROM /m);
+  assert.match(scanner, /^node:26-bookworm-slim AS scanner\n/);
+  assert.match(scanner, /freshclam --quiet/);
+  assert.match(scanner, /^ENTRYPOINT \["\/app\/docker\/clamd-entrypoint\.sh"\]$/m);
+  // The API stage is last, so a build without --target produces the API image.
+  assert.match(api, /^scanner AS api\n/);
+  assert.match(api, /^LABEL coversaath\.external-clamd=1$/m);
+  assert.match(api, /^ENTRYPOINT \["\/app\/docker\/entrypoint\.sh"\]$/m);
+});
+
+test('the scanner container lives and dies with clamd only, and updates signatures after the first load', () => {
+  const script = read('clamd-entrypoint.sh');
+  const commands = script.split('\n').filter(line => !line.trim().startsWith('#'));
+  const waits = commands.filter(line => /(^|;)\s*wait\b/.test(line));
+  assert.equal(waits.length, 1);
+  assert.match(waits[0], /^wait "\$clamd_pid"/);
+  assert.ok(script.indexOf('log clamd_not_ready_after_180s') < script.indexOf('freshclam --config-file='));
+});
+
+test('the scanner entrypoint still logs after clamd has answered, and a clean clamd exit is a failure', async (t) => {
+  const bin = mkdtempSync(join(tmpdir(), 'coversaath-clamd-entrypoint-'));
+  t.after(() => rmSync(bin, { recursive: true, force: true }));
+  for (const [name, body] of [['clamd', '/bin/sleep 2'], ['runuser', 'echo updater_ran >&2'], ['sleep', '/bin/sleep 0.2']]) {
+    writeFileSync(join(bin, name), `#!/bin/bash\n${body}\n`);
+    chmodSync(join(bin, name), 0o755);
+  }
+  // Answers PONG the way clamd does, so the script takes its ready path.
+  const server = createServer(socket => socket.once('data', () => socket.end('PONG\0')));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+
+  const child = spawn('/bin/bash', [fileURLToPath(new URL('../docker/clamd-entrypoint.sh', import.meta.url))], {
+    env: { PATH: `${bin}:${process.env.PATH}`, CLAMD_PORT: String(server.address().port) }, timeout: 20_000,
+  });
+  let logged = '';
+  child.stderr.on('data', chunk => { logged += chunk; });
+  const code = await new Promise(resolve => child.on('close', resolve));
+  assert.equal(code, 1);
+  assert.match(logged, /"event":"clamd_ready"/);
+  assert.match(logged, /updater_ran/);
+  assert.match(logged, /"event":"clamd_stopped"/);
 });
