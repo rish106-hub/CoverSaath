@@ -231,3 +231,79 @@ test('the prompt carries no household or grant id', async () => {
   assert.equal(prompts.length, 1);
   assert.doesNotMatch(prompts[0], /grant-quality|thread-quality/);
 });
+
+// Unchecked insurer facts. The harness stores every fact as printed in the person's own document, so this list turns its rows into insurer rows.
+class InsurerFacts extends Array {
+  map(build) {
+    return Array.from(this, build).map((row, index) => (row?.factKey ? { ...row, tier: 'ida_wording', reference: { quote: this[index].quote, quotePage: 3 } } : row));
+  }
+}
+const insurer = (...facts) => InsurerFacts.from(facts.map(([factKey, value, quote]) => ({ factKey, value, quote })));
+const NOT_FOUND = /documents don't say/;
+const COPAY_Q = 'What is my co-payment?';
+
+test('a number the fact\'s own quote does not hold: today\'s answer shows it, with exactly one model call', async () => {
+  const options = { ...BARE, facts: insurer(['copay_percent', { bp: 2000 }, 'Co-pay 20']) };
+  const on = await ask(COPAY_Q, options); const off = await ask(COPAY_Q, { ...options, flag: false });
+  assert.equal(on.outcome, 'unrenderable');
+  assert.deepEqual(on.calls, ['answer']);
+  assert.match(on.text, /20%/);
+  assert.equal(on.text, off.text);
+});
+
+test('a number the fact\'s own quote holds: still served', async () => {
+  for (const quote of ['a co-payment of 20% applies', 'a co-payment of 20 percent applies']) {
+    const on = await ask(COPAY_Q, { ...BARE, facts: insurer(['copay_percent', { bp: 2000 }, quote]) });
+    assert.equal(on.outcome, 'served', quote);
+    assert.deepEqual(on.calls, ['bundle'], quote);
+    assert.match(on.text, /20%/, quote);
+  }
+});
+
+test('a number only another fact\'s quote holds: today\'s answer', async () => {
+  const bare = ['copay_percent', { bp: 2000 }, 'Co-pay 20'];
+  for (const [name, question, options] of [
+    ['same policy', 'What is my co-payment and room rent limit?', { facts: insurer(bare, ['room_rent_limit', money(500000), 'Room rent Rs 5,000 per day, 20% applies above it']) }],
+    ['other policy', COPAY_Q, { holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': insurer(bare), 'h-2': insurer(['copay_percent', { bp: 2000 }, 'a co-payment of 20% applies']) } }],
+  ]) {
+    const on = await ask(question, { ...BARE, ...options }); const off = await ask(question, { ...BARE, ...options, flag: false });
+    assert.equal(on.outcome, 'unrenderable', name);
+    assert.ok(!on.calls.includes('bundle'), name);
+    assert.equal(on.text, off.text, name);
+  }
+});
+
+test('the answer guard never drops a served answer', async () => {
+  const everyLine = payload => pickOf(payload.items.map(item => ({ item: item.item_id, connective: null })))();
+  const readings = [
+    ['What is my room rent limit?', 'room_rent_limit', money(500000), ['Room rent limit Rs 5,000 per day', 'Room rent 5000 per day', 'Room rent five thousand', 'Rs. 5000/-', 'INR 5,000']],
+    [COPAY_Q, 'copay_percent', { bp: 2000 }, ['Co-pay 20', '20%', '20 %', '20 per cent', '0.2 of the bill', 'twenty percent', '120%']],
+    ['What is my sum insured?', 'sum_insured', money(50000000), ['Sum insured 5 lakh', 'Rs 5,00,000', '500000', '5L', 'INR 0.5 million']],
+    ['What is my no claim bonus?', 'ncb_current', { bp: 5000 }, ['bonus 50%', 'bonus 50', 'half']],
+    ['What is my deductible?', 'deductible', money(30000000), ['Rs 3 lakhs', '3,00,000', '3 lac', '300000']],
+  ];
+  let served = 0;
+  for (const [question, factKey, value, quotes] of readings) for (const quote of quotes) {
+    for (const [name, options] of [
+      ['insurer', { facts: insurer([factKey, value, quote]) }], ['own document', { facts: [quoted(factKey, value, quote)] }],
+      ['two policies', { holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': insurer([factKey, value, quote]), 'h-2': [quoted(factKey, value, quote)] } }],
+      ['plan names with digits', { holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': [quoted(factKey, value, quote)], 'h-2': [quoted(factKey, value, quote)] }, confirmedNames: { 'h-1': { insurerName: 'Alpha', productName: 'Care 360' }, 'h-2': { insurerName: 'Beta', productName: 'Plan 2' } } }],
+    ]) {
+      const on = await ask(question, { ...BARE, ...options, pick: everyLine });
+      if (on.outcome !== 'served') continue;
+      served += 1;
+      assert.doesNotMatch(on.text, NOT_FOUND, `${name}: ${quote}`);
+    }
+  }
+  assert.ok(served >= 40, `only ${served} served`);
+});
+
+test('more facts than the card can cite: today\'s answer', async () => {
+  const many = [...ROOM, ...COPAY, quoted('sum_insured', money(50000000)), quoted('ncb_current', { bp: 2000 }), quoted('deductible', money(30000000))];
+  const options = { ...BARE, holdingIds: ['h-1', 'h-2'], factsByHolding: { 'h-1': many, 'h-2': many.slice(1) } };
+  const question = 'What is my sum insured, room rent limit, co-payment, deductible and no claim bonus?';
+  const on = await ask(question, options); const off = await ask(question, { ...options, flag: false });
+  assert.equal(on.outcome, 'unrenderable');
+  assert.ok(!on.calls.includes('bundle'));
+  assert.equal(on.text, off.text);
+});

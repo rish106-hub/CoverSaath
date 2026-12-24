@@ -11,6 +11,8 @@ import { bundleAskOf, buildEvidenceBundle } from '../../features/evidence-bundle
 import { expandAsk, hasUnknownWord, itemRefusal, namesPerson, qualifierKeys, topicOfItem, topicOfKey, validateBundlePick, yesNoShape } from '../../features/evidence-bundle/answer-pick.js';
 import { BUNDLE_TEXT_MAX, renderBundleAnswer, renderBundleItem } from '../../features/evidence-bundle/answer-render.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
+import { extractNumbers, isGrounded } from '../../features/chat-answer-guard/number-normaliser.js';
+import { ANSWER_CARD_LIMITS } from '../../contracts/answer-card.js';
 
 // Not measured yet: everything from the first await to the last gets 4 s together.
 export const BUNDLE_ANSWER_BUDGET_MS = 4000;
@@ -33,6 +35,15 @@ const holdingsOf = context => context.holdingIds.map(holdingId => ({
 const factOf = (item, facts) => {
   const matches = facts.filter(fact => fact.holdingId === item.holdingId && fact.factKey === item.key && (fact.scopeKey ?? '') === item.scopeKey);
   return matches.length === 1 ? matches[0] : null;
+};
+
+// The answer guard (C3) drops a whole answer with a number its source does not hold, and by then today's answer can no longer run. So each line is
+// checked first, against the evidence chat-answer-card.js gives that same fact: its quote, plus the formatted value unless it is an unchecked insurer fact.
+const numbersBacked = (line, fact, places) => {
+  const quote = places.get(fact.sourceIds[0])?.quote || '';
+  const quoteOnly = fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified';
+  const pool = extractNumbers(quoteOnly ? quote : [quote, formatFactValue(fact.entry.type, fact.value)].filter(Boolean).join(' '));
+  return extractNumbers(line).every(number => isGrounded(number, pool));
 };
 
 // null is "this turn has none"; undefined means the caller forgot to pass it, and a guard never runs on a guess.
@@ -98,6 +109,9 @@ async function answer(args, note) {
   const longest = validateBundlePick({ bundle, offered, pick: { status: 'extracted_unverified', lines: [...offered.keys()].map(alias => ({ item: alias, connective: null })) }, ask });
   if (!longest.ok) refuse(longest.code);
   if (renderBundleAnswer({ bundle, lines: longest.lines, tags, holdingIds: context.holdingIds }) === null) refuse('unrenderable');
+  // A fact past the card's source limit has no evidence there, so its numbers would be dropped too.
+  const lineOf = item => `${context.holdingIds.length > 1 ? `${tags.get(item.holdingId)}: ` : ''}${renderBundleItem(item, { all: candidates, tags })}`;
+  if (candidates.length > ANSWER_CARD_LIMITS.sources || !candidates.every(item => numbersBacked(lineOf(item), factOf(item, context.facts), context.places))) refuse('unrenderable');
   // A refused bundle call must leave room for today's answer call and the code that follows it.
   if (deadlineAt - Date.now() < BUNDLE_ANSWER_BUDGET_MS + reserves.answerCallMs + reserves.codeMs) refuse('no_time');
 
