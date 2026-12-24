@@ -76,6 +76,7 @@ Production on/off as of 2026-12-07 is in §2; an "off" in a row below is the def
 | `CHAT_FEEDBACK_ENABLED` | Thumbs feedback on chat answers (PUT /chat/turns/{id}/feedback), `answer_shown` / `answer_feedback` analytics and the once-per-adult NPS prompt (S5); exactly `true`, default off |
 | `CHAT_CONTACT_MEMBERS_ENABLED` | Insurer helpline and who-is-covered answered from memory without memory-first; off |
 | `CHAT_DEPENDS_CONTACT_ENABLED` | Depends contact card: a Depends answer carries the holding's insurer contacts; off |
+| `CHAT_DEPENDS_REASON_ENABLED` | Every Depends answer adds why it depends and what settles it, and names the shown contact by its label (wording FOR LEGAL REVIEW); off |
 | `POLICY_DIGEST_ENABLED`, `CHAT_DIGEST_ENABLED` | Digest build job (one model call per holding); chat reads the stored digest first |
 | `PRODUCT_TERMS_READ_ENABLED` | Product terms read job (TPR S1): each insurer wording read once into the term catalogue after a pack pull; rule reader plus two model readers behind the chat gateway; machine rows never give a Yes or No. Off and never flipped in S1; the flip is a paid-run go (owner) |
 | `PRODUCT_TERMS_DAILY_BUDGET_USD` | Day cap for the product terms read model readers, default 1.00 (a number above 0). The owner confirms the number before any flip of the flag above |
