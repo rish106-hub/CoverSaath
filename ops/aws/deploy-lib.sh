@@ -20,6 +20,8 @@ HOST_SCRIPTS=(start.sh migrate.sh connect-db.sh local-db.sh smoke.sh set-razorpa
 HOST_FILES=(app.env init-db.mjs frontend.Dockerfile)
 
 CURRENT_PHASE=""
+# Set to 1 by host-deploy.sh when the commit being deployed is already live.
+SAME_COMMIT=0
 TIMING_ROWS=()
 TIMING_TOTAL=0
 
@@ -157,15 +159,38 @@ do_migrate() {
   run env "IMAGE=$IMAGE:next" "$APP_DIR/migrate.sh"
 }
 
+# Prints the rollback tag of an earlier deploy that never passed its smoke test, or nothing. Never fails.
+unproven_rollback_tag() {
+  local kept
+  [ -s "$MARKER" ] || return 0
+  kept=$(cat "$MARKER")
+  if docker image inspect "$IMAGE:$kept" >/dev/null 2>&1; then
+    echo "$kept"
+  fi
+}
+
+# True when this deploy puts the live, proven commit on the host again. Tagging `latest` for rollback would then replace
+# the real older image with a copy of the live one. The image is asked too: the version file alone could be out of date.
+is_same_commit_redeploy() {
+  is_dry_run && return 1
+  [ -f "$DEPLOYED_SHA_FILE" ] && [ "$(cat "$DEPLOYED_SHA_FILE")" = "$1" ] || return 1
+  [ -z "$(unproven_rollback_tag)" ] || return 1
+  [ "$(image_revision "$IMAGE:latest")" = "$1" ]
+}
+
 # The marker names the rollback tag from the moment `latest` changes until a smoke test passes. Without it a second
 # deploy after a bad one would tag the bad image for rollback and prune the good one.
 do_switch() {
-  local new_tag=$1 kept=""
-  if ! is_dry_run && [ -s "$MARKER" ]; then
-    kept=$(cat "$MARKER")
-    docker image inspect "$IMAGE:$kept" >/dev/null 2>&1 || kept=""
-  fi
-  if [ -n "$kept" ]; then
+  local new_tag=$1 kept="" existing
+  is_dry_run || kept=$(unproven_rollback_tag)
+  if [ "$SAME_COMMIT" = 1 ]; then
+    # The marker still has to exist until the smoke test passes. It names the newest existing rollback tag. With none
+    # it names an image that does not exist, so a rollback stops with "No such image".
+    existing=$(rollback_tags)
+    existing=$(printf '%s\n' "$existing" | sort | tail -n 1)
+    write_line "$MARKER" "${existing:-$new_tag}"
+    echo "Same commit redeployed; rollback target unchanged"
+  elif [ -n "$kept" ]; then
     echo "The last deploy never passed its smoke test; keeping rollback image $kept."
   else
     # A host from before the split has no scanner image yet. Tagged before the marker names this tag.
@@ -231,12 +256,14 @@ do_prune() {
       echo "No rollback tag recorded in $MARKER; nothing removed." >&2
       return 1
     fi
-    tags=$(rollback_tags)
+    # The same commit again: this deploy made no rollback tag, so it removes none either.
+    tags=""
+    [ "$SAME_COMMIT" = 1 ] || tags=$(rollback_tags)
     for tag in $tags; do
       [ "$tag" = "$keep" ] || run docker rmi "$IMAGE:$tag"
     done
     # A running scanner can still use an old scanner image, so a refused removal is reported and does not fail the deploy.
-    tags=$(rollback_tags "$SCANNER_IMAGE")
+    [ "$SAME_COMMIT" = 1 ] || tags=$(rollback_tags "$SCANNER_IMAGE")
     for tag in $tags; do
       [ "$tag" = "$keep" ] || run docker rmi "$SCANNER_IMAGE:$tag" \
         || echo "Could not remove $SCANNER_IMAGE:$tag; left in place." >&2
@@ -370,6 +397,24 @@ ci_state() (
   ci_full_suite "$answer" "$sha"
   exit 0
 )
+
+# The commit the running API container was built from, or nothing when it is not running. Never fails.
+running_revision() {
+  docker inspect -f '{{ if .State.Running }}{{ index .Config.Labels "org.opencontainers.image.revision" }}{{ end }}' \
+    coversaath-api 2>/dev/null || true
+}
+
+# Fails when the rollback image is the commit that already runs, so a rollback that changes nothing is not reported as
+# done. An unfinished deploy or rollback (marker present) or a stopped API still needs the restart, so it is let through.
+require_older_rollback() {
+  local target LC_ALL=C
+  [ -s "$MARKER" ] && return 0
+  target=$(image_revision "$IMAGE:$1")
+  [[ $target =~ ^[0-9a-f]{40}$ ]] || return 0
+  [ "$(image_revision "$IMAGE:latest")" = "$target" ] && [ "$(running_revision)" = "$target" ] || return 0
+  echo "Nothing to roll back to: $IMAGE:$1 is commit ${target:0:7}, which is already running. To go further back, deploy an older main commit." >&2
+  return 1
+}
 
 # Never touches the database: applied migrations stay.
 do_rollback() {

@@ -22,6 +22,7 @@ require_root
 detach_self "$here/rollback.sh" "$@"
 take_lock
 tag=$(pick_rollback_tag "${1:-}")
+require_older_rollback "$tag"
 
 completed=0
 finish() {

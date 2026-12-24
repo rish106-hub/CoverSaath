@@ -44,6 +44,7 @@ case "$1" in
     printf '%s' "$id" > "$tags/next" ;;
   tag) cp "$(file_of "$2")" "$(file_of "$3")" ;;
   rmi) rm "$(file_of "$2")" ;;
+  inspect) [ ! -f "$STUB_STATE/running" ] || { cat "$labels/$(cat "$STUB_STATE/running")"; echo; } ;;
   image)
     if [ "$2" = ls ]; then ls "$(dir_of "$ref")"; exit 0; fi
     [ -f "$(file_of "$ref")" ] || exit 1
@@ -122,6 +123,14 @@ function logStub(name, exitVariable) {
   return `#!/bin/bash\nprintf '${name} %s\\n' "\${IMAGE:-}" >> "$STUB_LOG"\nexit "\${${exitVariable}:-0}"\n`;
 }
 
+// A good start makes the container run whatever `latest` is, as the real script does.
+const START_STUB = `#!/bin/bash
+printf 'start.sh %s\\n' "\${IMAGE:-}" >> "$STUB_LOG"
+rm -f "$STUB_STATE/running"
+[ "\${STUB_START_EXIT:-0}" = 0 ] || exit "$STUB_START_EXIT"
+cp "$STUB_STATE/tags/latest" "$STUB_STATE/running"
+`;
+
 function makeStubs() {
   const dir = mkdtempSync(path.join(tmpdir(), 'ops-aws-fast-'));
   const bin = path.join(dir, 'bin');
@@ -185,6 +194,7 @@ function makeHost({ oldLabel = OLD_SHA } = {}) {
   writeFileSync(path.join(box.state, 'labels', 'old'), oldLabel);
   setTag(box, 'latest', 'old');
   setScannerTag(box, 'latest', 'scanner-old');
+  writeFileSync(path.join(box.state, 'running'), 'old');
   if (oldLabel) writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${oldLabel}\n`);
   Object.assign(box.env, {
     APP_DIR: box.app,
@@ -218,7 +228,7 @@ function makeIncoming(box, name = 'src.in-test') {
   for (const script of ['deploy-lib.sh', 'host-deploy.sh', 'rollback.sh', 'flag.sh']) {
     copyFileSync(path.join(OPS, script), path.join(ops, script));
   }
-  writeScript(path.join(ops, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+  writeScript(path.join(ops, 'start.sh'), START_STUB);
   writeScript(path.join(ops, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
   writeScript(path.join(ops, 'migrate.sh'), logStub('migrate.sh', 'STUB_MIGRATE_EXIT'));
   return incoming;
@@ -433,11 +443,12 @@ test('S5 rollback restores the scanner image with the API, and skips it when the
   for (const hasScannerTag of [true, false]) {
     const box = makeHost();
     try {
-      setTag(box, 'latest', 'old');
+      writeFileSync(path.join(box.state, 'labels', 'bad'), NEW_SHA);
+      setTag(box, 'latest', 'bad');
       setTag(box, 'pre-only', 'old');
       setScannerTag(box, 'latest', 'scanner-bad');
       if (hasScannerTag) setScannerTag(box, 'pre-only', 'scanner-old');
-      writeScript(path.join(box.app, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+      writeScript(path.join(box.app, 'start.sh'), START_STUB);
       writeScript(path.join(box.app, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
       const result = await rollback(box);
       assert.equal(result.code, 0, result.stderr);
@@ -481,7 +492,7 @@ test('R2 with no marker the only rollback tag is used', async () => {
     writeFileSync(path.join(box.state, 'labels', 'bad'), NEW_SHA);
     setTag(box, 'latest', 'bad');
     setTag(box, 'pre-only', 'old');
-    writeScript(path.join(box.app, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+    writeScript(path.join(box.app, 'start.sh'), START_STUB);
     writeScript(path.join(box.app, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
     const result = await rollback(box);
     assert.equal(result.code, 0, result.stderr);
@@ -556,7 +567,7 @@ function makeFlagHost(content = SECRETS_CONTENT) {
   box.env.SECRETS = box.secrets;
   mkdirSync(path.join(box.app, 'src', 'src'));
   writeFileSync(path.join(box.app, 'src', 'src', 'config.js'), 'env.FOO_ENABLED; env.NEW_THING_ENABLED;\n');
-  writeScript(path.join(box.app, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+  writeScript(path.join(box.app, 'start.sh'), START_STUB);
   writeScript(path.join(box.app, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
   return box;
 }
@@ -716,6 +727,129 @@ test('R8 a rollback after a cut before the version file was written records the 
     const result = await rollback(box);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(failedShas(box), `${NEW_SHA}\n`);
+  } finally {
+    cleanup(box);
+  }
+});
+
+// --- the live commit deployed again ----------------------------------------------------------------------------------
+
+const SAME_COMMIT_LINE = 'Same commit redeployed; rollback target unchanged';
+
+test('U1 the live commit deployed again keeps the older rollback images, and rollback still goes back to them', async () => {
+  const box = makeHost();
+  try {
+    const first = await hostDeploy(box, { name: 'src.in-one' });
+    assert.equal(first.code, 0, first.stderr);
+    assert.ok(!first.stdout.includes(SAME_COMMIT_LINE));
+    const [kept] = rollbackTags(box);
+    clearCalls(box);
+    const again = await hostDeploy(box, { name: 'src.in-two' });
+    assert.equal(again.code, 0, again.stderr);
+    assert.ok(again.stdout.split('\n').includes(SAME_COMMIT_LINE), again.stdout);
+    assert.ok(!calls(box).some((line) => /^docker (tag|rmi) .*pre-/.test(line)));
+    assert.deepEqual(rollbackTags(box), [kept]);
+    assert.equal(imageOf(box, kept), 'old');
+    assert.deepEqual(scannerTagNames(box), ['latest', kept].sort());
+    assert.equal(scannerImageOf(box, kept), 'scanner-old');
+    assert.equal(existsSync(marker(box)), false);
+    assert.equal(readFileSync(deployedShaFile(box), 'utf8'), `${NEW_SHA}\n`);
+    const back = await rollback(box);
+    assert.equal(back.code, 0, back.stderr);
+    assert.equal(imageOf(box, 'latest'), 'old');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('U2 a new commit after the same commit twice moves the rollback image forward', async () => {
+  const box = makeHost();
+  try {
+    await hostDeploy(box, { name: 'src.in-one' });
+    await hostDeploy(box, { name: 'src.in-two' });
+    const live = imageOf(box, 'latest');
+    const next = await hostDeploy(box, { name: 'src.in-three', sha: 'c'.repeat(40) });
+    assert.equal(next.code, 0, next.stderr);
+    assert.ok(!next.stdout.includes(SAME_COMMIT_LINE));
+    assert.equal(rollbackTags(box).length, 1);
+    assert.equal(imageOf(box, rollbackTags(box)[0]), live);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('U3 a failed smoke test on the same commit still leaves a marker that rolls back to the older image', async () => {
+  const box = makeHost();
+  try {
+    await hostDeploy(box, { name: 'src.in-one' });
+    const [kept] = rollbackTags(box);
+    const again = await hostDeploy(box, { name: 'src.in-two', extraEnv: { STUB_SMOKE_EXIT: '1' } });
+    assert.equal(again.code, 3);
+    assert.equal(readFileSync(marker(box), 'utf8'), `${kept}\n`);
+    const back = await rollback(box);
+    assert.equal(back.code, 0, back.stderr);
+    assert.equal(imageOf(box, 'latest'), 'old');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('U4 the same commit with no or several rollback images adds and removes none', async () => {
+  for (const tags of [[], ['pre-a', 'pre-b']]) {
+    const box = makeHost();
+    try {
+      for (const tag of tags) setTag(box, tag, 'old');
+      const result = await hostDeploy(box, { sha: OLD_SHA });
+      assert.equal(result.code, 0, result.stderr);
+      assert.ok(result.stdout.includes(SAME_COMMIT_LINE));
+      assert.deepEqual(rollbackTags(box), tags);
+      assert.equal(existsSync(marker(box)), false);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('U5 a version file that disagrees with the live image is not trusted', async () => {
+  const box = makeHost();
+  try {
+    writeFileSync(deployedShaFile(box), `${NEW_SHA}\n`);
+    const result = await hostDeploy(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(!result.stdout.includes(SAME_COMMIT_LINE));
+    assert.equal(imageOf(box, rollbackTags(box)[0]), 'old');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('U6 a rollback to the commit that already runs is refused and changes nothing', async () => {
+  for (const args of [[], ['pre-copy']]) {
+    const box = makeHost();
+    try {
+      setTag(box, 'pre-copy', 'old');
+      const result = await rollback(box, args);
+      assert.equal(result.code, 1);
+      assert.match(result.stderr, /Nothing to roll back to: coversaath-api:pre-copy is commit a{7}, which is already running\./);
+      assert.ok(!result.stdout.includes('Rolled back'));
+      assert.ok(!calls(box).some((line) => /^(docker tag|start\.sh|smoke\.sh)/.test(line)));
+      assert.equal(failedShas(box), '');
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('U7 a rollback whose start failed can be run again, also without a marker', async () => {
+  const box = makeHost();
+  try {
+    assert.equal((await hostDeploy(box)).code, 0);
+    assert.equal((await rollback(box, [], { STUB_START_EXIT: '1' })).code, 1);
+    const again = await rollback(box);
+    assert.equal(again.code, 0, again.stderr);
+    assert.equal(imageOf(box, 'latest'), 'old');
+    // Now it runs, so a further rollback has nowhere to go.
+    assert.equal((await rollback(box)).code, 1);
   } finally {
     cleanup(box);
   }
