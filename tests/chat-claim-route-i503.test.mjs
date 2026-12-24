@@ -232,8 +232,10 @@ test('12: a treatment decision joined to a route question keeps today\'s answer;
   const off = chatWith({ env: ENV_UNSET, family: true });
   for (const ask of asks) assert.deepEqual(shape(await on.chat.ask(ask)), shape(await off.chat.ask(ask)), ask);
   assert.equal(on.routeEvents().length, 0);
+  // The family's schedule prints its maternity wait, since an unread wait is asked instead of giving the single-policy answer.
+  const ownFacts = [{ factKey: 'waiting_maternity', value: { days: 730 }, page: 3, quote: 'Maternity is covered after 24 months of continuous cover.' }];
   for (const row of MUST_MATCH) {
-    const matched = chatWith({ env: ENV_ON, family: true });
+    const matched = chatWith({ env: ENV_ON, family: true, ownFacts });
     const { answer, error } = await matched.chat.ask(row);
     assert.equal(error, null, row);
     // R3 fix 2026-12-20: one cover answers 'which policy' directly
@@ -468,10 +470,16 @@ test('unread: all five unread items reach the user in order', async () => {
 });
 
 test('unread: a read maternity wait routes the claim and an unread one is asked', async () => {
-  // Two covers: a single cover is answered directly, with no amounts and no questions.
+  // Two covers, so the card compares them.
   const read = await askUnread({ message: DELIVERY, maternity: true, covers: 2 });
   assert.equal(read.includes('waiting period for maternity'), false, read);
   assert.match(read, /^Claim (this )?on /);
   const unread = await askUnread({ message: DELIVERY, covers: 2 });
   assert.ok(unread.includes('Your documents do not show the waiting period for maternity for your personal policy yet.'), unread);
+});
+
+test('unread: one cover with an unread maternity wait is asked, never told the claim goes to it', async () => {
+  const text = await askUnread({ message: DELIVERY });
+  assert.ok(text.includes('Your documents do not show the waiting period for maternity for your personal policy yet.'), text);
+  assert.equal(text.includes('the claim goes to it'), false, text);
 });

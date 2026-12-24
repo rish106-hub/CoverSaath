@@ -139,6 +139,18 @@ const BROKEN_GAP = /[\n|;]|(?<![\p{L}\p{N}])(?:nil|na|n\/a|none|no|not|nahi)(?![
 // Rejects a zero that is only the start of another value: 0.05, 0-60, 0 to 5, 0/2, 0:1, 0,000.
 const LONE_ZERO = /^0(?:\.0+)?(?!\d|\.\d|\/\d|:|,\d|\s*[-–]|\s*to(?!\p{L}))/iu;
 
+// Unicode lays out every script's decimal digits as a run from zero to nine, so a digit's value is its offset in that run.
+function isNonZeroDigit(character) {
+  const codePoint = character.codePointAt(0);
+  let offset = 0;
+  while (/\p{Nd}/u.test(String.fromCodePoint(codePoint - offset - 1))) offset += 1;
+  return offset % 10 !== 0;
+}
+
+// WHY: "0% or 10%" or "0% up to age 60, 20% above" opens with a lone zero but is not "no co-pay". Any other figure later on the same line
+// makes the zero unread; an extra warning is the accepted cost.
+const laterFigureOnLine = (text) => [...text.split('\n')[0].normalize('NFKC').matchAll(/\p{Nd}/gu)].some(([digit]) => isNonZeroDigit(digit));
+
 function zeroPrinted(item, quote) {
   if (typeof quote !== 'string') return false;
   return [...quote.matchAll(ZERO_LABELS[item])].some((label) => {
@@ -147,7 +159,8 @@ function zeroPrinted(item, quote) {
     if (digitAt < 0) return false;
     const gap = rest.slice(0, digitAt).replace(CURRENCY_AT_END, '');
     // "0/-" is the Indian way to write a flat rupee amount, so its suffix is dropped before the range checks.
-    return gap.length <= ZERO_GAP_MAX && !BROKEN_GAP.test(gap) && LONE_ZERO.test(rest.slice(digitAt).replace(/^(0(?:\.0+)?)\/-/, '$1'));
+    const fromZero = rest.slice(digitAt).replace(/^(0(?:\.0+)?)\/-/, '$1');
+    return gap.length <= ZERO_GAP_MAX && !BROKEN_GAP.test(gap) && LONE_ZERO.test(fromZero) && !laterFigureOnLine(fromZero);
   });
 }
 
@@ -423,7 +436,13 @@ export function buildClaimRouteScenario({
     if (includedIds.length === 1 && holdingIds.length === 1 && kindByHolding.get(includedIds[0]) !== 'top_up') {
       const soleHoldingId = includedIds[0];
       const patientOnSoleCover = patientId === null || covers.some((c) => c.id === soleHoldingId && c.memberIds.includes(patientId));
-      if (patientOnSoleCover) return { kind: 'single_cover', holdingId: soleHoldingId, labels };
+      if (patientOnSoleCover) {
+        // WHY: "the claim goes to it" on an unread wait reads as a firm yes, so the wait is asked instead. Only the wait keys are returned:
+        // cover-comparison questions (kind, cashless, bill) stay noise with one cover.
+        const waits = ordered.filter((item) => item.key === 'doc_ped_wait' || item.key === 'doc_maternity_wait');
+        if (waits.length > 0) return { kind: 'needs_answers', missing: waits, labels };
+        return { kind: 'single_cover', holdingId: soleHoldingId, labels };
+      }
     }
     return { kind: 'needs_answers', missing: ordered, labels };
   }

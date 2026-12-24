@@ -524,3 +524,34 @@ test('unread: a maternity claim asks for an unread maternity wait on every cover
   for (const holdingId of HOLDINGS) input.facts.push({ factKey: 'waiting_maternity', value: { days: 0 }, sourceIds: ['m'], holdingId, status: 'extracted_unverified' });
   assert.equal(run(input).kind, 'scenario');
 });
+
+test('unread: a zero is not read when another figure follows it on the same line', () => {
+  const rows = [
+    ['copay', 'Co-pay: 0% to 20%', false], ['copay', 'Co-pay: 0% - 20%', false], ['copay', 'Co-pay: 0% or 10%', false],
+    ['copay', 'Co-pay 0% up to age 60, 20% above', false], ['copay', 'Co-pay: 0% (२०% above 60)', false],
+    ['copay', 'Co-pay: 0%', true], ['copay', 'Co-payment 0.00%', true], ['copay', 'Co-pay: 0%\nRoom rent 5000', true],
+    ['deductible', 'Deductible: Rs 0/-', true], ['deductible', 'Deductible: 0 / 25000', false],
+  ];
+  for (const [item, quote, read] of rows) {
+    const [, factKey, value] = ZERO_ITEMS.find(([name]) => name === item);
+    assert.equal(unreadOf(run(withFact(factKey, value, { quote }))).includes(item), !read, `${item}: ${quote}`);
+  }
+});
+
+test('one cover: an unread wait is asked on its own, and every other case keeps the direct answer', () => {
+  const sole = (message, { waitFact = null, dropPed = false } = {}) => {
+    const input = oneCover();
+    input.answers = {};
+    input.message = message;
+    if (dropPed) input.facts = input.facts.filter((f) => f.factKey !== 'waiting_ped');
+    if (waitFact) input.facts.push({ factKey: waitFact, value: { days: 0 }, sourceIds: ['w'], holdingId: 'h-retail', status: 'extracted_unverified' });
+    return run(input);
+  };
+  const delivery = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
+  const bypass = 'Asha needs a heart bypass, the bill is Rs 90,000';
+  assert.deepEqual(sole(delivery).missing, [{ key: 'doc_maternity_wait', coverId: 'h-retail' }]);
+  assert.equal(sole(delivery, { waitFact: 'waiting_maternity' }).kind, 'single_cover');
+  assert.deepEqual(sole(bypass, { dropPed: true }).missing, [{ key: 'doc_ped_wait', coverId: 'h-retail' }]);
+  assert.equal(sole(bypass).kind, 'single_cover');
+  assert.equal(sole('Asha needs a hernia operation, the bill is Rs 90,000', { dropPed: true }).kind, 'single_cover');
+});
