@@ -69,6 +69,7 @@ import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 import { beginRecordShadow, finishRecordShadow } from './chat-record-path.js';
 import { beginCardShadow, finishCardShadow } from './chat-card-shadow.js';
 import { runBundleShadow } from './chat-bundle-shadow.js';
+import { answerFromBundle } from './chat-bundle-answer.js';
 import { CLAIM_HISTORY_ANSWER, GENERAL_DECLINE_TEXT, generalDecline } from '../../features/insurance-rules/general-decline.js';
 
 // Chat v1 (complete.md 3.3): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
@@ -776,6 +777,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const conflicts = [];
     const documents = [];
     const places = new Map();
+    const droppedKeys = new Set();
     for (const { id: holdingId } of holdingRows) {
       // Audit F7: holding facts and conflicts are owner-only (holding-facts-routes.js); a non-owner member gets neither here.
       if (!mayReadFacts) {
@@ -821,6 +823,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
           }
         } catch { /* base facts stay as they are */ }
       }
+      // Rows read but not served (scoped, conflicting, unquoted or withheld): the bundle answer must not speak on their keys.
+      const servedKeys = new Set(facts.filter(fact => fact.holdingId === holdingId).map(fact => fact.factKey));
+      for (const row of rows) if (row.scopeKey !== '' || !servedKeys.has(row.factKey)) droppedKeys.add(row.factKey);
       // T3.6c: each open conflict also carries the owner's choices (one per reading), built from rows already loaded above (no new query).
       // chosenFactId on the resolve route is the candidate row id; a reading with several alternative values needs alternativeIndex, which the
       // card does not carry, so such a reading is left out and a conflict with fewer than two tappable readings offers no choices.
@@ -848,7 +853,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // A plan the owner already confirmed is not awaiting: the holding stays product_reported until the insurer pack lands, and that window is the
     // chat sync point's (wordingPending), never "confirm your plan" (2026-11-24 V08 run: the early question got the confirm-plan text, then the guard's card).
     const awaiting = mayReadFacts && (await holdingsAwaitingConfirmation(householdId)).some(row => !thread.holdingId || row.id === thread.holdingId);
-    return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, awaiting, mayReadFacts };
+    return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, awaiting, mayReadFacts, droppedKeys: [...droppedKeys] };
   }
 
   // Wording of the case: the holding's own document (the schedule) and every other active document of the same household case (the T&C
@@ -2222,7 +2227,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               model = digestAnswer.model;
             } else {
               model = !codeVerdict && !scheduleRowHit && !specLead && !factsAnswerAll && !claimLead && !nothingRelevant && !fallbackSkipped && !generalWaiting && holdingLines.length === 0 && (context.facts.length > 0 || modelPassages.length > 0)
-                ? await (stage('model'), modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded })) : null;
+                ? await (stage('model'), answerFromBundle({
+                  env, gateway, authorize: chatAuthorizer({ householdId, adultId: principal.adultId }), loadKnownIdentifiers, onEvent, householdId, context, intent,
+                  questionTexts: { raw: rawMessage, asked, canonical: route?.canonical || null, decline: declineMessage, earlier: history.filter(turn => turn.role === 'user').map(turn => turn.text) },
+                  askedKeys: primaryKeys, namedKeys: topicGroups.flatMap(group => group.keys), droppedKeys: context.droppedKeys, holdingTags, passageCount: modelPassages.length, yesNoAsk: verdictAsk || limitYesNoAsk,
+                  beyondFacts: Boolean(beyondFacts || overCap || caseQuestion || memoryAnswer !== null), memberNamed: resolved.hits.length > 0 || resolved.ambiguous, membersLoaded,
+                  startedAt, deadlineAt: state.deadlineAt, reserves: { answerCallMs: WORDING_WAIT_RESERVE_MS, codeMs: MODEL_ANSWER_RESERVE_MS }, signal,
+                  // A refused bundle call was still paid for: its tokens and cost join the turn's.
+                  onSpent: meta => { digestSpent = { tokensIn: (digestSpent?.tokensIn ?? 0) + (meta.tokensIn ?? 0), tokensOut: (digestSpent?.tokensOut ?? 0) + (meta.tokensOut ?? 0), costUsd: (digestSpent?.costUsd ?? 0) + (meta.costUsd ?? 0) }; },
+                })) ?? await modelAnswer({ householdId, adultId: principal.adultId, message: asked, history: modelHistory, context, relevant: insurerOnly ? [] : relevant, plan: insurerOnly ? null : plan, passages: modelPassages, startedAt, signal, deadlineAt: state.deadlineAt, membersLoaded }) : null;
               // An answer that cites only facts of another topic is not served: the code answer stands (the call still cost tokens, so its meta rides on the failure).
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
                 model = { failed: 'off_topic_citation', calls: model.calls, meta: model.meta };
