@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { residualTerms } from '../src/features/insurance-rules/clause-answer.js';
 import { NOT_FOUND_TEXT } from '../src/features/insurance-rules/chat-answer.js';
+import { SCOPE_SENTENCE } from '../src/features/insurance-rules/chat-router.js';
 import { OWN_FACTS } from './fixtures/chat-quality/optima-like-pack.mjs';
 
 // The chat service lets code answer alone only when every asked topic has a stored fact AND the question asks nothing beyond those values
@@ -107,7 +108,12 @@ test('F3: a held fact that covers every topic keeps its fact after model unknown
 });
 
 test('F3: model unknown gives the not-found text, not insurer quotes', async () => {
-  for (const question of ['What is the meaning of life?', 'Who is my agent?']) {
+  // An off-topic question now gets the general decline (#852), not the not-found text, and still no insurer quotes.
+  const offTopic = await ask('unknown', 'What is the meaning of life?');
+  assert.equal(offTopic.text, SCOPE_SENTENCE);
+  assert.equal(offTopic.text.includes("From the insurer's wording"), false);
+  assert.equal(offTopic.answer.sources.some(source => source.kind === 'insurer_wording'), false);
+  for (const question of ['Who is my agent?']) {
     const { text, answer } = await ask('unknown', question);
     assert.equal(answer.status, 'unknown', question);
     assert.equal(text, NOT_FOUND_TEXT, question);

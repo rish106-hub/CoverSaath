@@ -10,6 +10,7 @@ import {
 } from '../insurance-rules/chat-intent.js';
 import { isHistoryQuestion, scopeDecline } from '../insurance-rules/chat-router.js';
 import { messageNegated } from '../insurance-rules/condition-link.js';
+import { generalDecline } from '../insurance-rules/general-decline.js';
 import { QUESTION_BANK, bankTokens, matchQuestion } from '../question-bank/index.js';
 import { FACT_KEY_TO_TERM_FAMILY, TERM_FAMILIES, SUBLIMIT_WORD_TO_CATEGORY } from '../../contracts/policy-terms.js';
 
@@ -1316,7 +1317,7 @@ const refuseWhichPolicy = reason => Object.freeze({ reason, asks: Object.freeze(
 // Every decline the chat service runs on a message (chat-v1-service.js, the declineKind chain plus identity and history). They read the typed text
 // and the text with misspellings folded, so a typo cannot hide a decline word.
 const whichPolicyDeclined = text => isRegistryIdQuestion(text) || isClaimDecisionQuestion(text) || isPersonalDataQuestion(text) || scopeDecline(text) !== null
-  || schedulePointerAnswer(text) !== null || isIdentityQuestion(text) || isHistoryQuestion(text);
+  || schedulePointerAnswer(text) !== null || isIdentityQuestion(text) || isHistoryQuestion(text) || generalDecline(text) !== null;
 
 // Replaces the longest topic and family phrases by the marks T and M ("mother's" becomes "M's"). Marks are upper case, so typed text can never forge one.
 function markWhichPolicyWords(words) {

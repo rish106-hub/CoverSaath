@@ -66,6 +66,7 @@ import { buildClaimRouteCard, buildNeedsAnswersCard, buildSingleCoverCard } from
 import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 import { beginRecordShadow, finishRecordShadow } from './chat-record-path.js';
 import { beginCardShadow, finishCardShadow } from './chat-card-shadow.js';
+import { CLAIM_HISTORY_ANSWER, GENERAL_DECLINE_TEXT, generalDecline } from '../../features/insurance-rules/general-decline.js';
 
 // Chat v1 (complete.md 3.3): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
 //
@@ -549,6 +550,8 @@ async function loadResolvableMembers({ households, householdId, adultId }) {
 // The plain word the decline patterns read for each member relation (src/contracts/member-relationships.js). Every enum value has a word, so a decline
 // never depends on which relation a household member was stored with; `other` reads "relative". A value outside the enum (a future migration) falls back
 // to "relative" too, which the patterns also cover.
+// A5b (#852): the fixed reply each general-decline class uses; the module names the constant, the service owns the text.
+const GENERAL_DECLINE_LINE = { SCOPE_SENTENCE, PRODUCT_ADVICE_ANSWER, MEDICAL_ADVICE_ANSWER, CLAIM_HISTORY_ANSWER };
 const RELATION_DECLINE_WORD = Object.freeze({ spouse: 'wife', son: 'son', daughter: 'daughter', mother: 'mother', father: 'father', sibling: 'brother', in_law: 'in-law', other: 'relative' });
 if (MEMBER_RELATIONSHIPS.some(relation => relation !== 'self' && !(relation in RELATION_DECLINE_WORD))) throw new Error('RELATION_DECLINE_WORD is missing a member relationship.');
 
@@ -1638,6 +1641,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let holdingLines;
             // S5a: which decline (if any) produced holdingLines, stored on the assistant turn. Memory, identity and history branches are answers, so they leave it null.
             let declineKind = null;
+            let general = null;
             if (isRegistryIdQuestion(declineAsked)) { holdingLines = [REGISTRY_ID_ANSWER]; declineKind = 'registry_id'; }
             else if (claimDecisionDeclines(declineAsked)) { holdingLines = [CLAIM_DECISION_ANSWER]; declineKind = 'claim_decision'; }
             else if (memoryAnswer !== null) holdingLines = memoryAnswer.lines.map(line => line.text);
@@ -1648,6 +1652,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             else if (schedulePointerAnswer(declineAsked) !== null) { holdingLines = [schedulePointerAnswer(declineAsked)]; declineKind = 'schedule_pointer'; }
             // WHY after the schedule pointer: a payout or schedule question that also says "best hospital" keeps its own answer.
             else if (scopeDecline(declineAsked) === 'off_topic') { holdingLines = [SCOPE_SENTENCE]; declineKind = 'off_topic'; }
+            // A5b (#852): one closed rule for the rest of the out-of-scope asks, run on every turn so the reply is the same whether the model is up, down or unsure.
+            // WHY after every decline above and before identity and history: a question those answer keeps its own reply, and the rule's own fail-safes (negation, policy-question phrases) already return null for real policy questions.
+            else if ((general = generalDecline(declineAsked) ?? generalDecline(declineMessage)) !== null) { holdingLines = [GENERAL_DECLINE_LINE[GENERAL_DECLINE_TEXT[general.cls]]]; declineKind = general.kind; }
             else if (mayReadFacts && isIdentityQuestion(declineAsked) && context.holdingIds.length > 0) holdingLines = await holdingNameLines({ householdId, holdingIds: context.holdingIds });
             // GEM20 dg30: the history answer is served only when code reads the question as a history question, on the router's canonical when it
             // rewrote the question, else the person's words (declineAsked). A router "history" label alone is not enough: the model
