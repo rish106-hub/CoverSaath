@@ -60,12 +60,12 @@ export async function linkedProductTerms({ fssHandoffs, referenceCache, productT
   const pages = await referenceCache.get(packCacheKey('pages', link.versionId));
   if (!pages) return null;
   if (pages.fresh !== true || pages.body?.version?.versionId !== link.versionId || !Array.isArray(pages.body.documents)) {
-    throw new Error('LINKED_PAGES_UNUSABLE');
+    throw new Error('The linked wording pages cannot be trusted.');
   }
   const shas = [...new Set(pages.body.documents.map(document => document?.sha256).filter(sha => typeof sha === 'string' && SHA256.test(sha)))];
-  if (shas.length === 0) throw new Error('LINKED_PAGES_UNUSABLE');
+  if (shas.length === 0) throw new Error('The linked wording pages cannot be trusted.');
   const read = await productTerms.productTermsFor({ fssVersionId: link.versionId, currentDocumentSha256s: shas });
-  if (read === null || typeof read !== 'object') throw new Error('PRODUCT_TERMS_UNUSABLE');
+  if (read === null || typeof read !== 'object') throw new Error('The product terms could not be read.');
   return read;
 }
 
