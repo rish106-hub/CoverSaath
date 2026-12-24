@@ -36,10 +36,11 @@ const reasonEntries = (claimRoute, holdingIds) => {
 const routeEntries = (route, reasonCount, holdingIds) => {
   if (route.kind === 'ask_first') return { items: [], gaps: [gapOf(SLOT, null, 'route', 'not_declared')] };
   if (reasonCount === 0) return { items: [], gaps: [gapOf(SLOT, null, 'route', 'uncited')] };
+  // WHY the whole route is dropped: a route shown with one of its policies missing would send the person to claim in the wrong order.
+  if (!route.coverIds.every(coverId => holdingIds.includes(coverId))) return { items: [], gaps: [gapOf(SLOT, null, 'route', 'uncited')] };
   const computedFrom = Array.from({ length: reasonCount }, (_, index) => index);
   const legs = route.coverIds
-    .map((coverId, index) => ({ holdingId: coverId, conditions: [`leg ${index + 1} of ${route.coverIds.length}`] }))
-    .filter(leg => holdingIds.includes(leg.holdingId));
+    .map((coverId, index) => ({ holdingId: coverId, conditions: [`leg ${index + 1} of ${route.coverIds.length}`] }));
   const items = (legs.length > 0 ? legs : [{ holdingId: null, conditions: [] }]).map(leg => itemOf({
     slot: SLOT, sourceKind: 'computed', holdingId: leg.holdingId, key: 'route', value: { kind: 'text', text: route.kind },
     conditions: leg.conditions, provenance: { computedFrom, rule: `claim_route:${route.kind}` }, trust: TRUST,

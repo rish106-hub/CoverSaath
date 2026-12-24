@@ -21,7 +21,14 @@ const termValueOf = value => {
   return match ? factValueOf(match[1], value) : null;
 };
 
-const strings = list => (Array.isArray(list) ? list.filter(entry => typeof entry === 'string') : []);
+const LIST_MAX = 20;
+const ENTRY_MAX = 300;
+// The printed strings of a condition list, blanks dropped, or null when the list does not fit the contract.
+// WHY null and not a cut list: a term shown without one of its conditions or exceptions would promise more than the policy prints.
+const stringsOf = list => {
+  const kept = (Array.isArray(list) ? list : []).filter(entry => typeof entry === 'string' && entry.trim() !== '');
+  return kept.length <= LIST_MAX && kept.every(entry => entry.length <= ENTRY_MAX) ? kept : null;
+};
 
 const termOutcome = (holdingId, term) => {
   const gap = reason => ({ gap: gapOf(SLOT, holdingId, term.termKey, reason) });
@@ -31,14 +38,15 @@ const termOutcome = (holdingId, term) => {
   const status = term.status ?? null;
   const value = termValueOf(term.value);
   if (value === null || (value.kind === 'none' && status === null)) return gap('unreadable');
+  const conditions = stringsOf(term.conditions);
+  const exceptions = stringsOf([...(Array.isArray(term.exceptions) ? term.exceptions : []), term.scopeNote]);
+  if (conditions === null || exceptions === null) return gap('unreadable');
   const provenance = citationOf(term.citation?.pageNumber, term.citation?.quote);
   if (provenance === null) return gap('uncited');
   return {
     item: itemOf({
       slot: SLOT, sourceKind: SOURCE_BY_TRUST[term.trust], holdingId, key: term.termKey, status, value,
-      conditions: strings(term.conditions),
-      exceptions: [...strings(term.exceptions), ...(typeof term.scopeNote === 'string' ? [term.scopeNote] : [])],
-      provenance, trust: term.trust,
+      conditions, exceptions, provenance, trust: term.trust,
     }),
   };
 };

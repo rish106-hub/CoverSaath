@@ -40,8 +40,19 @@ test('input without holdings or with a repeated holding is refused', () => {
 });
 
 test('a result that breaks the contract is refused', () => {
-  const bad = holding({ product: product([term({ exceptions: Array(25).fill('x') })]) });
-  assert.throws(() => build(ask([], ['cover.maternity']), [bad]), { code: 'EVIDENCE_BUNDLE_INVALID', errors: ['BAD_TEXT_LIST'] });
+  assert.throws(() => build({ ...ask(['sum_insured']), intent: 'Not A Code' }, [holding()]),
+    error => error.code === 'EVIDENCE_BUNDLE_INVALID' && error.errors.length === 1);
+});
+
+test('a term whose conditions or exceptions do not fit becomes a gap, never a shortened item', () => {
+  const twenty = Array.from({ length: 20 }, (_, index) => `Exception ${index}`);
+  for (const overrides of [{ exceptions: twenty }, { conditions: [...twenty, 'One more'] }, { exceptions: ['x'.repeat(301)] }]) {
+    const bundle = build(ask([], ['cover.maternity']), [holding({ product: product([term(overrides)]) })]);
+    assert.deepEqual(itemsOf(bundle, 'policy_terms'), []);
+    assert.deepEqual(reasonsOf(bundle, 'policy_terms'), ['unreadable']);
+  }
+  const fits = build(ask([], ['cover.maternity']), [holding({ product: product([term({ exceptions: twenty, scopeNote: '' })]) })]);
+  assert.deepEqual(itemsOf(fits, 'policy_terms')[0].exceptions, twenty);
 });
 
 test('each source tier gives one cited item of the matching source kind and trust', () => {
@@ -220,6 +231,11 @@ test('claim route edges: wording tier, positions after facts, cash, ask first an
 
   const askFirst = { ...real, result: { ...real.result, route: { kind: 'ask_first', coverIds: [] } } };
   assert.ok(reasonsOf(build(ask([]), holdingsOf(scenario), askFirst), 'insurer_process').includes('not_declared'));
+
+  const missingLeg = { ...real, result: { ...real.result, route: { kind: 'cover_then_balance', coverIds: [holdings[0].holdingId, 'not-in-scope'] } } };
+  const dropped = build(ask([]), holdingsOf(scenario), missingLeg);
+  assert.ok(!itemsOf(dropped, 'insurer_process').some(item => item.key === 'route'));
+  assert.ok(dropped.gaps.some(gap => gap.key === 'route' && gap.reason === 'uncited'));
 
   const other = build(ask([]), holdingsOf(scenario), claimRouteOf(scenario, 'user_declaration'));
   assert.deepEqual(itemsOf(other, 'insurer_process'), []);
