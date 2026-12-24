@@ -5,11 +5,12 @@
 # fail on new code until this has run (#645). It is not part of start.sh on purpose: coversaath.service runs start.sh
 # at every boot, and a migration must only run as a deliberate deploy step.
 # Safe to run again: applied migrations are skipped. It reads the secrets file and never rewrites it (local-db.sh does).
+# deploy-lib.sh passes IMAGE=coversaath-api:next, so migrations run before that image replaces the live one.
 set -euo pipefail
 
 APP_DIR=${APP_DIR:-/opt/coversaath}
 SECRETS=${SECRETS:-/etc/coversaath/secrets.env}
-IMAGE=coversaath-api
+IMAGE=${IMAGE:-coversaath-api}
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 if [ ! -f "$SECRETS" ]; then

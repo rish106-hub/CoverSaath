@@ -22,17 +22,44 @@ The project allows only `ap-southeast-2`; any other Region fails at sign-in.
 
 ## Deploy or update the code
 
-From the repository root on a laptop:
+One command, from a clean checkout of `origin/main` on a laptop:
+
+```sh
+bash ops/aws/deploy.sh
+DRY_RUN=1 bash ops/aws/deploy.sh     # prints every step, connects to nothing
+```
+
+It ships the committed `HEAD` to the host and runs the phases build, install, migrate, switch, start, smoke and prune there, then prints a timing table. A failure before the `switch` phase leaves production on the old image. A failure in switch, start or smoke prints the rollback command. A failed prune means the deploy is live and only old images were left behind.
+
+### Roll back
+
+```sh
+ssh coversaath-syd sudo /opt/coversaath/rollback.sh
+```
+
+Rollback puts the previous image back and runs the smoke test. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
+
+### Turn a feature flag on or off
+
+```sh
+ssh coversaath-syd sudo /opt/coversaath/flag.sh NAME_ENABLED=true
+```
+
+Only `*_ENABLED` names are accepted. The script backs up the secrets file next to it, restarts the API and never prints the file.
+
+### By hand
+
+Use this only if `deploy.sh` itself is broken. From the repository root on a laptop:
 
 ```sh
 git archive --format=tar.gz HEAD | ssh coversaath-syd 'sudo mkdir -p /opt/coversaath/src && sudo tar -xzf - -C /opt/coversaath/src'
-COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh migrate.sh connect-db.sh local-db.sh init-db.mjs smoke.sh set-razorpay-webhook-secret.sh frontend.sh frontend.Dockerfile coversaath.service \
+COPYFILE_DISABLE=1 tar -czf - -C ops/aws app.env start.sh migrate.sh connect-db.sh local-db.sh init-db.mjs smoke.sh set-razorpay-webhook-secret.sh frontend.sh frontend.Dockerfile coversaath.service deploy-lib.sh host-deploy.sh rollback.sh flag.sh \
   | ssh coversaath-syd 'cd /tmp && tar -xzf - && sudo install -m 755 *.sh /opt/coversaath/ && sudo install -m 644 app.env init-db.mjs frontend.Dockerfile /opt/coversaath/ \
      && sudo install -m 644 coversaath.service /etc/systemd/system/ && sudo systemctl daemon-reload && sudo systemctl enable coversaath.service'
 ssh coversaath-syd 'cd /opt/coversaath/src && sudo docker build -t coversaath-api . && sudo /opt/coversaath/migrate.sh && sudo /opt/coversaath/start.sh && sudo /opt/coversaath/smoke.sh'
 ```
 
-`git archive` ships committed files only, so nothing git-ignored (such as `.env.local`) reaches the host. `migrate.sh` applies any new migration from the new image before `start.sh` restarts the API, so `/api/v1/ready` and `smoke.sh` see the current schema (#645); it is safe to repeat and never rewrites the secrets file. `start.sh` itself never migrates, because `coversaath.service` runs it at every boot.
+`git archive` ships committed files only, so nothing git-ignored (such as `.env.local`) reaches the host. `migrate.sh` applies any new migration from the new image before `start.sh` restarts the API, so `/api/v1/ready` and `smoke.sh` see the current schema (#645); it is safe to repeat and never rewrites the secrets file. `start.sh` itself never migrates, because `coversaath.service` runs it at every boot. A hand deploy does not record the version, so delete `/opt/coversaath/DEPLOYED_SHA` afterwards.
 
 ## First database setup
 

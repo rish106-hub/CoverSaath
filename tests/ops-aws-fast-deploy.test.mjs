@@ -1,0 +1,647 @@
+// Tests for the one-command deploy, rollback and flag scripts (ops/aws/deploy*.sh, host-deploy.sh, rollback.sh, flag.sh).
+// They exist so the failure paths (keeping the last good image, never printing a secret) are proven without a real host.
+// docker, ssh, id, flock and systemctl are stubbed on PATH, and every secret here is synthetic.
+import assert from 'node:assert/strict';
+import { execFile, execFileSync } from 'node:child_process';
+import {
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { promisify } from 'node:util';
+import { test } from 'node:test';
+
+const run = promisify(execFile);
+const ROOT = path.resolve(import.meta.dirname, '..');
+const OPS = path.join(ROOT, 'ops', 'aws');
+const RUNBOOK = path.join(ROOT, 'docs', 'reference', 'runbooks', 'aws-ec2.md');
+
+const OLD_SHA = 'a'.repeat(40);
+const NEW_SHA = 'b'.repeat(40);
+const SECRET_VALUES = ['synthetic-db-pass', 'synthetic-api-key', 'synthetic-pasted-secret'];
+const SECRETS_CONTENT =
+  'DATABASE_URL=postgresql://u:synthetic-db-pass@127.0.0.1:5432/x\nFOO_ENABLED=false\nPROVIDER_KEY=synthetic-api-key\n';
+const PHASES = ['build', 'install', 'migrate', 'switch', 'start', 'smoke', 'prune'];
+
+const DOCKER_STUB = `#!/bin/bash
+printf 'docker %s\\n' "$*" >> "$STUB_LOG"
+if [ -n "\${STUB_FAIL_ON:-}" ]; then case "$*" in *"$STUB_FAIL_ON"*) exit 1 ;; esac; fi
+tags="$STUB_STATE/tags"
+labels="$STUB_STATE/labels"
+case "$1" in
+  build)
+    id="img$(ls "$labels" | wc -l | tr -d ' ')"
+    sha=""
+    for a in "$@"; do case "$a" in org.opencontainers.image.revision=*) sha="\${a#*=}" ;; esac; done
+    printf '%s' "$sha" > "$labels/$id"
+    printf '%s' "$id" > "$tags/next" ;;
+  tag) cp "$tags/\${2#*:}" "$tags/\${3#*:}" ;;
+  rmi) rm "$tags/\${2#*:}" ;;
+  image)
+    if [ "$2" = ls ]; then ls "$tags"; exit 0; fi
+    for ref in "$@"; do :; done
+    [ -f "$tags/\${ref#*:}" ] || exit 1
+    if [ "$3" = -f ]; then cat "$labels/$(cat "$tags/\${ref#*:}")"; echo; fi ;;
+esac
+`;
+
+const SSH_STUB = `#!/bin/bash
+printf 'ssh %s\\n' "$*" >> "$STUB_LOG"
+case "$*" in
+  *"-O exit"*) exit 0 ;;
+  *host-deploy.sh*) exit "\${STUB_SSH_EXIT:-0}" ;;
+  *) cat > /dev/null ;;
+esac
+`;
+
+function writeScript(file, body) {
+  writeFileSync(file, body);
+  chmodSync(file, 0o755);
+}
+
+function logStub(name, exitVariable) {
+  return `#!/bin/bash\nprintf '${name} %s\\n' "\${IMAGE:-}" >> "$STUB_LOG"\nexit "\${${exitVariable}:-0}"\n`;
+}
+
+function makeStubs() {
+  const dir = mkdtempSync(path.join(tmpdir(), 'ops-aws-fast-'));
+  const bin = path.join(dir, 'bin');
+  mkdirSync(bin);
+  writeScript(path.join(bin, 'id'), '#!/bin/bash\necho 0\n');
+  writeScript(path.join(bin, 'docker'), DOCKER_STUB);
+  writeScript(path.join(bin, 'ssh'), SSH_STUB);
+  writeScript(path.join(bin, 'flock'), '#!/bin/bash\nexit "${STUB_FLOCK_EXIT:-0}"\n');
+  writeScript(
+    path.join(bin, 'systemctl'),
+    '#!/bin/bash\nprintf \'systemctl %s\\n\' "$*" >> "$STUB_LOG"\nif [ -n "${STUB_FAIL_ON:-}" ]; then case "$*" in *"$STUB_FAIL_ON"*) exit 1 ;; esac; fi\n'
+  );
+  const log = path.join(dir, 'calls.log');
+  writeFileSync(log, '');
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, STUB_LOG: log };
+  delete env.DRY_RUN;
+  delete env.DEPLOY_HOST;
+  delete env.DEPLOY_LOCK_HELD;
+  return { dir, env, log };
+}
+
+async function exec(command, args, options) {
+  try {
+    const { stdout, stderr } = await run(command, args, options);
+    return { code: 0, stdout, stderr };
+  } catch (error) {
+    return { code: error.code, stdout: error.stdout ?? '', stderr: error.stderr ?? '' };
+  }
+}
+
+const calls = (box) => readFileSync(box.log, 'utf8').split('\n').filter(Boolean);
+const clearCalls = (box) => writeFileSync(box.log, '');
+const cleanup = (box) => rmSync(box.dir, { recursive: true, force: true });
+
+// --- host side -------------------------------------------------------------------------------------------------------
+
+function hostArrays() {
+  const out = execFileSync(
+    'bash',
+    ['-c', '. "$1"; printf "%s\\n" "${HOST_SCRIPTS[@]}"; echo ---; printf "%s\\n" "${HOST_FILES[@]}"', '_', path.join(OPS, 'deploy-lib.sh')],
+    { encoding: 'utf8' }
+  );
+  const [scripts, files] = out.split('---\n').map((block) => block.split('\n').filter(Boolean));
+  return { scripts, files };
+}
+
+function makeHost({ oldLabel = OLD_SHA } = {}) {
+  const box = makeStubs();
+  box.app = path.join(box.dir, 'app');
+  box.state = path.join(box.dir, 'docker-state');
+  for (const dir of [box.app, path.join(box.app, 'src'), path.join(box.dir, 'units'), path.join(box.state, 'tags'), path.join(box.state, 'labels')]) {
+    mkdirSync(dir, { recursive: true });
+  }
+  writeFileSync(path.join(box.app, 'src', 'old-only.txt'), 'deleted in git\n');
+  writeFileSync(path.join(box.state, 'labels', 'old'), oldLabel);
+  setTag(box, 'latest', 'old');
+  if (oldLabel) writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${oldLabel}\n`);
+  Object.assign(box.env, {
+    APP_DIR: box.app,
+    UNIT_DIR: path.join(box.dir, 'units'),
+    LOCK_FILE: path.join(box.dir, 'deploy.lock'),
+    STUB_STATE: box.state,
+  });
+  return box;
+}
+
+const setTag = (box, tag, id) => writeFileSync(path.join(box.state, 'tags', tag), id);
+const tagNames = (box) => readdirSync(path.join(box.state, 'tags')).sort();
+const imageOf = (box, tag) => readFileSync(path.join(box.state, 'tags', tag), 'utf8');
+const rollbackTags = (box) => tagNames(box).filter((tag) => tag.startsWith('pre-'));
+const marker = (box) => path.join(box.app, 'deploy-unverified');
+const deployedShaFile = (box) => path.join(box.app, 'DEPLOYED_SHA');
+
+function makeIncoming(box, name = 'src.in-test') {
+  const incoming = path.join(box.app, name);
+  const ops = path.join(incoming, 'ops', 'aws');
+  mkdirSync(ops, { recursive: true });
+  writeFileSync(path.join(incoming, 'Dockerfile'), 'FROM scratch\n');
+  const { scripts, files } = hostArrays();
+  for (const file of [...files, 'coversaath.service']) writeFileSync(path.join(ops, file), `${file}\n`);
+  for (const script of scripts) writeScript(path.join(ops, script), '#!/bin/bash\n');
+  for (const script of ['deploy-lib.sh', 'host-deploy.sh', 'rollback.sh', 'flag.sh']) {
+    copyFileSync(path.join(OPS, script), path.join(ops, script));
+  }
+  writeScript(path.join(ops, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+  writeScript(path.join(ops, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
+  writeScript(path.join(ops, 'migrate.sh'), logStub('migrate.sh', 'STUB_MIGRATE_EXIT'));
+  return incoming;
+}
+
+async function hostDeploy(box, { extraEnv = {}, sha = NEW_SHA, name } = {}) {
+  const incoming = makeIncoming(box, name);
+  const result = await exec('bash', [path.join(incoming, 'ops', 'aws', 'host-deploy.sh'), incoming, sha], {
+    env: { ...box.env, ...extraEnv },
+  });
+  return { ...result, incoming };
+}
+
+const rollback = (box, args = [], extraEnv = {}) =>
+  exec('bash', [path.join(OPS, 'rollback.sh'), ...args], { env: { ...box.env, ...extraEnv } });
+
+test('H1 a good deploy switches the image, keeps one rollback tag and replaces the source', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, new RegExp(`Deployed ${NEW_SHA.slice(0, 7)}\\.`));
+    const order = calls(box).map((line) => line.split(' ').slice(0, 2).join(' '));
+    const expected = ['docker build', 'systemctl daemon-reload', 'systemctl enable', 'migrate.sh coversaath-api:next', 'docker tag', 'start.sh ', 'smoke.sh ', 'docker rmi'];
+    let from = 0;
+    for (const step of expected) {
+      const at = order.indexOf(step, from);
+      assert.notEqual(at, -1, `${step} missing or out of order in ${order.join(' | ')}`);
+      from = at + 1;
+    }
+    assert.notEqual(imageOf(box, 'latest'), 'old');
+    assert.equal(rollbackTags(box).length, 1);
+    assert.equal(imageOf(box, rollbackTags(box)[0]), 'old');
+    assert.ok(!tagNames(box).includes('next'));
+    assert.equal(existsSync(marker(box)), false);
+    assert.equal(readFileSync(deployedShaFile(box), 'utf8'), `${NEW_SHA}\n`);
+    assert.equal(existsSync(result.incoming), false);
+    assert.ok(existsSync(path.join(box.app, 'src', 'Dockerfile')));
+    assert.equal(existsSync(path.join(box.app, 'src', 'old-only.txt')), false);
+    for (const phase of PHASES) assert.match(result.stdout, new RegExp(`^${phase}\\s+\\d+\\s+ok$`, 'm'));
+    assert.match(result.stdout, /^total\s+\d+/m);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('H2 a failed build or install leaves production on the old image', async () => {
+  for (const [failOn, phase] of [['build', 'build'], ['daemon-reload', 'install']]) {
+    const box = makeHost();
+    try {
+      const result = await hostDeploy(box, { extraEnv: { STUB_FAIL_ON: failOn } });
+      assert.equal(result.code, 1);
+      assert.match(result.stderr, /Production still runs the old image\./);
+      assert.match(result.stdout, new RegExp(`^${phase}\\s+\\d+\\s+FAILED$`, 'm'));
+      assert.equal(imageOf(box, 'latest'), 'old');
+      assert.deepEqual(rollbackTags(box), []);
+      assert.equal(existsSync(result.incoming), false);
+      assert.ok(!calls(box).some((line) => line.startsWith('start.sh')));
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('H3 a failed migration never switches or restarts', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box, { extraEnv: { STUB_MIGRATE_EXIT: '1' } });
+    assert.equal(result.code, 1);
+    assert.equal(imageOf(box, 'latest'), 'old');
+    assert.ok(!calls(box).some((line) => line.startsWith('start.sh')));
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('H4 a failed smoke test exits 3, keeps the marker and prunes nothing', async () => {
+  const box = makeHost();
+  try {
+    setTag(box, 'pre-older', 'old');
+    const result = await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' } });
+    assert.equal(result.code, 3);
+    assert.ok(result.stderr.includes(`Roll back: sudo ${box.app}/rollback.sh`), result.stderr);
+    assert.ok(existsSync(marker(box)));
+    assert.ok(rollbackTags(box).includes('pre-older'));
+    assert.equal(rollbackTags(box).length, 2);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('H5 a good deploy after a bad one keeps the last good image for rollback', async () => {
+  const box = makeHost();
+  try {
+    await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' }, name: 'src.in-bad' });
+    const kept = readFileSync(marker(box), 'utf8').trim();
+    const result = await hostDeploy(box, { name: 'src.in-good' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stdout.includes(`The last deploy never passed its smoke test; keeping rollback image ${kept}.`));
+    assert.deepEqual(rollbackTags(box), [kept]);
+    assert.equal(imageOf(box, kept), 'old');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('H6 a held lock exits 75 before anything runs', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box, { extraEnv: { STUB_FLOCK_EXIT: '1' } });
+    assert.equal(result.code, 75);
+    assert.match(result.stderr, /Another deploy, rollback or flag change is running on this host\./);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('H7 a bad sha or source path exits 2', async () => {
+  const box = makeHost();
+  try {
+    assert.equal((await hostDeploy(box, { sha: 'abc123' })).code, 2);
+    assert.equal((await hostDeploy(box, { name: 'elsewhere' })).code, 2);
+    assert.ok(existsSync(path.join(box.app, 'elsewhere')), 'an unvalidated path must never be removed');
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('H8 prune with an empty marker deletes nothing and fails', async () => {
+  const box = makeHost();
+  try {
+    setTag(box, 'pre-older', 'old');
+    writeFileSync(marker(box), '');
+    const result = await exec('bash', ['-c', 'set -euo pipefail; . "$1"; do_prune', '_', path.join(OPS, 'deploy-lib.sh')], { env: box.env });
+    assert.equal(result.code, 1);
+    assert.notEqual(result.stderr, '');
+    assert.deepEqual(tagNames(box), ['latest', 'pre-older']);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('R1 rollback after a bad deploy restores the marked image and its recorded version', async () => {
+  for (const oldLabel of [OLD_SHA, '']) {
+    const box = makeHost({ oldLabel });
+    try {
+      await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' } });
+      const kept = readFileSync(marker(box), 'utf8').trim();
+      setTag(box, 'pre-older', 'old');
+      const result = await rollback(box);
+      assert.equal(result.code, 0, result.stderr);
+      assert.ok(result.stdout.includes(`Rolled back to coversaath-api:${kept}.`));
+      assert.match(result.stdout, /^rollback\s+\d+\s+ok$/m);
+      assert.equal(imageOf(box, 'latest'), 'old');
+      assert.ok(rollbackTags(box).includes(kept));
+      assert.equal(existsSync(marker(box)), false);
+      if (oldLabel) assert.equal(readFileSync(deployedShaFile(box), 'utf8'), `${oldLabel}\n`);
+      else assert.equal(existsSync(deployedShaFile(box)), false);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('R2 with no marker the only rollback tag is used', async () => {
+  const box = makeHost();
+  try {
+    writeFileSync(path.join(box.state, 'labels', 'bad'), NEW_SHA);
+    setTag(box, 'latest', 'bad');
+    setTag(box, 'pre-only', 'old');
+    writeScript(path.join(box.app, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+    writeScript(path.join(box.app, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
+    const result = await rollback(box);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(imageOf(box, 'latest'), 'old');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('R3 several tags and no argument changes nothing', async () => {
+  const box = makeHost();
+  try {
+    setTag(box, 'pre-one', 'old');
+    setTag(box, 'pre-two', 'old');
+    const result = await rollback(box);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /pre-one/);
+    assert.match(result.stderr, /pre-two/);
+    assert.ok(!calls(box).some((line) => line.startsWith('docker tag')));
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('R4 a bad argument exits 2', async () => {
+  const box = makeHost();
+  try {
+    for (const args of [['latest'], ['pre-a b'], ['pre-a', 'pre-b']]) {
+      assert.equal((await rollback(box, args)).code, 2);
+    }
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('R5 a rollback dry run changes nothing', async () => {
+  const box = makeHost();
+  try {
+    setTag(box, 'pre-only', 'old');
+    writeFileSync(marker(box), 'pre-only\n');
+    const result = await rollback(box, [], { DRY_RUN: '1' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^\+ docker tag coversaath-api:pre-only coversaath-api:latest$/m);
+    assert.ok(calls(box).every((line) => line.startsWith('docker image ')));
+    assert.ok(existsSync(marker(box)));
+    assert.equal(readFileSync(deployedShaFile(box), 'utf8'), `${OLD_SHA}\n`);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('R6 a rollback that fails its smoke test exits 1 and keeps the marker', async () => {
+  const box = makeHost();
+  try {
+    await hostDeploy(box, { extraEnv: { STUB_SMOKE_EXIT: '1' } });
+    const result = await rollback(box, [], { STUB_SMOKE_EXIT: '1' });
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Rollback failed\. Check: sudo docker logs --tail 50 coversaath-api/);
+    assert.ok(existsSync(marker(box)));
+  } finally {
+    cleanup(box);
+  }
+});
+
+// --- feature flags ---------------------------------------------------------------------------------------------------
+
+function makeFlagHost(content = SECRETS_CONTENT) {
+  const box = makeHost();
+  box.secrets = path.join(box.dir, 'secrets.env');
+  writeFileSync(box.secrets, content, { mode: 0o600 });
+  box.env.SECRETS = box.secrets;
+  mkdirSync(path.join(box.app, 'src', 'src'));
+  writeFileSync(path.join(box.app, 'src', 'src', 'config.js'), 'env.FOO_ENABLED; env.NEW_THING_ENABLED;\n');
+  writeScript(path.join(box.app, 'start.sh'), logStub('start.sh', 'STUB_START_EXIT'));
+  writeScript(path.join(box.app, 'smoke.sh'), logStub('smoke.sh', 'STUB_SMOKE_EXIT'));
+  return box;
+}
+
+async function flag(box, args, extraEnv = {}) {
+  const result = await exec('bash', [path.join(OPS, 'flag.sh'), ...args], { env: { ...box.env, ...extraEnv } });
+  for (const secret of SECRET_VALUES) {
+    assert.ok(!`${result.stdout}${result.stderr}`.includes(secret), 'output holds a secret value');
+  }
+  return result;
+}
+
+const backups = (box) => readdirSync(box.dir).filter((name) => name.startsWith('secrets.env.'));
+
+test('G1 an existing flag is replaced in place with a private file and a backup', async () => {
+  const box = makeFlagHost();
+  try {
+    const result = await flag(box, ['FOO_ENABLED=true']);
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /Set FOO_ENABLED=true\./);
+    assert.equal(readFileSync(box.secrets, 'utf8'), SECRETS_CONTENT.replace('FOO_ENABLED=false', 'FOO_ENABLED=true'));
+    assert.equal(statSync(box.secrets).mode & 0o777, 0o600);
+    assert.equal(backups(box).length, 1);
+    assert.match(backups(box)[0], /^secrets\.env\.bak-\d{8}T\d{6}Z-flag$/);
+    assert.equal(readFileSync(path.join(box.dir, backups(box)[0]), 'utf8'), SECRETS_CONTENT);
+    assert.deepEqual(calls(box).map((line) => line.trim()), ['start.sh', 'smoke.sh']);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('G2 an absent flag is appended on its own line, also without a final newline', async () => {
+  for (const content of [SECRETS_CONTENT, SECRETS_CONTENT.slice(0, -1)]) {
+    const box = makeFlagHost(content);
+    try {
+      const result = await flag(box, ['NEW_THING_ENABLED=false']);
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(readFileSync(box.secrets, 'utf8'), `${SECRETS_CONTENT}NEW_THING_ENABLED=false\n`);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('G3 anything but NAME_ENABLED=true|false is refused without echoing it', async () => {
+  const refused = [
+    ['FOO=true'], ['foo_ENABLED=true'], ['X_ENABLED=1'], ['X_ENABLED='], ['X_ENABLED'], ['X_ENABLED=true\nY=1'],
+    ['FOO_ENABLED=true', 'BAR_ENABLED=true'], ['synthetic-pasted-secret'],
+  ];
+  const box = makeFlagHost();
+  try {
+    for (const args of refused) {
+      const result = await flag(box, args);
+      assert.equal(result.code, 2, JSON.stringify(args));
+      assert.ok(!`${result.stdout}${result.stderr}`.includes(args[0]), 'argument echoed');
+    }
+    assert.equal(readFileSync(box.secrets, 'utf8'), SECRETS_CONTENT);
+    assert.deepEqual(backups(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('G4 a flag the deployed code does not use changes nothing', async () => {
+  const box = makeFlagHost();
+  try {
+    const result = await flag(box, ['TYPO_ENABLED=true']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Unknown flag: TYPO_ENABLED is not used by the deployed code\. Nothing changed\./);
+    assert.equal(readFileSync(box.secrets, 'utf8'), SECRETS_CONTENT);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('G5 a duplicated flag line changes nothing', async () => {
+  const content = `${SECRETS_CONTENT}FOO_ENABLED=true\n`;
+  const box = makeFlagHost(content);
+  try {
+    const result = await flag(box, ['FOO_ENABLED=true']);
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /FOO_ENABLED is set more than once in the secrets file\. Nothing changed\./);
+    assert.equal(readFileSync(box.secrets, 'utf8'), content);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('G6 no success, failure or dry run output holds a secret value', async () => {
+  // flag() asserts on every call; this row drives the paths that have the secrets file open.
+  for (const extraEnv of [{}, { STUB_START_EXIT: '1' }, { STUB_SMOKE_EXIT: '1' }, { DRY_RUN: '1' }, { STUB_FLOCK_EXIT: '1' }]) {
+    const box = makeFlagHost();
+    try {
+      await flag(box, ['FOO_ENABLED=true'], extraEnv);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('G7 a flag dry run writes nothing', async () => {
+  const box = makeFlagHost();
+  try {
+    const before = readdirSync(box.dir).sort();
+    const result = await flag(box, ['FOO_ENABLED=true'], { DRY_RUN: '1' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.ok(result.stdout.includes(`+ set FOO_ENABLED=true in ${box.secrets}`));
+    assert.match(result.stdout, /^\+ .*start\.sh$/m);
+    assert.match(result.stdout, /^\+ .*smoke\.sh$/m);
+    assert.deepEqual(readdirSync(box.dir).sort(), before);
+    assert.equal(readFileSync(box.secrets, 'utf8'), SECRETS_CONTENT);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('G8 a failed restart prints how to restore the secrets file', async () => {
+  const box = makeFlagHost();
+  try {
+    const result = await flag(box, ['FOO_ENABLED=true'], { STUB_START_EXIT: '1' });
+    assert.equal(result.code, 1);
+    const backup = path.join(box.dir, backups(box)[0]);
+    assert.ok(result.stderr.includes(`The flag change failed. Restore: sudo cp -p ${backup} ${box.secrets} && sudo ${box.app}/start.sh`));
+  } finally {
+    cleanup(box);
+  }
+});
+
+// --- laptop side -----------------------------------------------------------------------------------------------------
+
+function makeRepo() {
+  const box = makeStubs();
+  const repo = path.join(box.dir, 'repo');
+  const origin = path.join(box.dir, 'origin.git');
+  mkdirSync(path.join(repo, 'ops', 'aws'), { recursive: true });
+  Object.assign(box.env, {
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+    GIT_AUTHOR_NAME: 'Test',
+    GIT_AUTHOR_EMAIL: 'test@example.test',
+    GIT_COMMITTER_NAME: 'Test',
+    GIT_COMMITTER_EMAIL: 'test@example.test',
+  });
+  box.git = (...args) => execFileSync('git', args, { cwd: repo, env: box.env, encoding: 'utf8' }).trim();
+  for (const script of ['deploy.sh', 'host-deploy.sh', 'deploy-lib.sh']) {
+    copyFileSync(path.join(OPS, script), path.join(repo, 'ops', 'aws', script));
+  }
+  execFileSync('git', ['init', '--quiet', '--bare', origin], { env: box.env });
+  box.git('init', '--quiet', '--initial-branch=main');
+  box.git('add', '.');
+  box.git('commit', '--quiet', '-m', 'synthetic release');
+  box.git('remote', 'add', 'origin', origin);
+  box.git('push', '--quiet', 'origin', 'main');
+  box.repo = repo;
+  box.deploy = (extraEnv = {}) => exec('bash', ['ops/aws/deploy.sh'], { cwd: repo, env: { ...box.env, ...extraEnv } });
+  return box;
+}
+
+test('F1 a dirty tree is refused before any connection', async () => {
+  const box = makeRepo();
+  try {
+    writeFileSync(path.join(box.repo, 'stray.txt'), 'x\n');
+    const result = await box.deploy();
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Refusing to deploy: the working tree has uncommitted changes\./);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F2 a commit that is not on origin/main is refused', async () => {
+  const box = makeRepo();
+  try {
+    box.git('commit', '--quiet', '--allow-empty', '-m', 'local only');
+    const result = await box.deploy();
+    assert.equal(result.code, 1);
+    assert.match(result.stderr, /Refusing to deploy: HEAD is not on origin\/main\./);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F3 a dry run prints every host phase in order and calls neither ssh nor docker', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy({ DRY_RUN: '1' });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^\+ git fetch --quiet origin main$/m);
+    assert.match(result.stdout, /^\+ git archive --format=tar\.gz HEAD \| ssh /m);
+    assert.match(result.stdout, /^\+ ssh -n .*host-deploy\.sh/m);
+    assert.deepEqual([...result.stdout.matchAll(/^== (\w+)$/gm)].map((match) => match[1]), PHASES);
+    assert.deepEqual(calls(box), []);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F4 ships the archive to a fresh directory, then runs host-deploy.sh with the full sha', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy();
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /Shipped in \d+ s/);
+    const sha = box.git('rev-parse', 'HEAD');
+    const [ship, remote] = calls(box).filter((line) => !line.includes('-O exit'));
+    const incoming = ship.match(/sudo tar -xzf - -C (\/opt\/coversaath\/src\.in-\d{14}-[0-9a-f]+)$/)?.[1];
+    assert.ok(incoming, ship);
+    assert.ok(ship.includes(`sudo mkdir -p ${incoming} &&`));
+    assert.ok(ship.includes('coversaath-syd'));
+    assert.ok(remote.startsWith('ssh -n '));
+    assert.ok(remote.endsWith(`sudo bash ${incoming}/ops/aws/host-deploy.sh ${incoming} ${sha}`), remote);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('F5 a host status 3 is passed on with the rollback command', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy({ STUB_SSH_EXIT: '3' });
+    assert.equal(result.code, 3);
+    assert.match(`${result.stdout}${result.stderr}`, /Roll back: ssh coversaath-syd sudo \/opt\/coversaath\/rollback\.sh/);
+  } finally {
+    cleanup(box);
+  }
+});
+
+// --- shipping list and lint ------------------------------------------------------------------------------------------
+
+test('I1 the files the deploy installs exist and match the runbook tar line', () => {
+  const { scripts, files } = hostArrays();
+  const installed = [...scripts, ...files, 'coversaath.service'].sort();
+  for (const name of installed) assert.ok(existsSync(path.join(OPS, name)), `${name} missing from ops/aws`);
+  const tarLine = readFileSync(RUNBOOK, 'utf8').split('\n').find((line) => line.includes('tar -czf - -C ops/aws'));
+  assert.ok(tarLine, 'tar line not found');
+  const shipped = tarLine.split('-C ops/aws')[1].replace(/\\\s*$/, '').trim().split(/\s+/).sort();
+  assert.deepEqual(shipped, installed);
+});
+
+const hasShellcheck = (process.env.PATH ?? '').split(':').some((dir) => existsSync(path.join(dir, 'shellcheck')));
+
+test('L1 shellcheck passes on the five deploy scripts', { skip: hasShellcheck ? false : 'shellcheck not installed' }, async () => {
+  const scripts = ['deploy-lib.sh', 'host-deploy.sh', 'deploy.sh', 'rollback.sh', 'flag.sh'];
+  await run('shellcheck', ['-S', 'warning', '-x', ...scripts], { cwd: OPS });
+});
