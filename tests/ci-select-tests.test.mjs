@@ -1,6 +1,7 @@
 // Tests for scripts/ci/select-tests.mjs: the pull request test grader (docs, targeted, full).
 // Why: a wrong grade either wastes CI time or lets a risky change skip the suite, so every tier has a pinned row.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -72,4 +73,13 @@ test('a widely imported module stays under 60 targeted tests', () => {
   assert.equal(selection.tier, 'targeted');
   assert.ok(selection.tests.length < 60, `selected ${selection.tests.length} tests`);
   assert.ok(selection.tests.includes('tests/verdict-question.test.mjs'));
+});
+
+test('the CI workflow grades pull requests only, so every push to main runs the full suite', () => {
+  const workflow = readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
+  const start = workflow.indexOf('- name: Grade the change');
+  const step = workflow.slice(start, workflow.indexOf('>> "$GITHUB_OUTPUT"', start));
+  assert.match(step, /tier=full\n/);
+  // A docs commit on top of a red one must not turn main green, so the grader has no branch for a push.
+  assert.deepEqual(step.match(/"\$EVENT" = \w+/g), ['"$EVENT" = pull_request']);
 });
