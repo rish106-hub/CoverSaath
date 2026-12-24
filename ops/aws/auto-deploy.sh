@@ -92,6 +92,11 @@ main() {
     export DEPLOY_LOCK_HELD=1
   fi
 
+  # deploy-lib.sh keeps the marker from the switch until smoke and clean-up pass. With the lock free, a marker means a
+  # deploy was cut off (time limit, power off, failed smoke test) and the live version is unproven. This comes after the
+  # lock because a running deploy has the marker too.
+  [ ! -s "$MARKER" ] || fail "the last deploy did not finish, needs a person: deploy.sh or rollback.sh"
+
   answer=$(remote_git 30 ls-remote "$REPO_URL" refs/heads/main 2>/dev/null) || answer=""
   # Anchored over the whole answer, so a second line or any other text is refused.
   pattern=$'^([0-9a-f]{40})\trefs/heads/main$'

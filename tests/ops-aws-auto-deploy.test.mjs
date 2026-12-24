@@ -52,6 +52,7 @@ for a in "$@"; do
   case "$a" in ls-remote|fetch) remote="$a" ;; esac
   args+=("$a")
 done
+if [ "$remote" = ls-remote ]; then printf 'ls-remote\\n' >> "$STUB_LOG"; fi
 if [ "$remote" = ls-remote ] && [ -n "\${STUB_LS_REMOTE:-}" ]; then printf '%b\\n' "$STUB_LS_REMOTE"; exit 0; fi
 if [ "$remote" = fetch ] && [ -n "\${STUB_MOVE_MAIN:-}" ]; then "${REAL_GIT}" --git-dir="$STUB_ORIGIN" update-ref refs/heads/main "$STUB_MOVE_MAIN"; fi
 exec "${REAL_GIT}" "\${args[@]}"
@@ -352,6 +353,16 @@ test('A12 a manual rollback records the commit it leaves, so it is not deployed 
   const next = await tick(box);
   assert.deepEqual(decisions(next), [`${short(box.tip)} failed before, not retried`]);
   assert.deepEqual(calls(box, 'curl '), []);
+
+  // The rollback removed the marker, so a newer commit on main deploys again.
+  assert.equal(existsSync(path.join(box.app, 'deploy-unverified')), false);
+  box.git('commit', '--quiet', '--allow-empty', '-m', 'synthetic fix');
+  box.git('push', '--quiet', box.origin, 'main');
+  const fixed = box.git('rev-parse', 'HEAD');
+  answer(box, [ciRun(fixed)]);
+  const later = await tick(box);
+  assert.equal(later.code, 0, later.stderr);
+  assert.equal(decisions(later).at(-1), `deployed ${short(fixed)}`);
 }));
 
 test('A13 a dry run prints the decision and writes nothing in production paths', () => withHost({}, async (box) => {
@@ -368,6 +379,24 @@ test('A13 a dry run prints the decision and writes nothing in production paths',
 test('A14 an argument is refused', () => withHost({}, async (box) => {
   assert.equal((await tick(box, {}, ['now'])).code, 2);
   assert.deepEqual(calls(box), []);
+}));
+
+test('A15 an unfinished deploy stops every automatic deploy before the network is asked', () => withHost({}, async (box) => {
+  writeFileSync(path.join(box.app, 'deploy-unverified'), 'pre-synthetic\n');
+  for (const extraEnv of [{}, { DRY_RUN: '1' }]) {
+    clearCalls(box);
+    const result = await tick(box, extraEnv);
+    assert.equal(result.code, 1, result.stderr);
+    assert.deepEqual(decisions(result), ['the last deploy did not finish, needs a person: deploy.sh or rollback.sh']);
+    assert.deepEqual(calls(box, 'curl '), []);
+    assert.deepEqual(calls(box, 'ls-remote'), []);
+    assert.deepEqual(calls(box, 'host-deploy.sh'), []);
+  }
+}));
+
+test('A16 a running deploy that holds the marker is reported as running, not as unfinished', () => withHost({}, async (box) => {
+  writeFileSync(path.join(box.app, 'deploy-unverified'), 'pre-synthetic\n');
+  await assertStops(box, 'another deploy is running', { extraEnv: { STUB_FLOCK_EXIT: '1' }, curls: 0 });
 }));
 
 test('U1 the units run every two hours and no deploy script installs or enables them', () => {

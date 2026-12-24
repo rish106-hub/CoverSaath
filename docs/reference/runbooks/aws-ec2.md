@@ -43,7 +43,7 @@ Rollback puts the previous image back and runs the smoke test. The scanner image
 
 ### Automatic deploy
 
-On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. It ships code dark: it never changes flags or secrets. A batch that holds a migration is never deployed automatically; use `deploy.sh`, which also means "deploy now".
+On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. It ships code dark: it never changes flags or secrets. A batch that holds a migration is never deployed automatically; use `deploy.sh`, which also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
 
 Turn on (once), on the host after a deploy has installed the scripts:
 
