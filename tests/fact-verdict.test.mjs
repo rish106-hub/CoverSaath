@@ -440,3 +440,29 @@ test('L3: a later item with an empty who changes nothing', () => {
   assert.equal(result.coveredFrom, base.coveredFrom);
   assert.deepEqual(result.ruleResult.values, base.ruleResult.values);
 });
+
+test('wait end date uses the wait\'s own holding (#844)', () => {
+  const onHolding = (holdingId, fact) => ({ ...fact, holdingId });
+  const period = (holdingId, startIso, endIso) => onHolding(holdingId, mk('policy_period', { startIso, endIso }, { id: `period-${holdingId}` }));
+  const maternity = facts => run({ question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts });
+  const h2Wait = [onHolding('h2', mk('maternity_covered', flag(true), { id: 'm-h2' })), onHolding('h2', mk('waiting_maternity', days(270), { id: 'w-h2' }))];
+
+  // (a) The wait is on h2: the end date counts from h2's start (1 Jul 2026), never h1's (1 Apr 2026).
+  const both = maternity([...h2Wait, period('h1', '2026-04-01', '2027-03-31'), period('h2', '2026-07-01', '2027-06-30')]);
+  assert.match(both.text, /28 Mar 2027/);
+  assert.doesNotMatch(both.text, /27 Dec 2026/);
+
+  // (b) The only printed start belongs to the other holding: no end date is built.
+  const otherOnly = maternity([...h2Wait, period('h1', '2026-04-01', '2027-03-31')]);
+  assert.doesNotMatch(otherOnly.text, /counted from the policy start/);
+
+  // (c) The wait is on h1 and both holdings print a start: the end counts from h1's start.
+  const h1Wait = [onHolding('h1', mk('maternity_covered', flag(true), { id: 'm-h1' })), onHolding('h1', mk('waiting_maternity', days(270), { id: 'w-h1' }))];
+  const h1Result = maternity([...h1Wait, period('h1', '2026-04-01', '2027-03-31'), period('h2', '2026-07-01', '2027-06-30')]);
+  assert.match(h1Result.text, /27 Dec 2026/);
+  assert.doesNotMatch(h1Result.text, /28 Mar 2027/);
+
+  // (d) One holding: same output as the existing single-policy row 'maternity: wait not ended'.
+  const single = maternity([mk('maternity_covered', flag(true)), mk('waiting_maternity', days(730)), START()]);
+  assert.ok(single.text.startsWith('Your policy schedule lists maternity as covered after a 730-day waiting period; counted from the policy start on your schedule, it ends on 1 Jan 2028. '), single.text);
+});
