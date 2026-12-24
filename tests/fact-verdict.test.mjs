@@ -301,7 +301,9 @@ test('fix d: a bool needs a positive token and no negative one for true, the rev
   assert.equal(verdictFor(true, 'Day Care Procedures: No'), 'depends');
   assert.equal(verdictFor(true, 'Day Care Procedures'), 'depends');
   for (const quote of ['Day Care Procedures: Covered', 'Day care: Yes', 'Day care: Available', 'Day care: Included']) assert.equal(verdictFor(true, quote), 'covered', quote);
-  for (const quote of ['Day Care Procedures: Not Covered', 'Day care: No', 'Day care: Nil', 'Day care: Excluded', 'Day care: Not available']) assert.equal(verdictFor(false, quote), 'not_covered', quote);
+  for (const quote of ['Day Care Procedures: Not Covered', 'Day care: No', 'Day care: Excluded', 'Day care: Not available']) assert.equal(verdictFor(false, quote), 'not_covered', quote);
+  // a8 base fix C1: a Nil cell is not a No (cautious: it may be a nil waiting period or a nil sub-limit).
+  assert.equal(verdictFor(false, 'Day care: Nil'), 'depends');
   const maternity = (value, quote) => run({ question: 'Is maternity covered?', groups: [group('waiting_maternity', 'maternity_covered')], facts: [mk('maternity_covered', flag(value))], quotes: { maternity_covered: quote } }).ruleResult.verdict;
   assert.equal(maternity(false, 'Maternity Cover: Yes'), 'depends');
   assert.equal(maternity(false, 'Maternity Cover: No'), 'not_covered');

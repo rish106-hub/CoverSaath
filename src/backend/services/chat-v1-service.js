@@ -43,6 +43,8 @@ import { scheduleNotCoveredRow } from '../../features/insurance-rules/schedule-r
 import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
+import { messageHoldsNegation } from '../../features/insurance-rules/ask-negation.js';
+import { BOOL_COVER_STEMS, boolCellReading } from '../../features/insurance-rules/bool-cell.js';
 import { factVerdict, specifiedWaitVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
@@ -806,6 +808,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
       for (const [id, place] of await holdingRepository.ownFactSources({ householdId, rows })) places.set(id, place);
       for (const [id, place] of insurerPlaces) places.set(id, place);
+      // a8 base fix C1: an unconfirmed own-schedule yes/no cover reading whose printed cell is not exactly "<label>: <one closed value>" (bool-cell.js:
+      // "Maternity cover: Nil waiting period", "Covered as an optional add-on, not opted", "Yes / No") keeps no value: it is served as "not clear on the
+      // schedule" (fact-format.js), so no Yes, No or yes/no line comes from it and a verdict question gets Depends. Only the cover keys of BOOL_COVER_STEMS
+      // are judged; other bool keys (addons_section_read, declarations) are untouched. A reading with no stored quote keeps today's path (the verdict
+      // tier gate already refuses it). A confirmed reading is the person's own and is kept as it is. `read` keeps the model's reading only so two holdings
+      // that were read differently still count as a clash (fact-verdict.js clashing); no formatter or rule reads it as a value.
+      for (let index = 0; index < facts.length; index += 1) {
+        const fact = facts[index];
+        const quote = places.get(fact.sourceIds?.[0])?.quote;
+        if (fact.holdingId === holdingId && fact.sourceTier === 'own_pdf' && fact.status === 'extracted_unverified' && BOOL_COVER_STEMS[fact.factKey]
+          && typeof quote === 'string' && quote.trim() !== '' && boolCellReading(fact.factKey, quote) === null) facts[index] = { ...fact, value: { unclear: true, read: fact.value?.value ?? null } };
+      }
       // One read of the open conflicts per holding: the reviewed-terms overlay needs their keys, and the choices loop below reuses the same result.
       const pendingConflicts = await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true });
       if (reviewedTermsOn()) {
@@ -1580,6 +1594,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // question; the released headline then leads with the member's relation and name.
             const memberPrefix = memberEligible && memberPlan === null && asksAboutCover(message) && resolved.hits.length === 1 && !resolved.ambiguous && resolved.hits[0].memberId !== null
               ? members.find(member => member.id === resolved.hits[0].memberId) : null;
+            // a8 base fix C5: a relation word with no matching member record ("my wife" with no spouse listed) or a group word ("my parents") cancels the
+            // self default: the household's facts are not shown to be that person's, so no Yes or No is given for them (fail safe). Resolved members keep it.
+            const memberScopeLost = !memberPrefix && (resolved.ambiguous || resolved.hits.some(hit => hit.memberId === null));
             let memoryAnswer = memberAnswer;
             // #503: the claim-route card takes the memory-answer slot, so memory-first, the router, retrieval and the model never run for a matched question.
             // WHY routeSmuggled and not medicalSmuggled: medicalSmuggled also returns true for the product-advice decline, and "Which insurance is better to claim
@@ -1733,6 +1750,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const askTerms = partFloor ? askTermsOf(asked) : undefined;
             // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
             const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
+            // a8 base fix C4: any negation word anywhere in the person's message, the routed question or the decline copy cancels every code Yes or No
+            // on this turn (verdictRules below): "Kya maternity covered nahi hai?" must never get a "Yes." that reads backwards. The lead becomes Depends.
+            const askNegated = messageHoldsNegation(message, asked, declineAsked);
+            const firmCancelled = askNegated || memberScopeLost;
             // R28-1: code owns the lead on limit questions, so a model-written Yes/No opener is removed. isLimitAsk also covers "...room rent? How much per day?", whose last sentence is a value question.
             const limitYesNoAsk = verdictOn() && !verdictAsk && (isLimitYesNoQuestion(asked) || isLimitYesNoQuestion(declineAsked) || isLimitAsk(asked, { ped: true }) !== null);
             // S2: the answer to a case question always carries the claim line (appended by code after the guard); a decline reply never does.
@@ -2121,7 +2142,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               }
             }
             const codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
-              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds }) : null;
+              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds: memberScopeLost ? null : memberHoldingIds, firmAllowed: !askNegated }) : null;
             // C05: the person's own schedule prints "Cumulative Bonus: Not Covered" (the extractor stores no fact for it), so that printed row answers a bonus
             // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
             // must not settle this one. WHY the fact check: an own bonus fact above zero next to a "Not Covered" row is two readings of the page, and code does not pick.
@@ -2589,9 +2610,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // EXCL9: the clause rule names the printed clause, its page, tier and anchor; guard C9 lets it back Yes / No only when the card shows that clause.
               const clauseRule = clauseHit ? { ruleResultId: `clause_verdict:${createHash('sha256').update(clauseHit.clause).digest('hex').slice(0, 16)}`, verdict: clauseHit.verdict, ...(clauseHit.limit ? { limit: clauseHit.limit } : {}), values: [],
                 inputs: [{ ...(clauseHit.factId ? { factId: clauseHit.factId } : {}), tier: clauseHit.tier, status: 'extracted_unverified', basis: 'printed_clause', page: clauseHit.page, anchor: clauseHit.anchor, clause: clauseHit.clause }] } : null;
-              const verdictRules = codeVerdict ? [codeVerdict.ruleResult] : clauseRule ? [clauseRule]
+              // a8 base fix C4/C5: on a negated message or a lost member scope no rule backs a Yes or No; a limit tag ("applies" / "none") pairs only with a
+              // firm verdict, so it goes too. factVerdict already returns depends then; this also covers clause, schedule-row and limit verdicts.
+              const softened = rule => (firmCancelled && (rule.verdict === 'covered' || rule.verdict === 'not_covered') ? (({ limit: _limit, ...rest }) => ({ ...rest, verdict: 'depends' }))(rule) : rule);
+              const verdictRules = (codeVerdict ? [codeVerdict.ruleResult] : clauseRule ? [clauseRule]
                 : specLead && !clauseRule ? [specLead.ruleResult]
-                : (verdictAsk || limitDepends) && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
+                : (verdictAsk || limitDepends) && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : []).map(softened);
               // A fixed decline reply (holdingLines) never gets the case line.
               const caseAnswer = caseQuestion && holdingLines.length === 0;
               // S2 relevance floor: a case answer whose cited lines name none of the question's treatment words (an ambulance clause for a dengue question) says nothing
