@@ -17,7 +17,7 @@ function classify({ declineKind, guardReleased, model, modelStatus, status }) {
   if (guardReleased === false) return { kind: 'guard_dropped', detail: null };
   if (modelStatus === 'model_unknown' && (model?.calls ?? 0) > 0) return { kind: 'model_unknown', detail: null };
   if (model?.failed === 'invalid_schema' || model?.errorCode === 'invalid_schema') return { kind: 'invalid_schema', detail: CHAT_SCHEMA_FIELDS.includes(model.schemaField) ? model.schemaField : null };
-  if (modelStatus === 'no_citation' || model?.failed === 'off_topic_citation') return { kind: 'model_uncited', detail: null };
+  if (modelStatus === 'no_citation' || model?.failed === 'off_topic_citation' || model?.failed === 'cross_holding_citation') return { kind: 'model_uncited', detail: null };
   if (typeof model?.failed === 'string') return { kind: 'model_error', detail: null };
   if (status === 'unknown') return { kind: 'not_found', detail: null };
   return { kind: 'none', detail: null };
