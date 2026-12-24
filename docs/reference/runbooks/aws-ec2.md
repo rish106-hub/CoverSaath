@@ -33,6 +33,8 @@ It deploys only a commit with a green CI push run on `main`; anything else is re
 
 It ships the committed `HEAD` to the host and runs the phases build, install, migrate, switch, start, smoke and prune there, then prints a timing table. A failure before the `switch` phase leaves production on the old image. A failure in switch, start or smoke prints the rollback command. A failed prune means the deploy is live and only old images were left behind.
 
+A deploy or rollback runs on the host as its own systemd unit, so Ctrl-C on the laptop or a lost connection no longer stops it. Its log is `/opt/coversaath/last-deploy.log`, and the newest 10 are in `/opt/coversaath/deploy-logs/`.
+
 ### Roll back
 
 ```sh
@@ -43,7 +45,7 @@ Rollback puts the previous image back and runs the smoke test. The scanner image
 
 ### Automatic deploy
 
-On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. A green run counts only when its job list shows that every test shard and `verify` passed, so a docs-only run is not deployed (`CI unproven`); `deploy.sh` checks the same. It ships code dark: it never changes flags or secrets. A release that changes `ops/aws/` or holds a migration is never deployed automatically: it waits for a manual `deploy.sh`, and so does everything merged after it. `deploy.sh` also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
+On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. A green run counts only when its job list shows that every test shard and `verify` passed, so a run that skipped tests is not deployed (`CI unproven`); `deploy.sh` checks the same. It ships code dark: it never changes flags or secrets. A release that changes `ops/aws/` or holds a migration is never deployed automatically: it waits for a manual `deploy.sh`, and so does everything merged after it. `deploy.sh` also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
 
 Turn on (once), on the host after a deploy has installed the scripts:
 

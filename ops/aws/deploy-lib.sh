@@ -60,6 +60,45 @@ take_lock() {
   fi
   exec 9>"$LOCK_FILE"
   flock -n 9 || { echo "Another deploy, rollback or flag change is running on this host." >&2; exit 75; }
+  # Only after the lock, so a refused second run does not take the link away from the running one.
+  if [ -n "${DEPLOY_LOG:-}" ]; then
+    ln -sfn "$DEPLOY_LOG" "$APP_DIR/last-deploy.log"
+  fi
+}
+
+# Runs a script again as a systemd unit, follows its log and exits with its status. Without this a lost ssh connection
+# cuts a deploy: the next line of output fails once sshd closes the session, and SIGPIPE ends the script mid-phase.
+# Returns at once when there is nothing to protect: a dry run, already inside the unit, or called by the automatic
+# deploy (which holds the lock and already runs under systemd).
+detach_self() {
+  local script=$1 dir stamp log tail_pid status=0 logs
+  shift
+  if is_dry_run || [ "${DETACHED:-}" = 1 ] || [ "${DEPLOY_LOCK_HELD:-}" = 1 ]; then
+    return 0
+  fi
+  dir=$APP_DIR/deploy-logs
+  mkdir -p "$dir"
+  chmod 750 "$dir"
+  stamp=$(date -u +%Y%m%d%H%M%S)-$$
+  log=$dir/$stamp.log
+  : > "$log"
+  chmod 640 "$log"
+  # Names start with the UTC time, so the glob lists the oldest first.
+  logs=("$dir"/*.log)
+  while [ "${#logs[@]}" -gt 10 ]; do
+    rm -f "${logs[0]}"
+    logs=("${logs[@]:1}")
+  done
+  tail -n +1 -f "$log" &
+  tail_pid=$!
+  systemd-run --quiet --collect --wait --unit="coversaath-deploy-$stamp" \
+    --property="StandardOutput=append:$log" --property="StandardError=append:$log" \
+    --setenv=HOME=/root --setenv=DETACHED=1 --setenv="DEPLOY_LOG=$log" /bin/bash "$script" "$@" || status=$?
+  # Time for the follower to print the last lines.
+  sleep 1
+  kill "$tail_pid" 2>/dev/null || true
+  wait "$tail_pid" 2>/dev/null || true
+  exit "$status"
 }
 
 # Call this as a plain command, never inside `if`, `||` or `&&`: bash switches `set -e` off there, also inside the
@@ -272,7 +311,7 @@ ci_verdict() {
 }
 
 # Prints green when the job list of a run shows that the whole test suite ran and passed, else unproven. A green run
-# alone does not say that tests ran: a docs-only run skips every shard and still concludes success.
+# alone does not say that tests ran: a run that skips every shard still concludes success.
 ci_full_suite() {
   local proven
   proven=$(jq -r --arg sha "$2" '

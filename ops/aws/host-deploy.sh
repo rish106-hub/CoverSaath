@@ -29,12 +29,17 @@ if ! is_dry_run; then
   { [ -d "$src" ] && [ -f "$src/Dockerfile" ] && [ -f "$src/ops/aws/deploy-lib.sh" ]; } || usage
 fi
 
+# Before the trap: the waiting parent must not clean up what the unit is working on.
+detach_self "$here/host-deploy.sh" "$@"
+
 completed=0
 finish() {
   local status=$?
   set +e
   [ -d "$src" ] && run rm -rf "$src"
   [ -n "$CURRENT_PHASE" ] && print_timings
+  # Printed after the timings: the lost-connection message of deploy.sh tells people to look for it as the last line.
+  [ "$completed" = 1 ] && echo "Deployed ${sha:0:7}."
   if [ "$completed" != 1 ]; then
     # An interrupted run can reach here with status 0.
     [ "$status" = 0 ] && status=1
@@ -69,4 +74,3 @@ phase start do_start
 phase smoke do_smoke
 phase prune do_prune
 completed=1
-echo "Deployed ${sha:0:7}."

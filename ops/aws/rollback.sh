@@ -19,6 +19,7 @@ if [ "$#" = 1 ]; then
 fi
 
 require_root
+detach_self "$here/rollback.sh" "$@"
 take_lock
 tag=$(pick_rollback_tag "${1:-}")
 

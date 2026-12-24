@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { execFile, execFileSync } from 'node:child_process';
 import {
-  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync,
+  chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync,
+  symlinkSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -94,6 +95,21 @@ printf '{"workflow_runs":[%s]}' "$runs" > "$out"
 printf '%s' "\${STUB_CI_STATUS:-200}"
 `;
 
+// Stands in for systemd: logs its arguments and runs the command with the given settings, output appended to the log.
+const SYSTEMD_RUN_STUB = `#!/bin/bash
+printf '%s\\n' "$*" >> "$STUB_LOG.systemd"
+log="" settings=()
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --property=StandardOutput=append:*) log="\${1#*append:}" ;;
+    --setenv=*) settings+=("\${1#--setenv=}") ;;
+    /bin/bash) shift; break ;;
+  esac
+  shift
+done
+env "\${settings[@]}" bash "$@" >> "$log" 2>&1
+`;
+
 function writeScript(file, body) {
   writeFileSync(file, body);
   chmodSync(file, 0o755);
@@ -111,6 +127,7 @@ function makeStubs() {
   writeScript(path.join(bin, 'docker'), DOCKER_STUB);
   writeScript(path.join(bin, 'ssh'), SSH_STUB);
   writeScript(path.join(bin, 'curl'), CURL_STUB);
+  writeScript(path.join(bin, 'systemd-run'), SYSTEMD_RUN_STUB);
   writeScript(path.join(bin, 'flock'), '#!/bin/bash\nexit "${STUB_FLOCK_EXIT:-0}"\n');
   writeScript(
     path.join(bin, 'systemctl'),
@@ -122,6 +139,8 @@ function makeStubs() {
   delete env.DRY_RUN;
   delete env.DEPLOY_HOST;
   delete env.DEPLOY_LOCK_HELD;
+  delete env.DEPLOY_LOG;
+  delete env.DETACHED;
   delete env.DEPLOY_WITHOUT_GREEN_CI;
   delete env.FAILED_FILE;
   return { dir, env, log };
@@ -168,6 +187,8 @@ function makeHost({ oldLabel = OLD_SHA } = {}) {
     APP_DIR: box.app,
     UNIT_DIR: path.join(box.dir, 'units'),
     LOCK_FILE: path.join(box.dir, 'deploy.lock'),
+    // Rows about the deploy itself run as if already inside the unit; the detach rows clear this.
+    DETACHED: '1',
     STUB_STATE: box.state,
   });
   return box;
@@ -692,6 +713,103 @@ test('R8 a rollback after a cut before the version file was written records the 
     const result = await rollback(box);
     assert.equal(result.code, 0, result.stderr);
     assert.equal(failedShas(box), `${NEW_SHA}\n`);
+  } finally {
+    cleanup(box);
+  }
+});
+
+// --- surviving a lost connection -------------------------------------------------------------------------------------
+
+const systemdCalls = (box) => (existsSync(`${box.log}.systemd`) ? readFileSync(`${box.log}.systemd`, 'utf8').split('\n').filter(Boolean) : []);
+const logDir = (box) => path.join(box.app, 'deploy-logs');
+const lastLog = (box) => path.join(box.app, 'last-deploy.log');
+const ATTACHED = { DETACHED: '' };
+
+test('D1 a deploy runs as a systemd unit, and its output and log reach the caller', async () => {
+  const box = makeHost();
+  try {
+    const result = await hostDeploy(box, { extraEnv: ATTACHED });
+    assert.equal(result.code, 0, result.stderr);
+    assert.match(result.stdout, /^Deployed bbbbbbb\.$/m);
+    const [unit, ...more] = systemdCalls(box);
+    assert.deepEqual(more, []);
+    assert.match(unit, /^--quiet --collect --wait --unit=coversaath-deploy-\d{14}-\d+ /);
+    assert.match(unit, / --setenv=HOME=\/root --setenv=DETACHED=1 --setenv=DEPLOY_LOG=\S+\.log \/bin\/bash /);
+    assert.ok(unit.endsWith(`/ops/aws/host-deploy.sh ${result.incoming} ${NEW_SHA}`), unit);
+    // The lost-connection message of deploy.sh tells people to look for this as the last line.
+    assert.equal(readFileSync(lastLog(box), 'utf8').trimEnd().split('\n').at(-1), 'Deployed bbbbbbb.');
+    assert.equal(statSync(logDir(box)).mode & 0o777, 0o750);
+    assert.equal(statSync(lastLog(box)).mode & 0o777, 0o640);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D2 the exit status of the unit reaches the caller', async () => {
+  const box = makeHost();
+  try {
+    const failed = await hostDeploy(box, { extraEnv: { ...ATTACHED, STUB_SMOKE_EXIT: '1' } });
+    assert.equal(failed.code, 3);
+    assert.match(failed.stdout, /Roll back: sudo /);
+    const rolled = await rollback(box, [], ATTACHED);
+    assert.equal(rolled.code, 0, rolled.stderr);
+    assert.match(rolled.stdout, /^Rolled back to coversaath-api:pre-/m);
+    assert.match(systemdCalls(box).at(-1), /\/ops\/aws\/rollback\.sh$/);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D3 a refused second run passes 75 on and leaves the running log link', async () => {
+  const box = makeHost();
+  try {
+    symlinkSync('the-running-one.log', lastLog(box));
+    const result = await hostDeploy(box, { extraEnv: { ...ATTACHED, STUB_FLOCK_EXIT: '1' } });
+    assert.equal(result.code, 75);
+    assert.equal(readlinkSync(lastLog(box)), 'the-running-one.log');
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D4 a dry run, a run inside the unit and the automatic deploy are not detached again', async () => {
+  for (const extraEnv of [{ ...ATTACHED, DRY_RUN: '1' }, { DETACHED: '1' }, { ...ATTACHED, DEPLOY_LOCK_HELD: '1' }]) {
+    const box = makeHost();
+    try {
+      assert.equal((await hostDeploy(box, { extraEnv })).code, 0);
+      assert.deepEqual(systemdCalls(box), []);
+    } finally {
+      cleanup(box);
+    }
+  }
+});
+
+test('D5 only the newest ten logs are kept', async () => {
+  const box = makeHost();
+  try {
+    mkdirSync(logDir(box));
+    const old = Array.from({ length: 12 }, (_, index) => `202001${String(index + 1).padStart(2, '0')}000000-1.log`);
+    for (const name of old) writeFileSync(path.join(logDir(box), name), 'old\n');
+    assert.equal((await hostDeploy(box, { extraEnv: ATTACHED })).code, 0);
+    const kept = readdirSync(logDir(box)).sort();
+    assert.equal(kept.length, 10);
+    assert.deepEqual(kept.slice(0, 9), old.slice(3));
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('D6 a lost connection tells the person where to see how the deploy ended', async () => {
+  const box = makeRepo();
+  try {
+    const result = await box.deploy({ STUB_SSH_EXIT: '255' });
+    assert.equal(result.code, 255);
+    assert.ok(result.stderr.endsWith([
+      'Lost the connection. The deploy goes on on the host.',
+      'See how it ended: ssh coversaath-syd sudo tail -n 40 /opt/coversaath/last-deploy.log',
+      `It worked when the last line is: Deployed ${box.git('rev-parse', 'HEAD').slice(0, 7)}.`,
+      '',
+    ].join('\n')), result.stderr);
   } finally {
     cleanup(box);
   }

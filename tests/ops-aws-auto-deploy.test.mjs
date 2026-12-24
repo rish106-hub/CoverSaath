@@ -104,6 +104,8 @@ function makeHost({ migration = false, changed: changedPath = 'change.txt' } = {
   for (const name of ['DRY_RUN', 'DEPLOY_LOCK_HELD', 'DEPLOY_WITHOUT_GREEN_CI', 'KILL_SWITCH', 'FAILED_FILE', 'GIT_DIR_PATH']) delete box.env[name];
   Object.assign(box.env, {
     APP_DIR: box.app,
+    // The real rollback.sh runs here without systemd.
+    DETACHED: '1',
     UNIT_DIR: path.join(dir, 'units'),
     LOCK_FILE: box.lock,
     KILL_SWITCH: box.killSwitch,

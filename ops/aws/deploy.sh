@@ -83,6 +83,10 @@ status=0
 ssh -n "${opts[@]}" "$host" "$remote" || status=$?
 case $status in
   3) echo "Roll back: ssh $host sudo /opt/coversaath/rollback.sh" >&2 ;;
-  255) echo "Lost the connection. Check the host before retrying; a retry is safe." >&2 ;;
+  255)
+    echo "Lost the connection. The deploy goes on on the host." >&2
+    echo "See how it ended: ssh $host sudo tail -n 40 /opt/coversaath/last-deploy.log" >&2
+    echo "It worked when the last line is: Deployed ${sha:0:7}." >&2
+    ;;
 esac
 exit "$status"
