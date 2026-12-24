@@ -313,14 +313,27 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   const decided = (verdict, reason) => ({ verdict, reason });
 
   // Policy start for "counted from the policy start", from a held start_date or the policy period.
-  const startOf = () => {
-    const startFact = held('start_date');
-    const iso = isoOf(startFact?.value, 'iso') ?? isoOf(held('policy_period')?.value, 'startIso');
+  // #844: with two or more holdings the start must come from the wait fact's own holding; a start printed on another policy never builds an end date.
+  const isMultiHolding = new Set(usable.map(fact => fact.holdingId).filter(id => id !== null && id !== undefined)).size >= 2;
+  const startOf = waitFact => {
+    let startFact;
+    let periodFact;
+    if (isMultiHolding) {
+      const ownHoldingId = waitFact?.holdingId;
+      if (ownHoldingId === null || ownHoldingId === undefined) return null;
+      const own = key => usable.find(fact => fact.factKey === key && fact.holdingId === ownHoldingId) ?? null;
+      startFact = own('start_date');
+      periodFact = own('policy_period');
+    } else {
+      startFact = held('start_date');
+      periodFact = held('policy_period');
+    }
+    const iso = isoOf(startFact?.value, 'iso') ?? isoOf(periodFact?.value, 'startIso');
     if (!iso) return null;
-    const fact = isoOf(startFact?.value, 'iso') ? startFact : held('policy_period');
+    const fact = isoOf(startFact?.value, 'iso') ? startFact : periodFact;
     return { iso, fact };
   };
-  const waitEnd = fact => { const start = startOf(); const endIso = start ? addWait(start.iso, { days: daysOf(fact), original: fact?.value?.original }) : null; return endIso ? { start, endIso } : null; };
+  const waitEnd = fact => { const start = startOf(fact); const endIso = start ? addWait(start.iso, { days: daysOf(fact), original: fact?.value?.original }) : null; return endIso ? { start, endIso } : null; };
   const endsClause = fact => {
     const end = waitEnd(fact);
     const written = end ? monthDay(end.endIso) : null;
@@ -455,7 +468,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     needs(waitFact, holdsValue(waitFact)); addValue(waitFact);
     if (!waitEnded(waitFact)) return decided('depends', `Your policy schedule lists maternity as covered after ${waitLead(waitFact)}${endsClause(waitFact)}`);
     // The wait has ended on the policy start the schedule prints, so that start date is an input too.
-    const start = startOf();
+    const start = startOf(waitFact);
     if (start) { const year = start.iso.slice(0, 4); needs(start.fact, quote => String(quote ?? '').includes(year)); }
     return beyondFacts ? decided('depends', beyond) : decided('covered', 'Your policy schedule lists maternity as covered');
   }
