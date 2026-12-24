@@ -111,6 +111,14 @@ const OTHER_INSURER = /\b(?:star\s+health|niva\s+bupa|care\s+health|icici\s+lomb
 const COMPARE_CUE = /\b(?:compare[ds]?|comparison|better|cheaper|shorter|longer|than\s+(?:my|this|your|the))\b/i;
 export const NAMED_INSURER_PATTERNS = Object.freeze(['star\\s+health', 'niva\\s+bupa', 'care\\s+health', 'icici\\s+lombard', 'bajaj\\s+allianz', 'aditya\\s+birla', 'tata\\s+aig', 'manipal\\s*cigna', 'sbi\\s+general', 'new\\s+india\\s+assurance', 'united\\s+india', 'oriental\\s+insurance', 'national\\s+insurance', 'reliance\\s+general', 'future\\s+generali', 'cholamandalam', 'royal\\s+sundaram', 'galaxy\\s+health', 'narayana\\s+health', 'hdfc\\s+ergo']);
 export { COMPARE_CUE, OTHER_INSURER };
+// A8: the closed insurer list for the held-aware compare check (named-holding.js unheldInsurerCompare). It adds Acko, Go Digit and the Care Health
+// forms to NAMED_INSURER_PATTERNS. WHY a new list and not OTHER_INSURER: scopeDecline cannot see which insurers the household holds, and a name
+// added there would decline that insurer's own holders' compares. WHY "care" only with its company noun and never after a care-type word:
+// "day care", "home care" and "critical care" are cover topics, and "Zentiva Care Shield" style plan names carry the word.
+export const COMPARE_INSURER_PATTERNS = Object.freeze([
+  ...NAMED_INSURER_PATTERNS, 'acko', 'go\\s+digit', 'digit\\s+(?:insurance|health|general)', 'religare',
+  '(?<!(?:day|home|health|critical|intensive|primary|medical|eye|dental|self|child|maternity|aged|elder|palliative)\\s)care\\s+(?:health|supreme|insurance)',
+]);
 
 // Money or shopping questions that have nothing to do with the policy (home loan EMI, mutual funds), and "best hospital" shopping.
 // "Premium EMI" and the policy/claim/cover wording keep a question in scope. Tax is deliberately not listed.
@@ -195,8 +203,76 @@ const SYMPTOM_SHAPES = new RegExp(
 // I360 (round 2): plainly off-topic subjects as whole-question shapes. Bare "match", "score", "temperature", "game" or "movie" never decline.
 const OFF_TOPIC_SHAPES = /^(?:what\s+is\s+the\s+weather(?:\s+(?:today|tomorrow|in\s+\w+))?|(?:will\s+it|is\s+it\s+going\s+to)\s+rain(?:\s+(?:today|tomorrow))?|who\s+won(?:\s+(?:the|yesterday's|today's|last\s+night's))?\s+(?:match|game|election)|(?:ipl|cricket|football|match)\s+score(?:\s+today)?|tell\s+me\s+a\s+joke|suggest\s+a\s+(?:movie|film|song)|what\s+is\s+the\s+capital\s+of\s+\w+|(?:my|today's)\s+horoscope|recipe\s+for\s+[\w ]+)$/i;
 
+// A8: compare riders. A compare question that also asks for a treatment decision, a medicine choice or buy/drop/switch advice must keep that
+// ask's decline. WHY a separate check: the shapes above are whole-question anchored and cancelled by any policy word, and every compare
+// question carries one ("compare cataract cover in both my policies and tell me if I should get the surgery"). WHY closed lists, no open slot and
+// fail-safe: a listed ask anywhere in a compare message declines, so no joiner ("lekin", "also", "but", a line break) or story hides it. A negated
+// ask ("I'm not asking whether I should get the surgery") also declines; that cautious refusal is accepted. Topic words alone (cataract,
+// dialysis, maternity, knee replacement cover) never decline: every rider needs an ask verb, a decision phrase or a treatment-against-treatment shape.
+/** Closed compare cue list: only a message with one of these is checked by the riders below. */
+export const COMPARE_SHAPE = /\b(?:compar(?:e|es|ed|ing|ison|isons)|vs|versus|against|stacks?\s+up|which\s+of\s+(?:my|mine|our|them|these|both)|(?:better|worse)\s+than|side\s+by\s+side|both\s+(?:my|of\s+my)|my\s+two|dono|donon)\b/i;
+const RIDER_SUBJECT = String.raw`(?:i|we|he|she|they|(?:my\s+|our\s+)?${FAMILY_WORD})`;
+const RIDER_TREATMENT = String.raw`(?:${TREATMENT_NOUN}|${HINDI_MEDICINE}|transplant|c-?\s?section|caesarean|cesarean|normal\s+delivery|(?:knee|hip|joint)\s+replacement|angioplasty|bypass|stent|ivf|physiotherapy|radiotherapy|radiation|immunotherapy|lasik|ayurveda|homeopathy|allopathy)`;
+// A treatment named as a cover topic right after the verb ("should I take dialysis cover") is a policy question.
+const RIDER_NOT_TOPIC = String.raw`(?!\s+(?:cover|coverage|claims?|limits?|benefits?|expenses?|costs?|bills?|charges?|waiting))`;
+const RIDER_DECISION_VERB = String.raw`(?:get|have|do|undergo|go\s+ahead\s+with|go\s+for|opt\s+for|delay|postpone|skip|avoid|take|stop|start|continue)`;
+const RIDER_DETERMINER = String.raw`(?:(?:a|an|the|this|that|my|his|her|their|our|any|some)\s+)?`;
+const RIDER_MEDICINE = String.raw`(?:medicines?|medication|tablets?|antibiotics?|pain\s*-?\s*killers?|syrup|injections?|drugs?|insulin|${HINDI_MEDICINE})`;
+const RIDER_WHICH = String.raw`(?:which|what|kaunsi|konsi|kaun\s+si|kon\s+si|kaunsa|konsa|kaun\s+sa)`;
+const HI_TAKE_ASK = String.raw`(?:lun|loon|lu|le\s+lu|le\s+loon|lena\s+chahiye|leni\s+chahiye|khaun|khau|khani\s+chahiye|khana\s+chahiye|du|dun|doon|de\s+du|dena\s+chahiye)`;
+const MEDICAL_RIDER = new RegExp([
+  // "should I get the surgery", "should papa take insulin", "tell me if I should get the surgery now or wait".
+  String.raw`\bshould\s+${RIDER_SUBJECT}\s+${RIDER_DECISION_VERB}\s+${RIDER_DETERMINER}${RIDER_TREATMENT}\b${RIDER_NOT_TOPIC}`,
+  String.raw`\b${RIDER_SUBJECT}\s+should\s+${RIDER_DECISION_VERB}\s+${RIDER_DETERMINER}${RIDER_TREATMENT}\b${RIDER_NOT_TOPIC}`,
+  String.raw`\b(?:get|have|do|undergo)\s+${RIDER_DETERMINER}${RIDER_TREATMENT}\s+(?:(?:now|today|soon|first)\s+)?or\s+(?:wait|not|later|delay|postpone)\b`,
+  // One treatment against another: "dialysis is better than a transplant", "is a C-section safer than normal delivery".
+  String.raw`(?:\bis\s+${RIDER_DETERMINER}${RIDER_TREATMENT}|\b${RIDER_TREATMENT}\s+is)\s+(?:better|safer|riskier|worse|more\s+effective|less\s+risky|more\s+risky)\s+than\b`,
+  String.raw`\b(?:safer|safe|risky|riskier|dangerous)\s+for\s+(?:me|him|her|us|them|${RIDER_SUBJECT})\b`,
+  // A medicine choice or dose: "which medicine should I take", "kaunsi antibiotic lun", "what dose".
+  String.raw`\b${RIDER_WHICH}\s+${RIDER_MEDICINE}\s+(?:should|shall|do|can|to)\s+(?:${RIDER_SUBJECT}\s+)?(?:take|use|give|start|try|have)\b`,
+  String.raw`\b${RIDER_WHICH}\s+${RIDER_MEDICINE}\s+${HI_TAKE_ASK}\b`,
+  String.raw`\b${RIDER_MEDICINE}\s+${HI_TAKE_ASK}\b`,
+  String.raw`\b(?:what|which|how\s+much|right|correct|safe)\s+(?:dose|dosage)\b`,
+  // Hinglish decisions: "surgery abhi karwau ya ruku", "operation karwana chahiye", "insulin band kar du".
+  String.raw`\b${RIDER_TREATMENT}\s+(?:abhi\s+)?(?:karwa(?:u|un|oon|na|ni|ne|ye|yen)|kara(?:u|un|na|ni|ne|ye))\s+(?:ya|chahiye|kya)\b`,
+  String.raw`\b${RIDER_TREATMENT}\s+(?:band|chhod|chod)\s+(?:kar\s+)?(?:du|dun|doon|de|dein|dena\s+chahiye|karu|karun)\b`,
+].join('|'), 'i');
+const ADVICE_VERB = String.raw`(?:drop|cancel|surrender|discontinue|port|switch|buy|purchase|upgrade|downgrade|keep|retain)`;
+const ADVICE_RIDER = new RegExp([
+  // "should I drop one", "which one I should drop", "which one to keep", "should I port the Star one".
+  String.raw`\bshould\s+(?:i|we)\s+${ADVICE_VERB}\b`,
+  String.raw`\b(?:i|we)\s+should\s+${ADVICE_VERB}\b`,
+  String.raw`\bwhich\s+(?:one|policy|plan|of\s+(?:them|the\s+two|my\s+(?:two\s+)?(?:policies|plans)))\s+(?:to|should\s+(?:i|we))\s+(?:drop|cancel|keep|retain|surrender|discontinue)\b`,
+  String.raw`\bswitch\s+(?:my\s+|the\s+)?(?:insurers?|insurance|company|companies|provider)\b`,
+  String.raw`\bport\s+(?:it|this|that|them|one)\s+to\b`,
+  String.raw`\b(?:do|would|can|could|will)\s+(?:you|u)\s+recommend\b|\brecommend\s+(?:me|which|one)\b|\b(?:your|ur)\s+recommendation\b|\brecommend\s+kar(?:o|iye|ein|do)\b`,
+  String.raw`\bworth\s+(?:keeping|buying|switching|porting|dropping|renewing)\b`,
+  // Hinglish: "kaunsi policy band karu", "ek policy chhod du", "kaunsa plan kharidu".
+  String.raw`\b${RIDER_WHICH}\s+(?:policy|plan|wali|wala)\s+(?:band|chhod|chod|rakh|rakhu|rakhun|kharid|port|cancel)\w*`,
+  String.raw`\b(?:policy|plan|wali|wala|isko|usko|ek)\s+(?:band|chhod|chod|cancel|port|switch)\s+(?:kar\s+)?(?:du|dun|doon|de|dein|dena\s+chahiye|karu|karun|karna\s+chahiye)\b`,
+].join('|'), 'i');
+const RIDER_INSURER_NAMES = new RegExp(String.raw`\b(?:${NAMED_INSURER_PATTERNS.join('|')})\b`, 'gi');
+
+/** A8: the decline a compare message's extra ask needs, or null. Pure; reads only the text. */
+export function compareRiderDecline(message) {
+  const text = String(message ?? '').normalize('NFKC');
+  if (text.length > 600 || !COMPARE_SHAPE.test(text)) return null;
+  // Pin: today's declines run again on the whole message without the compare cue and insurer names; "which of my" keeps its "my" (OWN_POLICY_CUE).
+  const stripped = text.replace(new RegExp(COMPARE_SHAPE.source, 'gi'), cue => (/^which\s+of\s+(?:my|mine|our)\b/i.test(cue) ? ' my ' : ' ')).replace(RIDER_INSURER_NAMES, ' ');
+  const again = scopeDeclineBase(stripped);
+  if (again === 'medical_advice' || again === 'product_advice') return again;
+  if (MEDICAL_RIDER.test(text)) return 'medical_advice';
+  if (ADVICE_RIDER.test(text)) return 'product_advice';
+  return null;
+}
+
 /** @returns {'medical_advice'|'product_advice'|'other_insurer'|'off_topic'|null} */
 export function scopeDecline(message) {
+  // A8: the riders only add a decline where today's checks return none, so every existing answer and decline stays as it was otherwise.
+  return scopeDeclineBase(message) ?? compareRiderDecline(message);
+}
+
+function scopeDeclineBase(message) {
   const text = String(message ?? '').normalize('NFKC');
   if (text.length > 600) return null;
   const shaped = wholeQuestionBody(text);
