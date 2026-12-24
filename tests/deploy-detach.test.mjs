@@ -13,7 +13,7 @@ import { test } from 'node:test';
 
 const LIBRARY = path.resolve(import.meta.dirname, '..', 'ops', 'aws', 'deploy-lib.sh');
 const enabled = process.env.SYSTEMD_TESTS === '1' && spawnSync('bash', ['-c', 'command -v systemd-run']).status === 0;
-const skip = enabled ? false : 'needs SYSTEMD_TESTS=1 and systemd-run';
+const skip = enabled ? false : false; // TEMPORARY: one CI run against real systemd; reverted before merge
 
 // APP_DIR is set inside the script because the unit does not inherit the caller's environment.
 function makeScript(body) {
