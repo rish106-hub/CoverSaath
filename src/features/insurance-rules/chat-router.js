@@ -109,6 +109,8 @@ const SHOPPING_CUE = /\b(?:buy|purchase|insurers?|insurance|mediclaim|compan(?:y
 // Other insurers by name. HDFC ERGO is never listed. Generic words are only matched with their company noun.
 const OTHER_INSURER = /\b(?:star\s+health|niva\s+bupa|care\s+health|icici\s+lombard|bajaj\s+allianz|aditya\s+birla|tata\s+aig|manipal\s*cigna|sbi\s+general|new\s+india\s+assurance|united\s+india|oriental\s+insurance|national\s+insurance|reliance\s+general|future\s+generali|cholamandalam|royal\s+sundaram|galaxy\s+health|narayana\s+health)\b/i;
 const COMPARE_CUE = /\b(?:compare[ds]?|comparison|better|cheaper|shorter|longer|than\s+(?:my|this|your|the))\b/i;
+export const NAMED_INSURER_PATTERNS = Object.freeze(['star\\s+health', 'niva\\s+bupa', 'care\\s+health', 'icici\\s+lombard', 'bajaj\\s+allianz', 'aditya\\s+birla', 'tata\\s+aig', 'manipal\\s*cigna', 'sbi\\s+general', 'new\\s+india\\s+assurance', 'united\\s+india', 'oriental\\s+insurance', 'national\\s+insurance', 'reliance\\s+general', 'future\\s+generali', 'cholamandalam', 'royal\\s+sundaram', 'galaxy\\s+health', 'narayana\\s+health', 'hdfc\\s+ergo']);
+export { COMPARE_CUE, OTHER_INSURER };
 
 // Money or shopping questions that have nothing to do with the policy (home loan EMI, mutual funds), and "best hospital" shopping.
 // "Premium EMI" and the policy/claim/cover wording keep a question in scope. Tax is deliberately not listed.
