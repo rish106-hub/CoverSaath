@@ -173,3 +173,12 @@ test('L4 the coverage fields stay dropped for every other event', () => {
   for (const key of KEYS.filter(name => !['event', 'code'].includes(name))) assert.ok(!(key in line), key);
   assert.equal(line.droppedFields, 15);
 });
+
+test('L5 a malformed event name is logged as invalid_event_name and never throws', () => {
+  for (const name of [Object.create(null), { toString: () => 'chat_bundle_shadow' }, ['chat_bundle_shadow'], null, undefined]) {
+    const lines = [];
+    createLogger({ env: {}, destination: { write: line => lines.push(line) } }).info(name, { items: 1 });
+    const line = JSON.parse(lines[0]);
+    assert.deepEqual([line.event, line.items, line.droppedFields], ['invalid_event_name', undefined, 1]);
+  }
+});

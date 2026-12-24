@@ -217,7 +217,7 @@ export function createLogger({ env = process.env, destination, level, service = 
   // Free-form callers (info/warn/error/debug/log): only FIELD_SHAPES keys, plus the event's own EVENT_FIELD_SHAPES keys, survive.
   const emit = (levelName, event, fields) => {
     const kept = {};
-    const shapes = Object.hasOwn(EVENT_FIELD_SHAPES, event) ? { ...FIELD_SHAPES, ...EVENT_FIELD_SHAPES[event] } : FIELD_SHAPES;
+    const shapes = typeof event === 'string' && Object.hasOwn(EVENT_FIELD_SHAPES, event) ? { ...FIELD_SHAPES, ...EVENT_FIELD_SHAPES[event] } : FIELD_SHAPES;
     let dropped = 0;
     for (const [key, value] of Object.entries(fields ?? {})) {
       if (Object.hasOwn(shapes, key)) kept[key] = shapes[key](value);
