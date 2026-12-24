@@ -36,6 +36,17 @@ test('workflow and grader changes select the full tier', () => {
   assert.equal(selectTests(['scripts/ci/select-tests.mjs'], repoRoot).tier, 'full');
 });
 
+// Why: no test imports a shell script or a Dockerfile, so a targeted grade would select nothing for them.
+test('deploy script and image changes select the full tier', () => {
+  for (const file of ['ops/aws/deploy-lib.sh', 'ops/aws/smoke.sh', 'docker/entrypoint.sh', 'Dockerfile']) {
+    assert.equal(selectTests([file], repoRoot).tier, 'full', file);
+  }
+});
+
+test('a note under ops stays in the docs tier', () => {
+  assert.equal(selectTests(['ops/aws/README.md'], repoRoot).tier, 'docs');
+});
+
 test('a changed test file selects itself', () => {
   const selection = selectTests(['tests/eval-v08-scorer.test.mjs'], repoRoot);
   assert.equal(selection.tier, 'targeted');
