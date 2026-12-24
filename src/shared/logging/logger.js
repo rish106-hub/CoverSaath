@@ -85,6 +85,31 @@ export const safeCode = value => (typeof value === 'string' && CODE.test(value) 
 const safeId = value => (typeof value === 'string' && SAFE_ID.test(value) ? value : null);
 const safeInt = (value, min, max) => (Number.isInteger(value) && value >= min && value <= max ? value : null);
 
+// chat_bundle_shadow (#847) reports evidence coverage. Its fields are accepted for that event only, each in a closed shape: a bounded count
+// or one of the fixed slot states. Pinned copies of BUNDLE_EMPTY_REASONS and BUNDLE_FAILED_REASONS, because shared code cannot import
+// contracts; tests/chat-bundle-shadow.test.mjs asserts the lists are equal.
+export const BUNDLE_SHADOW_REASONS = Object.freeze({
+  empty: Object.freeze(['no_document', 'no_wording', 'not_printed', 'not_declared', 'not_on_topic', 'uncited', 'conflicting', 'unreadable']),
+  failed: Object.freeze(['source_error', 'timeout', 'gate_refused', 'truncated']),
+});
+const BUNDLE_SHADOW_CODES = new Set(['built', 'invalid', 'error']);
+const BUNDLE_SLOT_STATES = new Set([
+  'not_configured', 'not_built', ...Object.entries(BUNDLE_SHADOW_REASONS).flatMap(([status, reasons]) => reasons.map(reason => `${status}:${reason}`)),
+]);
+const BUNDLE_SLOT_OK = /^ok:(?:[1-9]\d?|1\d\d|200)$/; // a slot holds at most 200 items
+const bundleCount = value => safeInt(value, 0, 10_000);
+const bundleSlot = value => (typeof value === 'string' && (BUNDLE_SLOT_STATES.has(value) || BUNDLE_SLOT_OK.test(value)) ? value : null);
+const EVENT_FIELD_SHAPES = Object.freeze({
+  chat_bundle_shadow: Object.freeze({
+    version: value => (typeof value === 'string' && /^chat-bundle-shadow\/v[1-9]\d?$/.test(value) ? value : null),
+    code: value => (BUNDLE_SHADOW_CODES.has(value) ? value : null),
+    holdings: bundleCount, items: bundleCount, cited: bundleCount, gaps: bundleCount,
+    policyTerms: bundleSlot, scheduleFacts: bundleSlot, household: bundleSlot, insurerProcess: bundleSlot, irdaiRules: bundleSlot,
+    computed: bundleSlot, verdicts: bundleSlot, hospitalNetwork: bundleSlot, insurerRatios: bundleSlot,
+    ms: value => safeInt(value, 0, 86_400_000),
+  }),
+});
+
 /**
  * The only facts about an error that may be logged or reported: its class, a machine code, an HTTP status and (for
  * unexpected failures) the top stack frames. Never its message, detail, cause, query or parameters.
@@ -189,12 +214,13 @@ export function createLogger({ env = process.env, destination, level, service = 
     for (const [key, value] of Object.entries(fields)) if (!RESERVED_KEYS.has(key)) clean[key] = value;
     base[levelOf(levelName)]({ ...clean, event: typeof event === 'string' && EVENT_NAME.test(event) ? event : 'invalid_event_name' });
   };
-  // Free-form callers (info/warn/error/debug/log): only FIELD_SHAPES keys survive.
+  // Free-form callers (info/warn/error/debug/log): only FIELD_SHAPES keys, plus the event's own EVENT_FIELD_SHAPES keys, survive.
   const emit = (levelName, event, fields) => {
     const kept = {};
+    const shapes = Object.hasOwn(EVENT_FIELD_SHAPES, event) ? { ...FIELD_SHAPES, ...EVENT_FIELD_SHAPES[event] } : FIELD_SHAPES;
     let dropped = 0;
     for (const [key, value] of Object.entries(fields ?? {})) {
-      if (Object.hasOwn(FIELD_SHAPES, key)) kept[key] = FIELD_SHAPES[key](value);
+      if (Object.hasOwn(shapes, key)) kept[key] = shapes[key](value);
       else dropped += 1;
     }
     write(levelName, event, dropped ? { ...kept, droppedFields: dropped } : kept);
@@ -202,7 +228,7 @@ export function createLogger({ env = process.env, destination, level, service = 
 
   const api = {
     level: chosen,
-    /** A named event. Only the scalar keys in FIELD_SHAPES are kept; every other key is dropped and counted in droppedFields. */
+    /** A named event. Only the scalar keys in FIELD_SHAPES (and the event's own EVENT_FIELD_SHAPES) are kept; every other key is dropped and counted in droppedFields. */
     log: (levelName, event, fields = {}) => emit(levelName, event, fields),
     info: (event, fields) => emit('info', event, fields),
     warn: (event, fields) => emit('warn', event, fields),
