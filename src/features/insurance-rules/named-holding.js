@@ -17,6 +17,43 @@ const CANCELLING_CUES = [...ALL_HOLDINGS_CUES, ...NEGATION_CUES].map(normalise);
 const holdsPhrase = (text, phrase) => phrase !== '' && ` ${text} `.includes(` ${phrase} `);
 const normalisedName = value => (typeof value === 'string' ? normalise(value) : '');
 
+// Topic words a compare question may name. Copied from TOPIC_WORDS in topic-core.js (not exported there); a test locks the copy.
+// 'ped' is the one word added here: "shorter PED waiting" is a compare the household must be able to ask.
+export const COMPARE_TOPIC_WORDS = Object.freeze([
+  'cosmetic', 'cosmetics', 'aesthetic', 'plastic surgery', 'plastic sargery', 'कॉस्मेटिक', 'कास्मेटिक', 'कॉस्मेटिक्स',
+  'प्लास्टिक सर्जरी', 'કોસ્મેટિક', 'પ્લાસ્ટિક સર્જરી', 'காஸ்மெடிக்', 'ஒப்பனை', 'பிளாஸ்டிக் சர்ஜரி', 'பிளாஸ்டிக் அறுவை', 'కాస్మెటిక్',
+  'ప్లాస్టిక్ సర్జరీ', 'কসমেটিক', 'প্লাস্টিক সার্জারি', 'maternity', 'pregnancy', 'pregnant', 'delivery', 'childbirth',
+  'garbhavastha', 'prasav', 'caesarean', 'cesarean', 'csection', 'c section', 'मैटरनिटी', 'प्रेग्नेंसी',
+  'प्रेग्नेंट', 'गर्भावस्था', 'गर्भवती', 'प्रसव', 'प्रसूति', 'डिलीवरी', 'મેટરનિટી', 'પ્રેગ્નન્સી',
+  'ગર્ભાવસ્થા', 'પ્રસૂતિ', 'ડિલિવરી', 'மெட்டர்னிட்டி', 'மகப்பேறு', 'கர்ப்பம்', 'பிரசவம்', 'டெலிவரி',
+  'మెటర్నిటీ', 'ప్రసూతి', 'గర్భం', 'గర్భధారణ', 'ప్రసవం', 'డెలివరీ', 'ম্যাটারনিটি', 'প্রেগন্যান্সি',
+  'গর্ভাবস্থা', 'গর্ভবতী', 'প্রসব', 'ডেলিভারি', 'ayurveda', 'ayurvedic', 'ayurvedik', 'आयुर्वेद',
+  'आयुर्वेदिक', 'આયુર્વેદ', 'આયુર્વેદિક', 'ஆயுர்வேதம்', 'ஆயுர்வேத', 'ఆయుర్వేద', 'ఆయుర్వేదం', 'আয়ুর্বেদ',
+  'আয়ুর্বেদিক', 'homeopathy', 'homeopathic', 'homoeopathy', 'homoeopathic', 'होम्योपैथी', 'होम्योपैथिक', 'होमियोपैथी',
+  'હોમિયોપેથી', 'ஹோமியோபதி', 'హోమియోపతి', 'হোমিওপ্যাথি', 'ayush', 'unani', 'siddha', 'naturopathy',
+  'आयुष', 'यूनानी', 'सिद्ध', 'नेचुरोपैथी', 'આયુષ', 'યુનાની', 'ஆயுஷ்', 'சித்தா',
+  'யுனானி', 'ఆయుష్', 'యునాని', 'సిద్ధ', 'আয়ুষ', 'ইউনানি', 'সিদ্ধ',
+  'ped',
+]);
+const TOPIC = `(?:${COMPARE_TOPIC_WORDS.map(normalise).join('|')})`;
+const NEGATIONS = NEGATION_CUES.map(normalise);
+
+// The only whole questions that may lift the other-insurer decline. X and Y are the two policy slots, TOPIC a topic word.
+// WHY whole-question shapes and not a list of bad words: a second ask riding on a compare ("..., should my mother see a doctor?") or an
+// insurer we do not list must break the match, and no deny-list covers every such wording.
+// TAIL is the optional "for <topic>" ending.
+const COMPARE_SHAPES = [
+  'compare X (?:and|with|vs) YTAIL',
+  'X vs YTAIL',
+  'which is better X or YTAIL',
+  'X or Y which is betterTAIL',
+  'X (?:aur|ya) Y (?:mein|me) (?:kaun|kya) (?:better|accha|achha)(?: hai)?TAIL',
+  'is X better than YTAIL',
+  'compare X and Y TOPIC cover(?: for me)?',
+  'does X have a (?:shorter|longer) TOPIC (?:waiting(?: period)?|wait) than Y',
+];
+
+
 export function namedHolding({ message, holdingIds, names }) {
   if (holdingIds.length < 2) return null;
   const question = normalise(message);
@@ -80,4 +117,40 @@ export function mayNameComparedInsurer(message) {
   if (!isCompareShaped(raw)) return false;
   const question = normalise(raw);
   return COMPARE_INSURER_MATCHERS.some(matcher => matcher.test(question));
+}
+
+// The message with the two compared names removed, when the whole message is a closed compare of two different policies this household
+// holds; else null. The caller re-runs its declines on the returned text.
+export function heldCompareText({ message, names }) {
+  const question = normalise(message);
+  if (NEGATIONS.some(cue => holdsPhrase(question, cue))) return null;
+
+  const holdings = [...names.values()].map(plan => ({ product: normalisedName(plan?.productName), insurer: normalisedName(plan?.insurerName) }));
+  const heldInsurers = NAMED_INSURER_PATTERNS.filter((_, index) => holdings.some(holding => INSURER_MATCHERS[index].test(holding.insurer)));
+  const heldNames = [...holdings.map(holding => holding.product).filter(Boolean), ...heldInsurers];
+  if (heldNames.length === 0) return null;
+  const name = `(?:${heldNames.join('|')})`;
+  const slotPattern = group => `(?:my (?<${group}Own>${name}) (?:policy|plan)|(?<${group}>${name}))`;
+
+  // A name that fits two holdings (same insurer twice) does not say which policy is meant.
+  const holderOf = named => {
+    let holders = holdings.filter(holding => holding.product === named);
+    if (holders.length === 0) {
+      holders = holdings.filter(holding => INSURER_MATCHERS.some(matcher => matcher.test(named) && matcher.test(holding.insurer)));
+    }
+    return holders.length === 1 ? holders[0] : null;
+  };
+
+  for (const shape of COMPARE_SHAPES) {
+    const source = shape.replace('X', slotPattern('x')).replace('Y', slotPattern('y')).replace('TAIL', `(?: for ${TOPIC})?`).replace('TOPIC', TOPIC);
+    const found = new RegExp(`^${source}$`).exec(question);
+    if (!found) continue;
+    const first = found.groups.xOwn ?? found.groups.x;
+    const second = found.groups.yOwn ?? found.groups.y;
+    const left = holderOf(first);
+    const right = holderOf(second);
+    if (!left || !right || left === right) return null;
+    return question.replace(first, ' ').replace(second, ' ');
+  }
+  return null;
 }
