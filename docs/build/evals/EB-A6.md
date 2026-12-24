@@ -1,4 +1,4 @@
-# EB-A6 evals: claim-route trace, intimation reader, depends contact read side (#842, part 1)
+# EB-A6 evals: claim-route trace, depends contact read side (#842, part 1)
 
 Synthetic data only. No chat file changes in part 1, so every chat answer stays byte-identical.
 
@@ -16,11 +16,9 @@ Synthetic data only. No chat file changes in part 1, so every chat answer stays 
 - 2d. The engine output of all 12 scenarios is deep-equal to base. `ruleResult.values` and `inputs` are unchanged.
 - 2e. A hand-made result the engine did not produce gets `traces: []` (never an invented source).
 
-## Row 3: intimation line reader (tests/claim-intimation-line.test.mjs)
-- 3a. All MUST_READ and MUST_STAY_OUT rows of `tests/fixtures/claim-intimation/dev-corpus.mjs` pass.
-- 3b. Six synthetic products: icici 3 days, niva 7, star 7, held-out hdfc 2, held-out royal 2; bajaj (table column) unknown.
-- 3c. The result quotes the exact printed line with its page and ref. Two different values on two pages give `two_values`.
-- 3d. The blind set result (dev vs blind) is reported on the issue.
+## Row 3: intimation line reader (held, not in this PR)
+The reader failed its blind gate twice (a clean printed line that a distant line narrows to one case was read as general), so it is not shipped.
+Numbers are on #842.
 
 ## Row 4: depends contact read side (tests/depends-contact-read.test.mjs)
 - 4a. Only a valid claims or service contact is returned; untagged, grievance, other, a mobile number, a wrong kind or null gives null.
