@@ -498,9 +498,10 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
       return null;
     },
     /**
-     * Map<holdingId, { productName: string | null }>: the public catalogue plan name of the cached insurer pack each holding is linked to (#263).
+     * Map<holdingId, { productName: string | null, insurerName: string | null }>: the public catalogue plan name and insurer name of the cached
+     * insurer pack each holding is linked to (#263). The insurer name is for matching a policy the user names by insurer in a question (#844).
      * Same checks as linesFor (link of this household, holding exists with a document, document still readable, pack verifies); a holding that fails
-     * one is absent. The name is the pack's product name, never the sealed or typed profile name. No model, nothing stored, never throws for a missing link or pack.
+     * one is absent. Both names come from the pack's catalogue entry, never from the sealed or typed profile. No model, nothing stored, never throws for a missing link or pack.
      */
     async planNamesFor({ householdId, holdingIds }) {
       const names = new Map();
@@ -514,7 +515,10 @@ export function createInsurerWording({ fssHandoffs, referenceCache, holdingRepos
         if (!readable.has(holding.documentId)) continue;
         const body = await readInsurerPack({ referenceCache, versionId: link.versionId });
         if (!body) continue;
-        names.set(holdingId, { productName: typeof body.product?.productName === 'string' ? body.product.productName : null });
+        names.set(holdingId, {
+          productName: typeof body.product?.productName === 'string' ? body.product.productName : null,
+          insurerName: typeof body.product?.insurerName === 'string' ? body.product.insurerName : null,
+        });
       }
       return names;
     },
