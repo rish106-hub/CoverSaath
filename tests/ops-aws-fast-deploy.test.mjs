@@ -68,7 +68,19 @@ while [ "$#" -gt 0 ]; do
 done
 printf '%s\\n' "$url" >> "$STUB_LOG.curl"
 [ -z "\${STUB_CURL_EXIT:-}" ] || exit "$STUB_CURL_EXIT"
+# The job list is asked by run id, so the commit of the runs question is kept for it.
+case "$url" in
+  */jobs*)
+    sha="$(cat "$STUB_LOG.sha")"
+    jobs='{"name":"verify","head_sha":"'$sha'","conclusion":"success"}'
+    [ -n "\${STUB_NO_SHARDS:-}" ] || jobs="$jobs"',{"name":"tests (1/1)","head_sha":"'$sha'","conclusion":"success"}'
+    count=2; [ -z "\${STUB_NO_SHARDS:-}" ] || count=1
+    printf '{"total_count":%s,"jobs":[%s]}' "$count" "$jobs" > "$out"
+    printf '200'
+    exit 0 ;;
+esac
 sha="\${url#*head_sha=}"; sha="\${sha%%&*}"
+printf '%s' "$sha" > "$STUB_LOG.sha"
 repo='{"full_name":"rish106-hub/CoverSaath"}'
 run='{"id":1,"head_sha":"'$sha'","event":"push","head_branch":"main","path":".github/workflows/ci.yml","repository":'$repo',"head_repository":'$repo
 case "\${STUB_CI:-green}" in
@@ -795,7 +807,7 @@ const curlCalls = (box) => (existsSync(`${box.log}.curl`) ? readFileSync(`${box.
 const refusal = (state, short) =>
   `Refusing to deploy: CI is ${state} for ${short}. Wait for a green run on main, or set DEPLOY_WITHOUT_GREEN_CI=1 in an emergency.`;
 
-test('F6 a green commit ships after one CI question for its full sha', async () => {
+test('F6 a green commit ships after the run and job questions for its full sha', async () => {
   const box = makeRepo();
   try {
     const result = await box.deploy();
@@ -804,6 +816,7 @@ test('F6 a green commit ships after one CI question for its full sha', async () 
     assert.deepEqual(curlCalls(box), [
       'https://api.github.com/repos/rish106-hub/CoverSaath/actions/workflows/ci.yml/runs'
         + `?head_sha=${box.git('rev-parse', 'HEAD')}&event=push&branch=main&per_page=20`,
+      'https://api.github.com/repos/rish106-hub/CoverSaath/actions/runs/1/jobs?filter=latest&per_page=100',
     ]);
   } finally {
     cleanup(box);
@@ -816,6 +829,7 @@ test('F7 anything but a green run is refused without a connection', async () => 
     [{ STUB_CI: 'cancelled' }, 'red'],
     [{ STUB_CI: 'pending' }, 'pending'],
     [{ STUB_CI: 'none' }, 'none'],
+    [{ STUB_NO_SHARDS: '1' }, 'unproven'],
     [{ STUB_CI_STATUS: '403' }, 'rate-limited'],
     [{ STUB_CURL_EXIT: '6' }, 'unreachable'],
     [{ DEPLOY_WITHOUT_GREEN_CI: 'true', STUB_CI: 'red' }, 'red'],

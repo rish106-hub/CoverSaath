@@ -47,8 +47,10 @@ while [ "$#" -gt 0 ]; do
 done
 printf 'curl %s\\n' "$url" >> "$STUB_LOG"
 [ -z "\${STUB_CURL_EXIT:-}" ] || exit "$STUB_CURL_EXIT"
-cat "$STUB_BODY" > "$out"
-printf '%s' "\${STUB_CURL_STATUS:-200}"
+case "$url" in
+  */jobs*) cat "$STUB_BODY.jobs" > "$out"; printf '%s' "\${STUB_JOBS_STATUS:-200}" ;;
+  *) cat "$STUB_BODY" > "$out"; printf '%s' "\${STUB_CURL_STATUS:-200}" ;;
+esac
 `,
   // Stands in for github.com: the public URL is swapped for the local bare repository.
   git: `#!/bin/bash
@@ -161,7 +163,19 @@ function ciRun(sha, changes = {}) {
   };
 }
 
-const answer = (box, runs) => writeFileSync(box.body, JSON.stringify({ workflow_runs: runs }));
+const job = (sha, name, changes = {}) => ({ name, head_sha: sha, status: 'completed', conclusion: 'success', ...changes });
+const shards = (sha) => [1, 2, 3, 4, 5, 6, 7, 8].map((index) => job(sha, `tests (${index}/8)`));
+const fullJobs = (sha) => [job(sha, 'check'), ...shards(sha), job(sha, 'verify')];
+const answerJobs = (box, jobs, total = jobs.length) => writeFileSync(`${box.body}.jobs`, JSON.stringify({ total_count: total, jobs }));
+
+// The runs answer, plus a full job list for the commit the first run names.
+function answer(box, runs) {
+  writeFileSync(box.body, JSON.stringify({ workflow_runs: runs }));
+  if (runs.length) answerJobs(box, fullJobs(runs[0].head_sha));
+}
+
+const runsUrl = (sha) => `curl https://api.github.com/repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${sha}&event=push&branch=main&per_page=20`;
+const jobsUrl = `curl https://api.github.com/repos/${REPO}/actions/runs/10/jobs?filter=latest&per_page=100`;
 
 async function exec(script, args, env) {
   try {
@@ -212,9 +226,7 @@ test('A1 a green commit is deployed by its exact sha under the held lock', () =>
   const result = await tick(box);
   assert.equal(result.code, 0, result.stderr);
   assert.deepEqual(decisions(result), [deployingLine(box), `deployed ${short(box.tip)}`]);
-  assert.deepEqual(calls(box, 'curl '), [
-    `curl https://api.github.com/repos/${REPO}/actions/workflows/ci.yml/runs?head_sha=${box.tip}&event=push&branch=main&per_page=20`,
-  ]);
+  assert.deepEqual(calls(box, 'curl '), [runsUrl(box.tip), jobsUrl]);
   const [deploy, ...more] = calls(box, 'host-deploy.sh');
   assert.deepEqual(more, []);
   const [, incoming, sha, lock] = deploy.split(' ');
@@ -303,16 +315,16 @@ test('A7 a malformed answer about main is refused and never run', () => withHost
 }));
 
 test('A8 main moving, a rewritten history and a migration batch wait for the next tick or a person', async () => {
-  await withHost({}, (box) => assertStops(box, 'main moved during the check, not yet', { extraEnv: { STUB_MOVE_MAIN: box.deployed } }));
+  await withHost({}, (box) => assertStops(box, 'main moved during the check, not yet', { extraEnv: { STUB_MOVE_MAIN: box.deployed }, curls: 2 }));
   await withHost({}, async (box) => {
     writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${'d'.repeat(40)}\n`);
-    await assertStops(box, 'deployed version is not behind main, needs a manual deploy');
+    await assertStops(box, 'deployed version is not behind main, needs a manual deploy', { curls: 2 });
   });
-  await withHost({ migration: true }, (box) => assertStops(box, 'migration batch, needs a manual deploy'));
+  await withHost({ migration: true }, (box) => assertStops(box, 'migration batch, needs a manual deploy', { curls: 2 }));
   await withHost({}, async (box) => {
     rmSync(box.origin, { recursive: true });
     const reply = `${box.tip}\\trefs/heads/main`;
-    await assertStops(box, 'fetch failed, not yet', { extraEnv: { STUB_LS_REMOTE: reply } });
+    await assertStops(box, 'fetch failed, not yet', { extraEnv: { STUB_LS_REMOTE: reply }, curls: 2 });
   });
 });
 
@@ -431,7 +443,7 @@ test('A16 a running deploy that holds the marker is reported as running, not as 
 
 test('A17 a change to the host scripts waits for a manual deploy', () => withHost(
   { changed: path.join('ops', 'aws', 'app.env') },
-  (box) => assertStops(box, 'host scripts changed, needs a manual deploy'),
+  (box) => assertStops(box, 'host scripts changed, needs a manual deploy', { curls: 2 }),
 ));
 
 // Commits a file, pushes it and makes that commit the one in production.
@@ -450,7 +462,7 @@ test('A18 a file renamed out of the migrations folder stops', () => withHost({},
   box.git('commit', '--quiet', '-m', 'synthetic move');
   box.git('push', '--quiet', box.origin, 'main');
   answer(box, [ciRun(box.git('rev-parse', 'HEAD'))]);
-  await assertStops(box, 'migration batch, needs a manual deploy');
+  await assertStops(box, 'migration batch, needs a manual deploy', { curls: 2 });
   for (const line of logged(box, 'git').filter((each) => each.startsWith('diff '))) assert.match(line, / --no-renames /);
 }));
 
@@ -459,7 +471,7 @@ test('A19 a git error on either folder check stops', async () => {
     ['migrations', 'migration batch, needs a manual deploy'],
     ['ops/aws', 'host scripts changed, needs a manual deploy'],
   ];
-  for (const [folder, line] of cases) await withHost({}, (box) => assertStops(box, line, { extraEnv: { STUB_DIFF_FAIL: folder } }));
+  for (const [folder, line] of cases) await withHost({}, (box) => assertStops(box, line, { extraEnv: { STUB_DIFF_FAIL: folder }, curls: 2 }));
 });
 
 test('A20 a deployed commit that is known but not behind main stops', () => withHost({}, async (box) => {
@@ -470,7 +482,7 @@ test('A20 a deployed commit that is known but not behind main stops', () => with
   box.git('init', '--quiet', '--bare', bare);
   box.git(`--git-dir=${bare}`, 'fetch', '--quiet', box.origin, 'side');
   writeFileSync(path.join(box.app, 'DEPLOYED_SHA'), `${box.git('rev-parse', 'side')}\n`);
-  await assertStops(box, 'deployed version is not behind main, needs a manual deploy');
+  await assertStops(box, 'deployed version is not behind main, needs a manual deploy', { curls: 2 });
 }));
 
 test('A21 status 3 without a marker records the commit and rolls nothing back', () => withHost({}, async (box) => {
@@ -508,9 +520,12 @@ test('A23 the newest run decides whatever order GitHub lists them in', async () 
 test('A24 the request is https only, follows no redirect, and git runs locked down', () => withHost({}, async (box) => {
   const result = await tick(box);
   assert.equal(result.code, 0, result.stderr);
-  const [args] = logged(box, 'curlargs');
-  assert.match(args, /--proto =https /);
-  assert.doesNotMatch(args, /(^| )(-[a-zA-Z]*L[a-zA-Z]*|--location)( |$)/);
+  const requests = logged(box, 'curlargs');
+  assert.equal(requests.length, 2);
+  for (const args of requests) {
+    assert.match(args, /--proto =https /);
+    assert.doesNotMatch(args, /(^| )(-[a-zA-Z]*L[a-zA-Z]*|--location)( |$)/);
+  }
   const remote = logged(box, 'git').filter((line) => !line.startsWith('diff '));
   assert.equal(remote.length, 2);
   for (const line of remote) assert.match(line, / system=1 global=\/dev\/null prompt=0$/);
@@ -523,6 +538,45 @@ test('A25 a user other than root is refused before any network call', () => with
   assert.equal(result.code, 1);
   assert.deepEqual(calls(box), []);
 }));
+
+test('A26 a green run without proof that every test shard ran and passed is not deployed', async () => {
+  const replaced = (sha, name, changes) => fullJobs(sha).map((each) => (each.name === name ? { ...each, ...changes } : each));
+  const without = (sha, name) => fullJobs(sha).filter((each) => each.name !== name);
+  const cases = {
+    'docs-graded run': (sha) => [job(sha, 'check'), job(sha, 'tests (${{ matrix.shard }}/8)', { conclusion: 'skipped' }), job(sha, 'verify')],
+    'shard missing': (sha) => without(sha, 'tests (5/8)'),
+    'shard listed twice': (sha) => replaced(sha, 'tests (5/8)', { name: 'tests (4/8)' }),
+    'shard skipped': (sha) => replaced(sha, 'tests (2/8)', { conclusion: 'skipped' }),
+    'shard failed': (sha) => replaced(sha, 'tests (8/8)', { conclusion: 'failure' }),
+    'job of another commit': (sha) => replaced(sha, 'check', { head_sha: 'c'.repeat(40) }),
+    'no verify job': (sha) => without(sha, 'verify'),
+    'verify failed': (sha) => replaced(sha, 'verify', { conclusion: 'failure' }),
+  };
+  for (const [name, jobs] of Object.entries(cases)) {
+    await withHost({}, async (box) => {
+      answerJobs(box, jobs(box.tip));
+      await assertStops(box, `CI unproven for ${short(box.tip)}, not yet`, { curls: 2 });
+    }).catch((error) => { throw new Error(name, { cause: error }); });
+  }
+});
+
+test('A27 a job list that is cut short, unreadable or refused is not deployed', async () => {
+  await withHost({}, async (box) => {
+    answerJobs(box, fullJobs(box.tip), fullJobs(box.tip).length + 1);
+    await assertStops(box, `CI unproven for ${short(box.tip)}, not yet`, { curls: 2 });
+  });
+  await withHost({}, async (box) => {
+    writeFileSync(`${box.body}.jobs`, '<html>not json</html>');
+    await assertStops(box, `CI unproven for ${short(box.tip)}, not yet`, { curls: 2 });
+  });
+  for (const [status, line] of [['403', 'GitHub rate limit, not yet'], ['500', 'CI state unknown, not yet']]) {
+    await withHost({}, (box) => assertStops(box, line, { extraEnv: { STUB_JOBS_STATUS: status }, curls: 2 }));
+  }
+  await withHost({}, async (box) => {
+    answer(box, [ciRun(box.tip, { id: '10/../x' })]);
+    await assertStops(box, `CI invalid for ${short(box.tip)}, not yet`);
+  });
+});
 
 test('U1 the units run every two hours and no deploy script installs or enables them', () => {
   const read = (name) => readFileSync(path.join(OPS, name), 'utf8');

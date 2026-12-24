@@ -249,10 +249,11 @@ mark_failed_sha() {
   run append_line "$FAILED_FILE" "$sha"
 }
 
-# Prints green, red, pending, none or invalid for one commit from a saved GitHub workflow-runs answer. Only the newest
-# push run on main of this repository's ci.yml counts, so a fork, a pull request or an older green run cannot vouch.
+# Prints "green <run id>", red, pending, none or invalid for one commit from a saved GitHub workflow-runs answer. Only
+# the newest push run on main of this repository's ci.yml counts, so a fork, a pull request or an older green run cannot
+# vouch.
 ci_verdict() {
-  local verdict
+  local verdict LC_ALL=C
   verdict=$(jq -r --arg sha "$2" --arg repo "$REPO" '
     if (.workflow_runs | type) != "array" then error("no runs list") else . end
     | [.workflow_runs[] | select(.head_sha == $sha and .event == "push" and .head_branch == "main"
@@ -260,33 +261,72 @@ ci_verdict() {
         and .head_repository.full_name == $repo)]
     | if length == 0 then "none"
       else max_by(.id)
-        | if .status != "completed" then "pending" elif .conclusion == "success" then "green" else "red" end
+        | if .status != "completed" then "pending" elif .conclusion == "success" then "green \(.id)" else "red" end
       end' "$1" 2>/dev/null) || verdict=invalid
-  # jq exits 0 and prints nothing for an empty file, so only the known words pass.
-  case $verdict in
-    green | red | pending | none) echo "$verdict" ;;
-    *) echo invalid ;;
+  # jq exits 0 and prints nothing for an empty file, so only the known answers pass. The id goes into a URL.
+  if [[ $verdict =~ ^(green\ [0-9]+|red|pending|none)$ ]]; then
+    echo "$verdict"
+  else
+    echo invalid
+  fi
+}
+
+# Prints green when the job list of a run shows that the whole test suite ran and passed, else unproven. A green run
+# alone does not say that tests ran: a docs-only run skips every shard and still concludes success.
+ci_full_suite() {
+  local proven
+  proven=$(jq -r --arg sha "$2" '
+    .jobs as $jobs
+    | [$jobs[] | select(.name | test("^tests \\([0-9]+/[0-9]+\\)$"))] as $shards
+    | [$shards[] | .name | capture("\\((?<index>[0-9]+)/(?<total>[0-9]+)\\)") | map_values(tonumber)] as $parts
+    | ($jobs | type) == "array"
+      and all($jobs[]; .head_sha == $sha)
+      and .total_count == ($jobs | length)
+      and ($shards | length) > 0
+      and ([$parts[].total] | unique) == [$shards | length]
+      and ([$parts[].index] | sort) == [range(1; ($shards | length) + 1)]
+      and all($shards[]; .conclusion == "success")
+      and ([$jobs[] | select(.name == "verify")] | length > 0 and all(.[]; .conclusion == "success"))
+    ' "$1" 2>/dev/null) || proven=false
+  if [ "$proven" = true ]; then
+    echo green
+  else
+    echo unproven
+  fi
+}
+
+# Saves one API answer of this repository to a file and prints ok, rate-limited or unreachable.
+github_get() {
+  local status
+  # No -L: a redirect is not an answer about this repository.
+  status=$(curl -sS --proto '=https' --max-time 20 --max-filesize 5000000 -o "$2" -w '%{http_code}' \
+    -H 'User-Agent: coversaath-auto-deploy' -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
+    "https://api.github.com/repos/$REPO/$1" 2>/dev/null) || status=failed
+  case $status in
+    200) echo ok ;;
+    403 | 429) echo rate-limited ;;
+    *) echo unreachable ;;
   esac
 }
 
 # Asks GitHub for the CI result of one commit. Always prints one word and returns 0:
-# green | red | pending | none | invalid | rate-limited | unreachable. Anything but green means "do not deploy".
-# The body is a subshell so that its clean-up trap cannot replace the caller's EXIT trap.
+# green | red | pending | none | invalid | unproven | rate-limited | unreachable. Anything but green means "do not
+# deploy". The body is a subshell so that its clean-up trap cannot replace the caller's EXIT trap.
 ci_state() (
   sha=$1
   { command -v jq && command -v curl; } >/dev/null 2>&1 || { echo unreachable; exit 0; }
   answer=$(mktemp "${TMPDIR:-/tmp}/cs-ci.XXXXXX") || { echo unreachable; exit 0; }
   trap 'rm -f "$answer"' EXIT
-  # No -L: a redirect is not an answer about this repository.
-  status=$(curl -sS --proto '=https' --max-time 20 --max-filesize 5000000 -o "$answer" -w '%{http_code}' \
-    -H 'User-Agent: coversaath-auto-deploy' -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
-    "https://api.github.com/repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$sha&event=push&branch=main&per_page=20" \
-    2>/dev/null) || status=failed
-  case $status in
-    200) ci_verdict "$answer" "$sha" ;;
-    403 | 429) echo rate-limited ;;
-    *) echo unreachable ;;
+  got=$(github_get "actions/workflows/ci.yml/runs?head_sha=$sha&event=push&branch=main&per_page=20" "$answer")
+  [ "$got" = ok ] || { echo "$got"; exit 0; }
+  verdict=$(ci_verdict "$answer" "$sha")
+  case $verdict in
+    "green "*) ;;
+    *) echo "$verdict"; exit 0 ;;
   esac
+  got=$(github_get "actions/runs/${verdict#green }/jobs?filter=latest&per_page=100" "$answer")
+  [ "$got" = ok ] || { echo "$got"; exit 0; }
+  ci_full_suite "$answer" "$sha"
   exit 0
 )
 
