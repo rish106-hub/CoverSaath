@@ -808,7 +808,7 @@ test('D6 a lost connection tells the person where to see how the deploy ended', 
     const result = await box.deploy({ STUB_SSH_EXIT: '255' });
     assert.equal(result.code, 255);
     assert.ok(result.stderr.endsWith([
-      'Lost the connection. The deploy goes on on the host.',
+      'Lost the connection. If the deploy had started, it keeps running on the host.',
       'See how it ended: ssh coversaath-syd sudo tail -n 40 /opt/coversaath/last-deploy.log',
       `It worked when the last line is: Deployed ${box.git('rev-parse', 'HEAD').slice(0, 7)}.`,
       '',
