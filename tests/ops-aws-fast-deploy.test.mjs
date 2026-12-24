@@ -271,6 +271,7 @@ test('H7 a bad sha or source path exits 2', async () => {
   try {
     assert.equal((await hostDeploy(box, { sha: 'abc123' })).code, 2);
     assert.equal((await hostDeploy(box, { name: 'elsewhere' })).code, 2);
+    assert.equal((await hostDeploy(box, { name: 'src.in-1/nested' })).code, 2);
     assert.ok(existsSync(path.join(box.app, 'elsewhere')), 'an unvalidated path must never be removed');
     assert.deepEqual(calls(box), []);
   } finally {

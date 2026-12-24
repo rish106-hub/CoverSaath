@@ -19,6 +19,8 @@ src=$1
 sha=$2
 [[ $sha =~ ^[0-9a-f]{40}$ ]] || usage
 case $src in
+  # One directory name only: a further slash could lead elsewhere through `..`.
+  "$APP_DIR"/src.in-*/*) usage ;;
   "$APP_DIR"/src.in-*) ;;
   *) usage ;;
 esac
