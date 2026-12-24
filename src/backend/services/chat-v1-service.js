@@ -66,6 +66,7 @@ import { buildClaimRouteCard, buildNeedsAnswersCard, buildSingleCoverCard } from
 import { routeClaim } from '../../features/insurance-rules/claim-route.js';
 import { beginRecordShadow, finishRecordShadow } from './chat-record-path.js';
 import { beginCardShadow, finishCardShadow } from './chat-card-shadow.js';
+import { runBundleShadow } from './chat-bundle-shadow.js';
 import { CLAIM_HISTORY_ANSWER, GENERAL_DECLINE_TEXT, generalDecline } from '../../features/insurance-rules/general-decline.js';
 
 // Chat v1 (complete.md 3.3): threads, and turns streamed as SSE. Off unless MEMORY_ENABLED is exactly "true".
@@ -1708,6 +1709,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               primaryKeys = [...primaryKeys, ...OVER_CAP_FACT_KEYS.filter(key => !primaryKeys.includes(key))];
               for (const key of OVER_CAP_FACT_KEYS) ownTopicKeys.add(key);
             }
+            // EB-B2 (#847): bundle shadow on an answered turn, after the over-cap keys settle. Off unless CHAT_BUNDLE_SHADOW_ENABLED; counts-only event, never changes the answer.
+            if (holdingLines.length === 0 && memoryAnswer === null) runBundleShadow({ env, onEvent, mayReadFacts, intent, factKeys: primaryKeys, context });
             // A code-read topic (the person's words, a question bank hit, the over-cap keys) may be named; a router-only topic gets the generic line.
             const namedKeys = modelRouted ? ownTopicKeys : null;
             const awaitingPlan = mayReadFacts && context.facts.length === 0 && context.awaiting === true && intent !== 'procedure_planning';
