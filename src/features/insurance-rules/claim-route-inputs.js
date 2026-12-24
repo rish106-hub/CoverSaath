@@ -7,11 +7,12 @@ import { extractNumbers } from '../chat-answer-guard/number-normaliser.js';
 import { FAMILY_RELATION_WORDS } from './chat-intent.js';
 import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES } from './claim-route.js';
+import { termKeyFor } from '../../contracts/policy-terms.js';
 
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
 export const MISSING_KEYS = Object.freeze([
   'member', 'treatment', 'bill', 'cover_kind', 'cashless_here', 'si_left', 'member_on_cover', 'cover_start',
-  'doc_sum_insured', 'doc_ped_wait', 'doc_deductible', 'doc_conflict', 'ped_declared', 'cb_rule', 'cash_comfort', 'priority',
+  'doc_sum_insured', 'doc_ped_wait', 'doc_maternity_wait', 'doc_deductible', 'doc_conflict', 'ped_declared', 'cb_rule', 'cash_comfort', 'priority',
 ]);
 // Listed in the questions card but never block a route: the engine has a rule for each (D1 money first, D2 no cash route without a comfort limit).
 const NON_BLOCKING_KEYS = Object.freeze(['cash_comfort', 'priority']);
@@ -122,6 +123,53 @@ function factReader({ facts, conflicts }) {
     if (!fact) return { fact: null, usable: false };
     return { fact, usable: !conflicted && fact.status !== 'conflicting' && fact.value != null };
   };
+}
+
+// WHY: a stored zero is what an extractor also produces from "Nil applicable", a table cell or an age band, so a zero counts as read only when
+// the quote prints it right after the item's own label. Anything else is treated as unread: an extra warning is cheaper than a hidden charge.
+const ZERO_LABELS = Object.freeze({
+  copay: /(?<![\p{L}\p{N}])(?:co-payment|co payment|copayment|co-pay|co pay|copay)(?![\p{L}\p{N}])/giu,
+  deductible: /(?<![\p{L}\p{N}])(?:deductible|excess)(?![\p{L}\p{N}])/giu,
+  bonus: /(?<![\p{L}\p{N}])(?:no-claim bonus|no claim bonus|cumulative bonus|ncb)(?![\p{L}\p{N}])/giu,
+});
+const ZERO_GAP_MAX = 30;
+const CURRENCY_AT_END = /(?:rs\.?|inr|₹)\s*$/iu;
+// A digit, line or table boundary, or a refusal word between the label and the zero means the zero may belong to something else.
+const BROKEN_GAP = /[\n|;]|(?<![\p{L}\p{N}])(?:nil|na|n\/a|none|no|not|nahi)(?![\p{L}\p{N}])/iu;
+// Rejects a zero that is only the start of another value: 0.05, 0-60, 0 to 5, 0/2, 0:1, 0,000.
+const LONE_ZERO = /^0(?:\.0+)?(?!\d|\.\d|\/\d|:|,\d|\s*[-–]|\s*to(?!\p{L}))/iu;
+
+// Unicode lays out every script's decimal digits as a run from zero to nine, so a digit's value is its offset in that run.
+function isNonZeroDigit(character) {
+  const codePoint = character.codePointAt(0);
+  let offset = 0;
+  while (/\p{Nd}/u.test(String.fromCodePoint(codePoint - offset - 1))) offset += 1;
+  return offset % 10 !== 0;
+}
+
+// WHY: "0% or 10%" or "0% up to age 60, 20% above" opens with a lone zero but is not "no co-pay". Any other figure later on the same line
+// makes the zero unread; an extra warning is the accepted cost.
+const laterFigureOnLine = (text) => [...text.split('\n')[0].normalize('NFKC').matchAll(/\p{Nd}/gu)].some(([digit]) => isNonZeroDigit(digit));
+
+function zeroPrinted(item, quote) {
+  if (typeof quote !== 'string') return false;
+  return [...quote.matchAll(ZERO_LABELS[item])].some((label) => {
+    const rest = quote.slice(label.index + label[0].length);
+    const digitAt = rest.search(/\d/);
+    if (digitAt < 0) return false;
+    const gap = rest.slice(0, digitAt).replace(CURRENCY_AT_END, '');
+    // "0/-" is the Indian way to write a flat rupee amount, so its suffix is dropped before the range checks.
+    const fromZero = rest.slice(digitAt).replace(/^(0(?:\.0+)?)\/-/, '$1');
+    return gap.length <= ZERO_GAP_MAX && !BROKEN_GAP.test(gap) && LONE_ZERO.test(fromZero) && !laterFigureOnLine(fromZero);
+  });
+}
+
+// WHY: every sub-limit fact of the holding is scanned, not just the first: a cataract limit says nothing about a knee claim.
+function subLimitRead({ facts, conflicts }, holdingId, category) {
+  const onHolding = (entry) => entry?.factKey === 'sub_limit' && (entry.holdingId == null || entry.holdingId === holdingId);
+  if ((Array.isArray(conflicts) ? conflicts : []).some(onHolding)) return false;
+  return (Array.isArray(facts) ? facts : []).some((fact) => onHolding(fact) && fact.status !== 'conflicting' && fact.value != null
+    && (!fact.scopeKey || termKeyFor('sub_limit', fact.scopeKey)?.termKey === `sublimit.${category}`));
 }
 
 function letterLabel(index) {
@@ -288,9 +336,12 @@ export function buildClaimRouteScenario({
     const pedRelevant = patientConditions.length > 0;
     if (pedRelevant && pedMonths === null) need('doc_ped_wait', holdingId);
 
+    const quoteOf = (reading) => places?.get?.(reading.fact?.sourceIds?.[0])?.quote;
     const deductible = read(holdingId, 'deductible');
     const deductibleInr = deductible.usable ? toRupees(deductible.fact.value.amountMinor) : null;
-    if (kind === 'top_up' && deductibleInr === null) need('doc_deductible', holdingId);
+    const deductibleRead = deductibleInr !== null && (deductibleInr > 0 || zeroPrinted('deductible', quoteOf(deductible)));
+    // A top-up pays only above its deductible, so an unread one blocks the route instead of adding a warning line.
+    if (kind === 'top_up' && !deductibleRead) need('doc_deductible', holdingId);
 
     const ncb = read(holdingId, 'ncb_current');
     const bonusBp = ncb.usable && Number.isFinite(ncb.fact.value.bp) ? ncb.fact.value.bp : 0;
@@ -301,10 +352,12 @@ export function buildClaimRouteScenario({
     const copay = read(holdingId, 'copay_percent');
     const roomCap = read(holdingId, 'room_rent_limit');
     // A present-but-conflicting limit must not fall back to the favourable default (no co-pay, no cap, no bonus loss): ask once per cover.
-    // An absent limit keeps today's default.
+    // An absent or unprinted-zero limit keeps the same scenario value, but is named as unread on the card so it never passes for "none".
     if ([deductible, ncb, copay, roomCap].some((reading) => reading.fact != null && !reading.usable)) need('doc_conflict', holdingId);
     const maternity = read(holdingId, 'waiting_maternity');
     const maternityMonths = maternity.usable ? daysToMonths(maternity.fact.value.days) : null;
+    // With no wait read the engine would let a maternity claim through on day one, so it is asked, never assumed to be nil.
+    if (category === 'maternity' && maternityMonths === null) need('doc_maternity_wait', holdingId);
 
     const rows = rowsOf(memberRows, holdingId);
     const onCover = [...new Set(rows.filter((row) => row.state === 'confirmed' && typeof row.memberId === 'string' && memberIds.includes(row.memberId)).map((row) => row.memberId))];
@@ -319,6 +372,22 @@ export function buildClaimRouteScenario({
       const text = quote.slice(0, TERM_TEXT_MAX);
       terms.push({ ref, topic, text });
       wording.push({ ref, documentId: place.documentId ?? null, page: place.page ?? null, text, tier: fact.sourceTier ?? 'own_pdf', holdingId });
+    }
+
+    // Unread items ride on `wording` (no ref, so never shown as a source) to reach the card without a change to the chat service. Only the
+    // patient's covers can pay this claim, and a conflicting reading is already asked about above.
+    if (onCover.includes(patientId)) {
+      const conflicting = (reading) => reading.fact != null && !reading.usable;
+      const positive = (value) => Number.isFinite(value) && value > 0;
+      const unread = [
+        !conflicting(copay) && !(copay.usable && Number.isFinite(copay.fact.value.bp) && (copay.fact.value.bp > 0 || zeroPrinted('copay', quoteOf(copay)))) && 'copay',
+        !conflicting(roomCap) && !(roomCap.usable && positive(toRupees(roomCap.fact.value.amountMinor))) && 'room',
+        !subLimitRead({ facts, conflicts }, holdingId, category) && 'sub_limit',
+        kind !== 'top_up' && !conflicting(deductible) && !deductibleRead && 'deductible',
+        (kind === 'retail' || kind === 'top_up') && !conflicting(ncb)
+          && !(ncb.usable && Number.isFinite(ncb.fact.value.bp) && (ncb.fact.value.bp > 0 || zeroPrinted('bonus', quoteOf(ncb)))) && 'bonus',
+      ].filter(Boolean);
+      for (const item of unread) wording.push({ ref: null, unread: item, holdingId });
     }
 
     covers.push({
@@ -367,7 +436,13 @@ export function buildClaimRouteScenario({
     if (includedIds.length === 1 && holdingIds.length === 1 && kindByHolding.get(includedIds[0]) !== 'top_up') {
       const soleHoldingId = includedIds[0];
       const patientOnSoleCover = patientId === null || covers.some((c) => c.id === soleHoldingId && c.memberIds.includes(patientId));
-      if (patientOnSoleCover) return { kind: 'single_cover', holdingId: soleHoldingId, labels };
+      if (patientOnSoleCover) {
+        // WHY: "the claim goes to it" on an unread wait reads as a firm yes, so the wait is asked instead. Only the wait keys are returned:
+        // cover-comparison questions (kind, cashless, bill) stay noise with one cover.
+        const waits = ordered.filter((item) => item.key === 'doc_ped_wait' || item.key === 'doc_maternity_wait');
+        if (waits.length > 0) return { kind: 'needs_answers', missing: waits, labels };
+        return { kind: 'single_cover', holdingId: soleHoldingId, labels };
+      }
     }
     return { kind: 'needs_answers', missing: ordered, labels };
   }
