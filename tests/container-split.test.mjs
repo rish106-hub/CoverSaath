@@ -51,11 +51,11 @@ async function waitFor(what, check) {
 test('the scanner container serves the API image and survives code deploys and crashes', { skip, timeout: 1_800_000 }, async (t) => {
   const dir = mkdtempSync(path.join(tmpdir(), 'coversaath-test-split-'));
   // A rebuild moves the tag, so the first images are also removed by ID or they stay behind untagged.
-  let scannerBefore;
+  let scannerImageBefore;
   let apiBefore;
   t.after(async () => {
     for (const container of [SCANNER, 'coversaath-test-client']) await docker('rm', '-f', container).catch(() => {});
-    for (const image of [API_IMAGE, apiBefore, SCANNER_IMAGE, scannerBefore]) {
+    for (const image of [API_IMAGE, apiBefore, SCANNER_IMAGE, scannerImageBefore]) {
       if (image) await docker('rmi', image).catch(() => {});
     }
     rmSync(dir, { recursive: true, force: true });
@@ -75,7 +75,8 @@ test('the scanner container serves the API image and survives code deploys and c
     console.log((await createClamdScanner({ host: '127.0.0.1', port: ${PORT} }).scan(eicar)).status);`;
   assert.equal(await inApiImage('node', '--input-type=module', '-e', scan), 'blocked');
 
-  scannerBefore = await scannerKey();
+  scannerImageBefore = await imageId(SCANNER_IMAGE);
+  const scannerBefore = await scannerKey();
   const context = path.join(dir, 'context');
   for (const entry of ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src', 'scripts', 'docker']) {
     if (existsSync(path.join(ROOT, entry))) cpSync(path.join(ROOT, entry), path.join(context, entry), { recursive: true });
