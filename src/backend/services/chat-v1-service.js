@@ -1621,7 +1621,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                     const { declarations: declared } = await getDeclarations().list({ householdId, adultId: principal.adultId });
                     return buildClaimRouteScenario({ holdingIds: earlyContext.holdingIds, facts: earlyContext.facts, places: earlyContext.places, conflicts: earlyContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
                   })() : null;
-                const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: earlyContext.holdingIds, today: clock().toISOString().slice(0, 10) }) : new Map();
+                // Only the covers in the route (its labels) can stop it: an ended policy the route left out says nothing about a running one.
+                const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: [...loaded.labels.keys()], today: clock().toISOString().slice(0, 10) }) : new Map();
                 if (routeEnded.size > 0) {
                   // #844 E5: no route is computed and no card is built from a policy that has ended, so no amount and no claim order is shown.
                   endedRoute = [...routeEnded];
@@ -2839,8 +2840,19 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   const bSources = bLines.map(item => ({ kind: 'insurer_wording', tier: 'insurer_wording', label: INSURER_UNCHECKED_LABEL, page: item.page, quote: quoteAround(item.line, insurerQuoteFocus(asked)).quote, ref: `insurer:${createHash('sha256').update(item.chunkId).digest('hex').slice(0, 32)}`, holding_id: item.holdingId ?? null }));
                   const bWording = [];
                   for (const item of bLines) bWording.push({ documentId: `insurer:${item.versionId}`, page: item.page, ref: `${item.chunkId}|${createHash('sha256').update(item.line).digest('hex').slice(0, 16)}`, text: item.line, tier: 'ida_wording', holdingId: item.holdingId, view: await insurerView(householdId, context.holdingIds, quoteAround(item.line, insurerQuoteFocus(asked)).quote, item.page) });
-                  const bGuarded = guardTurnAnswer({ ...guardTurn, status: 'evidence_found', text: bText, headline: null, claimNote: false, caseQuestion: false, wording: bWording, facts: [], clarifications: null }, { contacts: {} });
-                  if (bGuarded.released) { guarded = bGuarded; text = bGuarded.card.answer; status = 'evidence_found'; sources = bSources; usedFacts = []; factIds = []; clarifications = null; }
+                  // #844: this turn had no evidence when the notice was decided above, so a yes/no ask on an ended policy takes it here.
+                  const bEnded = verdictAsk ? ended.get(context.holdingIds[0]) ?? null : null;
+                  const bPlace = bEnded ? context.places.get(bEnded.fact.sourceIds[0]) : null;
+                  const bEvidence = bEnded ? endedEvidence([bEnded]) : null;
+                  const bGuarded = guardTurnAnswer({ ...guardTurn, status: 'evidence_found', text: bEnded ? `${endedPolicySentence({ endIso: bEnded.endIso })}\n\n${bText}` : bText, headline: null, claimNote: false, caseQuestion: false, wording: bWording, facts: bEnded ? [await factEvidenceOf(bEnded.fact)] : [], clarifications: null,
+                    ruleResults: bEnded ? guardTurn.ruleResults.map(rule => (rule.verdict === 'depends' ? { ...rule, values: [...rule.values, ...bEvidence.values], inputs: [...rule.inputs, ...bEvidence.inputs] } : rule)) : guardTurn.ruleResults }, { contacts: {} });
+                  if (bGuarded.released) {
+                    guarded = bGuarded; text = bGuarded.card.answer; status = 'evidence_found'; sources = bSources; usedFacts = []; factIds = []; clarifications = null;
+                    if (bEnded) {
+                      usedFacts = [bEnded.fact]; factIds = [bEnded.fact.sourceIds[0]];
+                      if (bPlace?.documentId) sources.push({ kind: 'fact', fact_id: bEnded.fact.sourceIds[0], fact_key: bEnded.fact.factKey, status: bEnded.fact.status, document_id: bPlace.documentId, page: bPlace.page, quote: bPlace.quote, holding_id: bEnded.fact.holdingId });
+                    }
+                  }
                 }
               }
               const providerDownClass = model?.failed === 'provider_failure' ? model.errorClass : undefined;

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
+import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 import { ENDED_NO_AMOUNT_LINE, endedPolicies, endedPolicySentence } from '../src/features/insurance-rules/index.js';
 
 const TODAY = '2026-12-25';
@@ -147,4 +148,33 @@ test('medical and personal-data declines on an ended policy read as they do on a
   for (const ask of ['Should I take insulin for diabetes?', 'What is my PAN number?']) {
     assert.equal((await served(ask)).answer, (await served(ask, { period: PERIOD_RUNNING })).answer, ask);
   }
+});
+
+test('an ended policy the claim route leaves out does not stop the route', async () => {
+  const claimRouteInputs = { async load() { return { kind: 'single_cover', holdingId: 'h-new', labels: new Map([['h-new', 'Policy B']]) }; } };
+  const route = { env: { ...ENV, CHAT_CLAIM_ROUTE_ENABLED: 'true' }, claimRouteInputs, holdingIds: ['h-old', 'h-new'] };
+  const ask = old => served(ROUTE_ASK, { ...route, factsByHolding: { 'h-old': [old], 'h-new': [PERIOD_RUNNING] } });
+  const [left, running] = [await ask(PERIOD_OVER), await ask(PERIOD_RUNNING)];
+  assert.equal(left.answer, running.answer);
+  assert.equal(left.card.verdict, running.card.verdict);
+});
+
+test('a member answer that said covered on an ended policy is Depends with the notice; one already Depends keeps its words', async () => {
+  const chat = createOfflineChat({ env: ENV, pedFamily: true });
+  const notice = endedPolicySentence({ endIso: '2026-03-31' });
+  const served1 = (await chat.ask("when is dad's diabetes covered")).answer;
+  assert.equal(served1.card.verdict, 'depends');
+  assert.equal(served1.answer, `${notice}\n\nFather (Ramesh Verma): Diabetes Mellitus - PED wait ended, covered since 31 Mar 2022.`);
+  const served2 = (await chat.ask("when is mum's diabetes covered")).answer;
+  assert.equal(served2.answer, 'Mother (Sunita Verma): Diabetes Mellitus - PED wait 1095 days, covered from 31 Mar 2028.');
+});
+
+test('the bundle fallback on an ended policy carries the notice', async () => {
+  const tree = await loadTree(process.cwd());
+  const pages = [{ pageNumber: 7, text: 'Cataract: a waiting period of 24 months applies to cataract surgery from the first policy start date.' }];
+  const chat = tree.createChat({ pages, agent: tree.stubAgent({ answer: null }), env: { CHAT_BUNDLE_FALLBACK_ENABLED: 'true' }, ownFacts: [PERIOD_OVER] });
+  const { answer } = await chat.ask('Is cataract covered?');
+  assert.equal(answer.card.verdict, 'depends');
+  assert.ok(answer.answer.startsWith(`Depends - check with your insurer. ${NOTICE}`), answer.answer);
+  assert.ok(answer.answer.includes('Cataract: a waiting period of 24 months'), answer.answer);
 });
