@@ -40,10 +40,13 @@ const SUBJECTS_OF_WAIT = Object.freeze({
 const everyMatch = pattern => new RegExp(String.raw`(?:${pattern.source})\w*`, 'gi');
 const DAY_ONE_WORDS = everyMatch(DAY_ONE_QUESTION);
 const FAMILY_WORDS = new RegExp(String.raw`\b${FAMILY_RELATION_WORDS}\b`, 'gi');
-// Everyday words that carry no subject, next to the shared lists. "other than illness" asks about everything but illness, so "than" is not one.
-const FRAME = new Set([...STOPWORDS, ...RESIDUAL_FRAME, 'treatment', 'hospital', 'hospitalisation', 'hospitalization', 'admitted', 'admission', 'surgery', 'operation', 'bill', 'bills', 'expenses',
-  'condition', 'conditions', 'period', 'already', 'person', 'insured', 'ilaj', 'liye', 'milega', 'milegi', 'shuru']);
-FRAME.delete('than');
+// Everyday words that carry no subject, next to the shared lists.
+const FRAME = new Set([...STOPWORDS, ...RESIDUAL_FRAME, 'treatment', 'hospitalisation', 'hospitalization', 'admitted', 'admission', 'surgery', 'operation', 'bill', 'bills', 'expenses',
+  'condition', 'conditions', 'period', 'already', 'insured', 'ilaj', 'liye', 'milega', 'milegi', 'shuru']);
+// Shared words that ask about more than the subject ("illness or any other hospitalisation", "treatment over and above illness") or put the insured
+// person somewhere ("I was on a delivery").
+const NOT_FRAME = ['than', 'other', 'above', 'over', 'and', 'or', 'also', 'every', 'include', 'included', 'includes', 'on', 'at', 'by'];
+for (const word of NOT_FRAME) FRAME.delete(word);
 
 /**
  * May this waiting period answer the day-one question with a plain "No"? Only when the whole question is a subject this wait covers plus frame words. Any

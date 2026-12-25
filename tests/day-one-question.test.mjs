@@ -38,6 +38,16 @@ test('any word that is not the subject or a frame word gets no No: accidents, un
   refuses('waiting_maternity', ['a pregnant woman kicked by a cow', 'delivery after a crash']);
 });
 
+test('a word that widens the question or places the person gets no No', () => {
+  refuses('waiting_initial', ['illness or any other hospitalisation', 'any other illness', 'treatment more or less than illness', 'treatment than illness', 'treatment over illness', 'treatment above illness', 'illness and surgery', 'illness or surgery', 'illness, also surgery',
+    'every treatment, illness', 'treatment, illness included', 'surgery in a cancer hospital', 'a sick person']);
+  for (const question of ['Does treatment include illness from day one?', 'Is treatment that includes illness paid from day one?', 'I was on the bypass, am I covered from day one?', 'I was at the bypass, am I covered from day one?',
+    'I was by the bypass, am I covered from day one?']) assert.equal(waitMayAnswerNo('waiting_initial', question), false, question);
+  for (const question of ['Is my husband, a delivery person, covered from day one?', 'I was on a delivery, am I covered from day one?', 'Is treatment in a maternity hospital covered from day one?']) {
+    assert.equal(waitMayAnswerNo('waiting_maternity', question), false, question);
+  }
+});
+
 test('no subject at all gets no No under any wait', () => {
   for (const key of Object.keys(WAITS)) refuses(key, ['it', 'treatment', 'my mother', 'hospitalisation', 'surgery', 'the insured person']);
 });
@@ -53,10 +63,10 @@ test('two words with a removed word between them never join into a subject', () 
 });
 
 test('each frame word, relation and day-one form keeps the No', () => {
-  for (const question of ['Is illness treatment covered from day one?', 'Will the hospital claim for illness be paid from day one?', 'Is hospitalisation for illness covered from day one?', 'Is hospitalization for illness covered from day one?',
+  for (const question of ['Is illness treatment covered from day one?', 'Is hospitalisation for illness covered from day one?', 'Is hospitalization for illness covered from day one?',
     'Will I be covered if admitted for illness from day one?', 'Is admission for illness covered from day one?', 'Is hernia surgery covered from day one?', 'Is a hernia operation covered from day one?', 'Is the bill for illness paid from day one?',
     'Are illness bills paid from day one?', 'Are illness expenses covered from day one?', 'Is a heart condition covered from day one?', 'Are cancer conditions covered from day one?', 'Is illness covered with no waiting period?', 'Is diabetes I already have covered from day one?',
-    'Is a sick person covered from day one?', 'Is illness of the insured covered from day one?', 'Kya bimari ka ilaj day one se cover hai?', 'Kya bimari ke liye day one se cover hai?', 'Kya bimari day one se milega?', 'Kya bimari me claim day one se milegi?',
+    'Is illness of the insured covered from day one?', 'Kya bimari ka ilaj day one se cover hai?', 'Kya bimari ke liye day one se cover hai?', 'Kya bimari day one se milega?', 'Kya bimari me claim day one se milegi?',
     'Kya bimari ka cover shuru day one se hai?', "Is my mother-in-law's illness covered from day one?", 'Kya maa ki bimari day one se cover hai?', 'Is my wife covered for illness from the start?', 'Is illness covered from the beginning?', 'Is illness covered from the first day?',
     'Is illness covered immediately?', 'Is illness covered right away?', 'IS ILLNESS COVERED FROM DAY 1?', 'Is ill\u00adness covered from day one?', 'Is \uff49llness covered from day one?']) assert.equal(waitMayAnswerNo('waiting_initial', question), true, question);
 });
