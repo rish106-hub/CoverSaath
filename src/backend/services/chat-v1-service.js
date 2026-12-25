@@ -457,6 +457,8 @@ export function composePrintedLines({ holdingTags, linesByTopic, answered = () =
   }));
   return Object.freeze({ text: insurerLines.length === 0 ? lines.join('\n') : `${INSURER_MULTI_HEADER}\n${lines.join('\n')}\n\n${INSURER_SOURCE_LINE}`, insurerLines });
 }
+/** #844 T5b round 4: puts the policy name before every line of an answer that opens with Yes or No ("No. ..." -> "Zentiva Care Shield: No. ..."). Pure. */
+export const nameFirmLines = (text, tag) => String(text).replace(/^(- )?(?=(?:Yes|No)\s*(?:[.:,;]|[–-]\s))/gm, (_match, bullet = '') => `${bullet}${tag}: `);
 // A model answer resting on two or more policies must say which is which, or one policy's terms read as the other's. A holding with no
 // plan tag cannot be named, so citing it beside another also counts (fail closed).
 function citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text }) {
@@ -3040,8 +3042,21 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   lookup: dependsContactOn() && mayReadFacts, reasonBasis });
                 if (withContact) { reasonAdded = reasonBasis !== null && withContact.card.answer !== guarded.card.answer; guarded = withContact; }
               }
+              // #844 T5b round 4: a turn narrowed to one of several policies names that policy on every Yes or No line, so the answer is never read as all policies'.
+              // WHY after the guard: the lead is added from the final card verdict there. With no name to give, the verdict falls to Depends. A model answer
+              // whose card holds no code verdict is left as it is.
+              let namedLines = false;
+              if (narrowed && guarded.released && (answerSource === 'deterministic' || FIRM_VERDICTS.has(guarded.card.verdict))) {
+                const tag = (await planTagsOfTurn({ householdId, context: gathered })).get(context.holdingIds[0]);
+                if (!tag && FIRM_VERDICTS.has(guarded.card.verdict)) guarded = guardTurnAnswer({ ...guardTurn, text, clarifications: null, ruleResults: guardTurn.ruleResults.map(rule => (FIRM_VERDICTS.has(rule.verdict) ? { ...rule, verdict: 'depends' } : rule)) }, guardOptions);
+                else if (tag) {
+                  const answer = nameFirmLines(guarded.card.answer, tag);
+                  namedLines = answer !== guarded.card.answer;
+                  if (namedLines) guarded = { ...guarded, card: { ...guarded.card, answer } };
+                }
+              }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead || reasonAdded) && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead || reasonAdded || namedLines) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }

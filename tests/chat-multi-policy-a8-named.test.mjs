@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
-import { narrowContext } from '../src/backend/services/chat-v1-service.js';
+import { nameFirmLines, narrowContext } from '../src/backend/services/chat-v1-service.js';
 
 const HOLDINGS = {
   'hold-a': { productName: 'Zentiva Care Shield', insurerName: 'HDFC ERGO', facts: [
@@ -42,15 +42,38 @@ const NAMED = [
 const MODELS = { off: { mode: 'off' }, down: { mode: 'failure', taskAware: true }, cite: { mode: 'cite', taskAware: true } };
 const ask = async (holdingIds, env, model, question) => (await createOfflineChat({ ...household(holdingIds, env), ...MODELS[model] }).ask(question)).answer;
 
+// The one difference from the twin (round 4): a line that opens with Yes or No carries the policy's name. A Yes or No line without a name fails here.
+const FIRM_LINE = /^(- )?(?=(?:Yes|No)\b)/gm;
+const OTHER_FIGURES = { 'hold-a': ['5,000', '50,000', 'No capping'], 'hold-b': ['2,000', '20%', 'Single private room'] };
 for (const model of Object.keys(MODELS)) {
-  test(`flag on, model ${model}: a named-policy question reads the same as for a household holding only that policy`, async () => {
+  test(`flag on, model ${model}: a named-policy question reads the same as for a household holding only that policy, plus the name on a Yes or No line`, async () => {
     for (const [question, holdingId] of NAMED) {
       const both = await ask(BOTH, ON, model, question);
       const twin = await ask([holdingId], ON, model, question);
-      assert.equal(both.answer, twin.answer, question);
+      assert.equal(both.answer, twin.answer.replace(FIRM_LINE, (_match, bullet = '') => `${bullet}${HOLDINGS[holdingId].productName}: `), question);
+      // Only the named policy's facts and lines are used.
+      const other = holdingId === 'hold-a' ? 'hold-b' : 'hold-a';
+      assert.ok(!both.answer.includes(HOLDINGS[other].productName), both.answer);
+      for (const figure of OTHER_FIGURES[holdingId]) assert.ok(!both.answer.includes(figure), `${question}: ${both.answer}`);
+      for (const source of [...(both.sources ?? []), ...(both.facts_used ?? [])]) assert.ok([holdingId, null, undefined].includes(source.holding_id), `${question}: ${source.holding_id}`);
     }
   });
 }
+
+test('flag on: a firm answer about one named policy carries its name; a one-policy household keeps its text', async () => {
+  const question = 'Is maternity covered under my HDFC ERGO policy?';
+  const facts = HOLDINGS['hold-a'].facts;
+  HOLDINGS['hold-a'].facts = [...facts, { factKey: 'maternity_covered', value: { value: false }, page: 1, quote: 'Maternity cover: Not covered' }];
+  try {
+    for (const model of Object.keys(MODELS)) {
+      const both = await ask(BOTH, ON, model, question);
+      assert.match(both.answer, /^Zentiva Care Shield: No\. /);
+      assert.equal(both.card.answer, both.answer);
+      assert.match((await ask(['hold-a'], ON, model, question)).answer, /^No\. /);
+    }
+  } finally { HOLDINGS['hold-a'].facts = facts; }
+  assert.equal(nameFirmLines('- No: 30 days.\nNo limit is printed.\nNorth.', 'X'), '- X: No: 30 days.\nNo limit is printed.\nNorth.');
+});
 
 test('flag off or set to anything but "true": the other policy is still read', async () => {
   const [question] = NAMED[4];
