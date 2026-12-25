@@ -67,12 +67,15 @@ test('a user-data write is refused when the shared limit store fails', async () 
   assert.equal(writes, 0, 'no write without a shared count');
 });
 
+// The limit counts per clock minute. A real clock can pass into the next minute mid-test and restart the count.
+const fixedClock = () => new Date('2026-01-01T00:00:30.000Z');
+
 test('two user-data services sharing one database enforce one combined write limit', postgresTestOptions(), async t => {
   const { db } = await freshDatabase(t);
   const limitStore = new RuntimeLimitsRepository(db);
   const access = { requireHousehold: async () => ({ role: { role: 'owner' } }) };
   const repository = { setPermission: async () => ({ ok: true }) };
-  const machine = () => createUserDataService({ access, repository, writesPerMinute: 2, limitStore });
+  const machine = () => createUserDataService({ access, repository, writesPerMinute: 2, limitStore, clock: fixedClock });
   const [one, two] = [machine(), machine()];
   const principal = { adultId: 'adult-synthetic-1' };
   const body = { state: 'granted', surface: 'settings' };
@@ -83,7 +86,7 @@ test('two user-data services sharing one database enforce one combined write lim
 
 test('backend services on two machines share the per-adult session call limit through PostgreSQL', postgresTestOptions(), async t => {
   const { db } = await freshDatabase(t);
-  const [one, two] = [createBackendServices(db, { env: {} }), createBackendServices(db, { env: {} })];
+  const [one, two] = [createBackendServices(db, { env: {}, clock: fixedClock }), createBackendServices(db, { env: {}, clock: fixedClock })];
   const principal = { adultId: 'adult-synthetic-1', sessionId: 'session-synthetic-1' };
   for (let index = 0; index < 30; index += 1) {
     await one.authTokens.listSessions(principal);
