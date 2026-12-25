@@ -85,6 +85,53 @@ export function scoreRowV3(item, row, v2 = null) {
   return { lead_v3: lead, r1, r2, r3, r4, r5, strict_v3, wrong_verdict_v3, overclaim_v3, strict_v2: s2.strict, wrong_verdict_v2: s2.wrong_verdict };
 }
 
+// Served-answer scorecard: what the user was told, against a yes/no or depends key.
+const SERVED_OUTCOMES = ['right', 'wrong', 'depends', 'not_answered'];
+// Both not-read wordings of the chat (chat-answer.js) share this phrase; such a reply answers nothing even if a polarity word appears in it.
+const NOT_READ_REPLY = /wording for this plan has not been read/i;
+
+// Wrong is tested first: wrong_verdict_v3 and overclaim_v3 also catch a verdict stated with no lead token, so this count can never
+// be lower than the gate's own wrong verdicts.
+export function servedResult(item, row, scored) {
+  const key = goldenVerdict(item);
+  const lead = scored.lead_v3;
+  let outcome = null;
+  if (key !== null) {
+    if (NOT_READ_REPLY.test(row.answer ?? '')) outcome = 'not_answered';
+    else if (scored.wrong_verdict_v3 || scored.overclaim_v3) outcome = 'wrong';
+    else if (lead === key) outcome = 'right';
+    else outcome = lead === 'depends' ? 'depends' : 'not_answered';
+  }
+  return { served_lead: lead, served_key: key, served_outcome: outcome };
+}
+
+const percentOf = (count, total) => (total ? Math.round(count * 1000 / total) / 10 : 0);
+
+function outcomeCounts(rows, allRows) {
+  const counts = Object.fromEntries(SERVED_OUTCOMES.map(outcome => [outcome, rows.filter(row => row.served_outcome === outcome).length]));
+  const percents = Object.fromEntries(SERVED_OUTCOMES.map(outcome => [`${outcome}_pct`, percentOf(counts[outcome], rows.length)]));
+  return { rows: rows.length, share_pct: percentOf(rows.length, allRows), ...counts, ...percents };
+}
+
+// Counts only. The four outcomes cover answerable rows with a yes/no or depends key; value rows and decline rows have no verdict and are
+// counted apart. The insurer is the three-letter UIN prefix, the only insurer identity the code holds for a UIN.
+export function summarizeServed(rows) {
+  const isDecline = row => ['unanswerable', 'out_of_scope'].includes(row.answerable);
+  const verdictRows = rows.filter(row => !isDecline(row) && row.served_outcome !== null);
+  const valueRows = rows.filter(row => !isDecline(row) && row.served_outcome === null);
+  const insurers = new Map();
+  for (const row of verdictRows) {
+    const insurer = /^[A-Z]{3}/.exec(row.uin ?? '')?.[0] ?? 'unknown';
+    insurers.set(insurer, [...(insurers.get(insurer) ?? []), row]);
+  }
+  return {
+    total: outcomeCounts(verdictRows, verdictRows.length),
+    by_insurer: [...insurers].sort(([a], [b]) => a.localeCompare(b)).map(([insurer, own]) => ({ insurer, ...outcomeCounts(own, verdictRows.length) })),
+    value_rows: { n: valueRows.length, r3_pass: valueRows.filter(row => row.r3 === true).length },
+    decline_rows: rows.filter(isDecline).length,
+  };
+}
+
 // TPR S0 summary of one set run. Pure; takes the rows built by runProduct in v08-offline.mjs and returns counts only (no ids, no question or reply text),
 // so the result is safe to write to a summary file for a held-out set. Percentages are computed by the reader (gap-report.mjs) from these counts.
 // Row fields read: uin, seen (true | false | null), answerable, strict_v3, wrong_verdict_v3, overclaim_v3, r1..r5, decline_answered, code_decided,
