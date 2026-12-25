@@ -9,11 +9,13 @@ import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-ev
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
 import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 import { AS_OF, SCENARIOS } from './fixtures/claims-expert/scenarios.mjs';
-import { ENDED_NO_AMOUNT_LINE, endedPolicies, endedPolicySentence } from '../src/features/insurance-rules/index.js';
+import { ENDED_NO_AMOUNT_LINE, endedPolicies, endedPolicySentence, printedEndReadsCleanly } from '../src/features/insurance-rules/index.js';
 
 const TODAY = '2026-12-25';
 const end = (iso, holdingId = 'h1', status = 'extracted_unverified', label = 'Policy end date') => ({ factKey: 'end_date', value: { iso }, status, holdingId, sourceIds: [`f-${iso}`], quote: `${label}: ${iso}` });
-const period = (endIso, holdingId = 'h1') => ({ factKey: 'policy_period', value: { startIso: '2024-01-01', endIso }, status: 'user_confirmed', holdingId, sourceIds: [`p-${endIso}`] });
+// The start of a one year term that closes on `endIso`: only a whole term is a policy period.
+const termStart = endIso => { const day = new Date(endIso); day.setUTCFullYear(day.getUTCFullYear() - 1); day.setUTCDate(day.getUTCDate() + 1); return Number.isNaN(day.getTime()) ? null : day.toISOString().slice(0, 10); };
+const period = (endIso, holdingId = 'h1') => ({ factKey: 'policy_period', value: { startIso: termStart(endIso), endIso }, status: 'user_confirmed', holdingId, sourceIds: [`p-${endIso}`] });
 const endedOf = (facts, holdingIds = ['h1'], conflicts = []) => [...endedPolicies({ facts, holdingIds, today: TODAY, conflicts, places: new Map(facts.filter(fact => fact.quote).map(fact => [fact.sourceIds[0], { quote: fact.quote }])) })].map(([id, entry]) => [id, entry.endIso]);
 
 test('ended means before today: yesterday is ended, today is not', () => {
@@ -54,8 +56,14 @@ const NOTICE = endedPolicySentence({ endIso: '2025-05-31' });
 const PLANNING_ASK = 'I am planning a knee surgery next month, how much will it cost me?';
 const ROUTE_ASK = "Which policy should I claim from for mum's surgery?";
 
+// The page text of the own document: its printed lines under a plain heading. An end date counts only when the lines around it were read.
+const pageText = facts => [...new Set(facts.filter(fact => fact.quote).map(fact => fact.page))].map(page => ({
+  clauseId: `page-${page}`, page, kind: 'benefit', sectionPath: ['Policy Schedule'],
+  text: ['Policy Schedule', ...new Set(facts.filter(fact => fact.page === page && fact.quote).map(fact => fact.quote))].join('\n'),
+}));
+
 async function served(ask, { period = PERIOD_OVER, facts = [MATERNITY, ROOM_RENT], clock = '2026-12-25T10:00:00.000Z', env = ENV, ...options } = {}) {
-  const chat = createOfflineChat({ env, ownFacts: [period, ...facts], pack: null, linked: false, clock, ...options });
+  const chat = createOfflineChat({ env, ownFacts: [period, ...facts], ownClauses: pageText([period, ...facts]), pack: null, linked: false, clock, ...options });
   const { answer, error } = await chat.ask(ask);
   assert.equal(error, null);
   return answer;
@@ -164,11 +172,12 @@ test('an ended policy the claim route leaves out does not stop the route', async
 });
 
 // The family fixture's own period is replaced, so the household is over on the family clock whatever dates the fixture carries.
-const FAMILY_OVER = { env: ENV, pedFamily: true, pedDropFacts: ['policy_period'], ownFacts: [printed('end_date', { iso: '2026-03-31' }, 'End date: 31/03/2026', 1)] };
+const familyEnding = fact => ({ env: ENV, pedFamily: true, pedDropFacts: ['policy_period'], ownFacts: [fact], ownClauses: pageText([fact]) });
+const FAMILY_OVER = familyEnding(printed('end_date', { iso: '2026-03-31' }, 'End date: 31/03/2026', 1));
 
 test('a plain member list on an ended policy reads as it does on a running one', async () => {
   const ask = async options => (await createOfflineChat(options).ask('Who is covered under my policy?')).answer;
-  const [over, running] = [await ask(FAMILY_OVER), await ask({ ...FAMILY_OVER, ownFacts: [printed('end_date', { iso: '2027-03-31' }, 'End date: 31/03/2027', 1)] })];
+  const [over, running] = [await ask(FAMILY_OVER), await ask(familyEnding(printed('end_date', { iso: '2027-03-31' }, 'End date: 31/03/2027', 1)))];
   assert.equal(over.answer, running.answer);
   assert.equal(over.card.verdict, running.card.verdict);
   assert.match(over.answer, /Ramesh/);
@@ -185,11 +194,10 @@ test('a member answer that said covered on an ended policy is Depends with the n
 });
 
 test('the bundle fallback on an ended policy carries the notice', async () => {
-  const tree = await loadTree(process.cwd());
-  const pages = [{ pageNumber: 7, text: 'Cataract: a waiting period of 24 months applies to cataract surgery from the first policy start date.' }];
-  const chat = tree.createChat({ pages, agent: tree.stubAgent({ answer: null }), env: { CHAT_BUNDLE_FALLBACK_ENABLED: 'true' }, ownFacts: [PERIOD_OVER] });
-  const { answer } = await chat.ask('Is cataract covered?');
-  assert.equal(answer.card.verdict, 'depends');
+  const line = 'Cataract: a waiting period of 24 months applies to cataract surgery from the first policy start date.';
+  const agent = () => ({ async generate() { return { output: { status: 'unknown', headline: null, member: null, evidence: [], answer: null, factsUsed: [] }, totalUsage: { inputTokens: 1, outputTokens: 1 } }; } });
+  const answer = await served('Is cataract covered?', { env: { ...ENV, CHAT_BUNDLE_FALLBACK_ENABLED: 'true' }, facts: [], mode: 'ok', agent, linked: true, holdingIds: ['hold-quality'], linkedPacks: { 'hold-quality': packOf('c', line) } });
+  assert.equal(answer.card.verdict, 'depends', answer.answer);
   assert.ok(answer.answer.startsWith(`Depends - check with your insurer. ${NOTICE}`), answer.answer);
   assert.ok(answer.answer.includes('Cataract: a waiting period of 24 months'), answer.answer);
 });
@@ -314,7 +322,7 @@ async function planned(factsByHolding) {
       async listConflicts() { return []; }, async linkedDocuments() { return []; }, async readableDocuments({ documentIds }) { return new Set(documentIds); },
     },
     database: { async many() { return holdingIds.map(id => ({ id })); }, async one() { return { case_id: 'case-1' }; } },
-    chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
+    chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; }, async listClauses() { return pageText([...quotes.values()]); } },
     memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
     providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
     loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }), env: ENV, clock: () => new Date('2026-12-25T10:00:00.000Z'),
@@ -345,7 +353,7 @@ test('planning with both policies ended gives no amount and names both', async (
 
 test('a yes/no ask about a listed person takes the notice; the list of who is covered stays as today', async () => {
   const ask = async (question, options) => (await createOfflineChat(options).ask(question)).answer;
-  const running = { ...FAMILY_OVER, ownFacts: [printed('end_date', { iso: '2027-03-31' }, 'End Date: 31/03/2027', 1)] };
+  const running = familyEnding(printed('end_date', { iso: '2027-03-31' }, 'End Date: 31/03/2027', 1));
   const over = await ask('Is my mother covered?', FAMILY_OVER);
   assert.equal(over.answer, `${endedPolicySentence({ endIso: '2026-03-31' })}\n\n${(await ask('Is my mother covered?', running)).answer}`);
   assert.match(over.answer, /is listed on this policy\./);
@@ -386,7 +394,7 @@ test("with one policy running, a model yes that cites only the ended policy's wo
     },
   });
   const chat = createOfflineChat({
-    env: ENV, mode: 'ok', agent: citesEnded, clock: '2026-12-25T10:00:00.000Z', ownClauses: [], holdingIds: ['h-old', 'h-new'],
+    env: ENV, mode: 'ok', agent: citesEnded, clock: '2026-12-25T10:00:00.000Z', ownClauses: pageText([PERIOD_OVER]), holdingIds: ['h-old', 'h-new'],
     linkedPacks: { 'h-old': packOf('old', 'Ambulance charges are payable up to Rs 2,000 per hospitalisation.'), 'h-new': packOf('new', 'Ambulance charges are payable up to Rs 5,000 per hospitalisation.') },
     factsByHolding: { 'h-old': [PERIOD_OVER], 'h-new': [PERIOD_RUNNING] },
   });
@@ -447,3 +455,183 @@ for (const quote of ['Policy End Date: 31/05/2025', 'Period of Insurance to: 31/
     assert.ok(answer.answer.includes(NOTICE), answer.answer);
   });
 }
+
+// #844 Q1 to Q7. What code served before the rule existed, for the maternity reading every schedule below carries.
+const RUNNING_YES = 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.';
+// One page of the own document, the printed lines in the order given.
+const page = (lines, number = 1, title = 'Policy Schedule') => ({ clauseId: `page-${number}-${lines.length}`, page: number, kind: 'benefit', sectionPath: title ? [title] : [], text: lines.join('\n') });
+const MATERNITY_PAGE = page([MATERNITY.quote], 2);
+const endRow = (iso, quote) => printed('end_date', { iso }, quote, 1);
+const startRow = (iso, quote) => printed('start_date', { iso }, quote, 1);
+const periodRow = (startIso, endIso, quote) => printed('policy_period', { startIso, endIso }, quote, 1);
+const PAST_PERIOD = periodRow('2025-06-01', '2026-05-31', 'Policy Period: 01/06/2025 to 31/05/2026');
+
+async function asked(facts, lines, options = {}) {
+  return served('Is maternity covered?', { period: MATERNITY, facts, ownClauses: [page(lines ?? facts.map(fact => fact.quote)), MATERNITY_PAGE], ...options });
+}
+const assertRunning = (answer, label) => {
+  assert.equal(answer.answer, RUNNING_YES, label);
+  assert.equal(answer.card.verdict, 'covered', label);
+};
+
+const RUNNING_SCHEDULES = {
+  'a: a later bare expiry date beside the earlier policy period': [endRow('2027-05-31', 'Expiry Date: 31/05/2027'), PAST_PERIOD],
+  'b: a premium instalment period': [startRow('2026-06-01', 'Risk Start Date: 01/06/2026'), periodRow('2026-06-01', '2026-11-30', 'Period of Insurance: 01/06/2026 to 30/11/2026')],
+  'b: a short rider term': [periodRow('2026-06-01', '2026-11-30', 'Policy Term: 01/06/2026 to 30/11/2026')],
+  'b: a thirty day policy duration': [periodRow('2026-06-01', '2026-06-30', 'Policy Duration: 01/06/2026 to 30/06/2026')],
+  'c: an inception start beside a rider end date': [startRow('2025-12-01', 'Policy Inception Date: 01/12/2025'), endRow('2026-11-30', 'End Date: 30/11/2026')],
+};
+for (const [label, facts] of Object.entries(RUNNING_SCHEDULES)) {
+  test(`a running schedule is not called ended, group ${label}`, async () => assertRunning(await asked(facts), label));
+}
+
+const OTHER_HEADING_ROWS = {
+  'a previous policy period': [PAST_PERIOD],
+  'a previous policy end date': [endRow('2026-05-31', 'Policy End Date: 31/05/2026')],
+  'a previous start and end date': [startRow('2025-06-01', 'Start Date: 01/06/2025'), endRow('2026-05-31', 'End Date: 31/05/2026')],
+};
+for (const [label, facts] of Object.entries(OTHER_HEADING_ROWS)) {
+  test(`a running schedule is not called ended, group d: ${label} under its heading`, async () => {
+    const lines = ['Previous Policy Details', ...facts.map(fact => fact.quote)];
+    assertRunning(await asked(facts, lines), label);
+    assertRunning(await asked(facts, undefined, { ownClauses: [page(facts.map(fact => fact.quote), 1, 'Previous Policy Details'), MATERNITY_PAGE] }), `${label}, as title`);
+  });
+}
+
+test('a running schedule is not called ended, group c: an inception start beside a previous policy expiry', async () => {
+  const facts = [startRow('2019-06-01', 'Policy Inception Date: 01/06/2019'), endRow('2026-05-31', 'Policy Expiry Date: 31/05/2026')];
+  assertRunning(await asked(facts, [facts[0].quote, 'Previous Policy Details', facts[1].quote]), 'under its heading');
+});
+
+for (const heading of ['Rider Details', 'Health Card', 'Premium Instalment Schedule']) {
+  test(`a running schedule is not called ended, group d: a period under the heading "${heading}"`, async () => assertRunning(await asked([PAST_PERIOD], [heading, PAST_PERIOD.quote]), heading));
+}
+
+const TERMS = [['one', '2025-06-01'], ['two', '2024-06-01'], ['three', '2023-06-01']].map(([years, startIso]) => [years, periodRow(startIso, '2026-05-31', `Policy Period: ${startIso} to 2026-05-31`)]);
+for (const [years, row] of TERMS) {
+  test(`a plain ${years} year policy period that is over still says ended, and only when its page was read`, async () => {
+    const answer = await asked([row]);
+    assert.equal(answer.card.verdict, 'depends');
+    assert.ok(answer.answer.includes(endedPolicySentence({ endIso: '2026-05-31' })), answer.answer);
+    assertRunning(await asked([row], undefined, { ownClauses: [] }), 'no clauses');
+  });
+}
+
+test('anything unread means the policy counts as running', async () => {
+  assertRunning(await asked([PAST_PERIOD], undefined, { ownClauses: [] }), 'no clauses');
+  assertRunning(await asked([PAST_PERIOD], undefined, { listClausesThrows: true }), 'a read that throws');
+  assertRunning(await asked([PAST_PERIOD], ['Sum insured: Rs 5,00,000']), 'quote not found');
+  assertRunning(await asked([PAST_PERIOD], undefined, { ownClauses: [page([PAST_PERIOD.quote], 3), MATERNITY_PAGE] }), 'quote on another page only');
+  assertRunning(await asked([PAST_PERIOD], undefined, { ownClauses: [page([PAST_PERIOD.quote]), page(['Previous Policy Details', PAST_PERIOD.quote]), MATERNITY_PAGE] }), 'one of two places is under a previous policy heading');
+});
+
+test('a heading on another page does not reach the date, and no heading word is served, logged or sent to a model', async () => {
+  const marker = 'Zebrawood';
+  const events = [];
+  const sent = [];
+  const elsewhere = [page(['Policy Schedule', PAST_PERIOD.quote]), page([`Instalment ${marker}`], 3), MATERNITY_PAGE];
+  const ended = await asked([PAST_PERIOD], undefined, { ownClauses: elsewhere });
+  assert.equal(ended.card.verdict, 'depends', ended.answer);
+  const heading = [page([`Premium Instalment ${marker}`, PAST_PERIOD.quote]), MATERNITY_PAGE];
+  const running = await asked([PAST_PERIOD], undefined, { ownClauses: heading, mode: 'ok', sent, onEvent: event => events.push(event) });
+  assert.equal(running.answer.includes('ended on'), false, running.answer);
+  assert.ok(!JSON.stringify([running.answer, running.card, running.sources, events, sent]).includes(marker));
+});
+
+test('a very long clause is read in linear time', async () => {
+  const long = page(['Policy Schedule', `${'premium paid '.repeat(8000)}`, PAST_PERIOD.quote]);
+  assert.ok(long.text.length > 100_000);
+  const started = performance.now();
+  printedEndReadsCleanly({ reading: PAST_PERIOD, place: { page: 1, quote: PAST_PERIOD.quote }, clauses: [long] });
+  assert.ok(performance.now() - started < 200);
+});
+
+test('a document that mentions another policy trusts only a row that names this policy period', async () => {
+  const elsewhere = page(['Previous Policy No: NA'], 3, 'Proposer');
+  const bare = [startRow('2025-06-01', 'Start Date: 01/06/2025'), endRow('2026-05-31', 'End Date: 31/05/2026')];
+  const read = facts => [page(['Policy Schedule', ...facts.map(fact => fact.quote)]), MATERNITY_PAGE, elsewhere];
+  assertRunning(await asked(bare, undefined, { ownClauses: read(bare) }), 'bare end date');
+  const named = await asked([PAST_PERIOD], undefined, { ownClauses: read([PAST_PERIOD]) });
+  assert.ok(named.answer.includes('ended on 31 May 2026'), named.answer);
+});
+
+test('one document read per holding that would count as ended, none for a running one, all for the asking household', async () => {
+  const reads = [];
+  const tracked = facts => {
+    const rows = facts.map((fact, index) => ({ id: `own-${index}`, factKey: fact.factKey, scopeKey: '', value: fact.value, tier: 'user_declaration', status: 'user_confirmed', alternatives: [], captureMethod: 'document', insurerCitations: [] }));
+    return createChatV1Service({
+      chatRepository: { async getThread() { return { id: 'thread-1', householdId: 'hh-1', holdingId: null }; }, async mayReadHoldingFacts() { return true; }, async recentTurns() { return []; }, async appendExchange() { return { assistantTurnId: 'turn-1' }; } },
+      holdingRepository: {
+        async getHolding({ holdingId }) { return { id: holdingId, documentId: 'doc-own' }; }, async confirmedNames() { return new Map(); }, async currentMemory() { return rows; },
+        async ownFactSources() { return new Map(facts.map((fact, index) => [`own-${index}`, { documentId: 'doc-own', page: fact.page, quote: fact.quote }])); },
+        async listConflicts() { return []; }, async linkedDocuments() { return []; }, async readableDocuments({ documentIds }) { return new Set(documentIds); },
+      },
+      database: { async many() { return [{ id: 'h-a' }]; }, async one() { return { case_id: 'case-1' }; } },
+      chunks: { async search() { return []; } },
+      clauses: { async searchClauses() { return []; }, async listClauses(scope) { reads.push(scope); return [page(facts.map(fact => fact.quote))]; } },
+      memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } }, providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
+      loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }), env: ENV, clock: () => new Date('2026-12-25T10:00:00.000Z'),
+    });
+  };
+  const ask = async facts => {
+    const run = await tracked(facts).startTurn({ principal: { adultId: 'adult-1' }, threadId: 'thread-1', body: { message: 'Is maternity covered?' } });
+    await run.run(() => {});
+  };
+  await ask([PERIOD_RUNNING, MATERNITY]);
+  assert.equal(reads.length, 0);
+  await ask([PAST_PERIOD, MATERNITY]);
+  assert.deepEqual(reads, [{ householdId: 'hh-1', caseId: 'case-1', documentIds: ['doc-own'] }]);
+});
+
+// The review's mum case: the patient is on one policy only, and that policy has ended.
+function patientOnlyRoute(endedId) {
+  const route = scenarioRoute('S1');
+  const { expected: _expected, ...scenario } = SCENARIOS.find(row => row.id === 'S1');
+  const patient = scenario.event.memberId;
+  const onlyOn = { ...scenario, covers: scenario.covers.map(cover => ({ ...cover, memberIds: cover.id === endedId ? [patient] : cover.memberIds.filter(id => id !== patient) })) };
+  const labels = new Map([['c1', 'Policy A'], ['c2', 'Policy B']]);
+  return { ...route, claimRouteInputs: { async load() { return { kind: 'scenario', scenario: onlyOn, asOf: AS_OF, wording: [], labels, exclusionsRead: false }; } } };
+}
+
+for (const [endedId, endedName, periods] of [['c1', 'Policy A', [PERIOD_OVER, PERIOD_RUNNING]], ['c2', 'Policy B', [PERIOD_RUNNING, PERIOD_OVER]]]) {
+  test(`claim route: a patient only on the ended ${endedName} is never told that no cover pays`, async () => {
+    const answer = await served(ROUTE_ASK, { ...patientOnlyRoute(endedId), ...covers(...periods) });
+    assert.equal(answer.answer, `${endedName}: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
+  });
+}
+
+test('a printed No on an ended policy stays a No with the model on, behind the notice', async () => {
+  const line = 'Cosmetic or plastic Surgery: Code \u2013 Excl08: Expenses for cosmetic or plastic surgery or any treatment to change appearance unless for reconstruction following an Accident, Burn(s) or Cancer or as part of Medically Necessary Treatment to remove a direct and immediate health risk to the insured.';
+  const options = { facts: [], mode: 'ok', linked: true, holdingIds: ['hold-quality'], linkedPacks: { 'hold-quality': packOf('x', line) } };
+  const running = await served('Is cosmetic surgery covered?', { ...options, period: PERIOD_RUNNING });
+  const over = await served('Is cosmetic surgery covered?', options);
+  assert.match(running.answer, /^No\b/, running.answer);
+  assert.equal(over.card.verdict, running.card.verdict, over.answer);
+  assert.match(over.answer, /^No\b/, over.answer);
+  assert.ok(over.answer.includes(NOTICE), over.answer);
+});
+
+const modelSays = answer => () => ({
+  async generate(input) {
+    const reply = await stubAgent('ok', [], { taskAware: true })({}).generate(input);
+    return reply.output.status === 'extracted_unverified' ? { ...reply, output: { ...reply.output, answer } } : reply;
+  },
+});
+const RESTORATION = printed('restoration_available', { value: true }, 'Restoration benefit: Available');
+
+test('a model No with no code verdict keeps its No and its card verdict on an ended policy', async () => {
+  const options = { facts: [RESTORATION], mode: 'ok', agent: modelSays('No, your policy does not restore the sum insured.') };
+  const running = await served('Do I have restoration benefit?', { ...options, period: PERIOD_RUNNING });
+  const over = await served('Do I have restoration benefit?', options);
+  assert.match(running.answer, /^No\b/, running.answer);
+  assert.equal(over.card.verdict, running.card.verdict, over.answer);
+  assert.equal(over.answer, `${NOTICE}\n\n${running.answer}`);
+});
+
+test('words that only start with "No" are no No: the ended policy still gives Depends', async () => {
+  for (const words of ['No waiting period applies, it is covered.', 'No-claim bonus aside, it is covered.']) {
+    const over = await served('Do I have restoration benefit?', { facts: [RESTORATION], mode: 'ok', agent: modelSays(words) });
+    assert.equal(over.card.verdict, 'depends', over.answer);
+    assert.ok(over.answer.startsWith('Depends - check with your insurer.'), over.answer);
+  }
+});
