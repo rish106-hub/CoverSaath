@@ -398,6 +398,9 @@ export function askRemainder(question, topics, names = []) {
   return [...new Set((text.match(/[\p{L}\p{M}\p{N}']+/gu) ?? []).map(word => word.replace(/^'+|'s$|'+$/g, '')).filter(word => word !== '' && !/^\d+$/.test(word) && !PLAIN_ASK_WORDS.has(word)))];
 }
 const BESIDE_TOPIC = 'for\\s+(?:(?:a|an|the|my)\\s+)?';
+const ARTICLE = /^(?:a|an|the)$/;
+// Words that ask, never a kind of benefit: "batao ambulance cover", "needs ambulance".
+const REQUEST_WORD = /^(?:batao|bataiye|bata|please|check|tell|know|needs?|needed|wants?|chahiye)$/;
 const PRONOUN = /^(?:i|we|you|they|he|she|it|his|her|their|its|your|our)$/;
 /**
  * #844 T5b round 5: the left-over words of an ask that name a narrower benefit than its topic: a kind the closed lists name ("caesarean", "homeopathy"), the word right before the topic
@@ -408,15 +411,15 @@ export function narrowerBenefits(question, topics, names = []) {
   const text = askText(question).replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean');
   const found = [];
   for (const word of askRemainder(question, topics, names)) {
-    if (COMPARING_WORDS.has(word) || NEGATION_WORDS.includes(word) || PRONOUN.test(word) || /n't$/.test(word) || found.some(item => item.word === word)) continue;
+    if (COMPARING_WORDS.has(word) || NEGATION_WORDS.includes(word) || PRONOUN.test(word) || REQUEST_WORD.test(word) || /n't$/.test(word) || found.some(item => item.word === word)) continue;
     const at = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const topic of topics) {
       const phrases = phrasePattern([...(TOPIC_PHRASES[topic] ?? [])]);
-      const before = new RegExp(`(?:([\\p{L}']+)\\s+)?(?<![\\p{L}])${at}[\\s-]+(${phrases})(?![\\p{L}])`, 'u').exec(text);
+      const before = new RegExp(`(?:([\\p{L}']+)\\s+)?(?<![\\p{L}])${at}[\\s-]+((?:(?!(?:and|or|aur|ya|a|an|the)\\s)[\\p{L}]+[\\s-]+)?(?:${phrases}))(?![\\p{L}])`, 'u').exec(text);
       const tied = new RegExp(`(?<![\\p{L}])${at}\\s+(?:of|for)\\s+(?:(?:the|my|an|a)\\s+)?(?:${phrases})(?![\\p{L}])|(?:${phrases})((?:\\s+[\\p{L}]+){0,3}?)\\s+${BESIDE_TOPIC}${at}(?![\\p{L}])`, 'u').exec(text);
       if (word === 'caesarean') found.push({ word, name: 'c-section' });
       else if (namesTopic(topic, word)) found.push({ word, name: word });
-      else if (before && (before[1] === undefined || PLAIN_ASK_WORDS.has(before[1]) && !PRONOUN.test(before[1]))) found.push({ word, name: `${word} ${before[2]}` });
+      else if (before && (before[1] === undefined || ARTICLE.test(before[1]) || PLAIN_ASK_WORDS.has(before[1]) && !PRONOUN.test(before[1]))) found.push({ word, name: `${word} ${before[2]}` });
       else if (tied && (tied[1] ?? '').trim().split(/\s+/).every(part => part === '' || PLAIN_ASK_WORDS.has(part))) found.push({ word, name: word });
       else continue;
       break;
@@ -499,10 +502,15 @@ export function isPrintedCell(fact, place, { holdingId, conflicted = new Set(), 
   return cell !== null && holds(cell.at(-1).trim());
 }
 // F8: whether a clause of the policy's own document says something else than its schedule cell: the other answer on cover, another amount or another wait.
+// A clause denies when it reads as an exclusion, prints "no", or puts a negation in front of a cover verb ("we do not pay for ..."); "not excluded" is a grant.
+const COVER_VERB = '(?:cover(?:s|ed)?|pay(?:s|able)?|paid|available|included|admissible|reimbursed?)';
+const NOT_EXCLUDED = /\b(?:not|never|no)\s+(?:an?\s+)?exclu\w+/g;
+const DENIED_COVER = new RegExp(`(?:\\b(?:not|no|never|cannot|nor)|n't)\\s+(?:\\w+\\s+){0,2}?${COVER_VERB}\\b`);
+const GRANTED_COVER = new RegExp(`\\b${COVER_VERB}\\b|:\\s*yes\\b`);
 const contradictsCell = (fact, clause) => {
-  const text = plainText(clause.window).toLowerCase();
-  const excluded = isExclusionText(text) || /:\s*(?:no|nil)\b/.test(text);
-  if (typeof fact.value?.value === 'boolean') return fact.value.value ? excluded : !excluded && /\b(?:covered|payable|paid|pay|available|included|admissible|reimbursed)\b/.test(text);
+  const text = plainText(clause.window).toLowerCase().replace(NOT_EXCLUDED, 'covered');
+  const excluded = isExclusionText(text) || DENIED_COVER.test(text) || /:\s*(?:no|nil)\b/.test(text);
+  if (typeof fact.value?.value === 'boolean') return fact.value.value ? excluded : !excluded && GRANTED_COVER.test(text);
   if (excluded) return true;
   const type = getPolicyFactKey(fact.factKey)?.type;
   const speaks = Number.isInteger(fact.value?.amountMinor) ? /(?:\brs\.?|\binr|₹)\s*\d/ : Number.isInteger(fact.value?.days) ? /\d+\s*-?\s*(?:days?|months?|years?)\b/ : null;
@@ -2555,7 +2563,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   const tag = policyTags.get(holdingId); const bare = line => line.slice(tag.length + 2);
                   own.get(holdingId).set(topic, { facts: cells, clauses: shown, lines: [
                     ...cells.flatMap(fact => lineOf([fact], []).map(line => line.replace(/\(from your policy schedule\)/, `(from your policy schedule, page ${context.places.get(fact.sourceIds[0]).page})`))),
-                    ...(cells.length > 0 && umbrella && topic !== null ? narrower.map(item => bare(NO_SEPARATE_LINE(tag, item.name))) : []),
+                    ...(cells.length > 0 && umbrella ? narrower.map(item => bare(NO_SEPARATE_LINE(tag, item.name))) : []),
                     ...(shown.length > 0 ? lineOf([], shown) : []),
                     ...(cells.some(fact => shown.some(clause => contradictsCell(fact, clause))) ? [bare(DISAGREE_LINE(tag))] : [])] });
                 }
@@ -2870,7 +2878,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const everyNamed = [...policyTags.values()].every(tag => text.split('\n').some(line => line.replace(/^Depends - check with your insurer\. /, '').startsWith(`${tag}: `)));
                 if (adviceAsk) { if (showInsurerDeterministic) { text = deterministicBase.text; usedFacts = deterministicBase.usedFacts; showInsurerDeterministic = false; } }
                 else if (printedAsk.length > 0 || memberNotListed.size > 0 || showInsurerDeterministic || clauseHits.length > 0 || usedFacts.length > 0 || !everyNamed) {
-                  const narrower = narrowerBenefits(declineMessage, printedAsk, heldNames);
+                  // "Cardiac ambulance" names a treatment word, so it is no plain ask on ambulance; its umbrella fact still needs the "no separate line" sentence.
+                  const narrower = narrowerBenefits(declineMessage, printedAsk.length > 0 ? printedAsk : RULES_IN(askText(declineMessage)).filter(name => Object.hasOwn(PRINTED_TOPICS, name)), heldNames);
                   const words = narrower.map(item => item.word);
                   const treatments = treatmentsIn(declineMessage);
                   const { own, unknown } = await ownEvidenceOf(printedAsk, narrower);
