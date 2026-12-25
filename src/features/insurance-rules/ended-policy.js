@@ -26,6 +26,8 @@ const CONTEXT_LINES = 3;
 const CONTEXT_CHARS = 300;
 // A document longer than this is not read in part: a cut read could drop the words that keep the policy running.
 const DOCUMENT_READ_LIMIT = 500_000;
+// A schedule prints its period a few times. A date line repeated more often is not read, which also bounds the work of the walk above each.
+const QUOTE_PLACES_LIMIT = 20;
 // Document text is read only up to this length.
 const QUOTE_READ_LIMIT = 200;
 const PERIOD_KEYS = new Set(['end_date', 'policy_period', 'start_date']);
@@ -84,9 +86,10 @@ const startOf = fact => (fact.factKey === 'start_date' ? fact.value?.iso : fact.
 /**
  * Map<holdingId, { endIso, fact }> of the holdings that N1 to N4 show as ended before `today`: exactly one stored end reading (`end_date` and
  * `policy_period` counted together) and no conflict on the period readings, a row that names this policy, a whole term of one to three years
- * from every stored start, and an end before today. The result is a candidate list until `printedEndReadsCleanly`.
+ * from every stored start, and an end before today. `stored` holds every stored reading of the period keys: `facts` holds one resolved value
+ * per key, which would hide a second stored date. The result is a candidate list until `printedEndReadsCleanly`.
  */
-export function endedPolicies({ facts = [], holdingIds = [], today, places = new Map(), conflicts = [] }) {
+export function endedPolicies({ facts = [], stored = facts, holdingIds = [], today, places = new Map(), conflicts = [] }) {
   // A fact or conflict with no holding can only belong to a policy when the turn has exactly one.
   const holdingOf = item => item.holdingId ?? (holdingIds.length === 1 ? holdingIds[0] : null);
   const disputed = new Set(conflicts.filter(item => PERIOD_KEYS.has(item.factKey)).map(holdingOf));
@@ -94,9 +97,10 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
   for (const holdingId of holdingIds) {
     const own = facts.filter(fact => holdingOf(fact) === holdingId && PERIOD_KEYS.has(fact.factKey));
     const ends = own.filter(fact => fact.factKey !== 'start_date');
-    if (disputed.has(holdingId) || ends.length !== 1 || !SERVED_STATUSES.has(ends[0].status)) continue;
+    const storedOwn = stored.filter(item => holdingOf(item) === holdingId && PERIOD_KEYS.has(item.factKey));
+    if (disputed.has(holdingId) || ends.length !== 1 || !SERVED_STATUSES.has(ends[0].status) || storedOwn.filter(item => item.factKey !== 'start_date').length !== 1) continue;
     const [fact] = ends;
-    const starts = own.map(startOf).filter(start => start !== null && start !== undefined);
+    const starts = [...own, ...storedOwn].map(startOf).filter(start => start !== null && start !== undefined);
     const endIso = policyEnd(fact, places, own.some(item => item.factKey === 'start_date'));
     if (!isCalendarDate(endIso) || endIso >= today || starts.length === 0) continue;
     if (starts.every(start => isCalendarDate(start) && start === starts[0]) && isWholeTerm(starts[0], endIso)) ended.set(holdingId, { endIso, fact });
@@ -116,8 +120,8 @@ const inDocumentOrder = clauses => [...clauses].sort((a, b) => a.page - b.page |
 // cannot be known (no block index, or blocks that no clause holds stand between the two).
 function clauseBefore(ordered, index) {
   const clause = ordered[index];
-  const aloneOnPage = ordered.filter(other => other.page === clause.page).length === 1;
   if (firstBlock(clause) === null) {
+    const aloneOnPage = ordered.filter(other => other.page === clause.page).length === 1;
     // A page stored as one clause with no block index starts there when its own heading line stands in it.
     return aloneOnPage && titleOf(clause) !== '' && linesOf(clause).includes(titleOf(clause)) ? { start: true } : { unread: true };
   }
@@ -131,8 +135,9 @@ function clauseBefore(ordered, index) {
 
 // The document's lines above one place the quote is printed, the titles of the clauses read included; null when they cannot be read.
 // A table row (cells joined with "|") also reads its table's header row and the block right before the table, however far up they are.
-function textAbove(ordered, index, lines, lineNo, prefix) {
+function textAbove(ordered, index, linesAt, lineNo, prefix) {
   const own = ordered[index];
+  const lines = linesAt(index);
   const near = lines.slice(Math.max(0, lineNo - CONTEXT_LINES), lineNo);
   const read = [titleOf(own), [...near, prefix].join(' ').slice(-CONTEXT_CHARS)];
   let tableOpen = lines[lineNo].includes('|');
@@ -144,7 +149,7 @@ function textAbove(ordered, index, lines, lineNo, prefix) {
     if (step.unread) return null;
     if (step.start) break;
     at = step.index;
-    const above = linesOf(ordered[at]).slice(-(tableOpen ? CONTEXT_LINES : CONTEXT_LINES - count));
+    const above = linesAt(at).slice(-(tableOpen ? CONTEXT_LINES : CONTEXT_LINES - count));
     const joined = above.join(' ').slice(-(tableOpen ? CONTEXT_CHARS : CONTEXT_CHARS - chars));
     read.push(titleOf(ordered[at]), joined);
     count += above.length;
@@ -158,10 +163,12 @@ function textAbove(ordered, index, lines, lineNo, prefix) {
 // True when the reading's quote is found on its page and nothing above any place it is printed names another policy or item.
 function quoteReadsCleanly(quote, page, clauses) {
   const ordered = inDocumentOrder(clauses);
-  let found = false;
+  const split = new Map();
+  const linesAt = index => split.get(index) ?? split.set(index, linesOf(ordered[index])).get(index);
+  let found = 0;
   for (const [index, clause] of ordered.entries()) {
     if (clause.page !== page) continue;
-    const lines = linesOf(clause);
+    const lines = linesAt(index);
     const joined = lines.join(' ');
     const lineStarts = [];
     let offset = 0;
@@ -169,15 +176,15 @@ function quoteReadsCleanly(quote, page, clauses) {
     let line = 0;
     for (let at = joined.indexOf(quote); at !== -1; at = joined.indexOf(quote, at + quote.length)) {
       while (line + 1 < lineStarts.length && lineStarts[line + 1] <= at) line += 1;
-      const above = textAbove(ordered, index, lines, line, joined.slice(Math.max(lineStarts[line], at - CONTEXT_CHARS), at));
-      if (above === null) return false;
+      const above = textAbove(ordered, index, linesAt, line, joined.slice(Math.max(lineStarts[line], at - CONTEXT_CHARS), at));
+      if (above === null || found === QUOTE_PLACES_LIMIT) return false;
       // The quote is one of the lines read: a period row is trusted whatever its label, and "Previous Policy Period: ..." is not this one.
       const read = `${above}\n${quote}`;
       if (END_DATE_LABEL_WORDS.never.test(read)) return false;
-      found = true;
+      found += 1;
     }
   }
-  return found;
+  return found > 0;
 }
 
 /**

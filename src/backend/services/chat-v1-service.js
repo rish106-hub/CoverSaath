@@ -782,6 +782,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     const conflicts = [];
     const documents = [];
     const places = new Map();
+    // #844 N1: every stored period reading; the resolved facts keep one value per key.
+    const periodReadings = [];
     const droppedKeys = new Set();
     for (const { id: holdingId } of holdingRows) {
       // Audit F7: holding facts and conflicts are owner-only (holding-facts-routes.js); a non-owner member gets neither here.
@@ -791,6 +793,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
         continue;
       }
       const rows = await holdingRepository.currentMemory({ householdId, holdingId });
+      for (const row of rows) {
+        if (row.scopeKey !== '' || !['end_date', 'policy_period', 'start_date'].includes(row.factKey)) continue;
+        for (const value of row.alternatives?.length ? row.alternatives : [row.value]) periodReadings.push({ holdingId, factKey: row.factKey, value });
+      }
       // Own-document readings still unverified are served too, with their status kept (never presented as confirmed).
       const insurerPlaces = insurerFactPlaces(rows);
       for (const fact of resolvedConfirmedFacts(rows, { includeUnverified: true })) {
@@ -870,7 +876,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     // A plan the owner already confirmed is not awaiting: the holding stays product_reported until the insurer pack lands, and that window is the
     // chat sync point's (wordingPending), never "confirm your plan" (2026-11-24 V08 run: the early question got the confirm-plan text, then the guard's card).
     const awaiting = mayReadFacts && (await holdingsAwaitingConfirmation(householdId)).some(row => !thread.holdingId || row.id === thread.holdingId);
-    return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, awaiting, mayReadFacts, droppedKeys: [...droppedKeys] };
+    return { holdingIds: holdingRows.map(row => row.id), facts, conflicts, documents, places, periodReadings, awaiting, mayReadFacts, droppedKeys: [...droppedKeys] };
   }
 
   // Wording of the case: the holding's own document (the schedule) and every other active document of the same household case (the T&C
@@ -931,7 +937,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   // #844: the holdings of `holdingIds` that have ended on the turn's date. A printed end date counts only when the person's own current document
   // that printed it was read and is clean, so only a holding that would count as ended costs a read.
   async function endedOnRead({ householdId, context, holdingIds }) {
-    const ended = endedPolicies({ facts: context.facts, holdingIds, today: clock().toISOString().slice(0, 10), places: context.places, conflicts: context.conflicts });
+    const ended = endedPolicies({ facts: context.facts, stored: context.periodReadings, holdingIds, today: clock().toISOString().slice(0, 10), places: context.places, conflicts: context.conflicts });
     if (ended.size === 0) return ended;
     if (!endedDocumentReads.has(context.places)) endedDocumentReads.set(context.places, new Map());
     const reads = endedDocumentReads.get(context.places);
