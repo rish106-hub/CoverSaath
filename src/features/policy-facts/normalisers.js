@@ -149,10 +149,20 @@ function tokensOf(text) {
   return tokens;
 }
 
+const skipDash = (tokens, at) => (JOINING_DASHES.has(tokens[at]?.text) ? at - 1 : at);
+
+/** The "hundred" form around the "hundred" at `at`: "a", one to nine or nothing before it, and `rest` (0 to 99) already read after it. */
+function hundredForm(tokens, at, rest) {
+  const before = skipDash(tokens, at - 1);
+  const times = tokens[before]?.text === 'a' ? 1 : WORD_NUMBERS.get(tokens[before]?.text);
+  return times < 10 ? { kind: 'hundred', value: times * 100 + rest, from: before } : { kind: 'hundred', value: 100 + rest, from: at };
+}
+
 /** The number that ends at token `end`, written in digits or in words; null when nothing number-like stands there. */
 function numberEndingAt(tokens, end) {
   const last = tokens[end];
   if (isDigits(last)) return { kind: 'digits', value: last.text.length <= 4 ? Number(last.text) : null, from: end };
+  if (last?.text === 'hundred') return hundredForm(tokens, end, 0);
   if (!isNumberWord(last)) return endsInDigit(last) || isBlockerWord(last) ? { kind: 'unclear', value: null, from: end } : null;
   const words = [last.text];
   let from = end;
@@ -165,13 +175,13 @@ function numberEndingAt(tokens, end) {
   }
   const [first, second] = words.map(word => WORD_NUMBERS.get(word));
   const value = words.length === 1 ? first : words.length === 2 && first >= 20 && first % 10 === 0 && second < 10 ? first + second : null;
-  const hundred = tokens[from - 1]?.text === 'and' ? from - 2 : from - 1;
-  const hundreds = WORD_NUMBERS.get(tokens[hundred - 1]?.text);
-  if (value !== null && tokens[hundred]?.text === 'hundred' && hundreds < 10) return { kind: 'hundred', value: hundreds * 100 + value, from: hundred - 1 };
+  let at = skipDash(tokens, from - 1);
+  if (tokens[at]?.text === 'and' || tokens[at]?.text === '&') at = skipDash(tokens, at - 1);
+  if (value !== null && value < 100 && tokens[at]?.text === 'hundred') return hundredForm(tokens, at, value);
   return { kind: 'words', value, from };
 }
 
-// "one hundred eighty" is trusted only as the second print of a figure: on its own it is one dropped word from another number.
+// A "hundred" form is trusted only as the second print of a figure: on its own it is one dropped word from another number.
 const lacksFigure = (number, other) => number.kind === 'hundred' && other?.kind !== 'digits';
 const printedTwice = (number, other) => number.value === other.value && !lacksFigure(number, other) && !lacksFigure(other, number);
 
@@ -427,7 +437,7 @@ function newReadingStands(text, tokens, pairs, phrases) {
   const codes = clauseCodeTokens(tokens);
   const echo = echoedCountTokens(tokens, pairs, unitAt, parts[0].amount);
   const printed = [...tokens.slice(from, unitAt), ...echo.map(index => tokens[index])];
-  if (!printed.some(isDigits) || !printed.some(isNumberWord)) return false;
+  if (!printed.some(isDigits) || !printed.some(token => isNumberWord(token) || token.text === 'hundred')) return false;
   const excused = new Set([...marker, ...codes, ...echo]);
   if (tokens.some((token, index) => (index < from || index >= unitAt) && isAnyNumber(token) && !excused.has(index))) return false;
   if (DENYING_FORMS.test(text) || tokens.some((token, index) => WORDS_THAT_CHANGE_A_COUNT.has(token.text)

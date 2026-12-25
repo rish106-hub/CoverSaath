@@ -188,7 +188,15 @@
     {"text":"Maternity Waiting Period | **24 months**","days":730},
     {"text":"Maternity Waiting Period | 24 months^1","days":730},
     {"text":"Claim Intimation Period: within thirty (30) days of discharge","days":30},
-    {"text":"Claim submission deadline: within fifteen (15) days from discharge","days":15}
+    {"text":"Claim submission deadline: within fifteen (15) days from discharge","days":15},
+    {"text":"one hundred (100) days","days":100},
+    {"text":"One Hundred (100) days","days":100},
+    {"text":"a hundred (100) days","days":100},
+    {"text":"hundred (100) days","days":100},
+    {"text":"two hundred (200) days","days":200},
+    {"text":"one hundred & eighty (180) days","days":180},
+    {"text":"One hundred-eighty (180) days","days":180},
+    {"text":"180 (one hundred and eighty) days","days":180}
   ],
   "mustStayUnread": [
     {"text":"12 till eighteen months"},
@@ -636,6 +644,8 @@
     {"text":"Maternity Waiting Period | 1 (one) year 6 (six) months"},
     {"text":"Maternity Waiting Period | 24 (Twenty-Four) consecutive months"},
     {"text":"Waiting Period for Cataract: 24 (twenty four) months"},
-    {"text":"Waiting Period for Joint Replacement: thirty six months"}
+    {"text":"Waiting Period for Joint Replacement: thirty six months"},
+    {"text":"one hundred (180) days"},
+    {"text":"one hundred eighty (100) days"}
   ]
 }
