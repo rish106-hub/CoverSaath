@@ -332,18 +332,28 @@ const joins = (tokens, from, to) => to - from === 0 || (to - from === 1 && [',',
 const WORDS_BEFORE_A_COUNT = new Set(['a', 'an', 'the', 'of', 'is', 'are', 'be', 'for', 'first', 'initial', 'after', 'within', 'period', 'periods', 'waiting',
   'wait', 'disease', 'diseases', 'maternity', 'illness', 'treatment', 'treatments', 'cover', 'coverage', 'condition', 'conditions', 'grace', 'look',
   'submission', 'intimation', 'hospitalisation', 'hospitalization', 'expenses', 'claim', 'claims', 'last', 'next', 'previous', 'preceding', 'prior']);
-const MARKS_BEFORE_A_COUNT = new Set([':', ...JOINING_DASHES, '(', '[', '|', '.', ',']);
+const MARKS_BEFORE_A_COUNT = new Set([':', '-', '(', '[', '|', '.', ',']);
 
-/** Whether the token at `at` belongs to the number of a clause or code ("excl01", the 4 and the 2 of "section 4.2"). */
-function namesClause(tokens, at) {
-  let end = at;
-  while (tokens[end + 1]?.text === '.' && isDigits(tokens[end + 2])) end += 2;
-  return isReference(tokens, end);
+/**
+ * The first number in the text that is not the number of a clause or code, or null. Found in one pass, a dotted number
+ * ("section 4.2") at a time. Any digit counts here: "2x" and "12m" change a later count as much as "2" does.
+ */
+function firstLooseNumber(tokens) {
+  for (let start = 0; start < tokens.length; start += 1) {
+    let end = start;
+    if (!/\p{N}/u.test(tokens[start].text) && !isNumberWord(tokens[start]) && !isBlockerWord(tokens[start])) continue;
+    while (isDigits(tokens[end]) && tokens[end + 1]?.text === '.' && isDigits(tokens[end + 2])) end += 2;
+    if (!isReference(tokens, end)) return { start, end };
+    start = end;
+  }
+  return null;
 }
 
 /** Whether a phrase starting at `from` that prints a number word stands clear of any word or number that could change it. */
-function wordedCountStandsAlone(tokens, from) {
-  if (tokens.slice(0, from).some((token, index) => isNumberish(token) && !namesClause(tokens, index) && !(isDotted(tokens, index) && followsReference(tokens, from)))) return false;
+function wordedCountStandsAlone(tokens, loose, from) {
+  // A dotted number directly before the count, set off by space, is a clause number with no word in front ("1.1 twenty four").
+  const bareClause = loose !== null && loose.end === from - 1 && isDotted(tokens, loose.end) && tokens[loose.end].end < tokens[from].start;
+  if (loose !== null && loose.start < from && !bareClause) return false;
   if (followsReference(tokens, from)) return true;
   let index = from - 1;
   while (MARKS_BEFORE_A_COUNT.has(tokens[index]?.text)) index -= 1;
@@ -375,8 +385,9 @@ function durationPhrases(text) {
     Object.assign(open, { unit, unitAt: index, end: tokens[index].end });
   }
   // Figures alone are judged by what touches them; a phrase with a number word must also pass the stricter rule above.
+  const loose = firstLooseNumber(tokens);
   for (const phrase of phrases) {
-    if (tokens.slice(phrase.from, phrase.unitAt).some(isNumberWord)) phrase.read &&= wordedCountStandsAlone(tokens, phrase.from);
+    if (tokens.slice(phrase.from, phrase.unitAt).some(isNumberWord)) phrase.read &&= wordedCountStandsAlone(tokens, loose, phrase.from);
   }
   return phrases;
 }

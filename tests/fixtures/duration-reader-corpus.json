@@ -152,6 +152,7 @@
     {"text":"Excl01 thirty six months","days":1095},
     {"text":"Section 4.2 twelve months","days":365},
     {"text":"30 days; waiting period thirty six months","days":30},
+    {"text":"1.1 twenty four months","days":730},
     {"text":"nil","days":0},
     {"text":"None","days":0}
   ],
@@ -238,6 +239,8 @@
     {"text":"24 → 36 (thirty six) months"},
     {"text":"up to sixty days"},
     {"text":"1) thirty days"},
+    {"text":"2x waiting period eighteen months"},
+    {"text":"12m waiting period eighteen months"},
     {"text":"12 and/or 18 (eighteen) months"},
     {"text":"2 x eighteen months"},
     {"text":"sadhe fifteen months"},

@@ -98,7 +98,7 @@ test('the token pass stays fast on 4,000 characters, the longest text the reader
   const fill = (unit, tail = '') => `${unit.repeat(Math.floor((4000 - tail.length) / unit.length))}${tail}`;
   const inputs = [
     fill(' ', '1 months'), fill('1 ', 'months'), fill('twenty ', 'months'), fill('1 months '), fill('1.', ' days'),
-    fill('- ', '1 days'), fill('( ', 'days'), fill(') ', 'days'), `${'('.repeat(1990)}${')'.repeat(1990)} days`, fill('(1) days '),
+    fill('- ', '1 days'), fill('( ', 'days'), `sec ${'1.'.repeat(1000)}1 ${'thirty days '.repeat(160)}`, fill(') ', 'days'), `${'('.repeat(1990)}${')'.repeat(1990)} days`, fill('(1) days '),
   ];
   for (const text of inputs) {
     assert.ok(text.length <= 4000);
