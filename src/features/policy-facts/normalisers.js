@@ -165,8 +165,15 @@ function numberEndingAt(tokens, end) {
   }
   const [first, second] = words.map(word => WORD_NUMBERS.get(word));
   const value = words.length === 1 ? first : words.length === 2 && first >= 20 && first % 10 === 0 && second < 10 ? first + second : null;
+  const hundred = tokens[from - 1]?.text === 'and' ? from - 2 : from - 1;
+  const hundreds = WORD_NUMBERS.get(tokens[hundred - 1]?.text);
+  if (value !== null && tokens[hundred]?.text === 'hundred' && hundreds < 10) return { kind: 'hundred', value: hundreds * 100 + value, from: hundred - 1 };
   return { kind: 'words', value, from };
 }
+
+// "one hundred eighty" is trusted only as the second print of a figure: on its own it is one dropped word from another number.
+const lacksFigure = (number, other) => number.kind === 'hundred' && other?.kind !== 'digits';
+const printedTwice = (number, other) => number.value === other.value && !lacksFigure(number, other) && !lacksFigure(other, number);
 
 /** Closing bracket index to opening bracket index, matched in one pass so a long group is never mistaken for a stray bracket. */
 function bracketPairs(tokens) {
@@ -195,7 +202,8 @@ const AFTER_REFERENCE = new Set([...DASHES, ':', '|', ')', ',']);
 
 const isLetterCode = (tokens, at) => LETTERS_THEN_DIGITS.test(tokens[at]?.text ?? '');
 
-const touches = (tokens, at) => tokens[at - 1].end === tokens[at].start && tokens[at].end === tokens[at + 1].start;
+// A mark that opens or closes the text touches nothing on that side.
+const touches = (tokens, at) => tokens[at - 1]?.end === tokens[at].start && tokens[at].end === tokens[at + 1]?.start;
 
 /** "4.2" or "c.1": the last part of a dotted number. */
 const isDotted = (tokens, at) => isDigits(tokens[at]) && tokens[at - 1]?.text === '.' && /^(?:\d+|\p{L})$/u.test(tokens[at - 2]?.text ?? '') && touches(tokens, at - 1);
@@ -289,7 +297,7 @@ function amountBefore(tokens, pairs, unitAt) {
     if (open === undefined) {
       // A stray closing bracket ("36) months") hides nothing; the number in front of it is the amount.
       const stray = numberEndingAt(tokens, end - 1);
-      found = stray && { amount: stray.value, from: stray.from };
+      found = stray && { amount: lacksFigure(stray) ? null : stray.value, from: stray.from };
     } else {
       const inside = numberEndingAt(tokens, end - 1);
       // Only a code such as "excl01" may stand before a bracket unchecked: "note: 36 (thirty) months" still disagrees.
@@ -297,19 +305,19 @@ function amountBefore(tokens, pairs, unitAt) {
       const matched = tokens[open].text === PAIRS[tokens[end].text];
       if (!matched || !inside || inside.from !== open + 1 || inside.value === null) {
         found = (inside || outside || groupHoldsNumberWord(tokens, open, end)) ? { amount: null, from: outside?.from ?? open } : null;
-      } else if (!outside) found = { amount: inside.value, from: open };
-      else found = { amount: outside.value === inside.value ? inside.value : null, from: outside.from };
+      } else if (!outside) found = { amount: lacksFigure(inside) ? null : inside.value, from: open };
+      else found = { amount: printedTwice(inside, outside) ? inside.value : null, from: outside.from };
     }
   } else {
     const number = numberEndingAt(tokens, end);
     if (!number) return null;
-    found = { amount: number.value, from: number.from };
+    found = { amount: lacksFigure(number) ? null : number.value, from: number.from };
     const before = tokens[number.from - 1]?.text;
     // "36 (thirty six months)" and "36 - thirty six months" print one number twice: both must say the same.
-    const restates = OPENERS.has(before) || (number.kind === 'words' && JOINING_DASHES.has(before));
+    const restates = OPENERS.has(before) || (number.kind !== 'digits' && JOINING_DASHES.has(before));
     const other = restates ? restatedAt(tokens, number.from - 2, OPENERS.has(before) ? isLetterCode : isReference) : null;
     if (other && !(other.kind === 'digits' && number.kind === 'digits')) {
-      found = { amount: other.value === number.value ? number.value : null, from: other.from };
+      found = { amount: printedTwice(number, other) ? number.value : null, from: other.from };
     }
   }
   if (found && found.amount !== null && partOfLargerNumber(tokens, pairs, found.from)) found = { amount: null, from: found.from };
@@ -356,10 +364,13 @@ const WORDS_LOOKED_THROUGH = new Set(['a', 'an', 'the', 'of', 'for', 'first']);
 const WORDS_BEFORE_A_COUNT = new Set(['is', 'are', 'be', 'initial', 'expiry', 'completion', 'after', 'within', 'period', 'periods', 'waiting',
   'wait', 'ped', 'disease', 'diseases', 'maternity', 'illness', 'treatment', 'treatments', 'cover', 'coverage', 'condition', 'conditions', 'grace', 'look',
   'submission', 'intimation', 'hospitalisation', 'hospitalization', 'expenses', 'claim', 'claims', 'last', 'next', 'previous', 'preceding', 'prior']);
-// Anywhere before a count these can deny it or turn it into something added to or taken from a wait.
+// Anywhere in the text these can deny a count or turn it into something added to or taken from a wait.
 const WORDS_THAT_CHANGE_A_COUNT = new Set(['no', 'not', 'nil', 'none', 'never', 'without', 'waive', 'waived', 'waiver', 'except', 'excepting', 'excluding',
   'excluded', 'excess', 'reduce', 'reduced', 'reduction', 'minus', 'less', 'more', 'than', 'before', 'extend', 'extended', 'extension', 'additional',
-  'extra', 'fraction', 'part', 'remaining', 'balance', 'maximum', 'minimum', 'further', 'last']);
+  'extra', 'fraction', 'part', 'remaining', 'balance', 'maximum', 'minimum', 'further', 'last', 'exempt', 'exempted', 'waives', 'waiving', 'delete', 'deleted', 'deletion', 'remove', 'removed', 'removal',
+  'lieu', 'na']);
+// Forms that span several tokens: a contraction, "n.a.", and an age, which is not a wait.
+const DENYING_FORMS = /n['\u2019\u2018\u02bc]t\b|\bn\.\s*a\b|\bof\s+age\b|\byears?\s+old\b/u;
 // "excluded until/till/for/during" is the usual wording of a waiting period, so there it denies nothing about the count.
 const WORDS_THAT_OPEN_AN_EXCLUDED_SPAN = new Set(['until', 'till', 'for', 'during']);
 const MARKS_BEFORE_A_COUNT = new Set([':', '-', '(', '[', '|', '.', ',']);
@@ -405,24 +416,34 @@ function echoedCountTokens(tokens, pairs, unitAt, amount) {
   return [];
 }
 
-/** Whether a reading the baseline did not give stands: one number in the whole text, introduced by a known word, not a kind of care. */
-function newReadingStands(tokens, pairs, phrases) {
+/**
+ * Whether a reading the baseline did not give stands: the one count in the text, printed as a figure and in words, introduced by a
+ * known word, not a kind of care, and nothing anywhere in the text that could deny it.
+ */
+function newReadingStands(text, tokens, pairs, phrases) {
   if (phrases.length !== 1 || phrases[0].parts.length !== 1) return false;
   const [{ from, unitAt, parts }] = phrases;
   const marker = listMarkerTokens(tokens);
   const codes = clauseCodeTokens(tokens);
-  const excused = new Set([...marker, ...codes, ...echoedCountTokens(tokens, pairs, unitAt, parts[0].amount)]);
+  const echo = echoedCountTokens(tokens, pairs, unitAt, parts[0].amount);
+  const printed = [...tokens.slice(from, unitAt), ...echo.map(index => tokens[index])];
+  if (!printed.some(isDigits) || !printed.some(isNumberWord)) return false;
+  const excused = new Set([...marker, ...codes, ...echo]);
   if (tokens.some((token, index) => (index < from || index >= unitAt) && isAnyNumber(token) && !excused.has(index))) return false;
-  if (tokens.slice(0, from).some((token, index) => WORDS_THAT_CHANGE_A_COUNT.has(token.text)
+  if (DENYING_FORMS.test(text) || tokens.some((token, index) => WORDS_THAT_CHANGE_A_COUNT.has(token.text)
     && !(token.text === 'excluded' && WORDS_THAT_OPEN_AN_EXCLUDED_SPAN.has(tokens[index + 1]?.text)))) return false;
-  // A later cell that says nothing applies withdraws the count beside it ("eighteen months | Not Applicable").
-  if (tokens.slice(unitAt + 1).some((token, index) => token.text === 'nil' || (token.text === 'not' && tokens[unitAt + 2 + index]?.text === 'applicable'))) return false;
   // "fifteen day care treatments" counts treatments, not days of waiting.
   if (tokens[DASHES.has(tokens[unitAt + 1]?.text) ? unitAt + 2 : unitAt + 1]?.text === 'care') return false;
   let index = from - 1;
   while (index >= 0 && !marker.has(index) && (MARKS_BEFORE_A_COUNT.has(tokens[index].text) || WORDS_LOOKED_THROUGH.has(tokens[index].text))) index -= 1;
   if (index < 0 || marker.has(index) || codes.has(index)) return true;
   return WORDS_BEFORE_A_COUNT.has(tokens[index].text);
+}
+
+/** The phrase reaches over a count printed again after its unit, so the quoted segment still shows both forms to parse(). */
+function includeEchoedCount(tokens, pairs, phrase) {
+  const echo = echoedCountTokens(tokens, pairs, phrase.unitAt, phrase.parts[0].amount);
+  if (echo.length > 0) phrase.end = tokens[echo.at(-1) + 1].end;
 }
 
 /** The text's duration phrases as the reader sees it, with a new reading marked unread when it does not stand. */
@@ -433,7 +454,10 @@ function judgedDurations(source) {
   for (const match of text.matchAll(NIL_DURATION)) ours.add(0);
   const baseline = new Set(baselineDays(source));
   const same = ours.size === baseline.size && [...ours].every(days => baseline.has(days));
-  if (!same && !newReadingStands(tokens, pairs, phrases)) for (const phrase of phrases) phrase.read = false;
+  if (!same) {
+    if (newReadingStands(text, tokens, pairs, phrases)) includeEchoedCount(tokens, pairs, phrases[0]);
+    else for (const phrase of phrases) phrase.read = false;
+  }
   return { text, at, phrases };
 }
 

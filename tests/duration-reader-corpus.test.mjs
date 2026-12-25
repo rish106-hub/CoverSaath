@@ -20,8 +20,8 @@ test('corpus: each must-read text gives exactly its one duration, once or restat
 });
 
 test('corpus: each must-stay-unread text gives no duration', () => {
-  // A printed "nil" still reads as no wait; only the count beside it has to stay unread.
-  const read = corpus.mustStayUnread.filter(row => daysIn(row.text).some(days => days > 0 || !/\bnil\b/iu.test(row.text)));
+  // A printed "nil" or "none" still reads as no wait; only the count beside it has to stay unread.
+  const read = corpus.mustStayUnread.filter(row => daysIn(row.text).some(days => days > 0 || !/\b(?:nil|none)\b/iu.test(row.text)));
   assert.deepEqual(read.map(row => [row.text, daysIn(row.text)]), []);
 });
 
@@ -36,7 +36,7 @@ test('parse applies the same guard to a raw segment, and scan returns a readable
 test('extractors never state a partial waiting, grace or hospitalisation period', () => {
   const lines = {
     waiting_ped: 'Pre-existing Diseases Waiting Period: 36 (thirty six) months',
-    waiting_maternity: 'Maternity Waiting Period: twenty-four months',
+    waiting_maternity: 'Maternity Waiting Period: twenty-four (24) months',
     waiting_specific: 'Waiting Period for Cataract: 24 (twenty four) months',
     grace_period: 'Grace Period: thirty days',
     pre_hospitalisation_days: 'Pre-hospitalisation: sixty days',
@@ -68,10 +68,14 @@ test('extractors read a waiting period printed after its exclusion code or claus
 
 const factsOf = (factType, text) => extractFacts([{ id: 'p1-b0', page: 1, blockIndexes: [0], text }]).facts.filter(fact => fact.factType === factType);
 
+test('a text that opens with a dash is read without an error', () => {
+  for (const text of ['-36 (thirty six) months', '- thirty six months', '—15 days']) assert.doesNotThrow(() => hasUnreadDuration(text), text);
+});
+
 test('a phrase is reported unread when it cannot be counted, and offsets cut the printed characters', () => {
   for (const text of ['9 months for plan A, 24/36 months for plan B', '6 months 2 years', '1201 days', '12 to 24 months']) assert.equal(hasUnreadDuration(text), true, text);
   for (const text of ['36 months', '2 years 6 months', 'no period here', 'nil']) assert.equal(hasUnreadDuration(text), false, text);
-  assert.deepEqual(scan('duration', 'Wait: thirty\u2011six mon\u00adths only'), ['thirty\u2011six mon\u00adths']);
+  assert.deepEqual(scan('duration', 'Wait: thirty\u2011six (36) mon\u00adths only'), ['thirty\u2011six (36) mon\u00adths']);
 });
 
 test('a cell with one readable and one unread duration gives no fact', () => {
@@ -86,7 +90,7 @@ test('a printed upper bound gives no waiting period in figures, words or both', 
   for (const bound of ['up to 36 months', 'up to 36 (thirty six) months', 'up to thirty six months', 'maximum of twenty-four months', 'not exceeding thirty\u2011six months']) {
     assert.deepEqual(factsOf('waiting_ped', `Pre-existing Disease Waiting Period: ${bound}`), [], bound);
   }
-  assert.deepEqual(factsOf('waiting_ped', 'Pre-existing Disease Waiting Period: thirty six months').map(fact => fact.value.days), [1095]);
+  assert.deepEqual(factsOf('waiting_ped', 'Pre-existing Disease Waiting Period: thirty six (36) months').map(fact => fact.value.days), [1095]);
 });
 
 test('a printed upper bound given only in brackets gives no waiting period', () => {
