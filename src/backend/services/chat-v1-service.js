@@ -22,7 +22,7 @@ import { CLAIM_DECISION_ANSWER, CLAIM_PROCESS_KEYS, PERSONAL_DATA_ANSWER, TOPIC_
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
-import { ENDED_NO_AMOUNT_LINE, endedEvidence, endedPolicies, endedPolicySentence } from '../../features/insurance-rules/ended-policy.js';
+import { ENDED_NO_AMOUNT_LINE, endedEvidence, endedPolicies, endedPolicySentence, printedEndReadsCleanly } from '../../features/insurance-rules/ended-policy.js';
 import { INSURER_REVIEWED_LABEL, INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { isReviewedTermSourceId, overlayReviewedTerms } from '../../features/insurance-rules/reviewed-overlay.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
@@ -913,6 +913,39 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     return { clauses: found };
   }
 
+  // #844 Q4: the clauses of one own document, read once per turn (`reads` is keyed by the turn's places). null = not read.
+  const endedDocumentReads = new WeakMap();
+  async function readOwnDocument({ householdId, documentId, reads }) {
+    if (!reads.has(documentId)) reads.set(documentId, (async () => {
+      try {
+        const row = await database.one(`SELECT case_id FROM document_uploads WHERE id = ? AND household_id = ? AND lifecycle_state = 'active'`, [documentId, householdId]);
+        if (!row?.case_id || !clauses?.listClauses) return null;
+        await memory.ensureDocumentClauses?.({ householdId, documentId });
+        const listed = await clauses.listClauses({ householdId, caseId: row.case_id, documentIds: [documentId] });
+        return listed.truncated ? null : listed;
+      } catch { return null; }
+    })());
+    return reads.get(documentId);
+  }
+
+  // #844: the holdings of `holdingIds` that have ended on the turn's date. A printed end date counts only when the person's own current document
+  // that printed it was read and is clean, so only a holding that would count as ended costs a read.
+  async function endedOnRead({ householdId, context, holdingIds }) {
+    const ended = endedPolicies({ facts: context.facts, holdingIds, today: clock().toISOString().slice(0, 10), places: context.places, conflicts: context.conflicts });
+    if (ended.size === 0) return ended;
+    if (!endedDocumentReads.has(context.places)) endedDocumentReads.set(context.places, new Map());
+    const reads = endedDocumentReads.get(context.places);
+    for (const [holdingId, { readings }] of [...ended]) {
+      for (const reading of readings) {
+        const place = context.places.get(reading.sourceIds?.[0]);
+        const own = context.documents.some(item => item.own === true && item.holdingId === holdingId && item.documentId === place?.documentId);
+        const listed = own ? await readOwnDocument({ householdId, documentId: place.documentId, reads }) : null;
+        if (!printedEndReadsCleanly({ reading, place, clauses: listed })) { ended.delete(holdingId); break; }
+      }
+    }
+    return ended;
+  }
+
   // T3.5: the pointer that lets the app open the caller's own PDF at a source's page. Without a resolver every view is null.
   // Own sources point at their own document; insurer-tier sources only when the quote is found in the holding's linked wording document.
   // S8: one resolver per turn (sourceView.forTurn) so a PDF cited by several sources is read and decrypted once. AsyncLocalStorage carries it to
@@ -1645,7 +1678,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   })() : null;
                 const loaded = await loadRoute(earlyContext);
                 // Only the covers in the route (its labels) can stop it: an ended policy the route left out says nothing about a running one.
-                const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: [...loaded.labels.keys()], today: clock().toISOString().slice(0, 10), places: earlyContext.places, conflicts: earlyContext.conflicts }) : new Map();
+                const routeEnded = loaded ? await endedOnRead({ householdId, context: earlyContext, holdingIds: [...loaded.labels.keys()] }) : new Map();
                 // #844 R2b: with a running and an ended cover, the ended one leaves the route before it is worked out, so no line names it as a place to
                 // claim, another option or a bonus to keep. When every cover ended no route is worked out at all.
                 const allRouteEnded = routeEnded.size > 0 && routeEnded.size === loaded.labels.size;
@@ -1827,7 +1860,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const memoryChoices = settled.choices;
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
             // #844: from the context this turn answers from, so a question narrowed to a running policy is not touched by another that ended.
-            const ended = endedPolicies({ facts: context.facts, holdingIds: context.holdingIds, today: clock().toISOString().slice(0, 10), places: context.places, conflicts: context.conflicts });
+            const ended = await endedOnRead({ householdId, context, holdingIds: context.holdingIds });
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             // S5a: which decline (if any) produced holdingLines, stored on the assistant turn. Memory, identity and history branches are answers, so they leave it null.

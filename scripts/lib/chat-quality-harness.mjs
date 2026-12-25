@@ -136,7 +136,7 @@ export function stubHouseholdMemory() {
 
 const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: fact.scopeKey ?? '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null, listClausesThrows = false } = {}) {
   // A pre-marked list would be re-marked here with unreadHoldings 0 and silently lose its own count: pass the plain entries and the count instead.
   if (Object.getOwnPropertySymbols(knownIdentifiers).length > 0) throw new TypeError('knownIdentifiers must be a plain list; pass unreadHoldings separately.');
   const fullEnv = { ...MODEL_ENV, ...env };
@@ -180,6 +180,12 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async one() { return { case_id: CASE }; },
   };
   const clauses = {
+    // A whole own document: the ownClauses of the asked document only; an entry with no documentId belongs to whichever is asked.
+    async listClauses({ documentIds }) {
+      if (listClausesThrows) throw new Error('clause read failed');
+      return documentIds.flatMap(documentId => ownClauses.filter(clause => !clause.documentId || clause.documentId === documentId)
+        .map(clause => ({ clauseId: clause.clauseId, documentId, page: clause.page, text: clause.text, kind: clause.kind, sectionPath: clause.sectionPath ?? [], blockIndexes: [] })));
+    },
     async searchClauses({ query, limit, documentIds = null }) {
       const words = new Set(contentTerms(query).concat(String(query).toLowerCase().match(/[a-z]{4,}/g) ?? []));
       return ownClauses

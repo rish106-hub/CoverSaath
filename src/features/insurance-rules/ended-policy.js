@@ -1,7 +1,8 @@
 // Ended policy (#844): which holdings in scope have a printed policy period that is over on the turn's date, and the words the person is shown.
 // It exists because no holding status records an ended policy: the printed end date is the only signal, and code must not give a firm Yes past it.
 // An end date is believed only when the reading is clearly this policy's own period (#844 R1): a schedule also prints dates of earlier
-// policies, instalments and cards. Pure: the caller supplies `today` as YYYY-MM-DD.
+// policies, instalments and cards, so "ended" also needs the text around the printed date to be read and clean; anything unread means the
+// policy counts as running (#844 Q4/Q7). Pure: the caller supplies `today` as YYYY-MM-DD and the clauses of the document.
 
 const SERVED_STATUSES = new Set(['extracted_unverified', 'reviewed_reference', 'user_confirmed']);
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -18,6 +19,11 @@ const END_DATE_LABEL_WORDS = Object.freeze({
   // A start row with one of these words is a first-ever, multi-year or other item's start and cannot vouch for a bare "End Date" (Q3).
   notTermStart: /\b(?:inception|first|since|original|continuous|earliest|joining|rider|card|emi|instalment|premium)\b/i,
 });
+// How far above the printed date a heading is looked for (Q4).
+const CONTEXT_LINES = 3;
+const CONTEXT_CHARS = 300;
+// A document longer than this is not read in part: a cut read could drop the words that keep the policy running.
+const DOCUMENT_READ_LIMIT = 500_000;
 // Document text is read only up to this length.
 const QUOTE_READ_LIMIT = 200;
 const PERIOD_KEYS = new Set(['end_date', 'policy_period', 'start_date']);
@@ -47,10 +53,10 @@ const endOf = fact => (fact.factKey === 'end_date' ? fact.value?.iso : fact.fact
 const startOf = fact => (fact.factKey === 'start_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.startIso : null);
 
 /**
- * Map<holdingId, { endIso, fact }> of the holdings whose latest trusted end date is before `today`. The latest of several dates counts, so a
- * renewal reading keeps a policy running. A holding is left out when its end date is today or later, missing, unreadable or untrusted, when a
- * start date of it is later than that end, or when its period readings are in open conflict. Any stored end date of it that is today or later, whatever its label,
- * also leaves it out.
+ * Map<holdingId, { endIso, fact, readings }> of the holdings whose latest trusted end date is before `today`; `readings` are every fact that
+ * printed that date. The latest of several dates counts, so a renewal reading keeps a policy running. A holding is left out when any stored
+ * end date of it is today or later, whatever its label (Q1), when its end date is missing, unreadable or untrusted, when a start date of it is
+ * later than that end, or when its period readings are in open conflict. The result is a candidate list until `printedEndReadsCleanly`.
  */
 export function endedPolicies({ facts = [], holdingIds = [], today, places = new Map(), conflicts = [] }) {
   // A fact or conflict with no holding can only belong to a policy when the turn has exactly one.
@@ -68,11 +74,55 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
   for (const fact of served) {
     const endIso = trustedEnd(fact, places);
     const holdingId = holdingOf(fact);
-    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || stillRunning.has(holdingId) || !believable(fact, holdingId, endIso) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
-    latest.set(holdingId, { endIso, fact });
+    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || stillRunning.has(holdingId) || !believable(fact, holdingId, endIso)) continue;
+    const entry = latest.get(holdingId);
+    if (entry?.endIso > endIso) continue;
+    if (entry?.endIso === endIso) entry.readings.push(fact);
+    else latest.set(holdingId, { endIso, fact, readings: [fact] });
   }
   const startsAfter = (holdingId, endIso) => startsOf(holdingId).some(fact => startOf(fact) > endIso);
   return new Map([...latest].filter(([holdingId, entry]) => entry.endIso < today && !startsAfter(holdingId, entry.endIso)));
+}
+
+const oneSpace = text => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
+
+// True when the reading's quote is found on its page and nothing above any place it is printed names another policy or item.
+function quoteReadsCleanly(quote, page, clauses) {
+  let found = false;
+  for (const clause of clauses) {
+    if (clause.page !== page) continue;
+    const lines = clause.text.normalize('NFKC').split(/[\r\n]+/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const joined = lines.join(' ');
+    const lineStarts = [];
+    let offset = 0;
+    for (const line of lines) { lineStarts.push(offset); offset += line.length + 1; }
+    const title = oneSpace(clause.sectionPath?.[0] ?? '');
+    let line = 0;
+    for (let at = joined.indexOf(quote); at !== -1; at = joined.indexOf(quote, at + quote.length)) {
+      while (line + 1 < lineStarts.length && lineStarts[line + 1] <= at) line += 1;
+      const above = joined.slice(Math.max(lineStarts[Math.max(0, line - CONTEXT_LINES)], at - CONTEXT_CHARS), at);
+      // The quote is one of the lines read: a period row is trusted whatever its label, and "Previous Policy Period: ..." is not this one.
+      if (END_DATE_LABEL_WORDS.never.test(`${title}\n${above}\n${quote}`)) return false;
+      found = true;
+    }
+  }
+  return found;
+}
+
+/**
+ * Whether the document that printed an end date was read and says nothing against it (Q4). `clauses`: [{ text, page, sectionPath }], all of
+ * that one document. False for anything unread: no clauses, too long to read whole, or a quote that is not found. The words read stay here.
+ */
+export function printedEndReadsCleanly({ reading, place, clauses }) {
+  const quote = oneSpace(String(place?.quote ?? '').slice(0, QUOTE_READ_LIMIT));
+  if (quote === '' || !Array.isArray(clauses) || clauses.length === 0) return false;
+  let left = DOCUMENT_READ_LIMIT;
+  for (const clause of clauses) {
+    if (typeof clause?.text !== 'string') return false;
+    left -= clause.text.length;
+    if (left < 0) return false;
+  }
+  return quoteReadsCleanly(quote, place.page, clauses);
 }
 
 /** The end dates and their facts in the shape a rule result carries them, so the answer guard can ground the printed date. */
