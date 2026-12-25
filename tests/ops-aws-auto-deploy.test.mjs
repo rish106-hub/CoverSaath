@@ -26,6 +26,15 @@ function writeScript(file, body) {
 }
 
 const STUBS = {
+  // The host never signs in to GitHub; the log proves it is not even asked.
+  gh: '#!/bin/bash\nprintf \'gh %s\\n\' "$*" >> "$STUB_LOG.gh"\nexit 4\n',
+  // Records whether the deploy lock is still held while waiting, then lets a row change the world.
+  sleep: `#!/bin/bash
+fd9=closed
+if { : >&9; } 2>/dev/null; then fd9=open; fi
+printf 'sleep %s fd9=%s lock=%s\\n' "$*" "$fd9" "\${DEPLOY_LOCK_HELD:-unset}" >> "$STUB_LOG.sleep"
+[ -z "\${STUB_ON_SLEEP:-}" ] || eval "$STUB_ON_SLEEP"
+`,
   id: '#!/bin/bash\necho "${STUB_UID:-0}"\n',
   flock: '#!/bin/bash\nprintf \'flock\\n\' >> "$STUB_LOG"\nexit "${STUB_FLOCK_EXIT:-0}"\n',
   timeout: '#!/bin/bash\nshift\nexec "$@"\n',
@@ -109,6 +118,8 @@ function makeHost({ migration = false, changed: changedPath = 'change.txt' } = {
     UNIT_DIR: path.join(dir, 'units'),
     LOCK_FILE: box.lock,
     KILL_SWITCH: box.killSwitch,
+    // No waiting unless a row asks for it, so the other rows read one decision.
+    CI_WAITS_LEFT: '0',
     // Absent on purpose: the automatic deploy must not need it.
     SECRETS: path.join(dir, 'secrets.env'),
     STUB_LOG: box.log,
@@ -580,10 +591,63 @@ test('A27 a job list that is cut short, unreadable or refused is not deployed', 
   });
 });
 
-test('U1 the units run every two hours and no deploy script installs or enables them', () => {
+// --- waiting for a running CI ----------------------------------------------------------------------------------------
+
+const pending = (box) => answer(box, [ciRun(box.tip, { status: 'in_progress', conclusion: null })]);
+const waiting = (box, left, state = 'pending') => `CI ${state} for ${short(box.tip)}, asking again in 60 s (${left} left)`;
+
+test('W1 W5 W7 W8 a run that turns green during the wait is deployed, with the lock free while waiting', () => withHost({}, async (box) => {
+  writeFileSync(`${box.body}.green`, readFileSync(box.body));
+  pending(box);
+  const result = await tick(box, { CI_WAITS_LEFT: '3', STUB_ON_SLEEP: 'cp "$STUB_BODY.green" "$STUB_BODY"' });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(decisions(result), [waiting(box, 3), deployingLine(box), `deployed ${short(box.tip)}`]);
+  assert.deepEqual(logged(box, 'sleep'), ['sleep 60 fd9=closed lock=unset']);
+  const [, incoming] = calls(box, 'host-deploy.sh')[0].split(' ');
+  const [first] = readFileSync(path.join(incoming, 'RELEASE_COMMITS'), 'utf8').split('\n');
+  assert.equal(first, `${box.tip}\tsynthetic release two`);
+  assert.deepEqual(logged(box, 'gh'), []);
+}));
+
+test('W2 a run that stays pending gives up after the allowed waits', () => withHost({}, async (box) => {
+  pending(box);
+  const result = await tick(box, { CI_WAITS_LEFT: '2' });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(decisions(result), [waiting(box, 2), waiting(box, 1), `CI pending for ${short(box.tip)}, not yet`]);
+  assert.equal(logged(box, 'sleep').length, 2);
+  assert.deepEqual(calls(box, 'host-deploy.sh'), []);
+}));
+
+test('W3 the kill switch touched during the wait stops the deploy', () => withHost({}, async (box) => {
+  pending(box);
+  const result = await tick(box, { CI_WAITS_LEFT: '3', STUB_ON_SLEEP: 'touch "$KILL_SWITCH"' });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(decisions(result), [waiting(box, 3), `off (kill switch ${box.killSwitch})`]);
+  assert.deepEqual(calls(box, 'host-deploy.sh'), []);
+}));
+
+test('W4 a red run does not wait', () => withHost({}, async (box) => {
+  answer(box, [ciRun(box.tip, { conclusion: 'failure' })]);
+  await assertStops(box, `CI red for ${short(box.tip)}, not yet`, { extraEnv: { CI_WAITS_LEFT: '3' } });
+  assert.deepEqual(logged(box, 'sleep'), []);
+}));
+
+test('W6 a dry run does not wait', () => withHost({}, async (box) => {
+  pending(box);
+  await assertStops(box, `CI pending for ${short(box.tip)}, not yet`, { extraEnv: { CI_WAITS_LEFT: '3', DRY_RUN: '1' } });
+  assert.deepEqual(logged(box, 'sleep'), []);
+}));
+
+test('W9 a cancelled run is named as cancelled, not red', () => withHost({}, async (box) => {
+  answer(box, [ciRun(box.tip, { conclusion: 'cancelled' })]);
+  await assertStops(box, `CI cancelled for ${short(box.tip)}, not yet`);
+  assert.deepEqual(logged(box, 'sleep'), []);
+}));
+
+test('U1 the units leave at 13:00 and 21:00 IST and no deploy script installs or enables them', () => {
   const read = (name) => readFileSync(path.join(OPS, name), 'utf8');
   const timer = read('auto-deploy.timer');
-  assert.deepEqual(timer.match(/^OnCalendar=.*$/gm), ['OnCalendar=0/2:00']);
+  assert.deepEqual(timer.match(/^OnCalendar=.*$/gm), ['OnCalendar=*-*-* 13,21:00:00 Asia/Kolkata']);
   assert.match(timer, /^Persistent=true$/m);
   assert.match(timer, /^Unit=auto-deploy\.service$/m);
   assert.match(read('auto-deploy.service'), /^ExecStart=\/opt\/coversaath\/auto-deploy\.sh$/m);

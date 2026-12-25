@@ -1,10 +1,10 @@
-# How often the host looks for a new CI-green main. To change the interval, edit only the OnCalendar= line below, then
-# run: systemctl daemon-reload && systemctl restart auto-deploy.timer
+# When the release train leaves: the release times are set only here. A deploy does not copy this file into place, so
+# after a change run the commands under "Automatic deploy" in the AWS runbook.
 [Unit]
-Description=Check for a new CoverSaath release
+Description=CoverSaath release train
 
 [Timer]
-OnCalendar=0/2:00
+OnCalendar=*-*-* 13,21:00:00 Asia/Kolkata
 Persistent=true
 RandomizedDelaySec=120
 Unit=auto-deploy.service

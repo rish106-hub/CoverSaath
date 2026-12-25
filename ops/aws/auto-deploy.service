@@ -12,5 +12,6 @@ Type=oneshot
 ExecStart=/opt/coversaath/auto-deploy.sh
 # docker build looks for its config there.
 Environment=HOME=/root
+# Covers up to 15 minutes of waiting for CI plus the deploy.
 TimeoutStartSec=1800
 Nice=10
