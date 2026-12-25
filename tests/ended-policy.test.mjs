@@ -3,6 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
+import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
 import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 import { AS_OF, SCENARIOS } from './fixtures/claims-expert/scenarios.mjs';
@@ -272,4 +274,48 @@ test('both policies ended: the notice names both, on the claim route and on a co
   const cover = await served('Is maternity covered?', { holdingIds: ['h-a', 'h-b'], factsByHolding: { 'h-a': [PERIOD_OVER, MATERNITY], 'h-b': [PERIOD_OVER, MATERNITY] } });
   assert.equal(cover.card.verdict, 'depends');
   assert.ok(cover.answer.includes(`Policy A: ${NOTICE} Policy B: ${NOTICE}`), cover.answer);
+});
+
+// The planner reads confirmed facts only, which the shared harness cannot hold per holding, so these rows build the service over a small stub.
+async function planned(factsByHolding) {
+  const holdingIds = Object.keys(factsByHolding);
+  const rows = holdingId => factsByHolding[holdingId].map((fact, index) => ({ id: `${holdingId}-${index}`, factKey: fact.factKey, scopeKey: '', value: fact.value,
+    // The tiers that resolve as confirmed: the person's own declaration for the period, a reviewed insurer term for a limit.
+    ...(fact.factKey === 'policy_period' ? { tier: 'user_declaration', status: 'user_confirmed' } : { tier: 'ida_wording', status: 'reviewed_reference' }), alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
+  const quotes = new Map(holdingIds.flatMap(holdingId => factsByHolding[holdingId].map((fact, index) => [`${holdingId}-${index}`, { documentId: 'doc-own', page: fact.page, quote: fact.quote }])));
+  const service = createChatV1Service({
+    chatRepository: { async getThread() { return { id: 'thread-1', householdId: 'hh-1', holdingId: null }; }, async mayReadHoldingFacts() { return true; }, async recentTurns() { return []; }, async appendExchange() { return { assistantTurnId: 'turn-1' }; } },
+    holdingRepository: {
+      async getHolding({ holdingId }) { return { id: holdingId, documentId: 'doc-own' }; }, async confirmedNames() { return new Map(); },
+      async currentMemory({ holdingId }) { return rows(holdingId); }, async ownFactSources({ rows: wanted }) { return new Map(wanted.map(row => [row.id, quotes.get(row.id)])); },
+      async listConflicts() { return []; }, async linkedDocuments() { return []; }, async readableDocuments({ documentIds }) { return new Set(documentIds); },
+    },
+    database: { async many() { return holdingIds.map(id => ({ id })); }, async one() { return { case_id: 'case-1' }; } },
+    chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
+    memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
+    providerConsent: { async resolve() { return 'grant-1'; }, async require() {} },
+    loadKnownIdentifiers: async () => markHouseholdIdentifiers([], { unreadHoldings: 0 }), env: ENV, clock: () => new Date('2026-12-25T10:00:00.000Z'),
+  });
+  const events = [];
+  const run = await service.startTurn({ principal: { adultId: 'adult-1' }, threadId: 'thread-1', body: { message: PLANNING_ASK } });
+  await run.run((event, data) => events.push([event, data]));
+  return events.find(([event]) => event === 'answer')[1];
+}
+
+const roomLimit = rupees => printed('room_rent_limit', { amountMinor: rupees * 100 }, `Room rent limit: Rs ${rupees.toLocaleString('en-IN')} per day`);
+const twoPlans = (first, second) => ({ 'h-a': [first, roomLimit(8000)], 'h-b': [second, roomLimit(5000)] });
+
+test('planning with one policy ended plans from the running one only, with the notice in front', async () => {
+  for (const [periods, name, kept, left] of [[[PERIOD_OVER, PERIOD_RUNNING], 'Policy A', /5,000/, /8,000/], [[PERIOD_RUNNING, PERIOD_OVER], 'Policy B', /8,000/, /5,000/]]) {
+    const answer = await planned(twoPlans(...periods));
+    assert.ok(answer.answer.startsWith(`${name}: ${NOTICE}\n\n`), answer.answer);
+    assert.match(answer.answer, kept);
+    assert.doesNotMatch(JSON.stringify([answer.answer, answer.computed]), left);
+  }
+});
+
+test('planning with both policies ended gives no amount and names both', async () => {
+  const answer = await planned(twoPlans(PERIOD_OVER, PERIOD_OVER));
+  assert.equal(answer.answer, `Policy A: ${NOTICE}\nPolicy B: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
+  assert.equal(answer.computed, null);
 });
