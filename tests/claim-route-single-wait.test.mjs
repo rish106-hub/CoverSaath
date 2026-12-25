@@ -117,6 +117,8 @@ const DEPENDS = [
   ...['surgery', 'dengue and fracture', 'stroke and cataract'].map((what) => [`not exactly one treatment, maternity wait running: ${what}`, { q: ask(what), rows: [MAT()], since: NEW }, 'ends on 1 December 2027.']),
   ['c: a "Nil" on one wait proves nothing for another', { q: ask('cataract'), rows: [zero('waiting_initial', 'Initial waiting period: Nil'), SPECIFIC()], since: NEW }, 'specific illnesses and procedures printed on your schedule: counted from the cover start I have, this wait ends on 1 December 2027.'],
   // c: a zero or a Nil with any other word in its row is limited by it, so it proves nothing.
+  ...['Waiting period for existing policy: Nil', 'Specific waiting period (existing policy): Nil', 'Specific waiting period before policy start: Nil'].map((quote) => [`c: a "Nil" limited in its label: ${quote}`,
+    { q: ask('hernia'), rows: [zero('waiting_specific', quote)], since: NEW }, UNPROVEN]),
   ...['0 days, not applicable to new members', '0 months (NA for new members)', '0 days except for hernia', 'Nil for renewals'].map((cell) => [`c: a limited "Nil", specific wait: ${cell}`,
     { q: ask('hernia'), rows: [zero('waiting_specific', `Specific waiting period: ${cell}`)], since: NEW }, UNPROVEN]),
   ...['0 days, not applicable to new members', 'Nil except for diabetes'].map((cell) => [`c: a limited "Nil", pre-existing wait: ${cell}`,
@@ -157,7 +159,7 @@ const FIRM = [
   ...['accident fracture', 'accident', 'accident surgery', 'knee accident'].map((what) => [`specific wait, ${what}`, { q: ask(what), rows: [SPECIFIC()], since: NEW }]),
   ...['dengue admission', 'hospitalised with dengue', 'dengue, office or accident policy'].map((what) => [`specific wait, infection only: ${what}`, { q: ask(what), rows: [SPECIFIC()], since: NEW }]),
   ['pre-existing wait printed "Nil"', { q: ask('knee replacement'), rows: [zero('waiting_ped', 'Pre-existing disease waiting period: Nil')], since: NEW, declarations: [has('m-asha', 'Diabetes')] }],
-  ...['Specific waiting period: Nil', 'Specific Disease/Procedure Waiting Period: Not applicable.', 'Named ailments waiting period - NA', 'Specific waiting period: 0 days (Nil)', 'Waiting period, specific diseases: Nil', 'Listed illnesses and procedures: wait: Nil'].map((quote) => [`specific wait, bare "Nil": ${quote}`,
+  ...['Specific waiting period: Nil', 'Specific Disease/Procedure Waiting Period: Not applicable.', 'Named ailments waiting period - NA', 'Specific waiting period: 0 days (Nil)', 'Waiting period, specific diseases: Nil', 'Listed illnesses and procedures: wait: Nil', 'Wait from policy start (specific): Nil'].map((quote) => [`specific wait, bare "Nil": ${quote}`,
     { q: ask('hernia'), rows: [zero('waiting_specific', quote)], since: NEW }]),
   ['maternity over, the ended wait of an unlinked person', { q: ask('delivery', ''), rows: [MAT()], named: false, memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: OLD }, { memberId: null, state: 'read', insuredSince: OLD }] }],
   ['days or months unknown, both over', { rows: [row('waiting_maternity', { days: 90 }, 'Maternity waiting period: 90')], since: '2026-01-01' }],

@@ -150,7 +150,7 @@ const zeroPrinted = (item, quote) => typeof quote === 'string' && ZERO_ONLY_QUOT
 const WAIT_REFUSAL = /(?<![\p{L}\p{N}])(?:nil|na|n\/a|none|not\s+applicable|nahi)(?![\p{L}\p{N}])/iu;
 // The only policy: a wait is "Nil" only when the whole row is the wait's label and the nil word, the same rule as a printed zero. Any other word ("NA for
 // new members", "Nil except for cataract") limits the Nil, so it proves nothing.
-const NIL_ROW = /^(?:(?:waiting|wait|period|for|of|the|initial|pre|existing|diseases?|conditions?|illness(?:es)?|ailments?|ped|specific|specified|named|listed|procedures?|maternity|and|from|policy|start|before|benefits?)(?![\p{L}\p{N}])[\s\/(),:\-]*)+[:=|\-–—]?\s*(?:0\s*(?:days?|months?|years?)?\s*[,(]?\s*)?(?:nil|na|n\/a|none|not\s+applicable|nahi)\s*(?:days?|months?|years?)?\s*\)?\s*\.?$/iu;
+const NIL_ROW = /^(?:(?:waiting|wait|period|for|of|the|initial|pre[-\s]*existing|diseases?|conditions?|illness(?:es)?|ailments?|ped|specific|specified|named|listed|procedures?|maternity|and|from\s+policy\s+start|before\s+maternity|benefits?)(?![\p{L}\p{N}])[\s\/(),:\-]*)+[:=|\-–—]?\s*(?:0\s*(?:days?|months?|years?)?\s*[,(]?\s*)?(?:nil|na|n\/a|none|not\s+applicable|nahi)\s*(?:days?|months?|years?)?\s*\)?\s*\.?$/iu;
 
 // WHY: every sub-limit fact of the holding is scanned, not just the first: a cataract limit says nothing about a knee claim.
 function subLimitRead({ facts, conflicts }, holdingId, category) {
