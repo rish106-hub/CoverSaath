@@ -9,7 +9,7 @@ const INSURER_MATCHERS = NAMED_INSURER_PATTERNS.map(pattern => new RegExp(`\\b(?
 const ALL_HOLDINGS_CUES = ['both', 'each', 'all my', 'every', 'dono', 'donon', 'sabhi', 'har', 'my two', 'my policies', 'my plans'];
 // WHY any negation anywhere, not only next to the name: "not my Star Health one" and "Star Health wala nahi" point away
 // from the named policy, and telling which word is negated is not worth a wrong narrowing.
-const NEGATION_CUES = ['not', 'no', 'nahi', 'nahin', 'na', 'never', 'without', 'except', 'other than', 'besides', "doesn't", 'doesnt', 'dont', "don't",
+export const NEGATION_CUES = ['not', 'no', 'nahi', 'nahin', 'na', 'never', 'without', 'except', 'other than', 'besides', "doesn't", 'doesnt', 'dont', "don't",
   "isn't", 'isnt', "wasn't", 'wasnt', "aren't", 'arent', "can't", 'cant', "won't", 'wont', "didn't", 'didnt', 'nai'];
 const CANCELLING_CUES = [...ALL_HOLDINGS_CUES, ...NEGATION_CUES].map(normalise);
 
