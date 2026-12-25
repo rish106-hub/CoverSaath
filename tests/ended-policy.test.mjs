@@ -464,6 +464,7 @@ const MATERNITY_PAGE = page([MATERNITY.quote], 2);
 const endRow = (iso, quote) => printed('end_date', { iso }, quote, 1);
 const startRow = (iso, quote) => printed('start_date', { iso }, quote, 1);
 const periodRow = (startIso, endIso, quote) => printed('policy_period', { startIso, endIso }, quote, 1);
+const RESTORATION = printed('restoration_available', { value: true }, 'Restoration benefit: Available');
 const PAST_PERIOD = periodRow('2025-06-01', '2026-05-31', 'Policy Period: 01/06/2025 to 31/05/2026');
 
 async function asked(facts, lines, options = {}) {
@@ -525,25 +526,36 @@ test('anything unread means the policy counts as running', async () => {
   assertRunning(await asked([PAST_PERIOD], undefined, { ownClauses: [page([PAST_PERIOD.quote]), page(['Previous Policy Details', PAST_PERIOD.quote]), MATERNITY_PAGE] }), 'one of two places is under a previous policy heading');
 });
 
-test('a heading on another page does not reach the date, and no heading word is served, logged or sent to a model', async () => {
-  const marker = 'Zebrawood';
-  const events = [];
-  const sent = [];
-  const elsewhere = [page(['Policy Schedule', PAST_PERIOD.quote]), page([`Instalment ${marker}`], 3), MATERNITY_PAGE];
-  const ended = await asked([PAST_PERIOD], undefined, { ownClauses: elsewhere });
+test('a heading on another page does not reach the date', async () => {
+  const ended = await asked([PAST_PERIOD], undefined, { ownClauses: [page(['Policy Schedule', PAST_PERIOD.quote]), page(['Premium Instalment Schedule'], 3), MATERNITY_PAGE] });
   assert.equal(ended.card.verdict, 'depends', ended.answer);
-  const heading = [page([`Premium Instalment ${marker}`, PAST_PERIOD.quote]), MATERNITY_PAGE];
-  const running = await asked([PAST_PERIOD], undefined, { ownClauses: heading, mode: 'ok', sent, onEvent: event => events.push(event) });
-  assert.equal(running.answer.includes('ended on'), false, running.answer);
-  assert.ok(!JSON.stringify([running.answer, running.card, running.sources, events, sent]).includes(marker));
 });
 
-test('a very long clause is read in linear time', async () => {
-  const long = page(['Policy Schedule', `${'premium paid '.repeat(8000)}`, PAST_PERIOD.quote]);
+test('the words read around the date reach no reply, source, log event or model prompt', async () => {
+  const run = async options => {
+    const sent = [];
+    const events = [];
+    const answer = await served('Do I have restoration benefit?', { period: PAST_PERIOD, facts: [RESTORATION], mode: 'ok', sent, onEvent: event => events.push({ event: event.event, outcome: event.outcome }),
+      ownClauses: [page(['Premium Instalment Zebrawood', PAST_PERIOD.quote]), MATERNITY_PAGE], ...options });
+    return { reply: [answer.answer, answer.card, answer.sources], sent, events };
+  };
+  const [read, unread] = [await run({}), await run({ listClausesThrows: true })];
+  assert.ok(read.sent.length > 0);
+  // Both count as running, so reading the heading adds nothing anywhere.
+  assert.deepEqual(read, unread);
+});
+
+test('a very long clause is read to the end in linear time', () => {
+  const long = page(['Policy Schedule', 'sum insured '.repeat(9000), 'Name of the insured: A', 'Address: B', 'City: C', PAST_PERIOD.quote]);
   assert.ok(long.text.length > 100_000);
   const started = performance.now();
-  printedEndReadsCleanly({ reading: PAST_PERIOD, place: { page: 1, quote: PAST_PERIOD.quote }, clauses: [long] });
+  assert.equal(printedEndReadsCleanly({ reading: PAST_PERIOD, place: { page: 1, quote: PAST_PERIOD.quote }, clauses: [long] }), true);
   assert.ok(performance.now() - started < 200);
+});
+
+test('a document too long to read whole means the policy counts as running', async () => {
+  const filler = Array.from({ length: 130 }, (_, index) => ({ ...page(['sum insured '.repeat(330)], 3), clauseId: `filler-${index}` }));
+  assertRunning(await asked([PAST_PERIOD], undefined, { ownClauses: [page(['Policy Schedule', PAST_PERIOD.quote]), MATERNITY_PAGE, ...filler] }), 'cut read');
 });
 
 test('a document that mentions another policy trusts only a row that names this policy period', async () => {
@@ -617,7 +629,6 @@ const modelSays = answer => () => ({
     return reply.output.status === 'extracted_unverified' ? { ...reply, output: { ...reply.output, answer } } : reply;
   },
 });
-const RESTORATION = printed('restoration_available', { value: true }, 'Restoration benefit: Available');
 
 test('a model No with no code verdict keeps its No and its card verdict on an ended policy', async () => {
   const options = { facts: [RESTORATION], mode: 'ok', agent: modelSays('No, your policy does not restore the sum insured.') };
