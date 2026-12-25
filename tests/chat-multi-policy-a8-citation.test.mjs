@@ -83,13 +83,14 @@ const askCiting = async (env, holdingIds, phrases, answer, question) => (await c
 const UNTAGGED = 'Ambulance charges are payable up to Rs 2,000 and Rs 5,000 per hospitalisation.';
 const TAGGED = 'Zentiva Care Shield: ambulance charges up to Rs 2,000. Morvane Health Plus: ambulance charges up to Rs 5,000.';
 
-// Round 4 (#844): over two policies code answers and model prose is never served, named or not; one line per policy, each with its own figure only.
+// Round 4 (#844): over two policies code answers and model prose is never served, named or not; one quote per policy, each with its own figure only, then the fixed closing sentence.
 const assertCodeLines = (answer, prose) => {
   assert.equal(answer.answer_source, 'deterministic', answer.answer);
   assert.ok(!answer.answer.includes(prose), answer.answer);
   for (const [name, own, other] of [['Zentiva Care Shield', '2,000', '5,000'], ['Morvane Health Plus', '5,000', '2,000']]) {
     const lines = answer.answer.split('\n').filter(line => line.startsWith(`${name}: `));
-    assert.equal(lines.length, 1, answer.answer);
+    assert.equal(lines.length, 2, answer.answer);
+    assert.equal(lines[1], `${name}: Other lines in the wording may change this.`);
     assert.ok(lines[0].includes(own) && !lines[0].includes(other), lines[0]);
   }
 };
@@ -116,9 +117,9 @@ test('flag off: the untagged cross-policy answer is served as before', async () 
 test('a named-policy turn does not serve an answer citing the other policy', async () => {
   const question = 'What is the ambulance limit in my HDFC ERGO plan?';
   const result = await askCiting(ON, BOTH, [STAR_LINE], 'Ambulance charges are payable up to Rs 5,000 per hospitalisation.', question);
-  const twin = await askCiting(ON, ['hold-a'], [STAR_LINE], 'Ambulance charges are payable up to Rs 5,000 per hospitalisation.', question);
   assert.equal(result.answer_source, 'deterministic');
-  assert.equal(result.answer, twin.answer);
+  assert.ok(result.answer.includes('Zentiva Care Shield: "Ambulance charges are payable up to Rs 2,000 per hospitalisation." (policy wording, page 1)'), result.answer);
+  assert.ok(!result.answer.includes('Morvane Health Plus'), result.answer);
   assert.ok(!result.answer.includes('5,000'));
 });
 

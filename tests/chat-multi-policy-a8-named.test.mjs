@@ -42,15 +42,20 @@ const NAMED = [
 const MODELS = { off: { mode: 'off' }, down: { mode: 'failure', taskAware: true }, cite: { mode: 'cite', taskAware: true } };
 const ask = async (holdingIds, env, model, question) => (await createOfflineChat({ ...household(holdingIds, env), ...MODELS[model] }).ask(question)).answer;
 
-// The one difference from the twin (round 4): a line that opens with Yes or No carries the policy's name. A Yes or No line without a name fails here.
-const FIRM_LINE = /^(- )?(?=(?:Yes|No)\b)/gm;
+// The quotes-only form: the named policy's own printed lines under its own name. The not-found text of a one-policy household stays as it is there.
 const OTHER_FIGURES = { 'hold-a': ['5,000', '50,000', 'No capping'], 'hold-b': ['2,000', '20%', 'Single private room'] };
 for (const model of Object.keys(MODELS)) {
-  test(`flag on, model ${model}: a named-policy question reads the same as for a household holding only that policy, plus the name on a Yes or No line`, async () => {
+  test(`flag on, model ${model}: a named-policy question is answered from that policy only, under its own name, with no Yes or No line`, async () => {
     for (const [question, holdingId] of NAMED) {
       const both = await ask(BOTH, ON, model, question);
-      const twin = await ask([holdingId], ON, model, question);
-      assert.equal(both.answer, twin.answer.replace(FIRM_LINE, (_match, bullet = '') => `${bullet}${HOLDINGS[holdingId].productName}: `), question);
+      const { productName } = HOLDINGS[holdingId];
+      const lines = both.answer.split('\n').filter(line => line.startsWith(`${productName}: `));
+      const opens = ['Maternity', 'Ambulance', 'Bariatric'].find(word => question.toLowerCase().includes(word.toLowerCase()));
+      const quote = opens ? HOLDINGS[holdingId].wording.find(line => line.startsWith(opens)) : null;
+      assert.notEqual(quote, undefined, question);
+      assert.deepEqual(lines, quote === null ? [`${productName}: I have not read a line on this in the insurer's wording for this policy yet.`]
+        : [`${productName}: "${quote}" (policy wording, page 1)`, `${productName}: Other lines in the wording may change this.`], question);
+      assert.doesNotMatch(both.answer, /(?:^|: )(?:Yes|No)\b/m);
       // Only the named policy's facts and lines are used.
       const other = holdingId === 'hold-a' ? 'hold-b' : 'hold-a';
       assert.ok(!both.answer.includes(HOLDINGS[other].productName), both.answer);
@@ -60,14 +65,15 @@ for (const model of Object.keys(MODELS)) {
   });
 }
 
-test('flag on: a firm answer about one named policy carries its name; a one-policy household keeps its text', async () => {
+test('flag on: the schedule line of one named policy carries its name and is no firm answer; a one-policy household keeps its firm text', async () => {
   const question = 'Is maternity covered under my HDFC ERGO policy?';
   const facts = HOLDINGS['hold-a'].facts;
   HOLDINGS['hold-a'].facts = [...facts, { factKey: 'maternity_covered', value: { value: false }, page: 1, quote: 'Maternity cover: Not covered' }];
   try {
     for (const model of Object.keys(MODELS)) {
       const both = await ask(BOTH, ON, model, question);
-      assert.match(both.answer, /^Zentiva Care Shield: No\. /);
+      assert.ok(both.answer.includes('Zentiva Care Shield: Maternity covered: no (from your policy schedule, page 1).'), both.answer);
+      assert.doesNotMatch(both.answer, /(?:^|: )(?:Yes|No)\b/m);
       assert.equal(both.card.answer, both.answer);
       assert.match((await ask(['hold-a'], ON, model, question)).answer, /^No\. /);
     }
@@ -96,10 +102,11 @@ test('flag on: a question naming both policies or no policy keeps both', async (
     assert.equal(quotesOf(off).length > 0, flagOffQuotes, `${question}: ${off}`);
     // With the flag on each quote is tagged with its policy, so the text differs while the quoted wording must not.
     if (flagOffQuotes) assert.deepEqual(new Set(quotesOf(on)), new Set(quotesOf(off)), question);
-    // Exactly each policy's own ambulance line, once, under its own name, and no figure of the other policy on it.
+    // Exactly each policy's own ambulance line, once, under its own name, then the fixed closing sentence, and no figure of the other policy on it.
     for (const [name, own, other] of [[names[0], HOLDINGS['hold-a'].wording[1], '5,000'], [names[1], HOLDINGS['hold-b'].wording[1], '2,000']]) {
       const lines = on.split('\n').filter(line => line.startsWith(`${name}: `));
-      assert.equal(lines.length, 1, `${question}: ${on}`);
+      assert.equal(lines.length, 2, `${question}: ${on}`);
+      assert.equal(lines[1], `${name}: Other lines in the wording may change this.`);
       assert.deepEqual(quotesOf(lines[0]), [`"${own}"`], `${question}: ${on}`);
       assert.ok(!lines[0].includes(other), lines[0]);
     }

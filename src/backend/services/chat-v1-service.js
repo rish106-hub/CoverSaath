@@ -436,6 +436,7 @@ const POLICY_CUE = wholePhrases([...Object.values(ASK_CUES).flat(), 'policy', 'p
 const LINE_VALUE = /\d|\b(?:covered|payable|paid|pays?|excluded|reimbursed|admissible|available|included|allowed|treated|limited|restricted|deleted|waived|applies|apply)\b|\bup\s*to\b/i;
 const LINE_DEFINES = /^[^.:]{1,60}?\s(?:shall\s+|will\s+)?(?:means?|is\s+defined\s+as)\b/i;
 const EXCLUSION_LIST = /^[^:]{0,60}\b(?:not\s+(?:covered|payable)|excluded|exclusions?)\b[^:]{0,30}:\s*(.+)$/i;
+const EXCLUDED_SUBJECTS = /^([^.:]*(?:,|\band\b)[^.:]*?)\s+(?:is|are)\s+(?:excluded|not\s+(?:covered|payable))\b/i;
 const LINE_CUT_OFF = /(?:[:,;–-]|\b(?:and|or|of|to|for|the|a|an|by|in|on|with|at|if|unless|except|provided|that|subject|is|are|be|upto))\s*$/i;
 const LINE_LIMITS = /\b(?:not|no|only|unless|except|provided|subject|prior|after|within|waiting|co-?\s?pay\w*|deductible|exceed\w*|half|less|limited|restricted|most|maximum|optional|opted|if|where|when)\b/i;
 /**
@@ -447,8 +448,8 @@ export function topicLineKind(topic, item, narrower = []) {
   const line = plainText(item?.line);
   if (!namesTopic(topic, line)) return null;
   const spelled = line.toLowerCase().replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean');
-  // An exclusion list ("Expenses not covered: dental treatment, ambulance") answers for each benefit it names.
-  const listed = EXCLUSION_LIST.exec(line);
+  // An exclusion list ("Expenses not covered: dental treatment, ambulance", "Mental illness and dental treatment are excluded") answers for each benefit it names.
+  const listed = EXCLUSION_LIST.exec(line) ?? EXCLUDED_SUBJECTS.exec(line);
   const inList = listed !== null && namesTopic(topic, listed[1]);
   const flagged = (item.addOn || item.conditional || item.variantPage) && !['waiver_line', 'buyback_line', 'variant_qualifier'].some(key => GUARD_PATTERNS[key].test(line)) && !/\b(?:optional|opted|add-?\s?on|rider|plan|variant|option)\b/i.test(line);
   const unclear = !inList && !LINE_VALUE.test(line) || LINE_DEFINES.test(line) || LINE_CUT_OFF.test(line) || flagged || !inList && namesOtherBenefit(line, [topic]) || topic === 'ambulance' && /\bair[\s-]*ambulance/i.test(line) && !narrower.includes('air')
@@ -477,12 +478,12 @@ export function pickTopicLines(topic, lines, narrower = []) {
 const CELL_WORD = '(?:cover(?:age|ed)?|benefits?|expenses?|treatments?|procedures?|charges?|care|illness(?:es)?|health|limits?|per|hospitali[sz]ation)';
 const CELL_EMPTY = /(?:^|[\s:|-])(?:nil|n\/?a|not\s+applicable|not\s+opted|optional|if\s+opted|to\s+be\s+confirmed)(?![\p{L}])/iu;
 /**
- * #844 T5b round 5 (F8): whether a schedule fact is the policy's own printed cell for the asked benefit: read from the person's document, placed on a page, its value right after its
+ * #844 T5b round 5 (F8): whether a schedule fact is the policy's own printed cell for the asked benefit: of this policy, read from the person's document, in no open conflict, placed on a page, its value right after its
  * label, and not Nil, NA or optional. topic null: the benefit has no label list, so only the place, the label form and the value are checked. narrower: words the ask itself used.
  * A fact that fails is not printed. Exported for its test. Pure.
  */
-export function isPrintedCell(fact, place, { topic = null, narrower = [] } = {}) {
-  if (fact?.sourceTier !== 'own_pdf' || !Number.isInteger(place?.page) || place.page < 1) return false;
+export function isPrintedCell(fact, place, { holdingId, conflicted = new Set(), topic = null, narrower = [] } = {}) {
+  if (typeof holdingId !== 'string' || fact?.holdingId !== holdingId || conflicted.has(fact.factKey) || fact.sourceTier !== 'own_pdf' || !Number.isInteger(place?.page) || place.page < 1) return false;
   const quote = plainText(place.quote).toLowerCase();
   if (quote === '' || CELL_EMPTY.test(quote)) return false;
   const type = getPolicyFactKey(fact.factKey)?.type;
@@ -548,10 +549,10 @@ export function ownTopicWindow(topics, text, { loose = false } = {}) {
  * #844 T5b round 5: the code answer of a turn over policies of a household that holds two or more. Each policy is answered from itself only: its own facts and own-document clauses on
  * the topic when it has any (then no insurer line), else its insurer's printed lines, else a fixed sentence. No line carries a Yes or No lead, a comparison or a choice.
  * own: Map<holdingId, Map<topic, { lines, facts, clauses }>> (topic null when no printed topic was asked); unknown: own clauses of a policy that cannot be told, which are printed without a
- * policy name and leave no insurer line on the turn; printed: Map<topic, Map<holdingId, pickTopicLines>> or null; quoted(tags): the shared per-policy quote block when no printed topic was asked.
+ * policy name and leave no insurer line on the turn; printed: Map<topic, Map<holdingId, pickTopicLines>> or null; linesByHolding: each policy's own lines when no printed topic was asked.
  * Returns { text, usedFacts, clauses, insurerLines }. FOR LEGAL REVIEW: user-facing wording. Pure.
  */
-export function composePerPolicyLines({ holdingTags, own = new Map(), unknown = [], printed = null, linesByHolding = null, quoted = null, notListed = new Set(), mentioned = new Set(), beside = new Map() }) {
+export function composePerPolicyLines({ holdingTags, own = new Map(), unknown = [], printed = null, linesByHolding = null, notListed = new Set(), mentioned = new Set(), beside = new Map() }) {
   const usedFacts = []; const clauses = [...unknown]; const insurerLines = [];
   const topics = printed ? [...printed.keys()] : [null];
   const nameOf = topic => (topics.length === 1 ? 'this' : topicName(TOPIC_RULES[RULE_NAMES.indexOf(topic)].keys.at(-1)));
@@ -576,13 +577,12 @@ export function composePerPolicyLines({ holdingTags, own = new Map(), unknown = 
     }
     if (quotes) rest.push(`${tag}: ${OTHER_LINES_SENTENCE}`);
   }
-  if (open.size > 0 && unknown.length === 0) insurerLines.push(...[...open.keys()].flatMap(holdingId => (linesByHolding?.get(holdingId) ?? []).slice(0, 2)));
-  const source = first.length > 0 ? INSURER_AND_OWN_SOURCE_LINE : INSURER_SOURCE_LINE;
-  const silent = [...open].map(([holdingId, tag]) => (mentioned.has(holdingId) ? MENTIONED_LINE(tag) : INSURER_NOT_READ_LINE(tag)));
-  const openQuoted = open.size > 0 && [...open.keys()].some(holdingId => (linesByHolding?.get(holdingId) ?? []).length > 0) && unknown.length === 0;
-  const openText = () => [...mentioned].filter(id => open.has(id)).reduce((text, id) => text.replace(INSURER_NOT_READ_LINE(open.get(id)), () => MENTIONED_LINE(open.get(id))), quoted(open)).replace(`${INSURER_MULTI_HEADER}\n`, '').replace(`\n\n${INSURER_SOURCE_LINE}`, '');
-  const wording = insurerLines.length === 0 ? [...rest, ...silent].join('\n')
-    : `${INSURER_MULTI_HEADER}\n${[...rest, ...(openQuoted ? [openText()] : silent)].join('\n')}\n\n${source}`;
+  for (const [holdingId, tag] of open) {
+    const shown = unknown.length > 0 ? [] : (linesByHolding?.get(holdingId) ?? []).slice(0, 2);
+    if (shown.length > 0) { quote(tag, [...shown.filter(item => item.excluded), ...shown.filter(item => !item.excluded)]); rest.push(`${tag}: ${OTHER_LINES_SENTENCE}`); }
+    else rest.push(mentioned.has(holdingId) ? MENTIONED_LINE(tag) : INSURER_NOT_READ_LINE(tag));
+  }
+  const wording = insurerLines.length === 0 ? rest.join('\n') : `${INSURER_MULTI_HEADER}\n${rest.join('\n')}\n\n${first.length > 0 ? INSURER_AND_OWN_SOURCE_LINE : INSURER_SOURCE_LINE}`;
   return Object.freeze({ text: [first.join('\n'), wording].filter(Boolean).join(insurerLines.length > 0 ? '\n\n' : '\n'), usedFacts, clauses, insurerLines });
 }
 /** #844 T5b round 4: puts the policy name before every line of an answer that opens with Yes or No ("No. ..." -> "Zentiva Care Shield: No. ..."). Pure. */
@@ -768,22 +768,17 @@ function taggedPassageAnswer(lines, { focus, question, verdictLead, reason, tags
   // real result (not read), never a reason to fall back to the shared lines.
   const policies = [...tags].map(([holdingId, tag]) => ({ tag, shown: (byHolding?.get(holdingId)
     ?? lines.filter(item => item.holdingId === holdingId || item.alsoHoldingIds?.includes(holdingId))).slice(0, 2) }));
-  // Matched by text, not only alsoHoldingIds: two single-policy searches return the same printed line separately.
-  const holdersOf = text => policies.filter(policy => policy.shown.some(item => item.line === text)).map(policy => policy.tag).join('; ');
-  const printed = new Set();
   const body = policies.flatMap(({ tag, shown }) => {
     if (shown.length === 0) return [INSURER_NOT_READ_LINE(tag)];
     const ordered = [...shown.filter(item => !item.excluded), ...shown.filter(item => item.excluded)];
-    const quotes = ordered.filter(item => !printed.has(item.line)).map((item) => {
-      printed.add(item.line);
-      return `${holdersOf(item.line)}: ${displayQuote(quoteAround(item.line, focus))}`;
-    });
+    // A line two policies share is printed under each name, so every policy has a block of its own.
+    const quotes = ordered.map(item => `${tag}: ${displayQuote(quoteAround(item.line, focus))}`);
     const conflict = shown.some(item => item.excluded) && shown.some(item => !item.excluded);
     return [...quotes, ...(conflict ? [`${tag}: ${BOTH_SIDES_SENTENCE}`] : []), `${tag}: ${OTHER_LINES_SENTENCE}`];
   });
   const polarity = reason ?? policies.map(({ tag, shown }) => {
-    const result = polarityLine({ question, lines: shown });
-    const text = verdictLead ? result.reason : result.text;
+    // Never the "No" form of the line: a household with two or more policies gets no code Yes or No from insurer wording.
+    const { reason: text } = polarityLine({ question, lines: shown });
     return text ? `${tag}: ${text}` : '';
   }).filter(Boolean).join('\n');
   return `${polarity ? `${polarity}\n\n` : ''}${INSURER_MULTI_HEADER}\n${body.join('\n')}\n\n${INSURER_SOURCE_LINE}`;
@@ -2543,7 +2538,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const strict = askedRules.filter(name => !(TOPIC_RULES[RULE_NAMES.indexOf(name)].yieldsTo ?? []).some(other => askedRules.includes(other)));
                 for (const topic of topics.length > 0 ? topics : [null]) {
                   const keys = topic === null ? (strict.length > 0 ? strict.flatMap(name => TOPIC_RULES[RULE_NAMES.indexOf(name)].keys) : primaryKeys.length > 0 ? primaryKeys : factKeys) : TOPIC_RULES[RULE_NAMES.indexOf(topic)].keys;
-                  const cells = context.facts.filter(fact => fact.holdingId === holdingId && keys.includes(fact.factKey) && !conflicted.has(fact.factKey) && isPrintedCell(fact, context.places.get(fact.sourceIds[0]), { topic, narrower: narrower.map(item => item.word) }));
+                  const cells = context.facts.filter(fact => keys.includes(fact.factKey) && isPrintedCell(fact, context.places.get(fact.sourceIds?.[0]), { holdingId, conflicted, topic, narrower: narrower.map(item => item.word) }));
                   const clauses = [];
                   for (const clause of [...clauseHits, ...found]) {
                     const owner = ownerOf(clause.documentId);
@@ -2923,8 +2918,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                       else if (shownLines.length === 0 && found.some(item => asks.some(word => plainText(item.line).toLowerCase().includes(word)))) mentioned.add(holdingId);
                     }
                   }
-                  perPolicyLines = composePerPolicyLines({ mentioned, beside, holdingTags: policyTags, own, unknown, printed, notListed: memberNotListed, linesByHolding: insurerLinesByHolding,
-                    quoted: tags => taggedPassageAnswer([], { focus: insurerQuoteFocus(asked), question: asked, verdictLead: true, reason: null, tags, byHolding: insurerLinesByHolding }) });
+                  perPolicyLines = composePerPolicyLines({ mentioned, beside, holdingTags: policyTags, own, unknown, printed, notListed: memberNotListed, linesByHolding: insurerLinesByHolding });
                 }
               }
               if (perPolicyLines) {
@@ -3267,6 +3261,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   namedLines = answer !== guarded.card.answer;
                   if (namedLines) guarded = { ...guarded, card: { ...guarded.card, answer } };
                 }
+              }
+              // The Depends lead speaks for the household, so it stands on a line of its own and every policy line opens with its policy's name.
+              const leadHere = `${ANSWER_CARD_VERDICT_LEADS.depends} `;
+              if (perPolicyLines && guarded.released && guarded.card.answer.startsWith(leadHere)) {
+                guarded = { ...guarded, card: { ...guarded.card, answer: `${leadHere.trim()}\n${guarded.card.answer.slice(leadHere.length)}` } };
+                namedLines = true;
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
               if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead || reasonAdded || namedLines) && guarded.released) text = guarded.card.answer;
