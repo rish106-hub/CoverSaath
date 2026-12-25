@@ -14,6 +14,8 @@ import { quoteHoldsValue } from './quote-holds-value.js';
 import { BOOL_COVER_STEMS, boolCellReading } from './bool-cell.js';
 import { FULL_ASK, askQualifiers, isVerdictQuestion } from './verdict-question.js';
 import { ownDisagreeingLine } from './own-document-line.js';
+import { stripIdentifiers } from './identifier-strip.js';
+import { containsIdentifier } from '../chat-answer-guard/index.js';
 import { isReviewedTermSourceId } from './reviewed-overlay.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -277,6 +279,11 @@ export function askedEventAmountMinor(question) {
 // add-on, not opted", "Nil waiting period"), can belong to another figure or a condition.
 const boolQuoteHolds = (flag, key) => quote => boolCellReading(key, String(quote ?? '')) === flag;
 
+// An air ambulance is another service than the ambulance a schedule row prints (#844 P9).
+const AIR_AMBULANCE = /\bair[\s-]{0,2}ambulance\b/iu;
+// A line that holds an identifier the chat never repeats: the rules of the message filter and of the answer guard, no list of its own.
+const holdsIdentifier = text => containsIdentifier(text) || stripIdentifiers(text).removed.length > 0;
+
 /**
  * #844 D1: the part of the ask the printed line does not back, as a clause after the printed reason, or null when nothing is missing. FOR LEGAL REVIEW.
  * WHY "the printed line" and not "your schedule": another page may print a count or a limit, and code read only this line.
@@ -519,6 +526,10 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     const asked = askQualifiers(question, ...askTexts);
     const gap = unbackedAskText({ full: asked.full && !noCapPrinted, count: asked.count }, { confirmed: inputs[0]?.fact.status === 'user_confirmed', quote: place(inputs[0]?.fact ?? { sourceIds: [] })?.quote });
     if (gap) result = decided('depends', `${result.reason}, ${gap}`);
+    // FOR LEGAL REVIEW.
+    else if (inputs[0]?.fact.factKey === 'ambulance_limit' && [question, ...askTexts].some(text => AIR_AMBULANCE.test(String(text ?? ''))) && !AIR_AMBULANCE.test(String(place(inputs[0].fact)?.quote ?? '').slice(0, 400))) {
+      result = decided('depends', `${result.reason}, but ${inputs[0].fact.status === 'user_confirmed' ? 'the detail you confirmed' : 'the printed line'} does not name air ambulance`);
+    }
   }
 
   if (inputs.length === 0) return null;
@@ -551,14 +562,17 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     if (!ownDocument.failed) {
       const waitKeys = factKey === 'maternity_covered' ? ['waiting_maternity'] : ['waiting_initial', 'waiting_specific'];
       ownLine = ownDisagreeingLine({
-        factKey, verdict, clauses: ownDocument.clauses, waitHeld: waitKeys.some(key => daysOf(held(key)) > 0), sumInsuredMinor: held('sum_insured')?.value?.amountMinor ?? null,
+        factKey, verdict, clauses: ownDocument.clauses, factLine: place(inputs[0].fact), waitHeld: waitKeys.some(key => daysOf(held(key)) > 0), sumInsuredMinor: held('sum_insured')?.value?.amountMinor ?? null,
         askedMinor: noCapPrinted ? null : factKey === 'ambulance_limit' ? askedEventAmountMinor(question) : askedPerDayAmountMinor(question),
       });
     }
     if (ownLine) {
       const printed = place(inputs[0].fact);
       const first = asPrinted(inputs[0]) && printed.quote.length <= 160 ? `Your policy schedule prints "${clip(printed.quote, 160)}" (page ${printed.page})` : result.reason;
-      ownText = `${first}, but your own document also prints "${ownLine.line}" (page ${ownLine.page}). The two do not agree, so please ask your insurer which one applies.`;
+// WHY no "the two do not agree": both lines are quoted, so the text stays true when code read the second one wrong.
+      ownText = holdsIdentifier(ownLine.sentence) ? `${first}. Your own document has a line on this on page ${ownLine.page} that I cannot show here. Ask your insurer which one applies.`
+        : `${first}. Your own document also prints "${ownLine.line}" (page ${ownLine.page}). Ask your insurer which one applies.`;
+      if (holdsIdentifier(ownLine.sentence)) ownLine = { ...ownLine, withheld: true };
     } else if (ownDocument.failed && verdict === 'covered') result = decided('depends', `${result.reason}, but we could not check the rest of your own document for a line that says otherwise`);
     if (ownLine || (ownDocument.failed && verdict === 'covered')) verdict = 'depends';
   }

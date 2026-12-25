@@ -2,174 +2,206 @@
 // Why it exists: the schedule printed "Maternity cover: Covered" while the same person's document printed "Maternity expenses are not covered.", and code
 // said Yes. Code does not pick between two readings of the person's own papers: the verdict becomes Depends and both lines are shown.
 //
-// What counts: a line on the same benefit that excludes it (against a Yes), grants it (against a No), excludes it and adds it back on an option (against
-// either), or prints a lower limit than the Yes rests on. What changes nothing: a line that agrees, defines the term, covers another benefit or only a part of this
-// one ("infertility", "pre-natal", "outpatient"), or only sets a condition (a claim paper, a place, a limit on use, a wait the verdict has already read).
-//
-// The reader walks the predicates of one sentence in print order. "X is not covered" speaks about the words before it; "We do not cover X" and
-// "Not covered: X" speak about the words after it. So in "Maternity is covered and infertility is not covered" each verb keeps its own subject.
+// The reader is precise, not wide: a missed line leaves the answer as it was, a wrong hit takes a right answer away. A line counts only when
+//   1. the benefit itself is the subject of the denial, in one sentence ("Maternity expenses are not covered", "We do not pay for childbirth"), or
+//   2. the line is the benefit's own label with a closed No cell ("Maternity: Not covered"), or
+//   3. it prints a lower limit than the Yes rests on.
+// The subject and the words after the verb are read whole against closed lists. One unknown word there means the sentence is about something else (a
+// deduction, a claim paper, a group of members), so it does not count. Titles and headings never count.
 
-const PART_WORDS = String.raw`out-?\s?patients?|opd|infertil\w*|sub-?fertil\w*|ivf|assisted\s+reproduct\w*|surroga\w*|sterili[sz]\w*|contracept\w*|new-?\s?borns?|bab(?:y|ies)|vaccin\w*|pre-?\s?natal|post-?\s?natal|ante-?\s?natal|counsel\w*|rehabilitat\w*|consult\w*|pharmacy|diagnostics?|dental|cosmetic|miscarriage|abortion|termination|ectopic|complications?\s+(?:of|arising|due|from)|cash|pre-?\s?hospitali[sz]ation|post-?\s?hospitali[sz]ation|bonus|domiciliary|donors?|equipment|alcohol\w*|substance|addict\w*|drugs?|suicid\w*|self-?\s?(?:harm|inflicted)|attendants?|deposit|air|kits?|tests?`;
 const ROOM_WORDS = String.raw`(?<!\bicu\s)(?<!intensive\s+care\s)\broom\s*(?:rent|charges?|tariff|boarding|eligibility|limit)`;
-const ICU_WORDS = String.raw`\bicc?u\b|\bintensive\s+care\b`;
+const ICU_WORDS = String.raw`\bicc?u\b|\bintensive\s+care(?:\s+unit)?\b`;
 const AMBULANCE_WORDS = String.raw`(?<!\bair\s)\bambulance\b`;
-// "Delivery of medicines at home" is not childbirth; "day care centre" names a place, not the benefit.
-const MATERNITY_WORDS = String.raw`\bmaternity\b|\bchild\s?-?births?\b|\bpregnan\w*|\bc-?\s?section\b|\bca?esarean\b|(?<!\b(?:home|drug|medicine)\s)\bdeliver(?:y|ies)\b(?!\s+of\s+(?!(?:a\s+|the\s+)?(?:child|baby)))`;
-const DAY_CARE_WORDS = String.raw`\bday\s*-?\s*care\b(?!\s+(?:cent(?:re|er)|unit|facilit|hospital))`;
+const MATERNITY_WORDS = String.raw`\bmaternity\b|\bchild\s?-?births?\b|\bpregnan(?:cy|cies)\b|\bc-?\s?section\b|\bca?esarean\b|\bdeliver(?:y|ies)\b`;
+const DAY_CARE_WORDS = String.raw`\bday\s*-?\s*care\b`;
 const MENTAL_WORDS = String.raw`\bmental(?:ly)?\b|\bpsychiatr(?:ic|y)\b`;
 
-// A phrase about the limit, the wait or the transfer of a benefit is not a phrase about the benefit ("the maternity limit is not included in the sum insured").
-const ABOUT_THE_BENEFIT = String.raw`\bambulance\b|\b(?:sub-?\s?)?limits?\b|\bco-?\s?pay\w*|\bdeductibles?\b|\bcashless\b|\bwaiting\s+periods?\b|\bportability\b`;
-
-// The benefits code can give a Yes or No on (fact-verdict.js). `query` finds the lines; `words` names the benefit; `other` is a different benefit of this list.
-const topic = (query, words, others, limit = false) => Object.freeze({ query, words: new RegExp(words, 'iu'), other: new RegExp([`\\b(?:${PART_WORDS})\\b`, ...others].join('|'), 'iu'), limit });
-const ROOM_TOPIC = topic('room rent charges', ROOM_WORDS, [ICU_WORDS, AMBULANCE_WORDS], true);
-const ICU_TOPIC = topic('icu intensive care unit', ICU_WORDS, [AMBULANCE_WORDS], true);
+// The benefits code can give a Yes or No on (fact-verdict.js). `query` finds the lines; `words` names the benefit; `limit`: a lower printed limit also counts.
+// `weakNo`: a Nil or NA cell is a No. WHY not for room rent and ICU: "Room rent: NA" can mean that no limit applies.
+const topic = (query, words, { limit = false, weakNo = true } = {}) => Object.freeze({ query, words: new RegExp(words, 'iu'), all: new RegExp(words, 'giu'), limit, weakNo });
+const ROOM_TOPIC = topic('room rent charges', ROOM_WORDS, { limit: true, weakNo: false });
+const ICU_TOPIC = topic('icu intensive care unit', ICU_WORDS, { limit: true, weakNo: false });
 const OWN_LINE_TOPICS = Object.freeze({
-  maternity_covered: topic('maternity childbirth pregnancy pregnant delivery caesarean', MATERNITY_WORDS, [DAY_CARE_WORDS, MENTAL_WORDS, ROOM_WORDS, ABOUT_THE_BENEFIT]),
-  day_care_covered: topic('day care daycare', DAY_CARE_WORDS, [MATERNITY_WORDS, MENTAL_WORDS, ROOM_WORDS, ABOUT_THE_BENEFIT]),
-  mental_health_covered: topic('mental psychiatric', MENTAL_WORDS, [MATERNITY_WORDS, DAY_CARE_WORDS, ROOM_WORDS, ABOUT_THE_BENEFIT]),
+  maternity_covered: topic('maternity childbirth pregnancy pregnant delivery caesarean', MATERNITY_WORDS),
+  day_care_covered: topic('day care daycare', DAY_CARE_WORDS),
+  mental_health_covered: topic('mental psychiatric', MENTAL_WORDS),
   room_rent_limit: ROOM_TOPIC, room_rent_text: ROOM_TOPIC,
   icu_limit: ICU_TOPIC, icu_limit_text: ICU_TOPIC,
-  ambulance_limit: topic('ambulance', AMBULANCE_WORDS, [ROOM_WORDS, ICU_WORDS], true),
+  ambulance_limit: topic('ambulance', AMBULANCE_WORDS, { limit: true }),
 });
 /** The search words for the lines on one benefit, or null when code has no word list for it. */
 export const ownLineQuery = factKey => OWN_LINE_TOPICS[factKey]?.query ?? null;
 
-const GRANTED = String.raw`(?:covered|payable|paid|available|admissible|included|allowed|permitted|provided|reimbursed|reimbursable|applicable|offered|eligible|claimable|indemnified|opted)`;
-const PAY_VERB = String.raw`(?:cover|pay|reimburse|indemnify|include|provide|extend|admit|offer)`;
-const PREDICATE = new RegExp([
-  // Denials that speak about the words before them.
-  String.raw`(?<denied>(?:\b(?:is|are|was|were|be|shall|will|would|does|do|stands?|has|have|been)\s+){0,3}\b(?:not|never)\s+(?:be\s+|been\s+|a\s+)?(?:\w+ly\s+)?(?:${GRANTED}|covered\s+benefit|(?:a\s+)?part\s+of)\b|\b(?:\p{L}+n['’]t|isnt|arent|wont)\s+(?:be\s+)?${GRANTED}\b|\b(?:(?:is|are|be|been|has|have|shall|will)\s+)*(?:removed|withdrawn|deleted|discontinued|rejected|repudiated|declined|borne\s+by\s+(?:the\s+)?(?:insured|you|customer|policyholder))\b|\bcan\s?not\s+be\s+(?:${GRANTED}|claimed)\b|\bexcluded\b|\b(?:is|are|as|being)\s+(?:an?\s+)?(?:(?:permanent|standard|general|specific|policy)\s+)*exclusions?\b|\bout(?:side)?\s+(?:of\s+)?(?:the\s+)?scope\b)`,
-  // Denials that speak about the words after them.
-  String.raw`(?<denies>\b(?:do|does|shall|will|would)\s+not\s+(?:be\s+(?:liable|responsible)|make\s+any\s+payment|have|carry|contain|get|receive|${PAY_VERB})\b|\b(?:don|doesn|won|shan)['’]?t\s+${PAY_VERB}\b|\bexcludes\b|\bcan\s?not\s+(?:claim|avail|get)\b|\bno\s+(?:cover(?:age)?|benefits?|payments?|claims?(?!\s+(?:limit|bonus|free|history|form|document))|expenses?|amount|liability)\b|\bnothing\s+(?:is|shall\s+be|will\s+be)\s+payable\b|\bwithout\s+cover\b|\bexclusions?\s*[:–-]|\bno\b(?!\s+(?:waiting|limit|cap|sub|co-?\s?pay|deduct|claim|separate|additional|extra|age|need)))`,
-  String.raw`(?<grants>\b(?:we|company|insurer|policy|plan)\s+(?:(?:shall|will|also|does|hereby)\s+)*${PAY_VERB}s?\b|\b(?:shall|will)\s+(?:also\s+)?${PAY_VERB}\b|\b(?:covers|includes)\b)`,
-  String.raw`(?<granted>(?:\b(?:is|are|shall|will|be|also|hereby|been|has|have)\s+){0,4}\b${GRANTED}\b)`,
-].join('|'), 'giu');
+// Input bounds. WHY: the text comes from an uploaded PDF, so no pattern below may see text without a limit. Every pattern runs on one sentence of at most
+// SENTENCE_MAX characters; a longer sentence is skipped, never cut, because a cut could drop the words that take a denial back.
+export const OWN_TEXT_BOUNDS = Object.freeze({ clause: 4000, turn: 100_000, sentence: 400 });
 
-const DEFINITION = /\bmeans?\b|\bshall\s+mean\b|\b(?:is|are)\s+defined\s+as\b|\brefers?\s+to\b/iu;
-// Words that place the benefit as the setting of another item ("pre-natal tests under the maternity benefit").
-const SETTING = /\b(?:under|within|as\s+part\s+of|other\s+than|except(?:\s+for)?|excluding|apart\s+from|in\s+addition\s+to|besides|over\s+and\s+above|in\s+excess\s+of|exceeding|above|beyond|during|after|before|unless|if|when|where|subject\s+to|as(?!\s+well))\b[^,;]*/giu;
-const OPTION_WORDS = String.raw`(?:opt(?:ed|s|ing)?|optional|purchased?|select(?:ed)?|chosen|chooses?|availed|bought|taken|add-?\s?on|rider|shown|specified|mentioned|stated|in\s+force|schedule)`;
-const ADDS_BACK = new RegExp(String.raw`\b(?:unless|except\s+(?:when|where|if)|until|only\s+if|if)\b.*\b${OPTION_WORDS}\b`, 'iu');
-const ON_OPTION = new RegExp(String.raw`\b(?:if|when|where|only|provided|subject\s+to|as|unless|once)\b.*\b${OPTION_WORDS}\b|\b(?:optional|add-?\s?on|rider)\b`, 'iu');
-const WAIVED = /\bexclusions?\b.{0,80}\b(?:not\s+(?:be\s+)?appl\w*|waived|deleted|removed)\b|\bnot\s+excluded\b/iu;
-const WAIT_TAIL = /^[\s,]*(?:during|within|for|until|till|before|in|prior\s+to)\s+(?:the\s+)?(?:first|initial|waiting|completion|expiry|\d+)/iu;
-const CONDITION_TAIL = /^[\s,]*(?:beyond|in\s+excess|exceeding|more\s+than|above|if|when|where|in\s+case|outside|abroad|overseas|at\s+(?:home|(?:any\s+)?(?:non|un\w+|clinics?|blacklisted|delisted|excluded))|in\s+(?:cash|advance)\b|(?:until|till|before)\b(?!.*(?:\d|first|initial|waiting|months?|years?|days?))|in\s+(?:any\s+|a\s+)?(?:non|un\w+|clinics?|opd|out)|for\s+(?:the\s+)?(?:same|second|third|subsequent|more\s+than|(?:un)?married|dependent\w*|daughters?|sons?|child(?:ren)?|parents?|siblings?|minors?|attendants?|companions?|visitors?))/iu;
-// The words before the verb narrow what is denied ("claims without bills", "expenses above Rs 50,000", "If the stay is short, day care").
-const SUBJECT_CONDITION = /\b(?:without|if|when|where|in\s+case|above|beyond|exceeding|in\s+excess\s+of|more\s+than)\b/iu;
-const PERSON_PART = /\bfor\s+(?:the\s+|any\s+)?(?:unmarried|dependent\w*|daughters?|sons?|child(?:ren)?|parents?|siblings?|minors?)\b/iu;
-const EXCLUSION_CODE = /\bexcl\w*\s*[-–.]?\s*(?:no\.?\s*)?\d{1,2}\b/iu;
-const EXCLUSION_HEADING = /\b(?:exclusions?|not\s+(?:covered|payable)|do(?:es)?\s+not\s+cover|not\s+(?:be\s+liable|pay)\b.*)\b/iu;
+// Words that may stand beside the benefit without changing what is spoken of.
+const FILLER = new Set(('a an any the our your such of for to from by towards related relating arising traceable due medical surgical treatment treatments expense expenses cost costs charge charges bill bills claim claims '
+  + 'benefit benefits cover coverage care procedure procedures surgery surgeries hospitalisation hospitalization inpatient in-patient disorder disorders illness illnesses disease diseases health behavioural behavioral '
+  + 'normal incurred connected road emergency money please note').split(' '));
+// WHY only for a grant: "All day care procedures are not covered" often means "not every one", and "the listed procedures" are a part of the benefit.
+const GRANT_FILLER = new Set([...FILLER, 'all', 'listed']);
+const CONDITION = /^\s*(?:under|in|for|at|on|with)\b|\b(?:if|when|where|while|unless|without|above|beyond|exceed\w*|excess|more|less|only|until|till|before|after|during|within|outside|abroad|overseas|except|excluding|other\s+than)\b/iu;
+// "except ectopic pregnancy" and "unless due to an accident" are parts of the standard maternity exclusion that leave its denial of childbirth as it is.
+const STANDARD_PARTS = /\bexcept\s+ectopic\s+pregnancy\b|\bunless\s+(?:it\s+is\s+)?due\s+to\s+(?:an\s+)?accident\b/giu;
+const FINITE = /\d|\b(?:is|are|was|were|be|shall|will|not|no|covered|payable|paid|excluded|refer)\b/iu;
+
+const pure = (item, found, filler) => found.words.test(item) && item.replace(found.all, ' ').split(' ').every(word => word === '' || filler.has(word.toLowerCase()));
+const itemsOf = text => text.split(/[,/&]|\b(?:and|n?or|including|as\s+well\s+as)\b/iu).map(item => item.trim()).filter(Boolean);
+// An ID number in running text ends a phrase ("Aadhaar 2345 6789 0123 maternity is not covered").
+const phrase = text => text.replace(/\([^()]*\)/gu, ' ').replace(STANDARD_PARTS, ' ').replace(/\b(?:\d{4}[ -]?){1,5}\b/gu, ', ').replace(/ {2,}/gu, ' ');
+
+/** The benefit is what the verb speaks about: the words before the verb, read back from it to the first item that is no plain noun phrase. */
+function isSubject(before, found, filler) {
+  const text = phrase(before.split(/[;:]/u).at(-1));
+  if (CONDITION.test(text)) return false;
+  for (const item of itemsOf(text).reverse()) {
+    if (pure(item, found, filler)) return true;
+    if (FINITE.test(item)) return false;
+  }
+  return false;
+}
+/** The benefit is what a "we do not pay for ..." speaks about: every word after the verb is a plain list that holds the benefit. */
+function isObject(after, found, filler) {
+  const text = phrase(after).replace(/^\s*(?:for|towards|in\s+respect\s+of)\b/iu, ' ').replace(/[.;!]+\s*$/u, '');
+  const items = itemsOf(text);
+  return !CONDITION.test(text) && !/[:;]/u.test(text) && !items.some(item => FINITE.test(item)) && items.some(item => pure(item, found, filler));
+}
+
+const AUX = String.raw`(?:is|are|was|were|be|been|shall|will|would|has|have|stands?)`;
+const GRANTED = String.raw`(?:covered|payable|paid|available|admissible|allowed|reimbursed|reimbursable|provided|offered|claimable|opted)`;
+const DENIED = new RegExp(String.raw`\b(?:${AUX}\s+){0,3}(?:not|never)\s+(?:be\s+|been\s+)?${GRANTED}\b|\b(?:isn|aren|won|wasn|weren)['’]t\s+(?:be\s+)?${GRANTED}\b|\b(?:${AUX}\s+){1,3}(?:(?:permanently|specifically|expressly|also)\s+)?(?:excluded|removed|withdrawn|deleted|discontinued|rejected|borne\s+by\s+(?:the\s+)?(?:insured|you|policyholder))\b|\b${AUX}\s+(?:an?\s+)?(?:(?:permanent|standard|general|specific|policy)\s+)?exclusions?\b`, 'iu');
+const WE_DENY = /\b(?:we|you|company|insurer|policy|plan)\s+(?:(?:do|does|shall|will|would)\s+not|(?:do|does|wo)n['’]t|can\s?not)\s+(?:be\s+liable|cover|pay|reimburse|indemnify|provide|offer|have|get|claim)\b/iu;
+const WE_GRANT = /^(?:we|the\s+company|the\s+insurer|this\s+policy|the\s+policy|your\s+policy|your\s+plan)\s+(?:(?:shall|will|also)\s+){0,2}(?:covers?|pays?|reimburses?|provides?|offers?)\b/iu;
+const GRANTS = new RegExp(String.raw`\b(?:${AUX}\s+){1,3}(?:also\s+)?${GRANTED}\b`, 'iu');
+const NOBODY = /^(?:you|claims?|expenses?|benefits?|no\s+(?:claims?|benefits?|payments?|amount|expenses?)|nothing)$/iu;
+const BY_WHOM = /^\s*(?:(?:under|in|on|by|from)\s+(?:(?:this|the|your|our)\s+)?(?:policy|plan|cover|schedule|us|company|insurer|insured|policyholder|you)\b\s*)?/iu;
+const OPTION_TAIL = /^(?:unless|until|except\s+(?:when|where|if))\b.*\b(?:opted|purchased|selected|chosen|availed|bought|taken|optional|rider|add-?\s?on)\b/iu;
+const WAIT_TAIL = /^(?:during|within|for|until|till|before|in)\s+(?:the\s+)?(?:first|initial)\s+[\p{L}\d-]+(?:\s*\(\d+\))?\s+(?:days?|months?|years?)\b(?:\s+of\s+(?:the\s+)?(?:policy|cover|continuous\s+cover(?:age)?))?\s*[.!]*$/iu;
+const OPTIONAL_GRANT = /\b(?:if|when|where|only|provided\s+that|subject\s+to|unless|once|not|optional|add-?\s?on|rider|opted|purchased|chosen|selected|schedule|table)\b/iu;
+
+/** What the words after a denial do to it: 'plain', 'option' (an option adds the benefit back) or null (it holds only for some cases, or is about more). */
+function tailOf(after, waitHeld) {
+  const rest = after.split(';')[0].replace(BY_WHOM, '').trim();
+  if (/^[.!]*$/u.test(rest)) return 'plain';
+  if (OPTION_TAIL.test(rest)) return 'option';
+  return WAIT_TAIL.test(rest) && !waitHeld ? 'plain' : null;
+}
+
+// The benefit's own label and its value cell. WHY the weak cells need a mark between label and value and a label of the cover: "Pregnancy: No" and "Mental
+// illness: No" are answers on a proposal form, and "Maternity claims: Nil" is a claims history.
+const STRONG_NO = String.raw`not\s+(?:covered|opted|available|payable|included|selected|taken)|excluded`;
+const STRONG_YES = 'covered|included|opted|available|payable';
+const CELL = new RegExp(String.raw`^(?<label>.{2,80}?)(?:\s*[:|–—]\s*|\s+-\s+|\s+)(?:(?<no>${STRONG_NO})|(?<yes>${STRONG_YES}))[\s.]*$`, 'iu');
+const YES_NO_CELL = /^(?<label>.{2,80}?)(?:\s*[:|–—]\s*|\s+-\s+|\s+)(?:(?<no>no)|(?<yes>yes))[\s.]*$/iu;
+const WEAK_CELL = /^(?<label>.{2,80}?)(?:\s*[:|–—]\s*|\s+-\s+)(?:nil|na|n\/a|n|not\s+applicable|(?:(?:rs\.?|inr|₹)\s*)?0(?:\s*\/-)?)[\s.]*$/iu;
+const FORM_QUESTION = /\b(?:claims?|bills?|charges?|costs?)\b/iu;
+const COVER_LABEL = /\b(?:maternity|day\s*-?\s*care|ambulance|cover(?:age)?|benefits?|treatments?|expenses?)\b/iu;
+function cellOf(row, found) {
+  const labelled = hit => hit && pure(hit.groups.label.replace(/\bsum\s+insured\b/iu, ' '), found, FILLER);
+  const strong = CELL.exec(row);
+  if (labelled(strong)) return strong.groups.no ? 'no' : 'yes';
+  if (!found.weakNo) return null;
+  const said = YES_NO_CELL.exec(row);
+  if (labelled(said) && !FORM_QUESTION.test(said.groups.label) && COVER_LABEL.test(said.groups.label)) return said.groups.no ? 'no' : 'yes';
+  const weak = WEAK_CELL.exec(row);
+  return labelled(weak) && !FORM_QUESTION.test(weak.groups.label) ? 'no' : null;
+}
+
+const DEFINITION = /\bmeans?\b|\b(?:is|are)\s+defined\s+as\b|\brefers?\s+to\b|\?$/iu;
+
+/** What one sentence says about the benefit: { denies, grants, option }. */
+function readSentence(raw, found, waitHeld) {
+  const none = { denies: false, grants: false, option: false };
+  if (!found.words.test(raw) || DEFINITION.test(raw)) return none;
+  const sentence = raw.replace(LIST_MARK, '');
+  const cells = sentence.split('|').map(cell => cell.trim()).filter(Boolean);
+  if (cells.length > 1) {
+    // A weak cell counts only in a two-cell row: in a longer row it can belong to another column.
+    const topicOfRow = cells.length > 2 ? { ...found, weakNo: false } : found;
+    const read = cells.slice(0, -1).map((cell, index) => cellOf(`${cell} | ${cells[index + 1]}`, topicOfRow));
+    return { ...none, denies: read.includes('no'), grants: read.includes('yes') };
+  }
+  const cell = cellOf(sentence, found);
+  if (cell) return { ...none, denies: cell === 'no', grants: cell === 'yes' };
+
+  const denied = DENIED.exec(sentence);
+  if (denied) {
+    const before = sentence.slice(0, denied.index);
+    const after = sentence.slice(denied.index + denied[0].length);
+    // "Claims are not payable for childbirth", "You are not covered for maternity".
+    if (NOBODY.test(before.trim()) && /^\s*for\b/iu.test(after)) return objectDenial(after, found, none);
+    const tail = isSubject(before, found, FILLER) ? tailOf(after, waitHeld) : null;
+    return tail ? { ...none, denies: true, option: tail === 'option' } : none;
+  }
+  const refused = WE_DENY.exec(sentence);
+  if (refused) return CONDITION.test(sentence.slice(0, refused.index)) ? none : objectDenial(sentence.slice(refused.index + refused[0].length), found, none);
+  const granted = GRANTS.exec(sentence);
+  if (granted) {
+    const before = sentence.slice(0, granted.index).trim();
+    const after = sentence.slice(granted.index + granted[0].length);
+    // "Nothing is payable for maternity", "No claim shall be payable for maternity", "Neither maternity nor infertility is covered".
+    if (/^(?:no|nothing)\b/iu.test(before)) return NOBODY.test(before) && /^\s*for\b/iu.test(after) ? objectDenial(after, found, none) : none;
+    const neither = /^neither\s+/iu.exec(before);
+    if (neither) return isSubject(before.slice(neither[0].length), found, FILLER) && tailOf(after, waitHeld) === 'plain' ? { ...none, denies: true } : none;
+    if (OPTIONAL_GRANT.test(sentence)) return none;
+    const grants = isSubject(before, found, GRANT_FILLER) || (NOBODY.test(before) || /^(?:we|you)$/iu.test(before)) && isObject(after, found, GRANT_FILLER);
+    return { ...none, grants };
+  }
+  const gives = WE_GRANT.exec(sentence);
+  if (gives && !OPTIONAL_GRANT.test(sentence)) return { ...none, grants: isObject(sentence.slice(gives[0].length).split(/\bup\s?to\b/iu)[0], found, GRANT_FILLER) };
+  return none;
+}
+function objectDenial(after, found, none) {
+  const option = /\b(?:unless|until|except\s+(?:when|where|if))\b.*$/iu.exec(after);
+  const added = option !== null && OPTION_TAIL.test(option[0]);
+  const text = (added ? after.slice(0, option.index) : after).replace(/\s(?:under|in|on)\s+(?:(?:this|the|your|our)\s+)?(?:policy|plan)\b\s*(?=[.!]*\s*$)/iu, '');
+  return isObject(text, found, FILLER) ? { ...none, denies: true, option: added } : none;
+}
 
 // Sentences of one clause. A line break is a space inside running text, and an end after a full stop, a label row, a heading colon or before a list mark.
 const LIST_MARK = /^\s*(?:[•▪*–-]\s|\(?(?:\d{1,2}|[a-z]|[ivx]{1,4})[.)]\s)/iu;
 function sentencesOf(text) {
-  const lines = String(text ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '').split(/\r?\n/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const { clause, sentence: max } = OWN_TEXT_BOUNDS;
+  // WHY two cuts: NFKC can make a text longer.
+  const lines = text.slice(0, clause).normalize('NFKC').slice(0, clause).replace(/\p{Cf}/gu, '').split(/[\r\n]\s*/u).map(line => line.replace(/\s+/gu, ' ').trim()).filter(Boolean);
   const joined = [];
+  // The end of the text joined so far. WHY only the end: a test over the whole of it on every line would grow with the square of the text.
+  let end = null;
   for (const line of lines) {
-    const before = joined.at(-1);
+    const short = end !== null && end.length <= 80;
     // A short line before a new capital is a heading or a list item of its own, unless the new line opens with the verb of the same sentence.
-    const item = before !== undefined && before.split(' ').length <= 5 && /^\p{Lu}/u.test(line) && !/^(?:is|are|shall|will|not|be|and|or)\b/iu.test(line);
+    const item = short && /^\p{Lu}/u.test(line) && !/^(?:is|are|shall|will|not|be|and|or)\b/iu.test(line) && end.split(' ').length <= 5;
     // A line that opens with the verb continues the sentence above it, even after a colon ("note: maternity\nis not covered.").
-    const runsOn = before !== undefined && !/[.?!;]$/.test(before) && /^(?:is|are|shall|will|not|be)\b/u.test(line);
-    const ends = before === undefined || !runsOn && (item || /[.?!:;]$/.test(before) || /[:|]/.test(line) || /[|]|:\s*\S+(?:\s+\S+){0,3}$/.test(before) || LIST_MARK.test(line));
-    if (ends) joined.push(line); else joined[joined.length - 1] = `${before} ${line}`;
+    const runsOn = end !== null && /^(?:is|are|shall|will|not|be)\b/u.test(line) && !/[.?!;]$/u.test(end);
+    if (end === null || !runsOn && (item || /[.?!:;]$/u.test(end) || /[:|]/u.test(line) || /[|]|:\s?\S+(?:\s\S+){0,3}$/u.test(end) || LIST_MARK.test(line))) {
+      joined.push([line]);
+      end = line.slice(-120);
+    } else {
+      joined.at(-1).push(line);
+      end = `${end} ${line.slice(-120)}`.slice(-120);
+    }
   }
   // "Rs. 5,000", "No. 4" and "Excl. 18" hold a full stop that ends nothing.
-  return joined.flatMap(line => line.split(/(?<=[.?!])(?<!\b(?:rs|no|nos|excl|sec|approx|e\.g|i\.e)\.)\s+(?=[\p{Lu}(])/iu)).map(line => line.trim()).filter(Boolean);
+  const sentences = joined.flatMap(parts => parts.join(' ').split(/(?<=[.?!])(?<!\b(?:rs|no|nos|excl|sec|approx|e\.g|i\.e)\.) (?=[\p{L}(])/iu));
+  // The last sentence of a cut text is not whole.
+  if (text.length > clause) sentences.pop();
+  return sentences.map(line => line.trim()).filter(line => line !== '' && line.length <= max);
 }
 
-// The words name the benefit itself, not another benefit and not only a part of it. A list is read item by item.
-function namesBenefit(text, { words, other }) {
-  return text.replace(SETTING, ' ').split(/[,/&();:|]|\b(?:and|n?or|neither|as\s+well\s+as|including|along\s+with)\b/iu).some(item => words.test(item) && !other.test(item) && !PERSON_PART.test(item));
-}
-
-// Fail safe for spellings of a denial that no predicate above reads: a sentence that names only this benefit, holds a denial word and sets no condition.
-// WHY the paper words: "bills need not be sent for maternity" is about a claim paper.
-const DENIAL_WORD = /\b(?:not|no|never|neither|nor|cannot|excluded|exclusions?|\p{L}+n['’]t)\b/iu;
-const PAPER_WORDS = /\b(?:submit\w*|documents?|bills?|papers?|forms?|notif\w*|intimat\w*|inform\w*|approval|pre-?\s?auth\w*|network|premium|proposal|age|years?|months?|days?|hours?)\b/iu;
-const looseDenial = (text, found) => DENIAL_WORD.test(text) && !found.other.test(text) && !PAPER_WORDS.test(text) && !SUBJECT_CONDITION.test(text) && namesBenefit(text, found);
-
-/** What one sentence says about the benefit: { denies, grants, addsBack }. */
-function readSentence(sentence, found, { waitHeld, heading }) {
-  const said = { denies: false, grants: false };
-  if (!found.words.test(sentence) || DEFINITION.test(sentence) || /\?$/.test(sentence)) return said;
-  if (WAIVED.test(sentence)) return { ...said, grants: true };
-  const text = sentence.replace(/\bnot\s+only\b/giu, ' ').replace(/\bnot\s+limited\s+to\b/giu, ' ');
-  // A table row: the value cell belongs to the label cell before it.
-  const cells = text.split('|').map(cell => cell.trim()).filter(Boolean);
-  if (cells.length > 1) {
-    cells.forEach((cell, index) => {
-      if (!found.words.test(cell)) return;
-      const next = cells[index + 1] ?? '';
-      const value = /^(?:yes|no|nil|na|n\/a)\.?$/iu.test(next) ? ({ yes: 'covered', no: 'not covered' })[next.toLowerCase().replace('.', '')] ?? '' : next;
-      const read = readSentence(`${cell}: ${value}`, found, { waitHeld, heading: false });
-      said.denies ||= read.denies; said.grants ||= read.grants;
-    });
-    return said;
-  }
-  const label = /^([^:]+):\s*(yes|no)\.?$/iu.exec(text) ?? /^((?:[^\s:]+\s+){1,4})(yes|no)\.?$/iu.exec(text);
-  if (label) return namesBenefit(label[1], found) ? { denies: label[2].toLowerCase() === 'no', grants: label[2].toLowerCase() === 'yes' } : said;
-  const hits = [...text.matchAll(PREDICATE)];
-  if (hits.length === 0) {
-    const listed = (heading || EXCLUSION_CODE.test(text)) && namesBenefit(text, found);
-    return listed ? { ...said, denies: true } : said;
-  }
-  const kindOf = hit => Object.keys(hit.groups).find(name => hit.groups[name] !== undefined);
-  // "We cover all illnesses except maternity" denies maternity; "Nothing is payable except maternity" grants it.
-  const but = /\b(?:except(?:\s+for)?|excluding|other\s+than|apart\s+from|but\s+not)\s+(?=\S)/iu.exec(text);
-  const last = but ? hits.filter(hit => hit.index < but.index).at(-1) : undefined;
-  if (last && !found.words.test(text.slice(0, but.index)) && namesBenefit(text.slice(but.index + but[0].length), found)) {
-    return kindOf(last) === 'denied' || kindOf(last) === 'denies' ? { ...said, grants: true } : { ...said, denies: true };
-  }
-  let from = 0;
-  let taken = -1;
-  let settled = false;
-  hits.forEach((hit, index) => {
-    if (index === taken) return;
-    // A semicolon ends the subject: "road ambulance up to Rs 4,000; air ambulance not covered".
-    const before = text.slice(from, hit.index).split(';').at(-1);
-    from = hit.index + hit[0].length;
-    let after = text.slice(from, hits[index + 1]?.index ?? text.length);
-    const kind = kindOf(hit);
-    // "No claim shall be payable for maternity": the "no" denies the verb that follows it in the same phrase, so both are one denial.
-    if (kind === 'denies' && /^no/iu.test(hit[0]) && hits[index + 1] && kindOf(hits[index + 1]) === 'granted' && !/[,;]|\b(?:and|but)\b/iu.test(after)) {
-      taken = index + 1;
-      const verb = hits[taken];
-      after += ` ${text.slice(verb.index + verb[0].length, hits[taken + 1]?.index ?? text.length)}`;
-      from = verb.index + verb[0].length;
-    }
-    // "Not covered: maternity, infertility" and "Claims are not payable for childbirth" speak about the words after them.
-    const generic = !found.words.test(before) && !found.other.test(before) && /^[\s:]|^$/u.test(after) && (/^\s*[:–-]/u.test(after) || /\b(?:claims?|benefits?|expenses?|amounts?|cover(?:age)?|following|nothing|company|we|you|insured(?:\s+persons?)?)\b/iu.test(before) && /^\s*(?:for|towards|in\s+respect\s+of)\b/iu.test(after));
-    const forward = kind === 'denies' || kind === 'grants' || generic;
-    if (!namesBenefit(forward ? after : before, found)) return;
-    settled = true;
-    if (kind === 'granted' && /\bneither\b/iu.test(before)) { said.denies = true; return; }
-    if (kind === 'granted' || kind === 'grants') { said.grants = true; return; }
-    const tail = forward ? after.replace(/^.*?(?=\b(?:beyond|if|when|where|during|within|until|till|before|outside|abroad|exceeding|unless)\b)/iu, '') : text.slice(from);
-    if (!ADDS_BACK.test(text)) {
-      if (waitHeld && (WAIT_TAIL.test(tail) || /\bwaiting\s+period\b/iu.test(text))) return;
-      if (CONDITION_TAIL.test(tail) || SUBJECT_CONDITION.test(before)) return;
-    }
-    said.denies = true;
-  });
-  if (!settled && looseDenial(text, found)) said.denies = true;
-  return said;
-}
-
-// Every amount of money (paise) and share of the sum insured a stretch prints.
-const amountsIn = text => [...text.matchAll(/(?:\brs\.?|\binr|₹)\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?)?|\b(\d[\d,]*)\s*(?:\/-|(?=per\s+(?:day|hospitali|event|trip|claim)))/giu)]
-  // "Bills above Rs 2,000 need a doctor's note" prints a threshold; it is a limit only when the sentence also denies something.
-  .filter(hit => !/\b(?:above|over|exceeding|more\s+than|in\s+excess\s+of)\s*$/iu.test(text.slice(0, hit.index)) || /\b(?:not|borne|excluded)\b/iu.test(text))
+// Every amount of money (paise) and share of the sum insured a stretch prints. "Bills above Rs 2,000 need a doctor's note" prints a threshold, not a limit.
+const amountsIn = text => [...text.matchAll(/(?:\brs\.?|\binr|₹)\s*(\d[\d,]{0,14}(?:\.\d{1,4})?)\s*(lakhs?|lacs?)?|\b(\d[\d,]{0,14})\s*(?:\/-|(?=per\s+(?:day|hospitali|event|trip|claim)))/giu)]
+  .filter(hit => !/\b(?:above|over|more\s+than|in\s+excess\s+of)\s*$/iu.test(text.slice(Math.max(0, hit.index - 30), hit.index)))
   .map(hit => Math.round(Number((hit[1] ?? hit[3]).replace(/,/g, '')) * (hit[2] ? 100_000 : 1) * 100)).filter(amount => amount > 0);
-const sharesIn = text => [...text.matchAll(/(\d{1,3}(?:\.\d+)?)\s*(?:%|per\s?cent\b)(?!\s*(?:co-?\s?pay|deduct))/giu)].map(hit => Number(hit[1])).filter(share => share > 0 && share < 100);
+const sharesIn = text => [...text.matchAll(/(\d{1,3}(?:\.\d{1,4})?)\s*(?:%|per\s?cent\b)(?!\s*(?:co-?\s?pay|deduct))/giu)].map(hit => Number(hit[1])).filter(share => share > 0 && share < 100);
 const NO_CAP_VALUE = /\bactuals?\b|\b(?:no|without\s+any|without)\s+(?:limit|cap|capping|sub-?\s?limit)\b/iu;
-const ANY_LIMIT_LABEL = new RegExp([ROOM_WORDS, ICU_WORDS, String.raw`\bambulance\b`, String.raw`\b(?:co-?\s?pay\w*|deductible|bonus|premium|gst|(?:hospital|daily)\s+cash|health\s+check)`].join('|'), 'giu');
+const ANY_LIMIT_LABEL = new RegExp([ROOM_WORDS, ICU_WORDS, String.raw`\bambulance\b`, String.raw`\b(?:co-?\s?pay\w{0,10}|deductible|bonus|premium|gst|(?:hospital|daily)\s+cash|health\s+check)`].join('|'), 'giu');
+const NOT_A_LIMIT = /\b(?:not(?!\s+(?:exceed\w*|more\s+than))|never|excluded|excess|minimum|attendants?|companions?|visitors?|dead\s+body|mortal\s+remains)\b/iu;
 
 /** A lower limit on the same benefit than the Yes rests on. askedMinor null: the Yes rests on a printed no-cap text, so any limit is lower. */
 function lowerLimit(sentence, { words }, { askedMinor, sumInsuredMinor }) {
-  if (DEFINITION.test(sentence)) return false;
+  if (DEFINITION.test(sentence) || NOT_A_LIMIT.test(sentence)) return false;
   const labels = [...sentence.matchAll(ANY_LIMIT_LABEL)];
   return labels.some((label, index) => {
     if (!words.test(sentence.slice(Math.max(0, label.index - 16), label.index + label[0].length)) || !words.test(sentence.slice(label.index))) return false;
@@ -180,18 +212,21 @@ function lowerLimit(sentence, { words }, { askedMinor, sumInsuredMinor }) {
       if (/\d/.test(stretch) || NO_CAP_VALUE.test(stretch)) break;
     }
     // The printed sum insured is not a limit on this benefit, and a new "Label:" after a value opens another row.
-    stretch = stretch.replace(/\bnot\s+limited\s+to\b/giu, ' ').replace(/\bsum\s+insured\s*(?:of|is|:|-)?\s*(?:rs\.?|inr|₹)\s*\d[\d,]*(?:\.\d+)?/giu, 'sum insured').replace(/(\d.*?)\s\p{Lu}[\p{L}-]*(?:\s[\p{L}-]+){0,4}\s*:.*$/u, '$1');
+    stretch = stretch.replace(/\bsum\s+insured\s*(?:of|is|:|-)?\s*(?:rs\.?|inr|₹)\s*\d[\d,]{0,14}/giu, 'sum insured');
+    const digit = stretch.search(/\d/u);
+    const row = digit < 0 ? null : / \p{Lu}[\p{L}-]{0,30}(?: [\p{L}-]{1,30}){0,4} ?:/u.exec(stretch.slice(digit));
+    if (row) stretch = stretch.slice(0, digit + row.index);
     // "At actuals" is the value; an amount after it counts only when a limit word brings it in ("at actuals, maximum Rs 5,000 per day").
     const noCap = NO_CAP_VALUE.exec(stretch);
-    if (noCap && !/\b(?:max\w*|up\s?to|subject\s+to|limited|restricted|capped)\b/iu.test(stretch.slice(noCap.index + noCap[0].length))) return false;
+    if (noCap && !/\b(?:max\w{0,5}|up\s?to|subject\s+to|limited|restricted|capped)\b/iu.test(stretch.slice(noCap.index + noCap[0].length))) return false;
     const amounts = amountsIn(stretch);
     const shares = sharesIn(stretch);
     if (labels.length === 1 && amounts.length === 0 && shares.length === 0) {
       // "We pay up to Rs 2,000 for road ambulance" prints the limit before the benefit.
       const before = sentence.slice(0, label.index);
-      if (/\b(?:up\s?to|max\w*|limited|restricted|capped|per\s+day|of\s+(?:the\s+)?(?:sum\s+insured|si))\b/iu.test(before)) { amounts.push(...amountsIn(before)); shares.push(...sharesIn(before)); }
+      if (/\b(?:up\s?to|max\w{0,5}|limited|restricted|capped|per\s+day|of\s+(?:the\s+)?(?:sum\s+insured|si))\b/iu.test(before)) { amounts.push(...amountsIn(before)); shares.push(...sharesIn(before)); }
     }
-    if (askedMinor === null) return amounts.length > 0 || shares.length > 0 || /\b(?:restricted|limited|capped)\b(?!\s+to\s+(?:the\s+)?(?:actuals?|sum\s+insured))/iu.test(stretch);
+    if (askedMinor === null) return amounts.length > 0 || shares.length > 0;
     // A share with its own printed amount beside it is settled by the amount; a share alone needs the sum insured, and with none it may be lower.
     if (amounts.length > 0) return amounts.some(amount => amount < askedMinor);
     return shares.some(share => !Number.isInteger(sumInsuredMinor) || (sumInsuredMinor * share) / 100 < askedMinor);
@@ -199,9 +234,9 @@ function lowerLimit(sentence, { words }, { askedMinor, sumInsuredMinor }) {
 }
 
 const LINE_MAX = 150;
-const DENIED_AT = /\b(?:not|no|never|neither|cannot|excluded|exclusions?|excl\w*\s*\d{1,2}|removed|withdrawn|rejected|borne)\b/giu;
-const GRANTED_AT = new RegExp(String.raw`\b(?:${GRANTED}|cover|pay|reimburse|indemnify)\b`, 'giu');
-const LIMIT_AT = /(?:\brs\.?|\binr|₹)?\s*\d[\d,]*(?:\.\d+)?\s*(?:%|per\b|\/-)?/giu;
+const DENIED_AT = /\b(?:not|no|nothing|neither|cannot|nil|na|excluded|exclusions?|removed|withdrawn|deleted|rejected|borne)\b/giu;
+const GRANTED_AT = new RegExp(String.raw`\b(?:${GRANTED}|cover|pay|yes)\b`, 'giu');
+const LIMIT_AT = /(?:\brs\.?|\binr|₹)?\s*\d[\d,]{0,14}/giu;
 // What the answer shows of a sentence. A long one is shown as two cuts, the benefit words and the words that disagree, so the person always sees both.
 function shownLine(sentence, words, disagreeing) {
   const text = sentence.replaceAll('"', "'");
@@ -216,26 +251,34 @@ function shownLine(sentence, words, disagreeing) {
   return `${cut(wordStart(first), 80)} … ${cut(wordStart(second), 60)}`;
 }
 
+const WAIVED = /\bexclusions?\b.{0,80}\b(?:not\s+(?:be\s+)?appl(?:y|ies|icable)|waived|deleted|removed)\b/iu;
+const squash = text => String(text ?? '').slice(0, OWN_TEXT_BOUNDS.sentence).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
 /**
  * The first line of the person's own document that disagrees with the code verdict, or null.
- * clauses: [{ text, page, sectionPath? }] from the person's own documents only (the caller drops linked insurer wording).
+ * clauses: [{ text, page }] from the person's own documents only (the caller drops linked insurer wording), best search hit first.
+ * factLine: { quote, page } of the line the verdict was read from; it is never compared with itself.
  * waitHeld: the verdict has already read a waiting period for this benefit, so an exclusion that only lasts for the wait is not news.
  */
-export function ownDisagreeingLine({ factKey, verdict, clauses, waitHeld = false, askedMinor = null, sumInsuredMinor = null }) {
+export function ownDisagreeingLine({ factKey, verdict, clauses, factLine = null, waitHeld = false, askedMinor = null, sumInsuredMinor = null }) {
   const found = OWN_LINE_TOPICS[factKey];
   if (!found || !Array.isArray(clauses)) return null;
+  const quote = squash(factLine?.quote);
+  let left = OWN_TEXT_BOUNDS.turn;
   for (const clause of clauses) {
-    if (!Number.isInteger(clause?.page) || clause.page < 1) continue;
-    // A list item under "Exclusions:" has no verb of its own; the heading's denial holds until a sentence that has one.
-    let heading = EXCLUSION_HEADING.test(String(clause.sectionPath?.[0] ?? ''));
-    for (const sentence of sentencesOf(clause.text)) {
-      const said = readSentence(sentence, found, { waitHeld, heading });
+    if (left <= 0) return null;
+    if (!Number.isInteger(clause?.page) || clause.page < 1 || typeof clause.text !== 'string') continue;
+    left -= Math.min(clause.text.length, OWN_TEXT_BOUNDS.clause);
+    const sentences = sentencesOf(clause.text);
+    // "Maternity is excluded. This exclusion does not apply since maternity cover is in force."
+    if (sentences.some(sentence => WAIVED.test(sentence))) continue;
+    for (const sentence of sentences) {
+      if (!found.words.test(sentence)) continue;
+      if (quote !== '' && clause.page === factLine.page && (squash(sentence).includes(quote) || quote.includes(squash(sentence)))) continue;
+      const said = readSentence(sentence, found, waitHeld);
       const lower = verdict === 'covered' && !said.denies && found.limit && lowerLimit(sentence, found, { askedMinor, sumInsuredMinor });
-      const opposite = verdict === 'covered' ? said.denies || lower
-        : (said.grants && !said.denies && !ON_OPTION.test(sentence)) || (said.denies && ADDS_BACK.test(sentence));
-      if (opposite) return Object.freeze({ clause, sentence, line: shownLine(sentence, found.words, lower ? LIMIT_AT : verdict === 'covered' ? DENIED_AT : GRANTED_AT), page: clause.page });
-      if (/:$/.test(sentence) || EXCLUSION_HEADING.test(sentence) && sentence.split(' ').length <= 4) heading = EXCLUSION_HEADING.test(sentence);
-      else if (!LIST_MARK.test(sentence) && [...sentence.matchAll(PREDICATE)].length > 0) heading = false;
+      if (!(verdict === 'covered' ? said.denies || lower : said.grants || said.option)) continue;
+      return Object.freeze({ clause, sentence, line: shownLine(sentence, found.words, lower ? LIMIT_AT : verdict === 'covered' ? DENIED_AT : GRANTED_AT), page: clause.page });
     }
   }
   return null;

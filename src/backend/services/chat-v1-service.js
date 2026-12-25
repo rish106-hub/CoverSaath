@@ -893,7 +893,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
   }
 
   // #844 D5: every line of the person's own document on the benefit of one code verdict. WHY not keywordClauses: that search keeps three hits, mixes in the
-  // case's other documents and hides a failed derivation, so a missed exclusion would look like an agreeing document. Any failure here is reported as one.
+  // case's other documents and hides a failed derivation, so a missed exclusion would look like an agreeing document. A search that throws or is cut short is reported as failed; a document with no clauses gives none.
   async function ownDocumentLines({ householdId, documents, fact }) {
     const query = ownLineQuery(fact.factKey);
     if (query === null) return { failed: true };
@@ -2527,8 +2527,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const rest = String(text).trim().replace(/^yes\b[\s,.:;!-]*/i, '');
                 text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
               } else if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
-              // #844 D5: the own line that disagrees with the schedule is a source of the answer, beside the schedule's own line.
-              const shownOwnClauses = codeVerdict?.ownLine ? [{ ...codeVerdict.ownLine.clause, window: codeVerdict.ownLine.sentence }] : answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
+              // #844 D5: the own line that disagrees with the schedule is a source of the answer, beside the schedule's own line. A line with an identifier is never one.
+              const shownOwnClauses = codeVerdict?.ownLine ? codeVerdict.ownLine.withheld ? [] : [{ ...codeVerdict.ownLine.clause, window: codeVerdict.ownLine.sentence }] : answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
