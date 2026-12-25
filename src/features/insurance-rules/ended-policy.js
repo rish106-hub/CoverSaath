@@ -39,17 +39,21 @@ function trustedEnd(fact, places) {
 
 const isBareEndRow = (fact, places) => fact.factKey === 'end_date' && BARE_END_DATE.test(String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).trim().replace(/\s+/g, ' '));
 
+const endOf = fact => (fact.factKey === 'end_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.endIso : null);
+
 const startOf = fact => (fact.factKey === 'start_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.startIso : null);
 
 /**
  * Map<holdingId, { endIso, fact }> of the holdings whose latest trusted end date is before `today`. The latest of several dates counts, so a
  * renewal reading keeps a policy running. A holding is left out when its end date is today or later, missing, unreadable or untrusted, when a
- * start date of it is later than that end, or when its period readings are in open conflict.
+ * start date of it is later than that end, or when its period readings are in open conflict. Any stored end date of it that is today or later, whatever its label,
+ * also leaves it out.
  */
 export function endedPolicies({ facts = [], holdingIds = [], today, places = new Map(), conflicts = [] }) {
   // A fact or conflict with no holding can only belong to a policy when the turn has exactly one.
   const holdingOf = item => item.holdingId ?? (holdingIds.length === 1 ? holdingIds[0] : null);
   const disputed = new Set(conflicts.filter(item => PERIOD_KEYS.has(item.factKey)).map(holdingOf));
+  const stillRunning = new Set(facts.filter(fact => isCalendarDate(endOf(fact)) && endOf(fact) >= today).map(holdingOf));
   const served = facts.filter(fact => SERVED_STATUSES.has(fact.status));
   const startsOf = holdingId => served.filter(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact))).map(startOf);
   // A bare "End Date" is this policy's only when a start date is read and the two close a whole term: a rider, card or instalment block prints
@@ -59,7 +63,7 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
   for (const fact of served) {
     const endIso = trustedEnd(fact, places);
     const holdingId = holdingOf(fact);
-    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || !believable(fact, holdingId, endIso) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
+    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || stillRunning.has(holdingId) || !believable(fact, holdingId, endIso) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
     latest.set(holdingId, { endIso, fact });
   }
   const startsAfter = (holdingId, endIso) => startsOf(holdingId).some(startIso => startIso > endIso);
