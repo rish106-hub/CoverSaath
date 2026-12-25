@@ -75,7 +75,7 @@ const reviewedRow = (fixture, kind, id, factKey, value, quote) => ({
 });
 
 const rawPort = rows => {
-  const port = { calls: 0, async listCurrent() { port.calls += 1; return rows; } };
+  const port = { calls: 0, versions: [], async listCurrent({ versionId } = {}) { port.calls += 1; port.versions.push(versionId); return rows; } };
   return port;
 };
 
@@ -84,7 +84,8 @@ const counted = port => {
   return wrapper;
 };
 
-const fssLinks = { async linkFor(holdingId) { return holdingId === HOLDING ? { householdId: HOUSEHOLD, versionId: VERSION } : null; } };
+const linksOf = householdId => ({ async linkFor(holdingId) { return holdingId === HOLDING ? { householdId, versionId: VERSION } : null; } });
+const fssLinks = linksOf(HOUSEHOLD);
 
 const claimRows = (fixture, kind) => [
   reviewedRow(fixture, kind, 'rpt_copay', 'copay_percent', { bp: fixture.copayBp }, `${fixture.marker}: co-payment of ${fixture.copayBp / 100}% applies to every claim.`),
@@ -97,7 +98,7 @@ const OWN_FACTS = [
   { id: 'fact-start', factKey: 'start_date', value: { iso: '2020-04-01' } },
 ].map(fact => ({ scopeKey: '', alternatives: [], captureMethod: 'document', resolvesFactIds: [], tier: 'own_pdf', status: 'extracted_unverified', ...fact }));
 
-function claimService(env, reviewedTerms) {
+function claimService(env, reviewedTerms, links) {
   const cashless = {
     holdingId: HOLDING, factKey: 'claim_cashless_here', scopeKey: 'claim', status: 'user_confirmed', createdAt: '2026-12-01T00:00:00.000Z',
     value: { text: JSON.stringify([{ ref: 'name:city general hospital', cashless: true, at: '2026-12-01T00:00:00.000Z' }]) },
@@ -114,11 +115,11 @@ function claimService(env, reviewedTerms) {
     holdingMemberRepository: { async list() { return { members: [{ state: 'confirmed', memberId: MEMBER, insuredSince: null }] }; } },
     declarations: { async list() { return { declarations: [] }; } },
     hospitalRepository: { async byId() { return null; } },
-    insurerOf: async () => null, reviewedTerms, fssLinks, env, clock: () => new Date('2026-12-07T10:00:00.000Z'),
+    insurerOf: async () => null, reviewedTerms, fssLinks: links, env, clock: () => new Date('2026-12-07T10:00:00.000Z'),
   });
 }
 
-const claimOutput = (env, reviewedTerms) => claimService(env, reviewedTerms).scenarioFor({
+const claimOutput = (env, reviewedTerms, links = fssLinks) => claimService(env, reviewedTerms, links).scenarioFor({
   householdId: HOUSEHOLD, principal: { adultId: ADULT }, eventMemberId: MEMBER, hospital: { name: 'City General Hospital' }, asOf: '2026-12-07',
 });
 
@@ -162,7 +163,7 @@ async function askChat(service) {
   return events.find(([event]) => event === 'answer')?.[1] ?? null;
 }
 
-function chatOutput(flags, reviewedTerms, referenceCache) {
+function chatOutput(flags, reviewedTerms, referenceCache, links = fssLinks) {
   const env = { ...CHAT_ENV, ...flags };
   return askChat(createChatV1Service({
     chatRepository: {
@@ -177,25 +178,26 @@ function chatOutput(flags, reviewedTerms, referenceCache) {
     holdingRepository: chatHoldingRepository, chunks: { async search() { return []; } }, clauses: { async searchClauses() { return []; } },
     database: chatDatabase, memory: { async ensureDocumentClauses() {}, async embedQuery() { return null; } },
     providerConsent: { async resolve() { return 'grant-pack-match'; }, async require() {} },
-    gateway: gatewayFor(env), insurerWording: createInsurerWording({ fssHandoffs: fssLinks, referenceCache, holdingRepository: chatHoldingRepository }),
-    reviewedTerms, fssLinks, loadKnownIdentifiers: async () => [], env, clock: () => new Date('2026-12-05T09:00:00.000Z'),
+    gateway: gatewayFor(env), insurerWording: createInsurerWording({ fssHandoffs: links, referenceCache, holdingRepository: chatHoldingRepository }),
+    reviewedTerms, fssLinks: links, loadKnownIdentifiers: async () => [], env, clock: () => new Date('2026-12-05T09:00:00.000Z'),
   }));
 }
 
 // base = the raw port (what the services saw before the pack match); matched = the pack-matched port over the same rows and the same cache.
 async function compare(output, rows, cache) {
   const off = await output(OFF, rawPort(rows), cache);
-  const base = await output(ON, rawPort(rows), cache);
+  const unwrapped = rawPort(rows);
+  const base = await output(ON, unwrapped, cache);
   const inner = rawPort(rows);
   const matched = await output(ON, createPackMatchedReviewedTerms({ reviewedTerms: inner, referenceCache: cache }), cache);
   const innerOff = rawPort(rows);
   const outerOff = counted(createPackMatchedReviewedTerms({ reviewedTerms: innerOff, referenceCache: cache }));
   const matchedOff = await output(OFF, outerOff, cache);
-  return { off, base, matched, matchedOff, offCalls: outerOff.calls + innerOff.calls };
+  return { off, base, matched, matchedOff, offCalls: outerOff.calls + innerOff.calls, askedByService: unwrapped.versions, askedByMatch: inner.versions };
 }
 
 const SERVICES = [
-  { service: 'claim inputs', rowsFor: claimRows, output: (flags, port) => claimOutput(flags, port) },
+  { service: 'claim inputs', rowsFor: claimRows, output: (flags, port, cache, links) => claimOutput(flags, port, links) },
   { service: 'chat', rowsFor: chatRows, output: chatOutput },
 ];
 
@@ -203,9 +205,11 @@ for (const fixture of FIXTURES) {
   for (const kind of CASES) {
     for (const { service, rowsFor, output } of SERVICES) {
       test(`${service}: ${fixture.name}, ${kind}`, async () => {
-        const { off, base, matched, matchedOff, offCalls } = await compare(output, rowsFor(fixture, kind), packRows(fixture, kind));
+        const { off, base, matched, matchedOff, offCalls, askedByService, askedByMatch } = await compare(output, rowsFor(fixture, kind), packRows(fixture, kind));
         assert.deepEqual(matchedOff, off);
         assert.equal(offCalls, 0);
+        assert.deepEqual(askedByService, [VERSION]);
+        assert.deepEqual(askedByMatch, kind === 'pages_missing' ? [] : [VERSION]);
         if (kind === 'match') {
           assert.deepEqual(matched, base);
           // Premise: the reviewed term really changes this answer, so equality above is not vacuous.
@@ -220,6 +224,27 @@ for (const fixture of FIXTURES) {
       });
     }
   }
+}
+
+for (const { service, rowsFor, output } of SERVICES) {
+  test(`${service}: a link of another household is refused before the pack pages or the reviewed terms are read`, async () => {
+    const fixture = FIXTURES[0];
+    const ask = async householdId => {
+      const cache = packRows(fixture, 'match');
+      const pageReads = [];
+      const counting = { async get(key) { if (key === packCacheKey('pages', VERSION)) pageReads.push(key); return cache.get(key); } };
+      const inner = rawPort(rowsFor(fixture, 'match'));
+      const outer = counted(createPackMatchedReviewedTerms({ reviewedTerms: inner, referenceCache: counting }));
+      const answer = await output(ON, outer, counting, linksOf(householdId));
+      return { answer: JSON.stringify(answer), pageReads: pageReads.length, termAsks: outer.calls, termReads: inner.calls };
+    };
+    // Control: the same harness with the household's own link does read both, so the zeros below are not vacuous.
+    const own = await ask(HOUSEHOLD);
+    assert.ok(own.pageReads > 0 && own.termReads > 0);
+    const other = await ask('hh-another');
+    assert.deepEqual([other.pageReads, other.termAsks, other.termReads], [0, 0, 0]);
+    assert.doesNotMatch(other.answer, new RegExp(fixture.marker));
+  });
 }
 
 const SHA_A = 'a'.repeat(64);
@@ -257,6 +282,7 @@ test('a row with a missing, malformed or unlisted hash is dropped; kept rows are
   const inner = rawPort([dropped[0], kept[0], dropped[1], dropped[2], kept[1], dropped[3], dropped[4], kept[2], dropped[5]]);
   const port = createPackMatchedReviewedTerms({ reviewedTerms: inner, referenceCache: cacheOf(pagesEntry([{ sha256: SHA_A }, { sha256: SHA_B }])) });
   const rows = await port.listCurrent({ versionId: VERSION });
+  assert.deepEqual(inner.versions, [VERSION]);
   assert.equal(rows.length, kept.length);
   rows.forEach((row, index) => assert.equal(row, kept[index]));
 });
@@ -287,16 +313,17 @@ function builtServices(t, { fixture, kind, rows }) {
   const cache = packRows(fixture, kind);
   const stub = (repository, name, implementation) => t.mock.method(repository.prototype, name, implementation);
   stub(ReferenceCacheRepository, 'get', key => cache.get(key));
-  stub(ReviewedTermsRepository, 'listCurrent', async () => rows);
+  const asked = [];
+  stub(ReviewedTermsRepository, 'listCurrent', async ({ versionId } = {}) => { asked.push(versionId); return rows; });
   stub(FssHandoffRepository, 'linkFor', holdingId => fssLinks.linkFor(holdingId));
-  return { env, stub };
+  return { env, stub, asked };
 }
 
 for (const kind of ['match', 'other_document']) {
   const fixture = FIXTURES[0];
 
   test(`wiring: the built claim inputs service reads through the pack match (${kind})`, async t => {
-    const { env, stub } = builtServices(t, { fixture, kind, rows: claimRows(fixture, kind) });
+    const { env, stub, asked } = builtServices(t, { fixture, kind, rows: claimRows(fixture, kind) });
     stub(HouseholdRepository, 'listActiveRoles', async () => [{ role: 'owner' }]);
     stub(HoldingPipelineRepository, 'currentMemory', async () => OWN_FACTS);
     stub(HoldingPipelineRepository, 'ownFactSources', async () => new Map());
@@ -311,11 +338,12 @@ for (const kind of ['match', 'other_document']) {
     const out = await createBackendServices(database, { env }).claimInputs.scenarioFor({
       householdId: HOUSEHOLD, principal: { adultId: ADULT }, eventMemberId: MEMBER, hospital: {}, asOf: '2026-12-07',
     });
+    assert.deepEqual(asked, [VERSION]);
     assert.equal(out.provenance[`${HOLDING}.copayPct`] === 'reviewed', kind === 'match', JSON.stringify(out.provenance));
   });
 
   test(`wiring: the built chat service reads through the pack match (${kind})`, async t => {
-    const { env, stub } = builtServices(t, { fixture, kind, rows: chatRows(fixture, kind) });
+    const { env, stub, asked } = builtServices(t, { fixture, kind, rows: chatRows(fixture, kind) });
     stub(ChatRepository, 'getThread', async () => ({ id: 'thread-pack-match', householdId: HOUSEHOLD, holdingId: HOLDING }));
     stub(ChatRepository, 'mayReadHoldingFacts', async () => true);
     stub(ChatRepository, 'recentTurns', async () => []);
@@ -329,6 +357,7 @@ for (const kind of ['match', 'other_document']) {
     // The one row also answers the consent lookup, so the model path runs and reads the held reviewed term.
     const services = createBackendServices(builtDatabase({ ...chatDatabase, async one() { return { case_id: 'case-pack-match', id: 'grant-pack-match' }; } }), { env, modelGateway: gatewayFor(env) });
     const answer = await askChat(services.chatV1);
+    assert.deepEqual(asked, [VERSION]);
     assert.equal(JSON.stringify(answer).includes(fixture.marker), kind === 'match', JSON.stringify(answer));
   });
 }
