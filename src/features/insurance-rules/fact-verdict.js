@@ -8,7 +8,7 @@
 // the lead ("Yes." / "No." / "Depends - check with your insurer.") is added by the card builder from the final verdict.
 
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
-import { DAY_ONE_QUESTION } from './fact-answer-phrases.js';
+import { DAY_ONE_QUESTION, waitMayAnswerNo } from './day-one-question.js';
 import { addWait, waitText } from './ped-waiting.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 import { BOOL_COVER_STEMS, boolCellReading } from './bool-cell.js';
@@ -354,15 +354,16 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   const dayOne = DAY_ONE_QUESTION.test(String(question ?? ''));
 
   if (dayOne && groupKeys.some(key => key.startsWith('waiting_'))) {
-    // WHY: an accident or emergency is usually covered from day one whatever the initial wait says, so a flat "No." would be wrong; no code verdict, the normal path answers.
-    if (/\baccident|\binjur|\bfracture|\bemergenc/i.test(String(question ?? ''))) return null;
     // A "from day one" question names a waiting period topic (often two: "knee replacement" and "day one"): the most specific held wait answers it.
     const key = WAIT_PRIORITY.find(item => groupKeys.includes(item) && daysOf(held(item)) > 0);
     if (!key) return null;
     const fact = held(key);
     needs(fact, holdsValue(fact));
     addValue(fact);
-    result = decided('not_covered', dayOneReason(key, daysOf(fact)));
+    // WHY: an accident is usually covered from day one whatever the wait says, and a subject the code does not know may be one, so a flat "No." would be wrong.
+    // The wait and its source are stated instead, and no accident exemption is claimed.
+    result = waitMayAnswerNo(key, question) ? decided('not_covered', dayOneReason(key, daysOf(fact)))
+      : decided('depends', `Your policy has ${waitLead(fact)} for ${WAIT_TOPICS[key]}${endsClause(fact)}`);
   } else if (topicGroups.length === 1) {
     result = deriveSingleTopic();
   }
