@@ -14,8 +14,7 @@ import { quoteHoldsValue } from './quote-holds-value.js';
 import { BOOL_COVER_STEMS, boolCellReading } from './bool-cell.js';
 import { FULL_ASK, askQualifiers, isVerdictQuestion } from './verdict-question.js';
 import { ownDisagreeingLine } from './own-document-line.js';
-import { stripIdentifiers } from './identifier-strip.js';
-import { containsIdentifier } from '../chat-answer-guard/index.js';
+import { ownLineQuotable } from './own-line-privacy.js';
 import { isReviewedTermSourceId } from './reviewed-overlay.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -281,8 +280,6 @@ const boolQuoteHolds = (flag, key) => quote => boolCellReading(key, String(quote
 
 // An air ambulance is another service than the ambulance a schedule row prints (#844 P9).
 const AIR_AMBULANCE = /\bair[\s-]{0,2}ambulance\b/iu;
-// A line that holds an identifier the chat never repeats: the rules of the message filter and of the answer guard, no list of its own.
-const holdsIdentifier = text => containsIdentifier(text) || stripIdentifiers(text).removed.length > 0;
 
 /**
  * #844 D1: the part of the ask the printed line does not back, as a clause after the printed reason, or null when nothing is missing. FOR LEGAL REVIEW.
@@ -570,9 +567,10 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
       const printed = place(inputs[0].fact);
       const first = asPrinted(inputs[0]) && printed.quote.length <= 160 ? `Your policy schedule prints "${clip(printed.quote, 160)}" (page ${printed.page})` : result.reason;
 // WHY no "the two do not agree": both lines are quoted, so the text stays true when code read the second one wrong.
-      ownText = holdsIdentifier(ownLine.sentence) ? `${first}. Your own document has a line on this on page ${ownLine.page} that I cannot show here. Ask your insurer which one applies.`
+      const quotable = ownLineQuotable(ownLine.sentence, ownDocument);
+      ownText = !quotable ? `${first}. Your own document has a line on this on page ${ownLine.page} that I cannot show here. Ask your insurer which one applies.`
         : `${first}. Your own document also prints "${ownLine.line}" (page ${ownLine.page}). Ask your insurer which one applies.`;
-      if (holdsIdentifier(ownLine.sentence)) ownLine = { ...ownLine, withheld: true };
+      if (!quotable) ownLine = { ...ownLine, withheld: true };
     } else if (ownDocument.failed && verdict === 'covered') result = decided('depends', `${result.reason}, but we could not check the rest of your own document for a line that says otherwise`);
     if (ownLine || (ownDocument.failed && verdict === 'covered')) verdict = 'depends';
   }

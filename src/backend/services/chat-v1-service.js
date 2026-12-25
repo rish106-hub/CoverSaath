@@ -45,6 +45,7 @@ import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-valu
 import { askQualifiers, isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { BOOL_COVER_STEMS, boolCellReading } from '../../features/insurance-rules/bool-cell.js';
 import { factVerdict, specifiedWaitVerdict, unbackedAskText } from '../../features/insurance-rules/fact-verdict.js';
+import { holdsIdentityLabel, maskOwnerNumbers } from './policy-evidence-service.js';
 import { ownLineQuery } from '../../features/insurance-rules/own-document-line.js';
 import { gateFirmRule, messageNegatedForLead, personNamed, resolvedMemberIds } from './member-scope.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
@@ -99,6 +100,8 @@ const MAX_FACTS_TO_MODEL = 25;
 const VECTOR_K = 5;
 const KEYWORD_K = 3;
 const OWN_LINE_K = 100;
+// #844: the read-facts rules for owner text: an identity label, or a long number or e-mail that is no rupee amount. Such a line is held back, not masked.
+const ownLineWithheld = text => holdsIdentityLabel(text) || maskOwnerNumbers(text.replace(/(?:\brs\.?|\binr|₹)\s?\d[\d,]{0,14}/giu, '')) !== text.replace(/(?:\brs\.?|\binr|₹)\s?\d[\d,]{0,14}/giu, '');
 const MAX_CASE_DOCUMENTS = 20;
 const MAX_HOLDINGS = 20;
 const DELTA_CHARS = 48;
@@ -2196,7 +2199,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             let codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
               ? factVerdictOf() : null;
             // #844 D5: a firm verdict is checked against the household's own document of the same policy before it is shown.
-            if (codeVerdict && ['covered', 'not_covered'].includes(codeVerdict.ruleResult.verdict)) codeVerdict = factVerdictOf({ ownDocument: await ownDocumentLines({ householdId, documents: context.documents, fact: codeVerdict.factsUsed[0] }) });
+            if (codeVerdict && ['covered', 'not_covered'].includes(codeVerdict.ruleResult.verdict)) codeVerdict = factVerdictOf({ ownDocument: { ...await ownDocumentLines({ householdId, documents: context.documents, fact: codeVerdict.factsUsed[0] }), names: members.flatMap(member => member.names), withheldBy: loadedMembers === null ? null : ownLineWithheld } });
             // C05: the person's own schedule prints "Cumulative Bonus: Not Covered" (the extractor stores no fact for it), so that printed row answers a bonus
             // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
             // must not settle this one. WHY the fact check: an own bonus fact above zero next to a "Not Covered" row is two readings of the page, and code does not pick.
@@ -2528,7 +2531,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
               } else if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
               // #844 D5: the own line that disagrees with the schedule is a source of the answer, beside the schedule's own line. A line with an identifier is never one.
-              const shownOwnClauses = codeVerdict?.ownLine ? codeVerdict.ownLine.withheld ? [] : [{ ...codeVerdict.ownLine.clause, window: codeVerdict.ownLine.sentence }] : answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
+              const shownOwnClauses = codeVerdict?.ownLine ? codeVerdict.ownLine.withheld ? [] : [{ ...codeVerdict.ownLine.clause, window: codeVerdict.ownLine.line }] : answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
