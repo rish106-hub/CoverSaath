@@ -92,7 +92,11 @@ const withEveryLimitRead = (input) => {
 
 test('b: wording items carry the cited quote, cover ref, document, page and tier', () => {
   const out = run(withEveryLimitRead(baseInput()));
-  assert.deepEqual(out.wording.map((item) => item.ref), ['h-group.t1', 'h-retail.t1']);
+  // Each cover's printed term, then its two read caps (no stored quote, so no ref).
+  assert.deepEqual(out.wording.map((item) => [item.holdingId, item.ref, item.cap?.kind, item.cap?.state, item.cap?.amountInr]), [
+    ['h-group', 'h-group.t1', undefined, undefined, undefined], ['h-group', null, 'room', 'unknown', 5000], ['h-group', null, 'sub_limit', 'unknown', 100000],
+    ['h-retail', 'h-retail.t1', undefined, undefined, undefined], ['h-retail', null, 'room', 'unknown', 5000], ['h-retail', null, 'sub_limit', 'unknown', 100000],
+  ]);
   assert.deepEqual(out.wording[0], {
     ref: 'h-group.t1', documentId: 'doc-g', page: 2, text: 'The sum insured is Rs 5,00,000 per policy year.', tier: 'own_pdf', holdingId: 'h-group',
   });

@@ -173,6 +173,9 @@ function validate(scenario, asOf) {
       cashlessHere: requireBool(c.cashlessHere, `${p}.cashlessHere`),
       primary: requireBool(c.primary ?? false, `${p}.primary`) && (kind === 'govt' || fail('only a govt scheme may be primary', `${p}.primary`)),
       deductibleInr: requireMoney(c.deductibleInr ?? 0, `${p}.deductibleInr`),
+      // A printed limit in rupees for this treatment, and a flag for a read limit that has no safe number (claim-route-caps.js).
+      treatmentCapInr: optionalMoney(c.treatmentCapInr, `${p}.treatmentCapInr`),
+      amountUnknown: requireBool(c.amountUnknown ?? false, `${p}.amountUnknown`),
       terms,
     };
   });
@@ -211,6 +214,14 @@ function addCalendarMonths(iso, months) {
 // Header payout: bill x roomCap/roomRent (proportional deduction), less copay %, less deductible, capped at SI left.
 // ADDED R2: every multiply is floored to whole rupees (the payout never rounds up in the user's favour).
 function payoutOn(cover, billInr, roomRentInrPerDay) {
+  const uncapped = payoutBeforeCap(cover, billInr, roomRentInrPerDay);
+  if (cover.treatmentCapInr == null || cover.treatmentCapInr >= billInr) return uncapped;
+  // The co-pay share comes off the capped amount: the lower of the two possible orders, so the result is never above the cap.
+  const capped = payoutBeforeCap(cover, cover.treatmentCapInr, null);
+  return capped.pays < uncapped.pays ? { ...capped, roomDeductionInr: uncapped.roomDeductionInr, capCuts: true } : uncapped;
+}
+
+function payoutBeforeCap(cover, billInr, roomRentInrPerDay) {
   let admitted = billInr;
   let roomDeductionInr = 0;
   if (cover.proportionalDeduction && cover.roomCapInrPerDay != null && roomRentInrPerDay != null
@@ -270,7 +281,8 @@ function makeRoute(kind, legs, extra, index) {
 }
 
 function rankKey(route, axis) {
-  return [route[axis], route.money, route.groupFirst, route.claims, route.index];
+  // With equal money, a route whose amount is known goes before one with a read cap that has no safe number.
+  return [route[axis], route.money, route.legs.some((leg) => leg.cover.amountUnknown) ? 1 : 0, route.groupFirst, route.claims, route.index];
 }
 
 function compareRoutes(axis) {
@@ -532,8 +544,10 @@ export function routeClaim(scenario, { asOf } = {}) {
   const show = {};
   const showInputs = {};
   // First write wins, so the recorded inputs always belong to the cover whose value is shown.
+  // A read cap with no safe number on any leg of the route takes every amount away: the balance and the family's share depend on it too.
+  const amountUnknown = route.legs.some((leg) => leg.cover.amountUnknown);
   const put = (key, value, refs) => {
-    if (key in show) return;
+    if (key in show || (amountUnknown && key !== 'waitEndsOn')) return;
     show[key] = value;
     showInputs[key] = [...new Set(refs)];
   };
@@ -541,7 +555,8 @@ export function routeClaim(scenario, { asOf } = {}) {
   const roomRefs = (c) => (payouts.get(c.id).roomDeductionInr <= 0 ? [] : [`covers.${c.id}.proportionalDeduction`, `covers.${c.id}.roomCapInrPerDay`, 'event.roomRentInrPerDay']);
   const copayRefs = (c) => (c.copayPct === 0 ? [] : [`covers.${c.id}.copayPct`]);
   const deductibleRefs = (c) => (c.deductibleInr === 0 ? [] : [`covers.${c.id}.deductibleInr`]);
-  const payRefs = (c) => ['event.billInr', ...roomRefs(c), ...copayRefs(c), ...deductibleRefs(c), `covers.${c.id}.siLeftInr`];
+  const capRefs = (c) => (payouts.get(c.id).capCuts ? [`covers.${c.id}.treatmentCapInr`] : []);
+  const payRefs = (c) => ['event.billInr', ...roomRefs(c), ...capRefs(c), ...copayRefs(c), ...deductibleRefs(c), `covers.${c.id}.siLeftInr`];
   const legRefs = () => route.legs.flatMap((leg) => payRefs(leg.cover));
   const bonusRefs = (list) => list.flatMap((c) => [`covers.${c.id}.cbOnClaim`, `covers.${c.id}.cumulativeBonusInr`]);
   if (firstLeg) put(`${SHOW_PREFIX[firstLeg.kind]}PaysInr`, route.legs[0].pays, payRefs(firstLeg));
@@ -552,7 +567,7 @@ export function routeClaim(scenario, { asOf } = {}) {
     put('roomDeductionInr', payouts.get(c.id).roomDeductionInr, ['event.billInr', ...roomRefs(c)]);
     put(`${SHOW_PREFIX[c.kind]}PaysInr`, payouts.get(c.id).pays, payRefs(c));
   }
-  for (const c of copayCovers) put('copayInr', payouts.get(c.id).copayInr, ['event.billInr', ...roomRefs(c), ...copayRefs(c)]);
+  for (const c of copayCovers) if (!c.amountUnknown) put('copayInr', payouts.get(c.id).copayInr, ['event.billInr', ...roomRefs(c), ...capRefs(c), ...copayRefs(c)]);
   // Stable sort: on equal end dates the first gate wins.
   const waiting = gates.filter((g) => g.block?.waitEndsOn).sort((a, b) => a.block.waitEndsOn.localeCompare(b.block.waitEndsOn));
   if (waiting.length) {
