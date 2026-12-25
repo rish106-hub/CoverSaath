@@ -94,15 +94,15 @@ test('2: needs-answers card through the real loader (family household, no stub)'
   const { chat, routeEvents, sent } = chatWith({ env: ENV_ON, family: true });
   const { answer, error } = await chat.ask('Which policy should I claim from for mum\'s surgery, bill 2 lakh?');
   assert.equal(error, null);
-  // R3 fix 2026-12-20: one cover answers 'which policy' directly
-  assert.ok(answer.answer.startsWith('This is the only policy on file'), answer.answer);
+  // Mum's listed diabetes has a wait and her own start date is not read, so the one-policy answer names the wait instead of sending the claim there.
+  assert.ok(answer.answer.startsWith('This is the only policy on file, and whether it pays depends on the waiting period for pre-existing diseases'), answer.answer);
   assert.equal(answer.answer.includes(NEEDS_LEAD), false);
   assert.equal(answer.card.status, 'unknown');
   assert.equal(/\d/.test(answer.answer), false, 'no digits on the single-cover card');
   assert.equal(sent.length, 0);
   assert.equal(routeEvents().length, 1);
-  assert.equal(routeEvents()[0].outcome, 'route');
-  assert.equal(routeEvents()[0].state, 'single_cover');
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+  assert.equal(routeEvents()[0].state, 'none');
 });
 
 test('3: flag off is byte-equal: unset, "false" and a throwing port all give today\'s answer for all 57 rows', async () => {
@@ -239,7 +239,9 @@ test('12: a treatment decision joined to a route question keeps today\'s answer;
     const { answer, error } = await matched.chat.ask(row);
     assert.equal(error, null, row);
     // R3 fix 2026-12-20: one cover answers 'which policy' directly
-    assert.ok(answer.answer.startsWith('This is the only policy on file'), row);
+    // The maternity wait was read and no start date is known: a question about one named member's treatment names the wait, every other one asks who.
+    if (row.includes("mum's surgery") || row.includes("wife's delivery")) assert.ok(answer.answer.startsWith('This is the only policy on file, and whether it pays depends on'), row);
+    else assert.ok(answer.answer.includes('Who is the treatment for?'), row);
     assert.equal(matched.routeEvents().length, 1, row);
   }
 });
@@ -284,7 +286,7 @@ const r19Port = (cashlessList, { extraHoldings = [], fail = null } = {}) => {
       return { ...answers, hospitalName: answers.hospitalRef?.startsWith('name:') ? answers.hospitalRef.slice(5) : null };
     },
   };
-  const holdingMemberRepository = { async list({ holdingId }) { return { truncated: false, members: r19Members.map((memberId, index) => ({ id: `hmem-${index}`, holdingId, memberId, state: 'confirmed', page: 2, insuredSince: null, listedConditions: null })) }; } };
+  const holdingMemberRepository = { async list({ holdingId }) { return { truncated: false, members: r19Members.map((memberId, index) => ({ id: `hmem-${index}`, holdingId, memberId, state: 'confirmed', page: 2, insuredSince: '2015-06-01', listedConditions: null })) }; } };
   const getDeclarations = () => ({ async list() { return { truncated: false, declarations: [] }; } });
   const port = createClaimRoutePort({ claimInputs, holdingMemberRepository, getDeclarations, clock: () => new Date(`${R19_TODAY}T10:00:00.000Z`) });
   // In production every holding of the household comes from the chat context; the harness context holds one, so the extra holdings are added here.
@@ -330,13 +332,13 @@ test('17 (R19c F1): a failed stored-answers read gives the needs-answers card, n
   const { answer, error } = await chat.ask(R19_ASK);
   assert.equal(error, null);
   assert.deepEqual(reads, [R19_TODAY], 'the read was tried');
-  // R3 fix 2026-12-20: one cover answers 'which policy' directly
-  assert.ok(answer.answer.startsWith('This is the only policy on file'), answer.answer);
+  // #839: the stored waits come with this read, so the firm one-policy line is not given without it.
+  assert.ok(answer.answer.startsWith('I could not check the waiting periods on this policy just now'), answer.answer);
+  assert.doesNotMatch(answer.answer, /goes to it/);
   assert.notEqual(answer.answer_source, 'model');
   assert.equal(sent.length, 0, 'no router or model call');
   assert.equal(routeEvents().length, 1);
-  assert.equal(routeEvents()[0].outcome, 'route');
-  assert.equal(routeEvents()[0].state, 'single_cover');
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
 });
 
 test('18 (R19c F3): a hospital named in the question never shows the stored hospital; the answer equals flag off', async () => {
@@ -417,11 +419,11 @@ const realPort = ({ omit = [], message = BYPASS, maternity = false, covers = 1, 
     };
     add('sum_insured', { amountMinor: 50000000 }, 'The sum insured is Rs 5,00,000 per policy year.');
     add('start_date', { iso: '2022-04-01' });
-    if (maternity) add('waiting_maternity', { days: 0 }, 'Maternity is covered from the first day.', maternity === true ? null : maternity);
+    if (maternity) add('waiting_maternity', { days: 0 }, 'Maternity waiting period: 0 days', maternity === true ? null : maternity);
     for (const [item, [factKey, value, quote]] of Object.entries(UNREAD_FACTS)) if (!omit.includes(item)) add(factKey, value, quote);
     return buildClaimRouteScenario({
       holdingIds, facts, places,
-      memberRows: Object.fromEntries(holdingIds.map(id => [id, [{ memberId: fatherOnSecond && id === SECOND_HOLDING ? 'm-father' : 'm-asha', state: 'confirmed' }]])),
+      memberRows: Object.fromEntries(holdingIds.map(id => [id, [{ memberId: fatherOnSecond && id === SECOND_HOLDING ? 'm-father' : 'm-asha', state: 'confirmed', insuredSince: '2015-04-01' }]])),
       members: [{ id: 'm-asha', relation: 'spouse', names: ['Asha'] }, ...(fatherOnSecond ? [{ id: 'm-father', relation: 'father', names: ['Mohan'] }] : [])], resolved: { hits: [{ memberId: 'm-asha', relation: 'spouse' }], ambiguous: false },
       message, today: AS_OF,
       // Little sum insured is left, so a reason cites the sum insured quote and the card shows its money line.

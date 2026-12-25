@@ -5,7 +5,7 @@ import { createClaimRoutePort } from '../../src/backend/services/claim-route-por
 import { insurerFactPlaces } from '../../src/backend/services/fss-reference-facts.js';
 import { resolvedConfirmedFacts } from '../../src/backend/services/memory-service.js';
 import { routeClaim } from '../../src/features/insurance-rules/claim-route.js';
-import { buildClaimRouteCard } from '../../src/features/insurance-rules/claim-route-card.js';
+import { buildClaimRouteCard, buildNeedsAnswersCard, buildSingleCoverCard } from '../../src/features/insurance-rules/claim-route-card.js';
 
 export const TODAY = '2026-12-07';
 export const HOUSEHOLD = 'hh-a';
@@ -22,9 +22,12 @@ export const subLimit = (holding, scopeKey, amountInr, quote, extra = {}) => ({
   household: HOUSEHOLD, holding, factKey: 'sub_limit', scopeKey, value: { amountMinor: amountInr * 100 }, quote, tier: 'own_pdf', status: 'extracted_unverified', ...extra,
 });
 
-/** copayBp: one rate for both covers, or a rate per holding id. rows: extra stored rows. conflicts: { household?, holding, factKey, scopeKey }. onlyHolding: the patient is on this cover alone. */
-export async function askWorld({ rows = [], conflicts = [], message, deductible = 0, copayBp = 0, onlyHolding = null, adultId = ADULT }) {
-  const holdings = [['h-group', 'group_health'], ['h-retail', 'retail_health']];
+/** copayBp: one rate for both covers, or a rate per holding id. rows: extra stored rows. conflicts: { household?, holding, factKey, scopeKey }. onlyHolding: the patient is on this cover alone.
+ * sole: one policy on file (the personal one): { members, memberRows, declarations, resolved, today, answered }. answered false leaves the stored answers out. */
+export async function askWorld({ rows = [], conflicts = [], message, deductible = 0, copayBp = 0, onlyHolding = null, adultId = ADULT, sole = null }) {
+  const holdings = [['h-group', 'group_health'], ['h-retail', 'retail_health']].filter(([id]) => sole === null || id === 'h-retail');
+  const today = sole?.today ?? TODAY;
+  const memberList = async ({ holdingId }) => ({ members: sole ? sole.memberRows.map((row) => ({ holdingId, ...row })) : [{ holdingId, memberId: onlyHolding === null || onlyHolding === holdingId ? 'm-asha' : 'm-ravi', state: 'confirmed' }] });
   const stored = [...holdings.flatMap(([holding]) => plainRows(deductible, typeof copayBp === 'number' ? copayBp : copayBp[holding]).map(([factKey, value, quote]) => ({ household: HOUSEHOLD, holding, factKey, scopeKey: '', value, quote, tier: 'own_pdf', status: 'extracted_unverified' }))), ...rows]
     .map((row, index) => ({ id: `row-${index}`, alternatives: [], resolvesFactIds: [], reference: row.tier === 'ida_wording' ? { quote: row.quote } : null, policyFactId: `pf-${index}`, ...row }));
   const reads = [];
@@ -44,15 +47,15 @@ export async function askWorld({ rows = [], conflicts = [], message, deductible 
     memoryFacts: { listCurrent: async ({ holdingId = null }) => ({ truncated: false, facts: holdingId === null
       ? [answer(null, 'claim_priority', 'money'), answer(null, 'claim_cash_comfort', 'inr_10000')]
       : [answer(holdingId, 'claim_used_this_year', false), answer(holdingId, 'claim_cashless_here', { text: JSON.stringify([{ ref: 'name:city care', cashless: true, at }]) }), answer(holdingId, 'ncb_on_claim', 'kept')] }) },
-    holdingMemberRepository: { list: async ({ holdingId }) => ({ members: [{ holdingId, memberId: onlyHolding === null || onlyHolding === holdingId ? 'm-asha' : 'm-ravi', state: 'confirmed' }] }) },
-    declarations: { list: async () => ({ declarations: [] }) }, hospitalRepository: { byId: async () => null }, insurerOf: async () => null, env: {}, clock: () => new Date(`${TODAY}T06:00:00Z`),
+    holdingMemberRepository: { list: memberList },
+    declarations: { list: async () => ({ declarations: [] }) }, hospitalRepository: { byId: async () => null }, insurerOf: async () => null, env: {}, clock: () => new Date(`${today}T06:00:00Z`),
   });
   let answers = null;
   const port = createClaimRoutePort({
     // The no-claim bonus is kept after a claim, so the bonus question never blocks these rows.
-    claimInputs: { chatAnswersFor: async (input) => { answers = await service.chatAnswersFor(input); for (const cover of Object.values(answers.covers)) cover.cbOnClaim ??= 'kept'; return answers; } },
-    holdingMemberRepository: { list: async ({ holdingId }) => ({ members: [{ holdingId, memberId: onlyHolding === null || onlyHolding === holdingId ? 'm-asha' : 'm-ravi', state: 'confirmed' }] }) },
-    getDeclarations: () => ({ list: async () => ({ declarations: [] }) }), clock: () => new Date(`${TODAY}T06:00:00Z`),
+    claimInputs: { chatAnswersFor: async (input) => { answers = await service.chatAnswersFor(input); if (sole?.answered === false) return { covers: {}, household: {}, scopedSubLimits: answers.scopedSubLimits, scopedWaits: answers.scopedWaits }; for (const cover of Object.values(answers.covers)) cover.cbOnClaim ??= 'kept'; return answers; } },
+    holdingMemberRepository: { list: memberList },
+    getDeclarations: () => ({ list: async () => ({ declarations: sole?.declarations ?? [] }) }), clock: () => new Date(`${today}T06:00:00Z`),
   });
   // The chat context: unscoped facts and unscoped conflicts only, as gatherContext builds it.
   const context = { holdingIds: holdings.map(([id]) => id), facts: [], places: new Map(), conflicts: [] };
@@ -63,9 +66,13 @@ export async function askWorld({ rows = [], conflicts = [], message, deductible 
     for (const item of conflictsOf({ householdId: HOUSEHOLD, holdingId })) context.conflicts.push({ id: 'c', factKey: item.factKey, holdingId, choices: [] });
   }
   const loaded = await port.load({
-    householdId: HOUSEHOLD, adultId, message, resolved: { hits: [{ memberId: 'm-asha' }], ambiguous: false },
-    members: [{ id: 'm-asha', relation: 'self', names: ['Asha'] }, { id: 'm-ravi', relation: 'spouse', names: ['Ravi'] }], context,
+    householdId: HOUSEHOLD, adultId, message, resolved: sole && 'resolved' in sole ? sole.resolved : { hits: [{ memberId: 'm-asha' }], ambiguous: false },
+    members: sole?.members ?? [{ id: 'm-asha', relation: 'self', names: ['Asha'] }, { id: 'm-ravi', relation: 'spouse', names: ['Ravi'] }], context,
   });
+  if (sole && loaded.kind !== 'scenario') {
+    const card = loaded.kind === 'single_cover' ? buildSingleCoverCard(loaded) : buildNeedsAnswersCard(loaded);
+    return { loaded, answers, reads, context, card, lines: card.lines, text: card.lines.map((line) => line.text).join('\n'), amounts: [] };
+  }
   if (loaded.kind !== 'scenario') return { loaded, answers, reads, context, lines: [], text: '', amounts: [] };
   const result = routeClaim(loaded.scenario, { asOf: loaded.asOf });
   const card = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead, hospital: loaded.hospital ?? null });
