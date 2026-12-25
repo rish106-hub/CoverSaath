@@ -10,7 +10,7 @@ import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES } from './claim-route.js';
 import { termKeyFor } from '../../contracts/policy-terms.js';
 import { asksAboutIcu, readCaps } from './claim-route-caps.js';
-import { OPEN_WAIT_KEY, openWaits, specificWaitApplies } from './claim-route-waits.js';
+import { OPEN_WAIT_KEY, namesUnknownPerson, openWaits, specificWaitApplies } from './claim-route-waits.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
@@ -261,7 +261,7 @@ function conditionsOf({ memberId, holdingIds, memberRows, declarations }) {
  */
 export function buildClaimRouteScenario({
   holdingIds = [], facts = [], places = new Map(), conflicts = [], memberRows = null, declarations = [],
-  members = [], resolved = null, message = '', answers = {}, scopedSubLimits = [], scopedWaits = [], today,
+  members = [], resolved = null, message = '', answers = {}, scopedSubLimits = [], scopedWaits = [], waitsUnread = false, today,
 }) {
   const answered = answers && typeof answers === 'object' ? answers : {};
   const read = factReader({ facts, conflicts });
@@ -448,22 +448,30 @@ export function buildClaimRouteScenario({
   function soleCoverWaits(holdingId) {
     const onHolding = (entry, key) => entry?.factKey === key && (entry.holdingId == null || entry.holdingId === holdingId);
     const quotesOf = (fact) => (fact.quote !== undefined ? [fact.quote] : (fact.sourceIds ?? []).map((id) => places?.get?.(id)?.quote)).filter((quote) => typeof quote === 'string');
-    const waits = ['waiting_ped', 'waiting_maternity', 'waiting_specific', 'waiting_initial'].map((factKey) => ({
+    const found = ['waiting_ped', 'waiting_maternity', 'waiting_specific', 'waiting_initial'].map((factKey) => ({
       factKey, quotesOf, readings: (Array.isArray(facts) ? facts : []).filter((fact) => onHolding(fact, factKey)), conflicted: (Array.isArray(conflicts) ? conflicts : []).some((conflict) => onHolding(conflict, factKey)),
     })).filter((wait) => wait.readings.length > 0 || wait.conflicted);
+    // A pre-existing wait printed "Nil" is not a read length: it keeps the answer it had, a question when the condition is the one asked about.
+    const printedNil = (wait) => wait.factKey === 'waiting_ped' && !wait.conflicted && !wait.rival && wait.readings.every((fact) => fact.value?.days === 0 && quotesOf(fact).some((quote) => WAIT_REFUSAL.test(quote.normalize('NFKC'))));
     // Rows kept apart from `facts` by claim-inputs-service.js: a specific-illness wait is stored under the illness it was read for, and a wait the
     // same document prints twice is dropped by the shared resolver.
     for (const fact of (Array.isArray(scopedWaits) ? scopedWaits : []).filter((item) => item.holdingId === holdingId)) {
-      waits.push({ factKey: fact.factKey, scopeKey: fact.scopeKey, quotesOf, readings: [fact], conflicted: fact.status === 'conflicting' });
+      // `rival`: the insurer wording prints another length for a wait whose own-schedule row is the one read.
+      const own = fact.scopeKey === '' ? found.find((wait) => wait.factKey === fact.factKey) : null;
+      if (own && fact.rival) own.rival = fact.rival;
+      else found.push({ factKey: fact.factKey, scopeKey: fact.scopeKey, quotesOf, readings: [fact], conflicted: fact.status === 'conflicting', rival: fact.rival ?? null });
     }
+    const waits = found.filter((wait) => !printedNil(wait));
     const asked = categories.flatMap((name) => treatmentWordsInQuestion(message, name));
     for (const wait of waits) if (wait.factKey === 'waiting_specific') wait.applies = specificWaitApplies({ scopeKey: wait.scopeKey ?? '', quotes: wait.readings.flatMap(quotesOf), asked, categories, message });
     // A wait that was not read, or reads "Nil", is still asked about first; a printed length the engine cannot turn into months is a read wait.
     const readLength = (factKey) => { const { fact, usable } = read(holdingId, factKey); return usable && fact.value.days > 0; };
     if (missing.some(({ key }) => (key === 'doc_ped_wait' && !readLength('waiting_ped')) || (key === 'doc_maternity_wait' && !readLength('waiting_maternity')))) return null;
+    // A name or relation the resolver matched decides who the patient is; with no match, a person word that fits no member is not dropped.
+    const unknownPerson = (patientId === null || !(resolved?.hits?.length > 0)) && namesUnknownPerson({ message, resolved, members });
     const open = openWaits({
-      patientId, members, waits, categories, message, today, coverStart: covers[0].coverStart,
-      rows: rowsOf(memberRows, holdingId).filter((row) => row.state !== 'not_on_policy'),
+      patientId, unknownPerson, members, waits, categories, message, today, coverStart: covers[0].coverStart,
+      rows: rowsOf(memberRows, holdingId),
       declarations: (Array.isArray(declarations) ? declarations : []).filter((item) => CONDITION_DECLARATION_KINDS.includes(item?.kind)),
     });
     if (open === null) return null;
@@ -491,13 +499,17 @@ export function buildClaimRouteScenario({
   const ordered = missing.map((item, index) => ({ item, index })).sort((a, b) => (order(a.item.key) - order(b.item.key)) || (a.index - b.index)).map(({ item }) => item);
   // Review R8: "the only policy" needs ONE holding in total. A left-out holding (critical illness, a parallel claim) is still a second policy, so the raw
   // list must hold exactly one; and a sole top-up is not a cover that can be claimed alone (its deductible has to be crossed first), so it keeps its questions.
-  const soleHoldingId = includedIds.length === 1 && holdingIds.length === 1 && kindByHolding.get(includedIds[0]) !== 'top_up' ? includedIds[0] : null;
-  const patientOnSoleCover = patientId === null || covers.some((c) => c.id === soleHoldingId && c.memberIds.includes(patientId));
-  if (soleHoldingId !== null && patientOnSoleCover) {
-    const open = soleCoverWaits(soleHoldingId);
+  const onlyId = includedIds.length === 1 && holdingIds.length === 1 ? includedIds[0] : null;
+  const soleTopUp = onlyId !== null && kindByHolding.get(onlyId) === 'top_up';
+  const soleHoldingId = soleTopUp ? null : onlyId;
+  const patientOnSoleCover = patientId === null || covers.some((c) => c.id === onlyId && c.memberIds.includes(patientId));
+  const blocked = ordered.some((item) => !NON_BLOCKING_KEYS.includes(item.key));
+  // A sole top-up is checked after its questions, and only for a bill above its deductible: at or below it nothing is payable, wait or no wait.
+  if (onlyId !== null && patientOnSoleCover && (soleTopUp ? !blocked && billInr > covers[0].deductibleInr : true)) {
+    const open = soleCoverWaits(onlyId);
     if (open) return { kind: 'needs_answers', missing: [open], labels };
   }
-  if (ordered.some((item) => !NON_BLOCKING_KEYS.includes(item.key))) {
+  if (blocked) {
     // With one cover in play there is nothing to route between, so cover-comparison questions (kind, cashless, bill) are noise. This applies only
     // where the builder would otherwise ask them: complete answers still build a scenario. The patient must be unresolved or confirmed on that
     // cover (same confirmed-row rule as `onCover`); otherwise member_on_cover is asked as before.
@@ -506,6 +518,8 @@ export function buildClaimRouteScenario({
       // cover-comparison questions (kind, cashless, bill) stay noise with one cover.
       const waits = ordered.filter((item) => item.key === 'doc_ped_wait' || item.key === 'doc_maternity_wait');
       if (waits.length > 0) return { kind: 'needs_answers', missing: waits, labels };
+      // The specific-illness wait comes with the stored claim answers. When they could not be loaded, a running wait may be missing here.
+      if (waitsUnread) return { kind: 'needs_answers', missing: [{ key: OPEN_WAIT_KEY, coverId: soleHoldingId, unread: true }], labels };
       return { kind: 'single_cover', holdingId: soleHoldingId, labels };
     }
     return { kind: 'needs_answers', missing: ordered, labels };

@@ -332,13 +332,13 @@ test('17 (R19c F1): a failed stored-answers read gives the needs-answers card, n
   const { answer, error } = await chat.ask(R19_ASK);
   assert.equal(error, null);
   assert.deepEqual(reads, [R19_TODAY], 'the read was tried');
-  // R3 fix 2026-12-20: one cover answers 'which policy' directly
-  assert.ok(answer.answer.startsWith('This is the only policy on file'), answer.answer);
+  // #839: the stored waits come with this read, so the firm one-policy line is not given without it.
+  assert.ok(answer.answer.startsWith('I could not check the waiting periods on this policy just now'), answer.answer);
+  assert.doesNotMatch(answer.answer, /goes to it/);
   assert.notEqual(answer.answer_source, 'model');
   assert.equal(sent.length, 0, 'no router or model call');
   assert.equal(routeEvents().length, 1);
-  assert.equal(routeEvents()[0].outcome, 'route');
-  assert.equal(routeEvents()[0].state, 'single_cover');
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
 });
 
 test('18 (R19c F3): a hospital named in the question never shows the stored hospital; the answer equals flag off', async () => {

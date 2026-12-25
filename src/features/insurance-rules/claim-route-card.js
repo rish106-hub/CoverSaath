@@ -113,6 +113,8 @@ const DOC_TOPICS = Object.freeze({
   doc_maternity_wait: 'waiting period for maternity',
 });
 // FOR LEGAL REVIEW: the only policy on file has a wait that was read and could not be shown to be over. {W} the wait, {P} where it was read, {V} its end.
+// FOR LEGAL REVIEW: said instead of "the claim goes to it" when the stored waits could not be loaded.
+export const WAITS_UNREAD_LINE = 'I could not check the waiting periods on this policy just now, so I cannot say where to claim.';
 export const OPEN_WAIT_LINES = Object.freeze({
   dated: 'This is the only policy on file, and whether it pays depends on the {W} {P}: counted from the cover start I have, this wait ends on {V}.',
   undated: 'This is the only policy on file, and whether it pays depends on the {W} {P}: I could not confirm that this wait is over.',
@@ -358,6 +360,7 @@ export function buildSingleCoverCard({ labels, holdingId }) { // eslint-disable-
 // is only named, never called applied.
 function buildOpenWaitCard({ item, labels }) {
   const base = buildSingleCoverCard({ labels, holdingId: item.coverId });
+  if (item.unread) return { ...base, lines: [{ id: 'route', text: WAITS_UNREAD_LINE, templateIds: ['single_cover.waits_unread'] }, ...base.lines.slice(1)] };
   const waitLines = item.waits.map((wait, index) => ({
     id: index === 0 ? 'route' : `wait_${index + 1}`,
     text: OPEN_WAIT_LINES[`${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`].replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])

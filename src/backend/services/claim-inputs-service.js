@@ -164,12 +164,23 @@ export function createClaimInputsService({
   // The waits of one holding the shared fact resolver drops: a specific-illness wait is stored under the illness it was read for, and a wait that one
   // document prints with two lengths opens no conflict row. Same status and quote rules as the facts; a dispute keeps its scope but no value.
   async function scopedWaitsOf({ householdId, holdingId, rows, places }) {
+    // The resolver serves the own-schedule row and drops the insurer wording; a wording that prints another length is passed along beside it.
+    const rivalOf = (factKey, scopeKey, fact) => {
+      const wording = rows.find(row => row.tier === 'ida_wording' && row.factKey === factKey && row.scopeKey === scopeKey && USABLE_FACT_STATUSES.has(row.status) && Number.isInteger(row.value?.days));
+      return wording && wording.value.days !== fact.value?.days ? { rival: { value: wording.value, status: wording.status, quote: places.get(wording.id)?.quote ?? wording.reference?.quote ?? null } } : {};
+    };
     const entry = (factKey, scopeKey, fact = null, place = null) => ({
       factKey, scopeKey, holdingId, status: fact?.status ?? 'conflicting', sourceTier: fact?.sourceTier ?? null, value: fact?.value ?? null, sourceIds: fact ? [...fact.sourceIds] : [],
+      ...(fact?.sourceTier === 'own_pdf' ? rivalOf(factKey, scopeKey, fact) : {}),
       quote: place?.quote ?? null, documentId: place?.documentId ?? null, page: place?.page ?? null,
     });
     const out = WAIT_KEYS.filter(key => rows.some(row => row.factKey === key && row.scopeKey === '' && row.status === 'conflicting')
       && !resolvedConfirmedFacts(rows.filter(row => row.factKey === key), { includeUnverified: true }).length).map(key => entry(key, ''));
+    for (const factKey of WAIT_KEYS) {
+      const [fact] = resolvedConfirmedFacts(rows.filter(row => row.factKey === factKey), { includeUnverified: true });
+      const own = fact?.sourceTier === 'own_pdf' ? entry(factKey, '', fact, fact.sourceIds.map(id => places.get(id)).find(item => item?.quote)) : null;
+      if (own?.rival) out.push(own);
+    }
     const scoped = rows.filter(row => row.factKey === 'waiting_specific' && typeof row.scopeKey === 'string' && row.scopeKey !== '');
     if (scoped.length === 0) return out;
     const open = await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true, allScopes: true });
@@ -177,7 +188,7 @@ export function createClaimInputsService({
       const scopeRows = scoped.filter(row => row.scopeKey === scopeKey);
       const [fact] = resolvedConfirmedFacts(scopeRows.map(row => ({ ...row, scopeKey: '' })), { includeUnverified: true });
       if (open.some(conflict => conflict.factKey === 'waiting_specific' && conflict.scopeKey === scopeKey) || (!fact && scopeRows.some(row => row.status === 'conflicting'))) { out.push(entry('waiting_specific', scopeKey)); continue; }
-      if (!fact || !USABLE_FACT_STATUSES.has(fact.status)) continue;
+      if (!fact) continue;
       // An unchecked insurer reading whose quote does not show its length still counts, but without that quote, so no date is printed from it.
       const unchecked = fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified';
       const place = fact.sourceIds.map(id => places.get(id)).find((item, at) => item?.quote && ((at === 0 && !unchecked) || quoteHoldsValue('duration', fact.value, item.quote)));
