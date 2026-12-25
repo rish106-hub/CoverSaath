@@ -8,9 +8,9 @@ import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 import { ENDED_NO_AMOUNT_LINE, endedPolicies, endedPolicySentence } from '../src/features/insurance-rules/index.js';
 
 const TODAY = '2026-12-25';
-const end = (iso, holdingId = 'h1', status = 'extracted_unverified') => ({ factKey: 'end_date', value: { iso }, status, holdingId, sourceIds: [`f-${iso}`] });
+const end = (iso, holdingId = 'h1', status = 'extracted_unverified', label = 'End date') => ({ factKey: 'end_date', value: { iso }, status, holdingId, sourceIds: [`f-${iso}`], quote: `${label}: ${iso}` });
 const period = (endIso, holdingId = 'h1') => ({ factKey: 'policy_period', value: { startIso: '2024-01-01', endIso }, status: 'user_confirmed', holdingId, sourceIds: [`p-${endIso}`] });
-const endedOf = (facts, holdingIds = ['h1']) => [...endedPolicies({ facts, holdingIds, today: TODAY })].map(([id, entry]) => [id, entry.endIso]);
+const endedOf = (facts, holdingIds = ['h1'], conflicts = []) => [...endedPolicies({ facts, holdingIds, today: TODAY, conflicts, places: new Map(facts.filter(fact => fact.quote).map(fact => [fact.sourceIds[0], { quote: fact.quote }])) })].map(([id, entry]) => [id, entry.endIso]);
 
 test('ended means before today: yesterday is ended, today is not', () => {
   assert.deepEqual(endedOf([end('2026-12-24')]), [['h1', '2026-12-24']]);
@@ -194,4 +194,50 @@ test('the bundle fallback on an ended policy carries the notice', async () => {
   assert.equal(answer.card.verdict, 'depends');
   assert.ok(answer.answer.startsWith(`Depends - check with your insurer. ${NOTICE}`), answer.answer);
   assert.ok(answer.answer.includes('Cataract: a waiting period of 24 months'), answer.answer);
+});
+
+test('an end date is trusted only under a policy period label', () => {
+  const under = label => endedOf([end('2025-05-31', 'h1', 'extracted_unverified', label)]).length;
+  for (const label of ['End Date', 'Policy End Date', 'Risk end date', 'Coverage End Date', 'Policy Expiry Date', 'Policy expires on', 'Cover ends on', 'Policy valid till', 'Policy valid up to', 'Period of insurance to']) assert.equal(under(label), 1, label);
+  for (const label of ['Expiry Date', 'Previous Policy End Date', 'Rider End Date', 'Health Card Expiry Date', 'EMI End Date', 'End date of premium instalment', 'Policy end date (renewal)', 'Date']) assert.equal(under(label), 0, label);
+});
+
+test('a start later than the end, or a conflict on the period readings, leaves the policy out', () => {
+  const start = { factKey: 'start_date', value: { iso: '2026-06-01' }, status: 'extracted_unverified', holdingId: 'h1', sourceIds: ['s'] };
+  assert.deepEqual(endedOf([end('2026-05-31'), start]), []);
+  assert.deepEqual(endedOf([{ ...period('2025-05-31'), value: { startIso: '2026-01-01', endIso: '2025-05-31' } }]), []);
+  for (const factKey of ['end_date', 'policy_period', 'start_date']) assert.deepEqual(endedOf([end('2025-05-31')], ['h1'], [{ factKey, holdingId: 'h1' }]), [], factKey);
+});
+
+// Each schedule below is of a running policy, or does not say it ended: the answer must be what code served before this rule existed.
+const NOT_TRUSTED_SCHEDULES = {
+  'bare Expiry Date': ['Expiry Date: 31/05/2025'],
+  'previous policy label': ['Previous Policy Expiry Date: 31/05/2025'],
+  rider: ['Rider End Date: 30/11/2026'],
+  'health card': ['Health Card Expiry Date: 30/11/2026'],
+  EMI: ['EMI End Date: 30/11/2026'],
+  'start later than end': ['End Date: 31/05/2026', { iso: '2026-06-01', quote: 'Risk Start Date: 01/06/2026' }],
+};
+for (const [name, [quote, start]] of Object.entries(NOT_TRUSTED_SCHEDULES)) {
+  test(`${name}: the answer is served as for a running policy`, async () => {
+    const [day, month, year] = quote.slice(-10).split('/');
+    const facts = [MATERNITY, ...(start ? [printed('start_date', { iso: start.iso }, start.quote, 1)] : [])];
+    const answer = await served('Is maternity covered?', { period: printed('end_date', { iso: `${year}-${month}-${day}` }, quote, 1), facts });
+    assert.equal(answer.card.verdict, 'covered');
+    assert.equal(answer.answer, 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.');
+  });
+}
+
+test('a period in conflict is not read as ended', async () => {
+  const tree = await loadTree(process.cwd());
+  const ownFacts = [printed('end_date', { iso: '2026-05-31' }, 'End Date: 31/05/2026', 1), MATERNITY, { ...PERIOD_OVER, status: 'conflicting' }];
+  const { answer } = await tree.createChat({ pages: [{ pageNumber: 7, text: 'Maternity is described in this plan.' }], ownFacts }).ask('Is maternity covered?');
+  // The text served before this rule existed (the conflict itself already gives Depends).
+  assert.equal(answer.answer, 'Depends - check with your insurer. Your policy schedule lists maternity as covered. Read from your policy schedule, not yet confirmed by you.');
+});
+
+test('a printed Policy expiry date in the past counts', async () => {
+  const answer = await served('Is maternity covered?', { period: printed('end_date', { iso: '2025-05-31' }, 'Policy expiry date: 31/05/2025', 1) });
+  assert.equal(answer.card.verdict, 'depends');
+  assert.ok(answer.answer.includes(NOTICE), answer.answer);
 });

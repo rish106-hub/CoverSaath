@@ -1622,7 +1622,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                     return buildClaimRouteScenario({ holdingIds: earlyContext.holdingIds, facts: earlyContext.facts, places: earlyContext.places, conflicts: earlyContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
                   })() : null;
                 // Only the covers in the route (its labels) can stop it: an ended policy the route left out says nothing about a running one.
-                const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: [...loaded.labels.keys()], today: clock().toISOString().slice(0, 10) }) : new Map();
+                const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: [...loaded.labels.keys()], today: clock().toISOString().slice(0, 10), places: earlyContext.places, conflicts: earlyContext.conflicts }) : new Map();
                 if (routeEnded.size > 0) {
                   // #844 E5: no route is computed and no card is built from a policy that has ended, so no amount and no claim order is shown.
                   endedRoute = [...routeEnded];
@@ -1788,7 +1788,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const memoryChoices = settled.choices;
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
             // #844: from the context this turn answers from, so a question narrowed to a running policy is not touched by another that ended.
-            const ended = endedPolicies({ facts: context.facts, holdingIds: context.holdingIds, today: clock().toISOString().slice(0, 10) });
+            const ended = endedPolicies({ facts: context.facts, holdingIds: context.holdingIds, today: clock().toISOString().slice(0, 10), places: context.places, conflicts: context.conflicts });
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             // S5a: which decline (if any) produced holdingLines, stored on the assistant turn. Memory, identity and history branches are answers, so they leave it null.

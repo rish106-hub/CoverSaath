@@ -1,6 +1,7 @@
 // Ended policy (#844): which holdings in scope have a printed policy period that is over on the turn's date, and the words the person is shown.
 // It exists because no holding status records an ended policy: the printed end date is the only signal, and code must not give a firm Yes past it.
-// Pure: the caller supplies `today` as YYYY-MM-DD.
+// An end date is believed only when the reading is clearly this policy's own period (#844 R1): a schedule also prints dates of earlier
+// policies, instalments and cards. Pure: the caller supplies `today` as YYYY-MM-DD.
 
 const SERVED_STATUSES = new Set(['extracted_unverified', 'reviewed_reference', 'user_confirmed']);
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -9,23 +10,44 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const isCalendarDate = iso => typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso)
   && !Number.isNaN(Date.parse(iso)) && new Date(Date.parse(iso)).toISOString().slice(0, 10) === iso;
 
-const printedEnd = fact => (fact.factKey === 'end_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.endIso : null);
+// The words that make a printed `end_date` row trusted. `opening` must start the quote; `never` anywhere in it cancels, because the row then
+// names another date (an earlier policy, an instalment, a card). A bare "Expiry Date" is left out on purpose.
+const END_DATE_LABEL_WORDS = Object.freeze({
+  opening: /^(?:(?:(?:policy|cover|coverage|insurance|risk) )?end date|policy expiry date|policy expires on|cover ends on|policy valid (?:till|upto|up to|until)|period of insurance to)\b/i,
+  never: /\b(?:previous|prior|last|expiring|old|rider|card|emi|instalment|premium|due|proposal|quotation|renewal)\b/i,
+});
+// Document text is read only up to this length.
+const QUOTE_READ_LIMIT = 200;
+const PERIOD_KEYS = new Set(['end_date', 'policy_period', 'start_date']);
+
+function trustedEnd(fact, places) {
+  if (fact.factKey === 'policy_period') return fact.value?.startIso <= fact.value?.endIso ? fact.value.endIso : null;
+  if (fact.factKey !== 'end_date') return null;
+  const quote = String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).normalize('NFKC').replace(/\s+/g, ' ').trim();
+  return END_DATE_LABEL_WORDS.opening.test(quote) && !END_DATE_LABEL_WORDS.never.test(quote) ? fact.value?.iso : null;
+}
+
+const startOf = fact => (fact.factKey === 'start_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.startIso : null);
 
 /**
- * Map<holdingId, { endIso, fact }> of the holdings whose latest readable end date is before `today`. The latest of several dates counts, so a
- * renewal reading keeps a policy running. An end date equal to today, missing or unreadable leaves the holding out.
+ * Map<holdingId, { endIso, fact }> of the holdings whose latest trusted end date is before `today`. The latest of several dates counts, so a
+ * renewal reading keeps a policy running. A holding is left out when its end date is today or later, missing, unreadable or untrusted, when a
+ * start date of it is later than that end, or when its period readings are in open conflict.
  */
-export function endedPolicies({ facts = [], holdingIds = [], today }) {
+export function endedPolicies({ facts = [], holdingIds = [], today, places = new Map(), conflicts = [] }) {
+  // A fact or conflict with no holding can only belong to a policy when the turn has exactly one.
+  const holdingOf = item => item.holdingId ?? (holdingIds.length === 1 ? holdingIds[0] : null);
+  const disputed = new Set(conflicts.filter(item => PERIOD_KEYS.has(item.factKey)).map(holdingOf));
+  const served = facts.filter(fact => SERVED_STATUSES.has(fact.status));
   const latest = new Map();
-  for (const fact of facts) {
-    const endIso = printedEnd(fact);
-    if (!SERVED_STATUSES.has(fact.status) || !isCalendarDate(endIso)) continue;
-    // A fact with no holding can only belong to a policy when the turn has exactly one.
-    const holdingId = fact.holdingId ?? (holdingIds.length === 1 ? holdingIds[0] : null);
-    if (!holdingIds.includes(holdingId) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
+  for (const fact of served) {
+    const endIso = trustedEnd(fact, places);
+    const holdingId = holdingOf(fact);
+    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
     latest.set(holdingId, { endIso, fact });
   }
-  return new Map([...latest].filter(([, entry]) => entry.endIso < today));
+  const startsAfter = (holdingId, endIso) => served.some(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact)) && startOf(fact) > endIso);
+  return new Map([...latest].filter(([holdingId, entry]) => entry.endIso < today && !startsAfter(holdingId, entry.endIso)));
 }
 
 /** The end dates and their facts in the shape a rule result carries them, so the answer guard can ground the printed date. */
