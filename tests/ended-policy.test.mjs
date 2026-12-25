@@ -163,12 +163,6 @@ test('an ended policy the claim route leaves out does not stop the route', async
   assert.equal(left.card.verdict, running.card.verdict);
 });
 
-test('claim route: a questions card stays when one policy runs, with the ended one named in front', async () => {
-  const claimRouteInputs = { async load() { return { kind: 'needs_answers', missing: [], labels: new Map([['h-old', 'Policy A'], ['h-new', 'Policy B']]) }; } };
-  const answer = await served(ROUTE_ASK, { env: { ...ENV, CHAT_CLAIM_ROUTE_ENABLED: 'true' }, claimRouteInputs, holdingIds: ['h-old', 'h-new'], factsByHolding: { 'h-old': [PERIOD_OVER], 'h-new': [PERIOD_RUNNING] } });
-  assert.ok(answer.answer.startsWith(`Policy A: ${NOTICE}\nI need a few answers`), answer.answer);
-});
-
 // The family fixture's own period is replaced, so the household is over on the family clock whatever dates the fixture carries.
 const FAMILY_OVER = { env: ENV, pedFamily: true, pedDropFacts: ['policy_period'], ownFacts: [printed('end_date', { iso: '2026-03-31' }, 'End date: 31/03/2026', 1)] };
 
@@ -246,31 +240,59 @@ test('a printed Policy expiry date in the past counts', async () => {
   assert.ok(answer.answer.includes(NOTICE), answer.answer);
 });
 
-// Scenario S1 routes the claim to cover c1 and has c2 beside it.
-function routedToFirst() {
-  const { expected: _expected, ...scenario } = SCENARIOS.find(row => row.id === 'S1');
+// The claims-expert scenarios, each with two covers: c1 is "Policy A", c2 is "Policy B".
+function scenarioRoute(id) {
+  const { expected: _expected, ...scenario } = SCENARIOS.find(row => row.id === id);
   const labels = new Map([['c1', 'Policy A'], ['c2', 'Policy B']]);
   const claimRouteInputs = { async load() { return { kind: 'scenario', scenario, asOf: AS_OF, wording: [], labels, exclusionsRead: false }; } };
   return { env: { ...ENV, CHAT_CLAIM_ROUTE_ENABLED: 'true' }, claimRouteInputs, holdingIds: ['c1', 'c2'] };
 }
 const covers = (first, second) => ({ factsByHolding: { c1: [first], c2: [second] } });
 
-test('claim route: with the other policy ended, the card is unchanged after the notice', async () => {
-  const running = await served(ROUTE_ASK, { ...routedToFirst(), ...covers(PERIOD_RUNNING, PERIOD_RUNNING) });
-  const answer = await served(ROUTE_ASK, { ...routedToFirst(), ...covers(PERIOD_RUNNING, PERIOD_OVER) });
-  assert.equal(answer.answer, `Policy B: ${NOTICE}\n${running.answer}`);
-  assert.equal(answer.card.verdict, running.card.verdict);
-  assert.ok(answer.answer.includes('Policy A'), answer.answer);
+// S1 and S7 are the review's cases: S7 offered the ended Policy B as the other option. Each also runs with the first cover ended.
+for (const [id, endedName, runningName, periods] of [['S1', 'Policy B', 'Policy A', [PERIOD_RUNNING, PERIOD_OVER]], ['S7', 'Policy B', 'Policy A', [PERIOD_RUNNING, PERIOD_OVER]], ['S1', 'Policy A', 'Policy B', [PERIOD_OVER, PERIOD_RUNNING]]]) {
+  test(`claim route ${id}: ended ${endedName} appears in its notice only, and the route is worked out over ${runningName}`, async () => {
+    const answer = await served(ROUTE_ASK, { ...scenarioRoute(id), ...covers(...periods) });
+    const [notice, ...card] = answer.answer.split('\n');
+    assert.equal(notice, `${endedName}: ${NOTICE}`);
+    // With the first cover ended the scenario pays the bill itself and offers the running cover as the other option.
+    assert.match(card.join('\n'), new RegExp(`claim this on ${runningName}\\.`, 'i'), answer.answer);
+    assert.doesNotMatch(card.join('\n'), new RegExp(`${endedName}|only policy on file`));
+    assert.ok(!JSON.stringify(answer.card).includes(`claim this on ${endedName}`), answer.answer);
+  });
+}
+
+function questionsRoute(missing) {
+  const calls = [];
+  const { expected: _expected, ...scenario } = SCENARIOS.find(row => row.id === 'S1');
+  const claimRouteInputs = { async load({ context }) {
+    calls.push([...context.holdingIds]);
+    if (context.holdingIds.length === 2) return { kind: 'needs_answers', missing, labels: new Map([['h-old', 'Policy A'], ['h-new', 'Policy B']]) };
+    return { kind: 'scenario', scenario: { ...scenario, covers: [{ ...scenario.covers[0], id: 'h-new', terms: [] }] }, asOf: AS_OF, wording: [], labels: new Map([['h-new', 'your personal policy']]), exclusionsRead: false };
+  } };
+  return { calls, options: { env: { ...ENV, CHAT_CLAIM_ROUTE_ENABLED: 'true' }, claimRouteInputs, holdingIds: ['h-old', 'h-new'], factsByHolding: { 'h-old': [PERIOD_OVER], 'h-new': [PERIOD_RUNNING] } } };
+}
+
+test('claim route questions: those about the ended policy are left out, the rest are asked', async () => {
+  const { calls, options } = questionsRoute([{ key: 'cover_kind', coverId: 'h-old' }, { key: 'cover_kind', coverId: 'h-new' }]);
+  const answer = await served(ROUTE_ASK, options);
+  const [notice, ...card] = answer.answer.split('\n');
+  assert.equal(notice, `Policy A: ${NOTICE}`);
+  assert.equal(card.filter(line => line.startsWith('- ')).length, 1, answer.answer);
+  assert.doesNotMatch(card.join('\n'), /Policy A/);
+  assert.equal(calls.length, 1);
 });
 
-test('claim route: a card that sends the claim to the ended policy is replaced', async () => {
-  const answer = await served(ROUTE_ASK, { ...routedToFirst(), ...covers(PERIOD_OVER, PERIOD_RUNNING) });
-  assert.equal(answer.answer, `Policy A: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
-  assert.equal(answer.card.verdict, 'depends');
+test('claim route questions: with none left, the route is built from the running cover', async () => {
+  const { calls, options } = questionsRoute([{ key: 'cover_kind', coverId: 'h-old' }]);
+  const answer = await served(ROUTE_ASK, options);
+  assert.deepEqual(calls, [['h-old', 'h-new'], ['h-new']]);
+  assert.ok(answer.answer.startsWith(`Policy A: ${NOTICE}\nClaim this on your personal policy.`), answer.answer);
+  assert.doesNotMatch(answer.answer, /only policy on file|need a few answers/);
 });
 
 test('both policies ended: the notice names both, on the claim route and on a cover ask', async () => {
-  const route = await served(ROUTE_ASK, { ...routedToFirst(), ...covers(PERIOD_OVER, PERIOD_OVER) });
+  const route = await served(ROUTE_ASK, { ...scenarioRoute('S1'), ...covers(PERIOD_OVER, PERIOD_OVER) });
   assert.equal(route.answer, `Policy A: ${NOTICE}\nPolicy B: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
   const cover = await served('Is maternity covered?', { holdingIds: ['h-a', 'h-b'], factsByHolding: { 'h-a': [PERIOD_OVER, MATERNITY], 'h-b': [PERIOD_OVER, MATERNITY] } });
   assert.equal(cover.card.verdict, 'depends');

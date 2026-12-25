@@ -1613,46 +1613,59 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 // The composed service passes the claim-route port (claim-route-port.js), which feeds the owner's stored claim answers in. The built-in loader
                 // below (no port) passes no answers, so it always gives the needs-answers card.
                 // No holdings: nothing to route between, so the turn falls through to today's chain.
-                const loaded = earlyContext.holdingIds.length === 0 ? null : claimRouteInputs
-                  ? await claimRouteInputs.load({ householdId, adultId: principal.adultId, message: declineMessage, resolved, members, context: earlyContext })
+                const loadRoute = async routeContext => routeContext.holdingIds.length === 0 ? null : claimRouteInputs
+                  ? await claimRouteInputs.load({ householdId, adultId: principal.adultId, message: declineMessage, resolved, members, context: routeContext })
                   : holdingMemberRepository && getDeclarations ? await (async () => {
                     const memberRows = [];
-                    for (const holdingId of earlyContext.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) memberRows.push(row);
+                    for (const holdingId of routeContext.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) memberRows.push(row);
                     const { declarations: declared } = await getDeclarations().list({ householdId, adultId: principal.adultId });
-                    return buildClaimRouteScenario({ holdingIds: earlyContext.holdingIds, facts: earlyContext.facts, places: earlyContext.places, conflicts: earlyContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
+                    return buildClaimRouteScenario({ holdingIds: routeContext.holdingIds, facts: routeContext.facts, places: routeContext.places, conflicts: routeContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
                   })() : null;
+                const loaded = await loadRoute(earlyContext);
                 // Only the covers in the route (its labels) can stop it: an ended policy the route left out says nothing about a running one.
                 const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: [...loaded.labels.keys()], today: clock().toISOString().slice(0, 10), places: earlyContext.places, conflicts: earlyContext.conflicts }) : new Map();
+                // #844 R2b: with a running and an ended cover, the ended one leaves the route before it is worked out, so no line names it as a place to
+                // claim, another option or a bonus to keep. When every cover ended no route is worked out at all.
+                const allRouteEnded = routeEnded.size > 0 && routeEnded.size === loaded.labels.size;
+                let route = loaded;
+                if (routeEnded.size > 0 && !allRouteEnded) {
+                  const isRunning = item => !routeEnded.has(item.holdingId ?? item.coverId ?? item.id);
+                  if (loaded.kind === 'scenario') route = { ...loaded, scenario: { ...loaded.scenario, covers: loaded.scenario.covers.filter(isRunning) }, wording: loaded.wording.filter(isRunning) };
+                  else if (loaded.kind === 'needs_answers') {
+                    const missing = loaded.missing.filter(isRunning);
+                    // No question left: the loader builds the route from the running covers alone.
+                    route = missing.length > 0 ? { ...loaded, missing }
+                      : await loadRoute({ ...earlyContext, holdingIds: earlyContext.holdingIds.filter(id => !routeEnded.has(id)), facts: earlyContext.facts.filter(isRunning), conflicts: earlyContext.conflicts.filter(isRunning) });
+                  }
+                }
+                // A single-cover card says it is the only policy on file, which is not so beside an ended one.
+                const routeStopped = allRouteEnded || (routeEnded.size > 0 && route?.kind === 'single_cover');
                 if (loaded) {
                   let routeCard;
                   let outcome;
                   let routeState = 'none';
                   let routeCount;
                   let patientId = null;
-                  // The covers the card sends the claim to; empty for a questions card and for a cash or ask-first route.
-                  let claimedIds = [];
-                  if (loaded.kind === 'single_cover') {
-                    claimedIds = [loaded.holdingId];
-                    routeCard = buildSingleCoverCard({ labels: loaded.labels, holdingId: loaded.holdingId });
+                  if (routeStopped) {
+                    routeCard = { lines: [], wording: [] };
+                  } else if (route.kind === 'single_cover') {
+                    routeCard = buildSingleCoverCard({ labels: route.labels, holdingId: route.holdingId });
                     outcome = 'route'; routeState = 'single_cover'; routeCount = 1;
-                  } else if (loaded.kind === 'needs_answers') {
-                    routeCard = buildNeedsAnswersCard({ missing: loaded.missing, labels: loaded.labels });
-                    outcome = 'needs_answers'; routeCount = loaded.missing.length;
+                  } else if (route.kind === 'needs_answers') {
+                    routeCard = buildNeedsAnswersCard({ missing: route.missing, labels: route.labels });
+                    outcome = 'needs_answers'; routeCount = route.missing.length;
                   } else {
-                    const result = routeClaim(loaded.scenario, { asOf: loaded.asOf });
-                    claimedIds = result.route.coverIds;
-                    routeCard = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead, hospital: loaded.hospital ?? null });
+                    const result = routeClaim(route.scenario, { asOf: route.asOf });
+                    routeCard = buildClaimRouteCard({ result, labels: route.labels, wording: route.wording, exclusionsRead: route.exclusionsRead, hospital: route.hospital ?? null });
                     outcome = result.route.kind === 'ask_first' ? 'ask_first' : 'route'; routeState = result.route.kind; routeCount = result.reasons.length;
-                    patientId = loaded.scenario.event?.memberId ?? null;
+                    patientId = route.scenario.event?.memberId ?? null;
                   }
                   const wordingShown = routeCard.wording ?? [];
                   // Fact ids whose quote is in the shown wording: a term ref is `<holdingId>.t<n>`, so the fact is found by its quote text on that holding.
                   const routeFactIds = [...new Set(earlyContext.facts.filter(fact => { const place = earlyContext.places.get(fact.sourceIds[0]); return place?.quote && wordingShown.some(item => item.holdingId === fact.holdingId && item.text === place.quote); }).map(fact => fact.sourceIds[0]))];
-                  // #844 R2: a running policy keeps its card, with a line for each ended one in front. A card that sends the claim to an ended policy, or a
-                  // household whose route holds only ended ones, is replaced: no claim is worked out from a period that is over.
+                  // #844: a line for each ended policy goes in front of the running covers' card; with none running, the stop text stands in its place.
                   endedRoute = [...routeEnded];
                   const endedLines = endedRoute.map(([holdingId, entry]) => ({ id: `ended_policy:${holdingId}`, text: endedPolicySentence({ endIso: entry.endIso, policyName: earlyContext.holdingIds.length > 1 ? loaded.labels.get(holdingId) ?? null : null }) }));
-                  const routeStopped = routeEnded.size > 0 && (routeEnded.size === loaded.labels.size || claimedIds.some(id => routeEnded.has(id)));
                   memoryAnswer = routeStopped ? {
                     intent: 'claim_route', actions: [], contacts: {}, conditions: [], wording: [], codeRuleId: null,
                     lines: [...endedLines, { id: 'ended_policy:no_amount', text: ENDED_NO_AMOUNT_LINE }],
