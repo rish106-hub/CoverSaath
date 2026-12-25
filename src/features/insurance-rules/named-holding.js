@@ -17,6 +17,19 @@ const CANCELLING_CUES = [...ALL_HOLDINGS_CUES, ...NEGATION_CUES].map(normalise);
 const holdsPhrase = (text, phrase) => phrase !== '' && ` ${text} `.includes(` ${phrase} `);
 const normalisedName = value => (typeof value === 'string' ? normalise(value) : '');
 
+// Words that say nothing about which policy is meant. Closed: a brand word ("Optima", "Zentiva") is never added here.
+const GENERIC_PRODUCT_WORDS = new Set(['health', 'care', 'plus', 'shield', 'policy', 'plan', 'insurance', 'cover', 'family', 'floater']);
+// The words of the listed insurer names, read from the pattern sources ("star\\s+health" gives star, health): an insurer word points at an insurer, not at a product.
+const INSURER_WORDS = new Set(NAMED_INSURER_PATTERNS.flatMap(pattern => pattern.split(/\\s[*+]/)));
+
+// #844 T5b: "my Star Health Zentiva policy" names one policy's insurer and another policy's product. A distinctive word of any other held product
+// (not an insurer word, not a word of the named policy's own names, not generic) makes the target doubtful, so the question keeps all holdings.
+function namesAnotherProduct({ question, named, holdingIds, names }) {
+  const ownWords = new Set(`${normalisedName(names.get(named)?.productName)} ${normalisedName(names.get(named)?.insurerName)}`.split(' '));
+  return holdingIds.some(id => id !== named && normalisedName(names.get(id)?.productName).split(' ')
+    .some(word => word !== '' && !INSURER_WORDS.has(word) && !ownWords.has(word) && !GENERIC_PRODUCT_WORDS.has(word) && holdsPhrase(question, word)));
+}
+
 // Topic words a compare question may name. Copied from TOPIC_WORDS in topic-core.js (not exported there); a test locks the copy.
 // 'ped' is the one word added here: "shorter PED waiting" is a compare the household must be able to ask.
 export const COMPARE_TOPIC_WORDS = Object.freeze([
@@ -66,7 +79,9 @@ export function namedHolding({ message, holdingIds, names }) {
     if (holders.length === 0) return null;
     for (const id of holders) hits.add(id);
   }
-  return hits.size === 1 ? [...hits][0] : null;
+  if (hits.size !== 1) return null;
+  const [named] = hits;
+  return namesAnotherProduct({ question, named, holdingIds, names }) ? null : named;
 }
 
 // A8: held-aware insurer check for compare questions. A compare that names an insurer the household does not hold is declined like today's

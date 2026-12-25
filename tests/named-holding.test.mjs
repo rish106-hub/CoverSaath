@@ -39,6 +39,24 @@ for (const [title, message, expected] of ROWS) {
   });
 }
 
+// #844 T5b: an insurer of one policy next to a product word of another is doubtful, so nothing is narrowed.
+const OPTIMA = { productName: 'Optima Secure', insurerName: 'HDFC ERGO General Insurance Company Limited' };
+const STAR_OPTIMA = { productName: 'Star Optima Health Plus', insurerName: 'Care Health Insurance Limited' };
+const MIXED_ROWS = [
+  ['another policy\'s product word next to the named insurer', 'Is maternity covered in my Star Health Zentiva policy?', undefined, null],
+  ['the same in Hinglish', 'Star Health wali Zentiva policy mein delivery cover hai kya?', undefined, null],
+  ['another policy\'s product word next to the named product', 'Is Morvane Health Plus the Zentiva one?', undefined, null],
+  ['a generic word of the other product keeps the narrowing', 'Is day care covered by my Star Health policy?', undefined, 'hold-b'],
+  ['the generic words shield, plan and cover keep the narrowing', 'Does the Star Health plan cover and shield my family?', undefined, 'hold-b'],
+  ['a part of the other product word inside a longer word keeps the narrowing', 'Is Zentivacare in my Star Health policy?', undefined, 'hold-b'],
+  ['a word both products share does not block', 'Does Optima Secure cover knee surgery?', new Map([['hold-a', OPTIMA], ['hold-b', STAR_OPTIMA]]), 'hold-a'],
+  ['a product word that is an insurer word does not block', 'Is the star rating in my HDFC ERGO policy?', new Map([['hold-a', OPTIMA], ['hold-b', STAR_OPTIMA]]), 'hold-a'],
+  ['the other product\'s own word blocks', 'Does my Care Health Secure plan cover cataract?', new Map([['hold-a', OPTIMA], ['hold-b', STAR_OPTIMA]]), null],
+];
+for (const [title, message, names, expected] of MIXED_ROWS) {
+  test(`narrowing with a mixed name: ${title}`, () => assert.equal(names ? resolve(message, names) : resolve(message), expected));
+}
+
 test('stays open when two holdings share the named insurer', () => {
   const names = new Map([['hold-a', { ...STAR, productName: 'Zentiva Care Shield' }], ['hold-b', STAR]]);
   assert.equal(resolve('Star Health policy me co-pay hai kya?', names), null);
