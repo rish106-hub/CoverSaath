@@ -657,7 +657,8 @@ test('maternity: the wait is skipped only where neither the patient nor an unmat
     ['patient read, not confirmed', [{ memberId: 'm-asha', state: 'read' }], true],
     ['patient off the policy', [offPolicy], false],
     ['unmatched row off the policy', [{ memberId: null, state: 'not_on_policy' }], false],
-    ['no row', [], false],
+    ['nobody read on the cover', [], true],
+    ['two rows, none for the patient', [{ memberId: 'm-ravi', state: 'confirmed' }, offPolicy], false],
     ['another member only', [{ memberId: 'm-ravi', state: 'confirmed' }], false],
   ]) {
     const input = baseInput();

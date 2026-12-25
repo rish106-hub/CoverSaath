@@ -352,8 +352,8 @@ export function buildClaimRouteScenario({
     const onCover = [...new Set(rows.filter((row) => row.state === 'confirmed' && typeof row.memberId === 'string' && memberIds.includes(row.memberId)).map((row) => row.memberId))];
     // With no wait read the engine would let a maternity claim through on day one, so it is asked, never assumed to be nil. Maternity named
     // next to another treatment still counts. It is skipped only where the patient is not on the cover: an unconfirmed row may still be on it.
-    // An unmatched person (read, not yet linked to a member) may be the patient, so the wait is asked.
-    const mayCoverPatient = patientId === null || rows.some((row) => row.state !== 'not_on_policy'
+    // An unmatched person (read, not yet linked to a member) may be the patient, and a cover with no rows has not had its people read, so both ask.
+    const mayCoverPatient = patientId === null || rows.length === 0 || rows.some((row) => row.state !== 'not_on_policy'
       && (row.memberId === patientId || (row.state === 'read' && row.memberId == null)));
     if (categories.includes('maternity') && maternityMonths === null && mayCoverPatient) {
       need('doc_maternity_wait', holdingId);
