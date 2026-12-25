@@ -2753,8 +2753,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               let turnRules = [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
                 .map(rule => gateFirmRule(rule, { askNegated, memberScopeLost, clauseRule, clauseKind, holdingCount: context.holdingIds.length, policyEnded: restsOnEnded(rule) }));
               let endedNotice = false;
+              // E7: a memory or member answer keeps its words unless the ended policy took a Yes away from it.
+              const memoryYesLowered = (memoryAnswer?.ruleResults ?? []).some(rule => rule.verdict === 'covered' && restsOnEnded(rule));
               // The claim-route and planning answers already carry the notice; a decline and a not-found or unknown answer take none.
-              if (ended.size > 0 && status === 'evidence_found' && declineKind === null && !endedPlan && memoryAnswer?.intent !== 'claim_route') {
+              if (ended.size > 0 && status === 'evidence_found' && declineKind === null && !endedPlan && (memoryAnswer === null || memoryYesLowered)) {
                 const decided = turnRules.find(rule => rule.verdict && rule.verdict !== 'unknown');
                 // E9: a printed "yes" cover line reads as a Yes even where the question drew no verdict rule.
                 const printsYes = !decided && answerSource === 'deterministic' && memoryAnswer === null

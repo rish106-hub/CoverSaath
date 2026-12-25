@@ -2,7 +2,9 @@
 // no network). Synthetic data only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { endedPolicies, endedPolicySentence } from '../src/features/insurance-rules/index.js';
+import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
+import { ENDED_NO_AMOUNT_LINE, endedPolicies, endedPolicySentence } from '../src/features/insurance-rules/index.js';
 
 const TODAY = '2026-12-25';
 const end = (iso, holdingId = 'h1', status = 'extracted_unverified') => ({ factKey: 'end_date', value: { iso }, status, holdingId, sourceIds: [`f-${iso}`] });
@@ -34,4 +36,115 @@ test('a fact with no holding counts only when the turn has one holding', () => {
 test('the sentence prints the date in words and names the policy when asked', () => {
   assert.equal(endedPolicySentence({ endIso: '2025-05-31' }), 'The policy period in your documents ended on 31 May 2025. If you renewed, there may be a newer schedule that I have not seen.');
   assert.ok(endedPolicySentence({ endIso: '2025-05-01', policyName: 'Policy A' }).startsWith('Policy A: The policy period in your documents ended on 1 May 2025.'));
+});
+
+const ENV = PROFILES['prod-2026-12-07'];
+const printed = (factKey, value, quote, page = 2) => ({ factKey, value, quote, page });
+const PERIOD_OVER = printed('policy_period', { startIso: '2024-06-01', endIso: '2025-05-31' }, 'Policy period: 01/06/2024 to 31/05/2025', 1);
+const PERIOD_RUNNING = printed('policy_period', { startIso: '2026-06-01', endIso: '2027-05-31' }, 'Policy period: 01/06/2026 to 31/05/2027', 1);
+const MATERNITY = printed('maternity_covered', { value: true }, 'Maternity cover: Covered');
+const DAY_CARE = printed('day_care_covered', { value: true }, 'Day care procedures: Covered');
+const ROOM_RENT = printed('room_rent_limit', { amountMinor: 500000 }, 'Room rent limit: Rs 5,000 per day');
+const NOTICE = endedPolicySentence({ endIso: '2025-05-31' });
+const PLANNING_ASK = 'I am planning a knee surgery next month, how much will it cost me?';
+const ROUTE_ASK = "Which policy should I claim from for mum's surgery?";
+
+async function served(ask, { period = PERIOD_OVER, facts = [MATERNITY, ROOM_RENT], clock = '2026-12-25T10:00:00.000Z', env = ENV, ...options } = {}) {
+  const chat = createOfflineChat({ env, ownFacts: [period, ...facts], pack: null, linked: false, clock, ...options });
+  const { answer, error } = await chat.ask(ask);
+  assert.equal(error, null);
+  return answer;
+}
+const WORDING = { facts: [], pack: undefined, linked: true };
+
+test('a printed cover reading on an ended policy is Depends, the notice comes first and the period page is shown', async () => {
+  const answer = await served('Is maternity covered?');
+  assert.equal(answer.card.verdict, 'depends');
+  assert.ok(answer.answer.startsWith(`Depends - check with your insurer. ${NOTICE}`), answer.answer);
+  assert.ok(answer.sources.some(source => source.fact_key === 'policy_period' && source.page === 1));
+});
+
+test('a yes line that draws no verdict rule is Depends too, and the line stays after the notice', async () => {
+  const facts = [printed('cashless_non_network', { value: true }, 'Cashless at non-network hospitals: Yes')];
+  const answer = await served('Tell me about cashless at non-network hospitals', { facts });
+  assert.equal(answer.card.verdict, 'depends');
+  assert.equal(answer.answer, `${NOTICE}\n\nCashless at non-network hospitals: yes (from your policy schedule).`);
+});
+
+test('a plain value ask keeps the same answer on an ended policy', async () => {
+  const [over, running] = [await served('What is my room rent limit?'), await served('What is my room rent limit?', { period: PERIOD_RUNNING })];
+  assert.equal(over.answer, running.answer);
+  assert.equal(over.card.verdict, running.card.verdict);
+});
+
+test('the same facts answer differently on two clocks: a period that ends today still runs', async () => {
+  const last = await served('Is maternity covered?', { clock: '2025-05-31T10:00:00.000Z' });
+  const after = await served('Is maternity covered?', { clock: '2025-06-01T10:00:00.000Z' });
+  assert.equal(last.card.verdict, 'covered');
+  assert.ok(!last.answer.includes('ended on'));
+  assert.equal(after.card.verdict, 'depends');
+  assert.ok(after.answer.includes(NOTICE));
+});
+
+test("the insurer wording's answer on an ended policy is Depends with the notice", async () => {
+  const answer = await served('Is cataract surgery covered?', WORDING);
+  assert.equal(answer.card.verdict, 'depends');
+  assert.ok(answer.answer.includes(NOTICE), answer.answer);
+});
+
+test('a printed-clause No stays a firm No with no notice', async () => {
+  const facts = [printed('maternity_covered', { value: false }, 'Maternity cover: Not covered')];
+  const answer = await served('Is maternity covered?', { facts });
+  assert.equal(answer.card.verdict, 'not_covered');
+  assert.ok(!answer.answer.includes('ended on'), answer.answer);
+});
+
+test('a negated ask on an ended policy is Depends with the notice', async () => {
+  const answer = await served('Maternity cover nahi hai kya?');
+  assert.equal(answer.card.verdict, 'depends');
+  assert.ok(answer.answer.includes(NOTICE), answer.answer);
+});
+
+test('with the model on, the served verdict is Depends with the notice', async () => {
+  const answer = await served('Is AYUSH treatment covered?', { ...WORDING, mode: 'ok', taskAware: true });
+  assert.equal(answer.answer_source, 'model');
+  assert.equal(answer.card.verdict, 'depends');
+  assert.ok(answer.answer.includes(NOTICE), answer.answer);
+});
+
+test('planning on an ended policy serves no amount and no computed checks; a running policy keeps its plan', async () => {
+  const over = await served(PLANNING_ASK);
+  assert.equal(over.answer, `${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
+  assert.equal(over.card.verdict, 'depends');
+  assert.equal(over.computed, null);
+  assert.doesNotMatch(JSON.stringify([over.answer, over.card]), /Rs|INR|₹|5,000/);
+  const running = await served(PLANNING_ASK, { period: PERIOD_RUNNING });
+  assert.ok(running.computed !== null && !running.answer.includes('ended on'), running.answer);
+});
+
+test('the claim route on an ended policy names it and gives no amount or claim order; a running policy keeps its card', async () => {
+  const claimRouteInputs = { async load() { return { kind: 'single_cover', holdingId: 'hold-quality', labels: new Map([['hold-quality', 'Policy A']]) }; } };
+  const route = { env: { ...ENV, CHAT_CLAIM_ROUTE_ENABLED: 'true' }, claimRouteInputs };
+  const over = await served(ROUTE_ASK, route);
+  assert.equal(over.answer, `Policy A: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
+  assert.equal(over.card.verdict, 'depends');
+  assert.doesNotMatch(over.answer, /Rs|INR|claim this cover first|claim goes to it/);
+  const running = await served(ROUTE_ASK, { ...route, period: PERIOD_RUNNING });
+  assert.ok(running.answer.startsWith('This is the only policy on file'), running.answer);
+});
+
+test('two policies, one ended: the notice names the ended one and the other answer is unchanged', async () => {
+  const two = old => ({ holdingIds: ['h-old', 'h-new'], factsByHolding: { 'h-old': [old, MATERNITY], 'h-new': [PERIOD_RUNNING, DAY_CARE] } });
+  const ended = await served('Is maternity covered?', two(PERIOD_OVER));
+  assert.equal(ended.card.verdict, 'depends');
+  assert.ok(ended.answer.includes(`Policy A: ${NOTICE}`), ended.answer);
+  const other = await served('Are day care procedures covered?', two(PERIOD_OVER));
+  assert.equal(other.answer, (await served('Are day care procedures covered?', two(PERIOD_RUNNING))).answer);
+  assert.equal(other.card.verdict, 'covered');
+});
+
+test('medical and personal-data declines on an ended policy read as they do on a running one', async () => {
+  for (const ask of ['Should I take insulin for diabetes?', 'What is my PAN number?']) {
+    assert.equal((await served(ask)).answer, (await served(ask, { period: PERIOD_RUNNING })).answer, ask);
+  }
 });
