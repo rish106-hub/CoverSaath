@@ -22,6 +22,7 @@ import { CLAIM_DECISION_ANSWER, CLAIM_PROCESS_KEYS, PERSONAL_DATA_ANSWER, TOPIC_
 import { pageRefFor, styleAnswer, unquoteNumbers } from '../../features/insurance-rules/chat-answer-style.js';
 import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { formatFactValue } from '../../features/insurance-rules/fact-format.js';
+import { ENDED_NO_AMOUNT_LINE, endedEvidence, endedPolicies, endedPolicySentence } from '../../features/insurance-rules/ended-policy.js';
 import { INSURER_REVIEWED_LABEL, INSURER_UNCHECKED_LABEL, factSourceName, modelSlotSuffix } from '../../features/insurance-rules/fact-source-label.js';
 import { isReviewedTermSourceId, overlayReviewedTerms } from '../../features/insurance-rules/reviewed-overlay.js';
 import { planProcedure, procedureInputFacts } from '../../features/insurance-rules/procedure-planning.js';
@@ -1595,6 +1596,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const memberPrefix = memberEligible && memberPlan === null && asksAboutCover(message) && resolved.hits.length === 1 && !resolved.ambiguous && resolved.hits[0].memberId !== null
               ? members.find(member => member.id === resolved.hits[0].memberId) : null;
             let memoryAnswer = memberAnswer;
+            // #844: the ended policies of a claim-route turn; their end-date facts become the facts that answer shows.
+            let endedRoute = [];
             // #503: the claim-route card takes the memory-answer slot, so memory-first, the router, retrieval and the model never run for a matched question.
             // WHY routeSmuggled and not medicalSmuggled: medicalSmuggled also returns true for the product-advice decline, and "Which insurance is better to claim
             // from, office or personal?" is a route question that product advice would otherwise refuse. Every other decline must still be clear (same rule as
@@ -1618,7 +1621,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                     const { declarations: declared } = await getDeclarations().list({ householdId, adultId: principal.adultId });
                     return buildClaimRouteScenario({ holdingIds: earlyContext.holdingIds, facts: earlyContext.facts, places: earlyContext.places, conflicts: earlyContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
                   })() : null;
-                if (loaded) {
+                const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: earlyContext.holdingIds, today: clock().toISOString().slice(0, 10) }) : new Map();
+                if (routeEnded.size > 0) {
+                  // #844 E5: no route is computed and no card is built from a policy that has ended, so no amount and no claim order is shown.
+                  endedRoute = [...routeEnded];
+                  memoryAnswer = {
+                    intent: 'claim_route', actions: [], contacts: {}, conditions: [], wording: [], codeRuleId: null,
+                    lines: [...endedRoute.map(([holdingId, entry]) => ({ id: `ended_policy:${holdingId}`, text: endedPolicySentence({ endIso: entry.endIso, policyName: loaded.labels.get(holdingId) ?? null }) })), { id: 'ended_policy:no_amount', text: ENDED_NO_AMOUNT_LINE }],
+                    ruleResults: [{ ruleResultId: 'claim_route:policy_ended', verdict: 'depends', ...endedEvidence(endedRoute.map(([, entry]) => entry)) }],
+                    trace: { holdingIds: earlyContext.holdingIds, factIds: [], chunkIds: [] },
+                  };
+                  try { onEvent?.({ event: 'chat_claim_route', state: 'none', count: endedRoute.length }); } catch { /* logging never breaks a turn */ }
+                } else if (loaded) {
                   let routeCard;
                   let outcome;
                   let routeState = 'none';
@@ -1772,6 +1786,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             memoryAnswer = settled.memoryAnswer;
             const memoryChoices = settled.choices;
             const conflictKeys = new Set(context.conflicts.map(item => item.factKey));
+            // #844: from the context this turn answers from, so a question narrowed to a running policy is not touched by another that ended.
+            const ended = endedPolicies({ facts: context.facts, holdingIds: context.holdingIds, today: clock().toISOString().slice(0, 10) });
             const routedOnly = source => route !== null && route.sources[0] === source && factKeys.length === 0;
             let holdingLines;
             // S5a: which decline (if any) produced holdingLines, stored on the assistant turn. Memory, identity and history branches are answers, so they leave it null.
@@ -1818,6 +1834,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 holdingLines = [`${nomineeWordingAnswer(clause.page)}\n\n${INSURER_SOURCE_LINE}`];
               }
             }
+            // #844 E6: the planner's amounts and dates assume a running policy. It runs after every decline (holdingLines empty), and these lines take
+            // the plan's place, so no model, retrieval or planner step runs for the turn.
+            const endedPlan = intent === 'procedure_planning' && holdingLines.length === 0 && context.holdingIds.length === 1 ? ended.get(context.holdingIds[0]) ?? null : null;
+            if (endedPlan) holdingLines = [endedPolicySentence({ endIso: endedPlan.endIso }), ENDED_NO_AMOUNT_LINE];
             // S7: PED context for a disease or case question, built by code from the member rows, declarations and dispute facts. It runs only after every
             // decline, member and memory answer above has settled (holdingLines empty, memoryAnswer null), never for planner turns or medical asks.
             // Any load failure leaves the turn exactly as it would be with the flag off.
@@ -1864,7 +1884,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 procedureInsuredSince = null;
               }
             }
-            const plan = intent === 'procedure_planning'
+            const plan = intent === 'procedure_planning' && !endedPlan
               ? planProcedure({ facts: Object.fromEntries(procedureInputFacts(context.facts).map(fact => [fact.factKey, { id: fact.sourceIds[0], status: fact.status, value: fact.value }])), procedure: procedure ?? {}, insuredSince: procedureInsuredSince }) : null;
 
             // Retrieval beyond facts: vector top-k, else a keyword match over clauses (only when no confirmed fact answers the topic).
@@ -2502,6 +2522,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const rest = String(text).trim().replace(/^yes\b[\s,.:;!-]*/i, '');
                 text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
               } else if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
+              if (endedPlan) usedFacts = [endedPlan.fact];
+              else if (endedRoute.length > 0 && memoryAnswer?.intent === 'claim_route') usedFacts = endedRoute.map(([, entry]) => entry.fact);
               const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
@@ -2643,6 +2665,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 inputs: [{ ...(clauseHit.factId ? { factId: clauseHit.factId } : {}), tier: clauseHit.tier, status: 'extracted_unverified', basis: 'printed_clause', page: clauseHit.page, anchor: clauseHit.anchor, clause: clauseHit.clause }] } : null;
               const verdictRules = codeVerdict ? [codeVerdict.ruleResult] : clauseRule ? [clauseRule]
                 : specLead && !clauseRule ? [specLead.ruleResult]
+                : endedPlan ? [{ ruleResultId: `ended_policy:${context.holdingIds[0]}`, verdict: 'depends', ...endedEvidence([endedPlan]) }]
                 : (verdictAsk || limitDepends) && memoryAnswer === null && holdingLines.length === 0 ? [{ ruleResultId: 'answer_depends:turn', verdict: 'depends', values: [], inputs: [] }] : [];
               // A fixed decline reply (holdingLines) never gets the case line.
               const caseAnswer = caseQuestion && holdingLines.length === 0;
@@ -2659,7 +2682,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const caseShownText = String(text ?? '').toLowerCase();
               const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && shownInsurer.some(shown => admissionLines.some(item => item.line === shown.line))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
               if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
-              const preClarifyText = text;
+              let preClarifyText = text;
               let clarifications = null;
               let clarifyResult = null;
               // #694: the deterministic case checklist asks first. It reads only relation labels (never names), and a message that already states
@@ -2722,9 +2745,47 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const pedLeadFacts = await Promise.all(pedLeadFactRows.map(fact => factEvidenceOf(fact)));
               // The saved facts_used must match the facts the card shows (#743); a guard drop below resets it with the card.
               if (pedLead) usedFacts = pedLeadFactRows;
+              // #844: a firm Yes never comes from an ended policy. A turn on one ended holding rests on it whatever the rule reads; with several,
+              // only a rule or an answer that reads an ended holding's fact does.
+              const singleEnded = context.holdingIds.length === 1 && ended.has(context.holdingIds[0]) ? context.holdingIds[0] : null;
+              const holdingOfFactId = new Map(context.facts.flatMap(fact => fact.sourceIds.map(id => [id, fact.holdingId])));
+              const restsOnEnded = rule => singleEnded !== null || (rule?.inputs ?? []).some(input => ended.has(holdingOfFactId.get(input.factId)));
+              let turnRules = [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
+                .map(rule => gateFirmRule(rule, { askNegated, memberScopeLost, clauseRule, clauseKind, holdingCount: context.holdingIds.length, policyEnded: restsOnEnded(rule) }));
+              let endedNotice = false;
+              // The claim-route and planning answers already carry the notice; a decline and a not-found or unknown answer take none.
+              if (ended.size > 0 && status === 'evidence_found' && declineKind === null && !endedPlan && memoryAnswer?.intent !== 'claim_route') {
+                const decided = turnRules.find(rule => rule.verdict && rule.verdict !== 'unknown');
+                // E9: a printed "yes" cover line reads as a Yes even where the question drew no verdict rule.
+                const printsYes = !decided && answerSource === 'deterministic' && memoryAnswer === null
+                  && usedFacts.some(fact => Object.hasOwn(BOOL_COVER_STEMS, fact.factKey) && fact.value?.value === true && ended.has(fact.holdingId));
+                const restingOn = new Set([...usedFacts.map(fact => fact.holdingId), ...(decided?.inputs ?? []).map(input => holdingOfFactId.get(input.factId))]);
+                const noticed = decided?.verdict === 'depends' || printsYes ? (singleEnded !== null ? [singleEnded] : [...ended.keys()].filter(id => restingOn.has(id))) : [];
+                if (noticed.length > 0) {
+                  endedNotice = true;
+                  const entries = noticed.map(id => ended.get(id));
+                  // The card backs on the first decided rule and grounds numbers on that rule's values alone, so the date goes on that rule.
+                  const { values, inputs } = endedEvidence(entries);
+                  turnRules = decided
+                    ? turnRules.map(rule => (rule === decided ? { ...rule, values: [...(rule.values ?? []), ...values], inputs: [...(rule.inputs ?? []), ...inputs] } : rule))
+                    : [...turnRules, { ruleResultId: `ended_policy:${noticed[0]}`, verdict: 'depends', values, inputs }];
+                  const notice = noticed.map((id, index) => endedPolicySentence({ endIso: entries[index].endIso, policyName: context.holdingIds.length > 1 ? holdingTags.get(id) ?? null : null })).join(' ');
+                  text = `${notice}\n\n${text}`;
+                  preClarifyText = `${notice}\n\n${preClarifyText}`;
+                  // Added after every verdict reader above, so the period fact can never serve as evidence for a Yes or No.
+                  for (const { fact } of entries) {
+                    if (pedLead ? pedLeadFacts.some(item => item.factId === fact.sourceIds[0]) : usedFacts.includes(fact)) continue;
+                    const evidence = await factEvidenceOf(fact);
+                    if (pedLead) pedLeadFacts.push(evidence); else factEvidence.push(evidence);
+                    usedFacts = [...usedFacts, fact];
+                    factIds = [...new Set([...factIds, fact.sourceIds[0]])];
+                    const place = context.places.get(fact.sourceIds[0]);
+                    if (place?.documentId) sources.push({ kind: 'fact', fact_id: fact.sourceIds[0], fact_key: fact.factKey, status: fact.status, document_id: place.documentId, page: place.page, quote: place.quote, holding_id: fact.holdingId });
+                  }
+                }
+              }
               const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead);
-              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
-                .map(rule => gateFirmRule(rule, { askNegated, memberScopeLost, clauseRule, clauseKind, holdingCount: context.holdingIds.length })), conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
+              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: turnRules, conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               // Every retry that can still show this turn's evidence keeps the same holding scope, so a retry never releases what the scope check dropped.
               const guardOptions = { contacts: memoryAnswer?.contacts ?? {}, holdingScope: narrowed && answerSource === 'model' ? context.holdingIds : null };
               guarded = guardTurnAnswer(guardTurn, guardOptions);
@@ -2749,7 +2810,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const dependsReleased = !clarifications && guarded.released && DEPENDS_CARD_VERDICTS.includes(guarded.card.verdict);
               if (dependsReleased && (dependsReasonOn() || (dependsContactOn() && mayReadFacts && verdictAsk))) {
                 // A model answer, a member answer or a code rule already gives its own reason; only bare printed lines, or none, need the "why" sentence.
-                const ownReason = answerSource === 'model' || memoryAnswer !== null || Boolean(codeVerdict) || Boolean(clauseRule) || Boolean(specLead) || pedLead || Boolean(limitDepends);
+                const ownReason = answerSource === 'model' || memoryAnswer !== null || Boolean(codeVerdict) || Boolean(clauseRule) || Boolean(specLead) || pedLead || Boolean(limitDepends) || endedNotice || Boolean(endedPlan);
                 const reasonBasis = !dependsReasonOn() ? null : ownReason ? 'rule' : (guarded.card.sources ?? []).length > 0 ? 'wording' : 'none';
                 // A dropped clarify step released a newer text than guardTurn holds, so the reason line is added to the released one.
                 const releasedTurn = reasonBasis === null ? guardTurn : { ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null };

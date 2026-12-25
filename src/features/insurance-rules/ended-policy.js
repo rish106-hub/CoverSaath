@@ -28,6 +28,11 @@ export function endedPolicies({ facts = [], holdingIds = [], today }) {
   return new Map([...latest].filter(([, entry]) => entry.endIso < today));
 }
 
+/** The end dates and their facts in the shape a rule result carries them, so the answer guard can ground the printed date. */
+export function endedEvidence(entries) {
+  return { values: entries.map(entry => ({ kind: 'date', iso: entry.endIso })), inputs: entries.map(entry => ({ factId: entry.fact.sourceIds[0], tier: entry.fact.sourceTier, status: entry.fact.status })) };
+}
+
 /** FOR LEGAL REVIEW. The notice for one ended policy; `policyName` is given when the answer has to say which policy. */
 export function endedPolicySentence({ endIso, policyName = null }) {
   const [year, month, day] = endIso.split('-').map(Number);
