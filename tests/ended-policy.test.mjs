@@ -383,3 +383,26 @@ test('model arm: a plain value ask with no yes lead reads as it does on a runnin
     assert.equal(over.card.verdict, running.card.verdict, ask);
   }
 });
+
+test('a bare "End Date" beside a known start must close a whole term of one to three years', () => {
+  const from = startIso => ({ factKey: 'start_date', value: { iso: startIso }, status: 'extracted_unverified', holdingId: 'h1', sourceIds: ['s'] });
+  for (const startIso of ['2024-06-01', '2023-06-01', '2022-06-01', '2024-05-30', '2024-05-31']) assert.equal(endedOf([end('2025-05-31'), from(startIso)]).length, 1, startIso);
+  for (const startIso of ['2024-12-01', '2024-05-29', '2024-06-03', '2021-06-01']) assert.deepEqual(endedOf([end('2025-05-31'), from(startIso)]), [], startIso);
+  assert.equal(endedOf([end('2025-05-31')]).length, 1, 'no start read');
+  assert.equal(endedOf([end('2025-05-31', 'h1', 'extracted_unverified', 'Policy End Date'), from('2024-12-01')]).length, 1, 'the label names the policy');
+});
+
+for (const [name, iso, printedAs] of [['rider', '2026-11-30', '30/11/2026'], ['health card', '2026-10-15', '15/10/2026'], ['EMI', '2026-12-05', '05/12/2026']]) {
+  test(`a bare ${name} "End Date" on a policy with a known start is served as for a running policy`, async () => {
+    const facts = [MATERNITY, printed('start_date', { iso: '2026-06-01' }, 'Risk Start Date: 01/06/2026', 1)];
+    const answer = await served('Is maternity covered?', { period: printed('end_date', { iso }, `End Date: ${printedAs}`, 1), facts });
+    assert.equal(answer.answer, 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.');
+  });
+}
+
+test('a bare "End Date" that closes a year from the start still counts', async () => {
+  const facts = [MATERNITY, printed('start_date', { iso: '2024-06-01' }, 'Risk Start Date: 01/06/2024', 1)];
+  const answer = await served('Is maternity covered?', { period: printed('end_date', { iso: '2025-05-31' }, 'End Date: 31/05/2025', 1), facts });
+  assert.equal(answer.card.verdict, 'depends');
+  assert.ok(answer.answer.includes(NOTICE), answer.answer);
+});

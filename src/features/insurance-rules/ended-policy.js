@@ -19,6 +19,16 @@ const END_DATE_LABEL_WORDS = Object.freeze({
 // Document text is read only up to this length.
 const QUOTE_READ_LIMIT = 200;
 const PERIOD_KEYS = new Set(['end_date', 'policy_period', 'start_date']);
+// A row that opens "End Date" names no policy, cover or insurance, so a rider, card or instalment block prints the same words.
+const BARE_END_DATE = /^end date\b/i;
+const DAY_MS = 86_400_000;
+
+// A health policy runs one, two or three years; the end is the anniversary of the start or a day either side of it.
+const isWholeTerm = (startIso, endIso) => [1, 2, 3].some(years => {
+  const anniversary = new Date(Date.parse(startIso));
+  anniversary.setUTCFullYear(anniversary.getUTCFullYear() + years);
+  return Math.abs(Date.parse(endIso) - anniversary.getTime()) <= DAY_MS;
+});
 
 function trustedEnd(fact, places) {
   if (fact.factKey === 'policy_period') return fact.value?.startIso <= fact.value?.endIso ? fact.value.endIso : null;
@@ -26,6 +36,8 @@ function trustedEnd(fact, places) {
   const quote = String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).normalize('NFKC').replace(/\s+/g, ' ').trim();
   return END_DATE_LABEL_WORDS.opening.test(quote) && !END_DATE_LABEL_WORDS.never.test(quote) ? fact.value?.iso : null;
 }
+
+const isBareEndRow = (fact, places) => fact.factKey === 'end_date' && BARE_END_DATE.test(String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).trim().replace(/\s+/g, ' '));
 
 const startOf = fact => (fact.factKey === 'start_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.startIso : null);
 
@@ -39,14 +51,21 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
   const holdingOf = item => item.holdingId ?? (holdingIds.length === 1 ? holdingIds[0] : null);
   const disputed = new Set(conflicts.filter(item => PERIOD_KEYS.has(item.factKey)).map(holdingOf));
   const served = facts.filter(fact => SERVED_STATUSES.has(fact.status));
+  const startsOf = holdingId => served.filter(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact))).map(startOf);
+  // With a start read, a bare "End Date" must close a whole policy term, so a rider, card or instalment date inside the term is not believed.
+  // Still open: no start date is read and the only end date stored belongs to another item, and an item that itself runs a whole term.
+  const believable = (fact, holdingId, endIso) => {
+    const starts = isBareEndRow(fact, places) ? startsOf(holdingId) : [];
+    return starts.length === 0 || starts.some(startIso => isWholeTerm(startIso, endIso));
+  };
   const latest = new Map();
   for (const fact of served) {
     const endIso = trustedEnd(fact, places);
     const holdingId = holdingOf(fact);
-    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
+    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || !believable(fact, holdingId, endIso) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
     latest.set(holdingId, { endIso, fact });
   }
-  const startsAfter = (holdingId, endIso) => served.some(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact)) && startOf(fact) > endIso);
+  const startsAfter = (holdingId, endIso) => startsOf(holdingId).some(startIso => startIso > endIso);
   return new Map([...latest].filter(([holdingId, entry]) => entry.endIso < today && !startsAfter(holdingId, entry.endIso)));
 }
 
