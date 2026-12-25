@@ -6,7 +6,9 @@ import { eraseMemoryForConsentGrant } from '../src/backend/repositories/memory-e
 import { HoldingMemberRepository } from '../src/backend/repositories/holding-member-repository.js';
 import { NetworkHospitalRepository } from '../src/backend/repositories/network-hospital-repository.js';
 import { ReviewedTermsRepository } from '../src/backend/repositories/reviewed-terms-repository.js';
+import { ReferenceCacheRepository } from '../src/backend/repositories/reference-cache-repository.js';
 import { createClaimInputsService, hospitalRefsOf } from '../src/backend/services/claim-inputs-service.js';
+import { packCacheKey } from '../src/backend/services/reference-data-port.js';
 import { SETUP_CONSENT_REQUEST } from '../src/contracts/holding-setup.js';
 import { CLAIM_CATALOGUE_VERSION } from '../src/features/question-planner/index.js';
 
@@ -259,6 +261,9 @@ test('with REVIEWED_TERMS_ENABLED on and a matching link a reviewed waiting_ped 
         import_batch: 'synthetic-batch', superseded_at: null, created_at: NOW,
       }], batch: 'synthetic-batch',
     });
+    // #839: a reviewed term is used only when its document is in the linked wording pack.
+    const linkPack = sha => new ReferenceCacheRepository(w.db).put({ key: packCacheKey('pages', 'ver_x'), body: { version: { versionId: 'ver_x' }, documents: [{ sha256: sha }] }, signature: 'synthetic-signature' });
+    await linkPack(hex('a'));
     await w.tap('claim.used_this_year', ['no']);
     await w.record(true);
     const out = await w.scenarioFor();
@@ -268,6 +273,14 @@ test('with REVIEWED_TERMS_ENABLED on and a matching link a reviewed waiting_ped 
     assert.equal(out.scenario.covers[0].terms.some(term => term.topic === 'ped_wait'), expected === 36);
     // A zero that nobody stated is listed as unknown, never passed on as a known wait.
     assert.equal(out.unknown.some(item => item.field === 'pedWaitMonths' && item.reason === 'not_known'), expected === 0);
+    if (flag === 'true' && scopeNote === null) {
+      await linkPack(hex('b'));
+      const otherDocument = await w.scenarioFor();
+      const { createBackendServices } = await import('../src/backend/services/index.js');
+      const flagOffServices = createBackendServices(w.db, { env: { HOLDINGS_ENABLED: 'true', REVIEWED_TERMS_ENABLED: 'false' }, clock: () => new Date(NOW), columnCrypto: w.services.columnCrypto });
+      const flagOff = await w.scenarioFor({}, flagOffServices.claimInputs);
+      assert.deepEqual(otherDocument, flagOff);
+    }
   }
 });
 
@@ -356,4 +369,23 @@ test('a truncated claim-answer read fails closed for scenarioFor and chatAnswers
     await assert.rejects(w.scenarioFor({}, service), truncated);
     await assert.rejects(service.chatAnswersFor({ householdId: w.a.household, principal: w.principal, asOf: '2026-12-07' }), truncated);
   }
+});
+
+test('read caps: chatAnswersFor passes the scoped sub-limits of this household and holding only', opts, async t => {
+  const { a, handle, services, principal, holding } = await world(t);
+  const b = await seedWorld(handle.pool, 'b');
+  await insert(handle.pool, 'consent_grants', { id: 'cr-b', household_id: b.household, subject_adult_id: b.adult, purpose: 'coverage_reconstruction' });
+  const foreign = await services.policyHoldings.create({ householdId: b.household, adultId: b.adult, documentId: b.document, kind: 'group_health', policyId: b.policy });
+  await handle.pool.query("UPDATE policy_holdings SET status = 'ready', kind_source = 'owner' WHERE id = $1", [foreign.id]);
+  const put = (id, owner, holdingId, consent, amountMinor) => insert(handle.pool, 'household_memory_facts', {
+    id, household_id: owner.household, holding_id: holdingId, fact_key: 'sub_limit', scope_key: 'cataract', fact_class: 'product_term', source_tier: 'own_pdf', status: 'extracted_unverified',
+    value_enc: services.columnCrypto.seal('household_memory_facts', 'value_enc', id, JSON.stringify({ value: { amountMinor }, alternatives: [] })),
+    consent_grant_id: consent, source_document_id: owner.document, source_page_id: owner.page,
+  });
+  await put('cap-b', b, foreign.id, 'cr-b', 1111100);
+  assert.equal('scopedSubLimits' in await services.claimInputs.chatAnswersFor({ householdId: a.household, principal, asOf: '2026-12-07' }), false);
+  await put('cap-a', a, holding.id, a.coverageGrant, 4000000);
+  const { scopedSubLimits } = await services.claimInputs.chatAnswersFor({ householdId: a.household, principal, asOf: '2026-12-07' });
+  assert.deepEqual(scopedSubLimits.map(item => [item.holdingId, item.scopeKey, item.value.amountMinor]), [[holding.id, 'cataract', 4000000]]);
+  await assert.rejects(services.claimInputs.chatAnswersFor({ householdId: b.household, principal, asOf: '2026-12-07' }), error => error.statusCode === 404);
 });

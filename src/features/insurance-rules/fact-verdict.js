@@ -220,7 +220,7 @@ const roomLabelHolds = (sticky, text) => {
 };
 // Whole value of a text fact (lower-cased, punctuation stripped) that means "no per-day cap".
 const ACTUALS_FORMS = new Set(['at actuals', 'actuals', 'actual', 'at actual', 'covered at actuals']);
-const NO_CAP_FORMS = new Set([...ACTUALS_FORMS, 'no limit', 'no cap', 'no capping', 'no sub limit', 'any room', 'up to sum insured', 'upto sum insured']);
+export const NO_CAP_FORMS = new Set([...ACTUALS_FORMS, 'no limit', 'no cap', 'no capping', 'no sub limit', 'any room', 'up to sum insured', 'upto sum insured']);
 
 const BOOL_TOPICS = Object.freeze({
   maternity_covered: { topic: 'maternity', stem: BOOL_COVER_STEMS.maternity_covered },
@@ -236,7 +236,7 @@ const WAIT_TOPICS = Object.freeze({
 });
 const DAYS_PER_YEAR = 365;
 
-const normalise = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim();
+export const normalise = text => String(text ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}%]+/gu, ' ').trim();
 const isoOf = (text, ...keys) => keys.map(key => text?.[key]).find(item => typeof item === 'string') ?? null;
 const monthDay = iso => { const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso ?? ''); return match && MONTH_NAMES[+match[2] - 1] ? `${+match[3]} ${MONTH_NAMES[+match[2] - 1]} ${match[1]}` : null; };
 const inr = minor => `INR ${Math.trunc(minor / 100).toLocaleString('en-IN')}${minor % 100 ? `.${String(minor % 100).padStart(2, '0')}` : ''}`;
