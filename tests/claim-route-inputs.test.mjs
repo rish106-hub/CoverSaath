@@ -648,14 +648,24 @@ test('maternity: each maternity word the route matcher accepts is classified as 
   for (const word of accepted) assert.ok(TREATMENT_CATEGORY.maternity.includes(word), word);
 });
 
-test('maternity: the wait is skipped only where the patient has no row or is not on the policy', () => {
-  for (const [state, asked] of [['unconfirmed', true], ['read', true], ['not_on_policy', false], [null, false]]) {
+test('maternity: the wait is skipped only where neither the patient nor an unmatched person is on the cover', () => {
+  const unmatched = { memberId: null, state: 'read' };
+  const offPolicy = { memberId: 'm-asha', state: 'not_on_policy' };
+  for (const [name, rows, asked] of [
+    ['unmatched person', [unmatched], true],
+    ['patient off the policy, unmatched person', [offPolicy, unmatched], true],
+    ['patient read, not confirmed', [{ memberId: 'm-asha', state: 'read' }], true],
+    ['patient off the policy', [offPolicy], false],
+    ['unmatched row off the policy', [{ memberId: null, state: 'not_on_policy' }], false],
+    ['no row', [], false],
+    ['another member only', [{ memberId: 'm-ravi', state: 'confirmed' }], false],
+  ]) {
     const input = baseInput();
     input.message = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
     input.facts.push(maternityFact('h-group'));
-    input.memberRows['h-retail'] = [{ memberId: 'm-ravi', state: 'confirmed' }, ...(state ? [{ memberId: 'm-asha', state }] : [])];
+    input.memberRows['h-retail'] = rows;
     const covers = (run(input).missing ?? []).filter((item) => item.key === 'doc_maternity_wait').map((item) => item.coverId);
-    assert.deepEqual(covers, asked ? ['h-retail'] : [], String(state));
+    assert.deepEqual(covers, asked ? ['h-retail'] : [], name);
   }
 });
 
