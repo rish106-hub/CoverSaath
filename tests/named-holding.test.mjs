@@ -57,6 +57,24 @@ for (const [title, message, names, expected] of MIXED_ROWS) {
   test(`narrowing with a mixed name: ${title}`, () => assert.equal(names ? resolve(message, names) : resolve(message), expected));
 }
 
+// #844 T5b round 5: narrowing is allow-shaped. A name in a plain positive frame narrows; an exception, a mention in passing, an everyday word or a near-miss does not.
+const pair = (a, b) => new Map([['hold-a', { insurerName: 'Star Health', ...a }], ['hold-b', { insurerName: 'Tata AIG', ...b }]]);
+const BRANDS = pair({ productName: 'Medivra Gold' }, { productName: 'Rekindle' });
+const NEAR = pair({ productName: 'Zentiva' }, { productName: 'Zentiva Secure' });
+const CARE = pair({ productName: 'Care' }, { productName: 'Medivault' });
+const PLUS = pair({ productName: 'Maternity Plus' }, { productName: 'Asha Kiran' });
+const FRAME_ROWS = [
+  ['Is maternity covered in my Star Health policy?', BRANDS, 'hold-a'], ['Does Rekindle cover maternity?', BRANDS, 'hold-b'], ['Rekindle me maternity cover hai kya?', BRANDS, 'hold-b'],
+  ['Star Health ke policy mein ambulance kitna hai?', BRANDS, 'hold-a'], ['What is the ambulance limit under Star Health Medivra Gold?', BRANDS, 'hold-a'],
+  ['Star Health ke alawa maternity cover hai kya?', BRANDS, null], ['Star Health chhodkar maternity cover hai kya?', BRANDS, null], ['Star Health ke siva maternity cover milega kya?', BRANDS, null],
+  ['Apart from Star Health, is maternity covered?', BRANDS, null], ['Instead of Star Health, is maternity covered by my plan?', BRANDS, null], ['Is maternity covered in the policy that is unlike my Star Health one?', BRANDS, null],
+  ['I had Star Health before, is maternity covered now?', BRANDS, null], ['My agent from Star Health said maternity is covered, is it covered?', BRANDS, null],
+  ['Is maternity covered in my Zentiva policy?', NEAR, 'hold-a'], ['Zentiva Secre me maternity cover hai kya?', NEAR, null], ['Is maternity covered in my Zentiva Secured policy?', NEAR, null],
+  ['Is maternity covered in my Care policy?', CARE, 'hold-a'], ['Is day care covered?', CARE, null], ['What is the ambulance limit for intensive care?', CARE, null], ['Does my policy take care of maternity cover?', CARE, null],
+  ['Is maternity covered in my Maternity Plus plan?', PLUS, 'hold-a'], ['Is maternity plus newborn cover available?', PLUS, null],
+];
+for (const [message, names, expected] of FRAME_ROWS) test(`narrowing frame: ${message}`, () => assert.equal(resolve(message, names), expected));
+
 test('stays open when two holdings share the named insurer', () => {
   const names = new Map([['hold-a', { ...STAR, productName: 'Zentiva Care Shield' }], ['hold-b', STAR]]);
   assert.equal(resolve('Star Health policy me co-pay hai kya?', names), null);

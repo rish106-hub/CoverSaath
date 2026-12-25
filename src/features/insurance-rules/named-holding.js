@@ -2,6 +2,7 @@
 // several policies can be answered from that policy alone (#844). Pure: no storage, no model, no network. Narrowing hides
 // the other policies from the answer, so every doubt returns null and the question keeps all holdings.
 import { normalise } from '../insurer-detection/detect.js';
+import { FILLER_WORDS, NEGATION_WORDS } from '../policy-record/question-form.js';
 import { COMPARE_CUE, COMPARE_INSURER_PATTERNS, NAMED_INSURER_PATTERNS, isCompareShaped } from './chat-router.js';
 
 const INSURER_MATCHERS = NAMED_INSURER_PATTERNS.map(pattern => new RegExp(`\\b(?:${pattern})\\b`, 'i'));
@@ -11,7 +12,10 @@ const ALL_HOLDINGS_CUES = ['both', 'each', 'all my', 'every', 'dono', 'donon', '
 // from the named policy, and telling which word is negated is not worth a wrong narrowing.
 export const NEGATION_CUES = ['not', 'no', 'nahi', 'nahin', 'na', 'never', 'without', 'except', 'other than', 'besides', "doesn't", 'doesnt', 'dont', "don't",
   "isn't", 'isnt', "wasn't", 'wasnt', "aren't", 'arent', "can't", 'cant', "won't", 'wont', "didn't", 'didnt', 'nai'];
-const CANCELLING_CUES = [...ALL_HOLDINGS_CUES, ...NEGATION_CUES].map(normalise);
+// #844 T5b round 5: an exception ("Star Health ke alawa", "apart from ...") or a comparison points at the other policies as surely as a negation does.
+const OTHER_POLICY_CUES = ['unlike', 'other', 'others', 'another', 'else', 'rather', 'instead', 'apart', 'aside', 'alternative', 'sivaay', 'sivaye', 'siva', 'chhod', 'chhodke', 'chodkar', 'dusri', 'doosri', 'dusra', 'doosra',
+  'than', 'versus', 'compared', 'whereas'];
+const CANCELLING_CUES = [...ALL_HOLDINGS_CUES, ...NEGATION_CUES, ...NEGATION_WORDS.filter(word => !FILLER_WORDS.includes(word)), ...OTHER_POLICY_CUES].map(normalise);
 
 // Both sides are already normalised, so padding with spaces gives a whole-word phrase match.
 const holdsPhrase = (text, phrase) => phrase !== '' && ` ${text} `.includes(` ${phrase} `);
@@ -28,6 +32,44 @@ function namesAnotherProduct({ question, named, holdingIds, names }) {
   const ownWords = new Set(`${normalisedName(names.get(named)?.productName)} ${normalisedName(names.get(named)?.insurerName)}`.split(' '));
   return holdingIds.some(id => id !== named && normalisedName(names.get(id)?.productName).split(' ')
     .some(word => word !== '' && !INSURER_WORDS.has(word) && !ownWords.has(word) && !GENERIC_PRODUCT_WORDS.has(word) && holdsPhrase(question, word)));
+}
+
+// Product words that are also everyday words: a name made only of these ("Care", "Maternity Plus") is a name only beside a policy noun or its insurer.
+const ORDINARY_NAME_WORDS = new Set([...GENERIC_PRODUCT_WORDS, 'secure', 'gold', 'silver', 'platinum', 'diamond', 'active', 'activ', 'smart', 'super', 'supreme', 'elite', 'prime', 'premier', 'classic', 'basic', 'total', 'complete', 'first',
+  'maternity', 'day', 'top', 'up', 'life', 'senior', 'young', 'star', 'my', 'mediclaim', 'protect', 'protection', 'safe', 'good', 'max', 'pro', 'one', 'individual', 'critical', 'illness', 'hospital', 'surgical']);
+const POLICY_NOUN = '(?:policy|policies|plan|insurance|cover|coverage|mediclaim|wali|wala|wale)';
+// The plain positive frames a name may stand in: what may come right before it, and right after it.
+const FRAME_BEFORE = /(?:^|(?:^| )(?:in|under|of|with|by|on|for|does|do|will|is|can|has|kya|mein|me|and|so)) ?(?:(?:my|the|our|meri|mera|mere|hamari|hamara|apni) )?$/;
+const FRAME_AFTER = new RegExp(`^(?:$| ${POLICY_NOUN}(?: |$)| (?:me|mein|main|m|covers?|pays?|have|has|includes?|provides?|gives?|allows?|says?)(?: |$)| (?:ke|ka|ki) (?:${POLICY_NOUN}|andar|under|tahat)(?: |$))`);
+
+// One changed, missing, extra or swapped letter. Pure.
+function nearMiss(a, b) {
+  if (a === b || Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 4) return false;
+  let start = 0;
+  while (start < a.length && a[start] === b[start]) start += 1;
+  const [x, y] = [a.slice(start), b.slice(start)];
+  return x.slice(1) === y.slice(1) || x.slice(1) === y || x === y.slice(1) || (x[0] === y[1] && x[1] === y[0] && x.slice(2) === y.slice(2));
+}
+
+// #844 T5b round 5: "Zentiva Secre" with Zentiva and Zentiva Secure held may mean either, so a near-miss of another held product's word keeps all holdings.
+const nearsAnotherProduct = ({ question, named, holdingIds, names }) => {
+  const own = `${normalisedName(names.get(named)?.productName)} ${normalisedName(names.get(named)?.insurerName)}`.split(' ');
+  const others = holdingIds.filter(id => id !== named).flatMap(id => normalisedName(names.get(id)?.productName).split(' ')).filter(word => !own.includes(word));
+  return question.split(' ').some(word => !own.includes(word) && !FILLER_WORDS.includes(word) && others.some(other => nearMiss(word, other)));
+};
+
+// Whether the policy's name stands in one plain positive frame, every time it is written. Its insurer and product side by side are one name.
+function framed({ question, entry }) {
+  const product = normalisedName(entry?.productName);
+  const insurers = INSURER_MATCHERS.filter(matcher => matcher.test(normalisedName(entry?.insurerName))).map(matcher => matcher.source.replace(/^\\b|\\b$/g, ''));
+  const name = [product, ...insurers].filter(Boolean).sort((a, b) => b.length - a.length).join('|');
+  if (name === '') return false;
+  const spans = [...question.matchAll(new RegExp(`(?<![\\p{L}\\p{N}])(?:${name})(?: (?:${name}))*(?![\\p{L}\\p{N}])`, 'gu'))];
+  return spans.length > 0 && spans.every((span) => {
+    const after = question.slice(span.index + span[0].length);
+    const ordinary = span[0] === product && product.split(' ').every(word => ORDINARY_NAME_WORDS.has(word));
+    return FRAME_BEFORE.test(question.slice(0, span.index)) && FRAME_AFTER.test(after) && (!ordinary || new RegExp(`^ ${POLICY_NOUN}(?: |$)`).test(after) && !/^ cover(?: |$)/.test(after));
+  });
 }
 
 // Topic words a compare question may name. Copied from TOPIC_WORDS in topic-core.js (not exported there); a test locks the copy.
@@ -81,7 +123,9 @@ export function namedHolding({ message, holdingIds, names }) {
   }
   if (hits.size !== 1) return null;
   const [named] = hits;
-  return namesAnotherProduct({ question, named, holdingIds, names }) ? null : named;
+  // #844 T5b round 5: only a plain positive frame narrows ("in my X policy", "does X cover", "X policy me"); a name anywhere else keeps all holdings.
+  if (!framed({ question, entry: names.get(named) })) return null;
+  return namesAnotherProduct({ question, named, holdingIds, names }) || nearsAnotherProduct({ question, named, holdingIds, names }) ? null : named;
 }
 
 // A8: held-aware insurer check for compare questions. A compare that names an insurer the household does not hold is declined like today's
