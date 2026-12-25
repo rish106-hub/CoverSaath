@@ -47,7 +47,7 @@ import { BOOL_VERDICT_KEYS, factVerdict, specifiedWaitVerdict } from '../../feat
 import { BOOL_COVER_STEMS, boolCellReading } from '../../features/insurance-rules/bool-cell.js';
 import { gateFirmRule, messageNegatedForLead, personNamed, resolvedMemberIds } from './member-scope.js';
 import { GUARD_PATTERNS } from '../../features/policy-record/product-read/anchor-check.js';
-import { ADDRESS_WORDS, AMOUNT_WORDS, ASK_CUES, FILLER_WORDS, MULTI_MEMBER_WORDS, RELATION_WORDS, RULE_NAMES, TOPIC_PHRASES, WHICH_POLICY_TOPICS, WHICH_POLICY_TYPOS } from '../../features/policy-record/question-form.js';
+import { ADDRESS_WORDS, AMOUNT_WORDS, ASK_CUES, FILLER_WORDS, MULTI_MEMBER_WORDS, NEGATION_WORDS, RELATION_WORDS, RULE_NAMES, TOPIC_PHRASES, WHICH_POLICY_TOPICS, WHICH_POLICY_TYPOS } from '../../features/policy-record/question-form.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
 import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
@@ -377,7 +377,7 @@ const POLICY_SET = /(?<![\p{L}])(?:(?:all|both|each|every|dono|donon|two|2)\s+)?
 const PLAIN_ASK_WORDS = new Set([...FILLER_WORDS, ...AMOUNT_WORDS, ...Object.values(ASK_CUES).flat().flatMap(phrase => phrase.split(' ')), ...Object.values(RELATION_WORDS).flat().flatMap(word => word.split(/[\s-]/)), ...MULTI_MEMBER_WORDS, ...ADDRESS_WORDS,
   'which', 'one', 'kaunsi', 'konsi', 'kis', 'compare', 'comparison', 'between', 'across', 'much', 'many', 'how', 'show', 'give', 'say', 'says', 'does', 'coverage', 'covering', 'claim', 'claims', 'paid', 'pay', 'pays', 'approved', 'mera', 'mujhe', 'wali', 'wala', 'aur', 'if', 'so', 'then', 'medical', 'i\'m', 'myself', 'mean', 'just', 'actually', 'din', 'dino', 'mahine', 'month', 'months', 'up', 'upto', 'tak']);
 // Words that compare or pick: a policy's own line is still quoted beside them (no line compares or picks), but no firm Yes or No stands on them.
-const COMPARING_WORDS = new Set(['higher', 'highest', 'lower', 'lowest', 'more', 'most', 'less', 'least', 'better', 'best', 'total', 'after', 'during', 'before', 'while', 'use', 'should']);
+const COMPARING_WORDS = new Set(['higher', 'highest', 'lower', 'lowest', 'more', 'most', 'less', 'least', 'better', 'best', 'shorter', 'shortest', 'longer', 'longest', 'both', 'each', 'every', 'total', 'after', 'during', 'before', 'while', 'use', 'should']);
 /**
  * #844 T5b round 5: the words of an ask that its topic, the policy names, the members, the amounts and the plain question words do not account for ("normal delivery"
  * leaves "normal"; "in full" leaves "full"). A firm per-policy Yes or No needs none left over; with one left over, only a line that holds it is quoted. A caesarean is a
@@ -386,6 +386,9 @@ const COMPARING_WORDS = new Set(['higher', 'highest', 'lower', 'lowest', 'more',
 export function askRemainder(question, topics, names = []) {
   let text = ` ${askText(question).replace(/\[member:[^\]]*\](?:'s)?/g, ' ').replace(/[\u2018\u2019]/g, "'")} `;
   for (const name of names.map(value => plainText(value).toLowerCase()).filter(Boolean).sort((a, b) => b.length - a.length)) text = text.split(name).join(' ');
+  // A held policy is also called by a part of its name ("in Morvane", "the Optima Secure policy"); a name word that is a benefit word stays.
+  const nameWords = new Set(names.flatMap(value => plainText(value).toLowerCase().match(/[\p{L}]{4,}/gu) ?? []).filter(word => RULES_IN(word).length === 0 && word.match(NAMED_TOPICS) === null));
+  text = text.replace(/[\p{L}]+/gu, word => (nameWords.has(word) ? ' ' : word));
   text = text.replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean').replace(POLICY_SET, ' ');
   for (const topic of topics) {
     const phrases = (TOPIC_PHRASES[topic] ?? []).filter(phrase => !/section|esarean/.test(phrase));
@@ -394,25 +397,26 @@ export function askRemainder(question, topics, names = []) {
   }
   return [...new Set((text.match(/[\p{L}\p{M}\p{N}']+/gu) ?? []).map(word => word.replace(/^'+|'s$|'+$/g, '')).filter(word => word !== '' && !/^\d+$/.test(word) && !PLAIN_ASK_WORDS.has(word)))];
 }
-const BESIDE_TOPIC = '(?:for|by|from|with|in|to|of|via)\\s+(?:(?:a|an|the|my)\\s+)?';
+const BESIDE_TOPIC = 'for\\s+(?:(?:a|an|the|my)\\s+)?';
+const PRONOUN = /^(?:i|we|you|they|he|she|it|his|her|their|its|your|our)$/;
 /**
  * #844 T5b round 5: the left-over words of an ask that name a narrower benefit than its topic: a kind the closed lists name ("caesarean", "homeopathy"), the word right before the topic
- * ("normal delivery", "air ambulance"), or the word a preposition ties to it ("ambulance for chest pain"). Any other left-over word ("dono", "batao", "not", "in full") narrows nothing.
+ * ("normal delivery", "air ambulance"), or the word "for" ties to it ("ambulance for chest pain"). Any other left-over word ("dono", "batao", "not", "in full") narrows nothing.
  * Returns [{ word, name }], name being the benefit as asked. Exported for its test. Pure.
  */
 export function narrowerBenefits(question, topics, names = []) {
   const text = askText(question).replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean');
   const found = [];
   for (const word of askRemainder(question, topics, names)) {
-    if (COMPARING_WORDS.has(word) || found.some(item => item.word === word)) continue;
+    if (COMPARING_WORDS.has(word) || NEGATION_WORDS.includes(word) || PRONOUN.test(word) || /n't$/.test(word) || found.some(item => item.word === word)) continue;
     const at = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const topic of topics) {
       const phrases = phrasePattern([...(TOPIC_PHRASES[topic] ?? [])]);
-      const before = new RegExp(`(?<![\\p{L}])${at}[\\s-]+(${phrases})(?![\\p{L}])`, 'u').exec(text);
+      const before = new RegExp(`(?:([\\p{L}']+)\\s+)?(?<![\\p{L}])${at}[\\s-]+(${phrases})(?![\\p{L}])`, 'u').exec(text);
       const tied = new RegExp(`(?<![\\p{L}])${at}\\s+(?:of|for)\\s+(?:(?:the|my|an|a)\\s+)?(?:${phrases})(?![\\p{L}])|(?:${phrases})((?:\\s+[\\p{L}]+){0,3}?)\\s+${BESIDE_TOPIC}${at}(?![\\p{L}])`, 'u').exec(text);
       if (word === 'caesarean') found.push({ word, name: 'c-section' });
       else if (namesTopic(topic, word)) found.push({ word, name: word });
-      else if (before) found.push({ word, name: `${word} ${before[1]}` });
+      else if (before && (before[1] === undefined || PLAIN_ASK_WORDS.has(before[1]) && !PRONOUN.test(before[1]))) found.push({ word, name: `${word} ${before[2]}` });
       else if (tied && (tied[1] ?? '').trim().split(/\s+/).every(part => part === '' || PLAIN_ASK_WORDS.has(part))) found.push({ word, name: word });
       else continue;
       break;
@@ -431,6 +435,7 @@ const POLICY_CUE = wholePhrases([...Object.values(ASK_CUES).flat(), 'policy', 'p
 // The words that give a line a value. A line with none of them is a heading.
 const LINE_VALUE = /\d|\b(?:covered|payable|paid|pays?|excluded|reimbursed|admissible|available|included|allowed|treated|limited|restricted|deleted|waived|applies|apply)\b|\bup\s*to\b/i;
 const LINE_DEFINES = /^[^.:]{1,60}?\s(?:shall\s+|will\s+)?(?:means?|is\s+defined\s+as)\b/i;
+const EXCLUSION_LIST = /^[^:]{0,60}\b(?:not\s+(?:covered|payable)|excluded|exclusions?)\b[^:]{0,30}:\s*(.+)$/i;
 const LINE_CUT_OFF = /(?:[:,;–-]|\b(?:and|or|of|to|for|the|a|an|by|in|on|with|at|if|unless|except|provided|that|subject|is|are|be|upto))\s*$/i;
 const LINE_LIMITS = /\b(?:not|no|only|unless|except|provided|subject|prior|after|within|waiting|co-?\s?pay\w*|deductible|exceed\w*|half|less|limited|restricted|most|maximum|optional|opted|if|where|when)\b/i;
 /**
@@ -442,8 +447,11 @@ export function topicLineKind(topic, item, narrower = []) {
   const line = plainText(item?.line);
   if (!namesTopic(topic, line)) return null;
   const spelled = line.toLowerCase().replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean');
+  // An exclusion list ("Expenses not covered: dental treatment, ambulance") answers for each benefit it names.
+  const listed = EXCLUSION_LIST.exec(line);
+  const inList = listed !== null && namesTopic(topic, listed[1]);
   const flagged = (item.addOn || item.conditional || item.variantPage) && !['waiver_line', 'buyback_line', 'variant_qualifier'].some(key => GUARD_PATTERNS[key].test(line)) && !/\b(?:optional|opted|add-?\s?on|rider|plan|variant|option)\b/i.test(line);
-  const unclear = !LINE_VALUE.test(line) || LINE_DEFINES.test(line) || LINE_CUT_OFF.test(line) || flagged || namesOtherBenefit(line, [topic]) || topic === 'ambulance' && /\bair[\s-]*ambulance/i.test(line) && !narrower.includes('air')
+  const unclear = !inList && !LINE_VALUE.test(line) || LINE_DEFINES.test(line) || LINE_CUT_OFF.test(line) || flagged || !inList && namesOtherBenefit(line, [topic]) || topic === 'ambulance' && /\bair[\s-]*ambulance/i.test(line) && !narrower.includes('air')
     || firstMatch(OUTCOME_PROMISE_PHRASES, line) !== null || firstMatch(ADVICE_PHRASES, line) !== null || OWN_DOCUMENT_CLAIM.test(line)
     || narrower.length > 0 && !narrower.some(word => new RegExp(`(?<![\\p{L}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'u').test(spelled));
   return unclear ? 'mentions' : 'quote';
@@ -2855,10 +2863,13 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // #844 T5b round 5: a turn over named policies whose text would be insurer quotes, own clauses or refused model prose, or that asks about a printed benefit: code answers
               // each policy from itself (composePerPolicyLines). For a printed benefit it reads the person's own words and the documents only, never the model's outcome, so the
               // answer is the same with the model up, down or off.
-              if (namedTurn && verdictTurn && !codeVerdict && !scheduleRowHit && !specLead && !claimLead && !keptAfterUnknown && !listed && answerSource === 'deterministic' && !planKept && !overCap && !admissionFallback && !limitUnknown) {
+              // A "which plan pays" ask read as planning, with no wait, limit or co-payment to check, is answered per policy too, not with one "cannot compare" sentence.
+              const emptyPlan = intent === 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer && plan !== null && (plan?.checks ?? []).length === 0;
+              if (namedTurn && (verdictTurn || emptyPlan) && !codeVerdict && !scheduleRowHit && !specLead && !claimLead && !keptAfterUnknown && !listed && answerSource === 'deterministic' && !planKept && !overCap && !admissionFallback && !limitUnknown) {
                 // A medical, medicine or product ask beside a benefit word gets no benefit line: the plain code answer stands. The existing matchers read each part on its own, because
                 // the policy words of the other part hide the ask from them.
-                const adviceAsk = asksToAct(declineMessage) || declineMessage.split(/(?<=[.?!])\s+|\s+(?:and|aur)\s+/i).some(part => part.trim() !== '' && (medicalSmuggled(part) || generalDecline(part) !== null));
+                const askParts = declineMessage.split(/(?<=[.?!])\s+|\s+(?:and|aur)\s+/i);
+                const adviceAsk = asksToAct(declineMessage) || askParts.length > 1 && askParts.some(part => part.trim() !== '' && (scopeDeclineHere(part.replace(/\bclaims?\b/gi, ' ')) === 'medical_advice' || SAFE_TO_STOP_ASK.test(part) || MEDICINE_ASK.test(part)));
                 const readable = Boolean(insurerWording) && !wordingPending && !wordingUnavailable;
                 const printedAsk = adviceAsk ? [] : printedTopicsAsked(declineMessage);
                 const everyNamed = [...policyTags.values()].every(tag => text.split('\n').some(line => line.replace(/^Depends - check with your insurer\. /, '').startsWith(`${tag}: `)));
@@ -2900,9 +2911,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                       if (treatments.length === 0 && (mine || shownLines.length > 0)) continue;
                       const found = await read(holdingId, asks.join(' '));
                       const short = treatments.length > 0 ? await shortExclusions(holdingId, await anchorsOf(holdingId, found), line => answersTreatment(line, treatments)) : [];
-                      const answering = [...short, ...found.filter(item => Number.isInteger(item.page) && item.page > 0 && answersTreatment(item.line, treatments))].slice(0, PRINTED_LINES_SHOWN);
+                      // A question on two topics ("maternity, and does my room rent fit") still gets the printed benefit's own lines where the policy has nothing else to show.
+                      const benefit = [];
+                      if (!mine && shownLines.length === 0) for (const topic of new Set(RULES_IN(askText(declineMessage)).filter(name => Object.hasOwn(PRINTED_TOPICS, name)))) {
+                        const picked = pickTopicLines(topic, await read(holdingId, PRINTED_TOPICS[topic].search), narrowerBenefits(declineMessage, [topic], heldNames).map(item => item.word));
+                        benefit.push(...picked.quotes); if (picked.mentioned) mentioned.add(holdingId);
+                      }
+                      const answering = [...short, ...benefit, ...found.filter(item => Number.isInteger(item.page) && item.page > 0 && answersTreatment(item.line, treatments))].slice(0, PRINTED_LINES_SHOWN);
                       if (mine) beside.get(holdingId).set(null, answering);
-                      else if (treatments.length > 0 && answering.length > 0) { own.get(holdingId).set(null, { facts: [], clauses: [], lines: [] }); beside.get(holdingId).set(null, answering); }
+                      else if (answering.length > 0) { own.get(holdingId).set(null, { facts: [], clauses: [], lines: [] }); beside.get(holdingId).set(null, answering); }
                       else if (shownLines.length === 0 && found.some(item => asks.some(word => plainText(item.line).toLowerCase().includes(word)))) mentioned.add(holdingId);
                     }
                   }
