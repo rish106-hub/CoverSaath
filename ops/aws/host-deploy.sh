@@ -33,11 +33,14 @@ fi
 detach_self "$here/host-deploy.sh" "$@"
 
 completed=0
+release_text=""
 finish() {
   local status=$?
   set +e
   [ -d "$src" ] && run rm -rf "$src"
   [ -n "$CURRENT_PHASE" ] && print_timings
+  # Also when only the prune failed: the release is live and recorded.
+  [ -n "$release_text" ] && echo "$release_text"
   # Printed after the timings: the lost-connection message of deploy.sh tells people to look for it as the last line.
   [ "$completed" = 1 ] && echo "Deployed ${sha:0:7}."
   if [ "$completed" != 1 ]; then
@@ -71,11 +74,15 @@ if is_same_commit_redeploy "$sha"; then
   # shellcheck disable=SC2034 # read by deploy-lib.sh
   SAME_COMMIT=1
 fi
+# What runs now, for the release notes when the log has no earlier entry.
+previous=$(cat "$DEPLOYED_SHA_FILE" 2>/dev/null) || previous=""
 phase build do_build "$src" "$sha"
 phase install do_install "$src"
 phase migrate do_migrate
 phase switch do_switch "$new_tag"
 phase start do_start
 phase smoke do_smoke
+# Not a phase: the deploy is live, so nothing here may fail it.
+release_text=$( (record_release "$sha" "$previous") 2>&1 ) || release_text="Could not record the release in $RELEASES_LOG."
 phase prune do_prune
 completed=1

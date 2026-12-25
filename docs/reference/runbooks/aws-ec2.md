@@ -29,11 +29,21 @@ bash ops/aws/deploy.sh
 DRY_RUN=1 bash ops/aws/deploy.sh     # prints every step, connects to nothing
 ```
 
-It deploys only a commit with a green CI push run on `main`; anything else is refused before the host is contacted (a run cancelled by a newer push counts as red, so deploy the newer commit). In an emergency `DEPLOY_WITHOUT_GREEN_CI=1 bash ops/aws/deploy.sh` overrides this with a warning.
+It deploys only a commit with a green CI push run on `main`; anything else is refused before the host is contacted (a run cancelled by a newer push shows as `cancelled`, so deploy the newer commit). The CI result is read through `gh` when it is signed in, otherwise by an anonymous call, which GitHub limits to 60 an hour per address. In an emergency `DEPLOY_WITHOUT_GREEN_CI=1 bash ops/aws/deploy.sh` overrides this with a warning.
 
 It ships the parts of the committed `HEAD` that the host uses (`deploy_paths` in `deploy.sh`) to the host and runs the phases build, install, migrate, switch, start, smoke and prune there, then prints a timing table. A failure before the `switch` phase leaves production on the old image. A failure in switch, start or smoke prints the rollback command. A failed prune means the deploy is live and only old images were left behind.
 
 A deploy or rollback runs on the host as its own systemd unit, so Ctrl-C on the laptop or a lost connection no longer stops it. Its log is `/opt/coversaath/last-deploy.log`, and the newest 10 are in `/opt/coversaath/deploy-logs/`.
+
+Every deploy that passes its smoke test is a release named `<date in India>.<number of that day>`. The deploy prints it with the PRs it brings and appends the same block to `/opt/coversaath/releases.log`:
+
+```text
+release 2027-01-05.2 <commit> <previous commit> 2027-01-05T15:31:04Z
+  #120 add renewal reminder
+  #118 fix claim checklist order
+```
+
+Read it with `ssh coversaath-syd sudo tail -n 40 /opt/coversaath/releases.log`. A deploy "by hand" (below) is not recorded.
 
 ### Roll back
 
@@ -41,11 +51,11 @@ A deploy or rollback runs on the host as its own systemd unit, so Ctrl-C on the 
 ssh coversaath-syd sudo /opt/coversaath/rollback.sh
 ```
 
-Rollback puts the previous image back and runs the smoke test. Deploying the live commit again keeps the existing rollback image. When the rollback image is the commit that already runs and passes the smoke test, for example right after a rollback, `rollback.sh` changes nothing and exits 1 with the reason; to go further back, deploy an older `main` commit. After a deploy or rollback that did not finish, or when the API is down or unhealthy, it can always be run again. The scanner image is rolled back with the API image. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
+It prints the release it returns to and the PRs it removes. Rollback puts the previous image back and runs the smoke test. Deploying the live commit again keeps the existing rollback image. When the rollback image is the commit that already runs and passes the smoke test, for example right after a rollback, `rollback.sh` changes nothing and exits 1 with the reason; to go further back, deploy an older `main` commit. After a deploy or rollback that did not finish, or when the API is down or unhealthy, it can always be run again. The scanner image is rolled back with the API image. It does not undo migrations: the old code runs against the newer schema (`/ready` checks only that its own migrations are applied). Before deploying a migration, take a fresh dump with `sudo systemctl start db-backup.service`.
 
 ### Automatic deploy
 
-On a timer the host deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. A green run counts only when its job list shows that every test shard and `verify` passed, so a run that skipped tests is not deployed (`CI unproven`); `deploy.sh` checks the same. It ships code dark: it never changes flags or secrets. A release that changes `ops/aws/` or holds a migration is never deployed automatically: it waits for a manual `deploy.sh`, and so does everything merged after it. `deploy.sh` also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
+At 13:00 and 21:00 IST the host deploys, as one release, everything merged and green since the last one. It waits up to 15 minutes for a running CI run. If the host was off at a release time, that release leaves when the host is back. It deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. A green run counts only when its job list shows that every test shard and `verify` passed, so a run that skipped tests is not deployed (`CI unproven`); `deploy.sh` checks the same. It ships code dark: it never changes flags or secrets. A release that changes `ops/aws/` or holds a migration is never deployed automatically: it waits for a manual `deploy.sh`, and so does everything merged after it. `deploy.sh` also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
 
 Turn on (once), on the host after a deploy has installed the scripts:
 
@@ -59,13 +69,20 @@ sudo systemctl daemon-reload && sudo systemctl enable --now auto-deploy.timer
 - Last decision: `sudo journalctl -u auto-deploy.service -n 20 --no-pager`. Next run: `systemctl list-timers auto-deploy.timer`.
 - Roll back: `rollback.sh` as above. That commit is then never deployed automatically again, but a newer commit on `main` is, so touch the kill switch until the fix is merged.
 
-Interval: the `OnCalendar=` line of `/etc/systemd/system/auto-deploy.timer`, then `sudo systemctl daemon-reload && sudo systemctl restart auto-deploy.timer`.
+Release times: the `OnCalendar=` line of `ops/aws/auto-deploy.timer`. A deploy does not copy the timer or the service into place, so after a change to either run on the host (a release can leave at once, when a release time has passed since the last run):
+
+```sh
+sudo install -m 644 /opt/coversaath/src/ops/aws/auto-deploy.service /opt/coversaath/src/ops/aws/auto-deploy.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl restart auto-deploy.timer
+systemctl list-timers auto-deploy.timer
+```
 
 | Every | `OnCalendar=` |
 | --- | --- |
+| 13:00 and 21:00 IST (now) | `*-*-* 13,21:00:00 Asia/Kolkata` |
 | 30 min | `*:0/30` |
 | 1 h | `hourly` |
-| 2 h (now) | `0/2:00` |
+| 2 h | `0/2:00` |
 | 5 h | `0/5:00` |
 | 10 h | `0/10:00` |
 | daily at day end | `23:30 Asia/Kolkata` |

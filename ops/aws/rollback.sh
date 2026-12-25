@@ -23,6 +23,9 @@ detach_self "$here/rollback.sh" "$@"
 take_lock
 tag=$(pick_rollback_tag "${1:-}")
 require_older_rollback "$tag"
+# Before any tag moves, while `latest` still names what is being left.
+# Notes only: behind `||` nothing in it can stop the rollback.
+( announce_rollback "$tag" ) || true
 
 completed=0
 finish() {

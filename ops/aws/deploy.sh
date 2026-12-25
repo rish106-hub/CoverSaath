@@ -19,6 +19,9 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 # shellcheck source=deploy-lib.sh
 . "$root/ops/aws/deploy-lib.sh"
+# Anonymous GitHub calls are limited to 60 an hour per address (#895).
+# shellcheck disable=SC2034 # read by deploy-lib.sh
+GITHUB_THROUGH_GH=1
 changes=$(git status --porcelain)
 [ -z "$changes" ] || refuse "the working tree has uncommitted changes."
 if [ "${DRY_RUN:-}" = 1 ]; then
@@ -62,7 +65,7 @@ ssh_options() {
 
 if [ "${DRY_RUN:-}" = 1 ]; then
   ssh_options /tmp/cs-deploy.XXXXXX
-  echo "+ git archive --format=tar.gz HEAD -- ${deploy_paths[*]} | ssh ${opts[*]} $host \"$unpack\""
+  echo "+ git archive --format=tar.gz --add-file=$RELEASE_COMMITS HEAD -- ${deploy_paths[*]} | ssh ${opts[*]} $host \"$unpack\""
   echo "+ ssh -n ${opts[*]} $host \"$remote\""
   DRY_RUN=1 bash ops/aws/host-deploy.sh "$in" "$sha"
   exit 0
@@ -80,8 +83,10 @@ started=$(date +%s)
 # A file, not a pipe: the shared connection stays open in the background and would hold a pipe for stderr.
 errors=$ctl/ship.err
 : > "$errors"
+# Only the release notes need the commit list, so it never stops a deploy.
+git "${RELEASE_LOG_ARGS[@]}" HEAD > "$ctl/$RELEASE_COMMITS" || true
 set +e
-git archive --format=tar.gz HEAD -- "${deploy_paths[@]}" 2>>"$errors" | ssh "${opts[@]}" "$host" "$unpack" 2>>"$errors"
+git archive --format=tar.gz --add-file="$ctl/$RELEASE_COMMITS" HEAD -- "${deploy_paths[@]}" 2>>"$errors" | ssh "${opts[@]}" "$host" "$unpack" 2>>"$errors"
 shipped=("${PIPESTATUS[@]}")
 set -e
 cat "$errors" >&2
