@@ -6,8 +6,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
-import { composePerHoldingVerdict } from '../src/backend/services/chat-v1-service.js';
+import { composePerHoldingVerdict, composePerPolicyLines, namesPolicyTag } from '../src/backend/services/chat-v1-service.js';
 import { isPerPolicyCoverQuestion } from '../src/features/insurance-rules/verdict-question.js';
+import { getPolicyFactKey } from '../src/contracts/policy-facts.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 
 const NAME_A = 'Zentiva Care Shield';
@@ -313,7 +314,7 @@ test('V26 flag on: model prose that names a policy and states a verdict or a num
   const texts = [`${NAME_B}: Yes, maternity is covered up to Rs 50,000.`, `${NAME_A}: No. ${NAME_B}: Yes.`];
   for (const text of texts) {
     for (const question of ['Is maternity covered and is day care covered?', 'Is maternity not covered in my plans?', 'Which of my policies covers maternity and how long is the wait?']) {
-      const both = (await createOfflineChat({ ...household({ holdingIds: BOTH, env: ON }), agent: namingAgent(text), taskAware: true }).ask(question)).answer;
+      const both = (await createOfflineChat({ ...household({ holdingIds: BOTH, env: ON }), mode: 'cite', agent: namingAgent(text), taskAware: true }).ask(question)).answer;
       assert.ok(!both.answer.includes(text) && !both.answer.includes('maternity is covered up to'), `${question}\n${both.answer}`);
       assert.equal(both.answer_source, 'deterministic', `${question}\n${both.answer}`);
       assert.ok(both.answer.includes(`${NAME_A}: `) && both.answer.includes(`${NAME_B}: `), both.answer);
@@ -327,4 +328,57 @@ test('V27 a policy whose start date has no printed place never shows a wait end 
   assert.ok(!lineOf(result.text, NAME_B).includes('2027'), result.text);
   assert.ok(lineOf(result.text, NAME_B).includes('could not settle'), result.text);
   assert.ok(lineOf(result.text, NAME_A).startsWith(`${NAME_A}: No. `), result.text);
+});
+
+// Round 3 rows: model prose is never served over two policies, and code writes one line per policy where its own text names none.
+test('V28 flag on: a paraphrased verdict or number in model prose, with no word a list could hold, is never served over two policies', async () => {
+  const texts = [`${NAME_B} takes care of the delivery and ${NAME_A} leaves it to you.`, `${NAME_A}: the delivery bill is met in full. ${NAME_B}: the same applies.`, `Go with ${NAME_B} for the delivery, ${NAME_A} stays out of it.`, `${NAME_B} meets a couple of ambulance trips a year; ${NAME_A} none.`];
+  for (const text of texts) {
+    for (const question of ['Is maternity covered and is day care covered?', 'Kis plan me delivery ka kharcha cover hota hai?', 'What ambulance terms do my plans have?']) {
+      const both = (await createOfflineChat({ ...household({ holdingIds: BOTH, env: ON }), mode: 'cite', agent: namingAgent(text), taskAware: true }).ask(question)).answer;
+      assert.equal(both.answer_source, 'deterministic', `${question}\n${both.answer}`);
+      assert.ok(!both.answer.includes(text), both.answer);
+      assert.ok(both.answer.includes(`${NAME_A}: `) && both.answer.includes(`${NAME_B}: `), `${question}\n${both.answer}`);
+    }
+  }
+});
+
+test('V29 flag on, cite model: a two-policy ask whose code text names no policy gets one line per policy, each from its own facts', async () => {
+  const both = await ask({ holdingIds: BOTH, env: ON }, 'cite', 'Which plan will refuse to pay for delivery?');
+  assert.equal(both.answer_source, 'deterministic', both.answer);
+  assert.ok(lineOf(both.answer, NAME_A).includes('Maternity covered: no') && !lineOf(both.answer, NAME_A).includes('270'), both.answer);
+  assert.ok(lineOf(both.answer, NAME_B).includes('270 days') && lineOf(both.answer, NAME_B).includes('Maternity covered: yes'), both.answer);
+});
+
+const perPolicy = (facts, extra = {}) => composePerPolicyLines({ holdingTags: TAGS, answerArgs: { factKeys: ['maternity_covered', 'waiting_maternity'], primaryKeys: ['maternity_covered', 'waiting_maternity'] }, facts: facts.map(fact => ({ ...fact, entry: getPolicyFactKey(fact.factKey) })), places: new Map(facts.filter(fact => fact._place).map(fact => [fact.sourceIds[0], fact._place])), ...extra });
+const insurerLine = (holdingId, line, excluded = false) => ({ holdingId, line, excluded, page: 1, chunkId: `${holdingId}:c0` });
+
+test('V30 per-policy lines: an unplaced fact, a conflicted fact and a fact of no holding are never printed; that policy reads as not read', () => {
+  for (const [facts, extra] of [
+    [[row('hold-a', { ...MAT_A_NO, page: undefined }), row('hold-b', MAT_B_NO)], {}],
+    [[row('hold-a', MAT_A_NO), row('hold-b', MAT_B_NO)], { conflicts: [{ holdingId: 'hold-a', factKey: 'maternity_covered' }] }],
+    [[row(null, MAT_A_NO), row('hold-b', MAT_B_NO)], {}],
+  ]) {
+    const result = perPolicy(facts, extra);
+    assert.ok(lineOf(result.text, NAME_A).includes('I have not read a line on this'), result.text);
+    assert.ok(lineOf(result.text, NAME_B).includes('Maternity covered: no'), result.text);
+    assert.deepEqual(result.usedFacts.map(fact => fact.holdingId), ['hold-b']);
+  }
+});
+
+test('V31 per-policy lines: a policy with no fact shows only its own selected wording quote, and every quote shown is returned as evidence', () => {
+  const lines = new Map([['hold-a', [insurerLine('hold-a', WORDING['hold-a'][0], true)]], ['hold-b', []]]);
+  const result = perPolicy([], { linesByHolding: lines });
+  assert.ok(lineOf(result.text, NAME_A).includes(WORDING['hold-a'][0]), result.text);
+  assert.ok(lineOf(result.text, NAME_B).includes('I have not read a line on this'), result.text);
+  assert.deepEqual(result.insurerLines.map(item => item.holdingId), ['hold-a']);
+  assert.ok(!/(?:^|: )(?:Yes|No)\b/m.test(result.text), result.text);
+});
+
+test('V32 a policy is named only by its whole tag, never by a longer tag that holds it', () => {
+  const tags = ['Optima', 'Star Optima'];
+  assert.equal(namesPolicyTag('Star Optima pays.', 'Optima', tags), false);
+  assert.equal(namesPolicyTag('Star Optima pays, Optima does not.', 'Optima', tags), true);
+  assert.equal(namesPolicyTag('Optimal cover.', 'Optima', tags), false);
+  assert.equal(namesPolicyTag('Star Optima pays.', 'Star Optima', tags), true);
 });

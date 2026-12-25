@@ -313,9 +313,41 @@ export function narrowContext(context, holdingId, awaitingRows) {
   return { ...context, holdingIds: [holdingId], facts: context.facts.filter(ofHolding), conflicts: context.conflicts.filter(ofHolding), documents: context.documents.filter(ofHolding), awaiting: awaitingRows.some(row => row.id === holdingId) };
 }
 
-// #844 T5b: model prose that states a verdict or a number (a digit, a yes/no word, a cover or exclusion word, in English or Hinglish). Closed word list;
-// over-matching only means the code answer is shown instead, never a firmer one.
-const MODEL_STATES_VERDICT_OR_NUMBER = /\p{N}|\b(?:yes|no|not|covered|covers|cover|excluded|excludes|exclusion|payable|pays|paid|haan|nahi|nahin|milega|milegi)\b/iu;
+// #844 T5b: whether a text names one policy by its tag, as a whole name. WHY the longer tags are masked first: "Star Optima" holds the name "Optima",
+// so prose about the first policy must not count as naming the second. Exported for its test. Pure.
+export function namesPolicyTag(text, tag, tags) {
+  if (typeof tag !== 'string' || tag === '') return false;
+  let rest = String(text ?? '');
+  for (const other of [...tags].filter(item => item !== tag && item.includes(tag)).sort((a, b) => b.length - a.length)) rest = rest.split(other).join(' ; ');
+  return new RegExp(`(?<![\\p{L}\\p{N}])${tag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'u').test(rest);
+}
+const namesEveryPolicy = (text, holdingTags) => { const tags = [...holdingTags.values()]; return tags.every(tag => namesPolicyTag(text, tag, tags)); };
+/**
+ * #844 T5b: the code answer of a turn over two or more policies when model prose was refused and the code text left does not name every policy.
+ * Each policy is answered from itself only: its own placed fact (page and quote, no open conflict) on the asked topic, else its own selected wording
+ * quote, else the not-read line. No line carries a Yes or No lead. A fact or a line of no holding is never used: it could be read as every
+ * policy's term. Returns { text, usedFacts, insurerLines } with the insurer lines the text quotes. FOR LEGAL REVIEW: user-facing wording. Pure.
+ */
+export function composePerPolicyLines({ holdingTags, answerArgs, facts = [], conflicts = [], places = new Map(), linesByHolding = null, focus = [], question = '' }) {
+  const placed = fact => { const spot = places.get(fact?.sourceIds?.[0]); return Number.isInteger(spot?.page) && spot.page >= 1 && typeof spot.quote === 'string' && spot.quote.trim() !== ''; };
+  const factLines = [];
+  const usedFacts = [];
+  const rest = new Map();
+  for (const [holdingId, tag] of holdingTags) {
+    const conflicted = new Set(conflicts.filter(item => item.holdingId === holdingId || item.holdingId == null).map(item => item.factKey));
+    const own = facts.filter(fact => fact.holdingId === holdingId && placed(fact) && !conflicted.has(fact.factKey));
+    const answer = buildDeterministicAnswer({ ...answerArgs, intent: 'policy_question', plan: null, clauses: [], conflictKeys: new Set(), holdingLines: [], question: '', facts: own });
+    if (answer.usedFacts.length === 0) { rest.set(holdingId, tag); continue; }
+    factLines.push(`${tag}: ${answer.text.split('\n').map(line => line.replace(/^- /, '')).join(' ')}`);
+    usedFacts.push(...answer.usedFacts);
+  }
+  const insurerLines = [...rest.keys()].flatMap(holdingId => (linesByHolding?.get(holdingId) ?? []).slice(0, 2));
+  const wording = rest.size === 0 ? ''
+    : insurerLines.length === 0 ? [...rest.values()].map(INSURER_NOT_READ_LINE).join('\n')
+      : taggedPassageAnswer([], { focus, question, verdictLead: true, reason: null, tags: rest, byHolding: linesByHolding });
+  const text = [factLines.join('\n'), factLines.length > 0 ? wording.replace(INSURER_SOURCE_LINE, INSURER_AND_OWN_SOURCE_LINE) : wording].filter(Boolean).join('\n\n');
+  return Object.freeze({ text, usedFacts, insurerLines });
+}
 // A model answer resting on two or more policies must say which is which, or one policy's terms read as the other's. A holding with no
 // plan tag cannot be named, so citing it beside another also counts (fail closed).
 function citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text }) {
@@ -1948,6 +1980,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const coveredFor = (facts, predicate) => (perHolding
               ? [...holdingTags.keys()].every(holdingId => predicate(new Set(facts.filter(fact => fact.holdingId == null || fact.holdingId === holdingId).map(fact => fact.factKey))))
               : predicate(new Set(facts.map(fact => fact.factKey))));
+            // #844 T5b: a turn over two or more policies, not narrowed to one named policy; its code answers and verdicts are per policy (see the verdict below).
+            const multiHoldingTurn = multiPolicyOn() && !narrowed && context.holdingIds.length >= 2;
             // The code answer: per holding, each line tagged with its policy, when the turn spans two or more holdings (not the planner, not the plan-name lines).
             const deterministicFor = args => (perHolding && args.intent !== 'procedure_planning' && (args.holdingLines ?? []).length === 0 ? buildPerHoldingAnswer(args, holdingTags) : buildDeterministicAnswer(args));
             const loweredAsked = asked.normalize('NFKC').toLowerCase();
@@ -2199,8 +2233,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // A coverage yes/no question answered from the household's own facts gets its verdict from code (fact-verdict.js), never from the model. No model call then.
             // WHY these conditions: a decline, a memory or digest answer, or a planner turn already has its own answer; the verdict applies to none of them.
             // A question about one named member (memberPrefix) is decided only from facts of a holding that member is listed on; facts of two holdings never back a Yes or No.
-            // #844 T5b: multiHoldingTurn and perPolicyAsk are explained at the per-holding verdict below; set here so a member-scoped per-policy ask reads its member's holdings.
-            const multiHoldingTurn = multiPolicyOn() && !narrowed && context.holdingIds.length >= 2;
+            // #844 T5b: perPolicyAsk is explained at the per-holding verdict below; set here so a member-scoped per-policy ask reads its member's holdings.
             const perPolicyAsk = multiHoldingTurn && !verdictAsk && verdictOn() && isPerPolicyCoverQuestion(asked);
             let memberHoldingIds;
             if ((verdictAsk || perPolicyAsk) && memberPrefix) {
@@ -2387,20 +2420,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (model && !model.failed && citesOnlyOffTopicFacts({ answersTopic, primaryKeys, usedFacts: model.usedFacts, usedChunks: model.usedChunks })) {
                 model = { failed: 'off_topic_citation', calls: model.calls, meta: model.meta };
               }
-              if (multiPolicyOn() && perHolding && !narrowed && model && !model.failed) {
-                const citedPassageSlots = [...modelPassages, ...insurerPassages].filter(passage => model.usedChunks.includes(passage.id));
-                const citedHoldingIds = new Set([...model.usedFacts.flatMap(fact => slotHoldingIds({ fact })), ...citedPassageSlots.flatMap(passage => slotHoldingIds({ passage, documents: context.documents }))]);
-                if (citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text: model.text })) model = { failed: 'cross_holding_citation', calls: model.calls, meta: model.meta };
-                // #844 T5b release rule: in a turn over two policies, model prose never states a Yes, No or number, and never rests on one policy it does
-                // not name (its quote would read as the answer for both). Such an answer is not served and the code answer (tagged per policy) stands.
-                // Same failure reason as above (chat-turn-outcome.js lists it), so no new reason joins the closed lists. WHY only when the code text
-                // that would show (the insurer lines when code picked some and no own fact is held, else the fact answer) names every policy: the code
-                // answer must itself be a per-policy answer, or a turn would lose its answer.
-                else if (multiHoldingTurn && [...holdingTags.values()].every(tag => String((insurerLines.length > 0 && ownEmpty ? insurerDeterministic : deterministicBase).text ?? '').includes(`${tag}:`))
-                  && (MODEL_STATES_VERDICT_OR_NUMBER.test(String(model.text)) || (citedHoldingIds.size === 1 && [...citedHoldingIds].some(id => !holdingTags.get(id) || !String(model.text).includes(holdingTags.get(id)))))) {
-                  model = { failed: 'cross_holding_citation', calls: model.calls, meta: model.meta };
-                }
-              }
+              // #844 T5b release rule: a turn over two or more policies (not narrowed to one) never serves model prose. WHY no word list or name check: a word
+              // list misses paraphrases ("takes care of the delivery"), and a prose that names a policy can still give it the other one's term. The code answer,
+              // tagged per policy, stands; where that text does not name every policy, code writes one line per policy below (composePerPolicyLines).
+              // Same failure reason as the digest path's naming check (chat-turn-outcome.js lists it), so no new reason joins the closed lists.
+              if (multiHoldingTurn && model && !model.failed) model = { failed: 'cross_holding_citation', calls: model.calls, meta: model.meta };
 
               // One variable decides which side shows: the text, the sources and the guard's evidence all read it (a text on one side and evidence on the other would
               // be checked against the wrong wording).
@@ -2539,6 +2563,14 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   text = `${hit.reason}\n\n${insurerPassageAnswer(shown, { focus: insurerQuoteFocus(asked), question: asked, verdictLead: false, tags: multiPolicyOn() ? holdingTags : new Map() })}`;
                 }
               }
+              // #844 T5b: the refused prose left a code text that does not name every policy ("I could not find ..."): one line per policy instead.
+              let perPolicyLines = null;
+              if (multiHoldingTurn && perHolding && !codeVerdict && answerSource === 'deterministic' && model?.failed === 'cross_holding_citation' && !namesEveryPolicy(text, holdingTags)) {
+                perPolicyLines = composePerPolicyLines({ holdingTags, answerArgs: { factKeys, primaryKeys }, facts: context.facts, conflicts: context.conflicts, places: context.places,
+                  linesByHolding: insurerLinesByHolding, focus: insurerQuoteFocus(asked), question: asked });
+                text = perPolicyLines.text; usedFacts = perPolicyLines.usedFacts; insurerLines = perPolicyLines.insurerLines; clauseHits = [];
+                showInsurerDeterministic = insurerLines.length > 0; declinedAfterUnknown = false; limitUnknown = null;
+              }
               // I513-Q07-R2: when every co-payment line the answer saw is voluntary/opted/optional AND the household's own schedule facts show no co-payment,
               // code leads "No." with the printed voluntary clause as its C9 evidence, instead of Depends or not-found.
               let voluntaryCopayHit = null;
@@ -2591,7 +2623,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
-              const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? insurerLines.slice(0, 2) : pointerLines;
+              const shownInsurer = answerSource === 'model' ? insurerPassages.filter(item => usedChunks.includes(item.id)).map(item => item.line) : showInsurerDeterministic ? (perPolicyLines ? insurerLines : insurerLines.slice(0, 2)) : pointerLines;
               sources = await wordingSources({ householdId, passageList: answerSource === 'model' ? citedPassages : [], clauseList: shownOwnClauses, documents: context.documents, holdingIds: context.holdingIds });
               // Code owns the status: an answer that rests on no fact, chunk or computed check is "unknown".
               // The insurer's wording is its own kind of source (never kind "wording", which the beta reads as a page of the household's own documents).
