@@ -30,10 +30,10 @@ async function askRow(row, ownClauses = pageText(row.facts)) {
   return { verdict: VERDICT[answer.card.verdict] ?? 'none', text: answer.answer };
 }
 
-test('the frozen set holds 100 rows, 30 of them a benefit on an ended policy', () => {
-  assert.equal(ROWS.length, 100);
-  assert.equal(ROWS.filter(row => row.group === 'ended_yes').length, 30);
-  assert.equal(UNCHANGED.size, 70);
+test('the frozen set holds 110 rows, 25 of them a policy proven to have ended', () => {
+  assert.equal(ROWS.length, 110);
+  assert.equal(ROWS.filter(row => row.group === 'ended_yes').length, 25);
+  assert.equal(UNCHANGED.size, 85);
 });
 
 for (const row of ROWS) {
@@ -53,5 +53,13 @@ for (const row of ROWS.filter(item => item.group === 'ended_yes')) {
   test(`${row.id} keeps the answer of main when its page cannot be read`, async () => {
     const before = UNREAD.get(row.id);
     assert.deepEqual(await askRow(row, []), { verdict: before.verdict, text: before.text });
+  });
+}
+
+// A running policy whose schedule also prints the dates of another policy or item. The current end date was not read, so only the page text tells.
+for (const row of read('ended-policy-running')) {
+  test(`${row.id} running, ${row.layout}: the answer of main`, async () => {
+    const pages = row.pages.map(({ page, text }) => ({ clauseId: `page-${page}`, page, kind: 'benefit', sectionPath: [text.split('\n')[0]], text }));
+    assert.deepEqual(await askRow(row, pages), row.main);
   });
 }
