@@ -351,11 +351,15 @@ function baselineDays(source) {
 const OTHER_NUMBER_WORDS = new Set(['third', 'thirds', 'twice', 'thrice', 'double', 'triple', 'couple', 'sadhe', 'dhai', 'dedh', 'paune', 'sava']);
 const isAnyNumber = token => /\p{N}/u.test(token.text) || isNumberWord(token) || isBlockerWord(token) || OTHER_NUMBER_WORDS.has(token.text);
 
-const WORDS_BEFORE_A_COUNT = new Set(['a', 'an', 'the', 'of', 'is', 'are', 'be', 'for', 'first', 'initial', 'after', 'within', 'period', 'periods', 'waiting',
+// These say nothing about what the count is of, so the word behind them is the one judged ("excess of the" judges "excess").
+const WORDS_LOOKED_THROUGH = new Set(['a', 'an', 'the', 'of', 'for', 'first']);
+const WORDS_BEFORE_A_COUNT = new Set(['is', 'are', 'be', 'initial', 'expiry', 'completion', 'after', 'within', 'period', 'periods', 'waiting',
   'wait', 'ped', 'disease', 'diseases', 'maternity', 'illness', 'treatment', 'treatments', 'cover', 'coverage', 'condition', 'conditions', 'grace', 'look',
   'submission', 'intimation', 'hospitalisation', 'hospitalization', 'expenses', 'claim', 'claims', 'last', 'next', 'previous', 'preceding', 'prior']);
-// "a reduction of fifteen months" counts something taken off a wait, not the wait.
-const WORDS_THAT_REDUCE = new Set(['reduction', 'reduced', 'third', 'part', 'balance', 'remaining', 'rest']);
+// Anywhere before a count these can deny it or turn it into something added to or taken from a wait.
+const WORDS_THAT_CHANGE_A_COUNT = new Set(['no', 'not', 'nil', 'none', 'never', 'without', 'waive', 'waived', 'waiver', 'except', 'excepting', 'excluding',
+  'excluded', 'excess', 'reduce', 'reduced', 'reduction', 'minus', 'less', 'more', 'than', 'before', 'extend', 'extended', 'extension', 'additional',
+  'extra', 'fraction', 'part', 'remaining', 'balance', 'maximum', 'minimum']);
 const MARKS_BEFORE_A_COUNT = new Set([':', '-', '(', '[', '|', '.', ',']);
 
 /** The tokens of one list marker at the very start of the text: "3. ", "a) " or "(a) ", with a word after it. */
@@ -380,7 +384,9 @@ function clauseCodeTokens(tokens) {
     let before = start - 1;
     if (tokens[before]?.text === '.' || (JOINING_DASHES.has(tokens[before]?.text) && touches(tokens, before))) before -= 1;
     const tied = CLAUSE_WORDS.has(glued ?? tokens[before]?.text) || glued === 'exel';
-    if (tied && !DASHES.has(tokens[end + 1]?.text)) for (let index = start; index <= end; index += 1) codes.add(index);
+    // "note 12, eighteen months": after a plain number a comma leaves open whether "note" names it at all.
+    const commaAfterNumber = glued === undefined && tokens[end + 1]?.text === ',';
+    if (tied && !commaAfterNumber && !DASHES.has(tokens[end + 1]?.text)) for (let index = start; index <= end; index += 1) codes.add(index);
     start = end;
   }
   return codes;
@@ -405,12 +411,15 @@ function newReadingStands(tokens, pairs, phrases) {
   const codes = clauseCodeTokens(tokens);
   const excused = new Set([...marker, ...codes, ...echoedCountTokens(tokens, pairs, unitAt, parts[0].amount)]);
   if (tokens.some((token, index) => (index < from || index >= unitAt) && isAnyNumber(token) && !excused.has(index))) return false;
+  if (tokens.slice(0, from).some(token => WORDS_THAT_CHANGE_A_COUNT.has(token.text))) return false;
+  // A later cell that says nothing applies withdraws the count beside it ("eighteen months | Not Applicable").
+  if (tokens.slice(unitAt + 1).some((token, index) => token.text === 'nil' || (token.text === 'not' && tokens[unitAt + 2 + index]?.text === 'applicable'))) return false;
   // "fifteen day care treatments" counts treatments, not days of waiting.
   if (tokens[DASHES.has(tokens[unitAt + 1]?.text) ? unitAt + 2 : unitAt + 1]?.text === 'care') return false;
   let index = from - 1;
-  while (index >= 0 && !marker.has(index) && MARKS_BEFORE_A_COUNT.has(tokens[index].text)) index -= 1;
+  while (index >= 0 && !marker.has(index) && (MARKS_BEFORE_A_COUNT.has(tokens[index].text) || WORDS_LOOKED_THROUGH.has(tokens[index].text))) index -= 1;
   if (index < 0 || marker.has(index) || codes.has(index)) return true;
-  return WORDS_BEFORE_A_COUNT.has(tokens[index].text) && !(tokens[index].text === 'of' && WORDS_THAT_REDUCE.has(tokens[index - 1]?.text));
+  return WORDS_BEFORE_A_COUNT.has(tokens[index].text);
 }
 
 /** The text's duration phrases as the reader sees it, with a new reading marked unread when it does not stand. */
