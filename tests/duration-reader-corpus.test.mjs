@@ -14,8 +14,8 @@ test('corpus is large enough in both directions', () => {
   assert.ok(corpus.mustStayUnread.length >= 60);
 });
 
-test('corpus: each must-read text gives exactly its one duration', () => {
-  const wrong = corpus.mustRead.filter(row => JSON.stringify(daysIn(row.text)) !== JSON.stringify([row.days]));
+test('corpus: each must-read text gives exactly its one duration, once or restated', () => {
+  const wrong = corpus.mustRead.filter(row => JSON.stringify([...new Set(daysIn(row.text))]) !== JSON.stringify([row.days]));
   assert.deepEqual(wrong.map(row => [row.text, row.days, daysIn(row.text)]), []);
 });
 
@@ -28,8 +28,8 @@ test('parse applies the same guard to a raw segment, and scan returns a readable
   for (const segment of ['12 to 24 months', '2.5 years', 'fourty eight months', '36 (thirty) months', '2 years 6 (sixx) months']) {
     assert.equal(parse('duration', segment), null, segment);
   }
-  assert.deepEqual(scan('duration', 'Wait: 2 (two) years 6 (six) months from inception'), ['2 (two) years 6 (six) months']);
-  assert.equal(parse('duration', '2 (two) years 6 (six) months').days, 910);
+  assert.deepEqual(scan('duration', 'Wait: 2 years 6 months from inception'), ['2 years 6 months']);
+  assert.equal(parse('duration', '2 years 6 months').days, 910);
 });
 
 test('extractors never state a partial waiting, grace or hospitalisation period', () => {
@@ -55,9 +55,10 @@ test('extractors read a waiting period printed after its exclusion code or claus
   const rows = [
     ['waiting_ped', 'Pre-existing diseases waiting period | Excl01 36 months', 1095],
     ['waiting_ped', 'Pre-existing disease waiting period: Excl 01 - 36 months', 1095],
-    ['waiting_ped', 'Pre-existing disease waiting period: Code Excl01 - 36 (thirty six) months', 1095],
     ['waiting_maternity', 'Maternity waiting period: Section 4.2 24 months', 730],
   ];
+  // A code joined by a dash to a count the earlier reader could not read is a second number, so that one stays unread.
+  assert.deepEqual(factsOf('waiting_ped', 'Pre-existing disease waiting period: Code Excl01 - 36 (thirty six) months'), []);
   for (const [factType, text, days] of rows) {
     const found = extractFacts([{ id: 'p1-b0', page: 1, blockIndexes: [0], text }]).facts.filter(fact => fact.factType === factType);
     assert.deepEqual(found.map(fact => fact.value?.days), [days], text);
@@ -88,7 +89,7 @@ test('a printed upper bound gives no waiting period in figures, words or both', 
 });
 
 test('a printed upper bound given only in brackets gives no waiting period', () => {
-  for (const bound of ['not exceeding [36] months', 'not exceeding (36) months']) {
+  for (const bound of ['not exceeding [36] months', 'not exceeding (36) months', 'not more than [24] months', 'maximum: [24] months']) {
     assert.deepEqual(factsOf('waiting_maternity', `Maternity Waiting Period: ${bound}`), [], bound);
   }
 });

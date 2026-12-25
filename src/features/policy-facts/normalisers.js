@@ -107,6 +107,8 @@ const GLUED_UNIT = /^(\d+)(years?|yrs?|months?|days?)$/;
 const TOKEN = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
 // A long dash separates clauses, so it never joins the words of one number, but it still hides what a number belongs to.
 const JOINING_DASHES = new Set(['-', '–']);
+// A bracket that repeats a count is a few words.
+const MAX_ECHO_TOKENS = 6;
 const DASHES = new Set([...JOINING_DASHES, '—']);
 const OPENERS = new Set(['(', '[']);
 const PAIRS = Object.freeze({ ')': '(', ']': '[' });
@@ -327,95 +329,100 @@ const inOnePhrase = (tokens, from, to) => {
 };
 const joins = (tokens, from, to) => to - from === 0 || (to - from === 1 && [',', 'and', '&'].includes(tokens[from].text));
 
-// The number words the reader knew before teens and compounds were added. A count made only of these, one at a time, is judged as it
-// always was; the stricter rule below is for the words added since.
-const EARLIER_NUMBER_WORDS = new Set('one two three four five six seven eight nine ten eleven twelve twenty thirty sixty ninety'.split(' '));
+// The reader as it was before compound numbers, teens and bracket forms were added (commit 14ade0d6), kept as a private baseline.
+// Where today's reading gives the same days, nothing more is asked of it. A reading the baseline did not give is new, and a new
+// reading is trusted only when the whole text prints one number: a list of joining words to refuse is never complete.
+const BASELINE_WORDS = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twenty: 20, thirty: 30, sixty: 60, ninety: 90 });
+const BASELINE_NUMBER = `\\d{1,4}|${Object.keys(BASELINE_WORDS).join('|')}`;
+const BASELINE_UNIT = '(?:years?|yrs?|months?|days?)';
+const BASELINE_SCAN = new RegExp(`\\b(?:${BASELINE_NUMBER})\\s*\\)?\\s*${BASELINE_UNIT}\\b(?:\\s*(?:,|and|&)?\\s*(?:${BASELINE_NUMBER})\\s*\\)?\\s*${BASELINE_UNIT}\\b){0,2}|\\b(?:nil|none)\\b`, 'gi');
+const BASELINE_PART = new RegExp(`(${BASELINE_NUMBER})\\s*\\)?\\s*(years?|yrs?|months?|days?)\\b`, 'gi');
 
-// A number in words is where one-word joiners hide ("12 till eighteen months"), and no deny list of joiners is ever complete. So it is
-// read only after nothing, after a clause reference, or after one of these words, and only when no other number stands before it.
+function baselineDays(source) {
+  return matches(BASELINE_SCAN, source).map((segment) => {
+    const text = segment.trim().toLowerCase();
+    if (/^(?:nil|none)$/.test(text)) return 0;
+    const parts = [...text.matchAll(BASELINE_PART)].map(match => ({ amount: /^\d+$/.test(match[1]) ? Number(match[1]) : BASELINE_WORDS[match[1]], unit: unitOf(match[2]) }));
+    return durationOf(parts)?.days;
+  }).filter(days => days !== undefined);
+}
+
+// Words that stand for a number without being one of the number words.
+const OTHER_NUMBER_WORDS = new Set(['third', 'thirds', 'twice', 'thrice', 'double', 'triple', 'couple', 'sadhe', 'dhai', 'dedh', 'paune', 'sava']);
+const isAnyNumber = token => /\p{N}/u.test(token.text) || isNumberWord(token) || isBlockerWord(token) || OTHER_NUMBER_WORDS.has(token.text);
+
 const WORDS_BEFORE_A_COUNT = new Set(['a', 'an', 'the', 'of', 'is', 'are', 'be', 'for', 'first', 'initial', 'after', 'within', 'period', 'periods', 'waiting',
   'wait', 'ped', 'disease', 'diseases', 'maternity', 'illness', 'treatment', 'treatments', 'cover', 'coverage', 'condition', 'conditions', 'grace', 'look',
   'submission', 'intimation', 'hospitalisation', 'hospitalization', 'expenses', 'claim', 'claims', 'last', 'next', 'previous', 'preceding', 'prior']);
+// "a reduction of fifteen months" counts something taken off a wait, not the wait.
+const WORDS_THAT_REDUCE = new Set(['reduction', 'reduced', 'third', 'part', 'balance', 'remaining', 'rest']);
 const MARKS_BEFORE_A_COUNT = new Set([':', '-', '(', '[', '|', '.', ',']);
 
-const LIST_NUMBER = /^(?:\d{1,2}|\p{L}|ii|iii|iv|vi|vii|viii|ix)$/u;
-const BULLETS = new Set(['•', '‣', '◦', '●', '○', '▪', '■', '□', '➢', '➤', '►', '→', '✓', '✔', '*', '-', '–', '·']);
-
-/** The tokens of list markers ("3.", "(a)", "iv)", a bullet) at the start of the text or of a table cell. */
+/** The tokens of one list marker at the very start of the text: "3. ", "a) " or "(a) ", with a word after it. */
 function listMarkerTokens(tokens) {
-  const marked = new Set();
-  for (let start = 0; start < tokens.length; start += 1) {
-    if (start > 0 && tokens[start - 1].text !== '|') continue;
-    if (BULLETS.has(tokens[start].text)) { marked.add(start); continue; }
-    const at = OPENERS.has(tokens[start].text) ? start + 1 : start;
-    const [number, mark, next] = [tokens[at], tokens[at + 1], tokens[at + 2]];
-    if (!number || !mark || !LIST_NUMBER.test(number.text) || !['.', ')'].includes(mark.text) || number.end !== mark.start) continue;
-    // "12..18" and "12...18" are ranges, not item 12.
-    if (mark.text === '.' && next?.text === '.' && mark.end === next.start) continue;
-    // "2.5" is one number, not item 2.
-    if (mark.text === '.' && isDigits(number) && isDigits(next) && mark.end === next.start) continue;
-    for (let index = start; index <= at + 1; index += 1) marked.add(index);
-  }
-  return marked;
+  const bracketed = tokens[0]?.text === '(';
+  const at = bracketed ? 1 : 0;
+  const [label, mark, next] = [tokens[at], tokens[at + 1], tokens[at + 2]];
+  const isLabel = label !== undefined && (bracketed ? /^\p{L}$/u : /^(?:\d{1,2}|\p{L})$/u).test(label.text);
+  const closes = isLabel && mark !== undefined && (bracketed ? mark.text === ')' : ['.', ')'].includes(mark.text)) && label.end === mark.start;
+  if (!closes || next === undefined || next.start === mark.end || !/^\p{L}/u.test(next.text)) return new Set();
+  return new Set(Array.from({ length: at + 2 }, (_, index) => index));
 }
 
-/**
- * The first number in the text that is not the number of a clause, code or list item, or null. Found in one pass, a dotted number
- * ("section 4.2") at a time. Any digit counts here: "2x" and "12m" change a later count as much as "2" does.
- */
-function firstLooseNumber(tokens, markers) {
+/** The tokens of a clause code tied to a reference word ("excl01", "excl. 01", "section 4.2") that no dash joins to what follows. */
+function clauseCodeTokens(tokens) {
+  const codes = new Set();
   for (let start = 0; start < tokens.length; start += 1) {
+    if (!/\p{N}/u.test(tokens[start].text)) continue;
     let end = start;
-    if (markers.has(start) || (!/\p{N}/u.test(tokens[start].text) && !isNumberWord(tokens[start]) && !isBlockerWord(tokens[start]))) continue;
     while (isDigits(tokens[end]) && tokens[end + 1]?.text === '.' && isDigits(tokens[end + 2])) end += 2;
-    if (!isReference(tokens, end)) return { start, end };
+    const glued = /^(\p{L}+)\p{N}+$/u.exec(tokens[start].text)?.[1];
+    let before = start - 1;
+    if (tokens[before]?.text === '.' || (JOINING_DASHES.has(tokens[before]?.text) && touches(tokens, before))) before -= 1;
+    const tied = CLAUSE_WORDS.has(glued ?? tokens[before]?.text) || glued === 'exel';
+    if (tied && !DASHES.has(tokens[end + 1]?.text)) for (let index = start; index <= end; index += 1) codes.add(index);
     start = end;
   }
-  return null;
+  return codes;
 }
 
-/** Whether a phrase starting at `from` stands clear of any word or number that could change its count. */
-function wordedCountStandsAlone(tokens, markers, loose, from) {
-  if (loose !== null && loose.start < from) return false;
-  if (followsReference(tokens, from)) return true;
+/** The tokens of a count printed again in brackets straight after the unit: "fifteen days (15)". */
+function echoedCountTokens(tokens, pairs, unitAt, amount) {
+  const open = unitAt + 1;
+  for (let close = open + 2; close <= open + MAX_ECHO_TOKENS && close < tokens.length; close += 1) {
+    if (pairs.get(close) !== open) continue;
+    const echo = numberEndingAt(tokens, close - 1);
+    return echo?.from === open + 1 && echo.value === amount ? Array.from({ length: close - open - 1 }, (_, index) => open + 1 + index) : [];
+  }
+  return [];
+}
+
+/** Whether a reading the baseline did not give stands: one number in the whole text, introduced by a known word, not a kind of care. */
+function newReadingStands(tokens, pairs, phrases) {
+  if (phrases.length !== 1 || phrases[0].parts.length !== 1) return false;
+  const [{ from, unitAt, parts }] = phrases;
+  const marker = listMarkerTokens(tokens);
+  const codes = clauseCodeTokens(tokens);
+  const excused = new Set([...marker, ...codes, ...echoedCountTokens(tokens, pairs, unitAt, parts[0].amount)]);
+  if (tokens.some((token, index) => (index < from || index >= unitAt) && isAnyNumber(token) && !excused.has(index))) return false;
+  // "fifteen day care treatments" counts treatments, not days of waiting.
+  if (tokens[DASHES.has(tokens[unitAt + 1]?.text) ? unitAt + 2 : unitAt + 1]?.text === 'care') return false;
   let index = from - 1;
-  while (MARKS_BEFORE_A_COUNT.has(tokens[index]?.text) || markers.has(index)) index -= 1;
-  return index < 0 || WORDS_BEFORE_A_COUNT.has(tokens[index].text);
+  while (index >= 0 && !marker.has(index) && MARKS_BEFORE_A_COUNT.has(tokens[index].text)) index -= 1;
+  if (index < 0 || marker.has(index) || codes.has(index)) return true;
+  return WORDS_BEFORE_A_COUNT.has(tokens[index].text) && !(tokens[index].text === 'of' && WORDS_THAT_REDUCE.has(tokens[index - 1]?.text));
 }
 
-/** Whether tokens `from` to `to` print a teen or other newer number word, or two number words that make one number. */
-function printsNewerNumber(tokens, from, to) {
-  for (let index = from; index < to; index += 1) {
-    if (!isNumberWord(tokens[index])) continue;
-    if (!EARLIER_NUMBER_WORDS.has(tokens[index].text)) return true;
-    const next = JOINING_DASHES.has(tokens[index + 1]?.text) || tokens[index + 1]?.text === 'and' ? index + 2 : index + 1;
-    if (next < to && isNumberWord(tokens[next])) return true;
-  }
-  return false;
-}
-
-const sameUnits = (left, right) => left.length === right.length && left.every((part, index) => part.unit === right[index].unit);
-
-/**
- * "15 days (fifteen days)" prints one duration twice: the two become one phrase. When the counts differ in the same units,
- * neither is read. Only pairs with a newer number word are touched.
- */
-function mergeRestatements(tokens, pairs, phrases) {
-  const merged = [];
-  for (const phrase of phrases) {
-    const first = merged.at(-1);
-    const open = phrase.from - 1;
-    const close = phrase.unitAt + 1;
-    const restates = first !== undefined && first.unitAt === open - 1 && pairs.get(close) === open && sameUnits(first.parts, phrase.parts)
-      && (printsNewerNumber(tokens, first.from, first.unitAt) || printsNewerNumber(tokens, phrase.from, phrase.unitAt));
-    if (!restates) merged.push(phrase);
-    else if (first.parts.every((part, index) => part.amount === phrase.parts[index].amount)) Object.assign(first, { end: tokens[close].end });
-    else {
-      first.read = false;
-      merged.push({ ...phrase, read: false });
-    }
-  }
-  return merged;
+/** The text's duration phrases as the reader sees it, with a new reading marked unread when it does not stand. */
+function judgedDurations(source) {
+  const { text, at } = readable(source);
+  const { tokens, pairs, phrases } = durationPhrases(text);
+  const ours = new Set(phrases.filter(phrase => phrase.read).map(phrase => durationOf(phrase.parts)?.days).filter(days => days !== undefined));
+  for (const match of text.matchAll(NIL_DURATION)) ours.add(0);
+  const baseline = new Set(baselineDays(source));
+  const same = ours.size === baseline.size && [...ours].every(days => baseline.has(days));
+  if (!same && !newReadingStands(tokens, pairs, phrases)) for (const phrase of phrases) phrase.read = false;
+  return { text, at, phrases };
 }
 
 /** Every duration phrase in a text. Parts of one phrase are kept together, so an unreadable part hides the rest of it too. */
@@ -442,14 +449,7 @@ function durationPhrases(text) {
     open.read &&= read;
     Object.assign(open, { unit, unitAt: index, end: tokens[index].end });
   }
-  const merged = mergeRestatements(tokens, pairs, phrases);
-  // Figures and the earlier words are judged by what touches them; a newer number word must also pass the stricter rule above.
-  const markers = listMarkerTokens(tokens);
-  const loose = firstLooseNumber(tokens, markers);
-  for (const phrase of merged) {
-    if (printsNewerNumber(tokens, phrase.from, phrase.unitAt)) phrase.read &&= wordedCountStandsAlone(tokens, markers, loose, phrase.from);
-  }
-  return merged;
+  return { tokens, pairs, phrases };
 }
 
 const NIL_DURATION = /\b(?:nil|none)\b/g;
@@ -487,21 +487,22 @@ function durationOf(parts) {
 /** True when the text prints a duration that cannot be counted, so another one beside it may not be the whole answer. */
 export function hasUnreadDuration(value) {
   if (typeof value !== 'string') return false;
-  return durationPhrases(readable(bounded(value)).text).some(phrase => !phrase.read || durationOf(phrase.parts) === null);
+  return judgedDurations(bounded(value)).phrases.some(phrase => !phrase.read || durationOf(phrase.parts) === null);
 }
 
 function scanDuration(value) {
   const source = bounded(value);
-  const { text, at } = readable(source);
-  const found = durationPhrases(text).filter(phrase => phrase.read).map(phrase => [phrase.start, phrase.end]);
+  const { text, at, phrases } = judgedDurations(source);
+  const found = phrases.filter(phrase => phrase.read).map(phrase => [phrase.start, phrase.end]);
   for (const match of text.matchAll(NIL_DURATION)) found.push([match.index, match.index + match[0].length]);
   return found.sort((left, right) => left[0] - right[0]).slice(0, MAX_SEGMENTS).map(([start, end]) => source.slice(at[start], at[end - 1] + 1));
 }
 
 function parseDuration(segment) {
-  const text = readable(bounded(segment)).text.trim();
+  const source = bounded(segment);
+  const text = readable(source).text.trim();
   if (/^(?:nil|none)$/.test(text)) return { days: 0, original: [{ amount: 0, unit: 'day' }] };
-  const phrases = durationPhrases(text);
+  const { phrases } = judgedDurations(source);
   if (phrases.some(phrase => !phrase.read)) return null;
   return durationOf(phrases.flatMap(phrase => phrase.parts));
 }
