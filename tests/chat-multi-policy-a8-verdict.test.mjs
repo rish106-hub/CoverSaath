@@ -382,3 +382,11 @@ test('V32 a policy is named only by its whole tag, never by a longer tag that ho
   assert.equal(namesPolicyTag('Optimal cover.', 'Optima', tags), false);
   assert.equal(namesPolicyTag('Star Optima pays.', 'Star Optima', tags), true);
 });
+
+test('V33 a "from day one" ask over waits with no printed place opens no policy line with "No:"', async () => {
+  const facts = { 'hold-a': [{ ...WAIT_B, page: undefined }], 'hold-b': [MAT_B_NO] };
+  const question = 'Is maternity covered from day one?';
+  const both = await ask({ holdingIds: BOTH, env: ON, facts }, 'off', question);
+  assert.ok(!/(?:^|: )(?:Yes|No)\b/m.test(both.answer), both.answer);
+  assert.ok(both.answer.includes(`${NAME_A}: Maternity waiting period: 270 days`), both.answer);
+});

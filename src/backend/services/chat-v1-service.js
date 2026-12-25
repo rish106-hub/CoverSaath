@@ -1983,7 +1983,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // #844 T5b: a turn over two or more policies, not narrowed to one named policy; its code answers and verdicts are per policy (see the verdict below).
             const multiHoldingTurn = multiPolicyOn() && !narrowed && context.holdingIds.length >= 2;
             // The code answer: per holding, each line tagged with its policy, when the turn spans two or more holdings (not the planner, not the plan-name lines).
-            const deterministicFor = args => (perHolding && args.intent !== 'procedure_planning' && (args.holdingLines ?? []).length === 0 ? buildPerHoldingAnswer(args, holdingTags) : buildDeterministicAnswer(args));
+            // WHY no question on a multi-policy turn: a wait fact opens a "from day one" answer with "No:" (fact-answer-phrases.js), a verdict that skips the
+            // printed-place, member and negation gates of the per-holding verdict. The fact itself is still printed.
+            const deterministicFor = args => (perHolding && args.intent !== 'procedure_planning' && (args.holdingLines ?? []).length === 0 ? buildPerHoldingAnswer(multiHoldingTurn ? { ...args, question: '' } : args, holdingTags) : buildDeterministicAnswer(args));
             const loweredAsked = asked.normalize('NFKC').toLowerCase();
             const matchedRules = TOPIC_RULES.filter(rule => rule.pattern.test(loweredAsked));
             const matchedRuleIds = new Set(matchedRules.map(rule => rule.id).filter(Boolean));
