@@ -87,25 +87,217 @@ function parseDateRange(segment) {
 
 // ---- durations (days, with the printed units kept) ----
 
-const WORD_NUMBERS = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, twenty: 20, thirty: 30, sixty: 60, ninety: 90 });
-const NUMBER_WORD = `\\d{1,4}|${Object.keys(WORD_NUMBERS).join('|')}`;
-const DURATION_UNIT = '(?:years?|yrs?|months?|days?)';
-const DURATION_SCAN = new RegExp(`\\b(?:${NUMBER_WORD})\\s*\\)?\\s*${DURATION_UNIT}\\b(?:\\s*(?:,|and|&)?\\s*(?:${NUMBER_WORD})\\s*\\)?\\s*${DURATION_UNIT}\\b){0,2}|\\b(?:nil|none)\\b`, 'gi');
-const DURATION_PART = new RegExp(`(${NUMBER_WORD})\\s*\\)?\\s*(years?|yrs?|months?|days?)\\b`, 'gi');
-const unitOf = raw => (raw.toLowerCase().startsWith('y') ? 'year' : raw.toLowerCase().startsWith('m') ? 'month' : 'day');
+// Read as tokens, not with one regex: a regex that fails on the start of a compound number silently matches its tail
+// ("thirty six" read as 6). Every word of a number is accounted for, or the whole duration stays unread.
+const UNITS = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+const WORD_NUMBERS = new Map([...UNITS.map((word, index) => [word, index + 1]), ...TENS.map((word, index) => [word, (index + 2) * 10])]);
+const MULTIPLIERS = new Set(['hundred', 'thousand', 'half', 'quarter', 'dozen', 'lakh', 'lakhs']);
+const LONG_NUMBER_WORDS = [...WORD_NUMBERS.keys()].filter(word => word.length >= 5);
+const UNIT_WORD = /^(?:years?|yrs?|months?|days?)$/;
+const GLUED_UNIT = /^(\d+)(years?|yrs?|months?|days?)$/;
+const TOKEN = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
+// A long dash separates clauses, so it never joins the words of one number, but it still hides what a number belongs to.
+const JOINING_DASHES = new Set(['-', '–']);
+const DASHES = new Set([...JOINING_DASHES, '—']);
+const OPENERS = new Set(['(', '[']);
+const PAIRS = Object.freeze({ ')': '(', ']': '[' });
+const unitOf = raw => (raw.startsWith('y') ? 'year' : raw.startsWith('m') ? 'month' : 'day');
 const UNIT_RANK = Object.freeze({ year: 0, month: 1, day: 2 });
+
+/** True when one substitution, insertion, deletion or swap of neighbours turns `word` into `target`. */
+function oneEditApart(word, target) {
+  if (word === target || Math.abs(word.length - target.length) > 1) return false;
+  let at = 0;
+  while (at < word.length && word[at] === target[at]) at += 1;
+  if (word.length !== target.length) {
+    return word.length > target.length ? word.slice(at + 1) === target.slice(at) : word.slice(at) === target.slice(at + 1);
+  }
+  if (word.slice(at + 1) === target.slice(at + 1)) return true;
+  return word[at] === target[at + 1] && word[at + 1] === target[at] && word.slice(at + 2) === target.slice(at + 2);
+}
+const misspelt = word => word.length >= 5 && !WORD_NUMBERS.has(word) && LONG_NUMBER_WORDS.some(target => oneEditApart(word, target));
+
+const isNumberWord = token => WORD_NUMBERS.has(token?.text);
+const isDigits = token => /^\d+$/.test(token?.text ?? '');
+// A code such as "excl01" ends in a digit, so what follows it is as unclear as after any other number.
+const endsInDigit = token => /\p{N}$/u.test(token?.text ?? '');
+const isBlockerWord = token => token !== undefined && (MULTIPLIERS.has(token.text) || misspelt(token.text));
+const isNumberish = token => endsInDigit(token) || isNumberWord(token) || isBlockerWord(token);
+
+function tokensOf(text) {
+  const tokens = [];
+  for (const match of text.matchAll(TOKEN)) {
+    const glued = GLUED_UNIT.exec(match[0]);
+    const pieces = glued ? [glued[1], glued[2]] : [match[0]];
+    let start = match.index;
+    for (const piece of pieces) {
+      tokens.push({ text: piece, start, end: start + piece.length });
+      start += piece.length;
+    }
+  }
+  return tokens;
+}
+
+/** The number that ends at token `end`, written in digits or in words; null when nothing number-like stands there. */
+function numberEndingAt(tokens, end) {
+  const last = tokens[end];
+  if (isDigits(last)) return { kind: 'digits', value: last.text.length <= 4 ? Number(last.text) : null, from: end };
+  if (!isNumberWord(last)) return endsInDigit(last) || isBlockerWord(last) ? { kind: 'unclear', value: null, from: end } : null;
+  const words = [last.text];
+  let from = end;
+  for (;;) {
+    let previous = from - 1;
+    if (tokens[previous] && (JOINING_DASHES.has(tokens[previous].text) || tokens[previous].text === 'and')) previous -= 1;
+    if (!isNumberWord(tokens[previous])) break;
+    words.unshift(tokens[previous].text);
+    from = previous;
+  }
+  const [first, second] = words.map(word => WORD_NUMBERS.get(word));
+  const value = words.length === 1 ? first : words.length === 2 && first >= 20 && first % 10 === 0 && second < 10 ? first + second : null;
+  return { kind: 'words', value, from };
+}
+
+/** Closing bracket index to opening bracket index, matched in one pass so a long group is never mistaken for a stray bracket. */
+function bracketPairs(tokens) {
+  const pairs = new Map();
+  const waiting = [];
+  for (const [index, token] of tokens.entries()) {
+    if (OPENERS.has(token.text)) waiting.push(index);
+    else if (Object.hasOwn(PAIRS, token.text) && waiting.length > 0) pairs.set(index, waiting.pop());
+  }
+  return pairs;
+}
+
+const groupHoldsNumberWord = (tokens, open, close) => tokens.slice(open + 1, close).some(token => isNumberWord(token) || isBlockerWord(token));
+// "(thirty) six" runs on from the group's number; "(one per year) 30" does not.
+const groupEndsInNumberWord = (tokens, close) => isNumberWord(tokens[close - 1]) || isBlockerWord(tokens[close - 1]);
+
+/** Whether what stands directly before an amount makes it a piece of a larger or unclear number. */
+function partOfLargerNumber(tokens, pairs, from) {
+  const before = tokens[from - 1];
+  if (!before) return false;
+  const earlier = tokens[from - 2];
+  const touching = before.end === tokens[from].start;
+  if (endsInDigit(before) || isNumberWord(before) || isBlockerWord(before)) return true;
+  // A slash offers alternatives ("36 / 24 months"), spaced or not.
+  if (before.text === '/') return isNumberish(earlier);
+  // "1. 30 days" is a list marker and a whole number; "2.5" and "1,095" are one number, so the mark must touch the amount.
+  if (before.text === '.' || before.text === ',') {
+    // "1, 095" is a thousands group typed with a space: no whole amount starts with a zero and has three digits.
+    return endsInDigit(earlier) && (touching || /^0\d\d$/.test(tokens[from].text));
+  }
+  if (DASHES.has(before.text)) {
+    let index = from - 2;
+    while (tokens[index] && DASHES.has(tokens[index].text)) index -= 1;
+    return isNumberish(tokens[index]);
+  }
+  if (before.text === 'and') return isNumberWord(earlier) || isBlockerWord(earlier);
+  if (before.text === 'to' || before.text === 'or') {
+    return isNumberish(earlier) || (pairs.has(from - 2) && (isNumberish(tokens[from - 3]) || groupHoldsNumberWord(tokens, pairs.get(from - 2), from - 2)));
+  }
+  return Object.hasOwn(PAIRS, before.text) && groupEndsInNumberWord(tokens, from - 1);
+}
+
+/**
+ * The amount printed directly before the unit at `unitAt`: digits, words, or both forms of one number.
+ * `amount` is null when something number-like is there but cannot be fully read; the result is null when nothing is.
+ */
+function amountBefore(tokens, pairs, unitAt) {
+  const end = unitAt - 1;
+  let found;
+  if (Object.hasOwn(PAIRS, tokens[end]?.text ?? '')) {
+    const open = pairs.get(end);
+    if (open === undefined) {
+      // A stray closing bracket ("36) months") hides nothing; the number in front of it is the amount.
+      const stray = numberEndingAt(tokens, end - 1);
+      found = stray && { amount: stray.value, from: stray.from };
+    } else {
+      const inside = numberEndingAt(tokens, end - 1);
+      const outside = numberEndingAt(tokens, open - 1);
+      const matched = tokens[open].text === PAIRS[tokens[end].text];
+      if (!matched || !inside || inside.from !== open + 1 || inside.value === null) {
+        found = (inside || outside || groupHoldsNumberWord(tokens, open, end)) ? { amount: null, from: outside?.from ?? open } : null;
+      } else if (!outside) found = { amount: inside.value, from: open };
+      else found = { amount: outside.value === inside.value ? inside.value : null, from: outside.from };
+    }
+  } else {
+    const number = numberEndingAt(tokens, end);
+    if (!number) return null;
+    found = { amount: number.value, from: number.from };
+    const before = tokens[number.from - 1]?.text;
+    // "36 (thirty six months)" and "36 - thirty six months" print one number twice: both must say the same.
+    const restates = OPENERS.has(before) || (number.kind === 'words' && JOINING_DASHES.has(before));
+    const other = restates ? numberEndingAt(tokens, number.from - 2) : null;
+    if (other && !(other.kind === 'digits' && number.kind === 'digits')) {
+      found = { amount: other.value === number.value ? number.value : null, from: other.from };
+    }
+  }
+  if (found && found.amount !== null && partOfLargerNumber(tokens, pairs, found.from)) found = { amount: null, from: found.from };
+  return found;
+}
+
+// What may sit between two units that belong to one phrase, when the second amount cannot be read.
+const inOnePhrase = (tokens, from, to) => {
+  let depth = 0;
+  for (let index = from; index < to; index += 1) {
+    const token = tokens[index];
+    if (OPENERS.has(token.text)) depth += 1;
+    else if (Object.hasOwn(PAIRS, token.text)) depth -= 1;
+    else if (depth <= 0 && !isNumberish(token) && !DASHES.has(token.text) && !['.', ',', '/', '&', 'and', 'to', 'or'].includes(token.text)) return false;
+  }
+  return true;
+};
+const joins = (tokens, from, to) => to - from === 0 || (to - from === 1 && [',', 'and', '&'].includes(tokens[from].text));
+
+/** Every duration phrase in a text. Parts of one phrase are kept together, so an unreadable part hides the rest of it too. */
+function durationPhrases(text) {
+  const tokens = tokensOf(text);
+  const pairs = bracketPairs(tokens);
+  const phrases = [];
+  let open = null;
+  for (let index = 0; index < tokens.length; index += 1) {
+    if (!UNIT_WORD.test(tokens[index].text)) continue;
+    const found = amountBefore(tokens, pairs, index);
+    if (!found) continue;
+    const unit = unitOf(tokens[index].text);
+    const read = found.amount !== null;
+    // An unread neighbour belongs to this phrase only as the next smaller unit: "30 days, 12-24 months" is two statements.
+    const linked = open !== null && (read && open.read
+      ? joins(tokens, open.unitAt + 1, found.from)
+      : UNIT_RANK[unit] > UNIT_RANK[open.unit] && inOnePhrase(tokens, open.unitAt + 1, index));
+    if (!linked) {
+      open = { start: tokens[found.from].start, parts: [], read: true };
+      phrases.push(open);
+    }
+    open.parts.push({ amount: found.amount, unit });
+    open.read &&= read && open.parts.length <= 3;
+    Object.assign(open, { unit, unitAt: index, end: tokens[index].end });
+  }
+  return phrases;
+}
+
+const NIL_DURATION = /\b(?:nil|none)\b/g;
+
+function scanDuration(value) {
+  const source = bounded(value);
+  // Phrase offsets found in the lower-cased text are cut from the printed one; "İ" is the one letter that would lengthen it.
+  const lower = source.replaceAll('İ', 'i').toLowerCase();
+  const found = durationPhrases(lower).filter(phrase => phrase.read).map(phrase => [phrase.start, phrase.end]);
+  for (const match of lower.matchAll(NIL_DURATION)) found.push([match.index, match.index + match[0].length]);
+  return found.sort((left, right) => left[0] - right[0]).slice(0, MAX_SEGMENTS).map(([start, end]) => source.slice(start, end));
+}
 
 function parseDuration(segment) {
   const text = bounded(segment).trim().toLowerCase();
   if (/^(?:nil|none)$/.test(text)) return { days: 0, original: [{ amount: 0, unit: 'day' }] };
-  const parts = [...text.matchAll(DURATION_PART)].map(match => ({
-    amount: /^\d+$/.test(match[1]) ? Number(match[1]) : WORD_NUMBERS[match[1]],
-    unit: unitOf(match[2]),
-  }));
+  const phrases = durationPhrases(text);
+  if (phrases.some(phrase => !phrase.read)) return null;
+  const parts = phrases.flatMap(phrase => phrase.parts);
   if (parts.length === 0 || parts.length > 3) return null;
   // Units appear once each, largest first ("2 years 6 months"); anything else is ambiguous.
   for (let index = 1; index < parts.length; index += 1) if (UNIT_RANK[parts[index].unit] <= UNIT_RANK[parts[index - 1].unit]) return null;
-  if (parts.some(part => !Number.isInteger(part.amount) || part.amount < 0 || part.amount > 1200)) return null;
+  if (parts.some(part => part.amount > 1200)) return null;
   const years = parts.find(part => part.unit === 'year')?.amount ?? 0;
   const months = (parts.find(part => part.unit === 'month')?.amount ?? 0) + years * 12;
   const extraDays = parts.find(part => part.unit === 'day')?.amount ?? 0;
@@ -205,7 +397,7 @@ const KINDS = Object.freeze({
   money: { scan: text => matches(MONEY_SCAN, text), parse: parseMoney },
   date: { scan: dateTokens, parse: parseDate },
   date_range: { scan: scanDateRange, parse: parseDateRange },
-  duration: { scan: text => matches(DURATION_SCAN, text), parse: parseDuration },
+  duration: { scan: scanDuration, parse: parseDuration },
   percent: { scan: text => matches(PERCENT_SCAN, text), parse: parsePercent },
   number: { scan: text => matches(/\b\d{1,9}\b/g, text), parse: parseNumber },
   age: { scan: text => matches(AGE_SCAN, text), parse: parseAge },
