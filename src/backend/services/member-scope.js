@@ -67,8 +67,11 @@ export function resolvedMemberIds(message, resolved) {
 }
 
 // One rule result through the gate. `clauseRule` and `clauseKind` name the printed-clause rule of the turn and its basis kind.
-export function gateFirmRule(rule, { askNegated = false, memberScopeLost = false, clauseRule = null, clauseKind = null, holdingCount = 0 } = {}) {
-  if (!rule || !FIRM.has(rule.verdict) || (!askNegated && !memberScopeLost)) return rule;
+export function gateFirmRule(rule, { askNegated = false, memberScopeLost = false, clauseRule = null, clauseKind = null, holdingCount = 0, policyEnded = false } = {}) {
+  if (!rule || !FIRM.has(rule.verdict)) return rule;
+  // #844: a policy whose period is over backs no Yes; a No from it stands.
+  const endedYes = policyEnded && rule.verdict === 'covered';
+  if (!askNegated && !memberScopeLost && !endedYes) return rule;
   const keep = !askNegated && rule.verdict === 'not_covered' && rule === clauseRule && POLICY_WIDE_NO_KINDS.has(clauseKind) && holdingCount <= 1;
   if (keep) return rule;
   // A limit tag ("applies" / "none") pairs only with a firm verdict, so it goes too.

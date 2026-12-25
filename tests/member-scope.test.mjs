@@ -71,3 +71,16 @@ test('person words: the resolver words, the form lists and words the resolver do
   assert.equal(otherPersonNamed('Is child birth covered?'), false);
   assert.equal(otherPersonNamed('Is my child covered?'), true);
 });
+
+test('ended policy (#844): a firm Yes becomes Depends and loses its limit tag; a No and a Depends stay', () => {
+  const ended = { policyEnded: true };
+  assert.deepEqual(gateFirmRule({ ...rule('covered'), limit: 'applies' }, ended), { ...rule('covered'), verdict: 'depends' });
+  for (const verdict of ['not_covered', 'depends']) {
+    const held = rule(verdict);
+    assert.equal(gateFirmRule(held, ended), held, verdict);
+  }
+  const yes = rule('covered');
+  assert.equal(gateFirmRule(yes, { policyEnded: false }), yes);
+  // With the member scope lost as well, the existing No rule still decides.
+  assert.equal(gateFirmRule(rule('not_covered'), { ...ended, memberScopeLost: true }).verdict, 'depends');
+});
