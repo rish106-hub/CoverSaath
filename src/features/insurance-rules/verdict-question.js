@@ -31,6 +31,20 @@ export const isVerdictQuestion = question => {
   return (EN_OPENER.test(ask) || HI_MARKER.test(ask)) && !VALUE.test(ask) && COVER.test(ask) && !INVERT.test(ask) && !LIMIT.test(ask);
 };
 
+// #844 T5b: "Which of my policies covers maternity?" or "Compare maternity cover between my policies." asks every held policy the same yes/no, so a
+// two-policy turn answers it with one code verdict line per policy. Closed and anchored like isVerdictQuestion: a which/kaunsi word followed by a policy
+// noun, or an ask that opens with "compare", plus a cover verb, judged on the last sentence. WHY the veto words: a ranking (best, better, longer), a choice
+// (should, use, first), an insurer pick or a value ask (how, what, kitna, kab) is not a per-policy yes/no, and the waiting and limit words keep their own path.
+// WHY the negation words (not, n't, nahi, without): "Which policy doesn't cover maternity?" inverts the ask, so a per-policy "No." would read backwards.
+const PER_POLICY_WHICH = /\b(?:which|kaunsi|konsi|kaun\s+si|kis)\s+(?:(?:of|one\s+of)\s+(?:my|our|the|these)\s+)?(?:(?:two|2|both)\s+)?(?:policy|policies|plan|plans|one)\b/i;
+const PER_POLICY_COMPARE = /^compare\b/i;
+const PER_POLICY_COVER = /\bcover(?:s|ed|age)?\b|\bpa(?:y|ys)\s+for\b/i;
+const PER_POLICY_VETO = /\b(?:best|better|worse|cheaper|cheapest|shorter|longer|more|less|higher|lower|most|least|should|recommend|buy|switch|choose|pick|use|first|than|insurer|insurers|company|premium|how|what|kitn[aie]|kab|not|never|no|nahi|nahin|na|without|except)\b|n['\u2019]t\b/i;
+export const isPerPolicyCoverQuestion = question => {
+  const ask = lastAsk(question);
+  return (PER_POLICY_WHICH.test(ask) || PER_POLICY_COMPARE.test(ask)) && PER_POLICY_COVER.test(ask) && !PER_POLICY_VETO.test(ask) && !INVERT.test(ask) && !LIMIT.test(ask);
+};
+
 // A limitation yes/no ask ("Is there a co-payment?") gets no code verdict lead, so the model's own Yes/No opener is removed instead (R28-1).
 export const isLimitYesNoQuestion = question => {
   const ask = verdictAsk(question);

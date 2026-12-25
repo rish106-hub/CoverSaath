@@ -228,6 +228,8 @@ const BOOL_TOPICS = Object.freeze({
   restoration_available: { topic: 'restoring the sum insured after it is used up', stem: BOOL_COVER_STEMS.restoration_available },
   cashless_non_network: { topic: 'cashless treatment at non-network hospitals', stem: BOOL_COVER_STEMS.cashless_non_network },
 });
+// #844 T5b: the boolean verdict topics, read by the per-holding verdict in two-policy turns (chat-v1-service.js composePerHoldingVerdict).
+export const BOOL_VERDICT_KEYS = Object.freeze(Object.keys(BOOL_TOPICS));
 // Priority when a day-one question names several waiting periods: the most specific wait that is held answers it.
 const WAIT_PRIORITY = Object.freeze(['waiting_maternity', 'waiting_specific', 'waiting_ped', 'waiting_initial']);
 const WAIT_TOPICS = Object.freeze({
@@ -280,8 +282,9 @@ const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type 
 
 // `memberHoldingIds`: undefined when the question is not about one named member; otherwise the Set of holdings that member is listed on (null when unknown).
 // `firmAllowed`: false when the turn must not get a Yes or No at all (a8 PR-B C4: the message holds a negation word); the verdict is then `depends`.
-export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true } = {}) {
-  if (!isVerdictQuestion(question) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
+// perPolicyAsk (#844 T5b): the caller has matched a per-policy cover ask (isPerPolicyCoverQuestion) and calls this once per holding.
+export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true, perPolicyAsk = false } = {}) {
+  if (!(isVerdictQuestion(question) || perPolicyAsk === true) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
   const groupKeys = [...new Set(topicGroups.flatMap(group => group.keys ?? []))];
   if (groupKeys.some(key => conflictKeys.has(key))) return null;
 
