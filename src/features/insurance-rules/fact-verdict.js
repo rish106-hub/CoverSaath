@@ -14,7 +14,6 @@ import { quoteHoldsValue } from './quote-holds-value.js';
 import { BOOL_COVER_STEMS, boolCellReading } from './bool-cell.js';
 import { FULL_ASK, askQualifiers, isVerdictQuestion } from './verdict-question.js';
 import { ownDisagreeingLine } from './own-document-line.js';
-import { ownLineQuotable } from './own-line-privacy.js';
 import { isReviewedTermSourceId } from './reviewed-overlay.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -299,7 +298,7 @@ const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type 
 // `memberHoldingIds`: undefined when the question is not about one named member; otherwise the Set of holdings that member is listed on (null when unknown).
 // `askTexts`: every other text of the turn (the message as typed, the routed question); a full or count word in any of them is part of the ask (#844 D1).
 // `ownDocument`: what the search of the person's own documents gave for this verdict (#844 D5): undefined when it was not needed, { failed: true } when it could not
-// be done, else { clauses }. A line that says the opposite makes the verdict `depends`; the returned `ownLine` is that line.
+// be done, else { clauses }. A line that says the opposite makes the verdict `depends`, and the text names its page.
 // `firmAllowed`: false when the turn must not get a Yes or No at all (a8 PR-B C4: the message holds a negation word); the verdict is then `depends`.
 export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true, askTexts = [], ownDocument } = {}) {
   if (!isVerdictQuestion(question) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
@@ -553,7 +552,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
 
   // #844 D5: the person's own document, after every other gate. FOR LEGAL REVIEW.
   let ownLine = null;
-  let ownText = null;
+  let ownText = '';
   if ((verdict === 'covered' || verdict === 'not_covered') && ownDocument) {
     const factKey = inputs[0].fact.factKey;
     if (!ownDocument.failed) {
@@ -564,13 +563,9 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
       });
     }
     if (ownLine) {
-      const printed = place(inputs[0].fact);
-      const first = asPrinted(inputs[0]) && printed.quote.length <= 160 ? `Your policy schedule prints "${clip(printed.quote, 160)}" (page ${printed.page})` : result.reason;
-// WHY no "the two do not agree": both lines are quoted, so the text stays true when code read the second one wrong.
-      const quotable = ownLineQuotable(ownLine.sentence, ownDocument);
-      ownText = !quotable ? `${first}. Your own document has a line on this on page ${ownLine.page} that I cannot show here. Ask your insurer which one applies.`
-        : `${first}. Your own document also prints "${ownLine.line}" (page ${ownLine.page}). Ask your insurer which one applies.`;
-      if (!quotable) ownLine = { ...ownLine, withheld: true };
+      // WHY the line is never quoted: it is free text of the person's own document. It can hold a name or a health detail in any words, and the answer text is
+      // sent to the model with the next turn. Its page is enough to find it, and the sentence stays true when code read the line wrong. FOR LEGAL REVIEW.
+      ownText = ` But your own document has a line on page ${ownLine.page} that may say something else. Please read that page and ask your insurer which one applies.`;
     } else if (ownDocument.failed && verdict === 'covered') result = decided('depends', `${result.reason}, but we could not check the rest of your own document for a line that says otherwise`);
     if (ownLine || (ownDocument.failed && verdict === 'covered')) verdict = 'depends';
   }
@@ -590,9 +585,8 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     ? result.reason.replace(/Your policy schedule lists/g, "Your insurer's published terms list").replace(/Your policy schedule prints/g, "Your insurer's published terms print") : result.reason;
   return {
     ruleResult: { ruleResultId: `fact_verdict:${factId(lead)}`, verdict, values, inputs: ruleInputs },
-    text: ownText ?? `${reason}. ${source}.`,
+    text: `${reason}. ${source}.${ownText}`,
     factsUsed: inputs.map(item => item.fact),
-    ...(ownLine ? { ownLine } : {}),
   };
 }
 

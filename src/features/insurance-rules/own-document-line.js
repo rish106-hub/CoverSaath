@@ -233,32 +233,16 @@ function lowerLimit(sentence, { words }, { askedMinor, sumInsuredMinor }) {
   });
 }
 
-const LINE_MAX = 150;
-const DENIED_AT = /\b(?:not|no|nothing|neither|cannot|nil|na|excluded|exclusions?|removed|withdrawn|deleted|rejected|borne)\b/giu;
-const GRANTED_AT = new RegExp(String.raw`\b(?:${GRANTED}|cover|pay|yes)\b`, 'giu');
-const LIMIT_AT = /(?:\brs\.?|\binr|₹)?\s*\d[\d,]{0,14}/giu;
-// What the answer shows of a sentence. A long one is shown as two cuts, the benefit words and the words that disagree, so the person always sees both.
-function shownLine(sentence, words, disagreeing) {
-  const text = sentence.replaceAll('"', "'");
-  if (text.length <= LINE_MAX) return text;
-  const at = words.exec(text).index;
-  const places = [...text.matchAll(disagreeing)].map(hit => hit.index);
-  const spot = places.find(place => place >= at) ?? places.at(-1) ?? at;
-  const wordStart = index => (index <= 0 ? 0 : text.lastIndexOf(' ', index) + 1);
-  const cut = (from, size) => { const piece = text.slice(from, from + size); return (from + size >= text.length ? piece : piece.slice(0, piece.lastIndexOf(' '))).trim(); };
-  const [first, second] = at <= spot ? [at, spot] : [spot, at];
-  if (second - first < LINE_MAX - 50) return cut(wordStart(first), LINE_MAX);
-  return `${cut(wordStart(first), 80)} … ${cut(wordStart(second), 60)}`;
-}
-
 // The standard exclusion code ("Code-Excl18"). FOR LEGAL REVIEW. WHY such a line is no denial here: every policy of this kind prints it as general wording,
 // also a policy whose schedule says that the cover was bought, so it does not override the schedule cell.
 const STANDARD_EXCLUSION = /\bexcl(?:usion)?\s?[-–.]?\s?(?:no\.?\s?)?\d{1,2}\b/iu;
 const WAIVED = /\bexclusions?\b.{0,80}\b(?:not\s+(?:be\s+)?appl(?:y|ies|icable)|waived|deleted|removed)\b/iu;
+// A past claim, a usual price or a payment time is no term of this policy ("Your maternity claim was rejected.", "claims are paid within 7 days").
+const CLAIM_HISTORY = /\b(?:was|were|has\s+been|have\s+been)\s+(?:paid|settled|rejected|refused|approved|billed|claimed)\b|\blast\s+claim\b|\btypical(?:ly)?\b|\bwithin\s+\d{1,3}\s+(?:working\s+)?days\b/iu;
 const squash = text => String(text ?? '').slice(0, OWN_TEXT_BOUNDS.sentence).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 /**
- * The first line of the person's own document that disagrees with the code verdict, or null.
+ * { page } of the first line of the person's own document that disagrees with the code verdict, or null. The line itself never leaves this module.
  * clauses: [{ text, page }] from the person's own documents only (the caller drops linked insurer wording), best search hit first.
  * factLine: { quote, page } of the line the verdict was read from; it is never compared with itself.
  * waitHeld: the verdict has already read a waiting period for this benefit, so an exclusion that only lasts for the wait is not news.
@@ -276,12 +260,12 @@ export function ownDisagreeingLine({ factKey, verdict, clauses, factLine = null,
     // "Maternity is excluded. This exclusion does not apply since maternity cover is in force."
     if (sentences.some(sentence => WAIVED.test(sentence))) continue;
     for (const sentence of sentences) {
-      if (!found.words.test(sentence) || STANDARD_EXCLUSION.test(sentence)) continue;
+      if (!found.words.test(sentence) || STANDARD_EXCLUSION.test(sentence) || CLAIM_HISTORY.test(sentence)) continue;
       if (quote !== '' && clause.page === factLine.page && (squash(sentence).includes(quote) || quote.includes(squash(sentence)))) continue;
       const said = readSentence(sentence, found, waitHeld);
       const lower = verdict === 'covered' && !said.denies && found.limit && lowerLimit(sentence, found, { askedMinor, sumInsuredMinor });
       if (!(verdict === 'covered' ? said.denies || lower : said.grants || said.option)) continue;
-      return Object.freeze({ clause, sentence, line: shownLine(sentence, found.words, lower ? LIMIT_AT : verdict === 'covered' ? DENIED_AT : GRANTED_AT), page: clause.page });
+      return Object.freeze({ page: clause.page });
     }
   }
   return null;

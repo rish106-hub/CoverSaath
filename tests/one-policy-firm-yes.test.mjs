@@ -51,7 +51,15 @@ for (const row of ROWS) {
     const { verdict, shown } = await askRow(row);
     if (row.expect === 'depends') assert.ok(!FIRM.has(verdict), `a firm ${verdict} is not backed: ${row.why}`);
     assert.equal(verdict, NO_LEAD.has(row.id) ? 'unknown' : ALREADY_DEPENDS.has(row.id) ? 'depends' : CARD_VERDICT[row.expect], row.why);
-    if (!NOT_SHOWN.has(row.id)) for (const line of row.mustShow) assert.ok(shown.includes(line), `not shown: ${line}`);
+    // The rows were frozen when the answer still quoted the person's own line. It now names only the page (privacy), so the quote must be absent.
+    const pointer = /your own document has a line on page (\d+) that may say something else/.exec(shown);
+    const ownPage = line => (row.own ?? []).find(own => own.text.includes(line))?.page;
+    if (!NOT_SHOWN.has(row.id)) {
+      for (const line of row.mustShow) {
+        if (!pointer || ownPage(line) === undefined) assert.ok(shown.includes(line), `not shown: ${line}`);
+        else { assert.equal(shown.includes(line), false, `own line quoted: ${line}`); assert.equal(Number(pointer[1]), ownPage(line)); }
+      }
+    }
   });
 }
 
@@ -224,17 +232,10 @@ test('a line of the own document disagrees only when it says the opposite on the
   }
 });
 
-test('the answer shows both lines, each with its page, and names the own document', async () => {
+test('the answer names the page of the own line that says something else and never quotes it', async () => {
   const { verdict, text } = await askRow({ facts: [MATERNITY], own: [{ text: 'Maternity cover: Covered', page: 2 }, { text: 'Maternity expenses are not covered.', page: 9 }], ask: 'Is maternity covered?' });
   assert.equal(verdict, 'depends');
-  assert.equal(text, 'Depends - check with your insurer. Your policy schedule prints "Maternity cover: Covered" (page 2). Your own document also prints "Maternity expenses are not covered." (page 9). Ask your insurer which one applies.');
-});
-
-test('a long own line is cut so that the benefit and the denial are both shown', async () => {
-  const text = 'Medical treatment expenses traceable to childbirth (including complicated deliveries and caesarean sections incurred during hospitalisation) except ectopic pregnancy, and expenses towards miscarriage unless due to an accident, are excluded.';
-  const got = await askRow({ facts: [MATERNITY], own: [{ text, page: 9 }], ask: 'Is maternity covered?' });
-  assert.equal(got.verdict, 'depends');
-  assert.match(got.text, /childbirth .* … .*excluded\." \(page 9\)/);
+  assert.equal(text, 'Depends - check with your insurer. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2. But your own document has a line on page 9 that may say something else. Please read that page and ask your insurer which one applies.');
 });
 
 test('the linked insurer wording alone never changes the verdict', async () => {
@@ -268,18 +269,18 @@ const AMBULANCE = { factKey: 'ambulance_limit', value: { amountMinor: 400000 }, 
 const DAY_CARE = { factKey: 'day_care_covered', value: { value: true }, page: 2, quote: 'Day care procedures: Covered' };
 const PLAIN_MATERNITY = 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.';
 const PLAIN_AMBULANCE = 'Yes. Your ambulance cover is INR 4,000, which covers the amount you named. As printed on your policy schedule, page 2.';
-const HIDDEN = 'Your policy schedule prints "Maternity cover: Covered" (page 2). Your own document has a line on this on page 9 that I cannot show here.';
+const POINTER = 'your own document has a line on page 9 that may say something else';
 const REVIEW_ROWS = [
   ['N1 the line the fact was read from is not compared with itself', { facts: [{ ...ROOM, page: 1, quote: 'Room rent: At actuals (max Rs 9,000 a day)' }], own: [{ text: 'Room rent: At actuals (max Rs 9,000 a day)', page: 1 }], ask: 'Will the full room rent be paid?' }, null, '', 'own document also prints'],
   ['N1 "no upper limit" on the same page', { facts: [{ ...ROOM, page: 1, quote: 'Room rent: At actuals (no upper limit)' }], own: [{ text: 'Room rent: At actuals (no upper limit)', page: 1 }], ask: 'Is Rs 9,000 per day room rent covered?' }, 'covered', 'Yes.'],
-  ['N1 a denial on the same page still counts', { facts: [MATERNITY], own: [{ text: 'Maternity expenses are not covered.', page: 2 }], ask: 'Is maternity covered?' }, 'depends', 'also prints "Maternity expenses are not covered." (page 2)'],
+  ['N1 a denial on the same page still counts', { facts: [MATERNITY], own: [{ text: 'Maternity expenses are not covered.', page: 2 }], ask: 'Is maternity covered?' }, 'depends', 'has a line on page 2 that may say something else'],
   ['N7 a whole family is not a full ask', { facts: [MATERNITY], ask: 'Is maternity covered for my whole family?' }, 'covered', PLAIN_MATERNITY],
   ['N7 a full hospital is not a full ask', { facts: [DAY_CARE], ask: 'Hospital is full. Is day care covered?' }, 'covered', 'Yes.'],
   ['N7 a number of day care procedures is not a count ask', { facts: [DAY_CARE], ask: 'Are 5 day care procedures covered?' }, 'covered', 'Yes.'],
   ['N7 a full ask for the whole family still is a full ask', { facts: [MATERNITY], ask: 'Is maternity covered in full for my whole family?' }, 'depends', 'paid in full'],
-  ['N8 a line with a PAN is not quoted', { facts: [MATERNITY], own: [{ text: 'Dear Asha Verma, PAN ABCPV1234D, maternity is not covered on your policy.', page: 9 }], ask: 'Is maternity covered?' }, 'depends', HIDDEN, 'ABCPV1234D'],
-  ['N8 a line with an Aadhaar number is not quoted', { facts: [MATERNITY], own: [{ text: 'Aadhaar 2345 6789 0123 maternity is not covered.', page: 9 }], ask: 'Is maternity covered?' }, 'depends', HIDDEN, '6789'],
-  ['N8 a line with a policy number is not quoted', { facts: [ROOM], own: [{ text: 'Room rent limit for Asha Verma, UHID 12345678: Rs 5,000 per day', page: 9 }], ask: 'Is Rs 9,000 per day room rent covered?' }, 'depends', 'on page 9 that I cannot show here', '12345678'],
+  ['N8 a line with a PAN is not quoted', { facts: [MATERNITY], own: [{ text: 'Dear Asha Verma, PAN ABCPV1234D, maternity is not covered on your policy.', page: 9 }], ask: 'Is maternity covered?' }, 'depends', POINTER, 'ABCPV1234D'],
+  ['N8 a line with an Aadhaar number is not quoted', { facts: [MATERNITY], own: [{ text: 'Aadhaar 2345 6789 0123 maternity is not covered.', page: 9 }], ask: 'Is maternity covered?' }, 'depends', POINTER, '6789'],
+  ['N8 a line with a policy number is not quoted', { facts: [ROOM], own: [{ text: 'Room rent limit for Asha Verma, UHID 12345678: Rs 5,000 per day', page: 9 }], ask: 'Is Rs 9,000 per day room rent covered?' }, 'depends', POINTER, '12345678'],
   ['X7 air ambulance gets no Yes from a plain ambulance row', { facts: [AMBULANCE], ask: 'Is Rs 3,000 for air ambulance covered?' }, 'depends', 'Your ambulance cover is INR 4,000, which covers the amount you named, but the printed line does not name air ambulance.'],
   ['X7 a row that names air ambulance keeps the Yes', { facts: [{ ...AMBULANCE, quote: 'Road and air ambulance: Rs 4,000' }], ask: 'Is Rs 3,000 for air ambulance covered?' }, 'covered', 'Yes.'],
   ['must not change: a plain maternity ask, own schedule line in the document', { facts: [MATERNITY], own: [{ text: 'Maternity cover: Covered', page: 2 }], ask: 'Is maternity covered?' }, 'covered', PLAIN_MATERNITY],
@@ -298,7 +299,7 @@ for (const [name, row, verdict, holds, never] of REVIEW_ROWS) {
 test('a section title that names exclusions denies nothing by itself', () => {
   const read = text => ownDisagreeingLine({ factKey: 'maternity_covered', verdict: YES, clauses: [{ text, page: 9, sectionPath: ['Coverage and Exclusions'] }] });
   assert.equal(read('Maternity: Rs 50,000'), null);
-  assert.equal(read('Maternity: Not covered')?.line, 'Maternity: Not covered');
+  assert.deepEqual(read('Maternity: Not covered'), { page: 9 });
 });
 
 // N9: text of an uploaded PDF must not be able to hold the process. The best of three runs is read, so a busy machine does not fail it.
