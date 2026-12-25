@@ -279,7 +279,8 @@ const boolQuoteHolds = (flag, key) => quote => boolCellReading(key, String(quote
 const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type ?? null;
 
 // `memberHoldingIds`: undefined when the question is not about one named member; otherwise the Set of holdings that member is listed on (null when unknown).
-export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds } = {}) {
+// `firmAllowed`: false when the turn must not get a Yes or No at all (a8 PR-B C4: the message holds a negation word); the verdict is then `depends`.
+export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true } = {}) {
   if (!isVerdictQuestion(question) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
   const groupKeys = [...new Set(topicGroups.flatMap(group => group.keys ?? []))];
   if (groupKeys.some(key => conflictKeys.has(key))) return null;
@@ -513,7 +514,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   const inputKeys = new Set(inputs.map(({ fact }) => fact.factKey));
   const holdings = new Set(usable.filter(fact => inputKeys.has(fact.factKey)).map(fact => fact.holdingId ?? null));
   const memberScoped = memberHoldingIds === undefined || (memberHoldingIds instanceof Set && [...holdings].every(id => memberHoldingIds.has(id)));
-  if ((verdict === 'covered' || verdict === 'not_covered') && (holdings.size > 1 || !memberScoped)) verdict = 'depends';
+  if ((verdict === 'covered' || verdict === 'not_covered') && (holdings.size > 1 || !memberScoped || firmAllowed === false)) verdict = 'depends';
 
   const ruleInputs = inputs.map(item => {
     const base = { factId: factId(item.fact), status: item.fact.status, tier: item.fact.sourceTier };

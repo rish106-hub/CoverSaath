@@ -73,7 +73,7 @@ export function mentionNegated(label, message) {
 }
 
 // Review round 2 (fail safe): any negation word anywhere in the question cancels a strict PED match. Cautious misses are accepted in writing; a wrong No is not.
-const MESSAGE_NEGATION_WORDS = new Set(['not', 'no', 'never', 'without', 'nor', 'none', 'isnt', 'doesnt', 'dont', 'didnt', 'hasnt', 'havent', 'hadnt', 'wasnt', 'werent', 'arent', 'cant', 'cannot', 'wont', 'unrelated', 'nahi', 'nahin', 'nhi', 'na', 'mat', 'bina']);
+export const MESSAGE_NEGATION_WORDS = new Set(['not', 'no', 'never', 'without', 'nor', 'none', 'isnt', 'doesnt', 'dont', 'didnt', 'hasnt', 'havent', 'hadnt', 'wasnt', 'werent', 'arent', 'cant', 'cannot', 'wont', 'unrelated', 'nahi', 'nahin', 'nhi', 'na', 'mat', 'bina']);
 export function messageNegated(message) {
   const text = normalise(message).replace(/\bno[\s-]*claims?\b/g, ' ');
   return wordTokens(text).some(token => MESSAGE_NEGATION_WORDS.has(token.replace(/['\u2019]/g, '')));
