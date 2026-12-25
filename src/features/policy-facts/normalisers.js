@@ -327,21 +327,46 @@ const inOnePhrase = (tokens, from, to) => {
 };
 const joins = (tokens, from, to) => to - from === 0 || (to - from === 1 && [',', 'and', '&'].includes(tokens[from].text));
 
+// The number words the reader knew before teens and compounds were added. A count made only of these, one at a time, is judged as it
+// always was; the stricter rule below is for the words added since.
+const EARLIER_NUMBER_WORDS = new Set('one two three four five six seven eight nine ten eleven twelve twenty thirty sixty ninety'.split(' '));
+
 // A number in words is where one-word joiners hide ("12 till eighteen months"), and no deny list of joiners is ever complete. So it is
 // read only after nothing, after a clause reference, or after one of these words, and only when no other number stands before it.
 const WORDS_BEFORE_A_COUNT = new Set(['a', 'an', 'the', 'of', 'is', 'are', 'be', 'for', 'first', 'initial', 'after', 'within', 'period', 'periods', 'waiting',
-  'wait', 'disease', 'diseases', 'maternity', 'illness', 'treatment', 'treatments', 'cover', 'coverage', 'condition', 'conditions', 'grace', 'look',
+  'wait', 'ped', 'disease', 'diseases', 'maternity', 'illness', 'treatment', 'treatments', 'cover', 'coverage', 'condition', 'conditions', 'grace', 'look',
   'submission', 'intimation', 'hospitalisation', 'hospitalization', 'expenses', 'claim', 'claims', 'last', 'next', 'previous', 'preceding', 'prior']);
 const MARKS_BEFORE_A_COUNT = new Set([':', '-', '(', '[', '|', '.', ',']);
 
+const LIST_NUMBER = /^(?:\d{1,2}|\p{L}|ii|iii|iv|vi|vii|viii|ix)$/u;
+const BULLETS = new Set(['•', '‣', '◦', '●', '○', '▪', '■', '□', '➢', '➤', '►', '→', '✓', '✔', '*', '-', '–', '·']);
+
+/** The tokens of list markers ("3.", "(a)", "iv)", a bullet) at the start of the text or of a table cell. */
+function listMarkerTokens(tokens) {
+  const marked = new Set();
+  for (let start = 0; start < tokens.length; start += 1) {
+    if (start > 0 && tokens[start - 1].text !== '|') continue;
+    if (BULLETS.has(tokens[start].text)) { marked.add(start); continue; }
+    const at = OPENERS.has(tokens[start].text) ? start + 1 : start;
+    const [number, mark, next] = [tokens[at], tokens[at + 1], tokens[at + 2]];
+    if (!number || !mark || !LIST_NUMBER.test(number.text) || !['.', ')'].includes(mark.text) || number.end !== mark.start) continue;
+    // "12..18" and "12...18" are ranges, not item 12.
+    if (mark.text === '.' && next?.text === '.' && mark.end === next.start) continue;
+    // "2.5" is one number, not item 2.
+    if (mark.text === '.' && isDigits(number) && isDigits(next) && mark.end === next.start) continue;
+    for (let index = start; index <= at + 1; index += 1) marked.add(index);
+  }
+  return marked;
+}
+
 /**
- * The first number in the text that is not the number of a clause or code, or null. Found in one pass, a dotted number
+ * The first number in the text that is not the number of a clause, code or list item, or null. Found in one pass, a dotted number
  * ("section 4.2") at a time. Any digit counts here: "2x" and "12m" change a later count as much as "2" does.
  */
-function firstLooseNumber(tokens) {
+function firstLooseNumber(tokens, markers) {
   for (let start = 0; start < tokens.length; start += 1) {
     let end = start;
-    if (!/\p{N}/u.test(tokens[start].text) && !isNumberWord(tokens[start]) && !isBlockerWord(tokens[start])) continue;
+    if (markers.has(start) || (!/\p{N}/u.test(tokens[start].text) && !isNumberWord(tokens[start]) && !isBlockerWord(tokens[start]))) continue;
     while (isDigits(tokens[end]) && tokens[end + 1]?.text === '.' && isDigits(tokens[end + 2])) end += 2;
     if (!isReference(tokens, end)) return { start, end };
     start = end;
@@ -349,15 +374,48 @@ function firstLooseNumber(tokens) {
   return null;
 }
 
-/** Whether a phrase starting at `from` that prints a number word stands clear of any word or number that could change it. */
-function wordedCountStandsAlone(tokens, loose, from) {
-  // A dotted number directly before the count, set off by space, is a clause number with no word in front ("1.1 twenty four").
-  const bareClause = loose !== null && loose.end === from - 1 && isDotted(tokens, loose.end) && tokens[loose.end].end < tokens[from].start;
-  if (loose !== null && loose.start < from && !bareClause) return false;
+/** Whether a phrase starting at `from` stands clear of any word or number that could change its count. */
+function wordedCountStandsAlone(tokens, markers, loose, from) {
+  if (loose !== null && loose.start < from) return false;
   if (followsReference(tokens, from)) return true;
   let index = from - 1;
-  while (MARKS_BEFORE_A_COUNT.has(tokens[index]?.text)) index -= 1;
+  while (MARKS_BEFORE_A_COUNT.has(tokens[index]?.text) || markers.has(index)) index -= 1;
   return index < 0 || WORDS_BEFORE_A_COUNT.has(tokens[index].text);
+}
+
+/** Whether tokens `from` to `to` print a teen or other newer number word, or two number words that make one number. */
+function printsNewerNumber(tokens, from, to) {
+  for (let index = from; index < to; index += 1) {
+    if (!isNumberWord(tokens[index])) continue;
+    if (!EARLIER_NUMBER_WORDS.has(tokens[index].text)) return true;
+    const next = JOINING_DASHES.has(tokens[index + 1]?.text) || tokens[index + 1]?.text === 'and' ? index + 2 : index + 1;
+    if (next < to && isNumberWord(tokens[next])) return true;
+  }
+  return false;
+}
+
+const sameUnits = (left, right) => left.length === right.length && left.every((part, index) => part.unit === right[index].unit);
+
+/**
+ * "15 days (fifteen days)" prints one duration twice: the two become one phrase. When the counts differ in the same units,
+ * neither is read. Only pairs with a newer number word are touched.
+ */
+function mergeRestatements(tokens, pairs, phrases) {
+  const merged = [];
+  for (const phrase of phrases) {
+    const first = merged.at(-1);
+    const open = phrase.from - 1;
+    const close = phrase.unitAt + 1;
+    const restates = first !== undefined && first.unitAt === open - 1 && pairs.get(close) === open && sameUnits(first.parts, phrase.parts)
+      && (printsNewerNumber(tokens, first.from, first.unitAt) || printsNewerNumber(tokens, phrase.from, phrase.unitAt));
+    if (!restates) merged.push(phrase);
+    else if (first.parts.every((part, index) => part.amount === phrase.parts[index].amount)) Object.assign(first, { end: tokens[close].end });
+    else {
+      first.read = false;
+      merged.push({ ...phrase, read: false });
+    }
+  }
+  return merged;
 }
 
 /** Every duration phrase in a text. Parts of one phrase are kept together, so an unreadable part hides the rest of it too. */
@@ -384,12 +442,14 @@ function durationPhrases(text) {
     open.read &&= read;
     Object.assign(open, { unit, unitAt: index, end: tokens[index].end });
   }
-  // Figures alone are judged by what touches them; a phrase with a number word must also pass the stricter rule above.
-  const loose = firstLooseNumber(tokens);
-  for (const phrase of phrases) {
-    if (tokens.slice(phrase.from, phrase.unitAt).some(isNumberWord)) phrase.read &&= wordedCountStandsAlone(tokens, loose, phrase.from);
+  const merged = mergeRestatements(tokens, pairs, phrases);
+  // Figures and the earlier words are judged by what touches them; a newer number word must also pass the stricter rule above.
+  const markers = listMarkerTokens(tokens);
+  const loose = firstLooseNumber(tokens, markers);
+  for (const phrase of merged) {
+    if (printsNewerNumber(tokens, phrase.from, phrase.unitAt)) phrase.read &&= wordedCountStandsAlone(tokens, markers, loose, phrase.from);
   }
-  return phrases;
+  return merged;
 }
 
 const NIL_DURATION = /\b(?:nil|none)\b/g;

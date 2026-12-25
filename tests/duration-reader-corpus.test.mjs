@@ -93,6 +93,13 @@ test('a printed upper bound given only in brackets gives no waiting period', () 
   }
 });
 
+test('a count restated in brackets still gives one fact, in old and new number words', () => {
+  for (const [text, days] of [['Grace Period: 30 days (thirty days)', 30], ['Grace Period: 15 days (fifteen days)', 15]]) {
+    assert.deepEqual(factsOf('grace_period', text).map(fact => fact.value.days), [days], text);
+  }
+  assert.deepEqual(factsOf('grace_period', 'Grace Period: 15 days (sixteen days)'), []);
+});
+
 // Every entry point cuts its text to 4,000 characters (MAX_TEXT) before the token pass, so a longer input would only time the cut.
 test('the token pass stays fast on 4,000 characters, the longest text the reader receives', () => {
   const fill = (unit, tail = '') => `${unit.repeat(Math.floor((4000 - tail.length) / unit.length))}${tail}`;
