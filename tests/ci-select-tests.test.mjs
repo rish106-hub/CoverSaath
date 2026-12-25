@@ -1,8 +1,10 @@
 // Tests for scripts/ci/select-tests.mjs: the pull request test grader (docs, targeted, full).
 // Why: a wrong grade either wastes CI time or lets a risky change skip the suite, so every tier has a pinned row.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { test } from 'node:test';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selectTests } from '../scripts/ci/select-tests.mjs';
@@ -82,4 +84,89 @@ test('the CI workflow grades pull requests only, so every push to main runs the 
   assert.match(step, /tier=full\n/);
   // A docs commit on top of a red one must not turn main green, so the grader has no branch for a push.
   assert.deepEqual(step.match(/"\$EVENT" = \w+/g), ['"$EVENT" = pull_request']);
+});
+
+const workflowText = () => readFileSync(path.join(repoRoot, '.github', 'workflows', 'ci.yml'), 'utf8');
+
+// Returns the shell script of one named ci.yml step, so the tests run what CI runs rather than a copy of it.
+function workflowStepScript(stepName) {
+  const lines = workflowText().split('\n');
+  const named = lines.findIndex((line) => line.trim() === `- name: ${stepName}`);
+  assert.ok(named >= 0, `step not found: ${stepName}`);
+  const start = lines.findIndex((line, index) => index > named && line.trim() === 'run: |') + 1;
+  const indent = lines[start].search(/\S/);
+  const end = lines.findIndex((line, index) => index >= start && line.trim() !== '' && line.search(/\S/) < indent);
+  return lines.slice(start, end < 0 ? lines.length : end).map((line) => line.slice(indent)).join('\n');
+}
+
+// `bash -e` is what GitHub uses for a run step that names no shell.
+function runStep(stepName, env, cwd = repoRoot) {
+  return spawnSync('bash', ['-e', '-c', workflowStepScript(stepName)], { cwd, env: { ...process.env, ...env }, encoding: 'utf8' });
+}
+
+// Runs the grading step in a throwaway repository whose tip is a merge commit that changes docs only.
+function gradeDocsOnlyMerge({ fullSuite, event }) {
+  const sandbox = realpathSync(mkdtempSync(path.join(os.tmpdir(), 'ci-grade-')));
+  try {
+    const repo = path.join(sandbox, 'repo');
+    mkdirSync(path.join(repo, 'scripts', 'ci'), { recursive: true });
+    mkdirSync(path.join(repo, 'docs'));
+    const git = (...args) => execFileSync(
+      'git',
+      ['-c', 'user.name=ci-test', '-c', 'user.email=ci-test@example.invalid', '-c', 'commit.gpgsign=false', ...args],
+      { cwd: repo, encoding: 'utf8' },
+    ).trim();
+    git('init', '-q', '-b', 'main');
+    copyFileSync(path.join(repoRoot, 'scripts', 'ci', 'select-tests.mjs'), path.join(repo, 'scripts', 'ci', 'select-tests.mjs'));
+    git('add', '.');
+    git('commit', '-q', '-m', 'base');
+    git('checkout', '-q', '-b', 'change');
+    writeFileSync(path.join(repo, 'docs', 'note.md'), 'note\n');
+    git('add', '.');
+    git('commit', '-q', '-m', 'docs');
+    git('checkout', '-q', 'main');
+    git('merge', '-q', '--no-ff', '-m', 'merge', 'change');
+    const outputFile = path.join(sandbox, 'github-output');
+    const run = runStep('Grade the change', {
+      FULL_SUITE: fullSuite, EVENT: event, BASE_SHA: git('rev-parse', 'HEAD^1'), GITHUB_OUTPUT: outputFile,
+    }, repo);
+    assert.equal(run.status, 0, run.stderr);
+    return Object.fromEntries(readFileSync(outputFile, 'utf8').trim().split('\n').map((line) => line.split('=')));
+  } finally {
+    rmSync(sandbox, { recursive: true, force: true });
+  }
+}
+
+test('the full-suite label grades a docs-only pull request as full', () => {
+  const outputs = gradeDocsOnlyMerge({ fullSuite: 'true', event: 'pull_request' });
+  assert.deepEqual(outputs, { tier: 'full', tests: '[]', code: 'true' });
+});
+
+// The grading step reads the diff with mapfile, which the bash 3.2 shipped with macOS does not have.
+const lacksMapfile = spawnSync('bash', ['-c', 'type mapfile']).status !== 0;
+
+test('a docs-only pull request without the label keeps the docs tier', {
+  skip: lacksMapfile && 'bash has no mapfile (macOS bash 3.2); CI runs this row',
+}, () => {
+  assert.equal(gradeDocsOnlyMerge({ fullSuite: 'false', event: 'pull_request' }).tier, 'docs');
+});
+
+test('a push without the label is graded full', () => {
+  assert.equal(gradeDocsOnlyMerge({ fullSuite: 'false', event: 'push' }).tier, 'full');
+});
+
+test('verify passes a full tier only when the shards passed', () => {
+  const verify = (testsResult) => runStep('Require every job the tier needs to pass', {
+    CHANGES: 'success', TIER: 'full', TESTS: testsResult, TARGETED: 'skipped', STATIC: 'success',
+  }).status;
+  assert.equal(verify('success'), 0);
+  for (const result of ['failure', 'cancelled', 'skipped']) assert.equal(verify(result), 1, result);
+});
+
+test('the CI workflow pins the label trigger, run cancelling and shard count', () => {
+  const workflow = workflowText();
+  assert.match(workflow, /^ {4}types: \[opened, synchronize, reopened, labeled\]$/m);
+  assert.match(workflow, /^ {10}FULL_SUITE: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'full-suite'\) \}\}$/m);
+  assert.match(workflow, /^ {2}cancel-in-progress: true$/m);
+  assert.match(workflow, /^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8\]$/m);
 });
