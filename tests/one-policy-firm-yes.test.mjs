@@ -117,6 +117,36 @@ const OWN_LINES = [
   ['maternity', YES, 'We cover all illnesses except maternity.', true],
   ['maternity', YES, 'All hospitalisation is covered excluding maternity and childbirth.', true],
   ['dayCare', YES, 'Expenses for day care treatment are not payable at blacklisted hospitals.', false],
+  // Lines the second version got wrong: a phrase about the limit or the wait of a benefit, and schedule rows printed on one line.
+  ['maternity', YES, 'The maternity limit is not included in the sum insured.', false],
+  ['maternity', YES, 'Portability of maternity waiting period is not allowed.', false],
+  ['mental', YES, 'Mental illness is covered. Any treatment not prescribed by a psychiatrist is not payable.', false],
+  ['room', YES, 'Room Rent At actuals ICU At actuals Ambulance Rs 2,000', false],
+  ['room', YES, 'Sum Insured: Rs 5,00,000 Room Rent: At actuals Premium: Rs 12,000', false],
+  ['room', YES, 'Room rent: At actuals (Sum insured Rs 5,00,000)', false],
+  ['room', YES, 'Room Rent | At actuals | ICU | At actuals | Ambulance | Rs 2,000', false],
+  ['room', YES, 'Room rent: At actuals, maximum Rs 5,000 per day', true],
+  ['room', YES, 'Room rent limit: Rs 5,000 per day Hospital cash: Rs 500 per day', false, { askedMinor: 400000 }],
+  ['ambulance', YES, 'Ambulance: Rs 4,000 Health check-up: Rs 1,000', false, { askedMinor: 300000 }],
+  // Denials in other words that a third attack round found unread.
+  ['maternity', YES, 'Maternity benefits have been removed from this plan.', true],
+  ['maternity', YES, 'Expenses for maternity shall be borne by the insured.', true],
+  ['maternity', YES, 'Maternity cover No', true],
+  ['maternity', YES, 'You are not covered for maternity.', true],
+  ['maternity', YES, 'You will not get any money for childbirth.', true],
+  ['maternity', YES, 'Delivery charges won\u2019t be paid.', true],
+  ['maternity', YES, 'Neither maternity nor infertility is covered.', true],
+  ['maternity', YES, 'Your plan does not have maternity cover.', true],
+  ['maternity', YES, 'Claims relating to maternity will be rejected.', true],
+  ['dayCare', YES, 'Hospitalisation under 24 hours, including day care procedures, is not covered.', true],
+  ['room', YES, 'Rs 3,000 per day is the maximum room rent.', true],
+  ['room', YES, '1% of the sum insured per day for room rent.', true],
+  ['ambulance', YES, 'We pay up to Rs 2,000 for road ambulance.', true, { askedMinor: 300000 }],
+  ['ambulance', YES, 'Emergency road ambulance up to Rs 4,000 per hospitalisation; air ambulance not covered', false, { askedMinor: 300000 }],
+  ['dayCare', YES, 'Day Care Treatment Covered AYUSH Covered Maternity Not Covered', false],
+  ['maternity', NO, 'You are covered for maternity.', true],
+  ['maternity', NO, 'Day Care Covered Maternity Not Covered', false],
+  ['maternity', YES, 'Please note: maternity\\nis not covered.', true],
   // Lines that keep each rule in place.
   ['maternity', YES, 'Maternity is covered and infertility is not covered.', false],
   ['maternity', YES, 'Exclusions:\n1. Cosmetic surgery\n2. Maternity expenses\n3. War', true],
@@ -156,6 +186,13 @@ test('the answer shows both lines, each with its page, and names the own documen
   const { verdict, text } = await askRow({ facts: [MATERNITY], own: [{ text: 'Maternity cover: Covered', page: 2 }, { text: 'Maternity expenses are not covered.', page: 9 }], ask: 'Is maternity covered?' });
   assert.equal(verdict, 'depends');
   assert.equal(text, 'Depends - check with your insurer. Your policy schedule prints "Maternity cover: Covered" (page 2), but your own document also prints "Maternity expenses are not covered." (page 9). The two do not agree, so please ask your insurer which one applies.');
+});
+
+test('a long own line is cut so that the benefit and the denial are both shown', async () => {
+  const text = 'Medical treatment expenses traceable to childbirth (including complicated deliveries and caesarean sections incurred during hospitalisation) except ectopic pregnancy, and expenses towards miscarriage unless due to an accident, are excluded.';
+  const got = await askRow({ facts: [MATERNITY], own: [{ text, page: 9 }], ask: 'Is maternity covered?' });
+  assert.equal(got.verdict, 'depends');
+  assert.match(got.text, /childbirth .* … .*excluded\." \(page 9\)/);
 });
 
 test('the linked insurer wording alone never changes the verdict', async () => {

@@ -2528,7 +2528,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
               } else if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
               // #844 D5: the own line that disagrees with the schedule is a source of the answer, beside the schedule's own line.
-              const shownOwnClauses = codeVerdict?.ownLine ? [{ ...codeVerdict.ownLine.clause, window: codeVerdict.ownLine.line }] : answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
+              const shownOwnClauses = codeVerdict?.ownLine ? [{ ...codeVerdict.ownLine.clause, window: codeVerdict.ownLine.sentence }] : answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.
