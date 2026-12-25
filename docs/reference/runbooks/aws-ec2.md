@@ -55,7 +55,7 @@ It prints the release it returns to and the PRs it removes. Rollback puts the pr
 
 ### Automatic deploy
 
-At 13:00 and 21:00 IST the host deploys, as one release, everything merged and green since the last one. It waits up to 15 minutes for a running CI run. It deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. A green run counts only when its job list shows that every test shard and `verify` passed, so a run that skipped tests is not deployed (`CI unproven`); `deploy.sh` checks the same. It ships code dark: it never changes flags or secrets. A release that changes `ops/aws/` or holds a migration is never deployed automatically: it waits for a manual `deploy.sh`, and so does everything merged after it. `deploy.sh` also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
+At 13:00 and 21:00 IST the host deploys, as one release, everything merged and green since the last one. It waits up to 15 minutes for a running CI run. If the host was off at a release time, that release leaves when the host is back. It deploys the tip of `main` once GitHub reports a green CI push run for that exact commit; any doubt means "not yet", and nothing needs a key or secret in GitHub. A green run counts only when its job list shows that every test shard and `verify` passed, so a run that skipped tests is not deployed (`CI unproven`); `deploy.sh` checks the same. It ships code dark: it never changes flags or secrets. A release that changes `ops/aws/` or holds a migration is never deployed automatically: it waits for a manual `deploy.sh`, and so does everything merged after it. `deploy.sh` also means "deploy now". After a cut-off deploy or a failed clean-up, automatic deploys stay stopped until a manual `deploy.sh` or `rollback.sh` finishes.
 
 Turn on (once), on the host after a deploy has installed the scripts:
 
@@ -69,10 +69,10 @@ sudo systemctl daemon-reload && sudo systemctl enable --now auto-deploy.timer
 - Last decision: `sudo journalctl -u auto-deploy.service -n 20 --no-pager`. Next run: `systemctl list-timers auto-deploy.timer`.
 - Roll back: `rollback.sh` as above. That commit is then never deployed automatically again, but a newer commit on `main` is, so touch the kill switch until the fix is merged.
 
-Release times: the `OnCalendar=` line of `ops/aws/auto-deploy.timer`. A deploy does not copy the timer into place, so after a change run on the host:
+Release times: the `OnCalendar=` line of `ops/aws/auto-deploy.timer`. A deploy does not copy the timer or the service into place, so after a change to either run on the host (a release can leave at once, when a release time has passed since the last run):
 
 ```sh
-sudo install -m 644 /opt/coversaath/src/ops/aws/auto-deploy.timer /etc/systemd/system/
+sudo install -m 644 /opt/coversaath/src/ops/aws/auto-deploy.service /opt/coversaath/src/ops/aws/auto-deploy.timer /etc/systemd/system/
 sudo systemctl daemon-reload && sudo systemctl restart auto-deploy.timer
 systemctl list-timers auto-deploy.timer
 ```

@@ -22,6 +22,7 @@ RELEASE_COMMITS=RELEASE_COMMITS
 RELEASE_LOG_ARGS=(log --first-parent -n 500 '--format=%H%x09%s')
 # Set to 1 only by deploy.sh. Always 0 on the host, and never read from the environment.
 GITHUB_THROUGH_GH=0
+GH_TIME_LIMIT=${GH_TIME_LIMIT:-20}
 # Not overridable: this is the repository whose CI verdict is trusted.
 REPO=rish106-hub/CoverSaath
 
@@ -424,7 +425,7 @@ record_release() {
   printf 'Release %s (commit %s), changes since %s:\n%s\n' "$name" "${commit:0:7}" "$since" "$changes"
 }
 
-# Says what a rollback to <tag> returns to and removes. Call before any tag moves. Never fails.
+# Says what a rollback to <tag> returns to and removes. Call before any tag moves.
 announce_rollback() {
   local leaving target name LC_ALL=C
   leaving=$(image_revision "$IMAGE:latest")
@@ -510,17 +511,29 @@ ci_full_suite() {
   fi
 }
 
+# Saves one API answer to a file through gh. gh has no time limit of its own and stock macOS has no `timeout`, so a
+# second process ends a call that never answers. Its output is closed off: it would otherwise hold the caller's pipe open.
+gh_get() {
+  local call limit status=0
+  GH_PROMPT_DISABLED=1 gh api --hostname github.com -H 'Accept: application/vnd.github+json' "repos/$REPO/$1" \
+    > "$2" 2>/dev/null </dev/null &
+  call=$!
+  ( sleep "$GH_TIME_LIMIT"; kill "$call" ) >/dev/null 2>&1 </dev/null &
+  limit=$!
+  wait "$call" 2>/dev/null || status=$?
+  kill "$limit" 2>/dev/null || true
+  wait "$limit" 2>/dev/null || true
+  return "$status"
+}
+
 # Saves one API answer of this repository to a file and prints ok, rate-limited or unreachable.
 github_get() {
   local status
   # A signed-in gh on a laptop is not held to the anonymous limit of 60 calls an hour per address (#895). gh keeps its
   # own token. Any failure, such as not signed in, falls through to the anonymous call.
-  if [ "$GITHUB_THROUGH_GH" = 1 ] && command -v gh >/dev/null 2>&1; then
-    if GH_PROMPT_DISABLED=1 gh api --hostname github.com -H 'Accept: application/vnd.github+json' "repos/$REPO/$1" \
-      > "$2" 2>/dev/null </dev/null; then
-      echo ok
-      return 0
-    fi
+  if [ "$GITHUB_THROUGH_GH" = 1 ] && command -v gh >/dev/null 2>&1 && gh_get "$1" "$2"; then
+    echo ok
+    return 0
   fi
   # No -L: a redirect is not an answer about this repository.
   status=$(curl -sS --proto '=https' --max-time 20 --max-filesize 5000000 -o "$2" -w '%{http_code}' \
@@ -592,6 +605,8 @@ do_rollback() {
   fi
   run docker tag "$IMAGE:$1" "$IMAGE:latest"
   record_deployed_sha
+  # As soon as `latest` has moved, so the log is also right when the start or smoke test below fails.
+  ( record_rollback "$target" ) || echo "Could not record the rollback in $RELEASES_LOG." >&2
   do_start
   do_smoke
   run rm -f "$MARKER"

@@ -108,6 +108,7 @@ case "$url" in */jobs*) printf '200' ;; *) printf '%s' "\${STUB_CI_STATUS:-200}"
 const GH_STUB = `#!/bin/bash
 printf '%s\\n' "$*" >> "$STUB_LOG.gh"
 [ -n "\${STUB_GH:-}" ] || exit 4
+[ "$STUB_GH" != hang ] || exec sleep 60
 for url in "$@"; do :; done
 out=/dev/stdout
 ${CI_ANSWER}answer_ci
@@ -1445,6 +1446,36 @@ test('T9 a dry run of deploy and rollback writes no release log', () => withRele
   assert.equal(existsSync(releasesLog(box)), false);
 }));
 
+test('T15 release notes that fail never stop a rollback', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  rmSync(releasesLog(box));
+  mkdirSync(releasesLog(box));
+  // The notes filter titles with tr, and the log is a directory, so both the announcement and the record fail.
+  writeScript(path.join(box.dir, 'bin', 'tr'), '#!/bin/bash\nexit 1\n');
+  const back = await rollback(box);
+  assert.equal(back.code, 0, back.stderr);
+  assert.equal(imageOf(box, 'latest'), 'old');
+  assert.ok(back.stderr.includes(`Could not record the rollback in ${releasesLog(box)}.`), back.stderr);
+  assert.match(back.stdout, /^Rolled back to /m);
+}));
+
+test('T16 a rollback that fails its smoke test is still in the log, so the next release lists all its changes', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  await ship(box, THIRD_SHA, SECOND_TRAIN);
+  const back = await rollback(box, [], { STUB_SMOKE_EXIT: '1' });
+  assert.equal(back.code, 1);
+  assert.match(headers(box).at(-1), new RegExp(`^rollback ${today()}\\.1 ${NEW_SHA} ${THIRD_SHA} ${STAMP}$`));
+  const next = await ship(box, THIRD_TRAIN_SHA, THIRD_TRAIN);
+  assert.deepEqual(changeLines(next.stdout), ['  #15 add premium note', '  #14 add claim checklist']);
+}));
+
+test('T17 a deploy whose clean-up failed still prints and records its release', () => withReleaseHost(async (box) => {
+  const result = await hostDeploy(box, { sha: NEW_SHA, commits: FIRST_TRAIN, extraEnv: { STUB_FAIL_ON: 'rmi coversaath-api:next' } });
+  assert.equal(result.code, 4, result.stderr);
+  assert.ok(result.stdout.includes(`Release ${today()}.1 (commit bbbbbbb)`), result.stdout);
+  assert.equal(headers(box).length, 1);
+}));
+
 // --- CI read through gh ----------------------------------------------------------------------------------------------
 
 async function withRepo(body) {
@@ -1498,6 +1529,23 @@ test('T14 the upload carries the commit list with HEAD first', () => withRepo(as
   assert.equal(result.code, 0, result.stderr);
   const list = execFileSync('tar', ['-xzOf', `${box.log}.archive`, 'RELEASE_COMMITS'], { encoding: 'utf8' });
   assert.equal(list.split('\n')[0], `${box.git('rev-parse', 'HEAD')}\tsynthetic release`);
+}));
+
+test('T18 a gh that never answers is ended and curl is asked', () => withRepo(async (box) => {
+  const started = Date.now();
+  const result = await box.deploy({ STUB_GH: 'hang', GH_TIME_LIMIT: '1' });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(ghCalls(box).length, 2);
+  assert.equal(curlCalls(box).length, 2);
+  assert.ok(Date.now() - started < 30_000);
+}));
+
+test('T19 a commit list that cannot be written does not stop the upload', () => withRepo(async (box) => {
+  const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeScript(path.join(box.dir, 'bin', 'git'), `#!/bin/bash\n[ "$1" != log ] || exit 1\nexec "${realGit}" "$@"\n`);
+  const result = await box.deploy();
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(calls(box).some((call) => call.includes('host-deploy.sh')));
 }));
 
 // --- shipping list and lint ------------------------------------------------------------------------------------------

@@ -24,7 +24,8 @@ take_lock
 tag=$(pick_rollback_tag "${1:-}")
 require_older_rollback "$tag"
 # Before any tag moves, while `latest` still names what is being left.
-announce_rollback "$tag"
+# Notes only: behind `||` nothing in it can stop the rollback.
+( announce_rollback "$tag" ) || true
 
 completed=0
 finish() {
@@ -38,6 +39,5 @@ finish() {
 trap finish EXIT
 
 phase rollback do_rollback "$tag"
-( record_rollback "$(image_revision "$IMAGE:$tag")" ) || echo "Could not record the rollback in $RELEASES_LOG." >&2
 completed=1
 echo "Rolled back to $IMAGE:$tag."

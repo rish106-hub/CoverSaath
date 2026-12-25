@@ -80,6 +80,7 @@ if [ "$remote" = ls-remote ] || [ "$remote" = fetch ]; then
   printf '%s fd9=%s system=%s global=%s prompt=%s\\n' "$remote" "$fd9" "\${GIT_CONFIG_NOSYSTEM:-unset}" \
     "\${GIT_CONFIG_GLOBAL:-unset}" "\${GIT_TERMINAL_PROMPT:-unset}" >> "$STUB_LOG.git"
 fi
+if [ -n "\${STUB_LOG_FAIL:-}" ]; then case " $* " in *" log --first-parent "*) exit 1 ;; esac; fi
 if [ "$remote" = ls-remote ]; then printf 'ls-remote\\n' >> "$STUB_LOG"; fi
 if [ "$remote" = ls-remote ] && [ -n "\${STUB_LS_REMOTE:-}" ]; then printf '%b\\n' "$STUB_LS_REMOTE"; exit 0; fi
 if [ "$remote" = fetch ] && [ -n "\${STUB_MOVE_MAIN:-}" ]; then "${REAL_GIT}" --git-dir="$STUB_ORIGIN" update-ref refs/heads/main "$STUB_MOVE_MAIN"; fi
@@ -644,6 +645,36 @@ test('W9 a cancelled run is named as cancelled, not red', () => withHost({}, asy
   assert.deepEqual(logged(box, 'sleep'), []);
 }));
 
+test('W10 a missing or cancelled run is waited for too', async () => {
+  for (const [state, runs] of [['none', () => []], ['cancelled', (box) => [ciRun(box.tip, { conclusion: 'cancelled' })]]]) {
+    await withHost({}, async (box) => {
+      writeFileSync(`${box.body}.green`, readFileSync(box.body));
+      answer(box, runs(box));
+      const result = await tick(box, { CI_WAITS_LEFT: '1', STUB_ON_SLEEP: 'cp "$STUB_BODY.green" "$STUB_BODY"' });
+      assert.equal(result.code, 0, result.stderr);
+      assert.deepEqual(decisions(result), [waiting(box, 1, state), deployingLine(box), `deployed ${short(box.tip)}`]);
+    });
+  }
+});
+
+test('W11 the wait is 15 times by default, and a number with a leading zero is read as decimal', async () => {
+  for (const [given, shown] of [['', '15'], ['08', '08']]) {
+    await withHost({}, async (box) => {
+      pending(box);
+      const result = await tick(box, { CI_WAITS_LEFT: given });
+      assert.equal(result.code, 0, result.stderr);
+      assert.equal(decisions(result)[0], waiting(box, shown));
+      assert.equal(logged(box, 'sleep').length, Number(shown));
+    });
+  }
+});
+
+test('W12 a commit list that cannot be written does not stop the deploy', () => withHost({}, async (box) => {
+  const result = await tick(box, { STUB_LOG_FAIL: '1' });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(decisions(result), [deployingLine(box), `deployed ${short(box.tip)}`]);
+}));
+
 test('U1 the units leave at 13:00 and 21:00 IST and no deploy script installs or enables them', () => {
   const read = (name) => readFileSync(path.join(OPS, name), 'utf8');
   const timer = read('auto-deploy.timer');
@@ -651,6 +682,8 @@ test('U1 the units leave at 13:00 and 21:00 IST and no deploy script installs or
   assert.match(timer, /^Persistent=true$/m);
   assert.match(timer, /^Unit=auto-deploy\.service$/m);
   assert.match(read('auto-deploy.service'), /^ExecStart=\/opt\/coversaath\/auto-deploy\.sh$/m);
+  // The wait for CI is spent from the same limit as the deploy.
+  assert.match(read('auto-deploy.service'), /^TimeoutStartSec=2700$/m);
   for (const name of readdirSync(OPS).filter((file) => file.endsWith('.sh'))) {
     assert.doesNotMatch(read(name), /auto-deploy\.(timer|service)\b.*(install|enable)|(install|enable)\b.*auto-deploy\.(timer|service)/, name);
   }
