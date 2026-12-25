@@ -319,3 +319,12 @@ test('planning with both policies ended gives no amount and names both', async (
   assert.equal(answer.answer, `Policy A: ${NOTICE}\nPolicy B: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
   assert.equal(answer.computed, null);
 });
+
+test('a yes/no ask about a listed person takes the notice; the list of who is covered stays as today', async () => {
+  const ask = async (question, options) => (await createOfflineChat(options).ask(question)).answer;
+  const running = { ...FAMILY_OVER, ownFacts: [printed('end_date', { iso: '2027-03-31' }, 'End Date: 31/03/2027', 1)] };
+  const over = await ask('Is my mother covered?', FAMILY_OVER);
+  assert.equal(over.answer, `${endedPolicySentence({ endIso: '2026-03-31' })}\n\n${(await ask('Is my mother covered?', running)).answer}`);
+  assert.match(over.answer, /is listed on this policy\./);
+  assert.equal((await ask('Who is covered under my policy?', FAMILY_OVER)).answer, (await ask('Who is covered under my policy?', running)).answer);
+});

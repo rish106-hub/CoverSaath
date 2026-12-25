@@ -2771,16 +2771,20 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // E7: a memory or member answer keeps its words unless the ended policy took a Yes away from it.
               const memoryYesLowered = (memoryAnswer?.ruleResults ?? []).some(rule => rule.verdict === 'covered' && restsOnEnded(rule));
               // The claim-route and planning answers already carry the notice; a decline and a not-found or unknown answer take none.
+              // R5: "is my mother covered?" answered with "is listed on this policy" reads as a yes, so it takes the notice. A list of who is covered
+              // ('everyone') does not ask that and stays as today.
+              const saysListed = memoryAnswer?.kind === 'targets' && memoryAnswer.lines.some(line => /(?<!^No .*)\b(?:is|are) listed on this policy\.$/.test(line.text));
               // A plan made without an ended policy's facts always says so.
               const planLeftOut = planStopped ? [] : endedInPlan;
-              if (ended.size > 0 && (status === 'evidence_found' || planLeftOut.length > 0) && declineKind === null && !planStopped && (memoryAnswer === null || memoryYesLowered)) {
+              if (ended.size > 0 && (status === 'evidence_found' || planLeftOut.length > 0) && declineKind === null && !planStopped && (memoryAnswer === null || memoryYesLowered || saysListed)) {
                 const decided = turnRules.find(rule => rule.verdict && rule.verdict !== 'unknown');
                 // E9: a printed "yes" cover line reads as a Yes even where the question drew no verdict rule.
                 const printsYes = !decided && answerSource === 'deterministic' && memoryAnswer === null
                   && usedFacts.some(fact => Object.hasOwn(BOOL_COVER_STEMS, fact.factKey) && fact.value?.value === true && ended.has(fact.holdingId));
                 const restingOn = new Set([...usedFacts.map(fact => fact.holdingId), ...(decided?.inputs ?? []).map(input => holdingOfFactId.get(input.factId))]);
                 const resting = decided?.verdict === 'depends' || printsYes ? (allEnded ? context.holdingIds : [...ended.keys()].filter(id => restingOn.has(id))) : [];
-                const noticed = planLeftOut.length > 0 ? planLeftOut : resting;
+                const listedOn = saysListed ? [...ended.keys()].filter(id => allEnded || (memoryAnswer.trace.holdingIds ?? []).includes(id)) : [];
+                const noticed = planLeftOut.length > 0 ? planLeftOut : saysListed ? listedOn : resting;
                 if (noticed.length > 0) {
                   endedNotice = true;
                   const entries = noticed.map(id => ended.get(id));
@@ -2788,7 +2792,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   const { values, inputs } = endedEvidence(entries);
                   status = 'evidence_found';
                   // A plan from the running policies keeps its own verdict: nothing in it rests on an ended one.
-                  turnRules = planLeftOut.length > 0 ? turnRules : decided
+                  turnRules = planLeftOut.length > 0 || (saysListed && !memoryYesLowered) ? turnRules : decided
                     ? turnRules.map(rule => (rule === decided ? { ...rule, values: [...(rule.values ?? []), ...values], inputs: [...(rule.inputs ?? []), ...inputs] } : rule))
                     : [...turnRules, { ruleResultId: `ended_policy:${noticed[0]}`, verdict: 'depends', values, inputs }];
                   const notice = noticed.map((id, index) => endedPolicySentence({ endIso: entries[index].endIso, policyName: turnPolicyCount > 1 ? (planNamesByHolding ?? holdingTags).get(id) ?? null : null })).join(' ');
