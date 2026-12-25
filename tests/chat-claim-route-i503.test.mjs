@@ -94,15 +94,15 @@ test('2: needs-answers card through the real loader (family household, no stub)'
   const { chat, routeEvents, sent } = chatWith({ env: ENV_ON, family: true });
   const { answer, error } = await chat.ask('Which policy should I claim from for mum\'s surgery, bill 2 lakh?');
   assert.equal(error, null);
-  // R3 fix 2026-12-20: one cover answers 'which policy' directly
-  assert.ok(answer.answer.startsWith('This is the only policy on file'), answer.answer);
+  // Mum's listed diabetes has a wait and her own start date is not read, so the one-policy answer names the wait instead of sending the claim there.
+  assert.ok(answer.answer.startsWith('This is the only policy on file, and whether it pays depends on the waiting period for pre-existing diseases'), answer.answer);
   assert.equal(answer.answer.includes(NEEDS_LEAD), false);
   assert.equal(answer.card.status, 'unknown');
   assert.equal(/\d/.test(answer.answer), false, 'no digits on the single-cover card');
   assert.equal(sent.length, 0);
   assert.equal(routeEvents().length, 1);
-  assert.equal(routeEvents()[0].outcome, 'route');
-  assert.equal(routeEvents()[0].state, 'single_cover');
+  assert.equal(routeEvents()[0].outcome, 'needs_answers');
+  assert.equal(routeEvents()[0].state, 'none');
 });
 
 test('3: flag off is byte-equal: unset, "false" and a throwing port all give today\'s answer for all 57 rows', async () => {
@@ -239,7 +239,9 @@ test('12: a treatment decision joined to a route question keeps today\'s answer;
     const { answer, error } = await matched.chat.ask(row);
     assert.equal(error, null, row);
     // R3 fix 2026-12-20: one cover answers 'which policy' directly
-    assert.ok(answer.answer.startsWith('This is the only policy on file'), row);
+    // "papa" is nobody in this family, and only Asha's listed condition is in this treatment's category, so the person decides whether a wait applies.
+    if (row.includes("papa's bypass")) assert.ok(answer.answer.includes('Who is the treatment for?'), row);
+    else assert.ok(answer.answer.startsWith('This is the only policy on file'), row);
     assert.equal(matched.routeEvents().length, 1, row);
   }
 });
@@ -417,11 +419,11 @@ const realPort = ({ omit = [], message = BYPASS, maternity = false, covers = 1, 
     };
     add('sum_insured', { amountMinor: 50000000 }, 'The sum insured is Rs 5,00,000 per policy year.');
     add('start_date', { iso: '2022-04-01' });
-    if (maternity) add('waiting_maternity', { days: 0 }, 'Maternity is covered from the first day.', maternity === true ? null : maternity);
+    if (maternity) add('waiting_maternity', { days: 0 }, 'Maternity waiting period: 0 days', maternity === true ? null : maternity);
     for (const [item, [factKey, value, quote]] of Object.entries(UNREAD_FACTS)) if (!omit.includes(item)) add(factKey, value, quote);
     return buildClaimRouteScenario({
       holdingIds, facts, places,
-      memberRows: Object.fromEntries(holdingIds.map(id => [id, [{ memberId: fatherOnSecond && id === SECOND_HOLDING ? 'm-father' : 'm-asha', state: 'confirmed' }]])),
+      memberRows: Object.fromEntries(holdingIds.map(id => [id, [{ memberId: fatherOnSecond && id === SECOND_HOLDING ? 'm-father' : 'm-asha', state: 'confirmed', insuredSince: '2015-04-01' }]])),
       members: [{ id: 'm-asha', relation: 'spouse', names: ['Asha'] }, ...(fatherOnSecond ? [{ id: 'm-father', relation: 'father', names: ['Mohan'] }] : [])], resolved: { hits: [{ memberId: 'm-asha', relation: 'spouse' }], ambiguous: false },
       message, today: AS_OF,
       // Little sum insured is left, so a reason cites the sum insured quote and the card shows its money line.

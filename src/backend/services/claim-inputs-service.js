@@ -36,6 +36,7 @@ const DIRECTORY_KINDS = new Set(['retail_health', 'top_up']);
 // Household answers (priority, cash comfort, job exit) have their own keys, so the household read asks only for them and every per-cover
 // read is one holding's: per-cover rows of many holdings cannot push a household answer past the repository's list limit (#534 m2, as #550).
 const HOUSEHOLD_KEYS = [...new Set(CLAIM_CATALOGUE_V1.filter(item => item.slot.memberScope === 'household').map(item => item.slot.factKey))];
+const WAIT_KEYS = ['waiting_ped', 'waiting_maternity', 'waiting_specific', 'waiting_initial'];
 const COVER_KEYS = CLAIM_INPUT_FACT_KEYS.filter(key => !HOUSEHOLD_KEYS.includes(key));
 const coded = (code, message, statusCode) => Object.assign(new Error(message), { code, statusCode });
 // Same 404 for a missing household, another household and a non-owner member, as the cover profile does.
@@ -160,6 +161,31 @@ export function createClaimInputsService({
     return out;
   }
 
+  // The waits of one holding the shared fact resolver drops: a specific-illness wait is stored under the illness it was read for, and a wait that one
+  // document prints with two lengths opens no conflict row. Same status and quote rules as the facts; a dispute keeps its scope but no value.
+  async function scopedWaitsOf({ householdId, holdingId, rows, places }) {
+    const entry = (factKey, scopeKey, fact = null, place = null) => ({
+      factKey, scopeKey, holdingId, status: fact?.status ?? 'conflicting', sourceTier: fact?.sourceTier ?? null, value: fact?.value ?? null, sourceIds: fact ? [...fact.sourceIds] : [],
+      quote: place?.quote ?? null, documentId: place?.documentId ?? null, page: place?.page ?? null,
+    });
+    const out = WAIT_KEYS.filter(key => rows.some(row => row.factKey === key && row.scopeKey === '' && row.status === 'conflicting')
+      && !resolvedConfirmedFacts(rows.filter(row => row.factKey === key), { includeUnverified: true }).length).map(key => entry(key, ''));
+    const scoped = rows.filter(row => row.factKey === 'waiting_specific' && typeof row.scopeKey === 'string' && row.scopeKey !== '');
+    if (scoped.length === 0) return out;
+    const open = await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true, allScopes: true });
+    for (const scopeKey of new Set(scoped.map(row => row.scopeKey))) {
+      const scopeRows = scoped.filter(row => row.scopeKey === scopeKey);
+      const [fact] = resolvedConfirmedFacts(scopeRows.map(row => ({ ...row, scopeKey: '' })), { includeUnverified: true });
+      if (open.some(conflict => conflict.factKey === 'waiting_specific' && conflict.scopeKey === scopeKey) || (!fact && scopeRows.some(row => row.status === 'conflicting'))) { out.push(entry('waiting_specific', scopeKey)); continue; }
+      if (!fact || !USABLE_FACT_STATUSES.has(fact.status)) continue;
+      // An unchecked insurer reading whose quote does not show its length still counts, but without that quote, so no date is printed from it.
+      const unchecked = fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified';
+      const place = fact.sourceIds.map(id => places.get(id)).find((item, at) => item?.quote && ((at === 0 && !unchecked) || quoteHoldsValue('duration', fact.value, item.quote)));
+      out.push(entry('waiting_specific', scopeKey, fact, place));
+    }
+    return out;
+  }
+
   // The owner's claim rows: the household's (holding_id NULL) and each holding's per-cover answers by key. A cut-short list could drop a stated
   // answer and let the engine fall back to its default (money first), so any truncated read fails closed: no scenario is built from it.
   async function claimRows({ householdId, adultId, holdingRows }) {
@@ -188,7 +214,7 @@ export function createClaimInputsService({
      WHERE household_id = ? AND status IN ('parsed', 'conflicts', 'ready') ORDER BY created_at, id LIMIT ?`, [householdId, MAX_HOLDINGS]);
 
   // Those holdings as buildScenario and chatAnswersOf take them, plus each holding's stored member rows. Read only.
-  async function holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital, asOf, scopedSubLimits = null }) {
+  async function holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital, asOf, scopedSubLimits = null, scopedWaits = null }) {
     const holdings = [];
     const memberRowsByHolding = new Map();
     for (const row of holdingRows) {
@@ -202,7 +228,9 @@ export function createClaimInputsService({
         memberRows: stored.filter(item => item.state === 'confirmed' && typeof item.memberId === 'string').map(item => ({ memberId: item.memberId, insuredSince: typeof item.insuredSince === 'string' ? item.insuredSince : null })),
         facts: await factsOf({
           householdId, holdingId: row.id,
-          onRows: scopedSubLimits && (async read => { scopedSubLimits.push(...await scopedSubLimitsOf({ householdId, holdingId: row.id, ...read })); }),
+          onRows: scopedSubLimits && (async read => { scopedSubLimits.push(...await scopedSubLimitsOf({ householdId, holdingId: row.id, ...read }));
+            scopedWaits?.push(...await scopedWaitsOf({ householdId, holdingId: row.id, ...read }));
+          }),
         }),
         answers,
         cashlessList: cashlessListOf(answerRows.find(item => item.holdingId === row.id && item.factKey === CASHLESS_KEY)),
@@ -298,9 +326,10 @@ export function createClaimInputsService({
     const holdingRows = await holdingRowsOf(householdId);
     const answerRows = await claimRows({ householdId, adultId, holdingRows });
     const scopedSubLimits = [];
-    const { holdings } = await holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital: {}, asOf, scopedSubLimits });
+    const scopedWaits = [];
+    const { holdings } = await holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital: {}, asOf, scopedSubLimits, scopedWaits });
     const household = { answers: Object.fromEntries(answerRows.filter(item => item.holdingId === null).map(item => [item.factKey, item.value])) };
-    const answers = { ...chatAnswersOf({ asOf, holdings, household }), ...(scopedSubLimits.length > 0 ? { scopedSubLimits } : {}) };
+    const answers = { ...chatAnswersOf({ asOf, holdings, household }), ...(scopedSubLimits.length > 0 ? { scopedSubLimits } : {}), ...(scopedWaits.length > 0 ? { scopedWaits } : {}) };
     let hospitalName = null;
     if (answers.hospitalRef?.startsWith('nh:')) hospitalName = (await hospitalRepository.byId({ id: answers.hospitalRef.slice(3) }))?.name ?? null;
     else if (answers.hospitalRef?.startsWith('name:')) hospitalName = answers.hospitalRef.slice(5);

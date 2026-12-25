@@ -5,6 +5,7 @@
 
 import { FINAL_CLAIM_DECISION_LINE } from '../../contracts/answer-card.js';
 import { MISSING_KEYS } from './claim-route-inputs.js';
+import { OPEN_WAIT_KEY } from './claim-route-waits.js';
 import { showInputsOf } from './claim-route.js';
 import { REMOVES_AMOUNT, capText } from './claim-route-caps.js';
 
@@ -111,6 +112,18 @@ const DOC_TOPICS = Object.freeze({
   doc_deductible: 'deductible',
   doc_maternity_wait: 'waiting period for maternity',
 });
+// FOR LEGAL REVIEW: the only policy on file has a wait that was read and could not be shown to be over. {W} the wait, {P} where it was read, {V} its end.
+export const OPEN_WAIT_LINES = Object.freeze({
+  dated: 'This is the only policy on file, and whether it pays depends on the {W} {P}: counted from the cover start I have, this wait ends on {V}.',
+  undated: 'This is the only policy on file, and whether it pays depends on the {W} {P}: I could not confirm that this wait is over.',
+  also_dated: 'It also depends on the {W} {P}: counted from the cover start I have, this wait ends on {V}.',
+  also_undated: 'It also depends on the {W} {P}: I could not confirm that this wait is over.',
+  // Added to the specific-illness wait when neither its printed row nor the code's list names the treatment.
+  unlisted: ' I could not confirm whether this treatment is on the list this wait covers.',
+});
+const OPEN_WAIT_TOPICS = Object.freeze({ waiting_ped: DOC_TOPICS.doc_ped_wait, waiting_maternity: DOC_TOPICS.doc_maternity_wait, waiting_initial: 'initial waiting period',
+  waiting_specific: 'waiting period for specific illnesses and procedures' });
+const OPEN_WAIT_SOURCES = Object.freeze({ schedule: 'printed on your schedule', wording: 'printed in your policy wording', stated: 'you told me about' });
 export const NEEDS_QUESTIONS = Object.freeze({
   member: 'Who is the treatment for?',
   treatment: 'What treatment is it for?',
@@ -297,6 +310,7 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
  * @returns {{lines:{id:string,text:string,templateIds:string[]}[]}}
  */
 export function buildNeedsAnswersCard({ missing, labels }) {
+  if (missing[0]?.key === OPEN_WAIT_KEY) return buildOpenWaitCard({ item: missing[0], labels });
   const ordered = missing
     .filter((item) => MISSING_KEYS.includes(item.key))
     .map((item, index) => ({ item, index }))
@@ -337,5 +351,35 @@ export function buildSingleCoverCard({ labels, holdingId }) { // eslint-disable-
   return {
     lines: SINGLE_COVER_LINES.map((text, index) => ({ id: SINGLE_COVER_LINE_IDS[index], text, templateIds: [SINGLE_COVER_TEMPLATE_IDS[index]] })),
     ruleResult: null, wording: [], codeRuleId: null, memberIds: [],
+  };
+}
+
+// Line order: the waits (does it pay at all), then the read caps (how much), then the fixed one-policy steps. No amount is worked out here, so a cap
+// is only named, never called applied.
+function buildOpenWaitCard({ item, labels }) {
+  const base = buildSingleCoverCard({ labels, holdingId: item.coverId });
+  const waitLines = item.waits.map((wait, index) => ({
+    id: index === 0 ? 'route' : `wait_${index + 1}`,
+    text: OPEN_WAIT_LINES[`${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`].replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])
+      .replace('{V}', wait.endsOn ? longDate(wait.endsOn) : '') + (wait.unlisted ? OPEN_WAIT_LINES.unlisted : ''),
+    templateIds: [index === 0 ? 'single_cover.wait_depends' : 'single_cover.wait_also'],
+  }));
+  const caps = item.caps.map((entry) => ({
+    ...entry,
+    // A figure needs its printed row beside it, as for the date of a wait.
+    cap: { ...entry.cap, state: entry.cap.state === 'used' ? 'unknown' : entry.cap.state, ...(entry.ref === null && { amountInr: null, printed: null }) },
+  }));
+  const wording = [...item.waits.map((wait) => wait.quote), ...caps.filter((entry) => entry.ref !== null).map(({ cap: _cap, ...entry }) => entry)].filter(Boolean);
+  const values = [
+    ...item.waits.filter((wait) => wait.endsOn).map((wait) => ({ kind: 'date', iso: wait.endsOn })),
+    ...caps.filter(({ cap }) => cap.amountInr !== null).map(({ cap }) => ({ kind: 'money', amountMinor: cap.amountInr * 100 })),
+  ];
+  return {
+    ...base,
+    lines: [...waitLines, ...capLines(caps, labels), ...base.lines.slice(1)],
+    ruleResult: values.length > 0 ? { ruleResultId: CLAIM_ROUTE_RULE_ID, verdict: 'unknown', values, inputs: [], traces: [] } : null,
+    wording,
+    codeRuleId: values.length > 0 ? CLAIM_ROUTE_RULE_ID : null,
+    memberIds: item.memberId ? [item.memberId] : [],
   };
 }

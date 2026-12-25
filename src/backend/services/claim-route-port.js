@@ -25,7 +25,7 @@ export function createClaimRoutePort({ claimInputs, holdingMemberRepository, get
     const { declarations } = await getDeclarations().list({ householdId, adultId });
     const loaded = buildClaimRouteScenario({
       holdingIds: context.holdingIds, facts: context.facts, places: context.places, conflicts: context.conflicts, memberRows, declarations, members, resolved,
-      message, answers: stored.unread ? {} : { covers: stored.covers, household: stored.household }, scopedSubLimits: stored.scopedSubLimits ?? [], today,
+      message, answers: stored.unread ? {} : { covers: stored.covers, household: stored.household }, scopedSubLimits: stored.scopedSubLimits ?? [], scopedWaits: stored.scopedWaits ?? [], today,
     });
     return loaded.kind === 'scenario' && stored.hospitalName ? { ...loaded, hospital: stored.hospitalName } : loaded;
   }

@@ -33,8 +33,8 @@ const baseInput = () => ({
   ]),
   conflicts: [],
   memberRows: {
-    'h-group': [{ memberId: 'm-ravi', state: 'confirmed' }, { memberId: 'm-asha', state: 'confirmed' }],
-    'h-retail': [{ memberId: 'm-ravi', state: 'confirmed' }, { memberId: 'm-asha', state: 'confirmed', listedConditions: { ids: ['hypertension'], raw: ['Hypertension'] } }],
+    'h-group': [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: '2022-04-01' }, { memberId: 'm-asha', state: 'confirmed', insuredSince: '2022-04-01' }],
+    'h-retail': [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: '2022-04-01' }, { memberId: 'm-asha', state: 'confirmed', insuredSince: '2022-04-01', listedConditions: { ids: ['hypertension'], raw: ['Hypertension'] } }],
   },
   declarations: [{ memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension', declaredToInsurer: true }],
   members: MEMBERS.map((m) => ({ ...m })),
@@ -551,6 +551,7 @@ test('one cover: an unread wait is asked on its own, and every other case keeps 
     input.message = message;
     if (dropPed) input.facts = input.facts.filter((f) => f.factKey !== 'waiting_ped');
     if (waitFact) input.facts.push({ factKey: waitFact, value: { days: 0 }, sourceIds: ['w'], holdingId: 'h-retail', status: 'extracted_unverified' });
+    if (waitFact) input.places.set('w', { documentId: 'doc-r', page: 6, quote: 'Maternity waiting period: 0 months' });
     return run(input);
   };
   const delivery = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
@@ -624,12 +625,15 @@ test('waits: a zero-day wait printed as nil or not applicable is unread', () => 
   const hypertensionClaim = 'Asha needs a heart bypass, the bill is Rs 90,000';
   for (const [quote, asked] of [
     ['Maternity waiting period: Nil', true], ['Maternity waiting period: N/A', true], ['Maternity: none', true], ['Maternity waiting period: Not Applicable', true],
-    ['Maternity waiting period: nahi', true], ['Maternity is covered from the first day.', false], ['Maternity cover, national network.', false], [null, false],
+    ['Maternity waiting period: nahi', true], ['Maternity waiting period: 0 days', false],
   ]) {
     assert.equal(sole('waiting_maternity', quote, delivery).kind, asked ? 'needs_answers' : 'single_cover', String(quote));
   }
   assert.deepEqual(sole('waiting_ped', 'Pre-existing disease waiting period: NA', hypertensionClaim).missing, [{ key: 'doc_ped_wait', coverId: 'h-retail' }]);
-  assert.equal(sole('waiting_ped', 'Pre-existing diseases are covered from the first day.', hypertensionClaim).kind, 'single_cover');
+  assert.equal(sole('waiting_ped', 'Pre-existing disease waiting period: 0 months', hypertensionClaim).kind, 'single_cover');
+  // A stored zero whose row is not just the label and a zero proves no wait and no length, so the wait stays open.
+  for (const quote of ['Maternity is covered from the first day.', 'Maternity cover, national network.', null]) assert.equal(sole('waiting_maternity', quote, delivery).missing[0].key, 'open_wait', String(quote));
+  assert.equal(sole('waiting_ped', 'Pre-existing diseases are covered from the first day.', hypertensionClaim).missing[0].key, 'open_wait');
 });
 
 // sub_limit has one value shape, money: { amountMinor }.
