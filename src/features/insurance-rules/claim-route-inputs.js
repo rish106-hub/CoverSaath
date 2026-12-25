@@ -34,7 +34,7 @@ export const TREATMENT_CATEGORY = Object.freeze({
   cardiac: Object.freeze(['heart attack', 'heart', 'cardiac', 'bypass', 'angioplasty', 'stent']),
   joint_replacement: Object.freeze(['knee replacement', 'hip replacement', 'joint replacement']),
   orthopaedic: Object.freeze(['fracture', 'ligament']),
-  maternity: Object.freeze(['delivery', 'maternity', 'pregnancy', 'caesarean', 'c-section']),
+  maternity: Object.freeze(['delivery', 'maternity', 'pregnancy', 'caesarean', 'c-section', 'pregnant', 'csection']),
   endocrine: Object.freeze(['diabetes', 'diabetic', 'thyroid']),
   cancer: Object.freeze(['cancer', 'chemotherapy', 'chemo']),
   renal: Object.freeze(['dialysis']),
@@ -129,10 +129,10 @@ function factReader({ facts, conflicts }) {
 // only when the whole quote is the item's label and a zero. Default deny: an extra warning is cheaper than a hidden charge, and listing the bad
 // wordings instead kept letting new ones through.
 const zeroOnlyQuote = (labels) => new RegExp(
-  '^(?:(?:current|accrued|voluntary|compulsory|mandatory|aggregate|annual|base|policy|your|the)[ \\t]+)*'
+  '^(?:(?:current|accrued|voluntary|compulsory|mandatory|aggregate|annual|base|policy|your|the|earned)[ \\t]+)*'
   + `(?:${labels})(?![\\p{L}\\p{N}])`
-  + '(?:[ \\t]*\\((?:%|₹|rs|inr)\\)|[ \\t]+(?:percentage|percent|amount|rate|applicable|is|of)(?![\\p{L}\\p{N}]))*'
-  + '[ \\t]*(?:[:=\\-–][ \\t]*)?(?:(?:rs\\.?|inr|₹)[ \\t]*)?0(?:\\.0+)?'
+  + '(?:[ \\t]*\\((?:%|₹|rs\\.?|inr)\\)|[ \\t]+(?:percentage|percent|amount|rate|applicable|is|of)(?![\\p{L}\\p{N}]))*'
+  + '[ \\t]*(?:[:=\\-–—][ \\t]*)?(?:(?:rs\\.?|inr|₹)[ \\t]*)?0(?:\\.0+)?'
   + '(?:[ \\t]*(?:%|/-|(?:percent|per cent|only|rs|inr)(?![\\p{L}\\p{N}])))*'
   + '[ \\t.]*$',
   'iu',
@@ -351,8 +351,9 @@ export function buildClaimRouteScenario({
     const rows = rowsOf(memberRows, holdingId);
     const onCover = [...new Set(rows.filter((row) => row.state === 'confirmed' && typeof row.memberId === 'string' && memberIds.includes(row.memberId)).map((row) => row.memberId))];
     // With no wait read the engine would let a maternity claim through on day one, so it is asked, never assumed to be nil. Maternity named
-    // next to another treatment still counts; a cover the patient is not on cannot pay, so its wait is not asked.
-    if (categories.includes('maternity') && maternityMonths === null && (patientId === null || onCover.includes(patientId))) {
+    // next to another treatment still counts. It is skipped only where the patient is not on the cover: an unconfirmed row may still be on it.
+    const mayCoverPatient = patientId === null || rows.some((row) => row.memberId === patientId && row.state !== 'not_on_policy');
+    if (categories.includes('maternity') && maternityMonths === null && mayCoverPatient) {
       need('doc_maternity_wait', holdingId);
     }
 

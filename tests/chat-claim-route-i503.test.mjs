@@ -495,7 +495,10 @@ test('unread: a wait missing only on a cover the patient is not on does not chan
 });
 
 // The pinned questions go through the chat service, and the scenario is built from that same message.
-for (const question of ["Which policy should I claim for Asha's diabetes and delivery?", "Which policy should I use for my wife's C-section?"]) {
+for (const question of [
+  "Which policy should I claim for Asha's diabetes and delivery?", "Which policy should I use for my wife's C-section?",
+  "Which policy should I use for my wife's csection?", 'My wife is pregnant, which policy should I use?',
+]) {
   test(`unread: ${question}`, async () => {
     const askWith = async (maternity) => {
       // The family members let the service read "Asha" as a relation word before it matches the question.
