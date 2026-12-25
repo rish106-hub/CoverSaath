@@ -45,6 +45,7 @@ import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-valu
 import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { BOOL_COVER_STEMS, boolCellReading } from '../../features/insurance-rules/bool-cell.js';
 import { factVerdict, specifiedWaitVerdict } from '../../features/insurance-rules/fact-verdict.js';
+import { gateFirmRule, messageNegatedForLead, personNamed, resolvedMemberIds } from './member-scope.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
 import { chronicConditionIdsIn, withPedFocus } from '../../features/insurance-rules/ped-unknown.js';
@@ -1746,6 +1747,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             const askTerms = partFloor ? askTermsOf(asked) : undefined;
             // The question shape that earns a verdict lead (verdict-question.js). Off with the switch; a declined question never reaches the code below it.
             const verdictAsk = verdictOn() && (isVerdictQuestion(asked) || isVerdictQuestion(declineAsked));
+            // a8 PR-B C4: any negation word anywhere in the person's message, the routed question or the decline copy cancels every code Yes or No
+            // of this turn (member-scope.js gateFirmRule on the card's rule results): "Kya maternity covered nahi hai?" never gets a "Yes." that reads
+            // backwards. verdictAsk is unchanged, so a question INVERT already takes out of the verdict shape still gets no lead.
+            const askNegated = messageNegatedForLead(rawMessage, message, asked, declineAsked);
             // R28-1: code owns the lead on limit questions, so a model-written Yes/No opener is removed. isLimitAsk also covers "...room rent? How much per day?", whose last sentence is a value question.
             const limitYesNoAsk = verdictOn() && !verdictAsk && (isLimitYesNoQuestion(asked) || isLimitYesNoQuestion(declineAsked) || isLimitAsk(asked, { ped: true }) !== null);
             // S2: the answer to a case question always carries the claim line (appended by code after the guard); a decline reply never does.
@@ -2142,8 +2147,31 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 } catch { memberHoldingIds = null; }
               }
             }
+            // a8 PR-B C5: a question that names anyone but the asker keeps the self default only when every person word is one member record listed on
+            // every policy in scope (member-scope.js). Otherwise the member scope is lost: no Yes, and a No only from a policy-wide printed basis.
+            let memberScopeLost = false;
+            if (personNamed(rawMessage, resolved)) {
+              const namedIds = resolvedMemberIds(rawMessage, resolved);
+              // The holdings that list every named member; null when they cannot be read (no repository, no fact reading allowed, a failed load).
+              let listedAll = null;
+              if (namedIds !== null && mayReadFacts && holdingMemberRepository) {
+                try {
+                  listedAll = new Set();
+                  for (const holdingId of context.holdingIds) {
+                    const rows = (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members;
+                    if (namedIds.every(id => rows.some(row => row.memberId === id))) listedAll.add(holdingId);
+                  }
+                } catch { listedAll = null; }
+              }
+              if (namedIds === null || listedAll === null || (memberPrefix && !namedIds.includes(memberPrefix.id))) memberScopeLost = true;
+              // One member on the existing memberPrefix path: factVerdict scopes by memberHoldingIds; a single policy that does not list her loses the
+              // scope for every other rule too (spec wait, voluntary co-pay, PED).
+              else if (memberPrefix) memberScopeLost = context.holdingIds.length === 1 && !listedAll.has(context.holdingIds[0]);
+              else if (context.holdingIds.length > 0 && context.holdingIds.every(id => listedAll.has(id))) memberHoldingIds = listedAll;
+              else memberScopeLost = true;
+            }
             const codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
-              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds }) : null;
+              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds: memberScopeLost ? null : memberHoldingIds, firmAllowed: !askNegated }) : null;
             // C05: the person's own schedule prints "Cumulative Bonus: Not Covered" (the extractor stores no fact for it), so that printed row answers a bonus
             // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
             // must not settle this one. WHY the fact check: an own bonus fact above zero next to a "Not Covered" row is two readings of the page, and code does not pick.
@@ -2594,6 +2622,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // Seeded after the EXCL9 block above: that block has no `!clauseHit` guard and would overwrite an earlier hit with its own (null) result.
               if (!clauseHit && scheduleRowHit) clauseHit = scheduleRowHit;
               if (!clauseHit && keptAfterUnknown) clauseHit = keptAfterUnknown;
+              // a8 PR-B C5: the basis kind of the printed-clause rule. The schedule-row reader returns no kind of its own; it is read here from the source.
+              const clauseKind = clauseHit === null ? null : clauseHit === scheduleRowHit ? 'schedule_row' : clauseHit.kind ?? null;
               if (clauseHit) {
                 // REV404 F3: on the model path the body is always code's: the reason, then the printed clause the verdict was read from. Model text never sits
                 // under a code verdict (an obeyed injection in any wording cannot reach the card).
@@ -2693,7 +2723,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // The saved facts_used must match the facts the card shows (#743); a guard drop below resets it with the card.
               if (pedLead) usedFacts = pedLeadFactRows;
               const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead);
-              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])], conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
+              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
+                .map(rule => gateFirmRule(rule, { askNegated, memberScopeLost, clauseRule, clauseKind, holdingCount: context.holdingIds.length })), conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               // Every retry that can still show this turn's evidence keeps the same holding scope, so a retry never releases what the scope check dropped.
               const guardOptions = { contacts: memoryAnswer?.contacts ?? {}, holdingScope: narrowed && answerSource === 'model' ? context.holdingIds : null };
               guarded = guardTurnAnswer(guardTurn, guardOptions);
