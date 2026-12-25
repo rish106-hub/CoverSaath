@@ -240,14 +240,15 @@ Optional: `npm run worker` runs the job worker alone; `npm run seed:demo` loads 
 | `node --test tests/<file>.test.mjs` | One test file |
 | `gitleaks git .` | Secret scan of full history |
 
-CI (`.github/workflows/ci.yml`) grades every pull request and push with `scripts/ci/select-tests.mjs` (#463, #464, #515). The required check is `CI / verify`.
+CI (`.github/workflows/ci.yml`) grades every pull request with `scripts/ci/select-tests.mjs` (#463, #464, #515). The required check is `CI / verify`.
 
 | Change | Jobs that run |
 | --- | --- |
-| Docs only (PR or push to main) | `changes` (whitespace check), `pr-quality`, `secret-scan` |
+| Docs only PR | `changes` (whitespace check), `pr-quality`, `secret-scan` |
 | Code PR | adds `static` (architecture, safety evals, offline chat eval), targeted tests (changed tests plus importer tests, one PostgreSQL), `hygiene`, `node25-permissions` |
 | High-risk paths (database, security, AI analysis, HTTP, contracts, CI, dependencies, test helpers) | adds the full suite in 8 shards |
-| Code push to main | full suite in 8 shards (the safety net) |
+| Any push to main | full suite in 8 shards (the safety net); a newer push cancels the older run |
+| PR with the label `full-suite` | adds the full suite in 8 shards, on this and every later push while the label is on: `gh pr edit <number> --add-label full-suite` |
 | `package.json` or `package-lock.json` change | adds `dependency-review` |
 | Code PR opened or marked ready, touching `src/` or `scripts/` | Claude Code Review, once (not on every push) |
 | Schedule | health check hourly; it stops before checkout when its secret is unset |

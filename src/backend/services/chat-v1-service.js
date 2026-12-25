@@ -43,6 +43,7 @@ import { scheduleNotCoveredRow } from '../../features/insurance-rules/schedule-r
 import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
 import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
+import { BOOL_COVER_STEMS, boolCellReading } from '../../features/insurance-rules/bool-cell.js';
 import { factVerdict, specifiedWaitVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
@@ -806,6 +807,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       }
       for (const [id, place] of await holdingRepository.ownFactSources({ householdId, rows })) places.set(id, place);
       for (const [id, place] of insurerPlaces) places.set(id, place);
+      // a8 base fix C1: an unconfirmed own-schedule yes/no cover reading whose printed cell is not exactly "<label>: <one closed value>" (bool-cell.js:
+      // "Maternity cover: Nil waiting period", "Covered as an optional add-on, not opted", "Yes / No") keeps no value: it is served as "not clear on the
+      // schedule" (fact-format.js), so no Yes, No or yes/no line comes from it and a verdict question gets Depends. Only the cover keys of BOOL_COVER_STEMS
+      // are judged; other bool keys (addons_section_read, declarations) are untouched. A reading with no stored quote keeps today's path (the verdict
+      // tier gate already refuses it). A confirmed reading is the person's own and is kept as it is. `read` keeps the model's reading only so two holdings
+      // that were read differently still count as a clash (fact-verdict.js clashing); no formatter or rule reads it as a value.
+      for (let index = 0; index < facts.length; index += 1) {
+        const fact = facts[index];
+        const quote = places.get(fact.sourceIds?.[0])?.quote;
+        if (fact.holdingId === holdingId && fact.sourceTier === 'own_pdf' && fact.status === 'extracted_unverified' && BOOL_COVER_STEMS[fact.factKey]
+          && typeof quote === 'string' && quote.trim() !== '' && boolCellReading(fact.factKey, quote) === null) facts[index] = { ...fact, value: { unclear: true, read: fact.value?.value ?? null } };
+      }
       // One read of the open conflicts per holding: the reviewed-terms overlay needs their keys, and the choices loop below reuses the same result.
       const pendingConflicts = await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true });
       if (reviewedTermsOn()) {
