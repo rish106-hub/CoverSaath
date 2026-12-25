@@ -90,23 +90,74 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
 
 const oneSpace = text => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
 
+const linesOf = clause => clause.text.normalize('NFKC').split(/[\r\n]+/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+const titleOf = clause => oneSpace(clause.sectionPath?.[0] ?? '');
+const firstBlock = clause => clause.blockIndexes?.[0] ?? null;
+const partOf = clause => Number(/-part(\d+)$/.exec(clause.clauseId ?? '')?.[1] ?? 1);
+const inDocumentOrder = clauses => [...clauses].sort((a, b) => a.page - b.page || (firstBlock(a) ?? 0) - (firstBlock(b) ?? 0) || partOf(a) - partOf(b));
+
+// Where the walk up from `ordered[index]` goes next: the clause before it, `start` when nothing is above, or `unread` when what is above
+// cannot be known (no block index, or blocks that no clause holds stand between the two).
+function clauseBefore(ordered, index) {
+  const clause = ordered[index];
+  const aloneOnPage = ordered.filter(other => other.page === clause.page).length === 1;
+  if (firstBlock(clause) === null) {
+    // A page stored as one clause with no block index starts there when its own heading line stands in it.
+    return aloneOnPage && (clause.page === 1 || (titleOf(clause) !== '' && linesOf(clause).includes(titleOf(clause)))) ? { start: true } : { unread: true };
+  }
+  if (index === 0) return clause.page === 1 ? { start: true } : { unread: true };
+  const before = ordered[index - 1];
+  if (firstBlock(before) === null) return { unread: true };
+  const follows = before.page === clause.page ? firstBlock(clause) <= before.blockIndexes.at(-1) + 1 : before.page === clause.page - 1 && firstBlock(clause) === 0;
+  return follows ? { index: index - 1 } : { unread: true };
+}
+
+// The document's lines above one place the quote is printed, the titles of the clauses read included; null when they cannot be read.
+// A table row (cells joined with "|") also reads its table's header row and the block right before the table, however far up they are.
+function textAbove(ordered, index, lineNo, prefix) {
+  const own = ordered[index];
+  const lines = linesOf(own);
+  const near = lines.slice(Math.max(0, lineNo - CONTEXT_LINES), lineNo);
+  const read = [titleOf(own), [...near, prefix].join(' ').slice(-CONTEXT_CHARS)];
+  let tableOpen = lines[lineNo].includes('|');
+  if (tableOpen) read.push(lines[0]);
+  let count = near.length;
+  let chars = [...near, prefix].join(' ').length;
+  for (let at = index; tableOpen || (count < CONTEXT_LINES && chars < CONTEXT_CHARS);) {
+    const step = clauseBefore(ordered, at);
+    if (step.unread) return null;
+    if (step.start) break;
+    at = step.index;
+    const above = linesOf(ordered[at]).slice(-(tableOpen ? CONTEXT_LINES : CONTEXT_LINES - count));
+    const joined = above.join(' ').slice(-(tableOpen ? CONTEXT_CHARS : CONTEXT_CHARS - chars));
+    read.push(titleOf(ordered[at]), joined);
+    count += above.length;
+    chars += joined.length;
+    // The parts of one split table share a block; the block before the table is the first one that does not.
+    if (ordered[at].page !== own.page || firstBlock(ordered[at]) !== firstBlock(own)) tableOpen = false;
+  }
+  return read.join('\n');
+}
+
 // True when the reading's quote is found on its page and nothing above any place it is printed names another policy or item.
 function quoteReadsCleanly(quote, page, clauses) {
+  const ordered = inDocumentOrder(clauses);
   let found = false;
-  for (const clause of clauses) {
+  for (const [index, clause] of ordered.entries()) {
     if (clause.page !== page) continue;
-    const lines = clause.text.normalize('NFKC').split(/[\r\n]+/).map(line => line.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const lines = linesOf(clause);
     const joined = lines.join(' ');
     const lineStarts = [];
     let offset = 0;
     for (const line of lines) { lineStarts.push(offset); offset += line.length + 1; }
-    const title = oneSpace(clause.sectionPath?.[0] ?? '');
     let line = 0;
     for (let at = joined.indexOf(quote); at !== -1; at = joined.indexOf(quote, at + quote.length)) {
       while (line + 1 < lineStarts.length && lineStarts[line + 1] <= at) line += 1;
-      const above = joined.slice(Math.max(lineStarts[Math.max(0, line - CONTEXT_LINES)], at - CONTEXT_CHARS), at);
+      const above = textAbove(ordered, index, line, joined.slice(lineStarts[line], at));
+      if (above === null) return false;
       // The quote is one of the lines read: a period row is trusted whatever its label, and "Previous Policy Period: ..." is not this one.
-      if (END_DATE_LABEL_WORDS.never.test(`${title}\n${above}\n${quote}`)) return false;
+      const read = `${above}\n${quote}`;
+      if (END_DATE_LABEL_WORDS.never.test(read) || END_DATE_LABEL_WORDS.otherPolicy.test(read)) return false;
       found = true;
     }
   }
@@ -114,7 +165,7 @@ function quoteReadsCleanly(quote, page, clauses) {
 }
 
 /**
- * Whether the document that printed an end date was read and says nothing against it (Q4, Q7). `clauses`: [{ text, page, sectionPath }], all of
+ * Whether the document that printed an end date was read and says nothing against it (Q4, Q7). `clauses`: [{ text, page, sectionPath, blockIndexes, clauseId }], all of
  * that one document. False for anything unread: no clauses, too long to read whole, or a quote that is not found. The words read stay here.
  */
 export function printedEndReadsCleanly({ reading, place, clauses }) {

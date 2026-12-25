@@ -184,7 +184,7 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     async listClauses({ documentIds }) {
       if (listClausesThrows) throw new Error('clause read failed');
       return documentIds.flatMap(documentId => ownClauses.filter(clause => !clause.documentId || clause.documentId === documentId)
-        .map(clause => ({ clauseId: clause.clauseId, documentId, page: clause.page, text: clause.text, kind: clause.kind, sectionPath: clause.sectionPath ?? [], blockIndexes: [] })));
+        .map(clause => ({ clauseId: clause.clauseId, documentId, page: clause.page, text: clause.text, kind: clause.kind, sectionPath: clause.sectionPath ?? [], blockIndexes: clause.blockIndexes ?? [] })));
     },
     async searchClauses({ query, limit, documentIds = null }) {
       const words = new Set(contentTerms(query).concat(String(query).toLowerCase().match(/[a-z]{4,}/g) ?? []));

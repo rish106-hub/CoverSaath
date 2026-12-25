@@ -6,6 +6,8 @@ import { createOfflineChat, stubAgent } from '../scripts/lib/chat-quality-harnes
 import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
+import { extractFacts } from '../src/features/policy-facts/deterministic-extractors.js';
+import { buildClauses } from '../src/features/policy-evidence/index.js';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
 import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
 import { AS_OF, SCENARIOS } from './fixtures/claims-expert/scenarios.mjs';
@@ -645,4 +647,53 @@ test('words that only start with "No" are no No: the ended policy still gives De
     assert.equal(over.card.verdict, 'depends', over.answer);
     assert.ok(over.answer.startsWith('Depends - check with your insurer.'), over.answer);
   }
+});
+
+// Q4 completed: a synthetic stored document through the real clause builder and the real reader, then the chat service.
+const text = (value, tag = 'text') => ({ tag, text: value });
+const table = rows => ({ tag: 'table', text: 'table', rows });
+const PERIOD_CELLS = ['Policy Period', '01/06/2025 to 31/05/2026'];
+const PERIOD_TEXT = 'Policy Period: 01/06/2025 to 31/05/2026';
+
+async function askedOfDocument(pages) {
+  const stored = { complete: true, pages: pages.map((blocks, index) => ({ page: index + 1, status: 'stored', blocks })) };
+  const { clauses } = buildClauses(stored, { documentId: 'doc-quality', sourceVersion: 'v1' });
+  const [found] = extractFacts(clauses.map(clause => ({ id: clause.clauseId, page: clause.page, blockIndexes: clause.blockIndexes, text: clause.text })))
+    .facts.filter(fact => fact.factType === 'policy_period');
+  assert.ok(found, 'the reader found the period');
+  const reading = printed('policy_period', found.value, found.evidence[0].quote, found.evidence[0].page);
+  return served('Is maternity covered?', { period: MATERNITY, facts: [reading], ownClauses: clauses.map(({ clauseId, page: number, text: body, kind, sectionPath, blockIndexes }) => ({ clauseId, page: number, text: body, kind, sectionPath, blockIndexes })) });
+}
+
+const UNDER_ANOTHER_HEADING = {
+  'plain text before a table': [[text('Previous Policy Details'), table([PERIOD_CELLS])]],
+  'the last line of the clause before': [[text('Insured: A\nAddress: B\nCity: C\nPrevious Policy Details'), table([PERIOD_CELLS])]],
+  'a section title one clause up with a neutral line between': [[text('Previous Policy Details', 'section-title'), table([['Insurer', 'Acme']]), text(PERIOD_TEXT)]],
+  "the table's header row": [[table([['Previous Policy Details', ''], ['Insurer', 'Acme'], ['Plan', 'Base'], ['Members', '2'], ['Zone', 'A'], PERIOD_CELLS])]],
+  'over a page break': [[text('Previous Policy Details')], [table([PERIOD_CELLS])]],
+  'a rider heading': [[text('Rider Details'), table([PERIOD_CELLS])]],
+  'an instalment heading': [[text('Premium Instalment Schedule'), table([PERIOD_CELLS])]],
+};
+for (const [label, pages] of Object.entries(UNDER_ANOTHER_HEADING)) {
+  test(`a period under another heading is not this policy's: ${label}`, async () => {
+    const answer = await askedOfDocument(pages);
+    assert.equal(answer.answer.includes('ended on'), false, answer.answer);
+    assert.equal(answer.card.verdict, 'covered', answer.answer);
+  });
+}
+
+for (const [label, pages] of Object.entries({
+  'a table under "Policy Details"': [[text('Policy Details'), table([PERIOD_CELLS, ['Sum Insured', 'Rs 5,00,000']])]],
+  'the first clause of the document': [[text(`${PERIOD_TEXT}\nSum Insured: Rs 5,00,000`)]],
+})) {
+  test(`a plain ended schedule still says ended: ${label}`, async () => {
+    const answer = await askedOfDocument(pages);
+    assert.equal(answer.card.verdict, 'depends', answer.answer);
+    assert.ok(answer.answer.includes('ended on 31 May 2026'), answer.answer);
+  });
+}
+
+test('blocks that no clause holds above the date mean it was not read', async () => {
+  const answer = await askedOfDocument([[text('Previous Policy Details'), { tag: 'image', text: 'logo' }, table([PERIOD_CELLS])]]);
+  assert.equal(answer.answer.includes('ended on'), false, answer.answer);
 });
