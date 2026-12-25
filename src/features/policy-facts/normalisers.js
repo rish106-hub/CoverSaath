@@ -176,7 +176,8 @@ const groupEndsInNumberWord = (tokens, close) => isNumberWord(tokens[close - 1])
 // Policies print the exclusion code or clause number right before the wait ("Excl01 36 months"); that number names a place.
 const LETTERS_THEN_DIGITS = /^\p{L}+\p{N}+$/u;
 const REFERENCE_WORDS = new Set(['excl', 'exclusion', 'code', 'clause', 'section', 'sec', 'para', 'item', 'point', 'note', 'annexure', 'sl', 'sr']);
-const REFERENCE_WORD_MARKS = new Set(['.', ':', 'no']);
+// Not ":": after "note:" or "section:" the number is as likely the start of the value itself ("note: 12-24 months").
+const REFERENCE_WORD_MARKS = new Set(['.', 'no']);
 const AFTER_REFERENCE = new Set([...DASHES, ':', '|', ')', ',']);
 
 const isLetterCode = (tokens, at) => LETTERS_THEN_DIGITS.test(tokens[at]?.text ?? '');
@@ -206,9 +207,12 @@ function followsReference(tokens, from) {
 /** Whether what stands directly before an amount makes it a piece of a larger or unclear number. */
 function partOfLargerNumber(tokens, pairs, from) {
   const before = tokens[from - 1];
-  if (!before || followsReference(tokens, from)) return false;
+  if (!before) return false;
   const earlier = tokens[from - 2];
   const touching = before.end === tokens[from].start;
+  // "12-24" typed tight is a range wherever it stands; a reference is set off with spaces ("excl 01 - 36") or letters ("excl01-36").
+  if (DASHES.has(before.text) && touching && isDigits(tokens[from]) && isDigits(earlier) && earlier.end === before.start) return true;
+  if (followsReference(tokens, from)) return false;
   if (endsInDigit(before) || isNumberWord(before) || isBlockerWord(before)) return true;
   // A slash offers alternatives ("36 / 24 months"), spaced or not.
   if (before.text === '/') return isNumberish(earlier);
@@ -225,7 +229,8 @@ function partOfLargerNumber(tokens, pairs, from) {
   // A number joined on by any of these makes a list or a range ("30 and 60 days"), of which the amount is only one end.
   const joinsList = before.text === 'and' || before.text === '&';
   if (joinsList || before.text === 'to' || before.text === 'or') {
-    if (joinsList && isReference(tokens, from - 2)) return false;
+    // Only a glued code is surely not one of the listed numbers: "para 30 and 60 days" lists two waits.
+    if (joinsList && isLetterCode(tokens, from - 2)) return false;
     return isNumberish(earlier) || (pairs.has(from - 2) && (isNumberish(tokens[from - 3]) || groupHoldsNumberWord(tokens, pairs.get(from - 2), from - 2)));
   }
   return Object.hasOwn(PAIRS, before.text) && groupEndsInNumberWord(tokens, from - 1);
