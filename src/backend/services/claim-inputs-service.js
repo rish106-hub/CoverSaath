@@ -82,11 +82,12 @@ export function createClaimInputsService({
   }
 
   // The facts of one holding the way chat reads them (design decision 7). Each fact carries its printed quote when one exists, for the engine's terms.
-  async function factsOf({ householdId, holdingId }) {
+  async function factsOf({ householdId, holdingId, onRows = null }) {
     const rows = await holdingRepository.currentMemory({ householdId, holdingId });
     const insurerPlaces = insurerFactPlaces(rows);
     const places = new Map(await holdingRepository.ownFactSources({ householdId, rows }));
     for (const [id, place] of insurerPlaces) places.set(id, place);
+    if (onRows) await onRows({ rows, places });
     let facts = [];
     for (const fact of resolvedConfirmedFacts(rows, { includeUnverified: true })) {
       // An unchecked insurer reading counts only with its printed quote that holds the value (chat's rule, without the repair step).
@@ -114,6 +115,37 @@ export function createClaimInputsService({
     return facts
       .filter(fact => USABLE_FACT_STATUSES.has(fact.status) && !conflictKeys.has(fact.factKey))
       .map(fact => ({ factKey: fact.factKey, status: fact.status, sourceTier: fact.sourceTier, value: fact.value, quote: places.get(fact.sourceIds?.[0])?.quote ?? null }));
+  }
+
+  // A treatment limit the owner only stated, with no document row that resolves, removes the amount too: it proves neither a cap nor its absence.
+  // The treatment sub-limits of one holding. They are stored under a scope key, which the shared fact resolver drops, so they are resolved here one scope
+  // at a time with the same status and quote filters. They leave in their own field: no other caller of the facts sees them. A dispute keeps its scope
+  // but no value, so the estimate loses its amount instead of using one side.
+  async function scopedSubLimitsOf({ householdId, holdingId, rows, places }) {
+    const byScope = new Map();
+    for (const row of rows) {
+      if (row.factKey !== 'sub_limit' || typeof row.scopeKey !== 'string') continue;
+      byScope.set(row.scopeKey, [...(byScope.get(row.scopeKey) ?? []), row]);
+    }
+    if (byScope.size === 0) return [];
+    const open = [...byScope.keys()].some(key => key !== '') ? await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true, allScopes: true }) : [];
+    const disputed = new Set(open.filter(conflict => conflict.factKey === 'sub_limit').map(conflict => conflict.scopeKey));
+    const out = [];
+    for (const [scopeKey, scopeRows] of byScope) {
+      const entry = { factKey: 'sub_limit', scopeKey, holdingId };
+      const [fact] = resolvedConfirmedFacts(scopeRows.map(row => ({ ...row, scopeKey: '' })), { includeUnverified: true });
+      const stated = scopeRows.some(row => row.tier === 'user_declaration' && row.status === 'user_confirmed');
+      const statedOnly = { ...entry, status: 'stated', sourceTier: 'user_declaration', value: null, quote: null, documentId: null, page: null };
+      // The unscoped slot already reaches the card through the shared resolver; only a limit it drops is added here.
+      if (scopeKey === '') { if (!fact && stated && !scopeRows.some(row => row.tier !== 'user_declaration' && row.status !== 'unknown')) out.push(statedOnly); continue; }
+      if (disputed.has(scopeKey) || (!fact && scopeRows.some(row => row.status === 'conflicting' || (row.tier === 'own_pdf' && row.status === 'extracted_unverified')))) { out.push({ ...entry, status: 'conflicting', sourceTier: null, value: null, quote: null, documentId: null, page: null }); continue; }
+      if (!fact || !USABLE_FACT_STATUSES.has(fact.status)) { if (stated) out.push(statedOnly); continue; }
+      const place = places.get(fact.sourceIds[0]);
+      const quote = place?.quote ?? null;
+      if (fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified' && (!quote || !quoteHoldsValue('money', fact.value, quote))) { if (stated) out.push(statedOnly); continue; }
+      out.push({ ...entry, status: fact.status, sourceTier: fact.sourceTier, value: fact.value, quote, documentId: place?.documentId ?? null, page: place?.page ?? null });
+    }
+    return out;
   }
 
   // The owner's claim rows: the household's (holding_id NULL) and each holding's per-cover answers by key. A cut-short list could drop a stated
@@ -144,7 +176,7 @@ export function createClaimInputsService({
      WHERE household_id = ? AND status IN ('parsed', 'conflicts', 'ready') ORDER BY created_at, id LIMIT ?`, [householdId, MAX_HOLDINGS]);
 
   // Those holdings as buildScenario and chatAnswersOf take them, plus each holding's stored member rows. Read only.
-  async function holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital, asOf }) {
+  async function holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital, asOf, scopedSubLimits = null }) {
     const holdings = [];
     const memberRowsByHolding = new Map();
     for (const row of holdingRows) {
@@ -156,7 +188,10 @@ export function createClaimInputsService({
       holdings.push({
         id: row.id, kind: row.kind, kindSource: row.kind_source, claimPrimary: row.claim_primary ?? null,
         memberRows: stored.filter(item => item.state === 'confirmed' && typeof item.memberId === 'string').map(item => ({ memberId: item.memberId, insuredSince: typeof item.insuredSince === 'string' ? item.insuredSince : null })),
-        facts: await factsOf({ householdId, holdingId: row.id }),
+        facts: await factsOf({
+          householdId, holdingId: row.id,
+          onRows: scopedSubLimits && (async read => { scopedSubLimits.push(...await scopedSubLimitsOf({ householdId, holdingId: row.id, ...read })); }),
+        }),
         answers,
         cashlessList: cashlessListOf(answerRows.find(item => item.holdingId === row.id && item.factKey === CASHLESS_KEY)),
         directoryCashless: await directoryCashless({ holding, hospital, asOf }),
@@ -250,9 +285,10 @@ export function createClaimInputsService({
     if (typeof asOf !== 'string' || !ISO_DAY.test(asOf)) throw coded('HOLDING_INPUT_INVALID', 'asOf must be an ISO date.', 400);
     const holdingRows = await holdingRowsOf(householdId);
     const answerRows = await claimRows({ householdId, adultId, holdingRows });
-    const { holdings } = await holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital: {}, asOf });
+    const scopedSubLimits = [];
+    const { holdings } = await holdingsOf({ householdId, adultId, holdingRows, answerRows, hospital: {}, asOf, scopedSubLimits });
     const household = { answers: Object.fromEntries(answerRows.filter(item => item.holdingId === null).map(item => [item.factKey, item.value])) };
-    const answers = chatAnswersOf({ asOf, holdings, household });
+    const answers = { ...chatAnswersOf({ asOf, holdings, household }), ...(scopedSubLimits.length > 0 ? { scopedSubLimits } : {}) };
     let hospitalName = null;
     if (answers.hospitalRef?.startsWith('nh:')) hospitalName = (await hospitalRepository.byId({ id: answers.hospitalRef.slice(3) }))?.name ?? null;
     else if (answers.hospitalRef?.startsWith('name:')) hospitalName = answers.hospitalRef.slice(5);

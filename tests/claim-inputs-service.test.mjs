@@ -357,3 +357,22 @@ test('a truncated claim-answer read fails closed for scenarioFor and chatAnswers
     await assert.rejects(service.chatAnswersFor({ householdId: w.a.household, principal: w.principal, asOf: '2026-12-07' }), truncated);
   }
 });
+
+test('read caps: chatAnswersFor passes the scoped sub-limits of this household and holding only', opts, async t => {
+  const { a, handle, services, principal, holding } = await world(t);
+  const b = await seedWorld(handle.pool, 'b');
+  await insert(handle.pool, 'consent_grants', { id: 'cr-b', household_id: b.household, subject_adult_id: b.adult, purpose: 'coverage_reconstruction' });
+  const foreign = await services.policyHoldings.create({ householdId: b.household, adultId: b.adult, documentId: b.document, kind: 'group_health', policyId: b.policy });
+  await handle.pool.query("UPDATE policy_holdings SET status = 'ready', kind_source = 'owner' WHERE id = $1", [foreign.id]);
+  const put = (id, owner, holdingId, consent, amountMinor) => insert(handle.pool, 'household_memory_facts', {
+    id, household_id: owner.household, holding_id: holdingId, fact_key: 'sub_limit', scope_key: 'cataract', fact_class: 'product_term', source_tier: 'own_pdf', status: 'extracted_unverified',
+    value_enc: services.columnCrypto.seal('household_memory_facts', 'value_enc', id, JSON.stringify({ value: { amountMinor }, alternatives: [] })),
+    consent_grant_id: consent, source_document_id: owner.document, source_page_id: owner.page,
+  });
+  await put('cap-b', b, foreign.id, 'cr-b', 1111100);
+  assert.equal('scopedSubLimits' in await services.claimInputs.chatAnswersFor({ householdId: a.household, principal, asOf: '2026-12-07' }), false);
+  await put('cap-a', a, holding.id, a.coverageGrant, 4000000);
+  const { scopedSubLimits } = await services.claimInputs.chatAnswersFor({ householdId: a.household, principal, asOf: '2026-12-07' });
+  assert.deepEqual(scopedSubLimits.map(item => [item.holdingId, item.scopeKey, item.value.amountMinor]), [[holding.id, 'cataract', 4000000]]);
+  await assert.rejects(services.claimInputs.chatAnswersFor({ householdId: b.household, principal, asOf: '2026-12-07' }), error => error.statusCode === 404);
+});

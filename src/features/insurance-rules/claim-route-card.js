@@ -6,6 +6,7 @@
 import { FINAL_CLAIM_DECISION_LINE } from '../../contracts/answer-card.js';
 import { MISSING_KEYS } from './claim-route-inputs.js';
 import { showInputsOf } from './claim-route.js';
+import { REMOVES_AMOUNT, capText } from './claim-route-caps.js';
 
 export const CLAIM_ROUTE_RULE_ID = 'claim_route';
 const MAX_QUESTIONS = 5;
@@ -74,6 +75,24 @@ export const UNREAD_LINES = Object.freeze({
   deductible: 'I have not read the deductible for {L}, so you may pay more.',
   bonus: 'I have not read the no-claim bonus for {L}, so a claim may cost you a bonus I have not counted.',
 });
+// FOR LEGAL REVIEW: the lines of a read cap. {L} is a cover label, {C} the cap as printed or in rupees, {R} the route in lower case.
+export const CAP_LINES = Object.freeze({
+  depends: 'It depends on a limit printed for {L}, so I have not worked out an amount.',
+  room: 'Room rent limit on {L}: {C}. A room above it can lower the whole bill, not just the room charge.',
+  room_unnamed: 'A room rent limit is printed for {L}. A room above it can lower the whole bill, not just the room charge.',
+  sub_limit: 'Treatment limit on {L}: {C}. I could not confirm how it applies to this claim.',
+  conflict: 'Your documents show two different readings of a limit on {L}. Please check it with your insurer.',
+  used: 'Treatment limit on {L}: {C}. The amount {L} pays is within it.',
+  // FOR LEGAL REVIEW: used only when a printed ICU row exists (disputed, or with no quote). An ICU limit the owner only stated never prints it.
+  icu_unnamed: 'An ICU limit is printed for {L}. If ICU is used, the payout can be lower.',
+  icu: 'ICU limit on {L}: {C}. If ICU is used, the payout can be lower.',
+  // FOR LEGAL REVIEW: a limit the owner stated and no document shows. "Printed" would be untrue here.
+  depends_stated: 'It depends on a limit on {L}, so I have not worked out an amount.',
+  stated: 'You told me about a limit on {L}. I have not read it in your documents.',
+  route_aside: 'Leaving that limit aside: {R}',
+});
+// These reasons rest on the amounts, so they are left out when a read cap has no safe number.
+const AMOUNT_REASONS = Object.freeze(['BALANCE_ON_OTHER', 'PRIORITY_MONEY', 'DEFAULT_PRIORITY_MONEY']);
 // FOR LEGAL REVIEW: the money line opener while something that could change the amounts is unread.
 const MONEY_OPENER = 'Money: ';
 const MONEY_OPENER_UNREAD = 'Money, before the items I have not read: ';
@@ -149,6 +168,23 @@ function unreadLines(entries, labels) {
   });
 }
 
+// One line per distinct cap of the covers the route claims.
+function capLines(entries, labels) {
+  const seen = new Set();
+  const lines = [];
+  for (const { cap, holdingId, text: quote } of entries) {
+    const name = capText(cap, quote);
+    const template = ['conflict', 'stated'].includes(cap.state) ? cap.state : cap.state === 'used' ? 'used' : name === null && cap.kind !== 'sub_limit' ? `${cap.kind}_unnamed` : cap.kind;
+    const text = upperFirst(CAP_LINES[template].replaceAll('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL)).replace('{C}', () => name));
+    if (seen.has(text)) continue;
+    seen.add(text);
+    const id = `cap_${template}`;
+    const nth = lines.filter((line) => line.templateIds[0] === id).length + 1;
+    lines.push({ id: nth === 1 ? id : `${id}_${nth}`, text, templateIds: [id] });
+  }
+  return lines;
+}
+
 function moneyLine(showValues, opener) {
   const phrases = [];
   const templateIds = [];
@@ -169,7 +205,7 @@ function moneyLine(showValues, opener) {
 }
 
 // The values the answer guard may ground the Money line on: money in paise, the wait end date. Nothing else carries a number.
-function ruleResultOf(result) {
+function ruleResultOf(result, caps = []) {
   const values = [];
   const traces = [];
   const showInputs = showInputsOf(result);
@@ -179,6 +215,12 @@ function ruleResultOf(result) {
     else continue;
     // No recorded inputs means no trace: a source is never invented. It is kept out of `inputs`, which guard C9 reads.
     if (showInputs[key]) traces.push({ key, rule: `${CLAIM_ROUTE_RULE_ID}.${key}`, computedFrom: [...showInputs[key]] });
+  }
+  // A cap the card names in rupees, so its number is grounded like the others.
+  for (const { cap, holdingId } of caps) {
+    if (cap.amountInr === null) continue;
+    values.push({ kind: 'money', amountMinor: cap.amountInr * 100 });
+    if (cap.state === 'used') traces.push({ key: 'treatmentCapInr', rule: `${CLAIM_ROUTE_RULE_ID}.treatmentCapInr`, computedFrom: [`covers.${holdingId}.treatmentCapInr`] });
   }
   // The verdict stays `unknown`: a route is a suggestion, not a covered / not covered decision, and the card contract has no route verdict.
   return { ruleResultId: CLAIM_ROUTE_RULE_ID, verdict: 'unknown', values, inputs: [], traces };
@@ -197,20 +239,38 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
 
   const citedRefs = new Set(reasons.flatMap((reason) => reason.refs));
   // Unread entries are markers, not sources: they become lines here and never leave as wording.
-  const unreadEntries = wording.filter((item) => item.unread);
-  const shownWording = wording.filter((item) => !item.unread && citedRefs.has(item.ref));
+  // A cap counts only on a cover the route claims: lowering any other cover cannot change the route or its amounts.
+  const capEntries = wording.filter((item) => item.cap && route.coverIds.includes(item.holdingId));
+  const unknownCaps = capEntries.filter((item) => REMOVES_AMOUNT.has(item.cap.state));
+  const notedCaps = capEntries.filter((item) => item.cap.state === 'noted');
+  const amountUnknown = unknownCaps.length > 0;
+  const capCuts = (id) => Object.values(showInputsOf(result)).some((refs) => refs.includes(`covers.${id}.treatmentCapInr`));
+  // A limit that was read, or read twice with different values, is not also listed as unread.
+  const unreadEntries = wording.filter((item) => item.unread && !(amountUnknown && wording.some(({ cap, holdingId }) => cap && holdingId === item.holdingId && cap.kind === item.unread)));
+  const citedWording = wording.filter((item) => !item.unread && !item.cap && citedRefs.has(item.ref));
   // When no cover pays, the family pays the whole bill, so an unread limit cannot change the amount.
   const unread = forced ? [] : unreadLines(unreadEntries, labels);
   const memberIds = [...new Set(reasons.flatMap((reason) => reason.refs).map((ref) => /^members\.([^.]+)\./.exec(ref)?.[1]).filter(Boolean))];
 
-  const lines = [{ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] }];
+  const lines = [];
+  if (amountUnknown) {
+    const names = [...new Set(unknownCaps.map((item) => labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL)))];
+    lines.push({ id: 'route', text: CAP_LINES[unknownCaps.some((item) => item.cap.state === 'stated') ? 'depends_stated' : 'depends'].replace('{L}', names.join(' and ')), templateIds: ['route.depends'] }, ...capLines(unknownCaps, labels));
+    lines.push({ id: 'route_aside', text: CAP_LINES.route_aside.replace('{R}', lowerFirst(routeLine(route, labels))), templateIds: [`route.${route.kind}`] });
+  } else lines.push({ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] });
   // FOR LEGAL REVIEW: names the hospital the stored cashless answers are for, so the user can see which hospital the route assumed.
   if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()), templateIds: ['hospital'] });
   // With no cited wording the card has no source for the numbers, so it shows none.
-  const money = shownWording.length > 0 ? moneyLine(showValues, unread.length > 0 ? MONEY_OPENER_UNREAD : MONEY_OPENER) : null;
+  const money = citedWording.length > 0 ? moneyLine(showValues, unread.length > 0 ? MONEY_OPENER_UNREAD : MONEY_OPENER) : null;
   if (money) lines.push({ id: 'money', ...money });
+  // The first cover's amount is the first "pays" value of the engine, the second cover's is the balance.
+  const paidBy = (id) => (route.coverIds[0] === id ? Object.entries(showValues).find(([key]) => key.endsWith('PaysInr'))?.[1] : showValues.balanceInr);
+  const usedCaps = money ? capEntries.filter((item) => item.cap.state === 'used' && capCuts(item.holdingId) && paidBy(item.holdingId) <= item.cap.amountInr) : [];
+  lines.push(...capLines([...usedCaps, ...notedCaps], labels));
+  const shownCaps = [...unknownCaps, ...usedCaps, ...notedCaps];
+  const shownWording = [...citedWording, ...shownCaps.filter((item) => item.ref !== null).map(({ cap: _cap, ...item }) => item)];
   lines.push(...unread);
-  const sentences = reasons.map((reason) => {
+  const sentences = reasons.filter((reason) => !amountUnknown || !AMOUNT_REASONS.includes(reason.code)).map((reason) => {
     const template = REASON_SENTENCES[reason.code];
     if (!template) return null;
     const label = labelOf(labels, coverOfReason(reason), UNKNOWN_COVER_LABEL);
@@ -227,7 +287,7 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED, templateIds: ['exclusions_not_checked'] });
   lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE, templateIds: ['final_decision'] });
 
-  return { lines, ruleResult: ruleResultOf(result), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
+  return { lines, ruleResult: ruleResultOf(result, shownCaps), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
 }
 
 /**

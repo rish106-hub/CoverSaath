@@ -395,7 +395,8 @@ test('21 (F4): "will my claim be approved" keeps the claim-decision decline and 
 const UNREAD_FACTS = Object.freeze({
   copay: ['copay_percent', { bp: 1000 }],
   room: ['room_rent_limit', { amountMinor: 500000 }],
-  sub_limit: ['sub_limit', { amountMinor: 10000000 }],
+  // A plain limit for the asked treatment above the bill: it is read and cuts nothing.
+  sub_limit: ['sub_limit', { amountMinor: 10000000 }, 'Bypass limit: Rs 1,00,000'],
   deductible: ['deductible', { amountMinor: 0 }, 'Deductible: Rs 0/-'],
   bonus: ['ncb_current', { bp: 5000 }],
 });
@@ -445,12 +446,24 @@ const LINE_OF = Object.freeze({
   bonus: 'I have not read the no-claim bonus for your personal policy, so a claim may cost you a bonus I have not counted.',
 });
 
-test('unread: everything read gives the card with no unread line and the usual money line', async () => {
-  const text = await askUnread({});
-  // The whole answer, as origin/main gives it: a card with everything read must not change.
+test('read caps: everything read, with a room rent cap, gives a Depends card with no amount and no unread line', async () => {
+  assert.equal(await askUnread({}), [
+    'It depends on a limit printed for your personal policy, so I have not worked out an amount.',
+    'Room rent limit on your personal policy: Rs 5,000 a day. A room above it can lower the whole bill, not just the room charge.',
+    'Leaving that limit aside: claim this on your personal policy.',
+    'Why, for you: Your personal policy is cashless at this hospital. Your personal policy has less sum insured left than the bill.',
+    'I have not checked exclusions for this treatment.',
+    "The final claim decision is your insurer's.",
+  ].join('\n'));
+});
+
+test('unread: with no room rent cap read, the card keeps the route and the amount it always had', async () => {
+  const text = await askUnread({ omit: ['room'] });
+  // The whole answer, as origin/main gives it: only a read cap may change the route line or the money line.
   assert.equal(text, [
     'Claim this on your personal policy.',
-    'Money: the personal policy pays Rs 50,000; you pay Rs 40,000 yourself.',
+    'Money, before the items I have not read: the personal policy pays Rs 50,000; you pay Rs 40,000 yourself.',
+    'I have not read the room rent limit for your personal policy, so you may pay more.',
     'Why, for you: Your personal policy is cashless at this hospital. Your personal policy has less sum insured left than the bill.',
     'I have not checked exclusions for this treatment.',
     "The final claim decision is your insurer's.",
@@ -461,7 +474,8 @@ for (const [item, line] of Object.entries(LINE_OF)) {
   test(`unread: ${item} not read is told to the user`, async () => {
     const text = await askUnread({ omit: [item] });
     assert.ok(text.split('\n').includes(line), text);
-    assert.match(text, /^Money, before the items I have not read: /m);
+    // The room rent cap is read in every other row, so only the row without it shows an amount.
+    assert.equal(/^Money, before the items I have not read: /m.test(text), item === 'room', text);
     assert.equal(text.split('\n').filter((entry) => entry.startsWith('I have not read')).length, 1, text);
   });
 }
@@ -473,7 +487,7 @@ test('unread: all five unread items reach the user in order', async () => {
 
 test('unread: a read maternity wait routes the claim and an unread one is asked', async () => {
   // Two covers, so the card compares them.
-  const read = await askUnread({ message: DELIVERY, maternity: true, covers: 2 });
+  const read = await askUnread({ message: DELIVERY, maternity: true, covers: 2, omit: ['room', 'sub_limit'] });
   assert.equal(read.includes('waiting period for maternity'), false, read);
   assert.match(read, /^Claim (this )?on /);
   const unread = await askUnread({ message: DELIVERY, covers: 2 });
