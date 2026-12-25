@@ -321,7 +321,7 @@ test('fe-contract: a verdict turn (switch on) leads with the code-owned No and m
   const created = await w.call('/api/v1/chat/threads', { method: 'POST', body: { household_id: a.household, holding_id: holding.id } });
   assert.equal(created.status, 201, created.text);
   w.ids.register(created.data.thread.id, '<threadId>');
-  const turn = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', body: { message: 'Is treatment covered from day one?' } });
+  const turn = await w.call(`/api/v1/chat/threads/${created.data.thread.id}/turns`, { method: 'POST', body: { message: 'Is illness covered from day one?' } });
   assert.equal(turn.status, 200, turn.text);
   const frames = parseSse(turn.text);
   const answer = frames.find(frame => frame.event === 'answer').data;

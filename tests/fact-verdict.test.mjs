@@ -59,7 +59,7 @@ const rows = [
   ['ambulance: no amount', { question: 'Is ambulance covered?', groups: [group('ambulance_limit')], facts: [mk('ambulance_limit', money(3000))] }, 'depends', 'Your ambulance cover is up to INR 3,000. '],
   ['day one: ped', { question: 'Are pre-existing diseases covered from day one?', groups: [group('waiting_ped')], facts: [mk('waiting_ped', days(1095))] }, 'not_covered', 'Cover for pre-existing diseases starts only after a 1095-day (3-year) waiting period. '],
   ['day one: ped, not whole years', { question: 'Are pre-existing diseases covered from day one?', groups: [group('waiting_ped')], facts: [mk('waiting_ped', days(1000))] }, 'not_covered', 'Cover for pre-existing diseases starts only after a 1000-day waiting period. '],
-  ['day one: initial', { question: 'Is treatment covered from day one?', groups: [group('waiting_initial')], facts: [mk('waiting_initial', days(30))] }, 'not_covered', 'Cover starts only after a 30-day initial waiting period. '],
+  ['day one: initial', { question: 'Is treatment covered from day one?', groups: [group('waiting_initial')], facts: [mk('waiting_initial', days(30))] }, 'depends', 'Your policy has a 30-day waiting period for the first days of cover. '],
   ['day one: maternity', { question: 'Is maternity covered from day one?', groups: [group('waiting_maternity', 'maternity_covered'), group('waiting_initial')], facts: [mk('waiting_maternity', days(730)), mk('waiting_initial', days(30)), mk('maternity_covered', flag(true))] }, 'not_covered', 'Maternity cover starts only after a 730-day waiting period. '],
   ['day one: specific beats initial', { question: 'Is cataract surgery covered from day one?', groups: [group('waiting_specific'), group('waiting_initial')], facts: [mk('waiting_specific', days(730)), mk('waiting_initial', days(30))] }, 'not_covered', 'Cover for the named diseases and procedures starts only after a 730-day waiting period. '],
   ['day one: knee falls back to initial', { question: 'Is knee replacement covered from day one?', groups: [group('waiting_specific'), group('waiting_initial')], facts: [mk('waiting_initial', days(30))] }, 'not_covered', 'Cover starts only after a 30-day initial waiting period. '],
@@ -226,8 +226,11 @@ test('shapes that must give no verdict', () => {
 
 test('tiers: reviewed and confirmed facts are Yes or No without a page; the source sentence names the real tier', () => {
   const reviewed = run({ question: 'Is treatment covered from day one?', groups: [group('waiting_initial')], facts: [mk('waiting_initial', days(30), { status: 'reviewed_reference', tier: 'ida_wording' })], quotes: { waiting_initial: null } });
-  assert.equal(reviewed.ruleResult.verdict, 'not_covered');
-  assert.equal(reviewed.text, "Cover starts only after a 30-day initial waiting period. From the insurer's published terms.");
+  assert.equal(reviewed.ruleResult.verdict, 'depends', 'no subject named: never a firm No');
+  assert.equal(reviewed.text, "Your policy has a 30-day waiting period for the first days of cover. From the insurer's published terms.");
+  const illness = run({ question: 'Is illness covered from day one?', groups: [group('waiting_initial')], facts: [mk('waiting_initial', days(30), { status: 'reviewed_reference', tier: 'ida_wording' })], quotes: { waiting_initial: null } });
+  assert.equal(illness.ruleResult.verdict, 'not_covered');
+  assert.equal(illness.text, "Cover starts only after a 30-day initial waiting period. From the insurer's published terms.");
   const withPage = run({ question: 'Is treatment covered from day one?', groups: [group('waiting_initial')], facts: [mk('waiting_initial', days(30), { status: 'reviewed_reference', tier: 'ida_wording' })] });
   assert.ok(withPage.text.endsWith("From the insurer's published terms, page 6."));
   const confirmed = run({ question: ROOM_ASK, groups: [group('room_rent_text')], facts: [mk('room_rent_text', textOf('At Actuals'), { status: 'user_confirmed', tier: 'user_declaration' })], quotes: { room_rent_text: null } });
@@ -309,12 +312,16 @@ test('fix d: a bool needs a positive token and no negative one for true, the rev
   assert.equal(maternity(false, 'Maternity Cover: No'), 'not_covered');
 });
 
-test('fix e: a day-one question that names an accident, injury, fracture or emergency gives no code verdict', () => {
+test('fix e: a day-one question that names an accident, injury, fracture or emergency gets Depends with the wait and its source, never a No', () => {
   const groups = [group('waiting_specific'), group('waiting_initial')];
   const facts = [mk('waiting_initial', days(30))];
   assert.equal(run({ question: 'Is knee replacement covered from day one?', groups, facts }).ruleResult.verdict, 'not_covered');
-  for (const question of ['Is a fracture from a road accident covered from day one?', 'Is an injury covered from day one?', 'Is an emergency admission covered from day one?', 'Are accidents covered from day one?']) {
-    assert.equal(run({ question, groups, facts }), null, question);
+  for (const question of ['Is a fracture from a road accident covered from day one?', 'Is an injury covered from day one?', 'Is an emergency admission covered from day one?', 'Are accidents covered from day one?',
+    'Is a bee sting covered from day one?', 'Are accidents and illnesses covered from day one?']) {
+    const result = run({ question, groups, facts });
+    assert.equal(result.ruleResult.verdict, 'depends', question);
+    assert.match(result.text, /^Your policy has a 30-day waiting period for the first days of cover\. .*policy schedule/, question);
+    assert.doesNotMatch(result.text, /\bNo\b|accident/i, question);
   }
 });
 
@@ -467,4 +474,18 @@ test('wait end date uses the wait\'s own holding (#844)', () => {
   // (d) One holding: same output as the existing single-policy row 'maternity: wait not ended'.
   const single = maternity([mk('maternity_covered', flag(true)), mk('waiting_maternity', days(730)), START()]);
   assert.ok(single.text.startsWith('Your policy schedule lists maternity as covered after a 730-day waiting period; counted from the policy start on your schedule, it ends on 1 Jan 2028. '), single.text);
+});
+
+// #844 D1, D2 and D4: the ask words come from every text of the turn, and a printed no-cap text backs a full word only.
+test('#844: a full or count word in the typed message lowers a Yes, a no-cap text backs full only, and a No stays No', () => {
+  const decide = (question, facts, quotes, askTexts = []) => factVerdict({ question, topicGroups: [group(facts[0].factKey)], facts, places: placed(facts, quotes), today: TODAY, askTexts });
+  const maternity = value => [mk('maternity_covered', flag(value))];
+  const covered = { maternity_covered: 'Maternity Cover: Yes' };
+  assert.equal(decide('Is maternity covered?', maternity(true), covered).ruleResult.verdict, 'covered');
+  assert.equal(decide('Is maternity covered?', maternity(true), covered, ['Kya maternity poora cover hai?']).ruleResult.verdict, 'depends');
+  assert.equal(decide('Is maternity covered?', maternity(true), covered, ['Maternity do baar cover hoga?']).ruleResult.verdict, 'depends');
+  assert.equal(decide('Is maternity covered in full twice?', maternity(false), { maternity_covered: 'Maternity Cover: No' }).ruleResult.verdict, 'not_covered');
+  const room = [mk('room_rent_text', textOf('At Actuals'))];
+  assert.equal(decide(ROOM_ASK, room, { room_rent_text: 'Room Rent: At Actuals' }).ruleResult.verdict, 'covered');
+  assert.equal(decide(ROOM_ASK, room, { room_rent_text: 'Room Rent: At Actuals' }, ['Is it paid twice?']).ruleResult.verdict, 'depends');
 });
