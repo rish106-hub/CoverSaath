@@ -2,7 +2,7 @@
 // no network). Synthetic data only.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
+import { createOfflineChat, stubAgent } from '../scripts/lib/chat-quality-harness.mjs';
 import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
 import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
@@ -328,3 +328,22 @@ test('a yes/no ask about a listed person takes the notice; the list of who is co
   assert.match(over.answer, /is listed on this policy\./);
   assert.equal((await ask('Who is covered under my policy?', FAMILY_OVER)).answer, (await ask('Who is covered under my policy?', running)).answer);
 });
+
+// The shared stub model, with its answer words replaced by a flat yes: it shows what code lets through, not what a live model writes.
+const flatYes = settings => ({
+  async generate(input) {
+    const reply = await stubAgent('ok', [], { taskAware: true })(settings).generate(input);
+    return reply.output.status === 'extracted_unverified' ? { ...reply, output: { ...reply.output, answer: 'Yes, your policy covers this treatment.' } } : reply;
+  },
+});
+
+for (const ask of ['Do I have restoration benefit?', 'day care treatmnt covered?', "Isn't maternity covered?", 'Is maternity covered?']) {
+  test(`model arm, "${ask}": no yes lead on an ended policy, the notice and Depends`, async () => {
+    const options = { facts: [MATERNITY, DAY_CARE, printed('restoration_available', { value: true }, 'Restoration benefit: Available')], mode: 'ok', agent: flatYes };
+    const answer = await served(ask, options);
+    assert.equal(answer.card.verdict, 'depends', answer.answer);
+    assert.ok(answer.answer.includes(NOTICE), answer.answer);
+    assert.doesNotMatch(answer.answer, /(^|\n)Yes\b/);
+    assert.equal((await served(ask, { ...options, period: PERIOD_RUNNING })).answer.includes('ended on'), false);
+  });
+}

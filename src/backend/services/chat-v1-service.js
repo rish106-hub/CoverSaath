@@ -2366,6 +2366,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (codeVerdict) { text = codeVerdict.text; usedFacts = codeVerdict.factsUsed; showInsurerDeterministic = false; }
               if (claimLead) { text = deterministicBase.text; usedFacts = deterministicBase.usedFacts; showInsurerDeterministic = false; }
               let usedChunks = [];
+              // R6: a model text that opened with yes or no, or answered a yes/no ask, from an ended policy's facts or wording.
+              let endedModelAsk = false;
               assistantMeta = {};
               // A model answer that rests on nothing it was given is not served. On the insurer-only path it must cite an insurer line and must not call that text
               // the household's own; with an own passage in the call it must cite something.
@@ -2377,7 +2379,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (model && !model.failed && !modelRestsOnNothing) {
                 text = model.text; answerSource = 'model'; usedFacts = model.usedFacts; usedChunks = model.usedChunks; showInsurerDeterministic = false;
                 // The model never leads with a verdict: a leading yes or no word is removed, and the code lead (always Depends for a model answer) is added by the card builder. Limit questions are stripped too (R28-1).
-                if (verdictAsk || limitYesNoAsk) text = stripLeadingYesNo(text);
+                // #844 R6: from an ended policy the lead is removed whatever the ask looked like, because the words alone ("Can I still use it?") cannot list
+                // every yes/no shape.
+                const restingHoldings = new Set([...model.usedFacts.map(fact => fact.holdingId), ...[...modelPassages, ...insurerPassages].filter(passage => usedChunks.includes(passage.id)).flatMap(passage => slotHoldingIds({ passage, documents: context.documents }))]);
+                const modelOnEnded = context.holdingIds.length > 0 && (context.holdingIds.every(id => ended.has(id)) || [...restingHoldings].some(id => ended.has(id)));
+                endedModelAsk = modelOnEnded && (verdictAsk || limitYesNoAsk || YES_NO_OPENER.test(message) || stripLeadingYesNo(text) !== text);
+                if (verdictAsk || limitYesNoAsk || endedModelAsk) text = stripLeadingYesNo(text);
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
                 if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
@@ -2782,9 +2789,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const printsYes = !decided && answerSource === 'deterministic' && memoryAnswer === null
                   && usedFacts.some(fact => Object.hasOwn(BOOL_COVER_STEMS, fact.factKey) && fact.value?.value === true && ended.has(fact.holdingId));
                 const restingOn = new Set([...usedFacts.map(fact => fact.holdingId), ...(decided?.inputs ?? []).map(input => holdingOfFactId.get(input.factId))]);
-                const resting = decided?.verdict === 'depends' || printsYes ? (allEnded ? context.holdingIds : [...ended.keys()].filter(id => restingOn.has(id))) : [];
+                const resting = decided?.verdict === 'depends' || printsYes || (endedModelAsk && answerSource === 'model') ? (allEnded ? context.holdingIds : [...ended.keys()].filter(id => restingOn.has(id))) : [];
                 const listedOn = saysListed ? [...ended.keys()].filter(id => allEnded || (memoryAnswer.trace.holdingIds ?? []).includes(id)) : [];
-                const noticed = planLeftOut.length > 0 ? planLeftOut : saysListed ? listedOn : resting;
+                const modelAsk = endedModelAsk && answerSource === 'model';
+                const noticed = planLeftOut.length > 0 ? planLeftOut : saysListed ? listedOn : modelAsk && resting.length === 0 ? [...ended.keys()].filter(id => allEnded || restingOn.has(id)) : resting;
                 if (noticed.length > 0) {
                   endedNotice = true;
                   const entries = noticed.map(id => ended.get(id));
@@ -2810,8 +2818,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   }
                 }
               }
-              const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead);
-              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: turnRules, conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
+              const endedModelLead = endedNotice && endedModelAsk && answerSource === 'model';
+              const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead) || endedModelLead;
+              const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule || endedNotice ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: turnRules, conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               // Every retry that can still show this turn's evidence keeps the same holding scope, so a retry never releases what the scope check dropped.
               const guardOptions = { contacts: memoryAnswer?.contacts ?? {}, holdingScope: narrowed && answerSource === 'model' ? context.holdingIds : null };
               guarded = guardTurnAnswer(guardTurn, guardOptions);
@@ -2845,7 +2854,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 if (withContact) { reasonAdded = reasonBasis !== null && withContact.card.answer !== guarded.card.answer; guarded = withContact; }
               }
               // One text everywhere: the streamed, stored and card answer are the guarded card answer (it carries the lead, after any C9 downgrade).
-              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead || reasonAdded) && guarded.released) text = guarded.card.answer;
+              if ((verdictAsk || caseAnswer || limitDepends || clauseRule || specLead || reasonAdded || endedModelLead) && guarded.released) text = guarded.card.answer;
               if (!guarded.released) {
                 text = guarded.card.answer; status = 'unknown'; sources = []; usedFacts = [];
                 try { onEvent?.({ event: 'chat_answer_dropped', checks: guarded.failedChecks }); } catch { /* logging never breaks a turn */ }
