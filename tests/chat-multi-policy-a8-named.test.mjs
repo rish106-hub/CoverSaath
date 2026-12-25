@@ -60,14 +60,27 @@ test('flag off or set to anything but "true": the other policy is still read', a
 });
 
 test('flag on: a question naming both policies or no policy keeps both', async () => {
-  for (const question of ['Compare ambulance cover across my policies.', 'What is the ambulance limit?', 'Not my Star Health policy, what is the ambulance limit?']) {
+  const names = [HOLDINGS['hold-a'].productName, HOLDINGS['hold-b'].productName];
+  const quotesOf = answer => answer.match(/"[^"\n]*"/g) ?? [];
+  // The case is stated per question: with the flag off only the plain question prints the wording; with the flag on every one must.
+  for (const [question, flagOffQuotes] of [
+    ['Compare ambulance cover across my policies.', false],
+    ['What is the ambulance limit?', true],
+    ['Not my Star Health policy, what is the ambulance limit?', false],
+  ]) {
     const on = (await ask(BOTH, ON, 'off', question)).answer;
     const off = (await ask(BOTH, {}, 'off', question)).answer;
-    const quotesOf = answer => new Set(answer.match(/"[^"\n]*"/g) ?? []);
-    if (quotesOf(on).size === 0) { assert.equal(on, off, question); continue; }
+    assert.equal(quotesOf(off).length > 0, flagOffQuotes, `${question}: ${off}`);
     // With the flag on each quote is tagged with its policy, so the text differs while the quoted wording must not.
-    assert.deepEqual(quotesOf(on), quotesOf(off), question);
-    const names = [HOLDINGS['hold-a'].productName, HOLDINGS['hold-b'].productName];
+    if (flagOffQuotes) assert.deepEqual(new Set(quotesOf(on)), new Set(quotesOf(off)), question);
+    // Exactly each policy's own ambulance line, once, under its own name, and no figure of the other policy on it.
+    for (const [name, own, other] of [[names[0], HOLDINGS['hold-a'].wording[1], '5,000'], [names[1], HOLDINGS['hold-b'].wording[1], '2,000']]) {
+      const lines = on.split('\n').filter(line => line.startsWith(`${name}: `));
+      assert.equal(lines.length, 1, `${question}: ${on}`);
+      assert.deepEqual(quotesOf(lines[0]), [`"${own}"`], `${question}: ${on}`);
+      assert.ok(!lines[0].includes(other), lines[0]);
+    }
+    assert.equal(quotesOf(on).length, 2, `${question}: ${on}`);
     for (const line of on.split('\n').filter(text => text.includes('"'))) assert.ok(names.some(name => line.split('"')[0].includes(name)), `${question}: ${line}`);
     for (const name of names) assert.ok(on.includes(name), `${question}: ${name}`);
   }
