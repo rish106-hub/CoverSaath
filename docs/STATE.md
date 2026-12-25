@@ -147,7 +147,7 @@ Full earlier history: `git show 47cfdfa1b73310f4dfdfecf582577af468fc7bc5:docs/it
 |---|---|---|---|
 | 1 Refuse general questions | live | none | done |
 | 2 Multi-policy (#844) | PR-A (896) and PR-B (901) merged; flag `CHAT_MULTI_POLICY_ENABLED` off | T5b per-policy verdict, T6 blind gate, T5c, then flag call by the lead | T5b 26 Dec, T6 27 Dec, T5c 28 Dec, flag call 29 Dec |
-| 3 Insurer terms (#839) | draft PR 894 (claim-estimate fixes) in final tests; draft PR 900 (wait-length reader) in review round 4 | named-disease waits behind new flag `CHAT_CLAIM_NAMED_WAIT_ENABLED` (default off), then room cap and treatment limit into the money figure | 894 on 25 Dec, 900 on 26 Dec, named waits 27 Dec, limits 29 Dec |
+| 3 Insurer terms (#839) | PR 894 (claim-estimate fixes) merged af83da48, not yet deployed; draft PR 900 (wait-length reader) in review round 4 | named-disease waits behind new flag `CHAT_CLAIM_NAMED_WAIT_ENABLED` (default off), then room cap and treatment limit into the money figure | 900 on 26 Dec, named waits 27 Dec, limits 29 Dec |
 | 4 #838 and #851 | blocked, needs a new approach | none scheduled | not before 31 Dec |
 | 5 Answer engine (#849) | built; flag `CHAT_ANSWER_BUNDLE_ENABLED` off | needs a measured run that is not approved | not before 31 Dec |
 | 6 Frontend (#674) | paused by owner 2026-12-24 | restart by 1 Jan to meet the 15 Jan target | 1 Jan start |
