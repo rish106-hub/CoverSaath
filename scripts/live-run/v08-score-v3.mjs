@@ -90,14 +90,14 @@ const SERVED_OUTCOMES = ['right', 'wrong', 'depends', 'not_answered'];
 // Both not-read wordings of the chat (chat-answer.js) share this phrase; such a reply answers nothing even if a polarity word appears in it.
 const NOT_READ_REPLY = /wording for this plan has not been read/i;
 
-// Wrong is tested first: wrong_verdict_v3 and overclaim_v3 also catch a verdict stated with no lead token, so this count can never
-// be lower than the gate's own wrong verdicts.
+// Order: a not-read reply with no lead token is not answered; then wrong is tested before right, because wrong_verdict_v3 and
+// overclaim_v3 also catch a polarity the lead token does not show. A reply that leads with a verdict is always judged on it.
 export function servedResult(item, row, scored) {
   const key = goldenVerdict(item);
   const lead = scored.lead_v3;
   let outcome = null;
   if (key !== null) {
-    if (NOT_READ_REPLY.test(row.answer ?? '')) outcome = 'not_answered';
+    if (lead === null && NOT_READ_REPLY.test(row.answer ?? '')) outcome = 'not_answered';
     else if (scored.wrong_verdict_v3 || scored.overclaim_v3) outcome = 'wrong';
     else if (lead === key) outcome = 'right';
     else outcome = lead === 'depends' ? 'depends' : 'not_answered';

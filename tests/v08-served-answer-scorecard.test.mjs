@@ -48,6 +48,10 @@ test('a not-read reply is not answered, never a verdict', () => {
   }
 });
 
+test('a verdict lead is judged even when the reply also says the wording was not read', () => {
+  assert.equal(outcomeOf(true, `No. ${wordingNotReadNamed('cataract')}`).served_outcome, 'wrong');
+});
+
 test('an item without a yes/no key has no outcome', () => {
   const item = { ...yesNo(true), expected: { kind: 'duration', value: { months: 24 }, must_mention: [] } };
   const row = { answer: 'Yes. 24 months.', status: 'evidence_found', sources: [] };
