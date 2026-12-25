@@ -1,5 +1,6 @@
 import { formatFactValue } from './fact-format.js';
 import { isYesNoQuestion } from './yes-no-polarity.js';
+import { DAY_ONE_QUESTION, waitMayAnswerNo } from './day-one-question.js';
 
 // Answer-first phrases for the deterministic fact line (plan T3.6b). The fact line used to start with the registry label, which is the question
 // as asked of a person, so the card headline repeated the question back. A phrase states the fact instead ("1095 days (3 years) waiting period
@@ -59,7 +60,8 @@ const KEY_ALIAS = Object.freeze({ base_sum_insured: 'sum_insured', room_rent: 'r
 
 // A waiting-period fact answers a "from day one" question with a plain No, because any waiting period above zero days means cover does not start on day one.
 const WAITING_KEYS = new Set(['waiting_initial', 'waiting_ped', 'waiting_maternity', 'waiting_specific']);
-export const DAY_ONE_QUESTION = /\bday\s*(one|1)\b|\bfrom\s+the\s+(start|beginning|first\s+day)\b|\bimmediately\b|\bright\s+away\b|\bno\s+waiting\b/i;
+// Not for an accident or a subject the code does not know (day-one-question.js): the wait is then stated without a No.
+export { DAY_ONE_QUESTION };
 
 /** The registry keys that have a phrase, aliases included. */
 export const PHRASED_FACT_KEYS = Object.freeze([...Object.keys(STATEMENT_STEM), ...Object.keys(KEY_ALIAS)]);
@@ -92,6 +94,6 @@ export function factAnswerPhrase(fact, { question = '' } = {}) {
   const special = days === null ? null : daysPhrase(key, days, text);
   let statement = special;
   if (statement === null) statement = `${stem}: ${text}.`;
-  if (WAITING_KEYS.has(key) && days !== null && days > 0 && isYesNoQuestion(question) && DAY_ONE_QUESTION.test(String(question))) return `No: ${statement}`;
+  if (WAITING_KEYS.has(key) && days !== null && days > 0 && isYesNoQuestion(question) && DAY_ONE_QUESTION.test(String(question)) && waitMayAnswerNo(key, question)) return `No: ${statement}`;
   return statement;
 }

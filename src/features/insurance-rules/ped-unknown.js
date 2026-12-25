@@ -13,7 +13,7 @@ import { PED_PART } from './story-focus.js';
 export const PED_CONTEXT_FLAG = 'CHAT_PED_CONTEXT_ENABLED';
 
 // Whole words only. Not matched on purpose: bare "heart" ("heart surgery"), "kidney stone", "mental illness".
-const LEXICON = Object.freeze([
+export const CHRONIC_LEXICON = Object.freeze([
   ['diabetes', /\bdiabet\w*|\bsugar\b/],
   ['hypertension', /\bhypertensi\w*|\bblood\s+pressure\b|\bbp\b/],
   ['asthma', /\basthma\w*|\bcopd\b/],
@@ -27,7 +27,7 @@ const LEXICON = Object.freeze([
 /** Chronic-condition ids (setup CONDITIONS ids) named in the text, in order of first match, no repeats. */
 export function chronicConditionIdsIn(text) {
   const lower = String(text ?? '').normalize('NFKC').toLowerCase();
-  return LEXICON
+  return CHRONIC_LEXICON
     .map(([id, pattern]) => ({ id, at: lower.search(pattern) }))
     .filter(hit => hit.at >= 0)
     .sort((a, b) => a.at - b.at)
