@@ -101,7 +101,7 @@ const REAL_WORDS = new Set(('there weight height right light might night fight s
 // Characters a PDF puts in without printing them, and dashes that print like a hyphen.
 export const INVISIBLE_CHARACTERS = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
 const INVISIBLE = new RegExp(INVISIBLE_CHARACTERS.source);
-const HYPHEN_LOOKALIKE = /[\u2010-\u2012\u2212]/;
+const HYPHEN_LOOKALIKE = /[\u2010-\u2012\u2015\u2212]/;
 const UNIT_WORD = /^(?:years?|yrs?|months?|days?)$/;
 const GLUED_UNIT = /^(\d+)(years?|yrs?|months?|days?)$/;
 const TOKEN = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
@@ -183,8 +183,12 @@ const groupEndsInNumberWord = (tokens, close) => isNumberWord(tokens[close - 1])
 
 // Policies print the exclusion code or clause number right before the wait ("Excl01 36 months"); that number names a place.
 const LETTERS_THEN_DIGITS = /^\p{L}+\p{N}+$/u;
-const REFERENCE_WORDS = new Set(['excl', 'exclusion', 'code', 'clause', 'section', 'sec', 'para', 'item', 'point', 'note', 'annexure', 'sl', 'sr',
-  's', 'no', 'number', 'cl', 'plan', 'option', 'benefit', 'table', 'part', 'year']);
+// Words that name a clause. Their number stays a reference across a spaced dash ("excl 01 - 36 months").
+const CLAUSE_WORDS = new Set(['excl', 'exclusion', 'code', 'clause', 'section', 'sec', 'para', 'item', 'point', 'note', 'annexure', 'sl', 'sr']);
+// Everyday labels also number things, but a dash after their number is as likely a range ("year 1 - 2 years").
+const REFERENCE_WORDS = new Set([...CLAUSE_WORDS, 's', 'no', 'number', 'cl', 'plan', 'option', 'benefit', 'table', 'part', 'year']);
+// The letters that make "letters-digits" a code; "exel" is a printed slip for "excl".
+const DASHED_CODE_WORDS = new Set([...CLAUSE_WORDS, 'exel', 'covid']);
 const AFTER_REFERENCE = new Set([...DASHES, ':', '|', ')', ',']);
 
 const isLetterCode = (tokens, at) => LETTERS_THEN_DIGITS.test(tokens[at]?.text ?? '');
@@ -194,15 +198,15 @@ const touches = (tokens, at) => tokens[at - 1].end === tokens[at].start && token
 /** "4.2" or "c.1": the last part of a dotted number. */
 const isDotted = (tokens, at) => isDigits(tokens[at]) && tokens[at - 1]?.text === '.' && /^(?:\d+|\p{L})$/u.test(tokens[at - 2]?.text ?? '') && touches(tokens, at - 1);
 
-/** "excl-01", "covid-19": letters and digits held together by a hyphen. */
+/** Letters and digits held together by a hyphen, as in "excl-01". */
 const isDashedCode = (tokens, at) => isDigits(tokens[at]) && JOINING_DASHES.has(tokens[at - 1]?.text) && /^\p{L}+$/u.test(tokens[at - 2]?.text ?? '')
   && !isNumberWord(tokens[at - 2]) && !isBlockerWord(tokens[at - 2]) && touches(tokens, at - 1);
 
-// Only a reference word makes a dashed code a place wherever a separator follows: in "waiting period-24 - 36 months" the 24 starts a range.
-const isDashedReference = (tokens, at) => isDashedCode(tokens, at) && REFERENCE_WORDS.has(tokens[at - 2].text);
+// Other words held by a hyphen are not codes: in "waiting period-24 36 months" the 24 is part of an unclear number.
+const isDashedReference = (tokens, at) => isDashedCode(tokens, at) && DASHED_CODE_WORDS.has(tokens[at - 2].text);
 
 /** Whether the token at `at` ends a clause reference: a code, or a number such as "4.2" printed after a word like "section". */
-function isReference(tokens, at) {
+function isReference(tokens, at, words = REFERENCE_WORDS) {
   if (isLetterCode(tokens, at) || isDashedReference(tokens, at)) return true;
   if (!isDigits(tokens[at])) return false;
   let index = at;
@@ -214,19 +218,20 @@ function isReference(tokens, at) {
   const word = tokens[index]?.text;
   // "1 year 6 - 9 months": there "year" is the unit of the number before it, not the name of a place.
   if (word === 'year' && isNumberish(tokens[index - 1])) return false;
-  return REFERENCE_WORDS.has(word);
+  return words.has(word);
 }
 
 /** Whether only separators stand between a clause reference and the amount that starts at `from`. */
 function followsReference(tokens, from) {
-  // A dotted number ("1.1 24 months") or any dashed code ("covid-19 30 days") needs no reference word when only space follows it.
-  if ((isDotted(tokens, from - 1) || isDashedCode(tokens, from - 1)) && tokens[from - 1].end < tokens[from].start) return true;
+  // A dotted number needs no word in front of it when only space separates it from the amount ("1.1 24 months").
+  if (isDotted(tokens, from - 1) && tokens[from - 1].end < tokens[from].start) return true;
   let index = from - 1;
   // "1,095" is one number even after "clause": its comma is a thousands mark, not a separator.
   const mark = tokens[index];
   if (mark?.text === ',' && isDigits(tokens[index - 1]) && (mark.end === tokens[from].start || /^0\d\d$/.test(tokens[from].text))) return false;
-  while (AFTER_REFERENCE.has(tokens[index]?.text)) index -= 1;
-  return isReference(tokens, index);
+  let crossedDash = false;
+  for (; AFTER_REFERENCE.has(tokens[index]?.text); index -= 1) crossedDash ||= DASHES.has(tokens[index].text);
+  return isReference(tokens, index, crossedDash ? CLAUSE_WORDS : REFERENCE_WORDS);
 }
 
 /** Whether what stands directly before an amount makes it a piece of a larger or unclear number. */
