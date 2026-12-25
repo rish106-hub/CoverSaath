@@ -21,7 +21,7 @@ test('corpus: each must-read text gives exactly its one duration, once or restat
 
 test('corpus: each must-stay-unread text gives no duration', () => {
   // A printed "nil" still reads as no wait; only the count beside it has to stay unread.
-  const read = corpus.mustStayUnread.filter(row => daysIn(row.text).some(days => days > 0));
+  const read = corpus.mustStayUnread.filter(row => daysIn(row.text).some(days => days > 0 || !/\bnil\b/iu.test(row.text)));
   assert.deepEqual(read.map(row => [row.text, daysIn(row.text)]), []);
 });
 
