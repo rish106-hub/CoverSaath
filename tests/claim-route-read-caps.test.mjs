@@ -394,3 +394,41 @@ test('a plain limit read for this treatment is not also called unread', async ()
   assert.equal(out.loaded.wording.some((item) => item.unread === 'sub_limit'), false);
   assert.equal(plain.loaded.wording.some((item) => item.unread === 'sub_limit'), true, 'the marker is there when nothing was read');
 });
+
+// One document printing a limit two ways is stored as conflicting and opens no conflict row, so the row itself is the only sign of a limit.
+const twoReadings = (holdings) => holdings.flatMap((holding) => [
+  ['room_rent_text', [{ text: '1% of Sum Insured' }, { text: 'Single private room' }]], ['room_rent_limit', [{ amountMinor: 300000 }, { amountMinor: 500000 }]],
+].map(([factKey, alternatives]) => ({ ...subLimit(holding, '', 1, 'Room rent'), factKey, value: null, status: 'conflicting', alternatives })));
+const twoSubLimits = (holdings) => holdings.map((holding) => subLimit(holding, '', 1, 'Sub-limit', { value: null, status: 'conflicting', alternatives: [{ amountMinor: 3000000 }, { amountMinor: 5000000 }] }));
+
+test('two readings of a limit in one document take the amount away, said once', async () => {
+  for (const [name, rows, unread] of [['room', twoReadings(COVERS), 'I have not read the room rent limit'], ['sub-limit', twoSubLimits(COVERS), 'I have not read any limit for this treatment']]) {
+    const out = await ask(rows, { message: BILL_74 });
+    noAmount(out, name);
+    assert.equal(out.text.split('\n').filter((line) => line.includes('two different readings')).length, 1, `${name}: ${out.text}`);
+    assert.equal(out.text.includes(unread), false, `${name}: ${out.text}`);
+  }
+});
+
+test('two readings on another household or an unclaimed cover change nothing', async () => {
+  const main = (await ask([], { message: BILL_74 })).text;
+  for (const build of [twoReadings, twoSubLimits]) {
+    assert.equal((await ask(build(COVERS).map((row) => ({ ...row, household: 'hh-b' })), { message: BILL_74 })).text, main, 'another household');
+    const unclaimed = await ask(build(['h-retail']), { message: BILL_74 });
+    assert.deepEqual(unclaimed.result.route.coverIds, ['h-group']);
+    assert.equal(unclaimed.text, main, 'a cover the route does not claim');
+  }
+});
+
+test('a list is read however it is joined, and whether the amount comes before or after it', async () => {
+  for (const [scope, quote, message] of [
+    ['hernia', 'Rs 30,000 for hernia, eye surgery', CATARACT], ['cancer', 'Cancer or PTCA: Rs 30,000', ANGIOPLASTY], ['hernia', 'Hernia \u2022 eye surgery: Rs 30,000', CATARACT],
+  ]) noAmount(await ask(both(scope, 30000, quote), { message }), quote);
+  for (const quote of ['Hernia: up to Rs 30,000', 'Hernia maximum Rs 30,000', 'Sub-limits: Hernia: Rs 30,000']) await asMain(both('hernia', 30000, quote), CATARACT, quote);
+});
+
+test('a cap that takes the amount away is not also called unread', async () => {
+  const out = await ask(unscoped('room_rent_text', { text: 'Single private room' }, 'Room rent: Single private room'));
+  noAmount(out, 'room words');
+  assert.equal(out.text.includes('I have not read the room rent limit'), false, out.text);
+});

@@ -126,10 +126,14 @@ export function createClaimInputsService({
       if (row.factKey !== 'sub_limit' || typeof row.scopeKey !== 'string') continue;
       byScope.set(row.scopeKey, [...(byScope.get(row.scopeKey) ?? []), row]);
     }
-    if (byScope.size === 0) return [];
+    // One document printing two readings opens no conflict row, and the shared resolver drops the reading: say so here.
+    const lost = ['room_rent_limit', 'room_rent_text', 'room_category', 'sub_limit'].filter(key => rows.some(row => row.factKey === key && row.scopeKey === '' && row.status === 'conflicting')
+      && !resolvedConfirmedFacts(rows.filter(row => row.factKey === key), { includeUnverified: true }).length)
+      .map(factKey => ({ factKey, scopeKey: '', holdingId, status: 'conflicting', sourceTier: null, value: null, quote: null, documentId: null, page: null }));
+    if (byScope.size === 0) return lost;
     const open = [...byScope.keys()].some(key => key !== '') ? await holdingRepository.listConflicts({ householdId, holdingId, pendingOnly: true, allScopes: true }) : [];
     const disputed = new Set(open.filter(conflict => conflict.factKey === 'sub_limit').map(conflict => conflict.scopeKey));
-    const out = [];
+    const out = [...lost];
     for (const [scopeKey, scopeRows] of byScope) {
       const entry = { factKey: 'sub_limit', scopeKey, holdingId };
       const [fact] = resolvedConfirmedFacts(scopeRows.map(row => ({ ...row, scopeKey: '' })), { includeUnverified: true });

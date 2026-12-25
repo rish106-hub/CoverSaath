@@ -74,7 +74,9 @@ function namesCategory(quote, category, vocabulary) {
 
 // A line listing several items, one of them unknown to the vocabulary ("Hernia, eye surgery"), may cover the asked treatment under that name.
 function hasUnknownListItem(quote, asked, vocabulary) {
-  const items = plain(quote).split(/(?:rs\.?|inr|₹)\s*\d/)[0].split(/[,;|/+&:]|\band\b/).map((item) => item.replace(/\b(?:sub-?\s?)?limit\b|[-–—]/g, '').trim()).filter(Boolean);
+  const itemsOf = (text) => text.split(/[,;|/+&:•]|\b(?:and|or)\b/).map((item) => item.replace(/\b(?:sub-?\s?limits?|limits?|up ?to|maximum|max|each|for|on|of)\b|[-–—]/g, ' ').replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const [head, ...rest] = plain(quote).split(/(?:rs\.?|inr|₹)\s*\d[\d,]*/);
+  const items = itemsOf(head).length > 0 ? itemsOf(head) : itemsOf(rest.join(' '));
   return items.length > 1 && items.some((item) => relationTo(asked, treatmentOf(item, vocabulary)) !== 'other');
 }
 
@@ -125,7 +127,7 @@ export function readCaps({ facts, scopedSubLimits, conflicts, places, holdingId,
     else unlessNoCap('room', fact, plain(fact.value?.value ?? fact.value?.text), fact.value?.value ?? fact.value?.text);
   }
   // A disputed room_rent_limit is already asked about by the inputs builder (doc_conflict).
-  if (disputed('room_rent_text') || disputed('room_category')) conflict('room');
+  if (disputed('room_rent_text') || disputed('room_category') || (scopedSubLimits ?? []).some((fact) => fact.holdingId === holdingId && fact.factKey.startsWith('room_') && fact.status === 'conflicting')) conflict('room');
 
   // ---- ICU: it cuts the payout only if an ICU is used, so it is named and the amount stays, unless the question is about an ICU stay ----
   const icuRead = [
