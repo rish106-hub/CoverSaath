@@ -18,7 +18,8 @@ export function formatFactValue(valueType, value) {
     case 'percent': return Number.isInteger(value.bp) && value.bp >= 0 ? `${value.bp / 100}%` : null;
     case 'number': return Number.isInteger(value.n) ? String(value.n) : null;
     case 'enum': return typeof value.value === 'string' ? value.value.replace(/_/g, ' ') : null;
-    case 'bool': return typeof value.value === 'boolean' ? (value.value ? 'yes' : 'no') : null;
+    // a8 base fix C1: a yes/no reading from a Nil, NA, Not applicable or not-opted cell carries no value, only this marker (FOR LEGAL REVIEW).
+    case 'bool': return value.unclear === true ? 'not clear on the schedule' : typeof value.value === 'boolean' ? (value.value ? 'yes' : 'no') : null;
     case 'text': return typeof value.text === 'string' && value.text.trim() ? value.text.trim().slice(0, 600) : null;
     default: return null;
   }

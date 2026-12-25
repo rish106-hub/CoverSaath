@@ -11,6 +11,7 @@ import { getPolicyFactKey } from '../../contracts/policy-facts.js';
 import { DAY_ONE_QUESTION } from './fact-answer-phrases.js';
 import { addWait, waitText } from './ped-waiting.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
+import { BOOL_COVER_STEMS, boolCellReading } from './bool-cell.js';
 import { FULL_ASK, isVerdictQuestion } from './verdict-question.js';
 import { isReviewedTermSourceId } from './reviewed-overlay.js';
 
@@ -221,11 +222,11 @@ const ACTUALS_FORMS = new Set(['at actuals', 'actuals', 'actual', 'at actual', '
 const NO_CAP_FORMS = new Set([...ACTUALS_FORMS, 'no limit', 'no cap', 'no capping', 'no sub limit', 'any room', 'up to sum insured', 'upto sum insured']);
 
 const BOOL_TOPICS = Object.freeze({
-  maternity_covered: { topic: 'maternity', stem: /maternity|delivery/i },
-  day_care_covered: { topic: 'day-care procedures', stem: /day\s*-?\s*care/i },
-  mental_health_covered: { topic: 'mental health treatment', stem: /mental/i },
-  restoration_available: { topic: 'restoring the sum insured after it is used up', stem: /restor|recharge|reinstat|refill/i },
-  cashless_non_network: { topic: 'cashless treatment at non-network hospitals', stem: /cashless/i },
+  maternity_covered: { topic: 'maternity', stem: BOOL_COVER_STEMS.maternity_covered },
+  day_care_covered: { topic: 'day-care procedures', stem: BOOL_COVER_STEMS.day_care_covered },
+  mental_health_covered: { topic: 'mental health treatment', stem: BOOL_COVER_STEMS.mental_health_covered },
+  restoration_available: { topic: 'restoring the sum insured after it is used up', stem: BOOL_COVER_STEMS.restoration_available },
+  cashless_non_network: { topic: 'cashless treatment at non-network hospitals', stem: BOOL_COVER_STEMS.cashless_non_network },
 });
 // Priority when a day-one question names several waiting periods: the most specific wait that is held answers it.
 const WAIT_PRIORITY = Object.freeze(['waiting_maternity', 'waiting_specific', 'waiting_ped', 'waiting_initial']);
@@ -270,18 +271,10 @@ export function askedEventAmountMinor(question) {
   return found.size === 1 ? [...found][0] : null;
 }
 
-// A bool reading holds only when the token sits right after the label in the quote: "<stem>...: <token>". WHY: a token anywhere in the quote can belong to
-// another figure ("Maternity: Rs 50,000 limit, no waiting for newborn" holds "no" but does not say maternity is not covered). "Not covered" starts with "not", so
-// the positive pattern never matches it.
-const POSITIVE_TOKEN = '(?:covered|yes|available|included)';
-// A bare "no" that starts a phrase ("No waiting period", "No co-pay", "No sub-limit") is not a negative reading.
-const NEGATIVE_TOKEN = '(?:not\\s+covered|not\\s+available|no(?!\\s+(?:waiting|co-?pay|sub-?limit|limit|cap|deductible|claim))|nil|excluded)';
-// The gap between the label and its colon stays inside one label: no separator, and no other topic's label word ("Maternity benefit Day Care: No").
-const OTHER_LABELS = stem => Object.values(BOOL_TOPICS).map(topic => topic.stem.source).filter(source => source !== stem.source).concat(['room', 'icu', 'co-?pay', 'waiting']).join('|');
-const boolQuoteHolds = (flag, stem) => {
-  const labelled = new RegExp(`(?:${stem.source})(?:(?!${OTHER_LABELS(stem)})[^:;,\\n]){0,40}:\\s*${flag ? POSITIVE_TOKEN : NEGATIVE_TOKEN}\\b`, 'i');
-  return quote => labelled.test(String(quote ?? ''));
-};
+// a8 base fix C1 round 2: a bool reading holds only when the printed cell is "<label>: <one closed whole value>" with nothing after it
+// (bool-cell.js, the same predicate the chat intake uses). WHY: a token anywhere in the quote, or a token followed by a tail ("Covered as an optional
+// add-on, not opted", "Nil waiting period"), can belong to another figure or a condition.
+const boolQuoteHolds = (flag, key) => quote => boolCellReading(key, String(quote ?? '')) === flag;
 
 const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type ?? null;
 
@@ -298,6 +291,8 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   const place = fact => places.get(fact.sourceIds[0]) ?? null;
   const factId = fact => fact.sourceIds[0];
   const todayIso = typeof today === 'string' ? today : null;
+  // a8 base fix C1: an unconfirmed yes/no reading whose printed quote is a Nil, NA, Not applicable, optional, add-on or opted cell is not a value.
+  const unclearBool = fact => !VERIFIED_STATUSES.has(fact.status) && (fact.value?.unclear === true || (typeof place(fact)?.quote === 'string' && place(fact).quote.trim() !== '' && boolCellReading(fact.factKey, place(fact).quote) === null));
 
   // What each input must show to back a Yes or No: a function over the printed quote. Filled by the deriving code below.
   const inputs = [];
@@ -460,8 +455,9 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
       return decided('depends', `Your policy has ${waitLead(waitFact)} for maternity${endsClause(waitFact)}`);
     }
     const flag = coveredFact.value?.value;
-    if (typeof flag !== 'boolean') return null;
-    needs(coveredFact, boolQuoteHolds(flag, BOOL_TOPICS.maternity_covered.stem));
+    if (typeof flag !== 'boolean' && coveredFact.value?.unclear !== true) return null;
+    if (unclearBool(coveredFact)) { needs(coveredFact, () => false); return decided('depends', 'Your policy schedule does not clearly say whether it covers maternity'); }
+    needs(coveredFact, boolQuoteHolds(flag, 'maternity_covered'));
     if (flag === false) return decided('not_covered', 'Your policy schedule lists maternity as not covered');
     const beyond = 'Your policy schedule lists maternity as covered; whether this exact treatment is included is set out in your policy wording';
     if (!waitFact) return beyondFacts ? decided('depends', beyond) : decided('covered', 'Your policy schedule lists maternity as covered');
@@ -476,9 +472,10 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   function category(key) {
     const fact = held(key);
     const flag = fact?.value?.value;
-    if (typeof flag !== 'boolean') return null;
-    const { topic, stem } = BOOL_TOPICS[key];
-    needs(fact, boolQuoteHolds(flag, stem));
+    if (typeof flag !== 'boolean' && fact?.value?.unclear !== true) return null;
+    const { topic } = BOOL_TOPICS[key];
+    if (unclearBool(fact)) { needs(fact, () => false); return decided('depends', `Your policy schedule does not clearly say whether it covers ${topic}`); }
+    needs(fact, boolQuoteHolds(flag, key));
     if (flag === false) return decided('not_covered', `Your policy schedule lists ${topic} as not covered`);
     // A category fact says the category is covered; whether a named treatment falls in it depends on the story.
     if (beyondFacts) return decided('depends', `Your policy schedule lists ${topic} as covered; whether this exact treatment is included is set out in your policy wording`);
