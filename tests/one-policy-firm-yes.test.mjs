@@ -302,16 +302,26 @@ test('a section title that names exclusions denies nothing by itself', () => {
 });
 
 // N9: text of an uploaded PDF must not be able to hold the process. The best of three runs is read, so a busy machine does not fail it.
+// WHY two steps: code without a bound needs minutes for the 200,000 characters, so the 40 clauses fail it first.
 test('crafted document text is read in linear time', () => {
-  const clauses = [...Array.from({ length: 40 }, () => 'room rent '.repeat(399)), 'room rent '.repeat(20_000)].map((text, index) => ({ text, page: index + 1 }));
-  const quote = '1,'.repeat(100_000);
-  const times = [1, 2, 3].map(() => {
-    const started = performance.now();
-    ownDisagreeingLine({ factKey: 'room_rent_text', verdict: YES, clauses });
-    askQualifiers(quote);
-    return performance.now() - started;
-  });
-  assert.ok(Math.min(...times) < 200, `took ${Math.round(Math.min(...times))} ms`);
+  const crafted = Array.from({ length: 40 }, () => 'room rent '.repeat(399));
+  const read = texts => {
+    let best = Infinity;
+    for (let run = 0; run < 3 && best >= 200; run += 1) {
+      const started = performance.now();
+      ownDisagreeingLine({ factKey: 'room_rent_text', verdict: YES, clauses: texts.map((text, index) => ({ text, page: index + 1 })) });
+      best = Math.min(best, performance.now() - started);
+    }
+    return best;
+  };
+  const first = read(crafted);
+  assert.ok(first < 200, `40 crafted clauses took ${Math.round(first)} ms`);
+  const all = read([...crafted, 'room rent '.repeat(20_000)]);
+  assert.ok(all < 200, `with a 200,000 character clause: ${Math.round(all)} ms`);
+  // The printed quote of a fact is document text too, and the qualifier words are looked for in it.
+  const started = performance.now();
+  askQualifiers('1,'.repeat(100_000));
+  assert.ok(performance.now() - started < 200);
 });
 test('a denial after the text bound is not read, and one before it is', () => {
   const read = text => ownDisagreeingLine({ factKey: 'maternity_covered', verdict: YES, clauses: [{ text, page: 9 }] });
