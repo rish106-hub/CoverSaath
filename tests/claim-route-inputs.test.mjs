@@ -322,7 +322,7 @@ test('f4: one cover, patient confirmed on it, answers missing gives single_cover
 test('f4: one cover with empty answers (nothing asked yet) still gives single_cover', () => {
   const input = oneCover();
   input.answers = {};
-  input.message = 'Which policy should I claim from for papa?';
+  input.message = 'Which policy should I claim from for my wife?';
   assert.equal(run(input).kind, 'single_cover');
 });
 

@@ -67,8 +67,6 @@ const DEPENDS = [
   ['condition "Other" (finding 5)', { q: ask('hernia'), rows: [PED()], since: NEW, declarations: [has('m-asha', 'Other')] }, 'ends on 1 December 2028.'],
   ['a second condition in one label (finding 5)', { q: ask('bypass'), rows: [PED()], since: NEW, declarations: [has('m-asha', 'Diabetes and heart disease')] }, 'ends on 1 December 2028.'],
   ['treatment not named, condition declared (finding 5)', { q: ask('surgery'), rows: [PED()], since: NEW, declarations: [has('m-asha', 'Diabetes')] }, 'ends on 1 December 2028.'],
-  ['nobody named, everyone still waiting', { q: ask('delivery', ''), rows: [MAT()], since: NEW, named: false }, 'ends on 1 December 2027.'],
-  ['nobody named, different dates', { q: ask('delivery', ''), rows: [MAT()], since: NEW, ravi: '2025-11-01', named: false }, UNPROVEN],
   ['nobody named, nobody read', { q: ask('delivery', ''), rows: [MAT()], named: false, memberRows: [] }, UNPROVEN],
   ['zero with a rider (finding 2)', { rows: [zero('waiting_maternity', 'Maternity waiting period: 0 months with rider')] }, UNPROVEN],
   ['zero for some members (finding 2)', { rows: [zero('waiting_maternity', 'Maternity waiting period: 0 months for existing members, 24 months for others')] }, UNPROVEN],
@@ -90,31 +88,38 @@ const DEPENDS = [
   ['specific wait, start date missing', { q: ask('cataract'), rows: [SPECIFIC()], since: null }, UNPROVEN],
   ['specific wait printed with two lengths', { q: ask('cataract'), rows: [SPECIFIC('specific_diseases', { status: 'conflicting', value: null })] }, UNPROVEN],
   ['initial wait running', { q: ask('dengue'), rows: [INITIAL], since: '2026-12-10' }, 'initial waiting period printed on your schedule: counted from the cover start I have, this wait ends on 9 January 2027.'],
-  ...["hernia, office or personal accident policy", 'cataract, the one with accidental cover', 'hernia or accident', 'accident cataract', 'hernia and my accident', 'knee replacement, her accident was ten years ago'].map((what) =>
+  ...["hernia, office or personal accident policy", 'cataract, the one with accidental cover', 'hernia or accident', 'accident cataract', 'knee replacement, her accident was ten years ago'].map((what) =>
     [`an accident word lifts nothing next to a listed illness: ${what}`, { q: ask(what), rows: [SPECIFIC()], since: NEW }, 'ends on 1 December 2027.']),
   ...['bypass, office or personal accident policy', 'gallbladder surgery, like an accident', 'accident insurance surgery', 'dengue surgery', 'dengue and sinus surgery', 'malaria operation', 'dengue procedure', 'dengue and two surgeries', 'dengue and kidney stone'].map((what) =>
     [`not an accident and not only an infection: ${what}`, { q: ask(what), rows: [SPECIFIC()], since: NEW }, UNLISTED]),
   ['the row names the injury', { q: ask('accident fracture'), rows: [row('waiting_specific', months(24), 'Specific waiting period (fracture, hernia): 24 months', { scopeKey: 'specific_diseases' })], since: NEW }, 'ends on 1 December 2027.'],
   ...['dengue, office or personal accident policy', 'dengue and accident', 'accident hernia', 'accident and piles', 'accident and kidney stone'].map((what) => [`initial wait, an illness is named: ${what}`, { q: ask(what), rows: [INITIAL], since: '2026-12-10' }, 'ends on 9 January 2027.']),
-  ['initial wait, start date missing, the policy itself is new', { q: ask('dengue'), rows: [INITIAL, row('start_date', { iso: '2026-12-10' }, 'Policy start date: 10/12/2026')], since: null }, 'ends on 9 January 2027.'],
   ['a bare number that may be days or months: the later end, with no date', { rows: [row('waiting_maternity', { days: 90 }, 'Maternity waiting period: 90')], since: '2026-07-01', today: '2026-09-30' }, null],
   ['a wait read for hernia only, an infection and another listed illness asked', { q: ask('dengue and piles'), rows: [SPECIFIC('hernia')], since: NEW }, UNLISTED],
   ['nobody read and no member loaded', { q: ask('delivery', ''), rows: [MAT()], named: false, members: [], memberRows: [] }, UNPROVEN],
   ['everyone marked not on the policy', { q: ask('delivery', ''), rows: [MAT()], named: false, memberRows: MEMBERS.map(({ id }) => ({ memberId: id, state: 'not_on_policy', insuredSince: OLD })) }, UNPROVEN],
   ['a printed pre-existing length with "not applicable" in its row', { q: ask('bypass'), rows: [PED(36, ', not applicable to accidents')], since: NEW, declarations: [has('m-asha', 'Diabetes')] }, 'ends on 1 December 2028.'],
-  ['specific wait printed "Nil"', { q: ask('cataract'), rows: [row('waiting_specific', { days: 0 }, 'Specific waiting period: Nil', { scopeKey: 'specific_diseases' })], since: NEW }, UNPROVEN],
   // The own schedule row wins; a wording with another length takes the date away while either is running.
   ['own specific wait over, the wording still running', { q: ask('hernia'), rows: [SPECIFIC('specific_diseases', { value: months(12), quote: 'Specific waiting period: 12 months' }), SPECIFIC('specific_diseases', { value: months(36), quote: 'Specific waiting period: 36 months', tier: 'ida_wording' })], since: '2025-01-15' }, UNPROVEN],
   ['own specific wait running, the wording over', { q: ask('hernia'), rows: [SPECIFIC('specific_diseases', { value: months(36), quote: 'Specific waiting period: 36 months' }), SPECIFIC('specific_diseases', { value: months(12), quote: 'Specific waiting period: 12 months', tier: 'ida_wording' })], since: '2025-01-15' }, UNPROVEN],
   ['own maternity wait over, the wording still running', { rows: [MAT(12), MAT(36, '', { tier: 'ida_wording' })], since: '2025-01-15' }, UNPROVEN],
   ['own pre-existing wait running, the wording over', { q: ask('bypass'), rows: [PED(36), { ...PED(12), tier: 'ida_wording' }], since: '2025-01-15', declarations: [has('m-asha', 'Diabetes')] }, UNPROVEN],
-  ['own pre-existing wait "Nil", the wording running', { q: ask('bypass'), rows: [zero('waiting_ped', 'Pre-existing disease waiting period: Nil'), { ...PED(36), tier: 'ida_wording' }], since: NEW, declarations: [has('m-asha', 'Diabetes')] }, UNPROVEN],
   ['own wait and wording agree: the date stays', { rows: [MAT(), MAT(24, '', { tier: 'ida_wording' })], since: NEW }, 'printed on your schedule: counted from the cover start I have, this wait ends on 1 December 2027.'],
   ['only a child is on the policy', { q: ask('delivery', ''), rows: [MAT()], named: false, members: GIRLS(1).members, memberRows: GIRLS(1).memberRows.map((item) => (item.memberId === 'm-tara' ? item : { ...item, state: 'not_on_policy' })) }, 'ends on 1 December 2027.'],
+  ['two rows of one person with different dates', { rows: [MAT()], memberRows: [NEW, '2025-11-01'].map((insuredSince) => ({ memberId: 'm-asha', state: 'confirmed', insuredSince })) }, UNPROVEN],
+  ['the row that names the treatment is shown before a longer one that does not', { q: ask('cataract'), rows: [SPECIFIC('cataract'), row('waiting_specific', months(36), 'Waiting period for hernia: 36 months', { scopeKey: 'hernia' })], since: NEW }, 'ends on 1 December 2027.'],
   ['two readings of one wait in dispute', { q: ask('bypass'), rows: [PED()], conflicts: [{ holding: 'h-retail', factKey: 'waiting_ped', scopeKey: '' }], declarations: [has('m-asha', 'Diabetes')] }, UNPROVEN],
   ['a scoped specific wait in dispute', { q: ask('hernia'), rows: [SPECIFIC()], conflicts: [{ holding: 'h-retail', factKey: 'waiting_specific', scopeKey: 'specific_diseases' }] }, UNPROVEN],
-  ...[['nobody read', []], ['nobody linked', [{ memberId: null, state: 'read', insuredSince: NEW }, { memberId: null, state: 'read', insuredSince: NEW }]]].map(([who, memberRows]) =>
+  ...[['nobody read', []]].map(([who, memberRows]) =>
     [`a declared condition of a member with no linked row: ${who}`, { q: ask('bypass', ''), rows: [PED()], named: false, memberRows, declarations: [has('m-asha', 'Diabetes')] }, 'depends on']),
+  ['initial wait, start date missing, old policy', { q: ask('dengue'), rows: [INITIAL], since: null }, UNPROVEN],
+  // b: with no treatment or two named, every read wait could apply.
+  ...['surgery', 'dengue and fracture', 'stroke and cataract'].map((what) => [`not exactly one treatment, maternity wait running: ${what}`, { q: ask(what), rows: [MAT()], since: NEW }, 'ends on 1 December 2027.']),
+  ['c: a "Nil" on one wait proves nothing for another', { q: ask('cataract'), rows: [zero('waiting_initial', 'Initial waiting period: Nil'), SPECIFIC()], since: NEW }, 'specific illnesses and procedures printed on your schedule: counted from the cover start I have, this wait ends on 1 December 2027.'],
+  ...[['removed', 'm-gone'], ['unknown', null]].map(([who, memberId]) => [`e: a condition declared for a person who is ${who}, own wait not proven over`, { q: ask('cataract'), rows: [PED()], since: NEW, declarations: [has(memberId, 'Diabetes')] }, UNPROVEN]),
+  ['e: a condition listed on a printed row nobody is linked to', { q: ask('cataract'), rows: [PED()], memberRows: [{ memberId: 'm-asha', state: 'confirmed', insuredSince: NEW }, { memberId: null, state: 'read', insuredSince: OLD, listedConditions: { ids: ['diabetes'], raw: ['Diabetes'] } }] }, UNPROVEN],
+  ['e: nobody named, own waits running, conditions of a removed person only', { q: ask('cataract', ''), rows: [PED()], since: NEW, named: false, declarations: [has('m-gone', 'Diabetes')] }, UNPROVEN],
+  ['f: an infection is not lifted for a person nobody read', { q: ask('dengue', ''), rows: [SPECIFIC()], named: false, memberRows: [] }, `${UNPROVEN}${UNLISTED}`],
   ['initial wait running, not an accident', { q: `${ask('fracture')} It is not an accident`, rows: [INITIAL], since: '2026-12-10' }, 'ends on 9 January 2027.'],
 ];
 for (const [name, input, ending] of DEPENDS) test(`depends: ${name}`, async () => {
@@ -154,21 +159,31 @@ const FIRM = [
   ['specific wait ends today', { q: ask('cataract'), rows: [SPECIFIC()], since: '2024-12-25' }],
   ['own wait and wording differ, both over', { rows: [MAT(12), MAT(36, '', { tier: 'ida_wording' })] }],
   ['own specific wait and wording differ, both over', { q: ask('hernia'), rows: [SPECIFIC('specific_diseases', { value: months(12), quote: 'Specific waiting period: 12 months' }), SPECIFIC('specific_diseases', { value: months(36), quote: 'Specific waiting period: 36 months', tier: 'ida_wording' })] }],
+  ...['cataract', 'surgery', 'diabetes and fracture'].map((what) => [`every wait over for the matched person: ${what}`, { q: ask(what), rows: [MAT(), PED(), SPECIFIC(), INITIAL], declarations: [has('m-asha', 'Diabetes')] }]),
+  ...['cataract', 'surgery'].map((what) => [`"Nil" on every read wait: ${what}`, { q: ask(what), rows: [zero('waiting_ped', 'Pre-existing disease waiting period: Nil'), zero('waiting_initial', 'Initial waiting period: Nil'), row('waiting_specific', { days: 0 }, 'Specific waiting period: Nil', { scopeKey: 'specific_diseases' })], since: NEW, declarations: [has('m-asha', 'Diabetes'), has('m-gone', 'Diabetes')] }]),
+  ['"Nil" on every read wait, a person who is no member', { q: ask("my sister's cataract", ''), rows: [zero('waiting_ped', 'Pre-existing disease waiting period: Nil')], named: 'read' }],
+  ['own pre-existing wait "Nil", the wording running', { q: ask('bypass'), rows: [zero('waiting_ped', 'Pre-existing disease waiting period: Nil'), { ...PED(36), tier: 'ida_wording' }], since: NEW, declarations: [has('m-asha', 'Diabetes')] }],
+  ['one treatment that is not maternity, maternity wait running', { q: ask('hernia surgery'), rows: [MAT()], since: NEW }],
+  ['no wait read, two people and two treatments', { q: ask("my wife's hernia and my son's accident", ''), named: 'read' }],
+  ...[['removed', 'm-gone'], ['unknown', null]].map(([who, memberId]) => [`e: a condition declared for a person who is ${who}, own wait proven over`, { q: ask('cataract'), rows: [PED()], declarations: [has(memberId, 'Diabetes')] }]),
+  ['e: nobody named, the wait over for every member', { q: ask('cataract', ''), rows: [PED()], named: false, declarations: [has('m-gone', 'Diabetes')] }],
+  ['e: a removed person with no condition', { q: ask('cataract'), rows: [PED()], since: NEW, declarations: [has('m-gone', 'None')] }],
+  ...['dengue', 'accident fracture'].map((what) => [`f: nobody named, everyone linked: ${what}`, { q: ask(what, ''), rows: [SPECIFIC()], since: NEW, named: false }]),
+  ['a whole-row zero, a person who is no member', { q: ask("my sister's delivery", ''), rows: [zero('waiting_maternity', 'Maternity waiting period: 0 months')], named: 'read' }],
+  ...["Asha's cataract", "Asha Rao's cataract", "my wife Asha's cataract"].map((what) => [`a: one member by name, another member new: ${what}`, { q: ask(what, ''), rows: [SPECIFIC()], named: 'read', ravi: NEW, members: [MEMBERS[0], { id: 'm-asha', relation: 'spouse', names: ['Asha Rao'] }] }]),
+  ['a: the asker, another member new', { q: ask('my cataract', ''), rows: [SPECIFIC()], named: 'read', since: NEW, ravi: OLD }],
+  ...['child delivery', 'my delivery'].map((what) => [`a: nobody named, over for everyone: ${what}`, { q: ask(what, ''), rows: [MAT()], named: 'read' }]),
+  ['b: an accident alone is one treatment, maternity wait running', { q: ask('accident'), rows: [MAT()], since: NEW }],
+  ['e: a condition on a printed row marked not on the policy', { q: ask('cataract'), rows: [PED()], memberRows: [{ memberId: 'm-asha', state: 'confirmed', insuredSince: NEW }, { memberId: null, state: 'not_on_policy', insuredSince: OLD, listedConditions: { ids: ['diabetes'], raw: ['Diabetes'] } }] }],
   ['no condition declared, wait running', { q: ask('diabetes treatment'), rows: [PED()], since: NEW }],
   ['condition of someone else', { q: ask('diabetes treatment'), rows: [PED()], since: NEW, declarations: [has('m-ravi', 'Diabetes')] }],
   ['no condition ("None")', { q: ask('knee replacement'), rows: [PED()], since: NEW, declarations: [has('m-asha', 'None')] }],
   ['other treatment, maternity running', { q: ask('cataract'), rows: [MAT()], since: NEW }],
   ['nobody named, over for everyone', { q: ask('delivery', ''), rows: [MAT()], named: false }],
-  ['nobody named, only a child is new (finding 7)', { q: ask('delivery', ''), rows: [MAT()], named: false, members: [...MEMBERS, { id: 'm-tara', relation: 'daughter', names: ['Tara'] }],
-    memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: OLD }, { memberId: 'm-asha', state: 'confirmed', insuredSince: OLD }, { memberId: 'm-tara', state: 'confirmed', insuredSince: NEW }] }],
-  ...['delivery', 'child delivery'].map((what) => [`two new daughters, no child named: ${what}`, { q: ask(what, ''), rows: [MAT()], named: 'read', ...GIRLS(2) }]),
-  ['a new daughter with no row on the policy, no child named', { q: ask('delivery', ''), rows: [MAT()], named: false, members: GIRLS(1).members }],
-  ["the spouse is the spouse on file", { q: ask("my spouse's cataract", ''), rows: [SPECIFIC()], named: 'read' }],
   ['a word of address is not an unknown person', { q: `Bhai, ${ask('cataract', '')}`, rows: [SPECIFIC()], named: 'read' }],
   ['no wait read, a person who is no member', { q: ask("my sister's cataract", ''), named: 'read' }],
   ['a person marked not on the policy is new', { q: ask('delivery', ''), rows: [MAT()], named: false, memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: OLD }, { memberId: 'm-asha', state: 'not_on_policy', insuredSince: NEW }] }],
   ['initial wait over', { q: ask('dengue'), rows: [INITIAL] }],
-  ['initial wait, start date missing, old policy', { q: ask('dengue'), rows: [INITIAL], since: null }],
   ['initial wait running, accident', { q: ask('accident fracture'), rows: [INITIAL], since: '2026-12-10' }],
 ];
 for (const [name, input] of FIRM) test(`firm as before: ${name}`, async () => {
@@ -188,6 +203,13 @@ const ASK = [
   ['nobody named, the new person is not linked (finding 3)', { q: ask('delivery', ''), rows: [MAT()], named: false, memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: OLD }, { memberId: null, state: 'read', insuredSince: NEW }] }, 'ask:member'],
   ['the condition of a member with no row, others linked', { q: ask('bypass', ''), rows: [PED()], named: false, declarations: [has('m-asha', 'Diabetes')], memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: OLD }] }, 'ask:member'],
   ['the condition of a member with no row, one person not linked', { q: ask('bypass', ''), rows: [PED()], named: false, declarations: [has('m-asha', 'Diabetes')], memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: OLD }, { memberId: null, state: 'read', insuredSince: NEW }] }, 'ask:member'],
+  ['nobody named, everyone still waiting', { q: ask('delivery', ''), rows: [MAT()], since: NEW, named: false }, 'ask:member'],
+  ['nobody linked, a declared condition', { q: ask('bypass', ''), rows: [PED()], named: false, memberRows: [NEW, NEW].map((insuredSince) => ({ memberId: null, state: 'read', insuredSince })), declarations: [has('m-asha', 'Diabetes')] }, 'ask:member'],
+  ['e: nobody named, the wait over for one member only', { q: ask('cataract', ''), rows: [PED()], since: NEW, ravi: OLD, named: false, declarations: [has('m-gone', 'Diabetes')] }, 'depends'],
+  ['nobody named, a child is new', { q: ask('delivery', ''), rows: [MAT()], named: 'read', ...GIRLS(1) }, 'ask:member'],
+  ['a word the resolver does not tie to the member on file', { q: ask("my spouse's cataract", ''), rows: [SPECIFIC()], named: 'read' }, 'ask:member'],
+  ...["my wife's surgery and my son's accident", "my wife's surgery and my sons accident", "my wife's hernia and my accident", 'my wife and me, cataract', "my wife's delivery and my bypass", "Asha's cataract and my mother's dengue"].map((what) => [`a: two people: ${what}`, { q: ask(what, ''), rows: [MAT()], named: 'read', members: [...MEMBERS, { id: 'm-kabir', relation: 'son', names: ['Kabir'] }], memberRows: ['m-ravi', 'm-asha', 'm-kabir'].map((memberId) => ({ memberId, state: 'confirmed', insuredSince: OLD })) }, 'ask:member']),
+  ...["my sister's dengue", "my sister's accident", 'my sisters dengue', "Sunita's dengue"].map((what) => [`f: the person is no member: ${what}`, { q: ask(what, ''), rows: [SPECIFIC()], named: 'read' }, 'ask:member']),
   ['a member with no row on the policy', { q: ask('delivery', ''), rows: [MAT()], named: false, memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: OLD }] }, 'ask:member'],
   ['two printed people, not linked, one of them new', { q: ask('delivery', ''), rows: [MAT()], named: false, memberRows: [{ memberId: null, state: 'read', insuredSince: OLD }, { memberId: null, state: 'read', insuredSince: NEW }] }, 'ask:member'],
   ...["my daughter's delivery", 'my daughters delivery', 'delivery, my daughters', 'delivery of my child', "my kid's delivery", 'meri beti ki delivery'].map((what) => [`two daughters, new: ${what}`, { q: ask(what, ''), rows: [MAT()], named: 'read', ...GIRLS(2) }, 'ask:member']),
@@ -204,13 +226,6 @@ test('no start date anywhere is Depends, never a question (finding 6)', async ()
   const out = await answer({ rows: [MAT(), row('start_date', { iso: '' }, '')], since: null });
   assert.equal(out.verdict, 'depends', out.text);
   assert.ok(out.lines[0].text.endsWith(UNPROVEN));
-});
-
-test('the only member is not shown as the patient when the person named is unknown', async () => {
-  const one = { members: MEMBERS.slice(0, 1), named: 'read', memberRows: [{ memberId: 'm-ravi', state: 'confirmed', insuredSince: null }], rows: [SPECIFIC()] };
-  const other = await answer({ q: ask('my mothers cataract', ''), ...one });
-  assert.deepEqual([other.verdict, other.card.memberIds], ['depends', []]);
-  assert.deepEqual((await answer({ q: ask('cataract', ''), ...one })).card.memberIds, ['m-ravi']);
 });
 
 test('two rows for one wait that disagree are Depends in both orders (finding 10)', () => {
@@ -307,6 +322,8 @@ test('the adapter itself: a foreign scoped wait, a dispute with no reading, and 
   assert.equal(run({ what: 'cataract', scopedWaits: scoped('h') }).missing[0].key, 'open_wait');
   assert.equal(run({ what: 'cataract', scopedWaits: scoped('h-other') }).kind, 'single_cover');
   assert.equal(run({ what: 'bypass', conflicts: [{ holdingId: 'h', factKey: 'waiting_ped' }] }).missing[0].waits[0].endsOn, null);
+  assert.equal(run({ what: 'bypass', facts: [{ factKey: 'waiting_ped', holdingId: 'h', value: { days: 0 }, status: 'extracted_unverified', sourceTier: 'own_pdf', sourceIds: ['n'] }], conflicts: [{ holdingId: 'h', factKey: 'waiting_ped' }],
+    places: new Map([['n', { documentId: 'd', page: 1, quote: 'Pre-existing disease waiting period: Nil' }]]) }).missing[0].key, 'open_wait');
   const confirmed = (quote) => run({ what: 'delivery', facts: [{ factKey: 'waiting_maternity', holdingId: 'h', value: months(24), status: 'user_confirmed', sourceTier: 'user_declaration', sourceIds: ['choice', 'printed'] }],
     places: new Map([['printed', { documentId: 'd', page: 1, quote }]]) }).missing[0].waits[0];
   assert.equal(confirmed('Maternity waiting period: 24 months').endsOn, '2027-12-01');
@@ -353,6 +370,8 @@ test('service: stored answers that cannot be loaded never give the firm line; an
   assert.doesNotMatch(unread.answer, /goes to it/);
   // A wait the chat context itself holds is still named.
   assert.match((await chatAnswer({ facts: [MAT()], load: fail })).answer, /depends on the waiting period for maternity .* 1 December 2027/);
+  // Proven waits do not stand in for the load.
+  assert.doesNotMatch((await chatAnswer({ since: OLD, facts: [MAT()], load: fail })).answer, /goes to it/);
   assert.ok((await chatAnswer({ q: ask('cataract'), facts: [] })).answer.startsWith(SINGLE_COVER_LINES[0]));
 });
 test('service: the list doubt reaches the user', async () => {

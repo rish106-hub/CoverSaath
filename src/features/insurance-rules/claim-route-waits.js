@@ -13,9 +13,7 @@ import { addCalendarMonths, addWait, waitPartsOf, waitText } from './ped-waiting
 export const OPEN_WAIT_KEY = 'open_wait';
 
 const OVER = Object.freeze({ open: false });
-const UNPROVEN = Object.freeze({ open: true, running: false, endsOn: null });
-// WHY: an unnamed "delivery" is an adult's, so a child added last month does not raise the question of who it is for.
-const CHILD_RELATIONS = new Set(['son', 'daughter']);
+const UNPROVEN = Object.freeze({ open: true, endsOn: null });
 const NO_CONDITION = new Set(['', 'none', 'nil', 'no', 'na', 'n/a', 'not applicable']);
 
 // Same rule as the other printed zeros of this route: a zero is "no wait" only when the whole row is the wait's label and a zero.
@@ -45,7 +43,7 @@ function stateOf(wait, start, today) {
   if (rival) {
     // The own schedule row wins, but another length in the insurer wording leaves the end unproven while either one is still running.
     const open = [{ ...wait, rival: null }, { factKey, readings: [rival], quotesOf, conflicted: false }].map((item) => stateOf(item, start, today)).filter((state) => state.open);
-    return open.length === 0 ? OVER : { open: true, running: open.some((state) => state.running), endsOn: null };
+    return open.length === 0 ? OVER : UNPROVEN;
   }
   const days = new Set(readings.map((fact) => fact.value?.days));
   // Two rows that disagree prove neither length.
@@ -58,150 +56,116 @@ function stateOf(wait, start, today) {
   // An impossible stored date gives no end, so it counts as missing.
   if (ends.includes(null)) return UNPROVEN;
   const last = ends.reduce((a, b) => (b.iso > a.iso ? b : a));
-  return last.iso <= today ? OVER : { open: true, running: true, endsOn: last.exact ? last.iso : null };
+  return last.iso <= today ? OVER : { open: true, endsOn: last.exact ? last.iso : null };
 }
 
-// WHY any condition: this code must not judge which condition causes which treatment, so a declared or listed one makes the pre-existing wait count
-// for every treatment. Only "None" and its spellings are no condition.
-function hasCondition(rows, declarations) {
-  const named = (text) => !NO_CONDITION.has(String(text ?? '').normalize('NFKC').trim().toLowerCase());
-  return declarations.some((item) => named(item.label)) || rows.some((row) => [row.listedConditions?.ids, row.listedConditions?.raw].some((list) => Array.isArray(list) && list.some(named)));
-}
+const isCondition = (text) => !NO_CONDITION.has(String(text ?? '').normalize('NFKC').trim().toLowerCase());
+const listedOn = (row) => [row.listedConditions?.raw, row.listedConditions?.ids].find((list) => Array.isArray(list) && list.some(isCondition)) ?? [];
 
 const normal = (message) => String(message ?? '').normalize('NFKC').toLowerCase();
 // Whole words, with a plural or possessive ending whether or not the apostrophe is typed ("daughters", "daughter's").
-const personWord = (words) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${words.join('|')})(?:['’]?s['’]?)?(?![\\p{L}\\p{N}])`, 'giu');
-const wordsFor = (lists, relations) => lists.flat().filter((item) => relations.includes(item.relation)).flatMap((item) => item.words);
-// "Child delivery" is the treatment, not a child.
-const CHILDREN = ['child(?!\\s+(?:birth|delivery))', 'children', 'kid'];
-const CHILD_WORD = personWord([...wordsFor([RELATION_WORDS, ADDRESS_WORDS], [...CHILD_RELATIONS]), ...CHILDREN]);
-// In-laws first, so "mother-in-law" is not also read as "mother". The group words name either of two relations.
-const PERSON_WORDS = [
-  ...RELATION_WORDS.map(({ relation, words }) => ({ relations: [relation], pattern: personWord(relation === 'in_law' ? [...words, 'in[\\s-]*law'] : words) })),
-  { relations: ['spouse'], pattern: personWord(['spouse']) }, { relations: ['sibling'], pattern: personWord(['sibling']) },
-  { relations: ['mother', 'father'], pattern: personWord(['parent']) }, { relations: [...CHILD_RELATIONS], pattern: personWord(CHILDREN) },
-];
-// "Beta, which policy ..." only addresses the reader; the member resolver reports these words when they name a person.
-const ADDRESSED = personWord(ADDRESS_WORDS.flatMap((item) => item.words));
-const OTHER_RELATIVE = personWord([FAMILY_RELATION_WORDS, 'grand(?:mother|father|ma|pa|son|daughter|parent)', 'uncle', 'aunt', 'nani', 'nana', 'dadi', 'dada']);
+const words = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.join('|')})(?:['’]?s['’]?)?(?![\\p{L}\\p{N}])`, 'giu');
+const ADDRESSED = words(ADDRESS_WORDS.flatMap((item) => item.words));
+// "Child delivery" is the treatment. A possessive left over after the known words is a person the household does not know.
+const ANY_PERSON = new RegExp(`${words([FAMILY_RELATION_WORDS, 'parent', 'child(?!\\s+(?:birth|delivery))', 'children', 'kid', 'grand\\p{L}+', 'uncle', 'aunt', 'nephew', 'niece', 'cousin', 'friend', 'nani', 'nana', 'dadi', 'dada']).source}|\\p{L}['’]s(?!\\p{L})`, 'iu');
 
-/** True when the question names a person no household member fits: that person's dates and conditions are not known here. */
-export function namesUnknownPerson({ message, resolved, members }) {
-  const known = (relation) => members.some((member) => member.relation === relation);
-  if ((resolved?.hits ?? []).some((hit) => !known(hit?.relation))) return true;
-  let rest = normal(message);
-  for (const { relations, pattern } of PERSON_WORDS) {
-    const left = rest.replace(pattern, ' ');
-    if (left !== rest && !relations.some(known)) return true;
-    rest = left;
-  }
-  return rest.replace(ADDRESSED, ' ').search(OTHER_RELATIVE) !== -1;
+/** Who the question is about: 'nobody' named, exactly 'one' person matched to the member `patientId`, or 'unclear' (several, or not matched). */
+function personAsked({ patientId, resolved, members, message, selfNamed }) {
+  const hits = resolved?.hits ?? [];
+  const member = members.find((item) => item.id === patientId);
+  // The words of the matched member are taken out; any person word that is left names someone else.
+  const own = !member ? [] : [...RELATION_WORDS.filter((item) => item.relation === member.relation).flatMap((item) => item.words), ...(member.names ?? []).flatMap((name) => [name, name.split(/\s+/)[0]]).filter(Boolean).map((name) => name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '.'))];
+  const rest = (own.length > 0 ? normal(message).replace(words(own), ' ') : normal(message)).replace(ADDRESSED, ' ');
+  if (ANY_PERSON.test(rest)) return 'unclear';
+  if (hits.length === 0 && !selfNamed) return 'nobody';
+  return member && (!selfNamed || member.relation === 'self') ? 'one' : 'unclear';
 }
 
-const slug = (word) => word.replace(/[\s-]+/g, '_');
-const listedWordsIn = (text) => WAIT_CONDITIONS.map((id) => id.replaceAll('_', ' ')).filter((word) => text.includes(word));
-// Words that say where the person is treated or how it began, not for what.
-const CARE_WORD = /^(?:admi\w*|hospitali\w*|room|accident)$/;
-const SURGERY_WORD = /surger|operat|procedure/;
-// An injury or a generic word next to "accident" names no illness.
-const INJURY_WORD = /^(?:surgery|operation|procedure|admi\w*|hospitali\w*|room|accident|fracture|knee)$/;
+// Words that say how or where a person is treated, not for what.
+const CARE_WORD = /^(?:surgery|operation|procedure|admi\w*|hospitali\w*|room|accident)$/;
 // "Personal accident policy" names a product, not what happened.
 const ACCIDENT_PRODUCT = /personal\s+accident(?:al)?|accident(?:al)?(?:\s+(?:death|disability|benefit|care|health|medical|wal[aie]))?[\s-]+(?:polic(?:y|ies)|covers?|coverage|insurances?|plans?)(?!\p{L})/giu;
 
-// An accident is the cause only when it is said of the person and no illness is named with it. No sentence is parsed: "hernia or accident" and
-// "my wife's hernia and my accident" name an illness, so nothing is lifted.
-function accidentIsCause(message, categories) {
+/**
+ * What is treated. `one`: exactly one treatment, counting an accident with none named. `named`: its known words. `accident`: the cause, with no illness
+ * named. `infection`: the only treatment. No sentence is parsed, so "hernia or accident" is a hernia.
+ */
+function treatmentAsked({ message, categories, asked }) {
   const text = normal(message);
-  if (!/accident/u.test(text.replace(ACCIDENT_PRODUCT, ' ')) || messageNegated(message)) return false;
-  return categories.every((name) => name === 'orthopaedic') && listedWordsIn(text).length === 0 && treatmentWordsIn(text).every((word) => INJURY_WORD.test(word));
+  const rest = asked.reduce((left, word) => left.replaceAll(word, ' '), text);
+  const other = [...WAIT_CONDITIONS.map((id) => id.replaceAll('_', ' ')).filter((word) => rest.includes(word)), ...treatmentWordsIn(rest).filter((word) => !CARE_WORD.test(word))];
+  const treatments = new Set([...categories, ...other.map((word) => (word === 'knee' ? 'orthopaedic' : word))]);
+  const accident = /accident/u.test(text.replace(ACCIDENT_PRODUCT, ' ')) && !messageNegated(message) && [...treatments].every((name) => name === 'orthopaedic');
+  const infection = treatments.size === 1 && treatments.has('infectious_disease') && !/surger|operat|procedure/.test(rest);
+  return { one: treatments.size === 1 || (treatments.size === 0 && accident), named: [...asked, ...other], accident, infection };
 }
 
-/**
- * Does a read specific-illness wait count for the asked treatment? 'listed': the row or the code's closed list (WAIT_CONDITIONS) names the treatment.
- * 'unlisted': it may be on the insurer's list. null: infections are the only treatment named and the row names none of them.
- * WHY 'unlisted' counts: the insurer's list is longer than the code's and is not known here, so absence from the code's list proves nothing.
- *   asked: the known treatment words of the question   scopeKey: the illness the row was read for, '' or 'specific_diseases' for the general row
- */
-export function specificWaitApplies({ scopeKey, quotes, asked, categories, message }) {
-  const text = normal(message);
-  const listed = listedWordsIn(text);
-  const printed = [...quotes, scopeKey.replaceAll('_', ' ')].join(' ').toLowerCase();
-  if ([...asked, ...listed].some((word) => printed.includes(word))) return 'listed';
+const slug = (word) => word.replace(/[\s-]+/g, '_');
+// Does the printed row or the code's closed list (WAIT_CONDITIONS) name the treatment? The insurer's list is longer and not known here, so a "no" proves nothing.
+function rowNames({ scopeKey, readings, quotesOf }, named) {
+  const printed = [...readings.flatMap(quotesOf), scopeKey.replaceAll('_', ' ')].join(' ').toLowerCase();
   const termOf = (scope) => termKeyFor('waiting_specific', scope)?.termKey ?? null;
-  const askedTerms = [...asked, ...listed].map((word) => termOf(slug(word))).filter(Boolean);
+  const terms = named.map((word) => termOf(slug(word))).filter(Boolean);
   const rowTerm = termOf(scopeKey);
   // A row read for one listed illness does not show that another one is on the list.
-  if (rowTerm === null || rowTerm === 'wait.specific' ? askedTerms.length > 0 : askedTerms.includes(rowTerm)) return 'listed';
-  const rest = asked.reduce((left, word) => left.replaceAll(word, ' '), text);
-  const onlyInfections = categories.length > 0 && categories.every((name) => name === 'infectious_disease') && listed.length === 0
-    && !SURGERY_WORD.test(rest) && treatmentWordsIn(rest).every((word) => CARE_WORD.test(word));
-  return onlyInfections ? null : 'unlisted';
+  return named.some((word) => printed.includes(word)) || (rowTerm === null || rowTerm === 'wait.specific' ? terms.length > 0 : terms.includes(rowTerm));
 }
 
 /**
- * The waits of the only policy that stay open for the patient, for the needs-answers card. Null when nothing is open, so the caller answers as before.
- * @returns {null | { ask: 'member' } | { waits: { factKey: string, fact: object, endsOn: string|null, unlisted: boolean }[], memberId: string|null }}
- *   patientId: null when nobody is named or the person named is not known   unknownPerson: see namesUnknownPerson   rows: every member row of the policy
- *   waits: { factKey, readings, quotesOf, conflicted, rival?, applies? }   categories: treatments named in the question
+ * The one allow-list for the firm one-policy line: the first condition that is not proven, or null when all are. The conditions, in order:
+ *   a  one matched person, or nobody named and everyone on the policy passes      b  one treatment (otherwise every read wait applies)
+ *   c  every read wait that could apply is over by the person's own start date    f  accident and infection lift a wait only for a matched person
+ *   e  no condition declared for someone gone or not identified while the pre-existing wait is unproven     d  the stored waits were loaded
+ * A wait that was not read is not checked here. A wait printed "Nil" or as a whole-row zero needs no proof, for that wait only.
+ *   rows: every member row of the policy   waits: { factKey, scopeKey, readings, quotesOf, conflicted, rival, nil }
+ * @returns {null | { fails: string, ask?: 'member', unread?: true, memberId?: string|null, waits?: { factKey, fact, endsOn, unlisted }[] }}
  */
-export function openWaits({ patientId, unknownPerson, rows, members, declarations, waits, categories, message, coverStart, today }) {
-  const groups = new Map();
-  rows.forEach((row, index) => {
-    if (row.state === 'not_on_policy' || (patientId !== null && row.memberId !== patientId)) return;
-    // A printed person not yet linked to a member stands alone.
-    const key = typeof row.memberId === 'string' ? row.memberId : `row:${index}`;
-    groups.set(key, [...(groups.get(key) ?? []), row]);
-  });
-  const isChild = (id) => CHILD_RELATIONS.has(members.find((member) => member.id === id)?.relation);
-  const maternity = categories.includes('maternity');
-  const childNamed = normal(message).search(CHILD_WORD) !== -1;
-  // Nobody is skipped because a row or a member could not be matched. A member with no row on the policy may be one of the unlinked printed people;
-  // when there are more such members than unlinked people, or the person named is unknown, one more person of unknown date stands in.
-  const matched = new Set(rows.map((row) => row.memberId));
-  const absent = patientId === null ? members.filter((member) => !matched.has(member.id)) : [];
-  const unlinked = [...groups.keys()].filter((id) => id.startsWith('row:')).length;
-  const skipChildren = patientId === null && maternity && !childNamed && [...groups.keys()].some((id) => !isChild(id));
-  if (groups.size === 0 || unknownPerson || absent.filter((member) => !(skipChildren && isChild(member.id))).length > unlinked) groups.set('', [{}]);
-  // A condition declared for a member with no row counts for every unlinked person and for the stand-in.
-  const loose = declarations.filter((item) => absent.some((member) => member.id === item?.memberId));
-  const people = [...groups].map(([id, own]) => ({ id, starts: own.map((row) => row.insuredSince ?? null),
-    // Nobody has been asked about the conditions of an unknown person, so none is assumed absent.
-    condition: (id === '' && unknownPerson) || hasCondition(own, id === '' || id.startsWith('row:') ? loose : declarations.filter((item) => item?.memberId === id)) }));
-  const accident = accidentIsCause(message, categories);
+export function firstUnproven({ patientId, resolved, selfNamed, rows, members, declarations, waits, categories, asked, message, unread, today }) {
+  const read = waits.filter((wait) => !wait.nil && stateOf(wait, null, today).open);
+  const loaded = unread ? { fails: 'd', unread: true } : null;
+  if (read.length === 0) return loaded;
+  const person = personAsked({ patientId, resolved, members, message, selfNamed });
+  if (person === 'unclear') return { fails: 'a', ask: 'member' };
+  const treatment = treatmentAsked({ message, categories, asked });
 
-  const openFor = (person) => waits.flatMap((wait) => {
+  const known = (id) => members.some((member) => member.id === id);
+  const onPolicy = rows.filter((row) => row.state !== 'not_on_policy' && (person === 'nobody' || row.memberId === patientId));
+  // Members with no row and printed people not linked to a member may be the same people. Members left over are one person of unknown date.
+  const linked = onPolicy.filter((row) => known(row.memberId));
+  const unlinked = onPolicy.filter((row) => !known(row.memberId));
+  const absent = person === 'nobody' ? members.filter((member) => !rows.some((row) => row.memberId === member.id)) : [];
+  const declared = (ids) => declarations.some((item) => ids.includes(item?.memberId) && isCondition(item.label));
+  const absentCondition = declared(absent.map((member) => member.id));
+  const people = [
+    ...[...new Set(linked.map((row) => row.memberId))].map((id) => { const own = linked.filter((row) => row.memberId === id); return { matched: true, rows: own, condition: declared([id]) || own.some((row) => listedOn(row).length > 0) }; }),
+    ...unlinked.map((row) => ({ matched: false, rows: [row], condition: absentCondition })),
+  ];
+  if (people.length === 0 || absent.length > unlinked.length) people.push({ matched: false, rows: [{}], condition: absentCondition });
+
+  const openFor = ({ matched, rows: own, condition }) => read.flatMap((wait) => {
     const { factKey } = wait;
-    if (factKey === 'waiting_maternity' && !categories.includes('maternity')) return [];
-    if (factKey === 'waiting_ped' && !person.condition) return [];
-    // An accident lifts the initial wait, and the specific-illness wait unless its row names the injury; never the pre-existing or the maternity one.
-    if (accident && (factKey === 'waiting_initial' || (factKey === 'waiting_specific' && wait.applies !== 'listed'))) return [];
-    if (factKey === 'waiting_specific' && !wait.applies) return [];
-    let starts = person.starts;
-    if (factKey === 'waiting_initial') {
-      // It is short, so it counts only when a start date shows it running: a missing date on an old policy keeps the usual answer.
-      starts = starts.map((start) => start ?? coverStart).filter((start) => start !== null);
-    }
-    const states = starts.map((start) => stateOf(wait, start, today)).filter((state) => state.open && (factKey !== 'waiting_initial' || state.running));
+    const named = factKey === 'waiting_specific' && rowNames(wait, treatment.named);
+    if (factKey === 'waiting_maternity' && treatment.one && !categories.includes('maternity')) return [];
+    // WHY any condition: this code must not judge which condition causes which treatment.
+    if (factKey === 'waiting_ped' && !condition) return [];
+    const lifted = (factKey === 'waiting_initial' && treatment.accident) || (factKey === 'waiting_specific' && !named && (treatment.accident || treatment.infection));
+    if (lifted && matched) return [];
+    const states = own.map((row) => stateOf(wait, row.insuredSince ?? null, today)).filter((state) => state.open);
     if (states.length === 0) return [];
-    return [{ factKey, wait, endsOn: new Set(states.map((state) => state.endsOn)).size === 1 ? states[0].endsOn : null }];
+    return [{ factKey, fact: wait.readings[0] ?? null, endsOn: new Set(states.map((state) => state.endsOn)).size === 1 ? states[0].endsOn : null, unlisted: factKey === 'waiting_specific' && !named, fails: lifted ? 'f' : treatment.one ? 'c' : 'b' }];
   });
-  const open = people.filter((person) => !(skipChildren && isChild(person.id))).map(openFor);
-  if (open.every((list) => list.length === 0)) return null;
-  // "My daughter's delivery" with several children on file: which one is asked, never assumed.
-  if (patientId === null && maternity && childNamed && members.filter((member) => isChild(member.id)).length > 1) return { ask: 'member' };
-  // Over for one insured person and not for another: who the patient is decides it. With no treatment named either, one question would not settle it.
-  if (categories.length > 0 && open.some((list) => list.length === 0)) return { ask: 'member' };
-
-  const out = waits.flatMap((wait) => {
-    const found = open.map((list) => list.find((item) => item.wait === wait));
-    const [first] = found.filter(Boolean);
-    if (!first) return [];
-    // With several people a date is named only when it is the same for all of them.
-    return [{ factKey: wait.factKey, fact: wait.readings[0] ?? null, endsOn: found.every((item) => item?.endsOn === first.endsOn) ? first.endsOn : null, unlisted: wait.applies === 'unlisted' }];
-  });
-  // The wait that ends last leads; a wait with no date follows the dated ones.
-  const byEnd = (a, b) => String(b.endsOn ?? '').localeCompare(String(a.endsOn ?? ''));
-  // Several specific-illness rows are one wait to the reader: a row that names the treatment is shown before one that may not, then the later end.
-  out.sort((a, b) => Number(a.unlisted) - Number(b.unlisted) || byEnd(a, b));
-  return { waits: out.filter((item, at) => at === out.findIndex((other) => other.factKey === item.factKey)).sort(byEnd), memberId: unknownPerson ? null : patientId };
+  const open = people.map(openFor);
+  if (people.length > 1 && open.some((list) => list.length > 0)) return { fails: 'a', ask: 'member' };
+  if (open[0].length > 0) {
+    // The wait that ends last leads. Several specific-illness rows are one wait to the reader: a row that names the treatment first, then the later end.
+    const byEnd = (a, b) => String(b.endsOn ?? '').localeCompare(String(a.endsOn ?? ''));
+    const sorted = open[0].sort((a, b) => Number(a.unlisted) - Number(b.unlisted) || byEnd(a, b));
+    return { fails: sorted[0].fails, memberId: patientId, waits: sorted.filter((item, at) => at === sorted.findIndex((other) => other.factKey === item.factKey)).sort(byEnd) };
+  }
+  const ped = read.find((wait) => wait.factKey === 'waiting_ped');
+  const strangers = [...declarations.filter((item) => !known(item?.memberId)).map((item) => item.label), ...rows.filter((row) => row.state !== 'not_on_policy' && !known(row.memberId)).flatMap(listedOn)].filter(isCondition);
+  if (ped && strangers.length > 0 && people.some(({ rows: own }) => own.some((row) => stateOf(ped, row.insuredSince ?? null, today).open))) {
+    return { fails: 'e', memberId: null, waits: [{ factKey: 'waiting_ped', fact: ped.readings[0] ?? null, endsOn: null, unlisted: false }] };
+  }
+  return loaded;
 }

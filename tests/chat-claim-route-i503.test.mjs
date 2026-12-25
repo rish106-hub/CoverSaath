@@ -239,9 +239,9 @@ test('12: a treatment decision joined to a route question keeps today\'s answer;
     const { answer, error } = await matched.chat.ask(row);
     assert.equal(error, null, row);
     // R3 fix 2026-12-20: one cover answers 'which policy' directly
-    // "papa" is nobody in this family, and only Asha's listed condition is in this treatment's category, so the person decides whether a wait applies.
-    if (row.includes("papa's bypass")) assert.ok(answer.answer.includes('Who is the treatment for?'), row);
-    else assert.ok(answer.answer.startsWith('This is the only policy on file'), row);
+    // The maternity wait was read and no start date is known: a question about one named member's treatment names the wait, every other one asks who.
+    if (row.includes("mum's surgery") || row.includes("wife's delivery")) assert.ok(answer.answer.startsWith('This is the only policy on file, and whether it pays depends on'), row);
+    else assert.ok(answer.answer.includes('Who is the treatment for?'), row);
     assert.equal(matched.routeEvents().length, 1, row);
   }
 });
@@ -286,7 +286,7 @@ const r19Port = (cashlessList, { extraHoldings = [], fail = null } = {}) => {
       return { ...answers, hospitalName: answers.hospitalRef?.startsWith('name:') ? answers.hospitalRef.slice(5) : null };
     },
   };
-  const holdingMemberRepository = { async list({ holdingId }) { return { truncated: false, members: r19Members.map((memberId, index) => ({ id: `hmem-${index}`, holdingId, memberId, state: 'confirmed', page: 2, insuredSince: null, listedConditions: null })) }; } };
+  const holdingMemberRepository = { async list({ holdingId }) { return { truncated: false, members: r19Members.map((memberId, index) => ({ id: `hmem-${index}`, holdingId, memberId, state: 'confirmed', page: 2, insuredSince: '2015-06-01', listedConditions: null })) }; } };
   const getDeclarations = () => ({ async list() { return { truncated: false, declarations: [] }; } });
   const port = createClaimRoutePort({ claimInputs, holdingMemberRepository, getDeclarations, clock: () => new Date(`${R19_TODAY}T10:00:00.000Z`) });
   // In production every holding of the household comes from the chat context; the harness context holds one, so the extra holdings are added here.

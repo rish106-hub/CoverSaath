@@ -10,7 +10,7 @@ import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES } from './claim-route.js';
 import { termKeyFor } from '../../contracts/policy-terms.js';
 import { asksAboutIcu, readCaps } from './claim-route-caps.js';
-import { OPEN_WAIT_KEY, namesUnknownPerson, openWaits, specificWaitApplies } from './claim-route-waits.js';
+import { OPEN_WAIT_KEY, firstUnproven } from './claim-route-waits.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
@@ -208,6 +208,12 @@ const SELF_TREATMENT_WORDS = [
 ].sort((a, b) => b.length - a.length);
 const SELF_PATIENT = new RegExp(
   `(?<![\\p{L}\\p{N}])(?:for\\s+(?:me|myself)|(?:my|meri|mera|mere)(?:\\s+own)?(?:\\s+(?:emergency|planned|urgent))?\\s+(?:${SELF_TREATMENT_WORDS.join('|')}))(?![\\p{L}\\p{N}])`,
+  'iu',
+);
+
+// The asker next to another named person ("my wife's surgery and my accident", "my wife and me"): two people.
+const SELF_TOO = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:(?:my|meri|mera|mere)(?:\\s+own)?\\s+(?:${[...SELF_TREATMENT_WORDS, ...TREATMENT_CATEGORY.maternity.map(escapeForRegExp), 'accident'].join('|')})|(?:and|or|aur)\\s+(?:for\\s+)?(?:me|myself|mine)|(?:me|myself)\\s+(?:and|or|aur))(?![\\p{L}\\p{N}])`,
   'iu',
 );
 
@@ -449,10 +455,8 @@ export function buildClaimRouteScenario({
     const onHolding = (entry, key) => entry?.factKey === key && (entry.holdingId == null || entry.holdingId === holdingId);
     const quotesOf = (fact) => (fact.quote !== undefined ? [fact.quote] : (fact.sourceIds ?? []).map((id) => places?.get?.(id)?.quote)).filter((quote) => typeof quote === 'string');
     const found = ['waiting_ped', 'waiting_maternity', 'waiting_specific', 'waiting_initial'].map((factKey) => ({
-      factKey, quotesOf, readings: (Array.isArray(facts) ? facts : []).filter((fact) => onHolding(fact, factKey)), conflicted: (Array.isArray(conflicts) ? conflicts : []).some((conflict) => onHolding(conflict, factKey)),
+      factKey, scopeKey: '', quotesOf, readings: (Array.isArray(facts) ? facts : []).filter((fact) => onHolding(fact, factKey)), conflicted: (Array.isArray(conflicts) ? conflicts : []).some((conflict) => onHolding(conflict, factKey)),
     })).filter((wait) => wait.readings.length > 0 || wait.conflicted);
-    // A pre-existing wait printed "Nil" is not a read length: it keeps the answer it had, a question when the condition is the one asked about.
-    const printedNil = (wait) => wait.factKey === 'waiting_ped' && !wait.conflicted && !wait.rival && wait.readings.every((fact) => fact.value?.days === 0 && quotesOf(fact).some((quote) => WAIT_REFUSAL.test(quote.normalize('NFKC'))));
     // Rows kept apart from `facts` by claim-inputs-service.js: a specific-illness wait is stored under the illness it was read for, and a wait the
     // same document prints twice is dropped by the shared resolver.
     for (const fact of (Array.isArray(scopedWaits) ? scopedWaits : []).filter((item) => item.holdingId === holdingId)) {
@@ -461,21 +465,19 @@ export function buildClaimRouteScenario({
       if (own && fact.rival) own.rival = fact.rival;
       else found.push({ factKey: fact.factKey, scopeKey: fact.scopeKey, quotesOf, readings: [fact], conflicted: fact.status === 'conflicting', rival: fact.rival ?? null });
     }
-    const waits = found.filter((wait) => !printedNil(wait));
-    const asked = categories.flatMap((name) => treatmentWordsInQuestion(message, name));
-    for (const wait of waits) if (wait.factKey === 'waiting_specific') wait.applies = specificWaitApplies({ scopeKey: wait.scopeKey ?? '', quotes: wait.readings.flatMap(quotesOf), asked, categories, message });
+    const nil = (wait) => !wait.conflicted && wait.readings.every((fact) => fact.value?.days === 0 && quotesOf(fact).some((quote) => WAIT_REFUSAL.test(quote.normalize('NFKC'))));
     // A wait that was not read, or reads "Nil", is still asked about first; a printed length the engine cannot turn into months is a read wait.
     const readLength = (factKey) => { const { fact, usable } = read(holdingId, factKey); return usable && fact.value.days > 0; };
     if (missing.some(({ key }) => (key === 'doc_ped_wait' && !readLength('waiting_ped')) || (key === 'doc_maternity_wait' && !readLength('waiting_maternity')))) return null;
-    // A name or relation the resolver matched decides who the patient is; with no match, a person word that fits no member is not dropped.
-    const unknownPerson = (patientId === null || !(resolved?.hits?.length > 0)) && namesUnknownPerson({ message, resolved, members });
-    const open = openWaits({
-      patientId, unknownPerson, members, waits, categories, message, today, coverStart: covers[0].coverStart,
-      rows: rowsOf(memberRows, holdingId),
+    const open = firstUnproven({
+      patientId, resolved, members, categories, message, today, unread: waitsUnread, rows: rowsOf(memberRows, holdingId),
+      selfNamed: SELF_PATIENT.test(String(message ?? '')) || (resolved?.hits?.length > 0 && SELF_TOO.test(String(message ?? ''))),
+      waits: found.map((wait) => ({ ...wait, nil: nil(wait) })), asked: categories.flatMap((name) => treatmentWordsInQuestion(message, name)),
       declarations: (Array.isArray(declarations) ? declarations : []).filter((item) => CONDITION_DECLARATION_KINDS.includes(item?.kind)),
     });
     if (open === null) return null;
     if (open.ask) return { key: open.ask, coverId: null };
+    if (open.unread) return { key: OPEN_WAIT_KEY, coverId: holdingId, unread: true };
     return {
       key: OPEN_WAIT_KEY, coverId: holdingId, memberId: open.memberId, caps: wording.filter((item) => item.cap),
       waits: open.waits.map(({ factKey, fact, endsOn, unlisted }, index) => {
@@ -518,8 +520,6 @@ export function buildClaimRouteScenario({
       // cover-comparison questions (kind, cashless, bill) stay noise with one cover.
       const waits = ordered.filter((item) => item.key === 'doc_ped_wait' || item.key === 'doc_maternity_wait');
       if (waits.length > 0) return { kind: 'needs_answers', missing: waits, labels };
-      // The specific-illness wait comes with the stored claim answers. When they could not be loaded, a running wait may be missing here.
-      if (waitsUnread) return { kind: 'needs_answers', missing: [{ key: OPEN_WAIT_KEY, coverId: soleHoldingId, unread: true }], labels };
       return { kind: 'single_cover', holdingId: soleHoldingId, labels };
     }
     return { kind: 'needs_answers', missing: ordered, labels };
