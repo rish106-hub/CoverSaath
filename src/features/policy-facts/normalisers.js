@@ -173,10 +173,40 @@ const groupHoldsNumberWord = (tokens, open, close) => tokens.slice(open + 1, clo
 // "(thirty) six" runs on from the group's number; "(one per year) 30" does not.
 const groupEndsInNumberWord = (tokens, close) => isNumberWord(tokens[close - 1]) || isBlockerWord(tokens[close - 1]);
 
+// Policies print the exclusion code or clause number right before the wait ("Excl01 36 months"); that number names a place.
+const LETTERS_THEN_DIGITS = /^\p{L}+\p{N}+$/u;
+const REFERENCE_WORDS = new Set(['excl', 'exclusion', 'code', 'clause', 'section', 'sec', 'para', 'item', 'point', 'note', 'annexure', 'sl', 'sr']);
+const REFERENCE_WORD_MARKS = new Set(['.', ':', 'no']);
+const AFTER_REFERENCE = new Set([...DASHES, ':', '|', ')', ',']);
+
+const isLetterCode = (tokens, at) => LETTERS_THEN_DIGITS.test(tokens[at]?.text ?? '');
+
+/** Whether the token at `at` ends a clause reference: "excl01", or a number such as "4.2" printed after a word like "section". */
+function isReference(tokens, at) {
+  if (isLetterCode(tokens, at)) return true;
+  if (!isDigits(tokens[at])) return false;
+  let index = at;
+  while (tokens[index - 1]?.text === '.' && isDigits(tokens[index - 2])
+    && tokens[index - 2].end === tokens[index - 1].start && tokens[index - 1].end === tokens[index].start) index -= 2;
+  index -= 1;
+  while (REFERENCE_WORD_MARKS.has(tokens[index]?.text)) index -= 1;
+  return REFERENCE_WORDS.has(tokens[index]?.text);
+}
+
+/** Whether only separators stand between a clause reference and the amount that starts at `from`. */
+function followsReference(tokens, from) {
+  let index = from - 1;
+  // "1,095" is one number even after "clause": its comma is a thousands mark, not a separator.
+  const mark = tokens[index];
+  if (mark?.text === ',' && isDigits(tokens[index - 1]) && (mark.end === tokens[from].start || /^0\d\d$/.test(tokens[from].text))) return false;
+  while (AFTER_REFERENCE.has(tokens[index]?.text)) index -= 1;
+  return isReference(tokens, index);
+}
+
 /** Whether what stands directly before an amount makes it a piece of a larger or unclear number. */
 function partOfLargerNumber(tokens, pairs, from) {
   const before = tokens[from - 1];
-  if (!before) return false;
+  if (!before || followsReference(tokens, from)) return false;
   const earlier = tokens[from - 2];
   const touching = before.end === tokens[from].start;
   if (endsInDigit(before) || isNumberWord(before) || isBlockerWord(before)) return true;
@@ -192,12 +222,17 @@ function partOfLargerNumber(tokens, pairs, from) {
     while (tokens[index] && DASHES.has(tokens[index].text)) index -= 1;
     return isNumberish(tokens[index]);
   }
-  if (before.text === 'and') return isNumberWord(earlier) || isBlockerWord(earlier);
-  if (before.text === 'to' || before.text === 'or') {
+  // A number joined on by any of these makes a list or a range ("30 and 60 days"), of which the amount is only one end.
+  const joinsList = before.text === 'and' || before.text === '&';
+  if (joinsList || before.text === 'to' || before.text === 'or') {
+    if (joinsList && isReference(tokens, from - 2)) return false;
     return isNumberish(earlier) || (pairs.has(from - 2) && (isNumberish(tokens[from - 3]) || groupHoldsNumberWord(tokens, pairs.get(from - 2), from - 2)));
   }
   return Object.hasOwn(PAIRS, before.text) && groupEndsInNumberWord(tokens, from - 1);
 }
+
+/** The number ending at `end` that the amount may be restating, unless `namesPlace` says it only names a clause. */
+const restatedAt = (tokens, end, namesPlace) => (namesPlace(tokens, end) ? null : numberEndingAt(tokens, end));
 
 /**
  * The amount printed directly before the unit at `unitAt`: digits, words, or both forms of one number.
@@ -214,7 +249,8 @@ function amountBefore(tokens, pairs, unitAt) {
       found = stray && { amount: stray.value, from: stray.from };
     } else {
       const inside = numberEndingAt(tokens, end - 1);
-      const outside = numberEndingAt(tokens, open - 1);
+      // Only a code such as "excl01" may stand before a bracket unchecked: "note: 36 (thirty) months" still disagrees.
+      const outside = restatedAt(tokens, open - 1, isLetterCode);
       const matched = tokens[open].text === PAIRS[tokens[end].text];
       if (!matched || !inside || inside.from !== open + 1 || inside.value === null) {
         found = (inside || outside || groupHoldsNumberWord(tokens, open, end)) ? { amount: null, from: outside?.from ?? open } : null;
@@ -228,7 +264,7 @@ function amountBefore(tokens, pairs, unitAt) {
     const before = tokens[number.from - 1]?.text;
     // "36 (thirty six months)" and "36 - thirty six months" print one number twice: both must say the same.
     const restates = OPENERS.has(before) || (number.kind === 'words' && JOINING_DASHES.has(before));
-    const other = restates ? numberEndingAt(tokens, number.from - 2) : null;
+    const other = restates ? restatedAt(tokens, number.from - 2, OPENERS.has(before) ? isLetterCode : isReference) : null;
     if (other && !(other.kind === 'digits' && number.kind === 'digits')) {
       found = { amount: other.value === number.value ? number.value : null, from: other.from };
     }

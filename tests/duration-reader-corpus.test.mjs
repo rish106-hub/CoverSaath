@@ -51,9 +51,28 @@ test('extractors never state a partial waiting, grace or hospitalisation period'
   }
 });
 
-test('long hostile input stays fast', () => {
-  const inputs = [`1${' '.repeat(100_000)}x`, '1 '.repeat(50_000), `${'twenty '.repeat(15_000)}months`, '1 months '.repeat(12_000), ')'.repeat(50_000) + ' days'.repeat(10_000)];
+test('extractors read a waiting period printed after its exclusion code or clause number', () => {
+  const rows = [
+    ['waiting_ped', 'Pre-existing diseases waiting period | Excl01 36 months', 1095],
+    ['waiting_ped', 'Pre-existing disease waiting period: Excl 01 - 36 months', 1095],
+    ['waiting_ped', 'Pre-existing disease waiting period: Code Excl01 - 36 (thirty six) months', 1095],
+    ['waiting_maternity', 'Maternity waiting period: Section 4.2 24 months', 730],
+  ];
+  for (const [factType, text, days] of rows) {
+    const found = extractFacts([{ id: 'p1-b0', page: 1, blockIndexes: [0], text }]).facts.filter(fact => fact.factType === factType);
+    assert.deepEqual(found.map(fact => fact.value?.days), [days], text);
+  }
+});
+
+// Every entry point cuts its text to 4,000 characters (MAX_TEXT) before the token pass, so a longer input would only time the cut.
+test('the token pass stays fast on 4,000 characters, the longest text the reader receives', () => {
+  const fill = (unit, tail = '') => `${unit.repeat(Math.floor((4000 - tail.length) / unit.length))}${tail}`;
+  const inputs = [
+    fill(' ', '1 months'), fill('1 ', 'months'), fill('twenty ', 'months'), fill('1 months '), fill('1.', ' days'),
+    fill('- ', '1 days'), fill('( ', 'days'), fill(') ', 'days'), `${'('.repeat(1990)}${')'.repeat(1990)} days`, fill('(1) days '),
+  ];
   for (const text of inputs) {
+    assert.ok(text.length <= 4000);
     const started = performance.now();
     valuesIn('duration', text);
     parse('duration', text);
