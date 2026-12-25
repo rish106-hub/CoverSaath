@@ -399,8 +399,8 @@ export function askRemainder(question, topics, names = []) {
 }
 const BESIDE_TOPIC = 'for\\s+(?:(?:a|an|the|my)\\s+)?';
 const ARTICLE = /^(?:a|an|the)$/;
-// Words that ask, never a kind of benefit: "batao ambulance cover", "needs ambulance".
-const REQUEST_WORD = /^(?:batao|bataiye|bata|please|check|tell|know|needs?|needed|wants?|chahiye)$/;
+// Words that ask or report, never a kind of benefit: "batao ambulance cover", "needs ambulance", "doctor said day care".
+const REQUEST_WORD = /^(?:batao|bataiye|bata|please|check|tell|know|needs?|needed|wants?|chahiye|sa(?:id|ys?)|told|advis(?:ed|es)|suggest(?:ed|s))$/;
 const PRONOUN = /^(?:i|we|you|they|he|she|it|his|her|their|its|your|our)$/;
 /**
  * #844 T5b round 5: the left-over words of an ask that name a narrower benefit than its topic: a kind the closed lists name ("caesarean", "homeopathy"), the word right before the topic
@@ -410,12 +410,16 @@ const PRONOUN = /^(?:i|we|you|they|he|she|it|his|her|their|its|your|our)$/;
 export function narrowerBenefits(question, topics, names = []) {
   const text = askText(question).replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean');
   const found = [];
-  for (const word of askRemainder(question, topics, names)) {
+  const rest = askRemainder(question, topics, names);
+  for (const word of rest) {
     if (COMPARING_WORDS.has(word) || NEGATION_WORDS.includes(word) || PRONOUN.test(word) || REQUEST_WORD.test(word) || /n't$/.test(word) || found.some(item => item.word === word)) continue;
     const at = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     for (const topic of topics) {
       const phrases = phrasePattern([...(TOPIC_PHRASES[topic] ?? [])]);
-      const before = new RegExp(`(?:([\\p{L}']+)\\s+)?(?<![\\p{L}])${at}[\\s-]+((?:(?!(?:and|or|aur|ya|a|an|the)\\s)[\\p{L}]+[\\s-]+)?(?:${phrases}))(?![\\p{L}])`, 'u').exec(text);
+      const beforeTopic = new RegExp(`(?:([\\p{L}']+)\\s+)?(?<![\\p{L}])${at}[\\s-]+((?:(?!(?:and|or|aur|ya|a|an|the)\\s)[\\p{L}]+[\\s-]+)?(?:${phrases}))(?![\\p{L}])`, 'u').exec(text);
+      const between = beforeTopic === null ? '' : beforeTopic[2].replace(new RegExp(`(?:${phrases})$`, 'u'), '').trim();
+      // "water birth delivery": a second word counts only when it is a left-over word too ("zentiva cover maternity" is not a kind of maternity).
+      const before = between === '' || rest.includes(between) && !REQUEST_WORD.test(between) ? beforeTopic : null;
       const tied = new RegExp(`(?<![\\p{L}])${at}\\s+(?:of|for)\\s+(?:(?:the|my|an|a)\\s+)?(?:${phrases})(?![\\p{L}])|(?:${phrases})((?:\\s+[\\p{L}]+){0,3}?)\\s+${BESIDE_TOPIC}${at}(?![\\p{L}])`, 'u').exec(text);
       if (word === 'caesarean') found.push({ word, name: 'c-section' });
       else if (namesTopic(topic, word)) found.push({ word, name: word });

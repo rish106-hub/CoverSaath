@@ -498,6 +498,6 @@ test('V42 a narrower benefit is read from the grammar of the ask, never from any
     ['Is homeopathy covered?', ['ayush'], ['homeopathy']], ['Is ambulance covered for dead body transport?', ['ambulance'], ['dead']],
     ['Ambulance aur mental health dono cover hai kya?', ['ambulance', 'mental'], []], ['Kya mental illness ka ilaj cover hai?', ['mental'], []], ['Is ambulance not covered in my policies?', ['ambulance'], []],
     ['Is water birth delivery covered?', ['maternity'], ['water birth delivery']], ['Is a cardiac ambulance covered?', ['ambulance'], ['cardiac ambulance']], ['Batao ambulance cover hai kya?', ['ambulance'], []],
-    ['Papa needs an ambulance, is it covered?', ['ambulance'], []], ['Is maternity covered in full?', ['maternity'], []], ["Isn't maternity covered in both?", ['maternity'], []], ['Which plan pays for her delivery?', ['maternity'], []], ['Is delivery covered in Morvane?', ['maternity'], []],
+    ['Papa needs an ambulance, is it covered?', ['ambulance'], []], ['My doctor said day care, is it covered?', ['day_care'], []], ['Does zentiva cover maternity?', ['maternity'], []], ['Is maternity covered in full?', ['maternity'], []], ["Isn't maternity covered in both?", ['maternity'], []], ['Which plan pays for her delivery?', ['maternity'], []], ['Is delivery covered in Morvane?', ['maternity'], []],
   ]) assert.deepEqual(narrowerBenefits(question, topics, [NAME_A, NAME_B]).map(item => item.name), words, question);
 });
