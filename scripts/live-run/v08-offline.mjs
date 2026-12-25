@@ -9,7 +9,7 @@
 //          [--out <rows.jsonl>] [--ids a,b]
 //   --pack defaults to pages-body.json in the directory of --golden. --only defaults to dev; heldout needs V08_HELDOUT_OK=1.
 //   Exit 2 on a usage error, a refused held-out run or a split file whose heldout hash does not verify.
-//   Set mode (TPR S0): node scripts/live-run/v08-offline.mjs --set <manifest.json> [--profile none|prod-2026-12-07] [--tree <dir>] [--model off|unknown|recorded]
+//   Set mode (TPR S0): node scripts/live-run/v08-offline.mjs --set <manifest.json> [--profile none|prod-2026-12-07|prod-2026-12-25] [--tree <dir>] [--model off|unknown|recorded]
 //          [--recording <jsonl>] [--summary-out <json>] [--expect-digest <sha256>] [--out <rows.jsonl>] [--ids a,b] [--shadow]
 //   --shadow (TPR S3, W7b): runs every product twice on this tree (flag off, then record-path shadow on) and adds a counts-only `shadow` block to the summary.
 
@@ -22,7 +22,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createOfflineChat, stubAgent } from '../lib/chat-quality-harness.mjs';
 import { isFactType } from '../../src/features/policy-facts/fact-types.js';
 import { norm, scoreRow, verifySplit, filterSplit, isDecline } from './v08-score.mjs';
-import { scoreRowV3, summarizeV3, summarizeShadow, goldenVerdict, shadowVsKey } from './v08-score-v3.mjs';
+import { scoreRowV3, summarizeV3, summarizeShadow, summarizeServed, servedResult, goldenVerdict, shadowVsKey } from './v08-score-v3.mjs';
 import { PRODUCT_READ_PIPELINE } from '../../src/backend/services/product-terms-read-service.js';
 import { ProductTermRepository } from '../../src/backend/repositories/product-term-repository.js';
 import { CHAT_RECORD_SHADOW_VERSION } from '../../src/backend/services/chat-record-path.js';
@@ -43,7 +43,7 @@ const squash = text => norm(text).replace(/\s+/g, ' ').trim();
 const QUOTE_PREFIX_CHARS = 60;
 
 // ---- TPR S0 (W0): manifest-driven set runs. Everything below is additive; the old CLI path (no --set) is unchanged. ----
-// Usage (set mode): node scripts/live-run/v08-offline.mjs --set <manifest.json> [--profile none|prod-2026-12-07] [--tree <dir>] [--model off|unknown|recorded]
+// Usage (set mode): node scripts/live-run/v08-offline.mjs --set <manifest.json> [--profile none|prod-2026-12-07|prod-2026-12-25] [--tree <dir>] [--model off|unknown|recorded]
 //   [--recording <jsonl>] [--summary-out <json>] [--expect-digest <sha256>] [--out <rows.jsonl>] [--ids a,b]
 //   Held-out manifests (set: heldout) need V08_HELDOUT_OK=1 and --expect-digest = sha256 of MANIFEST.sha256 next to the manifest; --out and --ids are refused.
 
@@ -51,14 +51,18 @@ const sha256Of = bytes => createHash('sha256').update(bytes).digest('hex');
 
 // Prod flag list printed in docs/STATE.md (Flags line, read from the host 2026-12-07, claim route since 2026-12-20). Frozen on purpose: both trees of a
 // base-vs-branch run get the same flags, and the name is printed in the headline. APP_EVENTS_ENABLED is on unless "false", so it is not listed.
+// A production change gets a new profile name (prod-2026-12-25: two flags on, reviewed terms off since 2026-12-24); old ones never change.
+const PROD_2026_12_07 = Object.freeze(Object.fromEntries([
+  'CHAT_ADMISSION_FOCUS_ENABLED', 'CHAT_CASE_RETRIEVAL_ENABLED', 'CHAT_CLAIM_ROUTE_ENABLED', 'CHAT_CLAUSE_VERDICT_ENABLED', 'CHAT_CONTACT_MEMBERS_ENABLED',
+  'CHAT_DEPENDS_CONTACT_ENABLED', 'CHAT_ENABLED', 'CHAT_LIMIT_DEPENDS_ENABLED', 'CHAT_MODEL_ENABLED', 'CHAT_PED_CONTEXT_ENABLED', 'CHAT_ROUTER_ENABLED',
+  'CHAT_VERDICT_ENABLED', 'DOCUMENT_READBACK_ENABLED', 'FSS_HANDOFF_ENABLED', 'HOLDINGS_ENABLED', 'MEMORY_ENABLED', 'PAYMENTS_ENABLED', 'POLICY_FACTS_ENABLED',
+  'REFERENCE_DATA_ENABLED', 'REVIEWED_TERMS_ENABLED', 'SARVAM_OCR_ENABLED',
+].map(flag => [flag, 'true'])));
+const SERVED_SCORECARD_PROFILE = 'prod-2026-12-25';
 export const PROFILES = Object.freeze({
   none: Object.freeze({}),
-  'prod-2026-12-07': Object.freeze(Object.fromEntries([
-    'CHAT_ADMISSION_FOCUS_ENABLED', 'CHAT_CASE_RETRIEVAL_ENABLED', 'CHAT_CLAIM_ROUTE_ENABLED', 'CHAT_CLAUSE_VERDICT_ENABLED', 'CHAT_CONTACT_MEMBERS_ENABLED',
-    'CHAT_DEPENDS_CONTACT_ENABLED', 'CHAT_ENABLED', 'CHAT_LIMIT_DEPENDS_ENABLED', 'CHAT_MODEL_ENABLED', 'CHAT_PED_CONTEXT_ENABLED', 'CHAT_ROUTER_ENABLED',
-    'CHAT_VERDICT_ENABLED', 'DOCUMENT_READBACK_ENABLED', 'FSS_HANDOFF_ENABLED', 'HOLDINGS_ENABLED', 'MEMORY_ENABLED', 'PAYMENTS_ENABLED', 'POLICY_FACTS_ENABLED',
-    'REFERENCE_DATA_ENABLED', 'REVIEWED_TERMS_ENABLED', 'SARVAM_OCR_ENABLED',
-  ].map(flag => [flag, 'true']))),
+  'prod-2026-12-07': PROD_2026_12_07,
+  [SERVED_SCORECARD_PROFILE]: Object.freeze({ ...PROD_2026_12_07, CHAT_WORDING_NOT_READ_ENABLED: 'true', CHAT_SLOT_LABEL_FIT_ENABLED: 'true', REVIEWED_TERMS_ENABLED: 'false' }),
 });
 
 // Reads one synthetic schedule file and returns what createOfflineChat takes: { facts, household, clock }. A fact key outside the registry, or a quote that is
@@ -179,7 +183,7 @@ export function shadowRecordInputs({ facts, household, productTerms }) {
 
 // One product of a set: every item goes through the real chat service with the product's own schedule facts, household and clock, one arm per model mode.
 // Rows carry v3 scoring plus the call counts summarizeV3 needs. They hold item ids and reply text for the caller only; the summary never does.
-export async function runProduct({ items, pack, schedule = null, env = {}, harness = null, model = 'unknown', recording = null, uin = null, seen = null, shadow = false }) {
+export async function runProduct({ items, pack, schedule = null, env = {}, harness = null, model = 'unknown', recording = null, uin = null, seen = null, shadow = false, served = false }) {
   const tree = harness ?? await loadTreeHarness();
   const counts = { router: 0, answer: 0, recording_miss: 0, recording_stale: 0, recording_bad: 0, current: null };
   let badReported = 0;
@@ -221,6 +225,7 @@ export async function runProduct({ items, pack, schedule = null, env = {}, harne
       recording_miss: counts.recording_miss - before.miss, recording_stale: counts.recording_stale - before.stale, recording_bad: counts.recording_bad - badReported,
       // The bucket tag comes from the manifest entry and is set last: an item field can never move a row into another product or into the seen share.
       uin, seen,
+      ...(served ? servedResult(item, row, scored) : {}),
       ...(shadow ? shadowColumns(item, captured, terms) : {}),
     });
     badReported = counts.recording_bad;
@@ -301,7 +306,7 @@ export function formatTable(summary) {
 // Usage and safety refusals travel as an exception so no argv/env-dependent branch calls process.exit directly (CodeQL js/user-controlled-bypass).
 class UsageRefusal extends Error {}
 
-const SET_USAGE = 'usage: node scripts/live-run/v08-offline.mjs --set <manifest.json> [--profile none|prod-2026-12-07] [--tree <dir>] [--model off|unknown|recorded] [--recording <jsonl>] [--summary-out <json>] [--expect-digest <sha256>] [--out <rows.jsonl>] [--ids a,b] [--shadow]';
+const SET_USAGE = 'usage: node scripts/live-run/v08-offline.mjs --set <manifest.json> [--profile none|prod-2026-12-07|prod-2026-12-25] [--tree <dir>] [--model off|unknown|recorded] [--recording <jsonl>] [--summary-out <json>] [--expect-digest <sha256>] [--out <rows.jsonl>] [--ids a,b] [--shadow]';
 
 const repoRoot = () => resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const insideRepo = path => { const fromRoot = relative(repoRoot(), resolve(path)); return fromRoot === '' || (!fromRoot.startsWith('..') && !isAbsolute(fromRoot)); };
@@ -362,6 +367,8 @@ async function runSetMode(arg, usage, ctx, has = () => false) {
   let treeSha = 'unknown';
   try { treeSha = execFileSync('git', ['-C', tree, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(); } catch { /* not a git tree: keep "unknown" */ }
   const only = heldout ? 'heldout' : 'dev';
+  // Served columns and block are opt-in by profile, so an older profile's rows and summary stay byte-equal to what it wrote before.
+  const served = profile === SERVED_SCORECARD_PROFILE;
   const rows = [];
   const shadowRows = [];
   let oldPathDiffRows = 0;
@@ -373,7 +380,7 @@ async function runSetMode(arg, usage, ctx, has = () => false) {
     const pack = loadWordingPack(resolveManifestPath(manifestDir, entry.pack ?? entry.wording?.path), { uin: entry.uin });
     const schedule = entry.schedule ? loadSchedule(resolveManifestPath(manifestDir, entry.schedule)) : null;
     if (arg('ids')) { const want = new Set(arg('ids').split(',')); items = items.filter(item => want.has(item.id)); }
-    const productArgs = { items, pack, schedule, env: PROFILES[profile], harness, model, recording: arg('recording') ? resolve(arg('recording')) : null, uin: entry.uin, seen: entry.seen };
+    const productArgs = { items, pack, schedule, env: PROFILES[profile], harness, model, recording: arg('recording') ? resolve(arg('recording')) : null, uin: entry.uin, seen: entry.seen, served };
     const offRows = await runProduct(productArgs);
     rows.push(...offRows);
     if (shadow) {
@@ -388,7 +395,7 @@ async function runSetMode(arg, usage, ctx, has = () => false) {
       }
     }
   }
-  const summary = { schema: 'tpr-w0-summary/1', set: manifest.set, tree_sha: treeSha, profile, model, digest, ...summarizeV3(rows) };
+  const summary = { schema: 'tpr-w0-summary/1', set: manifest.set, tree_sha: treeSha, profile, model, digest, ...summarizeV3(rows), ...(served ? { served: summarizeServed(rows) } : {}) };
   if (shadow) summary.shadow = { schema: 'tpr-w7b-shadow/1', version: CHAT_RECORD_SHADOW_VERSION, terms_source: 'rule', old_path_identical: oldPathDiffRows === 0, old_path_diff_rows: oldPathDiffRows, ...summarizeShadow(shadowRows) };
   if (arg('summary-out')) await writeFile(resolve(arg('summary-out')), `${JSON.stringify(summary, null, 2)}\n`);
   if (arg('out')) await writeFile(resolve(arg('out')), (shadow ? shadowRows : rows).map(row => JSON.stringify(row)).join('\n') + '\n');
