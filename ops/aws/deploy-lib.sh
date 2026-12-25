@@ -13,6 +13,16 @@ MARKER=$APP_DIR/deploy-unverified
 DEPLOYED_SHA_FILE=$APP_DIR/DEPLOYED_SHA
 # Commits that must never be deployed automatically again: they failed, or a person rolled away from them.
 FAILED_FILE=${FAILED_FILE:-$APP_DIR/auto-deploy.failed}
+# One block per release or rollback, newest last.
+RELEASES_LOG=$APP_DIR/releases.log
+# A file at the root of the shipped source holding the newest main commits, so the host needs no git to name changes.
+RELEASE_COMMITS=RELEASE_COMMITS
+# How that file is written, on the laptop and on the host alike.
+# shellcheck disable=SC2034 # read by deploy.sh and auto-deploy.sh
+RELEASE_LOG_ARGS=(log --first-parent -n 500 '--format=%H%x09%s')
+# Set to 1 only by deploy.sh. Always 0 on the host, and never read from the environment.
+GITHUB_THROUGH_GH=0
+GH_TIME_LIMIT=${GH_TIME_LIMIT:-20}
 # Not overridable: this is the repository whose CI verdict is trusted.
 REPO=rish106-hub/CoverSaath
 
@@ -322,8 +332,140 @@ mark_failed_sha() {
   run append_line "$FAILED_FILE" "$sha"
 }
 
-# Prints "green <run id>", red, pending, none or invalid for one commit from a saved GitHub workflow-runs answer. Only
-# the newest push run on main of this repository's ci.yml counts, so a fork, a pull request or an older green run cannot
+# --- release names and notes -----------------------------------------------------------------------------------------
+# Call the record functions in a subshell behind `||`: the deploy or rollback is already live, so they report failure
+# and never stop it. `set -e` is off there, hence the explicit returns.
+
+# Prints the lines of the shipped commit list from <newer> (included) down to <older> (excluded). Fails unless both are
+# there in that order. Compared as text, so a commit id made of digits is not compared as a number.
+commits_between() {
+  awk -F '\t' -v from="$1" -v to="$2" '
+    $1 "" == to "" { if (on) found = 1; exit }
+    $1 "" == from "" { on = 1 }
+    on { print }
+    END { exit !found }' "$3" 2>/dev/null
+}
+
+# One indented line per change, so a PR title can never be read as a log header. Always returns 0.
+describe_changes() {
+  local newer=$1 older=$2 lines sha subject older_name=unknown LC_ALL=C
+  # Greedy, so only the last (#n) is the PR number; GitHub appends it after whatever the title already holds.
+  local with_pr='^(.*) \(#([0-9]+)\)$'
+  if [ "$newer" = "$older" ]; then
+    echo "  no new commits"
+    return 0
+  fi
+  # Collected first, so a list that turns out to be incomplete is never half printed.
+  if ! lines=$(commits_between "$newer" "$older" "$3"); then
+    [[ $older =~ ^[0-9a-f]{40}$ ]] && older_name=${older:0:7}
+    echo "  list unknown: the commits between $older_name and ${newer:0:7} are not in the shipped history"
+    return 0
+  fi
+  # Control characters are dropped: titles are text from outside and end up on a terminal.
+  printf '%s\n' "$lines" | LC_ALL=C tr -d '\000-\010\013-\037\177' | while IFS=$'\t' read -r sha subject; do
+    if [[ $subject =~ $with_pr ]]; then
+      printf '  #%s %s\n' "${BASH_REMATCH[2]}" "${BASH_REMATCH[1]}"
+    else
+      printf '  %s %s\n' "${sha:0:7}" "$subject"
+    fi
+  done
+  return 0
+}
+
+# "<name> <commit>" of what the log says is live, which after a rollback is the older release. Never fails.
+current_release() {
+  [ -f "$RELEASES_LOG" ] || return 0
+  awk '/^(release|rollback) / { last = $2 " " $3 } END { if (last != "") print last }' "$RELEASES_LOG" 2>/dev/null || true
+}
+
+# The name a commit was released under, or nothing. Never fails.
+release_name_of() {
+  [ -f "$RELEASES_LOG" ] || return 0
+  awk -v sha="$1" '/^release / && $3 "" == sha "" { name = $2 } END { if (name != "") print name }' \
+    "$RELEASES_LOG" 2>/dev/null || true
+}
+
+# <date in India>.<counter of that day>. The POSIX zone needs no tzdata on the host.
+next_release_name() {
+  local day highest=0
+  day=$(TZ=IST-5:30 date +%Y-%m-%d)
+  if [ -f "$RELEASES_LOG" ]; then
+    # Compared as numbers: .10 comes after .9.
+    highest=$(awk -v day="$day" '/^release / { split($2, part, "."); if (part[1] == day && part[2] + 0 > max) max = part[2] + 0 }
+      END { print max + 0 }' "$RELEASES_LOG" 2>/dev/null) || highest=0
+  fi
+  echo "$day.$((highest + 1))"
+}
+
+# record_release <live commit> <previous commit to assume when the log is empty>
+record_release() {
+  local commit=$1 current previous name changes stamp since="an unknown version" LC_ALL=C
+  if is_dry_run; then
+    echo "+ append $RELEASES_LOG"
+    return 0
+  fi
+  current=$(current_release)
+  previous=$2
+  if [ -n "$current" ]; then
+    previous=${current#* }
+    # A commit that was only rolled back to (unnamed) still gets a name of its own.
+    if [ "$previous" = "$commit" ] && [ "${current%% *}" != unnamed ]; then
+      echo "Release ${current%% *} deployed again; no new release."
+      return 0
+    fi
+  fi
+  [[ $previous =~ ^[0-9a-f]{40}$ ]] || previous=-
+  [ "$previous" = - ] || since=${previous:0:7}
+  name=$(next_release_name)
+  changes=$(describe_changes "$commit" "$previous" "$APP_DIR/src/$RELEASE_COMMITS")
+  stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # One write, so a cut deploy cannot leave a header without its changes.
+  { printf 'release %s %s %s %s\n%s\n' "$name" "$commit" "$previous" "$stamp" "$changes" >> "$RELEASES_LOG"; } 2>/dev/null \
+    || return 1
+  printf 'Release %s (commit %s), changes since %s:\n%s\n' "$name" "${commit:0:7}" "$since" "$changes"
+}
+
+# Says what a rollback to <tag> returns to and removes. Call before any tag moves.
+announce_rollback() {
+  local leaving target name LC_ALL=C
+  leaving=$(image_revision "$IMAGE:latest")
+  target=$(image_revision "$IMAGE:$1")
+  if ! [[ $target =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Rolling back to an image without a commit id."
+    return 0
+  fi
+  name=$(release_name_of "$target")
+  if [ -n "$name" ]; then
+    echo "Rolling back to release $name (commit ${target:0:7})."
+  else
+    echo "Rolling back to commit ${target:0:7}, which has no recorded release."
+  fi
+  if [[ $leaving =~ ^[0-9a-f]{40}$ ]] && [ "$leaving" != "$target" ]; then
+    echo "This removes:"
+    # The newest shipped source knows the commits being removed.
+    describe_changes "$leaving" "$target" "$APP_DIR/src/$RELEASE_COMMITS"
+  fi
+  return 0
+}
+
+# So the next release lists its changes since the commit that was rolled back to.
+record_rollback() {
+  local commit=$1 current name left=- LC_ALL=C
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] || return 0
+  current=$(current_release)
+  [ -z "$current" ] || left=${current#* }
+  [ "$left" != "$commit" ] || return 0
+  if is_dry_run; then
+    echo "+ append $RELEASES_LOG"
+    return 0
+  fi
+  name=$(release_name_of "$commit")
+  { printf 'rollback %s %s %s %s\n' "${name:-unnamed}" "$commit" "$left" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$RELEASES_LOG"; } \
+    2>/dev/null || return 1
+}
+
+# Prints "green <run id>", red, cancelled, pending, none or invalid for one commit from a saved GitHub workflow-runs answer.
+# Only the newest push run on main of this repository's ci.yml counts, so a fork, a pull request or an older green run cannot
 # vouch.
 ci_verdict() {
   local verdict LC_ALL=C
@@ -334,10 +476,11 @@ ci_verdict() {
         and .head_repository.full_name == $repo)]
     | if length == 0 then "none"
       else max_by(.id)
-        | if .status != "completed" then "pending" elif .conclusion == "success" then "green \(.id)" else "red" end
+        | if .status != "completed" then "pending" elif .conclusion == "success" then "green \(.id)"
+          elif .conclusion == "cancelled" then "cancelled" else "red" end
       end' "$1" 2>/dev/null) || verdict=invalid
   # jq exits 0 and prints nothing for an empty file, so only the known answers pass. The id goes into a URL.
-  if [[ $verdict =~ ^(green\ [0-9]+|red|pending|none)$ ]]; then
+  if [[ $verdict =~ ^(green\ [0-9]+|red|cancelled|pending|none)$ ]]; then
     echo "$verdict"
   else
     echo invalid
@@ -368,9 +511,30 @@ ci_full_suite() {
   fi
 }
 
+# Saves one API answer to a file through gh. gh has no time limit of its own and stock macOS has no `timeout`, so a
+# second process ends a call that never answers. Its output is closed off: it would otherwise hold the caller's pipe open.
+gh_get() {
+  local call limit status=0
+  GH_PROMPT_DISABLED=1 gh api --hostname github.com -H 'Accept: application/vnd.github+json' "repos/$REPO/$1" \
+    > "$2" 2>/dev/null </dev/null &
+  call=$!
+  ( sleep "$GH_TIME_LIMIT"; kill "$call" ) >/dev/null 2>&1 </dev/null &
+  limit=$!
+  wait "$call" 2>/dev/null || status=$?
+  kill "$limit" 2>/dev/null || true
+  wait "$limit" 2>/dev/null || true
+  return "$status"
+}
+
 # Saves one API answer of this repository to a file and prints ok, rate-limited or unreachable.
 github_get() {
   local status
+  # A signed-in gh on a laptop is not held to the anonymous limit of 60 calls an hour per address (#895). gh keeps its
+  # own token. Any failure, such as not signed in, falls through to the anonymous call.
+  if [ "$GITHUB_THROUGH_GH" = 1 ] && command -v gh >/dev/null 2>&1 && gh_get "$1" "$2"; then
+    echo ok
+    return 0
+  fi
   # No -L: a redirect is not an answer about this repository.
   status=$(curl -sS --proto '=https' --max-time 20 --max-filesize 5000000 -o "$2" -w '%{http_code}' \
     -H 'User-Agent: coversaath-auto-deploy' -H 'Accept: application/vnd.github+json' -H 'Cache-Control: no-cache' \
@@ -383,7 +547,7 @@ github_get() {
 }
 
 # Asks GitHub for the CI result of one commit. Always prints one word and returns 0:
-# green | red | pending | none | invalid | unproven | rate-limited | unreachable. Anything but green means "do not
+# green | red | cancelled | pending | none | invalid | unproven | rate-limited | unreachable. Anything but green means "do not
 # deploy". The body is a subshell so that its clean-up trap cannot replace the caller's EXIT trap.
 ci_state() (
   sha=$1
@@ -441,6 +605,8 @@ do_rollback() {
   fi
   run docker tag "$IMAGE:$1" "$IMAGE:latest"
   record_deployed_sha
+  # As soon as `latest` has moved, so the log is also right when the start or smoke test below fails.
+  ( record_rollback "$target" ) || echo "Could not record the rollback in $RELEASES_LOG." >&2
   do_start
   do_smoke
   run rm -f "$MARKER"

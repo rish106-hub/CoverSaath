@@ -13,6 +13,9 @@ REPO_URL=https://github.com/$REPO.git
 KILL_SWITCH=${KILL_SWITCH:-/etc/coversaath/auto-deploy.off}
 GIT_DIR_PATH=${GIT_DIR_PATH:-$APP_DIR/repo.git}
 MIGRATIONS=src/backend/database/postgres/migrations/
+# How many times a run asks again, a minute apart, while CI has not finished.
+CI_WAITS_LEFT=${CI_WAITS_LEFT:-15}
+[[ $CI_WAITS_LEFT =~ ^[0-9]{1,2}$ ]] || CI_WAITS_LEFT=0
 
 say() {
   echo "auto-deploy: $1"
@@ -50,7 +53,9 @@ require_unchanged() {
 
 # Fails when the new source cannot be laid out; production is untouched at that point.
 unpack_source() {
-  mkdir -m 755 "$1" && repo_git archive "$2" | tar -xf - -C "$1"
+  mkdir -m 755 "$1" && repo_git archive "$2" | tar -xf - -C "$1" || return 1
+  # Only the release notes need it, so a failure here does not stop the deploy.
+  repo_git "${RELEASE_LOG_ARGS[@]}" "$2" > "$1/$RELEASE_COMMITS" || true
 }
 
 record_failure() {
@@ -127,6 +132,19 @@ main() {
     green) ;;
     rate-limited) stop "GitHub rate limit, not yet" ;;
     unreachable) stop "CI state unknown, not yet" ;;
+    pending | none | cancelled)
+      # The timer fires only twice a day, so a merge from a few minutes earlier would otherwise wait for the next one.
+      if ! is_dry_run && [ "$((10#$CI_WAITS_LEFT))" -gt 0 ]; then
+        say "CI $state for $short, asking again in 60 s ($CI_WAITS_LEFT left)"
+        # The lock is released so a manual deploy can run during the wait. The whole script then starts again, so the
+        # kill switch, lock, marker and tip of main are all checked afresh.
+        exec 9>&-
+        unset DEPLOY_LOCK_HELD
+        sleep 60
+        exec env CI_WAITS_LEFT="$((10#$CI_WAITS_LEFT - 1))" bash "$here/auto-deploy.sh"
+      fi
+      stop "CI $state for $short, not yet"
+      ;;
     *) stop "CI $state for $short, not yet" ;;
   esac
 

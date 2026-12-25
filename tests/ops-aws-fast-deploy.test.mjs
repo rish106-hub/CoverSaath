@@ -64,15 +64,8 @@ case "$*" in
 esac
 `;
 
-// Answers the CI question for whatever commit the URL names. Logged apart from calls.log, so ssh order rows stay exact.
-const CURL_STUB = `#!/bin/bash
-url="" out=""
-while [ "$#" -gt 0 ]; do
-  case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac
-  shift
-done
-printf '%s\\n' "$url" >> "$STUB_LOG.curl"
-[ -z "\${STUB_CURL_EXIT:-}" ] || exit "$STUB_CURL_EXIT"
+// The synthetic CI answer for whatever commit the question names, written to $out. Shared by the curl and gh stubs.
+const CI_ANSWER = `answer_ci() {
 # The job list is asked by run id, so the commit of the runs question is kept for it.
 case "$url" in
   */jobs*)
@@ -81,8 +74,7 @@ case "$url" in
     [ -n "\${STUB_NO_SHARDS:-}" ] || jobs="$jobs"',{"name":"tests (1/1)","head_sha":"'$sha'","conclusion":"success"}'
     count=2; [ -z "\${STUB_NO_SHARDS:-}" ] || count=1
     printf '{"total_count":%s,"jobs":[%s]}' "$count" "$jobs" > "$out"
-    printf '200'
-    exit 0 ;;
+    return 0 ;;
 esac
 sha="\${url#*head_sha=}"; sha="\${sha%%&*}"
 printf '%s' "$sha" > "$STUB_LOG.sha"
@@ -96,7 +88,30 @@ case "\${STUB_CI:-green}" in
   none) runs="" ;;
 esac
 printf '{"workflow_runs":[%s]}' "$runs" > "$out"
-printf '%s' "\${STUB_CI_STATUS:-200}"
+}
+`;
+
+// Answers the CI question over curl. Logged apart from calls.log, so ssh order rows stay exact.
+const CURL_STUB = `#!/bin/bash
+url="" out=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac
+  shift
+done
+printf '%s\\n' "$url" >> "$STUB_LOG.curl"
+[ -z "\${STUB_CURL_EXIT:-}" ] || exit "$STUB_CURL_EXIT"
+${CI_ANSWER}answer_ci
+case "$url" in */jobs*) printf '200' ;; *) printf '%s' "\${STUB_CI_STATUS:-200}" ;; esac
+`;
+
+// Not signed in unless STUB_GH is set, so the rows about curl stay true on a machine with a real gh.
+const GH_STUB = `#!/bin/bash
+printf '%s\\n' "$*" >> "$STUB_LOG.gh"
+[ -n "\${STUB_GH:-}" ] || exit 4
+[ "$STUB_GH" != hang ] || exec sleep 60
+for url in "$@"; do :; done
+out=/dev/stdout
+${CI_ANSWER}answer_ci
 `;
 
 // Stands in for systemd: logs its arguments and runs the command with the given settings, output appended to the log.
@@ -138,6 +153,7 @@ function makeStubs() {
   writeScript(path.join(bin, 'docker'), DOCKER_STUB);
   writeScript(path.join(bin, 'ssh'), SSH_STUB);
   writeScript(path.join(bin, 'curl'), CURL_STUB);
+  writeScript(path.join(bin, 'gh'), GH_STUB);
   writeScript(path.join(bin, 'systemd-run'), SYSTEMD_RUN_STUB);
   writeScript(path.join(bin, 'flock'), '#!/bin/bash\nexit "${STUB_FLOCK_EXIT:-0}"\n');
   writeScript(
@@ -216,11 +232,12 @@ const scannerImageOf = (box, tag) => readFileSync(path.join(box.state, 'scanner-
 const marker = (box) => path.join(box.app, 'deploy-unverified');
 const deployedShaFile = (box) => path.join(box.app, 'DEPLOYED_SHA');
 
-function makeIncoming(box, name = 'src.in-test') {
+function makeIncoming(box, name = 'src.in-test', commits = null) {
   const incoming = path.join(box.app, name);
   const ops = path.join(incoming, 'ops', 'aws');
   mkdirSync(ops, { recursive: true });
   writeFileSync(path.join(incoming, 'Dockerfile'), 'FROM scratch\n');
+  if (commits) writeFileSync(path.join(incoming, 'RELEASE_COMMITS'), commits.map(([sha, subject]) => `${sha}\t${subject}\n`).join(''));
   const { scripts, files } = hostArrays();
   for (const file of [...files, 'coversaath.service']) writeFileSync(path.join(ops, file), `${file}\n`);
   for (const script of scripts) writeScript(path.join(ops, script), '#!/bin/bash\n');
@@ -233,8 +250,8 @@ function makeIncoming(box, name = 'src.in-test') {
   return incoming;
 }
 
-async function hostDeploy(box, { extraEnv = {}, sha = NEW_SHA, name } = {}) {
-  const incoming = makeIncoming(box, name);
+async function hostDeploy(box, { extraEnv = {}, sha = NEW_SHA, name, commits } = {}) {
+  const incoming = makeIncoming(box, name, commits);
   const result = await exec('bash', [path.join(incoming, 'ops', 'aws', 'host-deploy.sh'), incoming, sha], {
     env: { ...box.env, ...extraEnv },
   });
@@ -1068,7 +1085,7 @@ test('E3 only what the host uses is sent, and a good run prints the time with th
     assert.match(lastLine(result.stdout), /^Total with upload: \d+ s$/);
     const files = shippedFiles(box);
     for (const file of ['Dockerfile', '.dockerignore', 'package.json', 'package-lock.json', 'src/a.js', 'scripts/a.mjs',
-      'docker/a.conf', 'ops/aws/host-deploy.sh']) assert.ok(files.includes(file), file);
+      'docker/a.conf', 'ops/aws/host-deploy.sh', 'RELEASE_COMMITS']) assert.ok(files.includes(file), file);
     assert.deepEqual(files.filter((file) => /^(tests|docs)\//.test(file)), []);
   } finally {
     cleanup(box);
@@ -1182,7 +1199,7 @@ test('F3 a dry run prints every host phase in order and calls neither ssh nor do
     const result = await box.deploy({ DRY_RUN: '1' });
     assert.equal(result.code, 0, result.stderr);
     assert.match(result.stdout, /^\+ git fetch --quiet origin main$/m);
-    assert.match(result.stdout, /^\+ git archive --format=tar\.gz HEAD -- Dockerfile \.dockerignore package\.json package-lock\.json src scripts docker ops\/aws \| ssh /m);
+    assert.match(result.stdout, /^\+ git archive --format=tar\.gz --add-file=RELEASE_COMMITS HEAD -- Dockerfile \.dockerignore package\.json package-lock\.json src scripts docker ops\/aws \| ssh /m);
     assert.match(result.stdout, /^\+ ssh -n .*host-deploy\.sh/m);
     assert.deepEqual([...result.stdout.matchAll(/^== (\w+)$/gm)].map((match) => match[1]), PHASES);
     assert.match(result.stdout, new RegExp(`^\\+ check that CI is green for ${box.git('rev-parse', 'HEAD')}$`, 'm'));
@@ -1249,7 +1266,7 @@ test('F6 a green commit ships after the run and job questions for its full sha',
 test('F7 anything but a green run is refused without a connection', async () => {
   const cases = [
     [{ STUB_CI: 'red' }, 'red'],
-    [{ STUB_CI: 'cancelled' }, 'red'],
+    [{ STUB_CI: 'cancelled' }, 'cancelled'],
     [{ STUB_CI: 'pending' }, 'pending'],
     [{ STUB_CI: 'none' }, 'none'],
     [{ STUB_NO_SHARDS: '1' }, 'unproven'],
@@ -1302,6 +1319,234 @@ test('F9 the exact override ships a red commit with a warning', async () => {
     cleanup(box);
   }
 });
+
+// --- release names and notes -----------------------------------------------------------------------------------------
+
+const [THIRD_SHA, FOURTH_SHA, MIDDLE_SHA] = ['c', 'd', 'e'].map((letter) => letter.repeat(40));
+// Newest first, as the shipped file is.
+const FIRST_TRAIN = [[NEW_SHA, 'add renewal reminder (#12)'], [MIDDLE_SHA, 'fix (#3) (#11)'], [FOURTH_SHA, 'tidy without a number'], [OLD_SHA, 'start (#1)']];
+const SECOND_TRAIN = [[THIRD_SHA, 'add claim checklist (#14)'], ...FIRST_TRAIN];
+const THIRD_TRAIN = [[FOURTH_SHA.replace(/d/g, 'f'), 'add premium note (#15)'], ...SECOND_TRAIN];
+const THIRD_TRAIN_SHA = THIRD_TRAIN[0][0];
+
+// The date in India, which is how releases are named.
+const today = () => new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+const releasesLog = (box) => path.join(box.app, 'releases.log');
+const readReleases = (box) => readFileSync(releasesLog(box), 'utf8');
+const headers = (box) => readReleases(box).split('\n').filter((line) => /^(release|rollback) /.test(line));
+const changeLines = (text) => text.split('\n').filter((line) => line.startsWith('  '));
+const ghCalls = (box) => (existsSync(`${box.log}.gh`) ? readFileSync(`${box.log}.gh`, 'utf8').split('\n').filter(Boolean) : []);
+const STAMP = '\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\dZ';
+
+async function withReleaseHost(body) {
+  const box = makeHost();
+  try {
+    await body(box);
+  } finally {
+    cleanup(box);
+  }
+}
+
+async function ship(box, sha, commits, extraEnv) {
+  const result = await hostDeploy(box, { sha, commits, extraEnv });
+  assert.equal(result.code, 0, result.stderr);
+  return result;
+}
+
+test('T1 a deploy records and prints a named release with its PRs, newest first', () => withReleaseHost(async (box) => {
+  const result = await ship(box, NEW_SHA, FIRST_TRAIN);
+  const expected = ['  #12 add renewal reminder', '  #11 fix (#3)', '  ddddddd tidy without a number'];
+  assert.match(headers(box)[0], new RegExp(`^release ${today()}\\.1 ${NEW_SHA} ${OLD_SHA} ${STAMP}$`));
+  assert.deepEqual(changeLines(readReleases(box)), expected);
+  assert.ok(result.stdout.includes(`Release ${today()}.1 (commit bbbbbbb), changes since aaaaaaa:\n${expected.join('\n')}\n`), result.stdout);
+  assert.equal(lastLine(result.stdout), 'Deployed bbbbbbb.');
+}));
+
+test('T2 the next deploy of the day is counted on and lists only what is new', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  const second = await ship(box, THIRD_SHA, SECOND_TRAIN);
+  assert.ok(second.stdout.includes(`Release ${today()}.2 `), second.stdout);
+  assert.deepEqual(changeLines(second.stdout), ['  #14 add claim checklist']);
+  writeFileSync(releasesLog(box), [9, 10].map((n) => `release ${today()}.${n} ${THIRD_SHA} - 2026-01-01T00:00:00Z\n`).join(''));
+  const third = await ship(box, THIRD_TRAIN_SHA, THIRD_TRAIN);
+  assert.ok(third.stdout.includes(`Release ${today()}.11 `), third.stdout);
+}));
+
+test('T3 the same commit again adds nothing to the log and says so', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  const before = readReleases(box);
+  const again = await ship(box, NEW_SHA, FIRST_TRAIN);
+  assert.equal(readReleases(box), before);
+  assert.ok(again.stdout.includes(`Release ${today()}.1 deployed again; no new release.`), again.stdout);
+}));
+
+test('T4 a failed smoke test records no release and the next one counts from the last good release', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  const before = readReleases(box);
+  const failed = await hostDeploy(box, { sha: THIRD_SHA, commits: SECOND_TRAIN, extraEnv: { STUB_SMOKE_EXIT: '1' } });
+  assert.equal(failed.code, 3);
+  assert.equal(readReleases(box), before);
+  const good = await ship(box, THIRD_TRAIN_SHA, THIRD_TRAIN);
+  assert.deepEqual(changeLines(good.stdout), ['  #15 add premium note', '  #14 add claim checklist']);
+}));
+
+test('T5 a missing or too short commit list never fails the deploy', async () => {
+  for (const commits of [undefined, [[NEW_SHA, 'only the tip (#12)']]]) {
+    await withReleaseHost(async (box) => {
+      const result = await ship(box, NEW_SHA, commits);
+      assert.ok(result.stdout.includes('  list unknown: the commits between aaaaaaa and bbbbbbb are not in the shipped history'), result.stdout);
+      assert.deepEqual(changeLines(result.stdout).filter((line) => line.includes('#12')), []);
+    });
+  }
+});
+
+test('T6 a log that cannot be written is reported and the deploy stays good', () => withReleaseHost(async (box) => {
+  mkdirSync(releasesLog(box));
+  const result = await ship(box, NEW_SHA, FIRST_TRAIN);
+  assert.ok(result.stdout.includes(`Could not record the release in ${releasesLog(box)}.`), result.stdout);
+  assert.equal(lastLine(result.stdout), 'Deployed bbbbbbb.');
+}));
+
+test('T7 a rollback names the release it returns to and the PRs it removes', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  await ship(box, THIRD_SHA, SECOND_TRAIN);
+  const back = await rollback(box);
+  assert.equal(back.code, 0, back.stderr);
+  assert.ok(back.stdout.includes(`Rolling back to release ${today()}.1 (commit bbbbbbb).\nThis removes:\n  #14 add claim checklist\n`), back.stdout);
+  assert.deepEqual(changeLines(back.stdout), ['  #14 add claim checklist']);
+  assert.match(headers(box).at(-1), new RegExp(`^rollback ${today()}\\.1 ${NEW_SHA} ${THIRD_SHA} ${STAMP}$`));
+  const next = await ship(box, THIRD_TRAIN_SHA, THIRD_TRAIN);
+  assert.deepEqual(changeLines(next.stdout), ['  #15 add premium note', '  #14 add claim checklist']);
+}));
+
+test('T7 a rollback without a release log still works', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  rmSync(releasesLog(box));
+  const back = await rollback(box);
+  assert.equal(back.code, 0, back.stderr);
+  assert.ok(back.stdout.includes('Rolling back to commit aaaaaaa, which has no recorded release.'), back.stdout);
+  assert.match(headers(box)[0], new RegExp(`^rollback unnamed ${OLD_SHA} - ${STAMP}$`));
+}));
+
+test('T8 a PR title can neither forge a header nor print a control byte', () => withReleaseHost(async (box) => {
+  const result = await ship(box, NEW_SHA, [[NEW_SHA, '\u001b[31mred\r title (#5)'], [MIDDLE_SHA, 'release 2099-01-01.1 x'], [OLD_SHA, 'start']]);
+  assert.equal(headers(box).length, 1);
+  for (const text of [result.stdout, readReleases(box)]) assert.doesNotMatch(text, /[\u0000-\u0008\u000b-\u001f\u007f]/);
+  assert.deepEqual(changeLines(readReleases(box)), ['  #5 [31mred title', '  eeeeeee release 2099-01-01.1 x']);
+}));
+
+test('T9 a dry run of deploy and rollback writes no release log', () => withReleaseHost(async (box) => {
+  const deploy = await ship(box, NEW_SHA, FIRST_TRAIN, { DRY_RUN: '1' });
+  setTag(box, 'pre-synthetic', 'old');
+  writeFileSync(path.join(box.state, 'labels', 'new'), NEW_SHA);
+  setTag(box, 'latest', 'new');
+  const back = await rollback(box, ['pre-synthetic'], { DRY_RUN: '1' });
+  assert.equal(back.code, 0, back.stderr);
+  for (const result of [deploy, back]) assert.ok(result.stdout.includes(`+ append ${releasesLog(box)}`), result.stdout);
+  assert.equal(existsSync(releasesLog(box)), false);
+}));
+
+test('T15 release notes that fail never stop a rollback', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  rmSync(releasesLog(box));
+  mkdirSync(releasesLog(box));
+  // The notes filter titles with tr, and the log is a directory, so both the announcement and the record fail.
+  writeScript(path.join(box.dir, 'bin', 'tr'), '#!/bin/bash\nexit 1\n');
+  const back = await rollback(box);
+  assert.equal(back.code, 0, back.stderr);
+  assert.equal(imageOf(box, 'latest'), 'old');
+  assert.ok(back.stderr.includes(`Could not record the rollback in ${releasesLog(box)}.`), back.stderr);
+  assert.match(back.stdout, /^Rolled back to /m);
+}));
+
+test('T16 a rollback that fails its smoke test is still in the log, so the next release lists all its changes', () => withReleaseHost(async (box) => {
+  await ship(box, NEW_SHA, FIRST_TRAIN);
+  await ship(box, THIRD_SHA, SECOND_TRAIN);
+  const back = await rollback(box, [], { STUB_SMOKE_EXIT: '1' });
+  assert.equal(back.code, 1);
+  assert.match(headers(box).at(-1), new RegExp(`^rollback ${today()}\\.1 ${NEW_SHA} ${THIRD_SHA} ${STAMP}$`));
+  const next = await ship(box, THIRD_TRAIN_SHA, THIRD_TRAIN);
+  assert.deepEqual(changeLines(next.stdout), ['  #15 add premium note', '  #14 add claim checklist']);
+}));
+
+test('T17 a deploy whose clean-up failed still prints and records its release', () => withReleaseHost(async (box) => {
+  const result = await hostDeploy(box, { sha: NEW_SHA, commits: FIRST_TRAIN, extraEnv: { STUB_FAIL_ON: 'rmi coversaath-api:next' } });
+  assert.equal(result.code, 4, result.stderr);
+  assert.ok(result.stdout.includes(`Release ${today()}.1 (commit bbbbbbb)`), result.stdout);
+  assert.equal(headers(box).length, 1);
+}));
+
+// --- CI read through gh ----------------------------------------------------------------------------------------------
+
+async function withRepo(body) {
+  const box = makeRepo();
+  try {
+    await body(box);
+  } finally {
+    cleanup(box);
+  }
+}
+
+test('T10 a signed-in gh answers both CI questions and curl is never called', () => withRepo(async (box) => {
+  const result = await box.deploy({ STUB_GH: 'ok' });
+  assert.equal(result.code, 0, result.stderr);
+  assert.deepEqual(curlCalls(box), []);
+  const asked = ghCalls(box);
+  assert.equal(asked.length, 2);
+  assert.match(asked[0], /^api --hostname github\.com -H Accept: application\/vnd\.github\+json repos\/rish106-hub\/CoverSaath\/actions\/workflows\/ci\.yml\/runs\?head_sha=/);
+  assert.match(asked[1], / repos\/rish106-hub\/CoverSaath\/actions\/runs\/1\/jobs\?/);
+}));
+
+test('T11 a failing gh falls back to curl', () => withRepo(async (box) => {
+  const result = await box.deploy();
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(ghCalls(box).length, 2);
+  assert.equal(curlCalls(box).length, 2);
+}));
+
+test('T12 a red CI read through gh is refused', () => withRepo(async (box) => {
+  const result = await box.deploy({ STUB_GH: 'ok', STUB_CI: 'red' });
+  assert.equal(result.code, 1);
+  assert.ok(result.stderr.includes(refusal('red', box.git('rev-parse', '--short', 'HEAD'))), result.stderr);
+  assert.deepEqual(calls(box), []);
+}));
+
+test('T13 the environment cannot switch the library to gh', async () => {
+  const box = makeStubs();
+  try {
+    const result = await exec('bash', ['-c', '. "$1"; ci_state "$2"', '_', path.join(OPS, 'deploy-lib.sh'), NEW_SHA],
+      { env: { ...box.env, GITHUB_THROUGH_GH: '1', STUB_GH: 'ok' } });
+    assert.equal(result.stdout, 'green\n', result.stderr);
+    assert.deepEqual(ghCalls(box), []);
+    assert.equal(curlCalls(box).length, 2);
+  } finally {
+    cleanup(box);
+  }
+});
+
+test('T14 the upload carries the commit list with HEAD first', () => withRepo(async (box) => {
+  const result = await box.deploy();
+  assert.equal(result.code, 0, result.stderr);
+  const list = execFileSync('tar', ['-xzOf', `${box.log}.archive`, 'RELEASE_COMMITS'], { encoding: 'utf8' });
+  assert.equal(list.split('\n')[0], `${box.git('rev-parse', 'HEAD')}\tsynthetic release`);
+}));
+
+test('T18 a gh that never answers is ended and curl is asked', () => withRepo(async (box) => {
+  const started = Date.now();
+  const result = await box.deploy({ STUB_GH: 'hang', GH_TIME_LIMIT: '1' });
+  assert.equal(result.code, 0, result.stderr);
+  assert.equal(ghCalls(box).length, 2);
+  assert.equal(curlCalls(box).length, 2);
+  assert.ok(Date.now() - started < 30_000);
+}));
+
+test('T19 a commit list that cannot be written does not stop the upload', () => withRepo(async (box) => {
+  const realGit = execFileSync('bash', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  writeScript(path.join(box.dir, 'bin', 'git'), `#!/bin/bash\n[ "$1" != log ] || exit 1\nexec "${realGit}" "$@"\n`);
+  const result = await box.deploy();
+  assert.equal(result.code, 0, result.stderr);
+  assert.ok(calls(box).some((call) => call.includes('host-deploy.sh')));
+}));
 
 // --- shipping list and lint ------------------------------------------------------------------------------------------
 
