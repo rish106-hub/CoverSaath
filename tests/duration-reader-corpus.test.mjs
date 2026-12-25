@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { parse, scan, valuesIn } from '../src/features/policy-facts/normalisers.js';
+import { hasUnreadDuration, parse, scan, valuesIn } from '../src/features/policy-facts/normalisers.js';
 import { extractFacts } from '../src/features/policy-facts/deterministic-extractors.js';
 
 const corpus = JSON.parse(readFileSync(new URL('./fixtures/duration-reader-corpus.json', import.meta.url), 'utf8'));
@@ -62,6 +62,29 @@ test('extractors read a waiting period printed after its exclusion code or claus
     const found = extractFacts([{ id: 'p1-b0', page: 1, blockIndexes: [0], text }]).facts.filter(fact => fact.factType === factType);
     assert.deepEqual(found.map(fact => fact.value?.days), [days], text);
   }
+});
+
+const factsOf = (factType, text) => extractFacts([{ id: 'p1-b0', page: 1, blockIndexes: [0], text }]).facts.filter(fact => fact.factType === factType);
+
+test('a phrase is reported unread when it cannot be counted, and offsets cut the printed characters', () => {
+  for (const text of ['9 months for plan A, 24/36 months for plan B', '6 months 2 years', '1201 days', '12 to 24 months']) assert.equal(hasUnreadDuration(text), true, text);
+  for (const text of ['36 months', '2 years 6 months', 'no period here', 'nil']) assert.equal(hasUnreadDuration(text), false, text);
+  assert.deepEqual(scan('duration', 'Wait: thirty\u2011six mon\u00adths only'), ['thirty\u2011six mon\u00adths']);
+});
+
+test('a cell with one readable and one unread duration gives no fact', () => {
+  const rows = [
+    ['waiting_maternity', 'Maternity Waiting Period: 9 months for plan A, 24/36 months for plan B'],
+    ['grace_period', 'Grace Period: 15 days for monthly mode, 30/60 days for other modes'],
+  ];
+  for (const [factType, text] of rows) assert.deepEqual(factsOf(factType, text), [], text);
+});
+
+test('a printed upper bound gives no waiting period in figures, words or both', () => {
+  for (const bound of ['up to 36 months', 'up to 36 (thirty six) months', 'up to thirty six months', 'maximum of twenty-four months', 'not exceeding thirty\u2011six months']) {
+    assert.deepEqual(factsOf('waiting_ped', `Pre-existing Disease Waiting Period: ${bound}`), [], bound);
+  }
+  assert.deepEqual(factsOf('waiting_ped', 'Pre-existing Disease Waiting Period: thirty six months').map(fact => fact.value.days), [1095]);
 });
 
 // Every entry point cuts its text to 4,000 characters (MAX_TEXT) before the token pass, so a longer input would only time the cut.

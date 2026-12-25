@@ -11,7 +11,9 @@
 // The output is a candidate list. Every candidate is verified against its chunk by evidence-verify.js before anything is stored.
 
 import { FACT_TYPES } from './fact-types.js';
-import { comparable, parse, parseNcbTiers, parsePaymentEvent, scan, valuesIn } from './normalisers.js';
+import {
+  INVISIBLE_CHARACTERS, NUMBER_WORDS, comparable, hasUnreadDuration, parse, parseNcbTiers, parsePaymentEvent, scan, valuesIn,
+} from './normalisers.js';
 
 export const EXTRACTION_LIMITS = Object.freeze({ maxLineChars: 500, maxLines: 4000, maxFacts: 200, maxEvidencePerFact: 4, maxChunks: 2000 });
 
@@ -69,7 +71,10 @@ const DEFINITION_LEAD = /^\s*(?:i\.?\s?e\.?|that\s+is|(?:is|are|shall\s+be)\s+(?
 // A duration cell that opens with "a/an/the ... period" restates the term ("a period up to 36 months", "the specified period of 30 days").
 const PERIOD_LEAD = /^\s*(?:a|an|the)\s+(?:[\p{L}-]+\s+){0,2}period(?![\p{L}])/iu;
 // A waiting period printed as a bound before a duration ("up to 36 months") is the regulator ceiling, not this policy's period.
-const WAITING_BOUND = /(?<![\p{L}])(?:up\s*-?\s*to|upto|max(?:imum)?|not\s+exceeding)\s*(?:of\s+)?\d{1,3}\s*(?:months?|years?|yrs?|days?)(?![\p{L}])/iu;
+// The count may be in figures, words ("thirty six") or both ("36 (thirty six)").
+const BOUND_WORD = `(?:${NUMBER_WORDS.join('|')})`;
+const BOUND_COUNT = `(?:\\d{1,3}|${BOUND_WORD}(?:[\\s\\p{Pd}\\u2212]+(?:and\\s+)?${BOUND_WORD})*)(?:\\s*[(\\[][^()\\[\\]]{0,40}[)\\]])?`;
+const WAITING_BOUND = new RegExp(`(?<![\\p{L}])(?:up\\s*-?\\s*to|upto|max(?:imum)?|not\\s+exceeding)\\s*(?:of\\s+)?${BOUND_COUNT}\\s*(?:months?|years?|yrs?|days?)(?![\\p{L}])`, 'iu');
 const MAX_LIMIT_TEXT = 60;
 const slug = text => text.toLowerCase().normalize('NFC').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);
 
@@ -190,7 +195,7 @@ function readPair({ pair, base, add }) {
       const labelMatch = spec.label.exec(labelText(split.label));
       if (!labelMatch) continue;
       const { rest } = split;
-      if ((spec.factType !== 'seller_name' && (DEFINITION_TEXT.test(rest) || DEFINITION_LEAD.test(rest))) || (FACT_TYPES[spec.factType]?.parse === 'duration' && PERIOD_LEAD.test(rest)) || (spec.factType.startsWith('waiting_') && WAITING_BOUND.test(rest))) continue;
+      if ((spec.factType !== 'seller_name' && (DEFINITION_TEXT.test(rest) || DEFINITION_LEAD.test(rest))) || (FACT_TYPES[spec.factType]?.parse === 'duration' && PERIOD_LEAD.test(rest)) || (spec.factType.startsWith('waiting_') && WAITING_BOUND.test(rest.replace(INVISIBLE_CHARACTERS, '')))) continue;
       if (spec.factType === 'ncb_table') {
         const table = parseNcbTiers(rest);
         if (table) {
@@ -220,8 +225,9 @@ function readPair({ pair, base, add }) {
         continue;
       }
       const distinct = new Map(valuesIn(kind, rest).map(value => [comparable(kind, value), value]));
-      // Exactly one distinct value on the line, or the line is ambiguous and is not read.
-      if (distinct.size === 1) add({ factType: spec.factType, scopeKey, value: [...distinct.values()][0], raw: rest, ...where });
+      // Exactly one distinct value on the line, or the line is ambiguous and is not read. A duration that could not be counted
+      // ("9 months for plan A, 24/36 months for plan B") is such a second answer too.
+      if (distinct.size === 1 && !(kind === 'duration' && hasUnreadDuration(rest))) add({ factType: spec.factType, scopeKey, value: [...distinct.values()][0], raw: rest, ...where });
     }
   }
 }

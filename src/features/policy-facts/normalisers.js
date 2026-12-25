@@ -91,9 +91,17 @@ function parseDateRange(segment) {
 // ("thirty six" read as 6). Every word of a number is accounted for, or the whole duration stays unread.
 const UNITS = 'one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
 const TENS = 'twenty thirty forty fifty sixty seventy eighty ninety'.split(' ');
+export const NUMBER_WORDS = Object.freeze([...UNITS, ...TENS]);
 const WORD_NUMBERS = new Map([...UNITS.map((word, index) => [word, index + 1]), ...TENS.map((word, index) => [word, (index + 2) * 10])]);
-const MULTIPLIERS = new Set(['hundred', 'thousand', 'half', 'quarter', 'dozen', 'lakh', 'lakhs']);
-const LONG_NUMBER_WORDS = [...WORD_NUMBERS.keys()].filter(word => word.length >= 5);
+const MULTIPLIERS = new Set(['hundred', 'hundreds', 'thousand', 'thousands', 'half', 'quarter', 'dozen', 'lac', 'lacs', 'lakh', 'lakhs', 'crore', 'crores', 'zero']);
+const LONG_NUMBER_WORDS = [...WORD_NUMBERS.keys(), ...MULTIPLIERS].filter(word => word.length >= 5);
+// Real words one edit from a number word: none of them is a misspelling.
+const REAL_WORDS = new Set(('there weight height right light might night fight sight eighth fifth sixth seventh ninth tenth thirteenth fourteenth fifteenth '
+  + 'sixteenth seventeenth eighteenth nineteenth twentieth thirtieth server sever seen').split(' '));
+// Characters a PDF puts in without printing them, and dashes that print like a hyphen.
+export const INVISIBLE_CHARACTERS = /[\u00AD\u200B-\u200D\u2060\uFEFF]/g;
+const INVISIBLE = new RegExp(INVISIBLE_CHARACTERS.source);
+const HYPHEN_LOOKALIKE = /[\u2010-\u2012\u2212]/;
 const UNIT_WORD = /^(?:years?|yrs?|months?|days?)$/;
 const GLUED_UNIT = /^(\d+)(years?|yrs?|months?|days?)$/;
 const TOKEN = /[\p{L}\p{N}_]+|[^\s\p{L}\p{N}_]/gu;
@@ -116,7 +124,7 @@ function oneEditApart(word, target) {
   if (word.slice(at + 1) === target.slice(at + 1)) return true;
   return word[at] === target[at + 1] && word[at + 1] === target[at] && word.slice(at + 2) === target.slice(at + 2);
 }
-const misspelt = word => word.length >= 5 && !WORD_NUMBERS.has(word) && LONG_NUMBER_WORDS.some(target => oneEditApart(word, target));
+const misspelt = word => word.length >= 5 && !WORD_NUMBERS.has(word) && !MULTIPLIERS.has(word) && !REAL_WORDS.has(word) && LONG_NUMBER_WORDS.some(target => oneEditApart(word, target));
 
 const isNumberWord = token => WORD_NUMBERS.has(token?.text);
 const isDigits = token => /^\d+$/.test(token?.text ?? '');
@@ -175,27 +183,44 @@ const groupEndsInNumberWord = (tokens, close) => isNumberWord(tokens[close - 1])
 
 // Policies print the exclusion code or clause number right before the wait ("Excl01 36 months"); that number names a place.
 const LETTERS_THEN_DIGITS = /^\p{L}+\p{N}+$/u;
-const REFERENCE_WORDS = new Set(['excl', 'exclusion', 'code', 'clause', 'section', 'sec', 'para', 'item', 'point', 'note', 'annexure', 'sl', 'sr']);
-// Not ":": after "note:" or "section:" the number is as likely the start of the value itself ("note: 12-24 months").
-const REFERENCE_WORD_MARKS = new Set(['.', 'no']);
+const REFERENCE_WORDS = new Set(['excl', 'exclusion', 'code', 'clause', 'section', 'sec', 'para', 'item', 'point', 'note', 'annexure', 'sl', 'sr',
+  's', 'no', 'number', 'cl', 'plan', 'option', 'benefit', 'table', 'part', 'year']);
 const AFTER_REFERENCE = new Set([...DASHES, ':', '|', ')', ',']);
 
 const isLetterCode = (tokens, at) => LETTERS_THEN_DIGITS.test(tokens[at]?.text ?? '');
 
-/** Whether the token at `at` ends a clause reference: "excl01", or a number such as "4.2" printed after a word like "section". */
+const touches = (tokens, at) => tokens[at - 1].end === tokens[at].start && tokens[at].end === tokens[at + 1].start;
+
+/** "4.2" or "c.1": the last part of a dotted number. */
+const isDotted = (tokens, at) => isDigits(tokens[at]) && tokens[at - 1]?.text === '.' && /^(?:\d+|\p{L})$/u.test(tokens[at - 2]?.text ?? '') && touches(tokens, at - 1);
+
+/** "excl-01", "covid-19": letters and digits held together by a hyphen. */
+const isDashedCode = (tokens, at) => isDigits(tokens[at]) && JOINING_DASHES.has(tokens[at - 1]?.text) && /^\p{L}+$/u.test(tokens[at - 2]?.text ?? '')
+  && !isNumberWord(tokens[at - 2]) && !isBlockerWord(tokens[at - 2]) && touches(tokens, at - 1);
+
+// Only a reference word makes a dashed code a place wherever a separator follows: in "waiting period-24 - 36 months" the 24 starts a range.
+const isDashedReference = (tokens, at) => isDashedCode(tokens, at) && REFERENCE_WORDS.has(tokens[at - 2].text);
+
+/** Whether the token at `at` ends a clause reference: a code, or a number such as "4.2" printed after a word like "section". */
 function isReference(tokens, at) {
-  if (isLetterCode(tokens, at)) return true;
+  if (isLetterCode(tokens, at) || isDashedReference(tokens, at)) return true;
   if (!isDigits(tokens[at])) return false;
   let index = at;
-  while (tokens[index - 1]?.text === '.' && isDigits(tokens[index - 2])
-    && tokens[index - 2].end === tokens[index - 1].start && tokens[index - 1].end === tokens[index].start) index -= 2;
+  while (isDotted(tokens, index)) index -= 2;
+  // A colon usually starts the value ("note: 12-24 months"); only a dotted number followed at once by the amount is surely a place.
+  const colonAllowed = index !== at && (isDigits(tokens[at + 1]) || isNumberWord(tokens[at + 1]));
   index -= 1;
-  while (REFERENCE_WORD_MARKS.has(tokens[index]?.text)) index -= 1;
-  return REFERENCE_WORDS.has(tokens[index]?.text);
+  while (tokens[index]?.text === '.' || (colonAllowed && tokens[index]?.text === ':')) index -= 1;
+  const word = tokens[index]?.text;
+  // "1 year 6 - 9 months": there "year" is the unit of the number before it, not the name of a place.
+  if (word === 'year' && isNumberish(tokens[index - 1])) return false;
+  return REFERENCE_WORDS.has(word);
 }
 
 /** Whether only separators stand between a clause reference and the amount that starts at `from`. */
 function followsReference(tokens, from) {
+  // A dotted number ("1.1 24 months") or any dashed code ("covid-19 30 days") needs no reference word when only space follows it.
+  if ((isDotted(tokens, from - 1) || isDashedCode(tokens, from - 1)) && tokens[from - 1].end < tokens[from].start) return true;
   let index = from - 1;
   // "1,095" is one number even after "clause": its comma is a thousands mark, not a separator.
   const mark = tokens[index];
@@ -214,8 +239,14 @@ function partOfLargerNumber(tokens, pairs, from) {
   if (DASHES.has(before.text) && touching && isDigits(tokens[from]) && isDigits(earlier) && earlier.end === before.start) return true;
   if (followsReference(tokens, from)) return false;
   if (endsInDigit(before) || isNumberWord(before) || isBlockerWord(before)) return true;
-  // A slash offers alternatives ("36 / 24 months"), spaced or not.
-  if (before.text === '/') return isNumberish(earlier);
+  // A dash or slash after "(thirty six)" runs on from that number just as it would without the brackets.
+  const runsOnFrom = at => isNumberish(tokens[at]) || (pairs.has(at) && groupEndsInNumberWord(tokens, at));
+  // A slash offers alternatives ("36 / 24 months"), spaced or not, unless it only closes off a code ("excl01/36 months").
+  if (before.text === '/') {
+    const afterCode = isLetterCode(tokens, from - 2) || isDashedReference(tokens, from - 2);
+    return !afterCode && runsOnFrom(from - 2);
+  }
+  if (before.text === ',' && isNumberWord(earlier) && isNumberWord(tokens[from])) return true;
   // "1. 30 days" is a list marker and a whole number; "2.5" and "1,095" are one number, so the mark must touch the amount.
   if (before.text === '.' || before.text === ',') {
     // "1, 095" is a thousands group typed with a space: no whole amount starts with a zero and has three digits.
@@ -224,7 +255,7 @@ function partOfLargerNumber(tokens, pairs, from) {
   if (DASHES.has(before.text)) {
     let index = from - 2;
     while (tokens[index] && DASHES.has(tokens[index].text)) index -= 1;
-    return isNumberish(tokens[index]);
+    return runsOnFrom(index);
   }
   // A number joined on by any of these makes a list or a range ("30 and 60 days"), of which the amount is only one end.
   const joinsList = before.text === 'and' || before.text === '&';
@@ -312,7 +343,7 @@ function durationPhrases(text) {
       phrases.push(open);
     }
     open.parts.push({ amount: found.amount, unit });
-    open.read &&= read && open.parts.length <= 3;
+    open.read &&= read;
     Object.assign(open, { unit, unitAt: index, end: tokens[index].end });
   }
   return phrases;
@@ -320,22 +351,26 @@ function durationPhrases(text) {
 
 const NIL_DURATION = /\b(?:nil|none)\b/g;
 
-function scanDuration(value) {
-  const source = bounded(value);
-  // Phrase offsets found in the lower-cased text are cut from the printed one; "İ" is the one letter that would lengthen it.
-  const lower = source.replaceAll('İ', 'i').toLowerCase();
-  const found = durationPhrases(lower).filter(phrase => phrase.read).map(phrase => [phrase.start, phrase.end]);
-  for (const match of lower.matchAll(NIL_DURATION)) found.push([match.index, match.index + match[0].length]);
-  return found.sort((left, right) => left[0] - right[0]).slice(0, MAX_SEGMENTS).map(([start, end]) => source.slice(start, end));
+/**
+ * The text as the reader sees it: lower case, look-alike dashes as "-", invisible characters dropped.
+ * `at[i]` is the printed position of its i-th character, so quotes are cut from the text exactly as printed.
+ */
+function readable(source) {
+  let text = '';
+  const at = [];
+  for (let index = 0; index < source.length; index += 1) {
+    const character = source[index];
+    if (INVISIBLE.test(character)) continue;
+    // "İ" is the one letter that grows when lower-cased, which would shift every later position.
+    text += HYPHEN_LOOKALIKE.test(character) ? '-' : character === 'İ' ? 'i' : character;
+    at.push(index);
+  }
+  return { text: text.toLowerCase(), at };
 }
 
-function parseDuration(segment) {
-  const text = bounded(segment).trim().toLowerCase();
-  if (/^(?:nil|none)$/.test(text)) return { days: 0, original: [{ amount: 0, unit: 'day' }] };
-  const phrases = durationPhrases(text);
-  if (phrases.some(phrase => !phrase.read)) return null;
-  const parts = phrases.flatMap(phrase => phrase.parts);
-  if (parts.length === 0 || parts.length > 3) return null;
+/** The days a list of printed parts comes to, or null when the parts do not make one duration. */
+function durationOf(parts) {
+  if (parts.length === 0) return null;
   // Units appear once each, largest first ("2 years 6 months"); anything else is ambiguous.
   for (let index = 1; index < parts.length; index += 1) if (UNIT_RANK[parts[index].unit] <= UNIT_RANK[parts[index - 1].unit]) return null;
   if (parts.some(part => part.amount > 1200)) return null;
@@ -344,6 +379,28 @@ function parseDuration(segment) {
   const extraDays = parts.find(part => part.unit === 'day')?.amount ?? 0;
   const days = Math.floor(months / 12) * 365 + (months % 12) * 30 + extraDays;
   return days <= 36_600 ? { days, original: parts } : null;
+}
+
+/** True when the text prints a duration that cannot be counted, so another one beside it may not be the whole answer. */
+export function hasUnreadDuration(value) {
+  if (typeof value !== 'string') return false;
+  return durationPhrases(readable(bounded(value)).text).some(phrase => !phrase.read || durationOf(phrase.parts) === null);
+}
+
+function scanDuration(value) {
+  const source = bounded(value);
+  const { text, at } = readable(source);
+  const found = durationPhrases(text).filter(phrase => phrase.read).map(phrase => [phrase.start, phrase.end]);
+  for (const match of text.matchAll(NIL_DURATION)) found.push([match.index, match.index + match[0].length]);
+  return found.sort((left, right) => left[0] - right[0]).slice(0, MAX_SEGMENTS).map(([start, end]) => source.slice(at[start], at[end - 1] + 1));
+}
+
+function parseDuration(segment) {
+  const text = readable(bounded(segment)).text.trim();
+  if (/^(?:nil|none)$/.test(text)) return { days: 0, original: [{ amount: 0, unit: 'day' }] };
+  const phrases = durationPhrases(text);
+  if (phrases.some(phrase => !phrase.read)) return null;
+  return durationOf(phrases.flatMap(phrase => phrase.parts));
 }
 
 // ---- percentages (basis points) ----
