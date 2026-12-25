@@ -175,6 +175,8 @@ function capLines(entries, labels) {
   for (const { cap, holdingId, text: quote } of entries) {
     const name = capText(cap, quote);
     const template = ['conflict', 'stated'].includes(cap.state) ? cap.state : cap.state === 'used' ? 'used' : name === null && cap.kind !== 'sub_limit' ? `${cap.kind}_unnamed` : cap.kind;
+    // With nothing to name, or an "is printed" line for a cap no document shows, the "depends" line stands alone.
+    if ((template === 'sub_limit' && name === null) || (cap.noDocument && template.endsWith('_unnamed'))) continue;
     const text = upperFirst(CAP_LINES[template].replaceAll('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL)).replace('{C}', () => name));
     if (seen.has(text)) continue;
     seen.add(text);
@@ -255,7 +257,7 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   const lines = [];
   if (amountUnknown) {
     const names = [...new Set(unknownCaps.map((item) => labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL)))];
-    lines.push({ id: 'route', text: CAP_LINES[unknownCaps.some((item) => item.cap.state === 'stated') ? 'depends_stated' : 'depends'].replace('{L}', names.join(' and ')), templateIds: ['route.depends'] }, ...capLines(unknownCaps, labels));
+    lines.push({ id: 'route', text: CAP_LINES[unknownCaps.some((item) => item.cap.state === 'stated' || item.cap.noDocument) ? 'depends_stated' : 'depends'].replace('{L}', names.join(' and ')), templateIds: ['route.depends'] }, ...capLines(unknownCaps, labels));
     lines.push({ id: 'route_aside', text: CAP_LINES.route_aside.replace('{R}', lowerFirst(routeLine(route, labels))), templateIds: [`route.${route.kind}`] });
   } else lines.push({ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] });
   // FOR LEGAL REVIEW: names the hospital the stored cashless answers are for, so the user can see which hospital the route assumed.

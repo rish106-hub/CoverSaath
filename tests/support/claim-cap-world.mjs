@@ -22,10 +22,10 @@ export const subLimit = (holding, scopeKey, amountInr, quote, extra = {}) => ({
   household: HOUSEHOLD, holding, factKey: 'sub_limit', scopeKey, value: { amountMinor: amountInr * 100 }, quote, tier: 'own_pdf', status: 'extracted_unverified', ...extra,
 });
 
-/** rows: extra stored rows. conflicts: { household?, holding, factKey, scopeKey }. onlyHolding: the patient is on this cover alone. */
+/** copayBp: one rate for both covers, or a rate per holding id. rows: extra stored rows. conflicts: { household?, holding, factKey, scopeKey }. onlyHolding: the patient is on this cover alone. */
 export async function askWorld({ rows = [], conflicts = [], message, deductible = 0, copayBp = 0, onlyHolding = null, adultId = ADULT }) {
   const holdings = [['h-group', 'group_health'], ['h-retail', 'retail_health']];
-  const stored = [...holdings.flatMap(([holding]) => plainRows(deductible, copayBp).map(([factKey, value, quote]) => ({ household: HOUSEHOLD, holding, factKey, scopeKey: '', value, quote, tier: 'own_pdf', status: 'extracted_unverified' }))), ...rows]
+  const stored = [...holdings.flatMap(([holding]) => plainRows(deductible, typeof copayBp === 'number' ? copayBp : copayBp[holding]).map(([factKey, value, quote]) => ({ household: HOUSEHOLD, holding, factKey, scopeKey: '', value, quote, tier: 'own_pdf', status: 'extracted_unverified' }))), ...rows]
     .map((row, index) => ({ id: `row-${index}`, alternatives: [], resolvesFactIds: [], reference: row.tier === 'ida_wording' ? { quote: row.quote } : null, policyFactId: `pf-${index}`, ...row }));
   const reads = [];
   const memoryOf = ({ householdId, holdingId }) => stored.filter((row) => row.household === householdId && row.holding === holdingId);

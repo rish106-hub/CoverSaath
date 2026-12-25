@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { askWorld, subLimit, HOUSEHOLD } from './support/claim-cap-world.mjs';
+import { buildClaimRouteCard } from '../src/features/insurance-rules/claim-route-card.js';
 
 // A read room rent cap or treatment sub-limit in the claim estimate, through the real claim-input service, port, engine and card. An amount above a
 // printed cap misleads a person about real money, so any cap that is not plain rupees for exactly this treatment takes the amount away.
@@ -76,9 +77,14 @@ test('must stay byte-equal: no cap, no-cap words, an unread cell, a zero, and a 
   for (const [name, rows] of [
     ...['At Actuals', 'No limit', 'No sub-limit', 'Up to sum insured', 'Any room', 'Nil', 'NA', 'Not applicable', '-'].map((text) => [text, unscoped('room_rent_text', { text }, `Room rent: ${text}`)]),
     ['zero', both('cataract', 0, 'Cataract sub-limit: Nil')], ['hernia', both('hernia', 40000, 'Hernia limit: Rs 40,000')], ['hernia per side', both('hernia', 40000, 'Hernia: Rs 40,000 per side')],
-    ['unquoted insurer reading', both('cataract', 40000, null, { tier: 'ida_wording' })],
     ['ICU no-cap words', unscoped('icu_limit_text', { text: 'At actuals' }, 'ICU: At actuals')],
   ]) assert.equal((await ask(rows)).text, plain.text, name);
+});
+
+test('an insurer reading with no quote takes the amount away', async () => {
+  const out = await ask(both('cataract', 40000, null, { tier: 'ida_wording' }));
+  noAmount(out, 'unquoted insurer reading');
+  assert.equal(/null|two different readings|Treatment limit on|40,000/.test(out.text), false, out.text);
 });
 
 test('a plain limit above the bill cuts nothing, and only the unread line goes', async () => {
@@ -143,9 +149,10 @@ test('finding 1: a limit stored under another treatment still counts when its li
     ['hernia', 'Hernia, cataract: Rs 40,000'], ['hernia', 'Cataract: Rs 40,000'], ['hernia', 'Cataract, hernia, piles: Rs 40,000 each'], ['cataract', 'Cataract / hernia / hydrocele: Rs 40,000', 'Asha needs hernia surgery, the bill is Rs 1,00,000'],
     ['cataract', 'Cataract, knee: Rs 40,000', 'Asha needs a knee replacement, the bill is Rs 3,00,000'], ['renal', 'Kidney and heart ailments: Rs 40,000', 'Asha needs a heart bypass, the bill is Rs 4,00,000'],
   ]) noAmount(await ask(both(scope, 40000, quote), { message }), quote);
-  for (const [scope, quote] of [['hernia', 'Hernia: Rs 40,000'], ['hernia', 'Hernia, piles, hydrocele: Rs 40,000 each'], ['knee_replacement', 'Knee replacement: Rs 40,000']]) {
+  for (const [scope, quote] of [['hernia', 'Hernia: Rs 40,000'], ['knee_replacement', 'Knee replacement: Rs 40,000']]) {
     assert.equal((await ask(both(scope, 40000, quote))).text, plain.text, quote);
   }
+  noAmount(await ask(both('hernia', 40000, 'Hernia, piles, hydrocele: Rs 40,000 each')), 'a list with words the vocabulary does not know');
 });
 
 test('finding 2: a whole no-cap cell changes nothing, and one extra word makes it a cap', async () => {
@@ -234,6 +241,11 @@ test('the real chat service releases the lowered card and the Depends card uncha
     ['lowered', both('cataract', 40000, 'Cataract limit: Rs 40,000')], ['per eye', both('cataract', 40000, 'Cataract: Rs 40,000 per eye')], ['no quote', both('cataract', 40000, null)],
     ['room money', unscoped('room_rent_limit', { amountMinor: 500000 }, 'Room rent: Rs 5,000')], ['room percent', unscoped('room_rent_text', { text: '1% of sum insured per day' }, 'Room rent: 1% of sum insured per day')],
     ['ICU', unscoped('icu_limit', { amountMinor: 1000000 }, 'ICU charges: Rs 10,000 per day')], ['ICU, no quote', unscoped('icu_limit_text', { text: '2% of SI' }, null)],
+    ['unproven insurer value', both('cataract', 50000, 'Rs.50 k per eye', { tier: 'ida_wording' })],
+    ['footnote star', unscoped('room_rent_text', { text: 'Covered*' }, 'Room rent: Covered*')], ['footnote digit', unscoped('room_rent_text', { text: 'No\u00b9' }, 'Room rent: No\u00b9')],
+    ['footnote digit, no quote', unscoped('room_rent_text', { text: 'No\u00b9' }, null)],
+    ['owner sub-limit', both('cataract', 40000, null, { tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'conflict_resolution' })],
+    ['owner room limit', unscoped('room_rent_limit', { amountMinor: 500000 }, null, { tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'conflict_resolution' })],
     ['room type', unscoped('room_category', { value: 'single_private' }, 'Room category: single private')], ['room percent, no quote', unscoped('room_rent_text', { text: '1% of sum insured per day' }, null)],
   ]) {
     const out = await ask(rows);
@@ -243,4 +255,142 @@ test('the real chat service releases the lowered card and the Depends card uncha
     assert.equal(answer.answer, out.text, name);
     assert.equal(answer.card.verdict, 'unknown', name);
   }
+});
+
+const BILL_74 = 'Asha needs cataract surgery, the bill is Rs 74,000';
+const HERNIA = 'Asha needs hernia surgery, the bill is Rs 1,00,000';
+const BYPASS = 'Asha needs a heart bypass, the bill is Rs 4,00,000';
+const ANGIOPLASTY = 'Asha needs an angioplasty, the bill is Rs 3,00,000';
+const asMain = async (rows, message, name) => assert.equal((await ask(rows, { message })).text, (await ask([], { message })).text, name);
+const disputes = (scope, quote, other) => [
+  ['open conflict', both(scope, 30000, quote), { conflicts: COVERS.map((holding) => ({ holding, factKey: 'sub_limit', scopeKey: scope })) }],
+  ['conflicting status', both(scope, 30000, quote, { status: 'conflicting', value: null }), {}],
+  ['two unverified rows that disagree', [...both(scope, 30000, quote), ...both(scope, 25000, other)], {}],
+];
+
+test('a disputed list line still counts for every treatment it names', async () => {
+  for (const [form, rows, extra] of disputes('hernia', 'Hernia, cataract: Rs 30,000', 'Hernia, cataract: Rs 25,000')) {
+    const out = await ask(rows, { message: BILL_74, ...extra });
+    noAmount(out, form);
+    // The store holds one current row per holding, key, scope and tier (household_memory_facts_current_slot, migration 049), so two own-schedule
+    // rows cannot both be current. The resolver keeps the later one, which is not a dispute to it, so that form may name the later line.
+    if (form !== 'two unverified rows that disagree') assert.equal(/30,000|25,000/.test(out.text), false, `${form}: the disputed line is never printed`);
+  }
+  for (const [form, rows, extra] of disputes('hernia', 'Hernia: Rs 30,000', 'Hernia: Rs 25,000')) {
+    assert.equal((await ask(rows, { message: BILL_74, ...extra })).text, (await ask([], { message: BILL_74 })).text, form);
+  }
+});
+
+test('a choice that no longer covers a list line leaves no amount for a treatment the line names', async () => {
+  const older = { tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'conflict_resolution', resolvesFactIds: ['an-older-row'] };
+  const out = await ask([...both('hernia', 30000, 'Hernia, cataract: Rs 30,000'), ...both('hernia', 25000, null, older)], { message: BILL_74 });
+  noAmount(out, 'disputed list line');
+  assert.equal(/30,000|25,000/.test(out.text), false, out.text);
+});
+
+test('a list with an item the vocabulary does not know may cover the asked treatment', async () => {
+  for (const [scope, amount, quote, message] of [
+    ['cancer', 120000, 'Cancer, CABG: Rs 1,20,000', BYPASS], ['hernia', 30000, 'Hernia, eye surgery: Rs 30,000', CATARACT], ['hernia', 90000, 'Hernia / PTCA: Rs 90,000', ANGIOPLASTY],
+  ]) noAmount(await ask(both(scope, amount, quote), { message }), quote);
+  await asMain(both('hernia', 40000, 'Hernia, dialysis: Rs 40,000'), CATARACT, 'every item is a known other treatment');
+  await asMain(both('hernia', 40000, 'Hernia: Rs 40,000'), CATARACT, 'one item');
+  await asMain(both('cataract', 40000, 'Cataract per eye: Rs 40,000'), HERNIA, 'one item with a condition');
+});
+
+test('an insurer reading whose quote does not hold the value takes the amount away, and is never printed', async () => {
+  const rows = both('cataract', 50000, 'a) For Basic SI 5L- <10L- Rs.50 k per eye', { tier: 'ida_wording' });
+  const out = await ask(rows, { message: CATARACT });
+  noAmount(out, 'unproven value');
+  assert.equal(/null|two different readings|Treatment limit on|50,000|Rs\.50/.test(out.text), false, out.text);
+  await asMain(rows, HERNIA, 'another treatment');
+});
+
+test('a room cell with a footnote mark is never "no cap"', async () => {
+  const cell = (factKey, text) => unscoped(factKey, { text }, `Room rent: ${text}`);
+  for (const factKey of ['room_rent_text', 'room_category']) {
+    for (const text of ['Covered*', 'No**', 'Yes#', 'Any room\u2020', 'Any room\u2021', 'No\u00a7', 'No\u00b9']) noAmount(await ask(cell(factKey, text)), `${factKey} ${text}`);
+    for (const text of ['Covered', 'No', '-', 'Any room']) assert.equal((await ask(cell(factKey, text))).text, plain.text, `${factKey} ${text}`);
+  }
+});
+
+test('every name of an intensive care unit counts as an ICU stay', async () => {
+  const rows = unscoped('icu_limit', { amountMinor: 1000000 }, 'ICU charges: Rs 10,000');
+  for (const unit of ['ICCU', 'NICU', 'PICU', 'CCU', 'critical care', 'coronary care unit']) {
+    noAmount(await ask(rows, { message: `Asha had a stroke and is in ${unit}, the bill is Rs 90,000` }), unit);
+  }
+  const ward = await ask(rows, { message: 'Asha had a stroke and is in hospital, the bill is Rs 90,000' });
+  assert.ok(ward.amounts.length > 0, ward.text);
+  assert.equal(ward.text.split('\n').filter((line) => line.includes('ICU limit')).length, 1, ward.text);
+});
+
+test('"printed for" is said only when a document row stands behind the cap', async () => {
+  const chosen = { tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'conflict_resolution' };
+  for (const [name, rows] of [
+    ['scoped sub-limit', both('cataract', 40000, null, chosen)],
+    ['room rupees', unscoped('room_rent_limit', { amountMinor: 500000 }, null, chosen)],
+    ['room words', unscoped('room_rent_text', { text: 'Single private room, one per admission, general category hospitals only' }, null, chosen)],
+  ]) {
+    const out = await ask(rows);
+    noAmount(out, name);
+    assert.ok(out.text.startsWith('It depends on a limit on your group cover,'), `${name}: ${out.text}`);
+    assert.equal(/printed/.test(out.text), false, `${name}: ${out.text}`);
+  }
+  // The owner settled two readings: the rows the choice cites are the document behind it.
+  const read = both('cataract', 40000, 'Cataract limit: Rs 40,000');
+  const backed = await ask([...read, ...both('cataract', 60000, null, { ...chosen, resolvesFactIds: COVERS.map((_, index) => `row-${12 + index}`) })]);
+  noAmount(backed, 'a document row behind the choice');
+  assert.ok(backed.text.startsWith('It depends on a limit printed for your group cover,'), backed.text);
+});
+
+test('a card with no safe amount drops the reasons that rest on amounts', async () => {
+  const reasons = (out) => out.lines.flatMap((line) => line.templateIds).filter((id) => /^reason\.(BALANCE_ON_OTHER|PRIORITY_MONEY|DEFAULT_PRIORITY_MONEY)$/.test(id));
+  assert.ok(reasons(plain).length > 0, 'the amount reason is shown while the amount is known');
+  const out = await ask(unscoped('room_rent_limit', { amountMinor: 500000 }, 'Room rent: Rs 5,000'));
+  assert.ok(out.result.reasons.some((reason) => /BALANCE_ON_OTHER|PRIORITY_MONEY/.test(reason.code)), 'the engine still returns the reason');
+  assert.deepEqual(reasons(out), []);
+});
+
+test('the "within it" line is left out when the cover pays more than the cap', async () => {
+  const out = await ask(both('cataract', 40000, 'Cataract limit: Rs 40,000'));
+  // The engine cannot pay above an applied cap, so the card is handed a cap just under what is paid: its own check is what is under test.
+  assert.ok(out.text.includes('is within it'));
+  const wording = out.loaded.wording.map((item) => (item.cap?.state === 'used' ? { ...item, cap: { ...item.cap, amountInr: 39999 } } : item));
+  const card = buildClaimRouteCard({ result: out.result, labels: out.loaded.labels, wording, exclusionsRead: out.loaded.exclusionsRead });
+  assert.ok(card.lines.some((line) => line.id === 'money'), 'the amounts are still shown');
+  assert.equal(card.lines.some((line) => line.text.includes('is within it')), false);
+});
+
+test('a disputed room cell takes the amount away even when the stored cell names no cap', async () => {
+  for (const factKey of ['room_rent_text', 'room_category']) {
+    const rows = unscoped(factKey, { text: 'At actuals' }, 'Room rent: At actuals');
+    assert.equal((await ask(rows)).text, plain.text, factKey);
+    noAmount(await ask(rows, { conflicts: COVERS.map((holding) => ({ holding, factKey, scopeKey: '' })) }), `${factKey}: open conflict`);
+  }
+});
+
+test('a question naming two treatments of a category does not take the limit of one', async () => {
+  const message = 'Asha needs a bypass and angioplasty, the bill is Rs 4,00,000';
+  for (const [scope, quote] of [['angioplasty', 'Angioplasty limit: Rs 1,00,000'], ['bypass', 'Bypass limit: Rs 1,00,000']]) noAmount(await ask(both(scope, 100000, quote), { message }), quote);
+});
+
+test('a co-pay share is never worked out on a cover whose amount is unknown', async () => {
+  const room = { ...subLimit('h-group', '', 1, 'Room rent: Rs 5,000'), factKey: 'room_rent_limit', value: { amountMinor: 500000 } };
+  const out = await ask([room], { copayBp: { 'h-group': 2000, 'h-retail': 0 } });
+  assert.deepEqual(out.result.route.coverIds, ['h-retail']);
+  assert.ok(out.result.reasons.some((reason) => reason.code === 'COPAY_COST' && reason.refs.includes('covers.h-group.copayPct')), 'the co-pay of the other cover is weighed');
+  assert.equal('copayInr' in out.result.showValues, false, JSON.stringify(out.result.showValues));
+});
+
+test('an unverified own reading that an earlier choice does not cover is reported as two readings', async () => {
+  const older = { tier: 'user_declaration', status: 'user_confirmed', captureMethod: 'conflict_resolution', resolvesFactIds: ['an-older-row'] };
+  const out = await ask([...both('cataract', 40000, 'Cataract limit: Rs 40,000'), ...both('cataract', 60000, null, older)]);
+  noAmount(out, 'new reading after a choice');
+  assert.ok(out.text.includes('Your documents show two different readings of a limit on'), out.text);
+});
+
+test('a plain limit read for this treatment is not also called unread', async () => {
+  const out = await ask(both('cataract', 40000, 'Cataract limit: Rs 40,000'), { deductible: 10000 });
+  noAmount(out, 'a limit next to a deductible');
+  assert.equal(out.loaded.wording.some((item) => item.unread === 'sub_limit'), false);
+  assert.equal(plain.loaded.wording.some((item) => item.unread === 'sub_limit'), true, 'the marker is there when nothing was read');
 });

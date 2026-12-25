@@ -117,7 +117,6 @@ export function createClaimInputsService({
       .map(fact => ({ factKey: fact.factKey, status: fact.status, sourceTier: fact.sourceTier, value: fact.value, quote: places.get(fact.sourceIds?.[0])?.quote ?? null }));
   }
 
-  // A treatment limit the owner only stated, with no document row that resolves, removes the amount too: it proves neither a cap nor its absence.
   // The treatment sub-limits of one holding. They are stored under a scope key, which the shared fact resolver drops, so they are resolved here one scope
   // at a time with the same status and quote filters. They leave in their own field: no other caller of the facts sees them. A dispute keeps its scope
   // but no value, so the estimate loses its amount instead of using one side.
@@ -135,15 +134,24 @@ export function createClaimInputsService({
       const entry = { factKey: 'sub_limit', scopeKey, holdingId };
       const [fact] = resolvedConfirmedFacts(scopeRows.map(row => ({ ...row, scopeKey: '' })), { includeUnverified: true });
       const stated = scopeRows.some(row => row.tier === 'user_declaration' && row.status === 'user_confirmed');
+      // A treatment limit the owner only stated, with no document row that resolves, removes the amount too: it proves neither a cap nor its absence.
       const statedOnly = { ...entry, status: 'stated', sourceTier: 'user_declaration', value: null, quote: null, documentId: null, page: null };
+      // The joined quotes only show which treatments the line names (a list line is stored under one of them); a dispute never prints them.
+      const disputedEntry = () => ({ ...entry, status: 'conflicting', sourceTier: null, value: null, quote: scopeRows.map(row => places.get(row.id)?.quote).filter(Boolean).join(' ') || null, documentId: null, page: null });
       // The unscoped slot already reaches the card through the shared resolver; only a limit it drops is added here.
       if (scopeKey === '') { if (!fact && stated && !scopeRows.some(row => row.tier !== 'user_declaration' && row.status !== 'unknown')) out.push(statedOnly); continue; }
-      if (disputed.has(scopeKey) || (!fact && scopeRows.some(row => row.status === 'conflicting' || (row.tier === 'own_pdf' && row.status === 'extracted_unverified')))) { out.push({ ...entry, status: 'conflicting', sourceTier: null, value: null, quote: null, documentId: null, page: null }); continue; }
+      if (disputed.has(scopeKey) || (!fact && scopeRows.some(row => row.status === 'conflicting' || (row.tier === 'own_pdf' && row.status === 'extracted_unverified')))) { out.push(disputedEntry()); continue; }
       if (!fact || !USABLE_FACT_STATUSES.has(fact.status)) { if (stated) out.push(statedOnly); continue; }
       const place = places.get(fact.sourceIds[0]);
       const quote = place?.quote ?? null;
-      if (fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified' && (!quote || !quoteHoldsValue('money', fact.value, quote))) { if (stated) out.push(statedOnly); continue; }
-      out.push({ ...entry, status: fact.status, sourceTier: fact.sourceTier, value: fact.value, quote, documentId: place?.documentId ?? null, page: place?.page ?? null });
+      if (fact.sourceTier === 'ida_wording' && fact.status === 'extracted_unverified' && (!quote || !quoteHoldsValue('money', fact.value, quote))) {
+        // Insurer wording that does not show its own value may still name a limit on this treatment, so it is kept without a number.
+        if (stated) out.push(statedOnly);
+        out.push({ ...disputedEntry(), reason: 'unproven' });
+        continue;
+      }
+      // An owner's choice carries the rows it rests on, so the card can tell whether a document stands behind it.
+      out.push({ ...entry, status: fact.status, sourceTier: fact.sourceTier, value: fact.value, quote, documentId: place?.documentId ?? null, page: place?.page ?? null, ...(fact.sourceTier === 'user_declaration' && { sourceIds: fact.sourceIds }) });
     }
     return out;
   }

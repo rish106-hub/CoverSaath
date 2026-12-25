@@ -21,9 +21,11 @@ const NO_CAP_CELLS = new Set([
 // Only case, dots, hyphens and spacing are folded. WHY not all punctuation: "No limit*" points to a footnote.
 const cellOf = (text) => String(text ?? '').normalize('NFKC').toLowerCase().replace(/\./g, '').replace(/[-_\s]+/g, ' ').replace(/\bupto\b/g, 'up to').trim();
 const namesNoCap = (text) => UNREAD_ROOM_TEXT.has(normalise(text)) || NO_CAP_CELLS.has(cellOf(text));
+// A footnote mark says the cell is qualified elsewhere. Tested on the raw cell: NFKC turns a superscript digit into an ordinary one.
+const FOOTNOTED = /[*†‡#§]|[¹²³⁰⁴-⁹]\s*\.?\s*$/;
 
 // The question is about an ICU stay. Dots are dropped first, so "I.C.U." counts.
-const ICU_ASKED = /(?<![\p{L}\p{N}])(?:icu|intensive\s+care|critical\s+care\s+unit)(?![\p{L}\p{N}])/iu;
+const ICU_ASKED = /(?<![\p{L}\p{N}])(?:icu|iccu|nicu|picu|ccu|intensive\s+care|critical\s+care|coronary\s+care\s+unit)(?![\p{L}\p{N}])/iu;
 export const asksAboutIcu = (message) => ICU_ASKED.test(String(message ?? '').normalize('NFKC').replace(/\./g, '').replace(/-/g, ' '));
 
 // Words that stand for a whole treatment category, so a limit on them applies to every treatment of the category.
@@ -70,6 +72,12 @@ function namesCategory(quote, category, vocabulary) {
   return line.split(/[^\p{L}\p{N}]+/u).some((word) => words.includes(word));
 }
 
+// A line listing several items, one of them unknown to the vocabulary ("Hernia, eye surgery"), may cover the asked treatment under that name.
+function hasUnknownListItem(quote, asked, vocabulary) {
+  const items = plain(quote).split(/(?:rs\.?|inr|₹)\s*\d/)[0].split(/[,;|/+&:]|\band\b/).map((item) => item.replace(/\b(?:sub-?\s?)?limit\b|[-–—]/g, '').trim()).filter(Boolean);
+  return items.length > 1 && items.some((item) => relationTo(asked, treatmentOf(item, vocabulary)) !== 'other');
+}
+
 // The whole quote must be "<treatment> [limit]: Rs <amount>". WHY the whole quote: "per eye", "10% of sum insured, maximum" and "after two years"
 // each change what is paid, and a list of such words is never complete.
 const PLAIN_RUPEES = /^(?:sub-?\s?limit (?:for|on) )?(.*?)\s*(?:sub-?\s?limit|limit|cap)?\s*[:|=–—-]?\s*(?:up ?to\s+)?(?:rs\.?|inr|₹)\s*(\d[\d,]*)(?:\.0+)?\s*(?:\/-|only)?\s*\.?$/;
@@ -92,12 +100,16 @@ export function readCaps({ facts, scopedSubLimits, conflicts, places, holdingId,
   const disputed = (key) => (Array.isArray(conflicts) ? conflicts : []).some((conflict) => onHolding(conflict, key));
   const quoteOf = (fact) => fact.quote ?? places?.get?.(fact.sourceIds?.[0])?.quote;
   const caps = [];
-  const unknown = (kind, fact, { amountInr = null, printed = null } = {}) => caps.push({ kind, state: 'unknown', amountInr, printed, fact });
+  // A choice of the owner that rests on no document row has only its own id as source.
+  const ownerOnly = (fact) => fact.sourceTier === 'user_declaration' && (fact.sourceIds?.length ?? 0) < 2;
+  const unknown = (kind, fact, { amountInr = null, printed = null } = {}) => caps.push({ kind, state: 'unknown', amountInr, printed, fact, ...(fact && ownerOnly(fact) && { noDocument: true }) });
   // A limit the owner stated and no document shows: no amount, and never called printed.
   const stated = (kind) => caps.push({ kind, state: 'stated', amountInr: null, printed: null, fact: null });
   const conflict = (kind) => caps.push({ kind, state: 'conflict', amountInr: null, printed: null, fact: null });
 
-  const unlessNoCap = (kind, fact, text) => { if (!namesNoCap(text)) unknown(kind, fact, { printed: String(text).normalize('NFKC').replace(/\s+/g, ' ').trim() }); };
+  const unlessNoCap = (kind, fact, text, raw = text) => {
+    if (FOOTNOTED.test(String(raw ?? '')) || !namesNoCap(text)) unknown(kind, fact, { printed: String(text).normalize('NFKC').replace(/\s+/g, ' ').trim() });
+  };
 
   // ---- room rent: the route never knows the room charge or the days, and a room above the cap can cut the whole bill, so no number is safe ----
   for (const fact of held('room_rent_limit')) {
@@ -110,14 +122,12 @@ export function readCaps({ facts, scopedSubLimits, conflicts, places, holdingId,
   }
   for (const fact of held('room_category')) {
     if (fact.status === 'conflicting') conflict('room');
-    else unlessNoCap('room', fact, plain(fact.value?.value ?? fact.value?.text));
+    else unlessNoCap('room', fact, plain(fact.value?.value ?? fact.value?.text), fact.value?.value ?? fact.value?.text);
   }
   // A disputed room_rent_limit is already asked about by the inputs builder (doc_conflict).
   if (disputed('room_rent_text') || disputed('room_category')) conflict('room');
 
   // ---- ICU: it cuts the payout only if an ICU is used, so it is named and the amount stays, unless the question is about an ICU stay ----
-  // A choice of the owner that rests on no document row has only its own id as source.
-  const ownerOnly = (fact) => fact.sourceTier === 'user_declaration' && (fact.sourceIds?.length ?? 0) < 2;
   const icuRead = [
     ...held('icu_limit').filter((fact) => fact.status === 'conflicting' || rupeesOf(fact.value) !== null),
     ...held('icu_limit_text').filter((fact) => fact.status === 'conflicting' || !namesNoCap(fact.value?.text ?? '')),
@@ -138,8 +148,10 @@ export function readCaps({ facts, scopedSubLimits, conflicts, places, holdingId,
     const scoped = plain(fact.scopeKey) !== '';
     const byScope = scoped ? relationTo(asked, treatmentOf(fact.scopeKey, vocabulary)) : null;
     // WHY the quote too: "Hernia, cataract: Rs 40,000" may be stored under hernia only.
-    if (byScope === 'other' && !namesCategory(quoteOf(fact), category, vocabulary)) continue;
+    if (byScope === 'other' && !namesCategory(quoteOf(fact), category, vocabulary) && !hasUnknownListItem(quoteOf(fact), asked, vocabulary)) continue;
     if (fact.status === 'stated') { stated('sub_limit'); continue; }
+    // An insurer reading its own quote does not show: a limit may exist, but there is nothing to print and no second reading to report.
+    if (fact.reason === 'unproven') { unknown('sub_limit', null); continue; }
     if (fact.status === 'conflicting') { conflict('sub_limit'); continue; }
     const amountInr = rupeesOf(fact.value);
     if (amountInr === null) continue;
