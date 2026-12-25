@@ -2,6 +2,7 @@ import { holdingsEnabled } from './holdings-flag.js';
 import { createIntakeQuestionsService } from './intake-questions-service.js';
 import { createClaimQuestionsService } from './claim-questions-service.js';
 import { createClaimInputsService } from './claim-inputs-service.js';
+import { createPackMatchedReviewedTerms } from './pack-matched-reviewed-terms.js';
 import { createClaimRoutePort } from './claim-route-port.js';
 import { JobQueueRepository, ErasureRepository, AppEventRepository, RuntimeLimitsRepository, AuthIdentityRepository, AuthRepository, AuthTokenRepository, AuditRepository, CaseRepository, ConsentRepository, CoverageParameterRepository, DocumentRepository, ClauseRepository, CatalogueReviewRepository, CuratedProductRepository, HouseholdRepository, HouseholdAppRepository, UserDataRepository, SyncRepository, ProfileAnswerRepository, PolicyProfileRepository, PolicyFactsRepository, OcrRepository, PolicyStructuringRepository, WorkflowRepository, PersonRecordRepository, HoldingProductRepository, ReferenceCacheRepository, PolicyHoldingRepository, MemoryFactRepository, DeclarationRepository, PremiumRepository, ProviderCallRepository, MemoryChunkRepository, ChatRepository, FssHandoffRepository, ReviewedTermsRepository } from '../repositories/index.js';
 import { createChatModelGateway, createHouseholdDayBudget } from '../../features/ai-analysis/index.js';
@@ -250,7 +251,7 @@ export function createBackendServices(database, options = {}) {
   const documents = new DocumentRepository(database, { ...shared, coverageParameters, consents, restoreLedger });
   const sourceView = createSourceViewResolver({ ocr, consents, documents, holdingPipelineRepository, clock: options.clock ? () => options.clock() : undefined });
   // FS1 T4: the owner-reviewed insurer terms (global table) and the holding's FSS link, read by chat only when REVIEWED_TERMS_ENABLED is exactly "true".
-  const reviewedTerms = new ReviewedTermsRepository(database, { clock: options.clock });
+  const reviewedTerms = createPackMatchedReviewedTerms({ reviewedTerms: new ReviewedTermsRepository(database, { clock: options.clock }), referenceCache: referenceCacheRepository });
   const checkedTerms = createCheckedTermsLoader({ env, fssHandoffs, referenceCache: referenceCacheRepository, holdingRepository: holdingPipelineRepository, productTerms: new ProductTermRepository(database, { clock: options.clock, reviewedKeyMap: CHECKED_TERM_KEYS }) });
   const chatV1 = createChatV1Service({ sourceView, onEvent: options.onWarn, insurerWording, fssHandoff, reviewedTerms, fssLinks: fssHandoffs, policyDigests, householdMemory: { build: args => householdMemory.build(args) }, insurerContactLookup: { forHolding: args => holdingContactLookup.forHolding(args) }, holdingMemberRepository, getDeclarations: () => declarations, memoryFacts: { listCurrent: args => memoryFacts.listCurrent(args) }, chatRepository, holdingRepository: holdingPipelineRepository, chunks: memoryChunks, clauses, database, memory, providerConsent, gateway: modelGateway, loadKnownIdentifiers, env, clock: options.clock, limitStore, analytics,
     // #501/#503 R19: the claim-route card reads the owner's stored claim answers through this port; built below, after its stores (same late-binding
