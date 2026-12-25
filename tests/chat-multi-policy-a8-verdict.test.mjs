@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
-import { composePerHoldingVerdict, composePerPolicyLines, namesPolicyTag } from '../src/backend/services/chat-v1-service.js';
+import { composePerHoldingVerdict, composePerPolicyLines, composePrintedLines, namesPolicyTag, ownTopicHoldings, printedTopicsAsked, topicLineKind } from '../src/backend/services/chat-v1-service.js';
 import { isPerPolicyCoverQuestion } from '../src/features/insurance-rules/verdict-question.js';
 import { getPolicyFactKey } from '../src/contracts/policy-facts.js';
 import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
@@ -389,4 +389,107 @@ test('V33 a "from day one" ask over waits with no printed place opens no policy 
   const both = await ask({ holdingIds: BOTH, env: ON, facts }, 'off', question);
   assert.ok(!/(?:^|: )(?:Yes|No)\b/m.test(both.answer), both.answer);
   assert.ok(both.answer.includes(`${NAME_A}: Maternity waiting period: 270 days`), both.answer);
+});
+
+// Round 4: a question on a printed benefit is answered with each policy's own printed line, whole, with its page, under the policy's name.
+const MORE = 'The wording has more on this that may change it.';
+const NOT_READ = 'I have not read a line on this';
+const lineItem = (line, extra = {}) => ({ line, excluded: false, ...extra });
+
+test('V34 a line is quoted only when the benefit\'s own label opens it and it says something about the benefit', () => {
+  for (const [topic, line, kind] of [
+    ['ambulance', 'Ambulance charges are payable up to Rs 2,000 per hospitalisation.', 'quote'],
+    ['ambulance', '1. Ambulance cover: up to Rs 4,000 in a policy year.', 'quote'],
+    ['ambulance', 'We will pay for road ambulance charges up to Rs 1,500.', 'quote'],
+    ['ambulance', 'Ambulance charges are payable only if the hospital admission is accepted.', 'quote'],
+    ['ambulance', 'Ambulance charges are excluded.', 'quote'],
+    ['mental', 'Mental illness is treated like any other illness.', 'quote'],
+    ['ambulance', 'Cataract surgery includes ambulance charges when billed by the hospital.', null],
+    ['ambulance', 'Air ambulance is payable up to Rs 1,00,000 per year.', null],
+    ['ambulance', 'Ambulance Charges and Transport Benefit', null],
+    ['day_care', 'Day care treatment means medical treatment done in less than 24 hours.', null],
+    ['day_care', 'Cataract treatment is payable as a day care procedure without a sub-limit.', null],
+    ['mental', 'Ayush treatment is covered up to Rs 20,000 per year.', null],
+    ['ambulance', 'Ambulance limit is waived for members of the Gold plan.', 'refused'],
+    ['ambulance', 'Ambulance charges under the optional cover are payable up to Rs 9,000.', 'refused'],
+    ['ambulance', 'Ambulance charges are payable up to Rs 9,000 under Plan B.', 'refused'],
+    ['ambulance', 'Ambulance charges, when the hospital is ten km away, are payable.', 'refused'],
+    ['ambulance', 'Expenses not covered: dental treatment, ambulance and vaccination.', 'refused'],
+    ['ambulance', 'Ambulance charges are payable up to', 'refused'],
+  ]) assert.equal(topicLineKind(topic, lineItem(line)), kind, line);
+  for (const flag of ['addOn', 'conditional', 'variantPage']) assert.equal(topicLineKind('ambulance', lineItem('Ambulance charges are payable up to Rs 2,000.', { [flag]: true })), 'refused', flag);
+});
+
+test('V35 only a plain ask on printed benefits gets printed lines', () => {
+  for (const [question, topics] of [
+    ['What is the ambulance limit in my policies?', ['ambulance']], ['Dono policy mein ambulance ka kitna milega?', ['ambulance']], ['ambulence limit kya hai?', ['ambulance']],
+    ['What is the ambulance limit and is day care covered?', ['day_care', 'ambulance']], ['mentel illness covered hai kya?', ['mental']],
+    ['Is air ambulance covered?', []], ['Should I take papa to hospital in an ambulance or a taxi?', []], ['Is dental treatment covered?', []],
+    ['Is ambulance covered for a knee replacement?', []], ['What is my co-pay and ambulance limit?', []],
+  ]) assert.deepEqual(printedTopicsAsked(question), topics, question);
+});
+
+test('V36 flag on: each policy\'s own ambulance line, whole and named, the same with the model up, down or off', async () => {
+  for (const question of ['What is the ambulance limit?', 'Compare ambulance cover across my policies.', 'Is ambulance covered?']) {
+    const texts = [];
+    for (const model of Object.keys(MODELS)) texts.push((await ask({ holdingIds: BOTH, env: ON }, model, question)).answer);
+    assert.equal(new Set(texts).size, 1, question);
+    assert.ok(lineOf(texts[0], NAME_A).includes(`"${WORDING['hold-a'][1]}" (policy wording, page 1)`) && lineOf(texts[0], NAME_B).includes(`"${WORDING['hold-b'][1]}" (policy wording, page 1)`), texts[0]);
+    assert.ok(!/(?:^|: )(?:Yes|No)\b/m.test(texts[0]), texts[0]);
+  }
+});
+
+test('V37 no silent omission: a refused or a third line is told in one fixed sentence; only refused lines keep the not-read line', () => {
+  const item = (line, excluded = false) => ({ holdingId: 'x', line, excluded, page: 2, chunkId: 'c0' });
+  const compose = own => composePrintedLines({ holdingTags: new Map([['hold-a', NAME_A], ['hold-b', NAME_B]]), linesByTopic: new Map([['ambulance', new Map([['hold-a', own], ['hold-b', { quotes: [], refused: true }]])]]) }).text.split('\n');
+  const of = (text, tag) => text.filter(line => line.startsWith(`${tag}: `));
+  const plain = compose({ quotes: [item('one')], refused: false });
+  assert.deepEqual(of(plain, NAME_A), [`${NAME_A}: "one" (policy wording, page 2)`]);
+  assert.equal(of(plain, NAME_B).length, 1);
+  assert.ok(of(plain, NAME_B)[0].includes(NOT_READ));
+  assert.deepEqual(of(compose({ quotes: [item('one')], refused: true }), NAME_A), [`${NAME_A}: "one" (policy wording, page 2)`, `${NAME_A}: ${MORE}`]);
+  // Three lines: the one that excludes is never the one left out.
+  assert.deepEqual(of(compose({ quotes: [item('one'), item('two'), item('three', true)], refused: false }), NAME_A), [`${NAME_A}: "one" (policy wording, page 2)`, `${NAME_A}: "three" (policy wording, page 2)`, `${NAME_A}: ${MORE}`]);
+});
+
+const OWN = { clauseId: 'own-1', page: 4, kind: 'coverage', text: 'Ambulance expenses are payable up to Rs 7,500 for each claim.' };
+const askOwn = async (clauseDocumentByHolding, model, env = ON) => (await createOfflineChat({ ...household({ holdingIds: BOTH, env }), clauseDocumentByHolding, ownClauses: [OWN], ...MODELS[model] }).ask('What is the ambulance limit?')).answer;
+const quotesInsurer = (text, tag, id) => text.split('\n').some(line => line.startsWith(`${tag}: `) && line.includes(WORDING[id][1]));
+
+test('V38 an own-document clause of one policy stays; an insurer line is added only under the other policy', async () => {
+  for (const model of Object.keys(MODELS)) {
+    const answer = await askOwn({ 'hold-a': 'doc_a' }, model);
+    assert.ok(answer.answer.includes('Rs 7,500'), `${model}: ${answer.answer}`);
+    assert.ok(!quotesInsurer(answer.answer, NAME_A, 'hold-a'), answer.answer);
+    assert.ok(quotesInsurer(answer.answer, NAME_B, 'hold-b'), answer.answer);
+    assert.ok(answer.sources.some(source => source.kind === 'wording') && answer.sources.some(source => source.kind === 'insurer_wording'), JSON.stringify(answer.sources));
+  }
+});
+
+test('V39 own-document clauses of both policies, or of a policy that cannot be told: no printed insurer line is added', async () => {
+  for (const [name, documents] of [['both', { 'hold-a': 'doc_a', 'hold-b': 'doc_b' }], ['unknown', { 'hold-a': 'doc_shared', 'hold-b': 'doc_shared' }]]) {
+    const off = await askOwn(documents, 'off');
+    assert.ok(off.answer.includes('Rs 7,500'), `${name}: ${off.answer}`);
+    for (const model of Object.keys(MODELS)) {
+      const { answer } = await askOwn(documents, model);
+      assert.ok(!answer.includes('(policy wording, page 1)'), `${name} ${model}: ${answer}`);
+    }
+  }
+});
+
+test('V40 which policies an own document speaks for', () => {
+  const documents = [{ documentId: 'a', holdingId: 'hold-a' }, { documentId: 'b', holdingId: 'hold-b' }, { documentId: 's', holdingId: 'hold-a' }, { documentId: 's', holdingId: 'hold-b' }];
+  const clause = (documentId, text = OWN.text) => ({ documentId, text });
+  const own = (clauses, shown) => { const result = ownTopicHoldings({ clauses, shown, documents, topics: ['ambulance'] }); return result && [...result.get('ambulance')]; };
+  assert.deepEqual(own([], []), []);
+  assert.deepEqual(own([clause('a')], [clause('a')]), ['hold-a']);
+  assert.deepEqual(own([clause('a'), clause('b')], [clause('a'), clause('b')]), ['hold-a', 'hold-b']);
+  assert.deepEqual(own([clause('a', 'Dental care is excluded.')], [clause('a', 'Dental care is excluded.')]), []);
+  assert.equal(own([clause('s')], [clause('s')]), null);
+  assert.equal(own([clause('zz')], [clause('zz')]), null);
+  // A clause on the topic that the answer does not show: printed lines stand down instead of hiding it.
+  assert.equal(own([clause('a'), clause('b')], [clause('a')]), null);
+  // A linked insurer wording is not the household's own document.
+  documents.push({ documentId: 'w', holdingId: 'hold-b', own: false });
+  assert.deepEqual(own([clause('a'), clause('w')], [clause('a')]), ['hold-a']);
 });
