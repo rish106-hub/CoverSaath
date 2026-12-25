@@ -83,16 +83,30 @@ const askCiting = async (env, holdingIds, phrases, answer, question) => (await c
 const UNTAGGED = 'Ambulance charges are payable up to Rs 2,000 and Rs 5,000 per hospitalisation.';
 const TAGGED = 'Zentiva Care Shield: ambulance charges up to Rs 2,000. Morvane Health Plus: ambulance charges up to Rs 5,000.';
 
+// Round 4 (#844): over two policies code answers and model prose is never served, named or not; one line per policy, each with its own figure only.
+const assertCodeLines = (answer, prose) => {
+  assert.equal(answer.answer_source, 'deterministic', answer.answer);
+  assert.ok(!answer.answer.includes(prose), answer.answer);
+  for (const [name, own, other] of [['Zentiva Care Shield', '2,000', '5,000'], ['Morvane Health Plus', '5,000', '2,000']]) {
+    const lines = answer.answer.split('\n').filter(line => line.startsWith(`${name}: `));
+    assert.equal(lines.length, 1, answer.answer);
+    assert.ok(lines[0].includes(own) && !lines[0].includes(other), lines[0]);
+  }
+};
+
 test('two policies cited without their names: the code answer is served', async () => {
   const code = await createOfflineChat({ ...household(BOTH, ON), mode: 'failure', taskAware: true }).ask(COMPARE);
   const result = await askCiting(ON, BOTH, [HDFC_LINE, STAR_LINE], UNTAGGED, COMPARE);
-  assert.equal(result.answer_source, 'deterministic');
+  assertCodeLines(result, UNTAGGED);
   assert.equal(result.answer, code.answer.answer);
 });
 
-test('two policies cited by name, or one policy cited: the model answer is served', async () => {
-  assert.equal((await askCiting(ON, BOTH, [HDFC_LINE, STAR_LINE], TAGGED, COMPARE)).answer_source, 'model');
-  assert.equal((await askCiting(ON, BOTH, [HDFC_LINE], 'Ambulance charges are payable up to Rs 2,000 per hospitalisation.', COMPARE)).answer_source, 'model');
+test('two policies cited by name, or one policy cited: the code answer is served, one line per policy', async () => {
+  const one = 'Ambulance charges are payable up to Rs 2,000 per hospitalisation.';
+  assertCodeLines(await askCiting(ON, BOTH, [HDFC_LINE, STAR_LINE], TAGGED, COMPARE), TAGGED);
+  const single = await askCiting(ON, BOTH, [HDFC_LINE], one, COMPARE);
+  assertCodeLines(single, `\n${one}`);
+  assert.ok(!single.answer.startsWith(one), single.answer);
 });
 
 test('flag off: the untagged cross-policy answer is served as before', async () => {
