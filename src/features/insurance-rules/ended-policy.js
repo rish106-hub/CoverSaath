@@ -16,6 +16,10 @@ const isCalendarDate = iso => typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.t
 const END_DATE_LABEL_WORDS = Object.freeze({
   opening: /^(?:(?:(?:policy|cover|coverage|insurance|risk) )?end date|policy expiry date|policy expires on|cover ends on|policy valid (?:till|upto|up to|until)|period of insurance to)\b/i,
   never: /\b(?:previous|prior|last|expiring|old|rider|card|emi|instalment|premium|due|proposal|quotation|renewal)\b/i,
+  // Whole-document guard (Q7). WHY not the single words of `never`: "premium" and "due" stand in every schedule.
+  otherPolicy: /\b(?:(?:previous|prior|expiring|expired|earlier|last|old) (?:policy|insurer|insurance)|renewal of|renewed from|policy history|past policy)\b/i,
+  // A period row counts in a document that mentions another policy only when it names itself as this policy's period.
+  ownPeriod: /\b(?:policy period|period of insurance)\b.*\bto\b/i,
   // A start row with one of these words is a first-ever, multi-year or other item's start and cannot vouch for a bare "End Date" (Q3).
   notTermStart: /\b(?:inception|first|since|original|continuous|earliest|joining|rider|card|emi|instalment|premium)\b/i,
 });
@@ -110,7 +114,7 @@ function quoteReadsCleanly(quote, page, clauses) {
 }
 
 /**
- * Whether the document that printed an end date was read and says nothing against it (Q4). `clauses`: [{ text, page, sectionPath }], all of
+ * Whether the document that printed an end date was read and says nothing against it (Q4, Q7). `clauses`: [{ text, page, sectionPath }], all of
  * that one document. False for anything unread: no clauses, too long to read whole, or a quote that is not found. The words read stay here.
  */
 export function printedEndReadsCleanly({ reading, place, clauses }) {
@@ -122,7 +126,9 @@ export function printedEndReadsCleanly({ reading, place, clauses }) {
     left -= clause.text.length;
     if (left < 0) return false;
   }
-  return quoteReadsCleanly(quote, place.page, clauses);
+  const namesAnotherPolicy = END_DATE_LABEL_WORDS.otherPolicy.test(oneSpace(clauses.map(clause => `${clause.sectionPath?.[0] ?? ''}\n${clause.text}`).join('\n')));
+  const namesItself = reading.factKey === 'policy_period' ? END_DATE_LABEL_WORDS.ownPeriod.test(quote) : !BARE_END_DATE.test(quote);
+  return (!namesAnotherPolicy || namesItself) && quoteReadsCleanly(quote, place.page, clauses);
 }
 
 /** The end dates and their facts in the shape a rule result carries them, so the answer guard can ground the printed date. */
