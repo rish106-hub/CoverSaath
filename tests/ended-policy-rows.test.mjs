@@ -10,11 +10,19 @@ const read = name => JSON.parse(readFileSync(new URL(`./fixtures/${name}.json`, 
 const ROWS = read('ended-policy-rows');
 // Answers recorded on main before this change: every row whose answer must not move.
 const UNCHANGED = new Map(read('ended-policy-unchanged').map(row => [row.id, row]));
+// Answers of main for the ended rows: what is served when the page around the date cannot be read.
+const UNREAD = new Map(read('ended-policy-unread').map(row => [row.id, row]));
 const VERDICT = { covered: 'yes', not_covered: 'no', depends: 'depends' };
 
-async function askRow(row) {
+// The page text of a row is its own printed lines under a plain heading: a policy counts as ended only when the lines around its date were read.
+const pageText = facts => [...new Set(facts.map(fact => fact.page))].map(page => ({
+  clauseId: `page-${page}`, page, kind: 'benefit', sectionPath: ['Policy Schedule'],
+  text: ['Policy Schedule', ...new Set(facts.filter(fact => fact.page === page).map(fact => fact.quote))].join('\n'),
+}));
+
+async function askRow(row, ownClauses = pageText(row.facts)) {
   const chat = createOfflineChat({
-    env: PROFILES['prod-2026-12-07'], ownFacts: row.facts, pack: null, linked: false, clock: '2026-12-25T10:00:00.000Z',
+    env: PROFILES['prod-2026-12-07'], ownFacts: row.facts, ownClauses, pack: null, linked: false, clock: '2026-12-25T10:00:00.000Z',
     confirmedNames: { 'hold-quality': { insurerName: row.insurer, productName: row.product } },
   });
   const { answer, error } = await chat.ask(row.ask);
@@ -38,5 +46,12 @@ for (const row of ROWS) {
     }
     assert.equal(got.verdict, 'depends', row.why);
     assert.ok(got.text.includes(`ended on ${row.endDate}`), got.text);
+  });
+}
+
+for (const row of ROWS.filter(item => item.group === 'ended_yes')) {
+  test(`${row.id} keeps the answer of main when its page cannot be read`, async () => {
+    const before = UNREAD.get(row.id);
+    assert.deepEqual(await askRow(row, []), { verdict: before.verdict, text: before.text });
   });
 }
