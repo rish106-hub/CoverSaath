@@ -8,6 +8,7 @@ import { FAMILY_RELATION_WORDS } from './chat-intent.js';
 import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES } from './claim-route.js';
 import { termKeyFor } from '../../contracts/policy-terms.js';
+import { asksAboutIcu, readCaps } from './claim-route-caps.js';
 
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
 export const MISSING_KEYS = Object.freeze([
@@ -93,6 +94,19 @@ function daysToMonths(days) {
 function categoriesInQuestion(message) {
   const text = String(message ?? '').normalize('NFKC');
   return WORD_PATTERNS.filter(([, pattern]) => pattern.test(text)).map(([category]) => category);
+}
+
+// The treatment words of one category in the question, longest first so "heart attack" is not also read as "heart".
+function treatmentWordsInQuestion(message, category) {
+  let text = String(message ?? '').normalize('NFKC').toLowerCase();
+  const found = [];
+  for (const word of [...(TREATMENT_CATEGORY[category] ?? [])].sort((a, b) => b.length - a.length)) {
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(word)}(?:s|es)?(?![\\p{L}\\p{N}])`, 'gu');
+    if (!pattern.test(text)) continue;
+    found.push(word);
+    text = text.replace(pattern, ' ');
+  }
+  return found;
 }
 
 function categoryOfConditionLabel(label) {
@@ -259,7 +273,7 @@ function conditionsOf({ memberId, holdingIds, memberRows, declarations }) {
  */
 export function buildClaimRouteScenario({
   holdingIds = [], facts = [], places = new Map(), conflicts = [], memberRows = null, declarations = [],
-  members = [], resolved = null, message = '', answers = {}, today,
+  members = [], resolved = null, message = '', answers = {}, scopedSubLimits = [], today,
 }) {
   const answered = answers && typeof answers === 'object' ? answers : {};
   const read = factReader({ facts, conflicts });
@@ -371,6 +385,11 @@ export function buildClaimRouteScenario({
       wording.push({ ref, documentId: place.documentId ?? null, page: place.page ?? null, text, tier: fact.sourceTier ?? 'own_pdf', holdingId });
     }
 
+    const readCap = readCaps({
+      facts, scopedSubLimits, conflicts, places, holdingId, category, categoryWords: treatmentWordsInQuestion(message, category), vocabulary: TREATMENT_CATEGORY, billInr,
+      hasDeductible: deductibleInr > 0, icuAsked: asksAboutIcu(message),
+    });
+
     // Unread items ride on `wording` (no ref, so never shown as a source) to reach the card without a change to the chat service. Only the
     // patient's covers can pay this claim, and a conflicting reading is already asked about above.
     if (onCover.includes(patientId)) {
@@ -379,13 +398,25 @@ export function buildClaimRouteScenario({
       const unread = [
         !conflicting(copay) && !(copay.usable && Number.isFinite(copay.fact.value.bp) && (copay.fact.value.bp > 0 || zeroPrinted('copay', quoteOf(copay)))) && 'copay',
         !conflicting(roomCap) && !(roomCap.usable && positive(toRupees(roomCap.fact.value.amountMinor))) && 'room',
-        !subLimitRead({ facts, conflicts }, holdingId, category) && 'sub_limit',
+        !readCap.subLimitMatched && !subLimitRead({ facts, conflicts }, holdingId, category) && 'sub_limit',
         kind !== 'top_up' && !conflicting(deductible) && !deductibleRead && 'deductible',
         (kind === 'retail' || kind === 'top_up') && !conflicting(ncb)
           && !(ncb.usable && Number.isFinite(ncb.fact.value.bp) && (ncb.fact.value.bp > 0 || zeroPrinted('bonus', quoteOf(ncb)))) && 'bonus',
       ].filter(Boolean);
       for (const item of unread) wording.push({ ref: null, unread: item, holdingId });
     }
+
+    // Read caps ride on `wording` like the unread items, so the card gets them without a change to the chat service.
+    readCap.caps.forEach(({ fact, ...cap }, index) => {
+      const place = fact?.quote != null ? fact : fact ? places?.get?.(fact.sourceIds?.[0]) : null;
+      const quote = typeof place?.quote === 'string' ? place.quote.trim() : '';
+      // Printed words that hold a figure are named only next to their quote: without it the answer guard cannot ground the figure and drops the card.
+      if (cap.printed && /\p{N}/u.test(cap.printed) && !quote.normalize('NFKC').replace(/\s+/g, ' ').toLowerCase().includes(cap.printed.toLowerCase())) cap.printed = null;
+      wording.push({
+        ref: quote ? `${holdingId}.cap${index + 1}` : null, documentId: place?.documentId ?? null, page: place?.page ?? null,
+        text: quote.slice(0, TERM_TEXT_MAX), tier: fact?.sourceTier ?? 'own_pdf', holdingId, cap,
+      });
+    });
 
     covers.push({
       id: holdingId,
@@ -405,6 +436,8 @@ export function buildClaimRouteScenario({
       exclusions: [],
       cashlessHere: cover.cashlessHere,
       deductibleInr: deductibleInr ?? 0,
+      ...(readCap.treatmentCapInr !== null ? { treatmentCapInr: readCap.treatmentCapInr } : {}),
+      ...(readCap.amountUnknown ? { amountUnknown: true } : {}),
       terms,
     });
   }
