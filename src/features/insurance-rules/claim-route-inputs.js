@@ -34,7 +34,7 @@ export const TREATMENT_CATEGORY = Object.freeze({
   cardiac: Object.freeze(['heart attack', 'heart', 'cardiac', 'bypass', 'angioplasty', 'stent']),
   joint_replacement: Object.freeze(['knee replacement', 'hip replacement', 'joint replacement']),
   orthopaedic: Object.freeze(['fracture', 'ligament']),
-  maternity: Object.freeze(['delivery', 'maternity', 'pregnancy', 'caesarean']),
+  maternity: Object.freeze(['delivery', 'maternity', 'pregnancy', 'caesarean', 'c-section', 'pregnant', 'csection']),
   endocrine: Object.freeze(['diabetes', 'diabetic', 'thyroid']),
   cancer: Object.freeze(['cancer', 'chemotherapy', 'chemo']),
   renal: Object.freeze(['dialysis']),
@@ -125,50 +125,35 @@ function factReader({ facts, conflicts }) {
   };
 }
 
-// WHY: a stored zero is what an extractor also produces from "Nil applicable", a table cell or an age band, so a zero counts as read only when
-// the quote prints it right after the item's own label. Anything else is treated as unread: an extra warning is cheaper than a hidden charge.
-const ZERO_LABELS = Object.freeze({
-  copay: /(?<![\p{L}\p{N}])(?:co-payment|co payment|copayment|co-pay|co pay|copay)(?![\p{L}\p{N}])/giu,
-  deductible: /(?<![\p{L}\p{N}])(?:deductible|excess)(?![\p{L}\p{N}])/giu,
-  bonus: /(?<![\p{L}\p{N}])(?:no-claim bonus|no claim bonus|cumulative bonus|ncb)(?![\p{L}\p{N}])/giu,
+// WHY: a stored zero is what an extractor also produces from "Nil applicable", a table cell, a condition or an age band, so a zero counts as read
+// only when the whole quote is the item's label and a zero. Default deny: an extra warning is cheaper than a hidden charge, and listing the bad
+// wordings instead kept letting new ones through.
+const zeroOnlyQuote = (labels) => new RegExp(
+  '^(?:(?:current|accrued|voluntary|compulsory|mandatory|aggregate|annual|base|policy|your|the|earned)[ \\t]+)*'
+  + `(?:${labels})(?![\\p{L}\\p{N}])`
+  + '(?:[ \\t]*\\((?:%|₹|rs\\.?|inr)\\)|[ \\t]+(?:percentage|percent|amount|rate|applicable|is|of)(?![\\p{L}\\p{N}]))*'
+  + '[ \\t]*(?:[:=\\-–—][ \\t]*)?(?:(?:rs\\.?|inr|₹)[ \\t]*)?0(?:\\.0+)?'
+  + '(?:[ \\t]*(?:%|/-|(?:percent|per cent|only|rs|inr)(?![\\p{L}\\p{N}])))*'
+  + '[ \\t.]*$',
+  'iu',
+);
+const ZERO_ONLY_QUOTE = Object.freeze({
+  copay: zeroOnlyQuote('co-payment|co payment|copayment|co-pay|co pay|copay'),
+  deductible: zeroOnlyQuote('deductible|excess'),
+  bonus: zeroOnlyQuote('no-claim bonus|no claim bonus|cumulative bonus|ncb'),
 });
-const ZERO_GAP_MAX = 30;
-const CURRENCY_AT_END = /(?:rs\.?|inr|₹)\s*$/iu;
-// A digit, line or table boundary, or a refusal word between the label and the zero means the zero may belong to something else.
-const BROKEN_GAP = /[\n|;]|(?<![\p{L}\p{N}])(?:nil|na|n\/a|none|no|not|nahi)(?![\p{L}\p{N}])/iu;
-// Rejects a zero that is only the start of another value: 0.05, 0-60, 0 to 5, 0/2, 0:1, 0,000.
-const LONE_ZERO = /^0(?:\.0+)?(?!\d|\.\d|\/\d|:|,\d|\s*[-–]|\s*to(?!\p{L}))/iu;
+const zeroPrinted = (item, quote) => typeof quote === 'string' && ZERO_ONLY_QUOTE[item].test(quote.normalize('NFKC').trim());
 
-// Unicode lays out every script's decimal digits as a run from zero to nine, so a digit's value is its offset in that run.
-function isNonZeroDigit(character) {
-  const codePoint = character.codePointAt(0);
-  let offset = 0;
-  while (/\p{Nd}/u.test(String.fromCodePoint(codePoint - offset - 1))) offset += 1;
-  return offset % 10 !== 0;
-}
-
-// WHY: "0% or 10%" or "0% up to age 60, 20% above" opens with a lone zero but is not "no co-pay". Any other figure later on the same line
-// makes the zero unread; an extra warning is the accepted cost.
-const laterFigureOnLine = (text) => [...text.split('\n')[0].normalize('NFKC').matchAll(/\p{Nd}/gu)].some(([digit]) => isNonZeroDigit(digit));
-
-function zeroPrinted(item, quote) {
-  if (typeof quote !== 'string') return false;
-  return [...quote.matchAll(ZERO_LABELS[item])].some((label) => {
-    const rest = quote.slice(label.index + label[0].length);
-    const digitAt = rest.search(/\d/);
-    if (digitAt < 0) return false;
-    const gap = rest.slice(0, digitAt).replace(CURRENCY_AT_END, '');
-    // "0/-" is the Indian way to write a flat rupee amount, so its suffix is dropped before the range checks.
-    const fromZero = rest.slice(digitAt).replace(/^(0(?:\.0+)?)\/-/, '$1');
-    return gap.length <= ZERO_GAP_MAX && !BROKEN_GAP.test(gap) && LONE_ZERO.test(fromZero) && !laterFigureOnLine(fromZero);
-  });
-}
+// A zero-day wait quoted with one of these words says the wait was not stated, not that there is none.
+const WAIT_REFUSAL = /(?<![\p{L}\p{N}])(?:nil|na|n\/a|none|not\s+applicable|nahi)(?![\p{L}\p{N}])/iu;
 
 // WHY: every sub-limit fact of the holding is scanned, not just the first: a cataract limit says nothing about a knee claim.
 function subLimitRead({ facts, conflicts }, holdingId, category) {
   const onHolding = (entry) => entry?.factKey === 'sub_limit' && (entry.holdingId == null || entry.holdingId === holdingId);
   if ((Array.isArray(conflicts) ? conflicts : []).some(onHolding)) return false;
-  return (Array.isArray(facts) ? facts : []).some((fact) => onHolding(fact) && fact.status !== 'conflicting' && fact.value != null
+  return (Array.isArray(facts) ? facts : []).some((fact) => onHolding(fact) && fact.status !== 'conflicting'
+    // A zero or unreadable amount names no limit, so it must not silence the unread line.
+    && Number.isFinite(fact.value?.amountMinor) && fact.value.amountMinor > 0
     && (!fact.scopeKey || termKeyFor('sub_limit', fact.scopeKey)?.termKey === `sublimit.${category}`));
 }
 
@@ -331,12 +316,18 @@ export function buildClaimRouteScenario({
     const coverStart = startFact.usable && /^\d{4}-\d{2}-\d{2}$/.test(startFact.fact.value.iso ?? '') ? startFact.fact.value.iso : null;
     if (coverStart === null) need('cover_start', holdingId);
 
+    const quoteOf = (reading) => places?.get?.(reading.fact?.sourceIds?.[0])?.quote;
+    const waitMonths = (reading) => {
+      if (!reading.usable) return null;
+      const { days } = reading.fact.value;
+      if (days === 0 && WAIT_REFUSAL.test(String(quoteOf(reading) ?? '').normalize('NFKC'))) return null;
+      return daysToMonths(days);
+    };
     const ped = read(holdingId, 'waiting_ped');
-    const pedMonths = ped.usable ? daysToMonths(ped.fact.value.days) : null;
+    const pedMonths = waitMonths(ped);
     const pedRelevant = patientConditions.length > 0;
     if (pedRelevant && pedMonths === null) need('doc_ped_wait', holdingId);
 
-    const quoteOf = (reading) => places?.get?.(reading.fact?.sourceIds?.[0])?.quote;
     const deductible = read(holdingId, 'deductible');
     const deductibleInr = deductible.usable ? toRupees(deductible.fact.value.amountMinor) : null;
     const deductibleRead = deductibleInr !== null && (deductibleInr > 0 || zeroPrinted('deductible', quoteOf(deductible)));
@@ -355,12 +346,18 @@ export function buildClaimRouteScenario({
     // An absent or unprinted-zero limit keeps the same scenario value, but is named as unread on the card so it never passes for "none".
     if ([deductible, ncb, copay, roomCap].some((reading) => reading.fact != null && !reading.usable)) need('doc_conflict', holdingId);
     const maternity = read(holdingId, 'waiting_maternity');
-    const maternityMonths = maternity.usable ? daysToMonths(maternity.fact.value.days) : null;
-    // With no wait read the engine would let a maternity claim through on day one, so it is asked, never assumed to be nil.
-    if (category === 'maternity' && maternityMonths === null) need('doc_maternity_wait', holdingId);
+    const maternityMonths = waitMonths(maternity);
 
     const rows = rowsOf(memberRows, holdingId);
     const onCover = [...new Set(rows.filter((row) => row.state === 'confirmed' && typeof row.memberId === 'string' && memberIds.includes(row.memberId)).map((row) => row.memberId))];
+    // With no wait read the engine would let a maternity claim through on day one, so it is asked, never assumed to be nil. Maternity named
+    // next to another treatment still counts. It is skipped only where the patient is not on the cover: an unconfirmed row may still be on it.
+    // An unmatched person (read, not yet linked to a member) may be the patient, and a cover with no rows has not had its people read, so both ask.
+    const mayCoverPatient = patientId === null || rows.length === 0 || rows.some((row) => row.state !== 'not_on_policy'
+      && (row.memberId === patientId || (row.state === 'read' && row.memberId == null)));
+    if (categories.includes('maternity') && maternityMonths === null && mayCoverPatient) {
+      need('doc_maternity_wait', holdingId);
+    }
 
     const terms = [];
     for (const [factKey, topic] of TERM_TOPIC_BY_FACT_KEY) {

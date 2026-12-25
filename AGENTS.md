@@ -84,7 +84,7 @@ Runtime: Node 25 or later and npm. CI uses Node 26. PostgreSQL is the applicatio
 ## Verification and approval
 - Match test depth to risk. Test failure, retry, duplicate, permission, revocation and rollback paths.
 - Mocked or isolated tests do not prove the user journey. State exactly what remains unverified.
-- Run `npm run test:changed`, `npm run check:architecture`, `npm run eval:safety` and `git diff --check` before completion; run `npm run check` (full suite) only for high-risk paths (scripts/ci/select-tests.mjs tier full).
+- Run `npm run test:changed`, `npm run check:architecture`, `npm run eval:safety` and `git diff --check` before completion; for the full suite put the label `full-suite` on the PR (high-risk paths, scripts/ci/select-tests.mjs tier full, get it without the label).
 - Migration, consent, security and AI changes need an independent read-only review.
 - Ask before destructive data changes, deployment, irreversible migrations, external messages, purchases, paid services or repository settings.
 - Do not commit, push, merge or deploy unless the task explicitly asks. Never invent attribution or sign-off.
@@ -114,6 +114,7 @@ Tests need PostgreSQL 17 in `TEST_DATABASE_URL` (see [local-postgres runbook](do
 | --- | --- |
 | `npm run check` | architecture + all tests + entry-point check. Run before claiming done. Full suite: only for tier-full changes. |
 | `npm run test:changed` | tests graded to the change vs origin/main (docs: none; code: changed + importer tests; high-risk paths: full suite). Use for PRs. |
+| `gh pr edit <number> --add-label full-suite` | full suite for a PR in CI (8 shards, about 4 minutes; a draft PR is enough). Use this instead of a full local run. An older green `verify` stays visible until the new run ends, so wait for all 8 `tests (n/8)`; re-run only the newest run, because an older one does not know the label. |
 | `npm run eval:safety` | safety evals. Required before completion. |
 | `npm run check:architecture` | import and naming boundaries only (fast). |
 | `node --test tests/<file>.test.mjs` | one test file. |

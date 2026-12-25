@@ -402,24 +402,26 @@ const UNREAD_FACTS = Object.freeze({
 const BYPASS = 'Asha needs a heart bypass, the bill is Rs 90,000';
 const DELIVERY = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
 const SECOND_HOLDING = 'hold-second';
-const realPort = ({ omit = [], message = BYPASS, maternity = false, covers = 1 }) => ({
+// `maternity` is true for a wait read on every cover, or the holding id of the only cover it is read for.
+const realPort = ({ omit = [], message = BYPASS, maternity = false, covers = 1, fatherOnSecond = false }) => ({
   async load() {
     const places = new Map();
     const facts = [];
     const holdingIds = [HOLDING, SECOND_HOLDING].slice(0, covers);
-    const add = (factKey, value, quote = null) => {
+    const add = (factKey, value, quote = null, holdingId = null) => {
       const id = `src-${factKey}`;
       // With no holdingId a fact applies to every cover in play.
-      facts.push({ factKey, value, sourceIds: [id], holdingId: null, status: 'extracted_unverified', sourceTier: 'own_pdf' });
+      facts.push({ factKey, value, sourceIds: [id], holdingId, status: 'extracted_unverified', sourceTier: 'own_pdf' });
       if (quote) places.set(id, { documentId: DOCUMENT, page: 1, quote });
     };
     add('sum_insured', { amountMinor: 50000000 }, 'The sum insured is Rs 5,00,000 per policy year.');
     add('start_date', { iso: '2022-04-01' });
-    if (maternity) add('waiting_maternity', { days: 0 }, 'Maternity is covered from the first day.');
+    if (maternity) add('waiting_maternity', { days: 0 }, 'Maternity is covered from the first day.', maternity === true ? null : maternity);
     for (const [item, [factKey, value, quote]] of Object.entries(UNREAD_FACTS)) if (!omit.includes(item)) add(factKey, value, quote);
     return buildClaimRouteScenario({
-      holdingIds, facts, places, memberRows: Object.fromEntries(holdingIds.map(id => [id, [{ memberId: 'm-asha', state: 'confirmed' }]])),
-      members: [{ id: 'm-asha', relation: 'spouse', names: ['Asha'] }], resolved: { hits: [{ memberId: 'm-asha', relation: 'spouse' }], ambiguous: false },
+      holdingIds, facts, places,
+      memberRows: Object.fromEntries(holdingIds.map(id => [id, [{ memberId: fatherOnSecond && id === SECOND_HOLDING ? 'm-father' : 'm-asha', state: 'confirmed' }]])),
+      members: [{ id: 'm-asha', relation: 'spouse', names: ['Asha'] }, ...(fatherOnSecond ? [{ id: 'm-father', relation: 'father', names: ['Mohan'] }] : [])], resolved: { hits: [{ memberId: 'm-asha', relation: 'spouse' }], ambiguous: false },
       message, today: AS_OF,
       // Little sum insured is left, so a reason cites the sum insured quote and the card shows its money line.
       answers: { household: { priority: 'money', cashComfortInr: 1000, groupExitWithinMonths: null }, covers: {
@@ -483,3 +485,33 @@ test('unread: one cover with an unread maternity wait is asked, never told the c
   assert.ok(text.includes('Your documents do not show the waiting period for maternity for your personal policy yet.'), text);
   assert.equal(text.includes('the claim goes to it'), false, text);
 });
+
+test('unread: a wait missing only on a cover the patient is not on does not change the route', async () => {
+  const household = { message: DELIVERY, covers: 2, fatherOnSecond: true };
+  const allRead = await askUnread({ ...household, maternity: true });
+  const otherUnread = await askUnread({ ...household, maternity: HOLDING });
+  assert.equal(otherUnread, allRead);
+  assert.equal(otherUnread.includes('waiting period for maternity'), false, otherUnread);
+});
+
+// The pinned questions go through the chat service, and the scenario is built from that same message.
+for (const question of [
+  "Which policy should I claim for Asha's diabetes and delivery?", "Which policy should I use for my wife's C-section?",
+  "Which policy should I use for my wife's csection?", 'My wife is pregnant, which policy should I use?',
+]) {
+  test(`unread: ${question}`, async () => {
+    const askWith = async (maternity) => {
+      // The family members let the service read "Asha" as a relation word before it matches the question.
+      const { chat, routeEvents } = chatWith({ env: ENV_ON, family: true, port: realPort({ message: question, maternity }) });
+      const { answer, error } = await chat.ask(question);
+      assert.equal(error, null);
+      assert.equal(routeEvents().length, 1, 'the question reaches the claim route');
+      return answer.answer;
+    };
+    const unread = await askWith(false);
+    assert.ok(unread.includes('Your documents do not show the waiting period for maternity for your personal policy yet.'), unread);
+    assert.equal(unread.includes('the claim goes to it'), false, unread);
+    const read = await askWith(true);
+    assert.ok(read.startsWith('This is the only policy on file, so the claim goes to it.'), read);
+  });
+}

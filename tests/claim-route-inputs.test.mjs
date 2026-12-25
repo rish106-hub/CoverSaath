@@ -4,6 +4,7 @@ import {
   CONDITION_CATEGORY, HOLDING_KIND_TO_COVER_KIND, MISSING_KEYS, TREATMENT_CATEGORY, buildClaimRouteScenario,
 } from '../src/features/insurance-rules/claim-route-inputs.js';
 import { routeClaim } from '../src/features/insurance-rules/index.js';
+import { isClaimRouteQuestion } from '../src/features/insurance-rules/claim-route-question.js';
 import { HOLDING_KINDS } from '../src/backend/repositories/policy-holding-repository.js';
 
 // Synthetic household, shaped like the chat-quality harness family (scripts/lib/chat-quality-harness.mjs:63-101): member rows, declarations, facts.
@@ -502,6 +503,7 @@ test('unread: only covers the patient is on get items, and a conflicting reading
     { factKey, value: { amountMinor: 100 }, sourceIds: [factKey], holdingId: 'h-retail', status: 'conflicting' }))];
   conflicted.facts = conflicted.facts.map((f) => (f.holdingId === 'h-retail' && ['copay_percent', 'ncb_current'].includes(f.factKey) ? { ...f, status: 'conflicting' } : f));
   const asked = run(conflicted);
+  assert.equal(asked.kind, 'needs_answers');
   assert.ok(keysOf(asked).includes('doc_conflict'));
 });
 
@@ -529,7 +531,7 @@ test('unread: a zero is not read when another figure follows it on the same line
   const rows = [
     ['copay', 'Co-pay: 0% to 20%', false], ['copay', 'Co-pay: 0% - 20%', false], ['copay', 'Co-pay: 0% or 10%', false],
     ['copay', 'Co-pay 0% up to age 60, 20% above', false], ['copay', 'Co-pay: 0% (२०% above 60)', false],
-    ['copay', 'Co-pay: 0%', true], ['copay', 'Co-payment 0.00%', true], ['copay', 'Co-pay: 0%\nRoom rent 5000', true],
+    ['copay', 'Co-pay: 0%', true], ['copay', 'Co-payment 0.00%', true], ['copay', 'Co-pay: 0%\nRoom rent 5000', false],
     ['deductible', 'Deductible: Rs 0/-', true], ['deductible', 'Deductible: 0 / 25000', false],
   ];
   for (const [item, quote, read] of rows) {
@@ -554,4 +556,136 @@ test('one cover: an unread wait is asked on its own, and every other case keeps 
   assert.deepEqual(sole(bypass, { dropPed: true }).missing, [{ key: 'doc_ped_wait', coverId: 'h-retail' }]);
   assert.equal(sole(bypass).kind, 'single_cover');
   assert.equal(sole('Asha needs a hernia operation, the bill is Rs 90,000', { dropPed: true }).kind, 'single_cover');
+});
+
+// ---- a printed zero counts only when nothing qualifies it (#839) ----
+test('unread: a zero with any qualifier, second figure or second line is not read', () => {
+  const unreadRows = [
+    ['copay', 'Co-payment: 0% if treated in network, else as per plan'], ['copay', 'Co-pay: 0% (waived on rider)'],
+    ['copay', 'Co-pay: 0% in network, twenty percent outside'], ['copay', 'Co-pay in network: 0%'], ['copay', 'Co-pay: २०% or 0%'],
+    ['copay', '20% co-pay above age 60, otherwise co-pay 0%'], ['copay', 'Co-pay (network): 0%\nCo-pay (outside network): 20%'],
+    ['copay', 'Outside network twenty percent, in network co-pay 0%'], ['deductible', 'Deductible: Rs 0 or as per plan'],
+    ['bonus', 'Current no-claim bonus: 0% if claimed'], ['copay', 'Co-pay: 0%\u2028as per plan'],
+  ];
+  const readRows = [
+    ['copay', 'Co-pay: 0%'], ['copay', 'Co-payment 0.00%'], ['copay', 'Co-payment percentage: 0%'], ['deductible', 'Deductible: Rs 0/-'],
+    ['deductible', 'Voluntary deductible: Rs. 0 only'], ['bonus', 'Current no-claim bonus: 0%'], ['copay', '  Co-pay (%) = 0 per cent.\n'],
+  ];
+  for (const [rows, read] of [[unreadRows, false], [readRows, true]]) {
+    for (const [item, quote] of rows) {
+      const [, factKey, value] = ZERO_ITEMS.find(([name]) => name === item);
+      assert.equal(unreadOf(run(withFact(factKey, value, { quote }))).includes(item), !read, `${item}: ${JSON.stringify(quote)}`);
+    }
+  }
+});
+
+test('unread: a top-up with a qualified zero deductible is asked for it', () => {
+  const input = withFact('deductible', { amountMinor: 0 }, { quote: 'Deductible: 0 or as per plan' });
+  input.answers.covers['h-retail'].kind = 'top_up';
+  assert.ok(keysOf(run(input)).includes('doc_deductible'));
+});
+
+const UNNAMED_DELIVERY = 'A caesarean delivery is planned, the bill is Rs 90,000';
+const maternityFact = (holdingId, days = 0) => ({ factKey: 'waiting_maternity', value: { days }, sourceIds: [`${holdingId}-mat`], holdingId, status: 'extracted_unverified' });
+
+test('maternity: a cover the patient is not on is never asked for its wait', () => {
+  const input = baseInput();
+  input.message = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
+  input.memberRows['h-group'] = [{ memberId: 'm-ravi', state: 'confirmed' }];
+  input.facts.push(maternityFact('h-retail'));
+  const out = run(input);
+  assert.equal(out.kind, 'scenario', JSON.stringify(out.missing));
+  assert.deepEqual((out.missing ?? []).filter((item) => item.key === 'doc_maternity_wait'), []);
+});
+
+test('maternity: with the patient unresolved and one policy, an unread wait is asked', () => {
+  const input = oneCover();
+  input.answers = {};
+  input.resolved = null;
+  input.message = UNNAMED_DELIVERY;
+  assert.deepEqual(run(input).missing, [{ key: 'doc_maternity_wait', coverId: 'h-retail' }]);
+});
+
+test('waits: a zero-day wait printed as nil or not applicable is unread', () => {
+  const sole = (factKey, quote, message) => {
+    const input = oneCover();
+    input.answers = {};
+    input.message = message;
+    input.facts = input.facts.filter((f) => f.factKey !== factKey);
+    input.facts.push({ factKey, value: { days: 0 }, sourceIds: ['w'], holdingId: 'h-retail', status: 'extracted_unverified' });
+    if (quote !== null) input.places.set('w', { documentId: 'doc-r', page: 6, quote });
+    return run(input);
+  };
+  const delivery = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
+  const hypertensionClaim = 'Asha needs a heart bypass, the bill is Rs 90,000';
+  for (const [quote, asked] of [
+    ['Maternity waiting period: Nil', true], ['Maternity waiting period: N/A', true], ['Maternity: none', true], ['Maternity waiting period: Not Applicable', true],
+    ['Maternity waiting period: nahi', true], ['Maternity is covered from the first day.', false], ['Maternity cover, national network.', false], [null, false],
+  ]) {
+    assert.equal(sole('waiting_maternity', quote, delivery).kind, asked ? 'needs_answers' : 'single_cover', String(quote));
+  }
+  assert.deepEqual(sole('waiting_ped', 'Pre-existing disease waiting period: NA', hypertensionClaim).missing, [{ key: 'doc_ped_wait', coverId: 'h-retail' }]);
+  assert.equal(sole('waiting_ped', 'Pre-existing diseases are covered from the first day.', hypertensionClaim).kind, 'single_cover');
+});
+
+// sub_limit has one value shape, money: { amountMinor }.
+test('unread: a sub-limit without a positive amount is not a read limit', () => {
+  const knee = 'Asha needs a knee replacement, the bill is Rs 90,000';
+  for (const [value, read] of [[{ amountMinor: 0 }, false], [{ amountMinor: -100 }, false], [{ amountMinor: Number.NaN }, false], [{}, false], [{ amountMinor: '100' }, false], [{ amountMinor: 100 }, true]]) {
+    const input = Object.assign(withFact('sub_limit', value), { message: knee });
+    assert.equal(unreadOf(run(input)).includes('sub_limit'), !read, JSON.stringify(value));
+  }
+  const mixed = Object.assign(withFact('sub_limit', { amountMinor: 0 }), { message: knee });
+  mixed.facts.push({ factKey: 'sub_limit', value: { amountMinor: 100 }, sourceIds: ['k'], holdingId: 'h-retail', status: 'extracted_unverified' });
+  assert.equal(unreadOf(run(mixed)).includes('sub_limit'), false);
+});
+
+// Every maternity wording the route matcher lets through must also raise the maternity wait, or the claim is routed with the wait unasked.
+test('maternity: each maternity word the route matcher accepts is classified as maternity', () => {
+  const words = ['delivery', 'maternity', 'pregnancy', 'pregnant', 'caesarean', 'cesarean', 'caesarian', 'c-section', 'csection', 'c section', 'childbirth', 'birth', 'labour', 'lscs'];
+  const accepted = words.filter((word) => isClaimRouteQuestion(`Which policy should I use for my wife's ${word}?`));
+  assert.ok(accepted.includes('delivery'), 'the matcher probe still accepts a known word');
+  for (const word of accepted) assert.ok(TREATMENT_CATEGORY.maternity.includes(word), word);
+});
+
+test('maternity: the wait is skipped only where neither the patient nor an unmatched person is on the cover', () => {
+  const unmatched = { memberId: null, state: 'read' };
+  const offPolicy = { memberId: 'm-asha', state: 'not_on_policy' };
+  for (const [name, rows, asked] of [
+    ['unmatched person', [unmatched], true],
+    ['patient off the policy, unmatched person', [offPolicy, unmatched], true],
+    ['patient read, not confirmed', [{ memberId: 'm-asha', state: 'read' }], true],
+    ['patient off the policy', [offPolicy], false],
+    ['unmatched row off the policy', [{ memberId: null, state: 'not_on_policy' }], false],
+    ['nobody read on the cover', [], true],
+    ['two rows, none for the patient', [{ memberId: 'm-ravi', state: 'confirmed' }, offPolicy], false],
+    ['another member only', [{ memberId: 'm-ravi', state: 'confirmed' }], false],
+  ]) {
+    const input = baseInput();
+    input.message = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
+    input.facts.push(maternityFact('h-group'));
+    input.memberRows['h-retail'] = rows;
+    const covers = (run(input).missing ?? []).filter((item) => item.key === 'doc_maternity_wait').map((item) => item.coverId);
+    assert.deepEqual(covers, asked ? ['h-retail'] : [], name);
+  }
+});
+
+test('unread: the zero check keeps lines apart, folds full-width digits and accepts the plain forms', () => {
+  const rows = [
+    ['copay', 'Co-pay:\n0%', false], ['copay', 'Co-pay: \uff10%', true], ['copay', 'Copay \u2014 0%', true], ['deductible', 'Deductible (Rs.): 0', true],
+    ['bonus', 'Earned no claim bonus: 0%', true], ['copay', 'Co-payment | 0%', false], ['copay', '1.6 Co-payment 0%', false], ['copay', 'Copay \u2014 0% or 10%', false],
+  ];
+  for (const [item, quote, read] of rows) {
+    const [, factKey, value] = ZERO_ITEMS.find(([name]) => name === item);
+    assert.equal(unreadOf(run(withFact(factKey, value, { quote }))).includes(item), !read, `${item}: ${JSON.stringify(quote)}`);
+  }
+});
+
+test('waits: a non-zero wait stays read when its quote holds a refusal word', () => {
+  const input = oneCover();
+  input.answers = {};
+  input.message = 'Asha needs a caesarean delivery, the bill is Rs 90,000';
+  input.facts.push({ factKey: 'waiting_maternity', value: { days: 730 }, sourceIds: ['w'], holdingId: 'h-retail', status: 'extracted_unverified' });
+  input.places.set('w', { documentId: 'doc-r', page: 6, quote: 'Maternity waiting period: 24 months, waiver: none' });
+  assert.equal(run(input).kind, 'single_cover');
 });

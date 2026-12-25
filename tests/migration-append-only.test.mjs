@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, unlinkSync, renameSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync, unlinkSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -232,4 +232,14 @@ test('a base that is not an ancestor of HEAD is compared by endpoints', () => {
   } finally {
     rmSync(repo, { recursive: true, force: true });
   }
+});
+
+// Two PRs can each add the same number and both pass against the old base. The push check compares with the previous tip
+// only, and a newer push can cancel it, so the full suite also looks at the whole tree.
+test('every migration number in the tree is used once', () => {
+  const numbers = readdirSync(fileURLToPath(new URL(`../${dirName}`, import.meta.url)))
+    .filter((name) => name.endsWith('.sql'))
+    .map((name) => name.slice(0, 3));
+  assert.ok(numbers.length > 0);
+  assert.deepEqual(numbers.filter((number, index) => numbers.indexOf(number) !== index), []);
 });

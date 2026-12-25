@@ -3,14 +3,17 @@
 # No trigger path filters: this workflow must run on every pull request so the required
 # check always reports. Instead, the `changes` job grades the pull request with
 # scripts/ci/select-tests.mjs: docs (no tests), targeted (changed tests plus their importer tests) or
-# full (high-risk paths, pushes, any error). `verify` passes when every job the tier needs passed.
+# full (high-risk paths, the PR label `full-suite`, pushes, any error). `verify` passes when every job the tier needs passed.
 # Every push to main runs the full suite, also when it changes docs only: its green result vouches for the whole tree, and
 # production is deployed from it. Grading only the last commit would let a docs commit hide a red one below it.
 # No secrets, no cloud credentials, read-only token.
 name: CI
 
 on:
+  # Adding any label grades the PR again and reruns every job its tier needs. Skipping unrelated labels would be unsafe:
+  # GitHub counts a skipped required check as passed. `full-suite` stays on, so later pushes run the full suite too.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
 
@@ -19,7 +22,10 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # A newer push to main contains the older commits, so its run vouches for them.
+  # ops/aws/auto-deploy.sh ships only a green tip, and a cancelled run is not green.
+  # A re-run of an old main run must not cancel the run of the tip, so only a first attempt cancels there.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.run_attempt == 1 }}
 
 jobs:
   # Grades the change. Fails closed: any error, a push, or an unexpected checkout gives tier=full.
@@ -50,12 +56,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          FULL_SUITE: ${{ contains(github.event.pull_request.labels.*.name, 'full-suite') }}
         run: |
           set -euo pipefail
           tier=full
           tests='[]'
           # A pull_request checkout is the merge commit; its first parent is the base tip.
-          if [ "$EVENT" = pull_request ] && [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ]; then
+          if [ "$FULL_SUITE" = true ]; then
+            echo "Label full-suite: every shard runs."
+          elif [ "$EVENT" = pull_request ] && [ "$(git rev-parse HEAD^1 2>/dev/null)" = "$BASE_SHA" ]; then
             git diff --name-only HEAD^1 HEAD
             # Read the diff line by line so a filename with a space is one argument.
             mapfile -t changed_files < <(git diff --name-only HEAD^1 HEAD)

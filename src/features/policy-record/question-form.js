@@ -368,6 +368,7 @@ export const ITEM_PHRASES = deepFreeze({
   tonsils: 'other',
   pregnant: 'maternity',
   'c-section': 'maternity',
+  csection: 'maternity',
   'c section': 'maternity',
   cesarean: 'maternity',
 });
