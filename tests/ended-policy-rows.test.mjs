@@ -22,10 +22,10 @@ async function askRow(row) {
   return { verdict: VERDICT[answer.card.verdict] ?? 'none', text: answer.answer };
 }
 
-test('the frozen set holds 90 rows, 30 of them a benefit on an ended policy', () => {
-  assert.equal(ROWS.length, 90);
+test('the frozen set holds 100 rows, 30 of them a benefit on an ended policy', () => {
+  assert.equal(ROWS.length, 100);
   assert.equal(ROWS.filter(row => row.group === 'ended_yes').length, 30);
-  assert.equal(UNCHANGED.size, 60);
+  assert.equal(UNCHANGED.size, 70);
 });
 
 for (const row of ROWS) {
