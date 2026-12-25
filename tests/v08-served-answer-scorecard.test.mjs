@@ -74,6 +74,10 @@ test('the summary counts outcomes in total and per insurer and keeps value and d
   assert.equal(summary.total.rows + summary.value_rows.n + summary.decline_rows, rows.length);
 });
 
+test('a verdict row of the decline set is counted under its own name, not under an insurer', () => {
+  assert.deepEqual(summarizeServed([scored('declines', 'depends')]).by_insurer.map(row => row.insurer), ['declines']);
+});
+
 test('an empty run has zero percentages', () => {
   assert.equal(summarizeServed([]).total.right_pct, 0);
   assert.deepEqual(summarizeServed([]).by_insurer, []);

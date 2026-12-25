@@ -121,7 +121,8 @@ export function summarizeServed(rows) {
   const valueRows = rows.filter(row => !isDecline(row) && row.served_outcome === null);
   const insurers = new Map();
   for (const row of verdictRows) {
-    const insurer = /^[A-Z]{3}/.exec(row.uin ?? '')?.[0] ?? 'unknown';
+    // A manifest entry that is not a UIN (the decline set, which also holds a few verdict rows) keeps its own name and is never read as an insurer.
+    const insurer = /^([A-Z]{3})[A-Z]{4}\d/.exec(row.uin ?? '')?.[1] ?? String(row.uin);
     insurers.set(insurer, [...(insurers.get(insurer) ?? []), row]);
   }
   return {
