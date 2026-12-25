@@ -49,7 +49,7 @@ const lineOf = (text, tag) => text.split('\n').find(line => line.startsWith(`${t
 const LEAD = { covered: 'Yes.', not_covered: 'No.', depends: 'Depends - check with your insurer.' };
 const UNTAGGED_LEAD = /^(?:Yes\.|No\.|Depends - check with your insurer\.)/;
 
-const VERDICT_ASKS = ['Is maternity covered?', 'Kya maternity covered hai?', 'My wife is pregnant. Is the delivery covered?', 'Is maternity covered under both my policies?'];
+const VERDICT_ASKS = ['Is maternity covered?', 'Kya maternity covered hai?', 'I am pregnant. Is the delivery covered?', 'Is maternity covered under both my policies?'];
 
 for (const model of Object.keys(MODELS)) {
   test(`V1 flag on, model ${model}: each policy gets its own code lead, equal to its one-policy twin, and no untagged lead`, async () => {
@@ -186,7 +186,7 @@ test('V15 the per-holding rule result is a fact_verdict rule that carries every 
 });
 
 // Round 2 rows: the per-policy cover ask, the closed pooled fallback and the model-prose rule.
-const PER_POLICY_ASKS = ['Which of my policies covers maternity?', 'Compare maternity cover between my two policies.', 'My wife is pregnant, which policy covers the delivery?', 'Maternity kaunsi policy cover karti hai?', 'Delivery kis policy mein cover hai?', 'We are planning a baby next year. Which of my two policies covers maternity?'];
+const PER_POLICY_ASKS = ['Which of my policies covers maternity?', 'Compare maternity cover between my two policies.', 'I am pregnant, which policy covers the delivery?', 'Maternity kaunsi policy cover karti hai?', 'Delivery kis policy mein cover hai?', 'We are planning a baby next year. Which of my two policies covers maternity?'];
 const NOT_PER_POLICY = ["Which policy doesn't cover maternity?", "Which policy won't cover my delivery?", 'Maternity kaunsi policy cover nahi karti?', 'Which policy does not cover maternity?', 'Which insurer is best for maternity?', 'Which policy has the shorter maternity waiting period?', 'Which policy should I use for my delivery?', 'Which policy is best for maternity?', 'Is my Star Health policy better than my HDFC ERGO policy for maternity?', 'Which of my policies covers maternity and how long is the wait?', 'What is my sum insured?', 'Is maternity covered?', 'Which policy covers maternity and what is my room rent?', 'Which policy is cheaper for maternity cover?'];
 
 test('V16 the per-policy cover matcher takes only its closed shapes', () => {
@@ -256,8 +256,19 @@ test('V22 flag on, cite model: a verdict ask whose code answer quotes each polic
 test('V23 a story before the ask, a Hinglish ask and both-policies wording read the same per-policy lines', async () => {
   const lines = async question => (await ask({ holdingIds: BOTH, env: ON }, 'off', question)).answer;
   const reference = await lines('Is maternity covered?');
-  for (const question of ['My wife is 7 months pregnant and we just moved cities. Does my insurance cover the delivery?', 'Kya meri policy mein delivery cover hai?', 'Does either of my policies cover maternity?']) {
+  for (const question of ['I am 7 months pregnant and we just moved cities. Does my insurance cover the delivery?', 'Kya meri policy mein delivery cover hai?', 'Does either of my policies cover maternity?']) {
     assert.equal(await lines(question), reference, question);
+  }
+});
+
+test('V23b a person no policy lists ("my wife", no wife on record) keeps every policy line at Depends, for a verdict ask, a per-policy ask and a story', async () => {
+  for (const model of Object.keys(MODELS)) {
+    for (const question of ['My wife is pregnant. Is the delivery covered?', 'My wife is pregnant, which policy covers the delivery?', 'My wife is 7 months pregnant and we just moved cities. Does my insurance cover the delivery?']) {
+      const both = await ask({ holdingIds: BOTH, env: ON }, model, question);
+      for (const tag of [NAME_A, NAME_B]) assert.ok(lineOf(both.answer, tag).startsWith(`${tag}: ${LEAD.depends} `), `${question}\n${both.answer}`);
+      assert.ok(!UNTAGGED_LEAD.test(both.answer), both.answer);
+      assert.equal(both.card.verdict, 'depends', question);
+    }
   }
 });
 
