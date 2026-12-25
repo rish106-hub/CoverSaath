@@ -1694,7 +1694,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   }
                 }
                 // A single-cover card says it is the only policy on file, which is not so beside an ended one.
-                const routeStopped = allRouteEnded || (routeEnded.size > 0 && route?.kind === 'single_cover');
+                // Q5: with an ended cover gone, "no cover pays" may be false (it may have been renewed), so it is never said. WHY the comfort limit is
+                // blanked for the check: with it set, paying cash is itself a route, and that would hide that no running cover pays.
+                const nothingLeftPays = routeEnded.size > 0 && route?.kind === 'scenario' && (route.scenario.covers.length === 0
+                  || routeClaim({ ...route.scenario, household: { ...route.scenario.household, cashComfortInr: null } }, { asOf: route.asOf }).route.coverIds.length === 0);
+                const routeStopped = allRouteEnded || nothingLeftPays || (routeEnded.size > 0 && route?.kind === 'single_cover');
                 if (loaded) {
                   let routeCard;
                   let outcome;
