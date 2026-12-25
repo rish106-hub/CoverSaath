@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createOfflineChat, stubAgent } from '../scripts/lib/chat-quality-harness.mjs';
 import { createChatV1Service } from '../src/backend/services/chat-v1-service.js';
+import { parseRenderedReference } from '../src/features/ai-analysis/prompt-pack.js';
 import { markHouseholdIdentifiers } from '../src/features/ai-analysis/privacy-evidence-gate.js';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
 import { loadTree } from './fixtures/chat-quality/clause-verdict-harness.mjs';
@@ -347,3 +348,38 @@ for (const ask of ['Do I have restoration benefit?', 'day care treatmnt covered?
     assert.equal((await served(ask, { ...options, period: PERIOD_RUNNING })).answer.includes('ended on'), false);
   });
 }
+
+const packOf = (id, line) => ({
+  packVersion: 'e'.repeat(64), product: { productId: `prod_${id}`, productName: `Plan ${id}`, insurerName: 'HDFC ERGO' }, version: { versionId: `ver_${id}`, termState: 'matched' },
+  documents: [{ documentId: `doc_${id}`, sha256: 'd'.repeat(64), pages: [{ pageNumber: 1, pageSha256: 'a'.repeat(64) }] }],
+  chunks: [{ id: `doc_${id}:p1:c0`, documentId: `doc_${id}`, pageNumber: 1, text: line }],
+});
+
+test("with one policy running, a model yes that cites only the ended policy's wording takes the notice", async () => {
+  const citesEnded = () => ({
+    async generate({ prompt }) {
+      const slot = (parseRenderedReference(prompt).payload.facts ?? []).find(fact => String(fact.value).includes('2,000'));
+      assert.ok(slot, 'the ended policy wording reached the model');
+      return { output: { status: 'extracted_unverified', headline: 'It says what the wording prints.', member: null, evidence: [], answer: 'Yes, ambulance charges are covered.', factsUsed: [slot.fact_id] }, totalUsage: { inputTokens: 100, outputTokens: 20 } };
+    },
+  });
+  const chat = createOfflineChat({
+    env: ENV, mode: 'ok', agent: citesEnded, clock: '2026-12-25T10:00:00.000Z', ownClauses: [], holdingIds: ['h-old', 'h-new'],
+    linkedPacks: { 'h-old': packOf('old', 'Ambulance charges are payable up to Rs 2,000 per hospitalisation.'), 'h-new': packOf('new', 'Ambulance charges are payable up to Rs 5,000 per hospitalisation.') },
+    factsByHolding: { 'h-old': [PERIOD_OVER], 'h-new': [PERIOD_RUNNING] },
+  });
+  const { answer } = await chat.ask('Do I have ambulance cover?');
+  assert.equal(answer.answer_source, 'model');
+  assert.equal(answer.card.verdict, 'depends', answer.answer);
+  assert.ok(answer.answer.includes(`Plan old: ${NOTICE}`), answer.answer);
+  assert.doesNotMatch(answer.answer, /(^|\s)Yes,/);
+});
+
+test('model arm: a plain value ask with no yes lead reads as it does on a running policy', async () => {
+  const options = { mode: 'ok', taskAware: true };
+  for (const ask of ['What is my room rent limit?', 'Room rent? How much per day?']) {
+    const [over, running] = [await served(ask, options), await served(ask, { ...options, period: PERIOD_RUNNING })];
+    assert.equal(over.answer, running.answer, ask);
+    assert.equal(over.card.verdict, running.card.verdict, ask);
+  }
+});

@@ -2368,6 +2368,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               let usedChunks = [];
               // R6: a model text that opened with yes or no, or answered a yes/no ask, from an ended policy's facts or wording.
               let endedModelAsk = false;
+              // The ended holdings the model's cited facts or wording belong to; the notice names them even where no stored fact was cited.
+              let modelEndedIds = [];
               assistantMeta = {};
               // A model answer that rests on nothing it was given is not served. On the insurer-only path it must cite an insurer line and must not call that text
               // the household's own; with an own passage in the call it must cite something.
@@ -2382,8 +2384,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 // #844 R6: from an ended policy the lead is removed whatever the ask looked like, because the words alone ("Can I still use it?") cannot list
                 // every yes/no shape.
                 const restingHoldings = new Set([...model.usedFacts.map(fact => fact.holdingId), ...[...modelPassages, ...insurerPassages].filter(passage => usedChunks.includes(passage.id)).flatMap(passage => slotHoldingIds({ passage, documents: context.documents }))]);
-                const modelOnEnded = context.holdingIds.length > 0 && (context.holdingIds.every(id => ended.has(id)) || [...restingHoldings].some(id => ended.has(id)));
-                endedModelAsk = modelOnEnded && (verdictAsk || limitYesNoAsk || YES_NO_OPENER.test(message) || stripLeadingYesNo(text) !== text);
+                modelEndedIds = [...restingHoldings].filter(id => ended.has(id));
+                const modelOnEnded = context.holdingIds.length > 0 && (context.holdingIds.every(id => ended.has(id)) || modelEndedIds.length > 0);
+                // WHY not limitYesNoAsk: it is also true for a plain value ask ("What is my room rent limit?"), which keeps its answer.
+                endedModelAsk = modelOnEnded && (verdictAsk || isLimitYesNoQuestion(asked) || isLimitYesNoQuestion(declineAsked) || YES_NO_OPENER.test(message) || stripLeadingYesNo(text) !== text);
                 if (verdictAsk || limitYesNoAsk || endedModelAsk) text = stripLeadingYesNo(text);
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
                 if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
@@ -2788,11 +2792,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 // E9: a printed "yes" cover line reads as a Yes even where the question drew no verdict rule.
                 const printsYes = !decided && answerSource === 'deterministic' && memoryAnswer === null
                   && usedFacts.some(fact => Object.hasOwn(BOOL_COVER_STEMS, fact.factKey) && fact.value?.value === true && ended.has(fact.holdingId));
-                const restingOn = new Set([...usedFacts.map(fact => fact.holdingId), ...(decided?.inputs ?? []).map(input => holdingOfFactId.get(input.factId))]);
+                const restingOn = new Set([...usedFacts.map(fact => fact.holdingId), ...(decided?.inputs ?? []).map(input => holdingOfFactId.get(input.factId)), ...(answerSource === 'model' ? modelEndedIds : [])]);
                 const resting = decided?.verdict === 'depends' || printsYes || (endedModelAsk && answerSource === 'model') ? (allEnded ? context.holdingIds : [...ended.keys()].filter(id => restingOn.has(id))) : [];
                 const listedOn = saysListed ? [...ended.keys()].filter(id => allEnded || (memoryAnswer.trace.holdingIds ?? []).includes(id)) : [];
-                const modelAsk = endedModelAsk && answerSource === 'model';
-                const noticed = planLeftOut.length > 0 ? planLeftOut : saysListed ? listedOn : modelAsk && resting.length === 0 ? [...ended.keys()].filter(id => allEnded || restingOn.has(id)) : resting;
+                const noticed = planLeftOut.length > 0 ? planLeftOut : saysListed ? listedOn : resting;
                 if (noticed.length > 0) {
                   endedNotice = true;
                   const entries = noticed.map(id => ended.get(id));
