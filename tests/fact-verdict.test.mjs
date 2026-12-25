@@ -468,3 +468,17 @@ test('wait end date uses the wait\'s own holding (#844)', () => {
   const single = maternity([mk('maternity_covered', flag(true)), mk('waiting_maternity', days(730)), START()]);
   assert.ok(single.text.startsWith('Your policy schedule lists maternity as covered after a 730-day waiting period; counted from the policy start on your schedule, it ends on 1 Jan 2028. '), single.text);
 });
+
+// #844 D1, D2 and D4: the ask words come from every text of the turn, and a printed no-cap text backs a full word only.
+test('#844: a full or count word in the typed message lowers a Yes, a no-cap text backs full only, and a No stays No', () => {
+  const decide = (question, facts, quotes, askTexts = []) => factVerdict({ question, topicGroups: [group(facts[0].factKey)], facts, places: placed(facts, quotes), today: TODAY, askTexts });
+  const maternity = value => [mk('maternity_covered', flag(value))];
+  const covered = { maternity_covered: 'Maternity Cover: Yes' };
+  assert.equal(decide('Is maternity covered?', maternity(true), covered).ruleResult.verdict, 'covered');
+  assert.equal(decide('Is maternity covered?', maternity(true), covered, ['Kya maternity poora cover hai?']).ruleResult.verdict, 'depends');
+  assert.equal(decide('Is maternity covered?', maternity(true), covered, ['Maternity do baar cover hoga?']).ruleResult.verdict, 'depends');
+  assert.equal(decide('Is maternity covered in full twice?', maternity(false), { maternity_covered: 'Maternity Cover: No' }).ruleResult.verdict, 'not_covered');
+  const room = [mk('room_rent_text', textOf('At Actuals'))];
+  assert.equal(decide(ROOM_ASK, room, { room_rent_text: 'Room Rent: At Actuals' }).ruleResult.verdict, 'covered');
+  assert.equal(decide(ROOM_ASK, room, { room_rent_text: 'Room Rent: At Actuals' }, ['Is it paid twice?']).ruleResult.verdict, 'depends');
+});

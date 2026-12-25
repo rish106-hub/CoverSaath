@@ -12,7 +12,7 @@ import { DAY_ONE_QUESTION } from './fact-answer-phrases.js';
 import { addWait, waitText } from './ped-waiting.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 import { BOOL_COVER_STEMS, boolCellReading } from './bool-cell.js';
-import { FULL_ASK, isVerdictQuestion } from './verdict-question.js';
+import { FULL_ASK, askQualifiers, isVerdictQuestion } from './verdict-question.js';
 import { isReviewedTermSourceId } from './reviewed-overlay.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -276,11 +276,25 @@ export function askedEventAmountMinor(question) {
 // add-on, not opted", "Nil waiting period"), can belong to another figure or a condition.
 const boolQuoteHolds = (flag, key) => quote => boolCellReading(key, String(quote ?? '')) === flag;
 
+/**
+ * #844 D1: the part of the ask the printed line does not back, as a clause after the printed reason, or null when nothing is missing. FOR LEGAL REVIEW.
+ * WHY "the printed line" and not "your schedule": another page may print a count or a limit, and code read only this line.
+ */
+export function unbackedAskText({ full = false, count = false } = {}, { confirmed = false, quote = '' } = {}) {
+  if (!full && !count) return null;
+  const line = confirmed ? 'the detail you confirmed' : 'the printed line';
+  // The line itself prints a frequency ("Rs 2,000 per hospitalisation"): code does not compare it with the ask, and never says it is not printed.
+  if (count && askQualifiers(quote).count) return `but how often it applies is set by ${line}, so please check it with your insurer`;
+  const missing = [...(full ? ['that it is paid in full or without a limit'] : []), ...(count ? ['how many times or how often it applies'] : [])];
+  return `but ${line} does not say ${missing.join(', or ')}`;
+}
+
 const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type ?? null;
 
 // `memberHoldingIds`: undefined when the question is not about one named member; otherwise the Set of holdings that member is listed on (null when unknown).
+// `askTexts`: every other text of the turn (the message as typed, the routed question); a full or count word in any of them is part of the ask (#844 D1).
 // `firmAllowed`: false when the turn must not get a Yes or No at all (a8 PR-B C4: the message holds a negation word); the verdict is then `depends`.
-export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true } = {}) {
+export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true, askTexts = [] } = {}) {
   if (!isVerdictQuestion(question) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
   const groupKeys = [...new Set(topicGroups.flatMap(group => group.keys ?? []))];
   if (groupKeys.some(key => conflictKeys.has(key))) return null;
@@ -351,6 +365,8 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   };
 
   let result = null;
+  // #844 D2: set by the per-day rule when the schedule prints one of NO_CAP_FORMS. It backs a "full" ask, never a count.
+  let noCapPrinted = false;
   const dayOne = DAY_ONE_QUESTION.test(String(question ?? ''));
 
   if (dayOne && groupKeys.some(key => key.startsWith('waiting_'))) {
@@ -412,6 +428,7 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
         const text = String(quote ?? '').normalize('NFKC').replace(/\p{Cf}/gu, '');
         return words.icuGuard ? roomLabelHolds(anchored, text) : anchored.test(text);
       });
+      noCapPrinted = noCap;
       if (noCap) return decided('covered', ACTUALS_FORMS.has(textNorm) ? words.actuals : words.noCap);
       return decided('depends', `Your policy schedule prints ${words.printed} as "${clip(textFact.value.text, 80)}"`);
     }
@@ -492,6 +509,13 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
       needs(deductible, holdsValue(deductible)); addValue(deductible);
       result = decided('depends', `${result.reason}, but the first ${inr(deductible.value.amountMinor)} of a claim is yours to pay as a deductible`);
     }
+  }
+
+  // #844 D1: a Yes that does not back the asked full or count word becomes Depends. A printed No stays No with any such word (D4).
+  if (result.verdict === 'covered') {
+    const asked = askQualifiers(question, ...askTexts);
+    const gap = unbackedAskText({ full: asked.full && !noCapPrinted, count: asked.count }, { confirmed: inputs[0]?.fact.status === 'user_confirmed', quote: place(inputs[0]?.fact ?? { sourceIds: [] })?.quote });
+    if (gap) result = decided('depends', `${result.reason}, ${gap}`);
   }
 
   if (inputs.length === 0) return null;

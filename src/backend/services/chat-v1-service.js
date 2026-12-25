@@ -42,9 +42,9 @@ import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js'
 import { scheduleNotCoveredRow } from '../../features/insurance-rules/schedule-row-verdict.js';
 import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
-import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
+import { askQualifiers, isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { BOOL_COVER_STEMS, boolCellReading } from '../../features/insurance-rules/bool-cell.js';
-import { factVerdict, specifiedWaitVerdict } from '../../features/insurance-rules/fact-verdict.js';
+import { factVerdict, specifiedWaitVerdict, unbackedAskText } from '../../features/insurance-rules/fact-verdict.js';
 import { gateFirmRule, messageNegatedForLead, personNamed, resolvedMemberIds } from './member-scope.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
@@ -2171,7 +2171,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               else memberScopeLost = true;
             }
             const codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
-              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds: memberScopeLost ? null : memberHoldingIds, firmAllowed: !askNegated }) : null;
+              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds: memberScopeLost ? null : memberHoldingIds, firmAllowed: !askNegated, askTexts: [rawMessage, message, declineAsked] }) : null;
             // C05: the person's own schedule prints "Cumulative Bonus: Not Covered" (the extractor stores no fact for it), so that printed row answers a bonus
             // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
             // must not settle this one. WHY the fact check: an own bonus fact above zero next to a "Not Covered" row is two readings of the page, and code does not pick.
@@ -2622,6 +2622,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // Seeded after the EXCL9 block above: that block has no `!clauseHit` guard and would overwrite an earlier hit with its own (null) result.
               if (!clauseHit && scheduleRowHit) clauseHit = scheduleRowHit;
               if (!clauseHit && keptAfterUnknown) clauseHit = keptAfterUnknown;
+              // #844 D1: a Yes read from one printed clause does not back a full or count word of the ask either ("Is dialysis covered twice a year?").
+              if (clauseHit?.verdict === 'covered' && verdictAsk) {
+                const gap = unbackedAskText(askQualifiers(rawMessage, message, asked, declineAsked), { quote: clauseHit.clause });
+                if (gap) clauseHit = { ...clauseHit, verdict: 'depends', reason: `${clauseHit.reason.replace(/\.$/, '')}, ${gap}.` }; // FOR LEGAL REVIEW
+              }
               // a8 PR-B C5: the basis kind of the printed-clause rule. The schedule-row reader returns no kind of its own; it is read here from the source.
               const clauseKind = clauseHit === null ? null : clauseHit === scheduleRowHit ? 'schedule_row' : clauseHit.kind ?? null;
               if (clauseHit) {
