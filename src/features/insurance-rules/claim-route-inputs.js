@@ -3,6 +3,7 @@
 // It exists so the route card is built only from complete inputs: a missing or conflicting value is listed, never defaulted or guessed.
 // Pure: no I/O, no clock, no model call. The mapping table is design.md D3 of #503.
 
+import { TREATMENT_CATEGORY } from './treatment-category.js';
 import { extractNumbers } from '../chat-answer-guard/number-normaliser.js';
 import { FAMILY_RELATION_WORDS } from './chat-intent.js';
 import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
@@ -32,22 +33,7 @@ export const HOLDING_KIND_TO_COVER_KIND = Object.freeze({
   other: null,
 });
 
-// PROVISIONAL, for claims-expert review (same status as engine rule R14). Words in the question per treatment category (design.md D3).
-export const TREATMENT_CATEGORY = Object.freeze({
-  cardiac: Object.freeze(['heart attack', 'heart', 'cardiac', 'bypass', 'angioplasty', 'stent']),
-  joint_replacement: Object.freeze(['knee replacement', 'hip replacement', 'joint replacement']),
-  orthopaedic: Object.freeze(['fracture', 'ligament']),
-  maternity: Object.freeze(['delivery', 'maternity', 'pregnancy', 'caesarean', 'c-section', 'pregnant', 'csection']),
-  endocrine: Object.freeze(['diabetes', 'diabetic', 'thyroid']),
-  cancer: Object.freeze(['cancer', 'chemotherapy', 'chemo']),
-  renal: Object.freeze(['dialysis']),
-  ophthalmic: Object.freeze(['cataract']),
-  digestive: Object.freeze(['gallbladder', 'hernia', 'appendix']),
-  infectious_disease: Object.freeze(['dengue', 'malaria', 'typhoid', 'covid']),
-  dermatology: Object.freeze(['skin']),
-  cosmetic: Object.freeze(['cosmetic']),
-  neurology: Object.freeze(['stroke']),
-});
+export { TREATMENT_CATEGORY };
 
 // PROVISIONAL, same claims-expert review. Condition ids come from src/contracts/holding-setup.js; `other` has no category and is skipped.
 export const CONDITION_CATEGORY = Object.freeze({
