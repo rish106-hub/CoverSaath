@@ -71,9 +71,10 @@ const DEFINITION_LEAD = /^\s*(?:i\.?\s?e\.?|that\s+is|(?:is|are|shall\s+be)\s+(?
 // A duration cell that opens with "a/an/the ... period" restates the term ("a period up to 36 months", "the specified period of 30 days").
 const PERIOD_LEAD = /^\s*(?:a|an|the)\s+(?:[\p{L}-]+\s+){0,2}period(?![\p{L}])/iu;
 // A waiting period printed as a bound before a duration ("up to 36 months") is the regulator ceiling, not this policy's period.
-// The count may be in figures, words ("thirty six") or both ("36 (thirty six)").
+// The count may be in figures, words ("thirty six"), both ("36 (thirty six)") or in brackets alone ("[36]").
 const BOUND_WORD = `(?:${NUMBER_WORDS.join('|')})`;
-const BOUND_COUNT = `(?:\\d{1,3}|${BOUND_WORD}(?:[\\s\\p{Pd}\\u2212]+(?:and\\s+)?${BOUND_WORD})*)(?:\\s*[(\\[][^()\\[\\]]{0,40}[)\\]])?`;
+const BOUND_NUMBER = `(?:\\d{1,3}|${BOUND_WORD}(?:[\\s\\p{Pd}\\u2212]+(?:and\\s+)?${BOUND_WORD})*)`;
+const BOUND_COUNT = `(?:${BOUND_NUMBER}(?:\\s*[(\\[][^()\\[\\]]{0,40}[)\\]])?|[(\\[]\\s*${BOUND_NUMBER}\\s*[)\\]])`;
 const WAITING_BOUND = new RegExp(`(?<![\\p{L}])(?:up\\s*-?\\s*to|upto|max(?:imum)?|not\\s+exceeding)\\s*(?:of\\s+)?${BOUND_COUNT}\\s*(?:months?|years?|yrs?|days?)(?![\\p{L}])`, 'iu');
 const MAX_LIMIT_TEXT = 60;
 const slug = text => text.toLowerCase().normalize('NFC').replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 64);

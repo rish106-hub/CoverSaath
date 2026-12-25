@@ -327,6 +327,29 @@ const inOnePhrase = (tokens, from, to) => {
 };
 const joins = (tokens, from, to) => to - from === 0 || (to - from === 1 && [',', 'and', '&'].includes(tokens[from].text));
 
+// A number in words is where one-word joiners hide ("12 till eighteen months"), and no deny list of joiners is ever complete. So it is
+// read only after nothing, after a clause reference, or after one of these words, and only when no other number stands before it.
+const WORDS_BEFORE_A_COUNT = new Set(['a', 'an', 'the', 'of', 'is', 'are', 'be', 'for', 'first', 'initial', 'after', 'within', 'period', 'periods', 'waiting',
+  'wait', 'disease', 'diseases', 'maternity', 'illness', 'treatment', 'treatments', 'cover', 'coverage', 'condition', 'conditions', 'grace', 'look',
+  'submission', 'intimation', 'hospitalisation', 'hospitalization', 'expenses', 'claim', 'claims', 'last', 'next', 'previous', 'preceding', 'prior']);
+const MARKS_BEFORE_A_COUNT = new Set([':', ...JOINING_DASHES, '(', '[', '|', '.', ',']);
+
+/** Whether the token at `at` belongs to the number of a clause or code ("excl01", the 4 and the 2 of "section 4.2"). */
+function namesClause(tokens, at) {
+  let end = at;
+  while (tokens[end + 1]?.text === '.' && isDigits(tokens[end + 2])) end += 2;
+  return isReference(tokens, end);
+}
+
+/** Whether a phrase starting at `from` that prints a number word stands clear of any word or number that could change it. */
+function wordedCountStandsAlone(tokens, from) {
+  if (tokens.slice(0, from).some((token, index) => isNumberish(token) && !namesClause(tokens, index) && !(isDotted(tokens, index) && followsReference(tokens, from)))) return false;
+  if (followsReference(tokens, from)) return true;
+  let index = from - 1;
+  while (MARKS_BEFORE_A_COUNT.has(tokens[index]?.text)) index -= 1;
+  return index < 0 || WORDS_BEFORE_A_COUNT.has(tokens[index].text);
+}
+
 /** Every duration phrase in a text. Parts of one phrase are kept together, so an unreadable part hides the rest of it too. */
 function durationPhrases(text) {
   const tokens = tokensOf(text);
@@ -344,12 +367,16 @@ function durationPhrases(text) {
       ? joins(tokens, open.unitAt + 1, found.from)
       : UNIT_RANK[unit] > UNIT_RANK[open.unit] && inOnePhrase(tokens, open.unitAt + 1, index));
     if (!linked) {
-      open = { start: tokens[found.from].start, parts: [], read: true };
+      open = { from: found.from, start: tokens[found.from].start, parts: [], read: true };
       phrases.push(open);
     }
     open.parts.push({ amount: found.amount, unit });
     open.read &&= read;
     Object.assign(open, { unit, unitAt: index, end: tokens[index].end });
+  }
+  // Figures alone are judged by what touches them; a phrase with a number word must also pass the stricter rule above.
+  for (const phrase of phrases) {
+    if (tokens.slice(phrase.from, phrase.unitAt).some(isNumberWord)) phrase.read &&= wordedCountStandsAlone(tokens, phrase.from);
   }
   return phrases;
 }

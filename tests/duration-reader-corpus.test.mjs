@@ -87,6 +87,12 @@ test('a printed upper bound gives no waiting period in figures, words or both', 
   assert.deepEqual(factsOf('waiting_ped', 'Pre-existing Disease Waiting Period: thirty six months').map(fact => fact.value.days), [1095]);
 });
 
+test('a printed upper bound given only in brackets gives no waiting period', () => {
+  for (const bound of ['not exceeding [36] months', 'not exceeding (36) months']) {
+    assert.deepEqual(factsOf('waiting_maternity', `Maternity Waiting Period: ${bound}`), [], bound);
+  }
+});
+
 // Every entry point cuts its text to 4,000 characters (MAX_TEXT) before the token pass, so a longer input would only time the cut.
 test('the token pass stays fast on 4,000 characters, the longest text the reader receives', () => {
   const fill = (unit, tail = '') => `${unit.repeat(Math.floor((4000 - tail.length) / unit.length))}${tail}`;
