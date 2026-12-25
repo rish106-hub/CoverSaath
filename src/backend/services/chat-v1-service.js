@@ -3153,7 +3153,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               // question would read "excluded" while the word sat only in the card quote.
               const caseShownText = String(text ?? '').toLowerCase();
               const caseIrrelevant = caseAnswer && !admissionFallback && !(answerSource === 'model' && shownInsurer.some(shown => admissionLines.some(item => item.line === shown.line))) && caseWords.length > 0 && !caseWords.flatMap(caseWordForms).some(word => caseQuotedSpans.includes(word) && caseShownText.includes(word)) && !factEvidence.some(item => factKeys.includes(item.factKey));
-              if (caseIrrelevant) { text = NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
+              // #844 F10: over two or more policies the floor still leaves every policy its own block. A line that names the asked benefit by another word ("maternity" for a
+              // delivery question) is about the case; any other line falls, and each policy then reads as not read.
+              const caseTopics = caseIrrelevant && perPolicyLines ? RULES_IN(askText(declineMessage)).filter(name => Object.hasOwn(PRINTED_TOPICS, name)) : [];
+              const onCaseTopic = caseTopics.length > 0 && usedFacts.length === 0 && shownOwnClauses.length === 0 && shownInsurer.length > 0 && shownInsurer.every(item => caseTopics.some(topic => namesTopic(topic, item.line)));
+              if (caseIrrelevant && !onCaseTopic) { text = perPolicyLines ? [...policyTags.values()].map(INSURER_NOT_READ_LINE).join('\n') : NOT_FOUND_TEXT; status = 'unknown'; sources = []; usedFacts = []; }
               const preClarifyText = text;
               let clarifications = null;
               let clarifyResult = null;

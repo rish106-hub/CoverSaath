@@ -38,6 +38,8 @@ const ROWS = [
   { id: 'own-we-do-not-pay', ask: 'Which of my policies covers maternity?', hold: [[[], [mat(true)], ['We do not pay for maternity expenses.']], [[COVERS], []]], want: [[0, YES, true], [0, 'We do not pay for maternity expenses', true], [0, DISAGREE, true], [1, DISAGREE, false]] },
   { id: 'own-we-do-not-pay-no', ask: 'Which of my policies covers maternity?', hold: [[[], [mat(false)], ['We do not pay for maternity expenses.']], [[COVERS], []]], want: [[0, NO, true], [null, DISAGREE, false]] },
   { id: 'own-not-excluded', ask: 'Is maternity covered?', hold: [[[], [mat(false)], ['Maternity expenses are not excluded.']], [[], [mat(true)]]], want: [[0, NO, true], [0, DISAGREE, true], [1, DISAGREE, false]] },
+  { id: 'case-other-word', ask: "Will the insurer approve my wife's delivery claim under the plan that covers it?", hold: [[['Maternity expenses are excluded under this policy.'], []], [[COVERS], []]], want: [[0, 'Maternity expenses are excluded', true], [1, 'Rs 70,000', true], [null, "This isn't in your documents", false]] },
+  { id: 'case-off-topic', ask: 'Will the insurer approve my dengue claim under the plan that covers it?', hold: [[[AMBULANCE], []], [[AMBULANCE], []]], want: [[0, NOT_READ, true], [1, NOT_READ, true], [null, 'Rs 7,000', false]] },
   { id: 'narrow-treatment-word', ask: 'Is a cardiac ambulance covered?', hold: [[[], [amb(2000)]], [[], [amb(3000)]]], want: [[0, NARROW('cardiac ambulance'), true], [1, NARROW('cardiac ambulance'), true]] },
   { id: 'own-same-no', ask: 'Is maternity covered?', hold: [[[], [mat(false)], ['Maternity expenses are not covered under this policy.']], [[], [mat(true)]]], want: [[0, NO, true], [null, DISAGREE, false]] },
   // F9: a narrower ask
