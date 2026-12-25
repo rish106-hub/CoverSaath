@@ -359,7 +359,9 @@ const WORDS_BEFORE_A_COUNT = new Set(['is', 'are', 'be', 'initial', 'expiry', 'c
 // Anywhere before a count these can deny it or turn it into something added to or taken from a wait.
 const WORDS_THAT_CHANGE_A_COUNT = new Set(['no', 'not', 'nil', 'none', 'never', 'without', 'waive', 'waived', 'waiver', 'except', 'excepting', 'excluding',
   'excluded', 'excess', 'reduce', 'reduced', 'reduction', 'minus', 'less', 'more', 'than', 'before', 'extend', 'extended', 'extension', 'additional',
-  'extra', 'fraction', 'part', 'remaining', 'balance', 'maximum', 'minimum']);
+  'extra', 'fraction', 'part', 'remaining', 'balance', 'maximum', 'minimum', 'further', 'last']);
+// "excluded until/till/for/during" is the usual wording of a waiting period, so there it denies nothing about the count.
+const WORDS_THAT_OPEN_AN_EXCLUDED_SPAN = new Set(['until', 'till', 'for', 'during']);
 const MARKS_BEFORE_A_COUNT = new Set([':', '-', '(', '[', '|', '.', ',']);
 
 /** The tokens of one list marker at the very start of the text: "3. ", "a) " or "(a) ", with a word after it. */
@@ -411,7 +413,8 @@ function newReadingStands(tokens, pairs, phrases) {
   const codes = clauseCodeTokens(tokens);
   const excused = new Set([...marker, ...codes, ...echoedCountTokens(tokens, pairs, unitAt, parts[0].amount)]);
   if (tokens.some((token, index) => (index < from || index >= unitAt) && isAnyNumber(token) && !excused.has(index))) return false;
-  if (tokens.slice(0, from).some(token => WORDS_THAT_CHANGE_A_COUNT.has(token.text))) return false;
+  if (tokens.slice(0, from).some((token, index) => WORDS_THAT_CHANGE_A_COUNT.has(token.text)
+    && !(token.text === 'excluded' && WORDS_THAT_OPEN_AN_EXCLUDED_SPAN.has(tokens[index + 1]?.text)))) return false;
   // A later cell that says nothing applies withdraws the count beside it ("eighteen months | Not Applicable").
   if (tokens.slice(unitAt + 1).some((token, index) => token.text === 'nil' || (token.text === 'not' && tokens[unitAt + 2 + index]?.text === 'applicable'))) return false;
   // "fifteen day care treatments" counts treatments, not days of waiting.
