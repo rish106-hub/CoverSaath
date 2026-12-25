@@ -69,7 +69,7 @@ const FAMILY_MEMBERS = Object.freeze([
 ]);
 const FAMILY_FACTS = Object.freeze([
   ...OWN_FACTS.filter(fact => !['policy_period', 'start_date'].includes(fact.factKey)),
-  { factKey: 'policy_period', value: { startIso: '2025-04-01', endIso: '2026-03-31' } },
+  { factKey: 'policy_period', value: { startIso: '2025-04-01', endIso: '2027-03-31' } },
   { factKey: 'start_date', value: { iso: '2025-04-01' } },
 ]);
 // S7 opt-in (`pedFamily`): Ramesh (father, insured since 2019-04-01, Diabetes Mellitus printed) joins after Sunita, Sunita's row carries the producer's
