@@ -244,7 +244,7 @@ const PER_HOLDING_DATE_KEYS = new Set(['start_date', 'policy_period']);
 const FIRM_VERDICTS = new Set(['covered', 'not_covered']);
 // #844 T5b round 5: the one switch of the firm per-policy answers. false: a household with two or more policies gets no code Yes or No at all, and every question is answered by the
 // per-policy facts, own clauses and printed quotes (composePerPolicyLines), which do not depend on any code below.
-const PER_POLICY_FIRM_ANSWERS = true;
+const PER_POLICY_FIRM_ANSWERS = false;
 // FOR LEGAL REVIEW: user-facing wording. The reasons that turn a firm per-policy line into Depends.
 export const ASK_BEYOND_FACT = 'This does not settle every part of your question.';
 export const OWN_CLAUSE_DIFFERS = clause => `Your own document also says${clause.page ? ` (page ${clause.page})` : ''}: "${plainText(clause.window).slice(0, 300)}"`;
@@ -394,6 +394,32 @@ export function askRemainder(question, topics, names = []) {
   }
   return [...new Set((text.match(/[\p{L}\p{M}\p{N}']+/gu) ?? []).map(word => word.replace(/^'+|'s$|'+$/g, '')).filter(word => word !== '' && !/^\d+$/.test(word) && !PLAIN_ASK_WORDS.has(word)))];
 }
+const BESIDE_TOPIC = '(?:for|by|from|with|in|to|of|via)\\s+(?:(?:a|an|the|my)\\s+)?';
+/**
+ * #844 T5b round 5: the left-over words of an ask that name a narrower benefit than its topic: a kind the closed lists name ("caesarean", "homeopathy"), the word right before the topic
+ * ("normal delivery", "air ambulance"), or the word a preposition ties to it ("ambulance for chest pain"). Any other left-over word ("dono", "batao", "not", "in full") narrows nothing.
+ * Returns [{ word, name }], name being the benefit as asked. Exported for its test. Pure.
+ */
+export function narrowerBenefits(question, topics, names = []) {
+  const text = askText(question).replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean');
+  const found = [];
+  for (const word of askRemainder(question, topics, names)) {
+    if (COMPARING_WORDS.has(word) || found.some(item => item.word === word)) continue;
+    const at = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    for (const topic of topics) {
+      const phrases = phrasePattern([...(TOPIC_PHRASES[topic] ?? [])]);
+      const before = new RegExp(`(?<![\\p{L}])${at}[\\s-]+(${phrases})(?![\\p{L}])`, 'u').exec(text);
+      const tied = new RegExp(`(?<![\\p{L}])${at}\\s+(?:of|for)\\s+(?:(?:the|my|an|a)\\s+)?(?:${phrases})(?![\\p{L}])|(?:${phrases})((?:\\s+[\\p{L}]+){0,3}?)\\s+${BESIDE_TOPIC}${at}(?![\\p{L}])`, 'u').exec(text);
+      if (word === 'caesarean') found.push({ word, name: 'c-section' });
+      else if (namesTopic(topic, word)) found.push({ word, name: word });
+      else if (before) found.push({ word, name: `${word} ${before[1]}` });
+      else if (tied && (tied[1] ?? '').trim().split(/\s+/).every(part => part === '' || PLAIN_ASK_WORDS.has(part))) found.push({ word, name: word });
+      else continue;
+      break;
+    }
+  }
+  return found;
+}
 /** The PRINTED_TOPICS a question asks about, or [] when it names another topic or treatment too (closed lists), or asks nothing about the policy. Exported for its test. Pure. */
 export function printedTopicsAsked(question) {
   const text = askText(question);
@@ -427,6 +453,8 @@ const WAIT_LINE = /\bwait|\b(?:after|first|within)\b.{0,40}\b(?:months?|years?|d
 // How many lines of one policy's wording that hold a topic word are read, and how many are shown.
 const PRINTED_LINES_READ = 60;
 const PRINTED_LINES_SHOWN = 3;
+// How many read lines of a policy the search for a short exclusion starts from.
+const SHORT_LINE_ANCHORS = 6;
 /** One policy's lines on one topic: at most three whole lines to quote, exclusions first, then limits, then cover (a cover line always keeps a place), and whether any line names the topic. Pure. */
 export function pickTopicLines(topic, lines, narrower = []) {
   const kinds = lines.map(item => (Number.isInteger(item.page) && item.page > 0 ? topicLineKind(topic, item, narrower) : null));
@@ -437,6 +465,61 @@ export function pickTopicLines(topic, lines, narrower = []) {
   const shown = [...limits.slice(0, cover.length > 0 ? PRINTED_LINES_SHOWN - 1 : PRINTED_LINES_SHOWN), ...cover];
   return { quotes: shown.slice(0, PRINTED_LINES_SHOWN), mentioned: kinds.some(kind => kind !== null) };
 }
+// F8: the words a schedule label may put beside the benefit it prints; any other word ("Opted", "Air") makes it another cell.
+const CELL_WORD = '(?:cover(?:age|ed)?|benefits?|expenses?|treatments?|procedures?|charges?|care|illness(?:es)?|health|limits?|per|hospitali[sz]ation)';
+const CELL_EMPTY = /(?:^|[\s:|-])(?:nil|n\/?a|not\s+applicable|not\s+opted|optional|if\s+opted|to\s+be\s+confirmed)(?![\p{L}])/iu;
+/**
+ * #844 T5b round 5 (F8): whether a schedule fact is the policy's own printed cell for the asked benefit: read from the person's document, placed on a page, its value right after its
+ * label, and not Nil, NA or optional. topic null: the benefit has no label list, so only the place, the label form and the value are checked. narrower: words the ask itself used.
+ * A fact that fails is not printed. Exported for its test. Pure.
+ */
+export function isPrintedCell(fact, place, { topic = null, narrower = [] } = {}) {
+  if (fact?.sourceTier !== 'own_pdf' || !Number.isInteger(place?.page) || place.page < 1) return false;
+  const quote = plainText(place.quote).toLowerCase();
+  if (quote === '' || CELL_EMPTY.test(quote)) return false;
+  const type = getPolicyFactKey(fact.factKey)?.type;
+  const holds = value => (typeof fact.value?.value === 'boolean' ? (!BOOL_COVER_STEMS[fact.factKey] || boolCellReading(fact.factKey, place.quote) === fact.value.value) && !value.includes('|') : fact.value?.unclear !== true && value !== '' && !value.includes('|') && quoteHoldsValue(type, fact.value, value));
+  if (topic === null) {
+    const cell = /^[^:|]{2,80}?(?:\s*[:|]\s*|\s+[–-]\s+)(.+)$/u.exec(quote);
+    return cell !== null && holds(cell[1].trim());
+  }
+  const waits = fact.factKey.startsWith('waiting_') ? '|waiting|period|for' : '';
+  const label = PRINTED_TOPICS[topic] ? PRINTED_TOPICS[topic].names : TOPIC_RULES[RULE_NAMES.indexOf(topic)].pattern;
+  const kinds = narrower.map(word => (word === 'caesarean' ? 'c-?\\s?section|ca?esarean' : word)).join('|');
+  const cell = new RegExp(`^(?:\\d+[.)]\\s*)?(?:(?:${CELL_WORD}${kinds ? `|${kinds}` : ''}${waits}|for)[\\s-]+)*(?:${label.source})\\p{L}*((?:[\\s-]+(?:${CELL_WORD}${waits}|day|days)(?![\\p{L}]))*)(?:\\s*[:|–-]\\s*|\\s+)(.+)$`, 'u').exec(quote);
+  return cell !== null && holds(cell.at(-1).trim());
+}
+// F8: whether a clause of the policy's own document says something else than its schedule cell: the other answer on cover, another amount or another wait.
+const contradictsCell = (fact, clause) => {
+  const text = plainText(clause.window).toLowerCase();
+  const excluded = isExclusionText(text) || /:\s*(?:no|nil)\b/.test(text);
+  if (typeof fact.value?.value === 'boolean') return fact.value.value ? excluded : !excluded && /\b(?:covered|payable|paid|pay|available|included|admissible|reimbursed)\b/.test(text);
+  if (excluded) return true;
+  const type = getPolicyFactKey(fact.factKey)?.type;
+  const speaks = Number.isInteger(fact.value?.amountMinor) ? /(?:\brs\.?|\binr|₹)\s*\d/ : Number.isInteger(fact.value?.days) ? /\d+\s*-?\s*(?:days?|months?|years?)\b/ : null;
+  return speaks !== null && speaks.test(text) && !quoteHoldsValue(type, fact.value, text);
+};
+const TREATMENT_RULE = TOPIC_RULES[RULE_NAMES.indexOf('specific')].pattern;
+/** F1: the treatments and conditions a text names, from the closed lists, without the benefits that have their own topic. Pure. */
+const treatmentsIn = text => {
+  const lower = plainText(text).toLowerCase();
+  const named = (lower.match(NAMED_TOPICS) ?? []).filter(phrase => !RULES_IN(phrase).some(name => name !== 'specific'));
+  const ruled = TREATMENT_RULE.exec(lower);
+  return [...new Set([...named, ...(ruled && !named.some(phrase => phrase.includes(ruled[0])) ? [ruled[0]] : [])])];
+};
+/** F1: whether a printed line answers an ask about a treatment: the line opens with it, before its verb, and is a whole sentence that says something. Pure. */
+const answersTreatment = (line, treatments) => {
+  const text = plainText(line);
+  const subject = text.toLowerCase().split(/\b(?:is|are|will|shall|has|have|means?|includes?)\b|:/)[0];
+  return treatments.some(name => subject.includes(name)) && LINE_VALUE.test(text) && !LINE_DEFINES.test(text) && !LINE_CUT_OFF.test(text)
+    && firstMatch(OUTCOME_PROMISE_PHRASES, text) === null && firstMatch(ADVICE_PHRASES, text) === null && !OWN_DOCUMENT_CLAIM.test(text);
+};
+// F4: "Should I call ...", "Can I sue ...": what the person asks to do is not a cover question unless its verb is a plain word of a cover ask ("Can I claim ...").
+const ACTION_ASK = /\b(?:should|can|could|may|shall|must|do)\s+(?:i|we)\s+(?:also\s+|just\s+)?([\p{L}]+)/gu;
+const asksToAct = question => [...askText(question).matchAll(ACTION_ASK)].some(([, verb]) => !PLAIN_ASK_WORDS.has(verb) && !COMPARING_WORDS.has(verb));
+// FOR LEGAL REVIEW: user-facing wording (F8, F9).
+export const DISAGREE_LINE = tag => `${tag}: These two do not agree. Check with your insurer.`;
+export const NO_SEPARATE_LINE = (tag, name) => `${tag}: Your policy schedule does not print a separate line for ${name}.`;
 // FOR LEGAL REVIEW: user-facing wording. The first ends every policy's quotes, whatever else was read; the second stands where the wording names the benefit but no line answers.
 export const OTHER_LINES_SENTENCE = 'Other lines in the wording may change this.';
 export const MENTIONED_LINE = (tag, name = 'this') => `${tag}: The wording mentions ${name}, but I cannot read a clear answer from it.`;
@@ -460,35 +543,38 @@ export function ownTopicWindow(topics, text, { loose = false } = {}) {
  * policy name and leave no insurer line on the turn; printed: Map<topic, Map<holdingId, pickTopicLines>> or null; quoted(tags): the shared per-policy quote block when no printed topic was asked.
  * Returns { text, usedFacts, clauses, insurerLines }. FOR LEGAL REVIEW: user-facing wording. Pure.
  */
-export function composePerPolicyLines({ holdingTags, own = new Map(), unknown = [], printed = null, linesByHolding = null, quoted = null, notListed = new Set(), mentioned = new Set() }) {
+export function composePerPolicyLines({ holdingTags, own = new Map(), unknown = [], printed = null, linesByHolding = null, quoted = null, notListed = new Set(), mentioned = new Set(), beside = new Map() }) {
   const usedFacts = []; const clauses = [...unknown]; const insurerLines = [];
   const topics = printed ? [...printed.keys()] : [null];
   const nameOf = topic => (topics.length === 1 ? 'this' : topicName(TOPIC_RULES[RULE_NAMES.indexOf(topic)].keys.at(-1)));
   const first = unknown.map(clause => `${ONE_DOCUMENT_SAYS}${clause.page ? ` (page ${clause.page})` : ''}: ${plainText(clause.window).slice(0, 300)}`);
   const rest = [];
   const open = new Map();
+  const quote = (tag, items) => { insurerLines.push(...items.filter(item => !insurerLines.includes(item))); rest.push(...items.map(item => `${tag}: "${plainText(item.line)}" (policy wording, page ${item.page})`)); };
   for (const [holdingId, tag] of holdingTags) {
     let quotes = false;
     if (notListed.has(holdingId)) { rest.push(NOT_LISTED_LINE(tag)); continue; }
     for (const topic of topics) {
       const mine = own.get(holdingId)?.get(topic);
+      // Insurer lines beside own evidence: only those that name the asked treatment, or the narrower benefit, themselves.
+      const shown = unknown.length > 0 ? [] : mine ? beside.get(holdingId)?.get(topic) ?? [] : printed?.get(topic).get(holdingId)?.quotes ?? [];
       if (mine) {
         first.push(...mine.lines.map(line => `${tag}: ${line}`));
         usedFacts.push(...mine.facts.filter(fact => !usedFacts.includes(fact))); clauses.push(...mine.clauses.filter(clause => !clauses.includes(clause)));
-      } else if (unknown.length === 0 && printed) {
-        const { quotes: shown = [], mentioned = false } = printed.get(topic).get(holdingId) ?? {};
-        quotes ||= shown.length > 0;
-        insurerLines.push(...shown.filter(item => !insurerLines.includes(item)));
-        if (shown.length > 0) rest.push(...shown.map(item => `${tag}: "${plainText(item.line)}" (policy wording, page ${item.page})`));
-        else rest.push(mentioned ? MENTIONED_LINE(tag, nameOf(topic)) : topics.length === 1 ? INSURER_NOT_READ_LINE(tag) : `${tag}: I have not read ${nameOf(topic)} for this policy yet.`);
-      } else if (unknown.length === 0) open.set(holdingId, tag);
+      }
+      if (shown.length > 0) { quotes = true; quote(tag, shown); }
+      else if (!mine && printed) rest.push(printed.get(topic).get(holdingId)?.mentioned ? MENTIONED_LINE(tag, nameOf(topic)) : topics.length === 1 ? INSURER_NOT_READ_LINE(tag) : `${tag}: I have not read ${nameOf(topic)} for this policy yet.`);
+      else if (!mine) open.set(holdingId, tag);
     }
     if (quotes) rest.push(`${tag}: ${OTHER_LINES_SENTENCE}`);
   }
-  if (open.size > 0) insurerLines.push(...[...open.keys()].flatMap(holdingId => (linesByHolding?.get(holdingId) ?? []).slice(0, 2)));
+  if (open.size > 0 && unknown.length === 0) insurerLines.push(...[...open.keys()].flatMap(holdingId => (linesByHolding?.get(holdingId) ?? []).slice(0, 2)));
   const source = first.length > 0 ? INSURER_AND_OWN_SOURCE_LINE : INSURER_SOURCE_LINE;
-  const wording = insurerLines.length === 0 ? [...rest, ...[...open].map(([holdingId, tag]) => (mentioned.has(holdingId) ? MENTIONED_LINE(tag) : INSURER_NOT_READ_LINE(tag)))].join('\n')
-    : printed ? `${INSURER_MULTI_HEADER}\n${rest.join('\n')}\n\n${source}` : [...rest, [...mentioned].filter(id => open.has(id)).reduce((text, id) => text.replace(INSURER_NOT_READ_LINE(open.get(id)), () => MENTIONED_LINE(open.get(id))), quoted(open).replace(INSURER_SOURCE_LINE, source))].join('\n');
+  const silent = [...open].map(([holdingId, tag]) => (mentioned.has(holdingId) ? MENTIONED_LINE(tag) : INSURER_NOT_READ_LINE(tag)));
+  const openQuoted = open.size > 0 && [...open.keys()].some(holdingId => (linesByHolding?.get(holdingId) ?? []).length > 0) && unknown.length === 0;
+  const openText = () => [...mentioned].filter(id => open.has(id)).reduce((text, id) => text.replace(INSURER_NOT_READ_LINE(open.get(id)), () => MENTIONED_LINE(open.get(id))), quoted(open)).replace(`${INSURER_MULTI_HEADER}\n`, '').replace(`\n\n${INSURER_SOURCE_LINE}`, '');
+  const wording = insurerLines.length === 0 ? [...rest, ...silent].join('\n')
+    : `${INSURER_MULTI_HEADER}\n${[...rest, ...(openQuoted ? [openText()] : silent)].join('\n')}\n\n${source}`;
   return Object.freeze({ text: [first.join('\n'), wording].filter(Boolean).join(insurerLines.length > 0 ? '\n\n' : '\n'), usedFacts, clauses, insurerLines });
 }
 /** #844 T5b round 4: puts the policy name before every line of an answer that opens with Yes or No ("No. ..." -> "Zentiva Care Shield: No. ..."). Pure. */
@@ -2437,7 +2523,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // #844 T5b round 5: what each policy's own documents say on the topics: its facts, and the clauses this turn found or one search over its own documents finds.
             // One search per policy, because the turn's own search keeps a few clauses over all documents. unknown: clauses of a policy that cannot be told.
             const heldNames = [...planNames.values()].flatMap(entry => [entry.productName, entry.insurerName, ...policyTags.values()]);
-            const ownEvidenceOf = async (topics) => {
+            const ownEvidenceOf = async (topics, narrower = []) => {
               const ownerOf = (documentId) => { const owners = [...new Set(context.documents.filter(item => item.documentId === documentId).map(item => item.holdingId))]; return owners.length === 1 && policyTags.has(owners[0]) ? owners[0] : null; };
               const own = new Map(); const unknown = [];
               for (const holdingId of policyTags.keys()) {
@@ -2445,10 +2531,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const found = documents.length > 0 ? await keywordClauses({ householdId, documents, message: `${topics.map(topic => PRINTED_TOPICS[topic]?.search ?? '').join(' ')} ${asked}` }) : [];
                 own.set(holdingId, new Map());
                 const conflicted = new Set(context.conflicts.filter(item => item.holdingId === holdingId || item.holdingId == null).map(item => item.factKey));
+                const askedRules = RULES_IN(askText(declineMessage)).filter(name => name !== 'exclusion');
+                const strict = askedRules.filter(name => !(TOPIC_RULES[RULE_NAMES.indexOf(name)].yieldsTo ?? []).some(other => askedRules.includes(other)));
                 for (const topic of topics.length > 0 ? topics : [null]) {
-                  const keys = topic === null ? null : TOPIC_RULES[RULE_NAMES.indexOf(topic)].keys;
-                  const answer = buildDeterministicAnswer({ intent: 'policy_question', factKeys: keys ?? factKeys, primaryKeys: keys ?? primaryKeys, facts: context.facts.filter(fact => fact.holdingId === holdingId), conflictKeys: conflicted });
-                  const facts = answer.usedFacts.length > 0 || answer.shownConflictKeys.length > 0 ? answer : null;
+                  const keys = topic === null ? (strict.length > 0 ? strict.flatMap(name => TOPIC_RULES[RULE_NAMES.indexOf(name)].keys) : primaryKeys.length > 0 ? primaryKeys : factKeys) : TOPIC_RULES[RULE_NAMES.indexOf(topic)].keys;
+                  const cells = context.facts.filter(fact => fact.holdingId === holdingId && keys.includes(fact.factKey) && !conflicted.has(fact.factKey) && isPrintedCell(fact, context.places.get(fact.sourceIds[0]), { topic, narrower: narrower.map(item => item.word) }));
                   const clauses = [];
                   for (const clause of [...clauseHits, ...found]) {
                     const owner = ownerOf(clause.documentId);
@@ -2459,9 +2546,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   }
                   const named = clauses.filter(clause => topic === null || namesTopic(topic, clause.window));
                   const shown = named.length > 0 ? named.slice(0, 3) : clauses.slice(0, 1);
-                  if (!facts && shown.length === 0) continue;
-                  own.get(holdingId).set(topic, { facts: facts?.usedFacts ?? [], clauses: shown, conflictKeys: answer.shownConflictKeys,
-                    lines: [...(facts ? facts.text.split('\n') : []), ...(shown.length > 0 ? buildDeterministicAnswer({ intent: 'policy_question', factKeys, primaryKeys, facts: [], clauses: shown, searchedClauses: true }).text.split('\n') : [])].map(line => line.replace(/^- /, '')) });
+                  if (cells.length === 0 && shown.length === 0) continue;
+                  const lineOf = (facts, clauseList) => buildDeterministicAnswer({ intent: 'policy_question', factKeys: facts.map(fact => fact.factKey), primaryKeys: facts.map(fact => fact.factKey), facts, clauses: clauseList, searchedClauses: clauseList.length > 0 }).text.split('\n').map(line => line.replace(/^- /, ''));
+                  const umbrella = cells.some(fact => !narrower.some(item => plainText(context.places.get(fact.sourceIds[0]).quote).toLowerCase().replace(/c-?\s?section|csection|ca?esarean/g, 'caesarean').includes(item.word)));
+                  const tag = policyTags.get(holdingId); const bare = line => line.slice(tag.length + 2);
+                  own.get(holdingId).set(topic, { facts: cells, clauses: shown, lines: [
+                    ...cells.flatMap(fact => lineOf([fact], []).map(line => line.replace(/\(from your policy schedule\)/, `(from your policy schedule, page ${context.places.get(fact.sourceIds[0]).page})`))),
+                    ...(cells.length > 0 && umbrella && topic !== null ? narrower.map(item => bare(NO_SEPARATE_LINE(tag, item.name))) : []),
+                    ...(shown.length > 0 ? lineOf([], shown) : []),
+                    ...(cells.some(fact => shown.some(clause => contradictsCell(fact, clause))) ? [bare(DISAGREE_LINE(tag))] : [])] });
                 }
               }
               return { own, unknown };
@@ -2633,17 +2726,6 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               answerSource = 'deterministic';
               usedFacts = showInsurerDeterministic ? [] : deterministicBase.usedFacts;
               if (codeVerdict) { text = codeVerdict.text; usedFacts = codeVerdict.factsUsed; showInsurerDeterministic = false; }
-              // #844 T5b round 5: "Can I claim now?" also needs the wait the policy's own wording prints, which a schedule that only says "covered" does not show.
-              const waitLines = [];
-              if (perHoldingVerdict && NOW_ASK.test(declineMessage) && insurerWording && !wordingPending && !wordingUnavailable) {
-                for (const topic of printedTopicsAsked(declineMessage)) for (const [holdingId, tag] of policyTags) {
-                  if (memberNotListed.has(holdingId) || context.facts.some(fact => fact.holdingId === holdingId && fact.factKey.startsWith('waiting_') && primaryKeys.includes(fact.factKey))) continue;
-                  const found = await insurerWording.linesFor({ householdId, holdingIds: [holdingId], question: `${PRINTED_TOPICS[topic].search} waiting period`, limit: PRINTED_LINES_READ, mode: 'ranked' });
-                  const wait = found.find(item => Number.isInteger(item.page) && item.page > 0 && WAIT_LINE.test(item.line) && topicLineKind(topic, item) === 'quote');
-                  if (wait) { waitLines.push(wait); text += `${waitLines.length === 1 ? `\n\n${INSURER_MULTI_HEADER}` : ''}\n${tag}: "${plainText(wait.line)}" (policy wording, page ${wait.page})\n${tag}: ${OTHER_LINES_SENTENCE}`; }
-                }
-                if (waitLines.length > 0) { text += `\n\n${INSURER_AND_OWN_SOURCE_LINE}`; insurerLines = waitLines; showInsurerDeterministic = true; }
-              }
               if (claimLead) { text = deterministicBase.text; usedFacts = deterministicBase.usedFacts; showInsurerDeterministic = false; }
               let usedChunks = [];
               assistantMeta = {};
@@ -2776,38 +2858,72 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (namedTurn && verdictTurn && !codeVerdict && !scheduleRowHit && !specLead && !claimLead && !keptAfterUnknown && !listed && answerSource === 'deterministic' && !planKept && !overCap && !admissionFallback && !limitUnknown) {
                 // A medical, medicine or product ask beside a benefit word gets no benefit line: the plain code answer stands. The existing matchers read each part on its own, because
                 // the policy words of the other part hide the ask from them.
-                const adviceAsk = declineMessage.split(/(?<=[.?!])\s+|\s+(?:and|aur)\s+/i).some(part => part.trim() !== '' && (medicalSmuggled(part) || generalDecline(part) !== null));
-                const printedAsk = adviceAsk || wordingPending || wordingUnavailable ? [] : printedTopicsAsked(declineMessage);
-                const refused = narrowed ? !modelSaidUnknown && !wordingPending && !wordingUnavailable : model?.failed === 'cross_holding_citation' && !namesEveryPolicy(text, policyTags);
+                const adviceAsk = asksToAct(declineMessage) || declineMessage.split(/(?<=[.?!])\s+|\s+(?:and|aur)\s+/i).some(part => part.trim() !== '' && (medicalSmuggled(part) || generalDecline(part) !== null));
+                const readable = Boolean(insurerWording) && !wordingPending && !wordingUnavailable;
+                const printedAsk = adviceAsk ? [] : printedTopicsAsked(declineMessage);
+                const everyNamed = [...policyTags.values()].every(tag => text.split('\n').some(line => line.replace(/^Depends - check with your insurer\. /, '').startsWith(`${tag}: `)));
                 if (adviceAsk) { if (showInsurerDeterministic) { text = deterministicBase.text; usedFacts = deterministicBase.usedFacts; showInsurerDeterministic = false; } }
-                else if (printedAsk.length > 0 || refused || memberNotListed.size > 0 || (!modelSaidUnknown && (showInsurerDeterministic || clauseHits.length > 0))) {
-                  const { own, unknown } = await ownEvidenceOf(printedAsk);
-                  let printed = null;
+                else if (printedAsk.length > 0 || memberNotListed.size > 0 || showInsurerDeterministic || clauseHits.length > 0 || usedFacts.length > 0 || !everyNamed) {
+                  const narrower = narrowerBenefits(declineMessage, printedAsk, heldNames);
+                  const words = narrower.map(item => item.word);
+                  const treatments = treatmentsIn(declineMessage);
+                  const { own, unknown } = await ownEvidenceOf(printedAsk, narrower);
+                  const read = (holdingId, question) => insurerWording.linesFor({ householdId, holdingIds: [holdingId], question, limit: PRINTED_LINES_READ, mode: 'ranked' });
+                  // F2: a short exclusion ("Homeopathy is not payable.") is under the reader's line length, so it is taken from the clause text that follows a line already read.
+                  const shortExclusions = async (holdingId, anchors, fits) => {
+                    const found = [];
+                    for (const item of anchors.slice(0, SHORT_LINE_ANCHORS)) {
+                      const holds = sentence => { const line = plainText(sentence); return line.split(' ').length < 6 && /\.$/.test(line) && isExclusionText(line) && fits(line) && !found.some(other => other.line === line); };
+                      let hit = null;
+                      try { hit = await insurerWording.quoteWithValue?.({ householdId, holdingId, quote: item.line, page: item.page, holds }) ?? null; } catch { hit = null; }
+                      if (hit) found.push({ ...item, line: plainText(hit.quote), page: hit.page, excluded: true });
+                    }
+                    return found;
+                  };
+                  const anchorsOf = async (holdingId, lines) => (lines.length > 0 ? lines : await read(holdingId, 'covered payable expenses charges treatment'));
+                  let printed = null; const mentioned = new Set(); const beside = new Map([...policyTags.keys()].map(holdingId => [holdingId, new Map()]));
                   if (printedAsk.length > 0) {
                     printed = new Map(printedAsk.map(topic => [topic, new Map()]));
-                    const narrower = askRemainder(declineMessage, printedAsk, heldNames).filter(word => !COMPARING_WORDS.has(word));
                     for (const topic of printedAsk) for (const holdingId of policyTags.keys()) {
-                      if (!insurerWording || unknown.length > 0 || own.get(holdingId)?.has(topic)) continue;
-                      printed.get(topic).set(holdingId, pickTopicLines(topic, await insurerWording.linesFor({ householdId, holdingIds: [holdingId], question: PRINTED_TOPICS[topic].search, limit: PRINTED_LINES_READ, mode: 'ranked' }), narrower));
+                      if (!readable || unknown.length > 0 || own.get(holdingId)?.has(topic) && narrower.length === 0) continue;
+                      const lines = await read(holdingId, PRINTED_TOPICS[topic].search);
+                      const short = await shortExclusions(holdingId, await anchorsOf(holdingId, lines), line => topicLineKind(topic, { line }, words) === 'quote');
+                      const picked = pickTopicLines(topic, [...short, ...lines], words);
+                      printed.get(topic).set(holdingId, picked);
+                      if (narrower.length > 0) beside.get(holdingId).set(topic, picked.quotes);
+                    }
+                  } else if (readable) {
+                    // No printed benefit was asked. A treatment's own line is quoted; where the search found no line, "not read" is said only when no line of the wording holds the asked word.
+                    const asks = [...new Set([...treatments, ...askRemainder(declineMessage, [], heldNames).filter(word => word.length >= 4 && !COMPARING_WORDS.has(word))])];
+                    if (asks.length > 0 && unknown.length === 0) for (const holdingId of policyTags.keys()) {
+                      const mine = own.get(holdingId)?.has(null); const shownLines = insurerLinesByHolding?.get(holdingId) ?? [];
+                      if (treatments.length === 0 && (mine || shownLines.length > 0)) continue;
+                      const found = await read(holdingId, asks.join(' '));
+                      const short = treatments.length > 0 ? await shortExclusions(holdingId, await anchorsOf(holdingId, found), line => answersTreatment(line, treatments)) : [];
+                      const answering = [...short, ...found.filter(item => Number.isInteger(item.page) && item.page > 0 && answersTreatment(item.line, treatments))].slice(0, PRINTED_LINES_SHOWN);
+                      if (mine) beside.get(holdingId).set(null, answering);
+                      else if (treatments.length > 0 && answering.length > 0) { own.get(holdingId).set(null, { facts: [], clauses: [], lines: [] }); beside.get(holdingId).set(null, answering); }
+                      else if (shownLines.length === 0 && found.some(item => asks.some(word => plainText(item.line).toLowerCase().includes(word)))) mentioned.add(holdingId);
                     }
                   }
-                  // Where no printed benefit was asked and a policy's search found no line, "not read" is said only when no line of its wording holds the asked word.
-                  const mentioned = new Set();
-                  if (printed === null && insurerWording) {
-                    const words = askRemainder(declineMessage, [], heldNames).filter(word => word.length >= 4 && !COMPARING_WORDS.has(word));
-                    for (const holdingId of policyTags.keys()) {
-                      if (words.length === 0 || own.get(holdingId)?.has(null) || (insurerLinesByHolding?.get(holdingId) ?? []).length > 0) continue;
-                      const found = await insurerWording.linesFor({ householdId, holdingIds: [holdingId], question: words.join(' '), limit: PRINTED_LINES_READ, mode: 'ranked' });
-                      if (found.some(item => words.some(word => plainText(item.line).toLowerCase().includes(word)))) mentioned.add(holdingId);
-                    }
-                  }
-                  perPolicyLines = composePerPolicyLines({ mentioned, holdingTags: policyTags, own, unknown, printed, notListed: memberNotListed, linesByHolding: insurerLinesByHolding,
+                  perPolicyLines = composePerPolicyLines({ mentioned, beside, holdingTags: policyTags, own, unknown, printed, notListed: memberNotListed, linesByHolding: insurerLinesByHolding,
                     quoted: tags => taggedPassageAnswer([], { focus: insurerQuoteFocus(asked), question: asked, verdictLead: true, reason: null, tags, byHolding: insurerLinesByHolding }) });
                 }
               }
               if (perPolicyLines) {
                 text = perPolicyLines.text; usedFacts = perPolicyLines.usedFacts; insurerLines = perPolicyLines.insurerLines; clauseHits = perPolicyLines.clauses;
                 showInsurerDeterministic = insurerLines.length > 0; declinedAfterUnknown = false; limitUnknown = null;
+              }
+              // #844 T5b round 5: "Can I claim now?" also needs the wait the policy's own wording prints, which a schedule that only says "covered" does not show.
+              const waitLines = [];
+              if ((perHoldingVerdict || perPolicyLines) && NOW_ASK.test(declineMessage) && insurerWording && !wordingPending && !wordingUnavailable) {
+                for (const topic of printedTopicsAsked(declineMessage)) for (const [holdingId, tag] of policyTags) {
+                  if (memberNotListed.has(holdingId) || context.facts.some(fact => fact.holdingId === holdingId && fact.factKey.startsWith('waiting_') && primaryKeys.includes(fact.factKey))) continue;
+                  const found = await insurerWording.linesFor({ householdId, holdingIds: [holdingId], question: `${PRINTED_TOPICS[topic].search} waiting period`, limit: PRINTED_LINES_READ, mode: 'ranked' });
+                  const wait = found.find(item => Number.isInteger(item.page) && item.page > 0 && WAIT_LINE.test(item.line) && topicLineKind(topic, item) === 'quote');
+                  if (wait) { waitLines.push(wait); text += `${waitLines.length === 1 ? `\n\n${INSURER_MULTI_HEADER}` : ''}\n${tag}: "${plainText(wait.line)}" (policy wording, page ${wait.page})\n${tag}: ${OTHER_LINES_SENTENCE}`; }
+                }
+                if (waitLines.length > 0) { text += `\n\n${INSURER_AND_OWN_SOURCE_LINE}`; insurerLines = [...(perPolicyLines ? insurerLines : []), ...waitLines]; showInsurerDeterministic = true; }
               }
               // I513-Q07-R2: when every co-payment line the answer saw is voluntary/opted/optional AND the household's own schedule facts show no co-payment,
               // code leads "No." with the printed voluntary clause as its C9 evidence, instead of Depends or not-found.
@@ -2989,7 +3105,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 } else text = `${clauseHit.reason}\n\n${text}`;
               }
               // T3.2: the relation label leads the headline of a normal-pipeline answer about one member; a stray placeholder never reaches the person.
-              if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}): ${text}`;
+              if (memberPrefix && memoryAnswer === null && holdingLines.length === 0) text = `${labelOfRelation(memberPrefix.relation)} (${memberPrefix.names[0]}):${perPolicyLines ? '\n' : ' '}${text}`;
               text = scrubMemberPlaceholders(text);
               // The lead and the claim line come from the final card verdict. A code verdict carries its own rule result; any other evidence-backed answer to a verdict question
               // is `depends` (a model answer or an insurer quote never backs a Yes or No). The model headline is not used then, so the headline is the first sentence of the body.

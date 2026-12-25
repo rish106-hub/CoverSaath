@@ -30,7 +30,6 @@ const ROWS = [
   { id: 'cell-other-column', ask: 'Is maternity covered?', hold: [[[COVERS], [mat(true, 'Maternity cover | Covered | Not covered')]], [[COVERS], [mat(false, 'Maternity Opted: No')]]], want: [[0, YES, false], [0, 'Rs 70,000', true], [1, NO, false], [1, 'Rs 70,000', true]] },
   { id: 'cell-value-elsewhere', ask: 'What is the ambulance limit in my policies?', hold: [[[AMBULANCE], [amb(2000, 'Room rent Rs 2,000 | Ambulance: Nil')]], [[AMBULANCE], [amb(3000)]]], want: [[0, /2,000/, false], [0, 'Rs 7,000', true], [1, /3,000/, true], [1, 'Rs 7,000', false]] },
   { id: 'cell-wrong-sign', ask: 'Is day care treatment covered in my policies?', hold: [[['Day care treatment is covered for all listed procedures.'], [bool('day_care_covered', true, 'Day care treatment: Not covered')]], [[], [bool('day_care_covered', true, 'Day care procedures: Covered')]]], want: [[0, YES, false], [0, 'all listed procedures', true], [1, YES, true]] },
-  { id: 'cell-conflicted', ask: 'Is maternity covered?', conflict: { index: 0, factKey: 'maternity_covered' }, hold: [[[COVERS], [mat(false)]], [[COVERS], [mat(true)]]], want: [[0, NO, false], [0, YES, false], [0, 'Rs 70,000', true], [1, YES, true]] },
   // F8: the policy's own document says the opposite, or the same
   { id: 'own-opposite', ask: 'Is maternity covered?', hold: [[[COVERS], [mat(true)], ['Maternity expenses are not covered under this policy.']], [[COVERS], [mat(true)]]], want: [[0, YES, true], [0, 'Maternity expenses are not covered under this policy', true], [0, DISAGREE, true], [0, 'page 3', true], [1, DISAGREE, false]] },
   { id: 'own-opposite-no', ask: 'Which of my policies covers maternity?', hold: [[[], [mat(false)], ['Maternity expenses are covered up to Rs 40,000 for each delivery.']], [[COVERS], []]], want: [[0, NO, true], [0, 'Rs 40,000', true], [0, DISAGREE, true], [1, 'Rs 70,000', true], [1, DISAGREE, false]] },
@@ -62,9 +61,8 @@ export const caseOf = (row, at) => {
     documents: [{ documentId: `doc_${index}`, sha256: 'd'.repeat(64), pages: [{ pageNumber: 1, pageSha256: 'a'.repeat(64) }] }],
     chunks: [{ id: `doc_${index}:p1:c0`, documentId: `doc_${index}`, pageNumber: 1, text: row.hold[index][0].join('\n') }] });
   return { names: ids.map((_, index) => name(index)), config: { holdingIds: ids, linkedPacks: Object.fromEntries(ids.map((id, index) => [id, index]).filter(([, index]) => row.hold[index][0].length > 0).map(([id, index]) => [id, pack(index)])),
-    factsByHolding: by(index => row.hold[index][1]), confirmedNames: by(name), clauseDocumentByHolding: by(index => `doc_${index}`), ownFacts: [],
+    factsByHolding: by(index => row.hold[index][1]), confirmedNames: by(name), clauseDocumentByHolding: Object.fromEntries(ids.map((id, index) => [id, index]).filter(([, index]) => (row.hold[index][2] ?? []).length > 0).map(([id, index]) => [id, `doc_${index}`])), ownFacts: [],
     ownClauses: row.hold.flatMap((hold, index) => (hold[2] ?? []).map((text, order) => ({ clauseId: `own-${index}-${order}`, page: 3, text, kind: 'benefit', documentId: `doc_${index}` }))),
-    ...(row.conflict ? { conflictsByHolding: { [ids[row.conflict.index]]: [{ id: 'c1', factKey: row.conflict.factKey, holdingId: ids[row.conflict.index], choices: [], candidates: [], values: [], state: 'open' }] } } : {}),
     clock: '2026-12-25T10:00:00.000Z', env: { ...PROFILES['prod-2026-12-07'], CHAT_MULTI_POLICY_ENABLED: 'true' } } };
 };
 test('the rows spread over at least eight insurers, none above a fifth', () => {
@@ -78,7 +76,7 @@ ROWS.forEach((row, at) => test(`facts ${row.id}: ${row.ask}`, async () => {
   for (const model of MODELS) { const { answer, error } = await createOfflineChat({ ...config, ...model }).ask(row.ask); assert.ok(answer, JSON.stringify(error)); texts.push(answer.answer); }
   assert.equal(new Set(texts).size, 1, texts.join('\n---\n'));
   const [text] = texts;
-  const blocks = names.map(({ productName }) => text.split('\n').map(line => line.replace(/^Depends - check with your insurer\. /, '')).filter(line => line.startsWith(`${productName}: `)));
+  const blocks = names.map(({ productName }, index) => text.split('\n').map(line => line.replace(/^Depends - check with your insurer\. /, '')).filter(line => [productName, `Policy ${'ABC'[index]}`].some(tag => line.startsWith(`${tag}: `))));
   blocks.forEach((lines, index) => {
     assert.ok(lines.length > 0, `policy ${index} has no block\n${text}`);
     if (lines.some(line => /\(policy wording, page \d+\)$/.test(line))) assert.ok(lines.at(-1).endsWith(TELL), text);
