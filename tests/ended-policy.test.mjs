@@ -461,7 +461,7 @@ for (const quote of ['Policy End Date: 31/05/2025', 'Period of Insurance to: 31/
 // #844 Q1 to Q7. What code served before the rule existed, for the maternity reading every schedule below carries.
 const RUNNING_YES = 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.';
 // One page of the own document, the printed lines in the order given.
-const page = (lines, number = 1, title = 'Policy Schedule') => ({ clauseId: `page-${number}-${lines.length}`, page: number, kind: 'benefit', sectionPath: title ? [title] : [], text: lines.join('\n') });
+const page = (lines, number = 1, title = 'Policy Schedule') => ({ clauseId: `page-${number}-${lines.length}`, page: number, kind: 'benefit', sectionPath: title ? [title] : [], text: (title ? [title, ...lines] : lines).join('\n') });
 const MATERNITY_PAGE = page([MATERNITY.quote], 2);
 const endRow = (iso, quote) => printed('end_date', { iso }, quote, 1);
 const startRow = (iso, quote) => printed('start_date', { iso }, quote, 1);
@@ -666,19 +666,20 @@ async function askedOfDocument(pages) {
 }
 
 const UNDER_ANOTHER_HEADING = {
-  'plain text before a table': [[text('Previous Policy Details'), table([PERIOD_CELLS])]],
-  'the last line of the clause before': [[text('Insured: A\nAddress: B\nCity: C\nPrevious Policy Details'), table([PERIOD_CELLS])]],
-  'a section title one clause up with a neutral line between': [[text('Previous Policy Details', 'section-title'), table([['Insurer', 'Acme']]), text(PERIOD_TEXT)]],
-  "the table's header row": [[table([['Previous Policy Details', ''], ['Insurer', 'Acme'], ['Plan', 'Base'], ['Members', '2'], ['Zone', 'A'], PERIOD_CELLS])]],
-  'over a page break': [[text('Previous Policy Details')], [table([PERIOD_CELLS])]],
-  'a rider heading': [[text('Rider Details'), table([PERIOD_CELLS])]],
-  'an instalment heading': [[text('Premium Instalment Schedule'), table([PERIOD_CELLS])]],
+  'plain text before a table': [heading => [[text(heading), table([PERIOD_CELLS])]], 'Previous Policy Details'],
+  'the last line of the clause before': [heading => [[text(`Insured: A\nAddress: B\nCity: C\n${heading}`), table([PERIOD_CELLS])]], 'Previous Policy Details'],
+  'a section title one clause up with a neutral line between': [heading => [[text(heading, 'section-title'), table([['Insurer', 'Acme']]), text(PERIOD_TEXT)]], 'Previous Policy Details'],
+  "the table's header row": [heading => [[table([[heading, ''], ['Insurer', 'Acme'], ['Plan', 'Base'], ['Members', '2'], ['Zone', 'A'], PERIOD_CELLS])]], 'Previous Policy Details'],
+  'over a page break': [heading => [[text(heading)], [table([PERIOD_CELLS])]], 'Previous Policy Details'],
+  'a rider heading': [heading => [[text(heading), table([PERIOD_CELLS])]], 'Rider Details'],
+  'an instalment heading': [heading => [[text(heading), table([PERIOD_CELLS])]], 'Premium Instalment Schedule'],
 };
-for (const [label, pages] of Object.entries(UNDER_ANOTHER_HEADING)) {
+for (const [label, [pages, heading]] of Object.entries(UNDER_ANOTHER_HEADING)) {
   test(`a period under another heading is not this policy's: ${label}`, async () => {
-    const answer = await askedOfDocument(pages);
-    assert.equal(answer.answer.includes('ended on'), false, answer.answer);
-    assert.equal(answer.card.verdict, 'covered', answer.answer);
+    assertRunning(await askedOfDocument(pages(heading)), label);
+    // The same layout under a neutral heading is read and ends, so the answer above comes from the heading and not from a page left unread.
+    const neutral = await askedOfDocument(pages('Policy Details'));
+    assert.ok(neutral.answer.includes('ended on 31 May 2026'), neutral.answer);
   });
 }
 
@@ -696,4 +697,16 @@ for (const [label, pages] of Object.entries({
 test('blocks that no clause holds above the date mean it was not read', async () => {
   const answer = await askedOfDocument([[text('Previous Policy Details'), { tag: 'image', text: 'logo' }, table([PERIOD_CELLS])]]);
   assert.equal(answer.answer.includes('ended on'), false, answer.answer);
+});
+
+test('a dropped block above the first clause means the date was not read', async () => {
+  assertRunning(await askedOfDocument([[text('Previous Policy Details', 'header'), table([PERIOD_CELLS])]]), 'header block');
+});
+
+test('a clause that repeats the date line is read in linear time', () => {
+  const repeated = { ...page(Array.from({ length: 3000 }, () => PAST_PERIOD.quote)), blockIndexes: [0] };
+  assert.ok(repeated.text.length > 100_000);
+  const started = performance.now();
+  assert.equal(printedEndReadsCleanly({ reading: PAST_PERIOD, place: { page: 1, quote: PAST_PERIOD.quote }, clauses: [repeated] }), true);
+  assert.ok(performance.now() - started < 200);
 });

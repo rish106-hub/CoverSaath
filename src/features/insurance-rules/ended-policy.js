@@ -103,9 +103,10 @@ function clauseBefore(ordered, index) {
   const aloneOnPage = ordered.filter(other => other.page === clause.page).length === 1;
   if (firstBlock(clause) === null) {
     // A page stored as one clause with no block index starts there when its own heading line stands in it.
-    return aloneOnPage && (clause.page === 1 || (titleOf(clause) !== '' && linesOf(clause).includes(titleOf(clause)))) ? { start: true } : { unread: true };
+    return aloneOnPage && titleOf(clause) !== '' && linesOf(clause).includes(titleOf(clause)) ? { start: true } : { unread: true };
   }
-  if (index === 0) return clause.page === 1 ? { start: true } : { unread: true };
+  // A first clause that does not open at the first block has unread blocks above it (a dropped page header or image).
+  if (index === 0) return clause.page === 1 && firstBlock(clause) === 0 ? { start: true } : { unread: true };
   const before = ordered[index - 1];
   if (firstBlock(before) === null) return { unread: true };
   const follows = before.page === clause.page ? firstBlock(clause) <= before.blockIndexes.at(-1) + 1 : before.page === clause.page - 1 && firstBlock(clause) === 0;
@@ -114,9 +115,8 @@ function clauseBefore(ordered, index) {
 
 // The document's lines above one place the quote is printed, the titles of the clauses read included; null when they cannot be read.
 // A table row (cells joined with "|") also reads its table's header row and the block right before the table, however far up they are.
-function textAbove(ordered, index, lineNo, prefix) {
+function textAbove(ordered, index, lines, lineNo, prefix) {
   const own = ordered[index];
-  const lines = linesOf(own);
   const near = lines.slice(Math.max(0, lineNo - CONTEXT_LINES), lineNo);
   const read = [titleOf(own), [...near, prefix].join(' ').slice(-CONTEXT_CHARS)];
   let tableOpen = lines[lineNo].includes('|');
@@ -153,7 +153,7 @@ function quoteReadsCleanly(quote, page, clauses) {
     let line = 0;
     for (let at = joined.indexOf(quote); at !== -1; at = joined.indexOf(quote, at + quote.length)) {
       while (line + 1 < lineStarts.length && lineStarts[line + 1] <= at) line += 1;
-      const above = textAbove(ordered, index, line, joined.slice(lineStarts[line], at));
+      const above = textAbove(ordered, index, lines, line, joined.slice(Math.max(lineStarts[line], at - CONTEXT_CHARS), at));
       if (above === null) return false;
       // The quote is one of the lines read: a period row is trusted whatever its label, and "Previous Policy Period: ..." is not this one.
       const read = `${above}\n${quote}`;
