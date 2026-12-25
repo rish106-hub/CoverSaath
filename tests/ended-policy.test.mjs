@@ -12,7 +12,7 @@ import { AS_OF, SCENARIOS } from './fixtures/claims-expert/scenarios.mjs';
 import { ENDED_NO_AMOUNT_LINE, endedPolicies, endedPolicySentence } from '../src/features/insurance-rules/index.js';
 
 const TODAY = '2026-12-25';
-const end = (iso, holdingId = 'h1', status = 'extracted_unverified', label = 'End date') => ({ factKey: 'end_date', value: { iso }, status, holdingId, sourceIds: [`f-${iso}`], quote: `${label}: ${iso}` });
+const end = (iso, holdingId = 'h1', status = 'extracted_unverified', label = 'Policy end date') => ({ factKey: 'end_date', value: { iso }, status, holdingId, sourceIds: [`f-${iso}`], quote: `${label}: ${iso}` });
 const period = (endIso, holdingId = 'h1') => ({ factKey: 'policy_period', value: { startIso: '2024-01-01', endIso }, status: 'user_confirmed', holdingId, sourceIds: [`p-${endIso}`] });
 const endedOf = (facts, holdingIds = ['h1'], conflicts = []) => [...endedPolicies({ facts, holdingIds, today: TODAY, conflicts, places: new Map(facts.filter(fact => fact.quote).map(fact => [fact.sourceIds[0], { quote: fact.quote }])) })].map(([id, entry]) => [id, entry.endIso]);
 
@@ -202,7 +202,7 @@ test('the bundle fallback on an ended policy carries the notice', async () => {
 
 test('an end date is trusted only under a policy period label', () => {
   const under = label => endedOf([end('2025-05-31', 'h1', 'extracted_unverified', label)]).length;
-  for (const label of ['End Date', 'Policy End Date', 'Risk end date', 'Coverage End Date', 'Policy Expiry Date', 'Policy expires on', 'Cover ends on', 'Policy valid till', 'Policy valid up to', 'Period of insurance to']) assert.equal(under(label), 1, label);
+  for (const label of ['Policy End Date', 'Risk end date', 'Coverage End Date', 'Policy Expiry Date', 'Policy expires on', 'Cover ends on', 'Policy valid till', 'Policy valid up to', 'Period of insurance to']) assert.equal(under(label), 1, label);
   for (const label of ['Expiry Date', 'Previous Policy End Date', 'Rider End Date', 'Health Card Expiry Date', 'EMI End Date', 'End date of premium instalment', 'Policy end date (renewal)', 'Date']) assert.equal(under(label), 0, label);
 });
 
@@ -384,11 +384,13 @@ test('model arm: a plain value ask with no yes lead reads as it does on a runnin
   }
 });
 
+const bare = iso => end(iso, 'h1', 'extracted_unverified', 'End date');
+
 test('a bare "End Date" beside a known start must close a whole term of one to three years', () => {
   const from = startIso => ({ factKey: 'start_date', value: { iso: startIso }, status: 'extracted_unverified', holdingId: 'h1', sourceIds: ['s'] });
-  for (const startIso of ['2024-06-01', '2023-06-01', '2022-06-01', '2024-05-30', '2024-05-31']) assert.equal(endedOf([end('2025-05-31'), from(startIso)]).length, 1, startIso);
-  for (const startIso of ['2024-12-01', '2024-05-29', '2024-06-03', '2021-06-01']) assert.deepEqual(endedOf([end('2025-05-31'), from(startIso)]), [], startIso);
-  assert.equal(endedOf([end('2025-05-31')]).length, 1, 'no start read');
+  for (const startIso of ['2024-06-01', '2023-06-01', '2022-06-01', '2024-05-30', '2024-05-31']) assert.equal(endedOf([bare('2025-05-31'), from(startIso)]).length, 1, startIso);
+  for (const startIso of ['2024-12-01', '2024-05-29', '2024-06-03', '2021-06-01']) assert.deepEqual(endedOf([bare('2025-05-31'), from(startIso)]), [], startIso);
+  assert.deepEqual(endedOf([bare('2025-05-31')]), [], 'no start read');
   assert.equal(endedOf([end('2025-05-31', 'h1', 'extracted_unverified', 'Policy End Date'), from('2024-12-01')]).length, 1, 'the label names the policy');
 });
 
@@ -406,3 +408,20 @@ test('a bare "End Date" that closes a year from the start still counts', async (
   assert.equal(answer.card.verdict, 'depends');
   assert.ok(answer.answer.includes(NOTICE), answer.answer);
 });
+
+// No start date is read in any of these schedules.
+for (const [name, quote] of [['rider', 'End Date: 30/11/2026'], ['EMI', 'End Date: 05/12/2026'], ['previous-policy', 'Previous Policy Expiry Date: 31/05/2026'], ['bare', 'End Date: 31/05/2025']]) {
+  test(`no start date read, ${name} date: the answer is served as for a running policy`, async () => {
+    const [day, month, year] = quote.slice(-10).split('/');
+    const answer = await served('Is maternity covered?', { period: printed('end_date', { iso: `${year}-${month}-${day}` }, quote, 1) });
+    assert.equal(answer.answer, 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.');
+  });
+}
+
+for (const quote of ['Policy End Date: 31/05/2025', 'Period of Insurance to: 31/05/2025']) {
+  test(`no start date read, "${quote}" still says the policy ended`, async () => {
+    const answer = await served('Is maternity covered?', { period: printed('end_date', { iso: '2025-05-31' }, quote, 1) });
+    assert.equal(answer.card.verdict, 'depends');
+    assert.ok(answer.answer.includes(NOTICE), answer.answer);
+  });
+}

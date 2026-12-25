@@ -52,12 +52,9 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
   const disputed = new Set(conflicts.filter(item => PERIOD_KEYS.has(item.factKey)).map(holdingOf));
   const served = facts.filter(fact => SERVED_STATUSES.has(fact.status));
   const startsOf = holdingId => served.filter(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact))).map(startOf);
-  // With a start read, a bare "End Date" must close a whole policy term, so a rider, card or instalment date inside the term is not believed.
-  // Still open: no start date is read and the only end date stored belongs to another item, and an item that itself runs a whole term.
-  const believable = (fact, holdingId, endIso) => {
-    const starts = isBareEndRow(fact, places) ? startsOf(holdingId) : [];
-    return starts.length === 0 || starts.some(startIso => isWholeTerm(startIso, endIso));
-  };
+  // A bare "End Date" is this policy's only when a start date is read and the two close a whole term: a rider, card or instalment block prints
+  // the same words. A lost notice is accepted; a running policy called ended is not.
+  const believable = (fact, holdingId, endIso) => !isBareEndRow(fact, places) || startsOf(holdingId).some(startIso => isWholeTerm(startIso, endIso));
   const latest = new Map();
   for (const fact of served) {
     const endIso = trustedEnd(fact, places);
