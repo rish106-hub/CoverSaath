@@ -42,7 +42,7 @@ import { clauseVerdict } from '../../features/insurance-rules/clause-verdict.js'
 import { scheduleNotCoveredRow } from '../../features/insurance-rules/schedule-row-verdict.js';
 import { applySide, oneSidedApply } from '../../features/insurance-rules/apply-sides.js';
 import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-value.js';
-import { isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
+import { isClaimShaped, isLimitYesNoQuestion, isPerPolicyCoverQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { BOOL_VERDICT_KEYS, factVerdict, specifiedWaitVerdict } from '../../features/insurance-rules/fact-verdict.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
@@ -240,18 +240,20 @@ const FIRM_VERDICTS = new Set(['covered', 'not_covered']);
 // FOR LEGAL REVIEW: user-facing wording.
 export const PER_HOLDING_UNSETTLED_LINE = tag => `${tag}: ${ANSWER_CARD_VERDICT_LEADS.depends} I could not settle this from this policy's documents yet.`;
 /**
- * #844 T5b: the code verdict of a yes/no question on one boolean topic (maternity, day care, ...) in a turn over two or more tagged holdings.
+ * #844 T5b: the code verdict of a yes/no question in a turn over two or more tagged holdings. A verdict-shaped question (isVerdictQuestion) takes
+ * any topic factVerdict reads; a per-policy cover ask ("Which of my policies covers maternity?", perPolicyAsk) takes one boolean topic only.
  * factVerdict runs once per holding, on that holding's facts (a fact with no holding counts for every holding, except a date) and that holding's
  * conflicts only, so its clash, tier and scope gates hold per holding by construction. A per-policy Yes or No stays firm only when every fact it used
- * is that holding's own and has a page and a quote; otherwise that line is Depends. Every line starts with its policy tag. The turn verdict is the
+ * is that holding's own and has a page and a quote; otherwise that holding counts as undecided (its line says it could not be settled), so a reason
+ * built on a fact of no holding or a fact with no printed place never appears on a policy line. Every line starts with its policy tag. The turn verdict is the
  * shared verdict only when every holding has a result and all agree, else Depends: code never picks a best policy. A holding with no result says it
- * has not read the topic (no topic fact) or that it could not settle it (a fact was held but undecided). Returns null when the topic is not a
- * boolean one or no holding has a result: today's single call then answers. FOR LEGAL REVIEW: user-facing wording. Pure.
+ * has not read the topic (no topic fact) or that it could not settle it (a fact was held but undecided). Returns null when a per-policy cover ask
+ * is not on one boolean topic or no holding has a result; the caller then gives no code verdict (never one call over both holdings' facts). FOR LEGAL REVIEW: user-facing wording. Pure.
  */
-export function composePerHoldingVerdict({ holdingTags, question, topicGroups, facts = [], conflicts = [], places = new Map(), today = null, beyondFacts = false, memberHoldingIds } = {}) {
-  if (!(holdingTags instanceof Map) || holdingTags.size < 2) return null;
-  if (!Array.isArray(topicGroups) || topicGroups.length !== 1 || !(topicGroups[0].keys ?? []).some(key => BOOL_VERDICT_KEYS.includes(key))) return null;
-  const groupKeys = new Set(topicGroups[0].keys);
+export function composePerHoldingVerdict({ holdingTags, question, topicGroups, facts = [], conflicts = [], places = new Map(), today = null, beyondFacts = false, memberHoldingIds, perPolicyAsk = false } = {}) {
+  if (!(holdingTags instanceof Map) || holdingTags.size < 2 || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
+  if (perPolicyAsk && (topicGroups.length !== 1 || !(topicGroups[0].keys ?? []).some(key => BOOL_VERDICT_KEYS.includes(key)))) return null;
+  const groupKeys = new Set(topicGroups.flatMap(group => group.keys ?? []));
   const shownAt = fact => {
     const spot = places.get(fact?.sourceIds?.[0]);
     return Number.isInteger(spot?.page) && spot.page >= 1 && typeof spot.quote === 'string' && spot.quote.trim().length > 0 ? spot : null;
@@ -259,12 +261,14 @@ export function composePerHoldingVerdict({ holdingTags, question, topicGroups, f
   const parts = [...holdingTags].map(([holdingId, tag]) => {
     const own = (Array.isArray(facts) ? facts : []).filter(fact => fact.holdingId === holdingId || (fact.holdingId == null && !PER_HOLDING_DATE_KEYS.has(fact.factKey)));
     const conflictKeys = new Set((Array.isArray(conflicts) ? conflicts : []).filter(item => item.holdingId === holdingId || item.holdingId == null).map(item => item.factKey));
-    const result = factVerdict({ question, topicGroups, facts: own, conflictKeys, places, today, beyondFacts, memberHoldingIds });
-    let ruleResult = result?.ruleResult ?? null;
-    if (ruleResult && FIRM_VERDICTS.has(ruleResult.verdict) && !result.factsUsed.every(fact => fact.holdingId === holdingId && shownAt(fact))) {
-      ruleResult = { ...ruleResult, verdict: 'depends', inputs: ruleResult.inputs.map(({ basis, page, ...rest }) => rest) };
-    }
-    return { holdingId, tag, result, ruleResult, hasTopicFact: own.some(fact => groupKeys.has(fact.factKey)) };
+    const result = factVerdict({ question, topicGroups, facts: own, conflictKeys, places, today, beyondFacts, memberHoldingIds, perPolicyAsk });
+    // WHY every used fact, not only firm ones: a Depends reason also states numbers and dates, and those must be this holding's own printed values.
+    // A date in the reason (a wait's end) is counted from this holding's start date or policy period, which factsUsed does not always list, so every
+    // such fact of the holding must be its own and placed too.
+    const datesPlaced = !(result?.ruleResult?.values ?? []).some(value => value.kind === 'date')
+      || own.filter(fact => PER_HOLDING_DATE_KEYS.has(fact.factKey)).every(fact => fact.holdingId === holdingId && shownAt(fact));
+    const trusted = result !== null && datesPlaced && result.factsUsed.length > 0 && result.factsUsed.every(fact => fact.holdingId === holdingId && shownAt(fact));
+    return { holdingId, tag, result: trusted ? result : null, ruleResult: trusted ? result.ruleResult : null, hasTopicFact: result !== null || own.some(fact => groupKeys.has(fact.factKey)) };
   });
   if (!parts.some(part => part.ruleResult)) return null;
   const notRead = tag => `${tag}: I have not read ${[...new Set([...groupKeys].map(topicName))].filter(name => name !== 'this').join(' or ') || 'this'} for this policy yet.`;
@@ -306,6 +310,9 @@ export function narrowContext(context, holdingId, awaitingRows) {
   return { ...context, holdingIds: [holdingId], facts: context.facts.filter(ofHolding), conflicts: context.conflicts.filter(ofHolding), documents: context.documents.filter(ofHolding), awaiting: awaitingRows.some(row => row.id === holdingId) };
 }
 
+// #844 T5b: model prose that states a verdict or a number (a digit, a yes/no word, a cover or exclusion word, in English or Hinglish). Closed word list;
+// over-matching only means the code answer is shown instead, never a firmer one.
+const MODEL_STATES_VERDICT_OR_NUMBER = /\p{N}|\b(?:yes|no|not|covered|covers|cover|excluded|excludes|exclusion|payable|pays|paid|haan|nahi|nahin|milega|milegi)\b/iu;
 // A model answer resting on two or more policies must say which is which, or one policy's terms read as the other's. A holding with no
 // plan tag cannot be named, so citing it beside another also counts (fail closed).
 function citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text }) {
@@ -2139,8 +2146,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
             // A coverage yes/no question answered from the household's own facts gets its verdict from code (fact-verdict.js), never from the model. No model call then.
             // WHY these conditions: a decline, a memory or digest answer, or a planner turn already has its own answer; the verdict applies to none of them.
             // A question about one named member (memberPrefix) is decided only from facts of a holding that member is listed on; facts of two holdings never back a Yes or No.
+            // #844 T5b: multiHoldingTurn and perPolicyAsk are explained at the per-holding verdict below; set here so a member-scoped per-policy ask reads its member's holdings.
+            const multiHoldingTurn = multiPolicyOn() && !narrowed && context.holdingIds.length >= 2;
+            const perPolicyAsk = multiHoldingTurn && !verdictAsk && verdictOn() && isPerPolicyCoverQuestion(asked);
             let memberHoldingIds;
-            if (verdictAsk && memberPrefix) {
+            if ((verdictAsk || perPolicyAsk) && memberPrefix) {
               memberHoldingIds = null;
               if (holdingMemberRepository) {
                 try {
@@ -2150,13 +2160,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 } catch { memberHoldingIds = null; }
               }
             }
-            // #844 T5b: a yes/no question on a boolean topic over two or more tagged holdings is decided per holding (composePerHoldingVerdict); every other
-            // turn, and a per-holding turn where no holding has a result, keeps the one household-wide call. WHY every holding tagged: an untagged holding
-            // could not be named on its line.
-            const perHoldingVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
-              && multiPolicyOn() && perHolding && holdingTags.size === context.holdingIds.length
-              ? composePerHoldingVerdict({ holdingTags, question: asked, topicGroups, facts: context.facts, conflicts: context.conflicts, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds }) : null;
-            const codeVerdict = perHoldingVerdict ?? (verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
+            // #844 T5b: a two-policy verdict ask that names a member (other than the person) the member prefix did not take (asksAboutCover reads
+            // "cover" and "covered", not "covers") reads that member's holdings as unknown, so no policy line is firm for a member it may not list.
+            if (multiHoldingTurn && (verdictAsk || perPolicyAsk) && !memberPrefix
+              && resolved.hits.some(hit => hit.memberId !== null && members.find(member => member.id === hit.memberId)?.relation !== 'self')) memberHoldingIds = null;
+            // #844 T5b: with the flag on, a turn over two or more holdings (not narrowed to one named policy) gets its code verdict per holding only
+            // (composePerHoldingVerdict): a verdict question on any topic, or a per-policy cover ask ("Which of my policies covers maternity?").
+            // WHY no household-wide factVerdict call then: it reads both holdings' facts together, so a Yes or No from it would be one policy's verdict with
+            // no policy named. WHY every holding tagged: an untagged holding could not be named on its line, so that turn gets no code verdict at all.
+            const verdictTurn = intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer;
+            const perHoldingVerdict = verdictTurn && (verdictAsk || perPolicyAsk) && multiHoldingTurn && perHolding && holdingTags.size === context.holdingIds.length
+              ? composePerHoldingVerdict({ holdingTags, question: asked, topicGroups, facts: context.facts, conflicts: context.conflicts, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds, perPolicyAsk }) : null;
+            const codeVerdict = perHoldingVerdict ?? (verdictAsk && verdictTurn && !multiHoldingTurn
               ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds }) : null);
             // C05: the person's own schedule prints "Cumulative Bonus: Not Covered" (the extractor stores no fact for it), so that printed row answers a bonus
             // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
@@ -2293,6 +2308,15 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const citedPassageSlots = [...modelPassages, ...insurerPassages].filter(passage => model.usedChunks.includes(passage.id));
                 const citedHoldingIds = new Set([...model.usedFacts.flatMap(fact => slotHoldingIds({ fact })), ...citedPassageSlots.flatMap(passage => slotHoldingIds({ passage, documents: context.documents }))]);
                 if (citesPoliciesWithoutNamingThem({ citedHoldingIds, holdingTags, text: model.text })) model = { failed: 'cross_holding_citation', calls: model.calls, meta: model.meta };
+                // #844 T5b release rule: in a turn over two policies, model prose never states a Yes, No or number, and never rests on one policy it does
+                // not name (its quote would read as the answer for both). Such an answer is not served and the code answer (tagged per policy) stands.
+                // Same failure reason as above (chat-turn-outcome.js lists it), so no new reason joins the closed lists. WHY only when the code text
+                // that would show (the insurer lines when code picked some and no own fact is held, else the fact answer) names every policy: the code
+                // answer must itself be a per-policy answer, or a turn would lose its answer.
+                else if (multiHoldingTurn && [...holdingTags.values()].every(tag => String((insurerLines.length > 0 && ownEmpty ? insurerDeterministic : deterministicBase).text ?? '').includes(`${tag}:`))
+                  && (MODEL_STATES_VERDICT_OR_NUMBER.test(String(model.text)) || (citedHoldingIds.size === 1 && [...citedHoldingIds].some(id => !holdingTags.get(id) || !String(model.text).includes(holdingTags.get(id)))))) {
+                  model = { failed: 'cross_holding_citation', calls: model.calls, meta: model.meta };
+                }
               }
 
               // One variable decides which side shows: the text, the sources and the guard's evidence all read it (a text on one side and evidence on the other would

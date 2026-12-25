@@ -288,8 +288,9 @@ const boolQuoteHolds = (flag, stem) => {
 const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type ?? null;
 
 // `memberHoldingIds`: undefined when the question is not about one named member; otherwise the Set of holdings that member is listed on (null when unknown).
-export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds } = {}) {
-  if (!isVerdictQuestion(question) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
+// perPolicyAsk (#844 T5b): the caller has matched a per-policy cover ask (isPerPolicyCoverQuestion) and calls this once per holding.
+export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, perPolicyAsk = false } = {}) {
+  if (!(isVerdictQuestion(question) || perPolicyAsk === true) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
   const groupKeys = [...new Set(topicGroups.flatMap(group => group.keys ?? []))];
   if (groupKeys.some(key => conflictKeys.has(key))) return null;
 
