@@ -1628,7 +1628,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   endedRoute = [...routeEnded];
                   memoryAnswer = {
                     intent: 'claim_route', actions: [], contacts: {}, conditions: [], wording: [], codeRuleId: null,
-                    lines: [...endedRoute.map(([holdingId, entry]) => ({ id: `ended_policy:${holdingId}`, text: endedPolicySentence({ endIso: entry.endIso, policyName: loaded.labels.get(holdingId) ?? null }) })), { id: 'ended_policy:no_amount', text: ENDED_NO_AMOUNT_LINE }],
+                    lines: [...endedRoute.map(([holdingId, entry]) => ({ id: `ended_policy:${holdingId}`, text: endedPolicySentence({ endIso: entry.endIso, policyName: earlyContext.holdingIds.length > 1 ? loaded.labels.get(holdingId) ?? null : null }) })), { id: 'ended_policy:no_amount', text: ENDED_NO_AMOUNT_LINE }],
                     ruleResults: [{ ruleResultId: 'claim_route:policy_ended', verdict: 'depends', ...endedEvidence(endedRoute.map(([, entry]) => entry)) }],
                     trace: { holdingIds: earlyContext.holdingIds, factIds: [], chunkIds: [] },
                   };

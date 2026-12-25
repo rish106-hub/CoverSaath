@@ -123,11 +123,11 @@ test('planning on an ended policy serves no amount and no computed checks; a run
   assert.ok(running.computed !== null && !running.answer.includes('ended on'), running.answer);
 });
 
-test('the claim route on an ended policy names it and gives no amount or claim order; a running policy keeps its card', async () => {
+test('the claim route on an ended policy gives no amount or claim order; a running policy keeps its card', async () => {
   const claimRouteInputs = { async load() { return { kind: 'single_cover', holdingId: 'hold-quality', labels: new Map([['hold-quality', 'Policy A']]) }; } };
   const route = { env: { ...ENV, CHAT_CLAIM_ROUTE_ENABLED: 'true' }, claimRouteInputs };
   const over = await served(ROUTE_ASK, route);
-  assert.equal(over.answer, `Policy A: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
+  assert.equal(over.answer, `${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
   assert.equal(over.card.verdict, 'depends');
   assert.doesNotMatch(over.answer, /Rs|INR|claim this cover first|claim goes to it/);
   const running = await served(ROUTE_ASK, { ...route, period: PERIOD_RUNNING });
@@ -159,8 +159,25 @@ test('an ended policy the claim route leaves out does not stop the route', async
   assert.equal(left.card.verdict, running.card.verdict);
 });
 
+test('with two policies the claim answer names the ended one', async () => {
+  const claimRouteInputs = { async load() { return { kind: 'needs_answers', missing: [], labels: new Map([['h-old', 'Policy A'], ['h-new', 'Policy B']]) }; } };
+  const answer = await served(ROUTE_ASK, { env: { ...ENV, CHAT_CLAIM_ROUTE_ENABLED: 'true' }, claimRouteInputs, holdingIds: ['h-old', 'h-new'], factsByHolding: { 'h-old': [PERIOD_OVER], 'h-new': [PERIOD_RUNNING] } });
+  assert.equal(answer.answer, `Policy A: ${NOTICE}\n${ENDED_NO_AMOUNT_LINE}`);
+});
+
+// The family fixture's own period is replaced, so the household is over on the family clock whatever dates the fixture carries.
+const FAMILY_OVER = { env: ENV, pedFamily: true, pedDropFacts: ['policy_period'], ownFacts: [printed('end_date', { iso: '2026-03-31' }, 'End date: 31/03/2026', 1)] };
+
+test('a plain member list on an ended policy reads as it does on a running one', async () => {
+  const ask = async options => (await createOfflineChat(options).ask('Who is covered under my policy?')).answer;
+  const [over, running] = [await ask(FAMILY_OVER), await ask({ ...FAMILY_OVER, ownFacts: [printed('end_date', { iso: '2027-03-31' }, 'End date: 31/03/2027', 1)] })];
+  assert.equal(over.answer, running.answer);
+  assert.equal(over.card.verdict, running.card.verdict);
+  assert.match(over.answer, /Ramesh/);
+});
+
 test('a member answer that said covered on an ended policy is Depends with the notice; one already Depends keeps its words', async () => {
-  const chat = createOfflineChat({ env: ENV, pedFamily: true });
+  const chat = createOfflineChat(FAMILY_OVER);
   const notice = endedPolicySentence({ endIso: '2026-03-31' });
   const served1 = (await chat.ask("when is dad's diabetes covered")).answer;
   assert.equal(served1.card.verdict, 'depends');
