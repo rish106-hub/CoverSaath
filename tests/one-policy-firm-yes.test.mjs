@@ -101,6 +101,10 @@ test('a plain ask with one agreeing printed fact keeps its text', async () => {
 const KEYS = { maternity: 'maternity_covered', dayCare: 'day_care_covered', mental: 'mental_health_covered', room: 'room_rent_text', icu: 'icu_limit_text', ambulance: 'ambulance_limit' };
 const YES = 'covered'; const NO = 'not_covered';
 const OWN_LINES = [
+  // N5: a line with the standard exclusion code is general wording; the same denial without the code counts.
+  ['maternity', YES, 'Maternity Expenses (Code-Excl18) are excluded.', false],
+  ['maternity', YES, 'Maternity expenses are not covered (Excl. 18).', false],
+  ['maternity', YES, 'Maternity expenses are excluded.', true],
   // The independent review, both directions. N2: "no limit" and "no exclusion" deny nothing about the benefit.
   ['room', YES, 'Room rent is not capped under this plan.', false],
   ['room', YES, 'There is no restriction on room rent.', false],

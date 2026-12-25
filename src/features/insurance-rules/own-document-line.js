@@ -251,6 +251,9 @@ function shownLine(sentence, words, disagreeing) {
   return `${cut(wordStart(first), 80)} … ${cut(wordStart(second), 60)}`;
 }
 
+// The standard exclusion code ("Code-Excl18"). FOR LEGAL REVIEW. WHY such a line is no denial here: every policy of this kind prints it as general wording,
+// also a policy whose schedule says that the cover was bought, so it does not override the schedule cell.
+const STANDARD_EXCLUSION = /\bexcl(?:usion)?\s?[-–.]?\s?(?:no\.?\s?)?\d{1,2}\b/iu;
 const WAIVED = /\bexclusions?\b.{0,80}\b(?:not\s+(?:be\s+)?appl(?:y|ies|icable)|waived|deleted|removed)\b/iu;
 const squash = text => String(text ?? '').slice(0, OWN_TEXT_BOUNDS.sentence).normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
@@ -273,7 +276,7 @@ export function ownDisagreeingLine({ factKey, verdict, clauses, factLine = null,
     // "Maternity is excluded. This exclusion does not apply since maternity cover is in force."
     if (sentences.some(sentence => WAIVED.test(sentence))) continue;
     for (const sentence of sentences) {
-      if (!found.words.test(sentence)) continue;
+      if (!found.words.test(sentence) || STANDARD_EXCLUSION.test(sentence)) continue;
       if (quote !== '' && clause.page === factLine.page && (squash(sentence).includes(quote) || quote.includes(squash(sentence)))) continue;
       const said = readSentence(sentence, found, waitHeld);
       const lower = verdict === 'covered' && !said.denies && found.limit && lowerLimit(sentence, found, { askedMinor, sumInsuredMinor });
