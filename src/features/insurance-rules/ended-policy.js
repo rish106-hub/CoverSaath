@@ -1,8 +1,8 @@
 // Ended policy (#844): which holdings in scope have a printed policy period that is over on the turn's date, and the words the person is shown.
 // It exists because no holding status records an ended policy: the printed end date is the only signal, and code must not give a firm Yes past it.
-// An end date is believed only when the reading is clearly this policy's own period (#844 R1): a schedule also prints dates of earlier
-// policies, instalments and cards, so "ended" also needs the text around the printed date to be read and clean; anything unread means the
-// policy counts as running (#844 Q4/Q7). Pure: the caller supplies `today` as YYYY-MM-DD and the clauses of the document.
+// The rule is deliberately narrow (N1 to N8): a schedule also prints dates of earlier policies, instalments, riders and cards, so a holding has
+// ended only when one end date is stored and the whole document that printed it says nothing else. In doubt it counts as running: a lost notice
+// is accepted, a running policy called ended is not. Pure: the caller supplies `today` as YYYY-MM-DD and the clauses of the document.
 
 const SERVED_STATUSES = new Set(['extracted_unverified', 'reviewed_reference', 'user_confirmed']);
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
@@ -11,17 +11,15 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 const isCalendarDate = iso => typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(iso)
   && !Number.isNaN(Date.parse(iso)) && new Date(Date.parse(iso)).toISOString().slice(0, 10) === iso;
 
-// The words that make a printed `end_date` row trusted. `opening` must start the quote; `never` anywhere in it cancels, because the row then
-// names another date (an earlier policy, an instalment, a card). A bare "Expiry Date" is left out on purpose.
 const END_DATE_LABEL_WORDS = Object.freeze({
-  opening: /^(?:(?:(?:policy|cover|coverage|insurance|risk) )?end date|policy expiry date|policy expires on|cover ends on|policy valid (?:till|upto|up to|until)|period of insurance to)\b/i,
+  // N2: an `end_date` row must open with a label that names the policy, cover, insurance or risk. A bare "End Date" names none of them.
+  opening: /^(?:(?:policy|cover|coverage|insurance|risk) end date|policy expiry date|policy expires on|cover ends on|policy valid (?:till|upto|up to|until)|period of insurance to)\b/i,
+  // Q4: not in the title or the lines above the printed date.
   never: /\b(?:previous|prior|last|expiring|old|rider|card|emi|instalment|premium|due|proposal|quotation|renewal)\b/i,
-  // Whole-document guard (Q7). WHY not the single words of `never`: "premium" and "due" stand in every schedule.
-  otherPolicy: /\b(?:(?:previous|prior|expiring|expired|earlier|last|old) (?:policy|insurer|insurance)|renewal of|renewed from|policy history|past policy)\b/i,
-  // A period row counts in a document that mentions another policy only when it names itself as this policy's period.
-  ownPeriod: /\b(?:policy period|period of insurance)\b.*\bto\b/i,
-  // A start row with one of these words is a first-ever, multi-year or other item's start and cannot vouch for a bare "End Date" (Q3).
-  notTermStart: /\b(?:inception|first|since|original|continuous|earliest|joining|rider|card|emi|instalment|premium)\b/i,
+  // N6: not anywhere in the document.
+  otherPolicy: /\b(?:previous|prev|preceding|prior|expiring|expired|erstwhile|ported|portability|rollover|roll-over|(?:earlier|last|old|past|existing) (?:policy|policies|insurer|insurance|cover|period)|renewal of|renewed from|renewed on|policy history|insurance history)\b/i,
+  // N7: not anywhere on the page that prints the date.
+  otherItem: /\b(?:rider|card|emi|instalment|installment|loan|proposal|quotation)\b/i,
 });
 // How far above the printed date a heading is looked for (Q4).
 const CONTEXT_LINES = 3;
@@ -31,9 +29,40 @@ const DOCUMENT_READ_LIMIT = 500_000;
 // Document text is read only up to this length.
 const QUOTE_READ_LIMIT = 200;
 const PERIOD_KEYS = new Set(['end_date', 'policy_period', 'start_date']);
-// A row that opens "End Date" names no policy, cover or insurance, so a rider, card or instalment block prints the same words.
-const BARE_END_DATE = /^end date\b/i;
 const DAY_MS = 86_400_000;
+
+// N8. The text read here has its white space collapsed, so one optional space stands around a separator.
+const MONTH_WORD = '(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)';
+const SEPARATOR = '\\s?[\\/.\\-\\u2013\\u2014]\\s?';
+const WORD_GAP = "[\\s\\/.,'\\u2019\\-\\u2013\\u2014]{0,3}";
+const YEAR = '(\\d{4}|\\d{2})(?!\\d)';
+const monthOf = word => MONTH_NAMES.findIndex(name => name.toLowerCase().startsWith(word.slice(0, 3).toLowerCase())) + 1;
+// Each printed form, with the readings of it as [month, day, year]. Day and month swapped count as well, so no layout is guessed.
+const DATE_FORMS = [
+  [new RegExp(`(?<!\\d)(\\d{1,2})${SEPARATOR}(\\d{1,2})${SEPARATOR}${YEAR}`, 'g'), ([, a, b, year]) => [[+a, +b, year], [+b, +a, year]]],
+  [new RegExp(`(?<!\\d)(\\d{4})${SEPARATOR}(\\d{1,2})${SEPARATOR}(\\d{1,2})(?!\\d)`, 'g'), ([, year, a, b]) => [[+a, +b, year], [+b, +a, year]]],
+  [new RegExp(`(?<!\\d)(\\d{1,2})(?:st|nd|rd|th)?${WORD_GAP}${MONTH_WORD}${WORD_GAP}${YEAR}`, 'gi'), ([, day, month, year]) => [[monthOf(month), +day, year]]],
+  [new RegExp(`\\b${MONTH_WORD}${WORD_GAP}(\\d{1,2})(?!\\d)(?:st|nd|rd|th)?${WORD_GAP}${YEAR}`, 'gi'), ([, month, day, year]) => [[monthOf(month), +day, year]]],
+];
+
+// N8: a running schedule nearly always prints its own end date, even when the reader missed it. True for a date of `today` or later, or a year
+// after today's standing alone or inside a date.
+function printsTodayOrLater(text, today) {
+  const thisYear = Number(today.slice(0, 4));
+  const todayDay = Number(today.slice(5, 7)) * 100 + Number(today.slice(8, 10));
+  for (const [found] of text.matchAll(/(?<!\d)\d{4}(?!\d)/g)) if (Number(found) > thisYear && Number(found) <= thisYear + 10) return true;
+  // A two digit year is this century unless it would lie more than ten years ahead.
+  const fullYear = year => (year.length === 4 ? Number(year) : Number(year) + (Number(year) <= (thisYear % 100) + 10 ? 2000 : 1900));
+  for (const [pattern, readings] of DATE_FORMS) {
+    for (const match of text.matchAll(pattern)) {
+      for (const [month, day, printedYear] of readings(match)) {
+        const year = fullYear(printedYear);
+        if (month >= 1 && month <= 12 && day >= 1 && day <= 31 && (year > thisYear || (year === thisYear && month * 100 + day >= todayDay))) return true;
+      }
+    }
+  }
+  return false;
+}
 
 // A health policy runs one, two or three years; the end is the anniversary of the start or a day either side of it.
 const isWholeTerm = (startIso, endIso) => [1, 2, 3].some(years => {
@@ -42,50 +71,37 @@ const isWholeTerm = (startIso, endIso) => [1, 2, 3].some(years => {
   return Math.abs(Date.parse(endIso) - anniversary.getTime()) <= DAY_MS;
 });
 
-function trustedEnd(fact, places) {
-  // A part-year "period" is an instalment, rider or short item, never the policy's own term (Q2).
-  if (fact.factKey === 'policy_period') return isWholeTerm(fact.value?.startIso, fact.value?.endIso) ? fact.value.endIso : null;
-  if (fact.factKey !== 'end_date') return null;
-  const quote = String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).normalize('NFKC').replace(/\s+/g, ' ').trim();
-  return END_DATE_LABEL_WORDS.opening.test(quote) && !END_DATE_LABEL_WORDS.never.test(quote) ? fact.value?.iso : null;
+// N2: the end date of the one stored end reading, or null when its row cannot speak for the policy. Label and date stand on one line.
+function policyEnd(fact, places, hasStartDate) {
+  const printed = String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).normalize('NFKC').trim();
+  if (/[\r\n]/.test(printed)) return null;
+  if (fact.factKey === 'policy_period') return fact.value?.endIso;
+  return hasStartDate && /\d/.test(printed) && END_DATE_LABEL_WORDS.opening.test(printed.replace(/\s+/g, ' ')) ? fact.value?.iso : null;
 }
-
-const isBareEndRow = (fact, places) => fact.factKey === 'end_date' && BARE_END_DATE.test(String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).trim().replace(/\s+/g, ' '));
-
-const endOf = fact => (fact.factKey === 'end_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.endIso : null);
 
 const startOf = fact => (fact.factKey === 'start_date' ? fact.value?.iso : fact.factKey === 'policy_period' ? fact.value?.startIso : null);
 
 /**
- * Map<holdingId, { endIso, fact, readings }> of the holdings whose latest trusted end date is before `today`; `readings` are every fact that
- * printed that date. The latest of several dates counts, so a renewal reading keeps a policy running. A holding is left out when any stored
- * end date of it is today or later, whatever its label (Q1), when its end date is missing, unreadable or untrusted, when a start date of it is
- * later than that end, or when its period readings are in open conflict. The result is a candidate list until `printedEndReadsCleanly`.
+ * Map<holdingId, { endIso, fact }> of the holdings that N1 to N4 show as ended before `today`: exactly one stored end reading (`end_date` and
+ * `policy_period` counted together) and no conflict on the period readings, a row that names this policy, a whole term of one to three years
+ * from every stored start, and an end before today. The result is a candidate list until `printedEndReadsCleanly`.
  */
 export function endedPolicies({ facts = [], holdingIds = [], today, places = new Map(), conflicts = [] }) {
   // A fact or conflict with no holding can only belong to a policy when the turn has exactly one.
   const holdingOf = item => item.holdingId ?? (holdingIds.length === 1 ? holdingIds[0] : null);
   const disputed = new Set(conflicts.filter(item => PERIOD_KEYS.has(item.factKey)).map(holdingOf));
-  const stillRunning = new Set(facts.filter(fact => isCalendarDate(endOf(fact)) && endOf(fact) >= today).map(holdingOf));
-  const served = facts.filter(fact => SERVED_STATUSES.has(fact.status));
-  const startsOf = holdingId => served.filter(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact)));
-  const isTermStart = fact => !END_DATE_LABEL_WORDS.notTermStart.test(String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT));
-  // A bare "End Date" is this policy's only when a start date of a term is read and the two close a whole term: a rider, card or instalment
-  // block prints the same words. A lost notice is accepted; a running policy called ended is not.
-  const believable = (fact, holdingId, endIso) => !isBareEndRow(fact, places)
-    || startsOf(holdingId).some(start => isTermStart(start) && isWholeTerm(startOf(start), endIso));
-  const latest = new Map();
-  for (const fact of served) {
-    const endIso = trustedEnd(fact, places);
-    const holdingId = holdingOf(fact);
-    if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || stillRunning.has(holdingId) || !believable(fact, holdingId, endIso)) continue;
-    const entry = latest.get(holdingId);
-    if (entry?.endIso > endIso) continue;
-    if (entry?.endIso === endIso) entry.readings.push(fact);
-    else latest.set(holdingId, { endIso, fact, readings: [fact] });
+  const ended = new Map();
+  for (const holdingId of holdingIds) {
+    const own = facts.filter(fact => holdingOf(fact) === holdingId && PERIOD_KEYS.has(fact.factKey));
+    const ends = own.filter(fact => fact.factKey !== 'start_date');
+    if (disputed.has(holdingId) || ends.length !== 1 || !SERVED_STATUSES.has(ends[0].status)) continue;
+    const [fact] = ends;
+    const starts = own.map(startOf).filter(start => start !== null && start !== undefined);
+    const endIso = policyEnd(fact, places, own.some(item => item.factKey === 'start_date'));
+    if (!isCalendarDate(endIso) || endIso >= today || starts.length === 0) continue;
+    if (starts.every(start => isCalendarDate(start) && start === starts[0]) && isWholeTerm(starts[0], endIso)) ended.set(holdingId, { endIso, fact });
   }
-  const startsAfter = (holdingId, endIso) => startsOf(holdingId).some(fact => startOf(fact) > endIso);
-  return new Map([...latest].filter(([holdingId, entry]) => entry.endIso < today && !startsAfter(holdingId, entry.endIso)));
+  return ended;
 }
 
 const oneSpace = text => text.normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -157,7 +173,7 @@ function quoteReadsCleanly(quote, page, clauses) {
       if (above === null) return false;
       // The quote is one of the lines read: a period row is trusted whatever its label, and "Previous Policy Period: ..." is not this one.
       const read = `${above}\n${quote}`;
-      if (END_DATE_LABEL_WORDS.never.test(read) || END_DATE_LABEL_WORDS.otherPolicy.test(read)) return false;
+      if (END_DATE_LABEL_WORDS.never.test(read)) return false;
       found = true;
     }
   }
@@ -165,10 +181,11 @@ function quoteReadsCleanly(quote, page, clauses) {
 }
 
 /**
- * Whether the document that printed an end date was read and says nothing against it (Q4, Q7). `clauses`: [{ text, page, sectionPath, blockIndexes, clauseId }], all of
- * that one document. False for anything unread: no clauses, too long to read whole, or a quote that is not found. The words read stay here.
+ * Whether the whole document that printed an end date was read and says nothing against it (N5 to N8, Q4). `clauses`: [{ text, page,
+ * sectionPath, blockIndexes, clauseId }], all of that one document. False for anything unread: no clauses, too long to read whole, or a quote
+ * that is not found. The words read stay here.
  */
-export function printedEndReadsCleanly({ reading, place, clauses }) {
+export function printedEndReadsCleanly({ place, clauses, today }) {
   const quote = oneSpace(String(place?.quote ?? '').slice(0, QUOTE_READ_LIMIT));
   if (quote === '' || !Array.isArray(clauses) || clauses.length === 0) return false;
   let left = DOCUMENT_READ_LIMIT;
@@ -177,9 +194,12 @@ export function printedEndReadsCleanly({ reading, place, clauses }) {
     left -= clause.text.length;
     if (left < 0) return false;
   }
-  const namesAnotherPolicy = END_DATE_LABEL_WORDS.otherPolicy.test(oneSpace(clauses.map(clause => `${clause.sectionPath?.[0] ?? ''}\n${clause.text}`).join('\n')));
-  const namesItself = reading.factKey === 'policy_period' ? END_DATE_LABEL_WORDS.ownPeriod.test(quote) : !BARE_END_DATE.test(quote);
-  return (!namesAnotherPolicy || namesItself) && quoteReadsCleanly(quote, place.page, clauses);
+  const textOf = list => oneSpace(list.map(clause => `${clause.sectionPath?.[0] ?? ''}\n${clause.text}`).join('\n'));
+  const whole = textOf(clauses);
+  return !END_DATE_LABEL_WORDS.otherPolicy.test(whole)
+    && !END_DATE_LABEL_WORDS.otherItem.test(textOf(clauses.filter(clause => clause.page === place.page)))
+    && !printsTodayOrLater(whole, today)
+    && quoteReadsCleanly(quote, place.page, clauses);
 }
 
 /** The end dates and their facts in the shape a rule result carries them, so the answer guard can ground the printed date. */

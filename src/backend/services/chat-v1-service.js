@@ -935,13 +935,12 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
     if (ended.size === 0) return ended;
     if (!endedDocumentReads.has(context.places)) endedDocumentReads.set(context.places, new Map());
     const reads = endedDocumentReads.get(context.places);
-    for (const [holdingId, { readings }] of [...ended]) {
-      for (const reading of readings) {
-        const place = context.places.get(reading.sourceIds?.[0]);
-        const own = context.documents.some(item => item.own === true && item.holdingId === holdingId && item.documentId === place?.documentId);
-        const listed = own ? await readOwnDocument({ householdId, documentId: place.documentId, reads }) : null;
-        if (!printedEndReadsCleanly({ reading, place, clauses: listed })) { ended.delete(holdingId); break; }
-      }
+    const today = clock().toISOString().slice(0, 10);
+    for (const [holdingId, { fact }] of [...ended]) {
+      const place = context.places.get(fact.sourceIds?.[0]);
+      const own = context.documents.some(item => item.own === true && item.holdingId === holdingId && item.documentId === place?.documentId);
+      const listed = own ? await readOwnDocument({ householdId, documentId: place.documentId, reads }) : null;
+      if (!printedEndReadsCleanly({ place, clauses: listed, today })) ended.delete(holdingId);
     }
     return ended;
   }
