@@ -114,7 +114,7 @@ Tests need PostgreSQL 17 in `TEST_DATABASE_URL` (see [local-postgres runbook](do
 | --- | --- |
 | `npm run check` | architecture + all tests + entry-point check. Run before claiming done. Full suite: only for tier-full changes. |
 | `npm run test:changed` | tests graded to the change vs origin/main (docs: none; code: changed + importer tests; high-risk paths: full suite). Use for PRs. |
-| `gh pr edit <number> --add-label full-suite` | full suite for a PR in CI (8 shards, about 4 minutes; a draft PR is enough). Use this instead of a full local run. |
+| `gh pr edit <number> --add-label full-suite` | full suite for a PR in CI (8 shards, about 4 minutes; a draft PR is enough). Use this instead of a full local run. An older green `verify` stays visible until the new run ends, so wait for all 8 `tests (n/8)`; re-run only the newest run, because an older one does not know the label. |
 | `npm run eval:safety` | safety evals. Required before completion. |
 | `npm run check:architecture` | import and naming boundaries only (fast). |
 | `node --test tests/<file>.test.mjs` | one test file. |

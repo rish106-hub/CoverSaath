@@ -167,6 +167,6 @@ test('the CI workflow pins the label trigger, run cancelling and shard count', (
   const workflow = workflowText();
   assert.match(workflow, /^ {4}types: \[opened, synchronize, reopened, labeled\]$/m);
   assert.match(workflow, /^ {10}FULL_SUITE: \$\{\{ contains\(github\.event\.pull_request\.labels\.\*\.name, 'full-suite'\) \}\}$/m);
-  assert.match(workflow, /^ {2}cancel-in-progress: true$/m);
+  assert.match(workflow, /^ {2}cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \|\| github\.run_attempt == 1 \}\}$/m);
   assert.match(workflow, /^ {8}shard: \[1, 2, 3, 4, 5, 6, 7, 8\]$/m);
 });

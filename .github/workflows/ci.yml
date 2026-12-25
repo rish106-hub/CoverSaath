@@ -24,7 +24,8 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   # A newer push to main contains the older commits, so its run vouches for them.
   # ops/aws/auto-deploy.sh ships only a green tip, and a cancelled run is not green.
-  cancel-in-progress: true
+  # A re-run of an old main run must not cancel the run of the tip, so only a first attempt cancels there.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.run_attempt == 1 }}
 
 jobs:
   # Grades the change. Fails closed: any error, a push, or an unexpected checkout gives tier=full.
