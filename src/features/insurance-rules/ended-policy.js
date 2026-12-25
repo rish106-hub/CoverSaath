@@ -15,6 +15,8 @@ const isCalendarDate = iso => typeof iso === 'string' && /^\d{4}-\d{2}-\d{2}$/.t
 const END_DATE_LABEL_WORDS = Object.freeze({
   opening: /^(?:(?:(?:policy|cover|coverage|insurance|risk) )?end date|policy expiry date|policy expires on|cover ends on|policy valid (?:till|upto|up to|until)|period of insurance to)\b/i,
   never: /\b(?:previous|prior|last|expiring|old|rider|card|emi|instalment|premium|due|proposal|quotation|renewal)\b/i,
+  // A start row with one of these words is a first-ever, multi-year or other item's start and cannot vouch for a bare "End Date" (Q3).
+  notTermStart: /\b(?:inception|first|since|original|continuous|earliest|joining|rider|card|emi|instalment|premium)\b/i,
 });
 // Document text is read only up to this length.
 const QUOTE_READ_LIMIT = 200;
@@ -56,10 +58,12 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
   const disputed = new Set(conflicts.filter(item => PERIOD_KEYS.has(item.factKey)).map(holdingOf));
   const stillRunning = new Set(facts.filter(fact => isCalendarDate(endOf(fact)) && endOf(fact) >= today).map(holdingOf));
   const served = facts.filter(fact => SERVED_STATUSES.has(fact.status));
-  const startsOf = holdingId => served.filter(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact))).map(startOf);
-  // A bare "End Date" is this policy's only when a start date is read and the two close a whole term: a rider, card or instalment block prints
-  // the same words. A lost notice is accepted; a running policy called ended is not.
-  const believable = (fact, holdingId, endIso) => !isBareEndRow(fact, places) || startsOf(holdingId).some(startIso => isWholeTerm(startIso, endIso));
+  const startsOf = holdingId => served.filter(fact => holdingOf(fact) === holdingId && isCalendarDate(startOf(fact)));
+  const isTermStart = fact => !END_DATE_LABEL_WORDS.notTermStart.test(String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT));
+  // A bare "End Date" is this policy's only when a start date of a term is read and the two close a whole term: a rider, card or instalment
+  // block prints the same words. A lost notice is accepted; a running policy called ended is not.
+  const believable = (fact, holdingId, endIso) => !isBareEndRow(fact, places)
+    || startsOf(holdingId).some(start => isTermStart(start) && isWholeTerm(startOf(start), endIso));
   const latest = new Map();
   for (const fact of served) {
     const endIso = trustedEnd(fact, places);
@@ -67,7 +71,7 @@ export function endedPolicies({ facts = [], holdingIds = [], today, places = new
     if (!isCalendarDate(endIso) || !holdingIds.includes(holdingId) || disputed.has(holdingId) || stillRunning.has(holdingId) || !believable(fact, holdingId, endIso) || (latest.has(holdingId) && latest.get(holdingId).endIso >= endIso)) continue;
     latest.set(holdingId, { endIso, fact });
   }
-  const startsAfter = (holdingId, endIso) => startsOf(holdingId).some(startIso => startIso > endIso);
+  const startsAfter = (holdingId, endIso) => startsOf(holdingId).some(fact => startOf(fact) > endIso);
   return new Map([...latest].filter(([holdingId, entry]) => entry.endIso < today && !startsAfter(holdingId, entry.endIso)));
 }
 
