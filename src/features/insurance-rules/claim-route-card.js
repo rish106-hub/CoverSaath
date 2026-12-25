@@ -65,8 +65,8 @@ export const SHOW_VALUE_PHRASES = Object.freeze({
   waitEndsOn: 'the waiting period ends on {V}',
 });
 
-// FOR LEGAL REVIEW: one line per limit that was not read for a cover that can pay, so silence is never taken as "no limit". Key order is
-// the order on the card. {L} is one or more cover labels.
+// FOR LEGAL REVIEW: one line per limit that was not read for every cover the patient is on, so silence is never taken as "no limit". Key order
+// is the order on the card. {L} is one or more cover labels.
 export const UNREAD_LINES = Object.freeze({
   copay: 'I have not read the co-pay for {L}, so you may pay more.',
   room: 'I have not read the room rent limit for {L}, so you may pay more.',
