@@ -414,6 +414,8 @@ test('V34 a line is quoted only when the benefit\'s own label opens it and it sa
     ['ambulance', 'Ambulance charges under the optional cover are payable up to Rs 9,000.', 'refused'],
     ['ambulance', 'Ambulance charges are payable up to Rs 9,000 under Plan B.', 'refused'],
     ['ambulance', 'Ambulance charges, when the hospital is ten km away, are payable.', 'refused'],
+    ['ambulance', 'If the hospital admission is accepted, ambulance charges are payable up to Rs 3,000.', 'refused'],
+    ['ambulance', 'Under the Gold plan, ambulance charges are payable up to Rs 3,000.', 'refused'],
     ['ambulance', 'Expenses not covered: dental treatment, ambulance and vaccination.', 'refused'],
     ['ambulance', 'Ambulance charges are payable up to', 'refused'],
   ]) assert.equal(topicLineKind(topic, lineItem(line)), kind, line);
@@ -466,15 +468,19 @@ test('V38 an own-document clause of one policy stays; an insurer line is added o
   }
 });
 
-test('V39 own-document clauses of both policies, or of a policy that cannot be told: no printed insurer line is added', async () => {
-  for (const [name, documents] of [['both', { 'hold-a': 'doc_a', 'hold-b': 'doc_b' }], ['unknown', { 'hold-a': 'doc_shared', 'hold-b': 'doc_shared' }]]) {
-    const off = await askOwn(documents, 'off');
-    assert.ok(off.answer.includes('Rs 7,500'), `${name}: ${off.answer}`);
-    for (const model of Object.keys(MODELS)) {
-      const { answer } = await askOwn(documents, model);
-      assert.ok(!answer.includes('(policy wording, page 1)'), `${name} ${model}: ${answer}`);
-    }
+test('V39 own-document clauses of both policies stay, and no printed insurer line is added', async () => {
+  for (const model of Object.keys(MODELS)) {
+    const { answer } = await askOwn({ 'hold-a': 'doc_a', 'hold-b': 'doc_b' }, model);
+    assert.ok(answer.includes('Rs 7,500'), `${model}: ${answer}`);
+    assert.ok(!quotesInsurer(answer, NAME_A, 'hold-a') && !quotesInsurer(answer, NAME_B, 'hold-b'), `${model}: ${answer}`);
   }
+});
+
+test('V41 an own-document clause of a policy that cannot be told: printed lines stand down', async () => {
+  const shared = { 'hold-a': 'doc_shared', 'hold-b': 'doc_shared' };
+  assert.ok((await askOwn(shared, 'off')).answer.includes('Rs 7,500'));
+  // Every printed line carries its page; the older path that answers here does not, so a page would mean printed lines ran.
+  for (const model of Object.keys(MODELS)) assert.ok(!(await askOwn(shared, model)).answer.includes('(policy wording, page 1)'), model);
 });
 
 test('V40 which policies an own document speaks for', () => {
@@ -488,7 +494,9 @@ test('V40 which policies an own document speaks for', () => {
   assert.equal(own([clause('s')], [clause('s')]), null);
   assert.equal(own([clause('zz')], [clause('zz')]), null);
   // A clause on the topic that the answer does not show: printed lines stand down instead of hiding it.
-  assert.equal(own([clause('a'), clause('b')], [clause('a')]), null);
+  assert.equal(own([clause('a'), clause('b', 'Ambulance: Rs 900.')], [clause('a')]), null);
+  // The same text in both documents is shown once and speaks for both.
+  assert.deepEqual(own([clause('a'), clause('b')], [clause('a')]), ['hold-a', 'hold-b']);
   // A linked insurer wording is not the household's own document.
   documents.push({ documentId: 'w', holdingId: 'hold-b', own: false });
   assert.deepEqual(own([clause('a'), clause('w')], [clause('a')]), ['hold-a']);

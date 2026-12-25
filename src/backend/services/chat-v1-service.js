@@ -380,7 +380,7 @@ const LINE_CUT_OFF = /(?:[:,;–-]|\b(?:and|or|of|to|for|the|a|an|by|in|on|with|
 const topicLabel = name => phrasePattern([...PRINTED_TOPICS[name].terms.flatMap(term => TERM_LABELS[term]), ...TOPIC_PHRASES[name]]);
 const TOPIC_LINES = Object.freeze(Object.fromEntries(Object.keys(PRINTED_TOPICS).map((name) => {
   const opens = `^${LINE_MARKER}${LABEL_LEAD}(?:${topicLabel(name)})(?![\\p{L}\\p{N}])`;
-  return [name, { opens: new RegExp(opens, 'iu'), says: new RegExp(`${opens}${LABEL_TAIL}${LABEL_SAYS}`, 'iu'), names: new RegExp(`(?<![\\p{L}\\p{N}])(?:${topicLabel(name)})(?![\\p{L}\\p{N}])`, 'iu') }];
+  return [name, { opens: new RegExp(opens, 'iu'), says: new RegExp(`${opens}${LABEL_TAIL}${LABEL_SAYS}`, 'iu'), led: new RegExp(`^[^,;:.]{1,80}, ${LABEL_LEAD}(?:${topicLabel(name)})(?![\\p{L}\\p{N}])${LABEL_TAIL}${LABEL_SAYS}`, 'iu'), names: new RegExp(`(?<![\\p{L}\\p{N}])(?:${topicLabel(name)})(?![\\p{L}\\p{N}])`, 'iu') }];
 })));
 /**
  * #844 T5b round 4: what a printed line is to a topic. 'quote': the benefit's closed label opens the line and the line says something about it; the whole line is
@@ -390,10 +390,11 @@ const TOPIC_LINES = Object.freeze(Object.fromEntries(Object.keys(PRINTED_TOPICS)
  */
 export function topicLineKind(topic, item) {
   const clean = String(item?.line ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
-  const { opens, says, names } = TOPIC_LINES[topic];
+  const { opens, says, led, names } = TOPIC_LINES[topic];
   const label = says.exec(clean);
   const start = opens.exec(clean);
-  if (!start) return names.test(clean) && isExclusionText(clean) ? 'refused' : null;
+  // "Under Plan X, ambulance charges are payable ...": the line is about the topic, but what comes first may limit it, so it is never quoted and always told.
+  if (!start) return led.test(clean) || names.test(clean) && isExclusionText(clean) ? 'refused' : null;
   const rest = clean.slice((label ?? start)[0].length);
   if (LINE_DEFINES.test(rest) || !LINE_VALUE.test(rest) && !LINE_CUT_OFF.test(clean) && !GUARD_PATTERNS.waiver_line.test(clean)) return null;
   const refused = !label || !LINE_VALUE.test(rest) || LINE_CUT_OFF.test(clean) || item.addOn || item.conditional || item.variantPage || ['waiver_line', 'buyback_line', 'variant_qualifier'].some(key => GUARD_PATTERNS[key].test(clean))
@@ -413,7 +414,11 @@ export function ownTopicHoldings({ clauses, shown, documents, topics }) {
   for (const topic of topics) {
     for (const clause of shown) if (mentionsTopic(topic, clause.window ?? clause.text)) own.get(topic).add(ownerOf(clause.documentId));
     // A linked insurer wording (own: false) is not the household's own document, so its unshown clauses do not count; an upload of no known policy does.
-    for (const clause of clauses) if (mentionsTopic(topic, clause.text) && !documents.some(item => item.documentId === clause.documentId && item.own === false) && !own.get(topic).has(ownerOf(clause.documentId))) return null;
+    for (const clause of clauses) if (mentionsTopic(topic, clause.text) && !documents.some(item => item.documentId === clause.documentId && item.own === false) && !own.get(topic).has(ownerOf(clause.documentId))) {
+      // The same text in two documents is shown once: it speaks for both policies.
+      if (ownerOf(clause.documentId) === null || !shown.some(item => item.text === clause.text)) return null;
+      own.get(topic).add(ownerOf(clause.documentId));
+    }
   }
   return own;
 }
