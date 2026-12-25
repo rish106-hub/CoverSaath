@@ -13,6 +13,7 @@ import { addWait, waitText } from './ped-waiting.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 import { BOOL_COVER_STEMS, boolCellReading } from './bool-cell.js';
 import { FULL_ASK, askQualifiers, isVerdictQuestion } from './verdict-question.js';
+import { ownDisagreeingLine } from './own-document-line.js';
 import { isReviewedTermSourceId } from './reviewed-overlay.js';
 
 const MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -293,8 +294,10 @@ const typeOf = fact => fact.entry?.type ?? getPolicyFactKey(fact.factKey)?.type 
 
 // `memberHoldingIds`: undefined when the question is not about one named member; otherwise the Set of holdings that member is listed on (null when unknown).
 // `askTexts`: every other text of the turn (the message as typed, the routed question); a full or count word in any of them is part of the ask (#844 D1).
+// `ownDocument`: what the search of the person's own documents gave for this verdict (#844 D5): undefined when it was not needed, { failed: true } when it could not
+// be done, else { clauses }. A line that says the opposite makes the verdict `depends`; the returned `ownLine` is that line.
 // `firmAllowed`: false when the turn must not get a Yes or No at all (a8 PR-B C4: the message holds a negation word); the verdict is then `depends`.
-export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true, askTexts = [] } = {}) {
+export function factVerdict({ question, topicGroups = [], facts = [], conflictKeys = new Set(), places = new Map(), today = null, beyondFacts = false, memberHoldingIds, firmAllowed = true, askTexts = [], ownDocument } = {}) {
   if (!isVerdictQuestion(question) || !Array.isArray(topicGroups) || topicGroups.length === 0) return null;
   const groupKeys = [...new Set(topicGroups.flatMap(group => group.keys ?? []))];
   if (groupKeys.some(key => conflictKeys.has(key))) return null;
@@ -540,6 +543,26 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
   const memberScoped = memberHoldingIds === undefined || (memberHoldingIds instanceof Set && [...holdings].every(id => memberHoldingIds.has(id)));
   if ((verdict === 'covered' || verdict === 'not_covered') && (holdings.size > 1 || !memberScoped || firmAllowed === false)) verdict = 'depends';
 
+  // #844 D5: the person's own document, after every other gate. FOR LEGAL REVIEW.
+  let ownLine = null;
+  let ownText = null;
+  if ((verdict === 'covered' || verdict === 'not_covered') && ownDocument) {
+    const factKey = inputs[0].fact.factKey;
+    if (!ownDocument.failed) {
+      const waitKeys = factKey === 'maternity_covered' ? ['waiting_maternity'] : ['waiting_initial', 'waiting_specific'];
+      ownLine = ownDisagreeingLine({
+        factKey, verdict, clauses: ownDocument.clauses, waitHeld: waitKeys.some(key => daysOf(held(key)) > 0), sumInsuredMinor: held('sum_insured')?.value?.amountMinor ?? null,
+        askedMinor: noCapPrinted ? null : factKey === 'ambulance_limit' ? askedEventAmountMinor(question) : askedPerDayAmountMinor(question),
+      });
+    }
+    if (ownLine) {
+      const printed = place(inputs[0].fact);
+      const first = asPrinted(inputs[0]) && printed.quote.length <= 160 ? `Your policy schedule prints "${clip(printed.quote, 160)}" (page ${printed.page})` : result.reason;
+      ownText = `${first}, but your own document also prints "${ownLine.line}" (page ${ownLine.page}). The two do not agree, so please ask your insurer which one applies.`;
+    } else if (ownDocument.failed && verdict === 'covered') result = decided('depends', `${result.reason}, but we could not check the rest of your own document for a line that says otherwise`);
+    if (ownLine || (ownDocument.failed && verdict === 'covered')) verdict = 'depends';
+  }
+
   const ruleInputs = inputs.map(item => {
     const base = { factId: factId(item.fact), status: item.fact.status, tier: item.fact.sourceTier };
     return verdict !== 'depends' && !VERIFIED_STATUSES.has(item.fact.status) && asPrinted(item) ? { ...base, tier: 'own_pdf', basis: 'as_printed', page: place(item.fact).page } : base;
@@ -555,8 +578,9 @@ export function factVerdict({ question, topicGroups = [], facts = [], conflictKe
     ? result.reason.replace(/Your policy schedule lists/g, "Your insurer's published terms list").replace(/Your policy schedule prints/g, "Your insurer's published terms print") : result.reason;
   return {
     ruleResult: { ruleResultId: `fact_verdict:${factId(lead)}`, verdict, values, inputs: ruleInputs },
-    text: `${reason}. ${source}.`,
+    text: ownText ?? `${reason}. ${source}.`,
     factsUsed: inputs.map(item => item.fact),
+    ...(ownLine ? { ownLine } : {}),
   };
 }
 

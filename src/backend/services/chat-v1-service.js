@@ -45,6 +45,7 @@ import { quoteHoldsValue } from '../../features/insurance-rules/quote-holds-valu
 import { askQualifiers, isClaimShaped, isLimitYesNoQuestion, isVerdictQuestion } from '../../features/insurance-rules/verdict-question.js';
 import { BOOL_COVER_STEMS, boolCellReading } from '../../features/insurance-rules/bool-cell.js';
 import { factVerdict, specifiedWaitVerdict, unbackedAskText } from '../../features/insurance-rules/fact-verdict.js';
+import { ownLineQuery } from '../../features/insurance-rules/own-document-line.js';
 import { gateFirmRule, messageNegatedForLead, personNamed, resolvedMemberIds } from './member-scope.js';
 import { COVERAGE_ASK, storyFocus } from '../../features/insurance-rules/story-focus.js';
 import { applySpellingFixes, typoSuspects } from '../../features/insurance-rules/typo-suspect.js';
@@ -97,6 +98,7 @@ export const PROVIDER_DOWN_CLASSES = Object.freeze(['http_408', 'http_429', 'htt
 const MAX_FACTS_TO_MODEL = 25;
 const VECTOR_K = 5;
 const KEYWORD_K = 3;
+const OWN_LINE_K = 100;
 const MAX_CASE_DOCUMENTS = 20;
 const MAX_HOLDINGS = 20;
 const DELTA_CHARS = 48;
@@ -888,6 +890,26 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       for (const hit of hits) found.push({ id: hit.clauseId, documentId: hit.documentId, page: hit.page ?? null, text: hit.text, kind: hit.kind, sectionPath: hit.sectionPath, blockIndexes: hit.blockIndexes });
     }
     return found.slice(0, KEYWORD_K);
+  }
+
+  // #844 D5: every line of the person's own document on the benefit of one code verdict. WHY not keywordClauses: that search keeps three hits, mixes in the
+  // case's other documents and hides a failed derivation, so a missed exclusion would look like an agreeing document. Any failure here is reported as one.
+  async function ownDocumentLines({ householdId, documents, fact }) {
+    const query = ownLineQuery(fact.factKey);
+    if (query === null) return { failed: true };
+    if (!clauses) return { clauses: [] };
+    const found = [];
+    try {
+      for (const { documentId } of documents.filter(item => item.own === true && (fact.holdingId == null || item.holdingId === fact.holdingId))) {
+        const row = await database.one(`SELECT case_id FROM document_uploads WHERE id = ? AND household_id = ? AND lifecycle_state = 'active'`, [documentId, householdId]);
+        if (!row?.case_id) continue;
+        await memory.ensureDocumentClauses?.({ householdId, documentId });
+        const hits = await clauses.searchClauses({ householdId, caseId: row.case_id, documentIds: [documentId], query, limit: OWN_LINE_K });
+        if (hits.truncated) return { failed: true };
+        for (const hit of hits) found.push({ id: hit.clauseId, documentId: hit.documentId, page: hit.page ?? null, text: hit.text, sectionPath: hit.sectionPath, blockIndex: hit.blockIndexes?.[0] ?? null });
+      }
+    } catch { return { failed: true }; }
+    return { clauses: found };
   }
 
   // T3.5: the pointer that lets the app open the caller's own PDF at a source's page. Without a resolver every view is null.
@@ -2170,8 +2192,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               else if (context.holdingIds.length > 0 && context.holdingIds.every(id => listedAll.has(id))) memberHoldingIds = listedAll;
               else memberScopeLost = true;
             }
-            const codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
-              ? factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds: memberScopeLost ? null : memberHoldingIds, firmAllowed: !askNegated, askTexts: [rawMessage, message, declineAsked] }) : null;
+            const factVerdictOf = extra => factVerdict({ question: asked, topicGroups, facts: context.facts, conflictKeys, places: context.places, today: clock().toISOString().slice(0, 10), beyondFacts, memberHoldingIds: memberScopeLost ? null : memberHoldingIds, firmAllowed: !askNegated, askTexts: [rawMessage, message, declineAsked], ...extra });
+            let codeVerdict = verdictAsk && intent !== 'procedure_planning' && holdingLines.length === 0 && memoryAnswer === null && !digestAnswer
+              ? factVerdictOf() : null;
+            // #844 D5: a firm verdict is checked against the household's own document of the same policy before it is shown.
+            if (codeVerdict && ['covered', 'not_covered'].includes(codeVerdict.ruleResult.verdict)) codeVerdict = factVerdictOf({ ownDocument: await ownDocumentLines({ householdId, documents: context.documents, fact: codeVerdict.factsUsed[0] }) });
             // C05: the person's own schedule prints "Cumulative Bonus: Not Covered" (the extractor stores no fact for it), so that printed row answers a bonus
             // verdict question with No; the insurer's generic wording must not win with a Depends. WHY one holding and own documents only: a row of another policy
             // must not settle this one. WHY the fact check: an own bonus fact above zero next to a "Not Covered" row is two readings of the page, and code does not pick.
@@ -2502,7 +2527,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const rest = String(text).trim().replace(/^yes\b[\s,.:;!-]*/i, '');
                 text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
               } else if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
-              const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
+              // #844 D5: the own line that disagrees with the schedule is a source of the answer, beside the schedule's own line.
+              const shownOwnClauses = codeVerdict?.ownLine ? [{ ...codeVerdict.ownLine.clause, window: codeVerdict.ownLine.line }] : answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
               // Insurer lines shown as sources: every line for the deterministic answer, only the cited ones for a model answer.

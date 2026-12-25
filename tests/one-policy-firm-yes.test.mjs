@@ -5,6 +5,8 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { createOfflineChat } from '../scripts/lib/chat-quality-harness.mjs';
 import { PROFILES } from '../scripts/live-run/v08-offline.mjs';
+import { factVerdict } from '../src/features/insurance-rules/fact-verdict.js';
+import { ownDisagreeingLine } from '../src/features/insurance-rules/own-document-line.js';
 import { askQualifiers } from '../src/features/insurance-rules/verdict-question.js';
 import { VERSION_ID } from './fixtures/chat-quality/optima-like-pack.mjs';
 
@@ -55,12 +57,16 @@ for (const row of ROWS) {
 
 // D1 and D3: what is, and is not, a full or count word.
 const FULL_ASKS = ['Is maternity covered in full?', 'Is maternity covered 100%?', 'Kya maternity ka १००% milega?', 'क्या मातृत्व पूरा कवर है?', 'Is 80% of the maternity bill covered?', 'Are all maternity expenses covered?',
-  'Is maternity covered with no limit?', 'Saara kharcha milega?', 'Is maternity completely covered?'];
+  'Is maternity covered with no limit?', 'Saara kharcha milega?', 'Is maternity completely covered?', 'Is 90 percent of maternity covered?'];
 const COUNT_ASKS = ['Is maternity covered twice?', 'Har bar milega?', 'Kitni bar milega?', 'मातृत्व दो बार कवर है क्या?', 'Is maternity covered for a 2nd delivery?', 'Is maternity covered for my second child?', 'Is maternity covered for both deliveries?',
-  'Are three ambulance trips of Rs 2,000 covered?', 'Is Rs 3,000 a year for ambulance covered?', 'Is Rs 2,000 ambulance covered per hospitalisation?', 'Is day care covered every year?', 'Is ambulance covered only once?', 'Dobara milega?'];
+  'Are three ambulance trips of Rs 2,000 covered?', 'Is Rs 3,000 a year for ambulance covered?', 'Is Rs 2,000 ambulance covered per hospitalisation?', 'Is day care covered every year?', 'Is ambulance covered only once?', 'Dobara milega?',
+  // Attack asks that got a Yes in the first version of the list.
+  'Does maternity cover 2 C-sections?', 'Is Rs 3,000 for ambulance covered both ways?', 'Is ambulance of Rs 1,500 covered to and fro?'];
 const NEITHER = ['Is maternity covered?', 'I am 34 years old, is day care covered?', 'I am in my 2nd policy year, is day care covered?', 'I had it on 12/03/2025, is it covered?', 'Is Rs 4,000 per day room rent covered?', 'Do day care claims get paid?',
   'Is cashless available once I am admitted?', 'Is full term delivery covered?', 'After I complete 2 years is maternity covered?', 'I pay 10% co-pay, is maternity covered?', 'Is Sara covered for maternity?', 'I have 2 children, is maternity covered?',
-  'Is ambulance of Rs 2,000 covered?', 'Are day care procedures covered?', 'Is more than 24 hours needed for day care cover?', 'The hospital is against cashless, is day care covered?'];
+  'Is ambulance of Rs 2,000 covered?', 'Are day care procedures covered?', 'Is more than 24 hours needed for day care cover?', 'The hospital is against cashless, is day care covered?',
+  // Attack asks that lost a good Yes in the first version of the list.
+  'Are Rs 4,000 ambulance charges covered?', 'Are Rs 500 ambulance charges covered?'];
 
 test('full and count words are read; amounts, ages, dates, shares of something else and policy years are not', () => {
   for (const ask of FULL_ASKS) assert.equal(askQualifiers(ask).full, true, ask);
@@ -89,4 +95,91 @@ for (const [name, row, verdict, holds] of QUALIFIER_ROWS) {
 
 test('a plain ask with one agreeing printed fact keeps its text', async () => {
   assert.equal((await askRow({ facts: [MATERNITY], ask: 'Is maternity covered?' })).text, 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.');
+});
+
+// D5: what a line of the own document says about the benefit. [benefit, code verdict, own text, does it disagree, what the verdict already read]
+const KEYS = { maternity: 'maternity_covered', dayCare: 'day_care_covered', mental: 'mental_health_covered', room: 'room_rent_text', icu: 'icu_limit_text', ambulance: 'ambulance_limit' };
+const YES = 'covered'; const NO = 'not_covered';
+const OWN_LINES = [
+  // Lines the first version of the reader got wrong.
+  ['maternity', YES, 'Maternity claims without bills are not payable.', false],
+  ['maternity', YES, 'No claim shall be payable for maternity unless the rider is purchased.', true],
+  ['room', YES, 'Room rent is not covered for the attendant.', false],
+  ['ambulance', YES, 'Ambulance bills above Rs 2,000 need a doctor note.', false, { askedMinor: 300000 }],
+  ['maternity', YES, 'Pregnancy test kits are not covered.', false],
+  ['dayCare', YES, 'Cataract done as day care is not covered in the first 24 months.', false],
+  ['maternity', YES, 'There is no claim limit and maternity is covered.', false],
+  ['maternity', YES, 'GENERAL EXCLUSIONS\nMaternity\nCosmetic surgery', true],
+  ['maternity', YES, 'You cannot claim maternity expenses.', true],
+  ['maternity', YES, 'Maternity claims are not paid in cash.', false],
+  ['maternity', YES, 'Maternity claims are not payable until bills are submitted.', false],
+  ['maternity', YES, 'Is maternity not covered? Call us.', false],
+  ['maternity', YES, 'We cover all illnesses except maternity.', true],
+  ['maternity', YES, 'All hospitalisation is covered excluding maternity and childbirth.', true],
+  ['dayCare', YES, 'Expenses for day care treatment are not payable at blacklisted hospitals.', false],
+  // Lines that keep each rule in place.
+  ['maternity', YES, 'Maternity is covered and infertility is not covered.', false],
+  ['maternity', YES, 'Exclusions:\n1. Cosmetic surgery\n2. Maternity expenses\n3. War', true],
+  ['maternity', YES, 'Exclusions:\n1. War\nBenefits covered:\n1. Maternity', false],
+  ['maternity', YES, 'Maternity | Not Covered | Day care | Covered', true],
+  ['dayCare', YES, 'Maternity | Not Covered | Day care | Covered', false],
+  ['maternity', YES, 'Maternity: Code-Excl18', true],
+  ['maternity', YES, 'Pre-natal and post-natal expenses are not covered under the maternity benefit.', false],
+  ['maternity', YES, 'Maternity is not covered during the first 24 months.', true],
+  ['maternity', YES, 'Maternity is not covered during the first 24 months.', false, { waitHeld: true }],
+  ['maternity', YES, 'Maternity expenses are not payable for more than two deliveries.', false],
+  ['maternity', YES, 'Maternity expenses are\nnot covered.', true],
+  ['maternity', NO, 'Maternity is covered only if the optional cover is opted.', false],
+  ['maternity', NO, 'We will pay maternity expenses up to Rs 50,000.', true],
+  ['maternity', NO, 'We cover all illnesses except maternity.', false],
+  ['maternity', NO, 'Maternity expenses are excluded unless the optional maternity benefit is opted.', true],
+  ['dayCare', YES, 'Day care procedures are not covered if done in an outpatient department.', false],
+  ['mental', YES, 'Mental illness caused by alcohol abuse is not covered.', false],
+  ['room', YES, 'Room rent: At actuals\nICU: 2% of sum insured per day', false],
+  ['room', YES, 'Room rent, ICU and nursing are limited to Rs 5,000 per day.', true],
+  ['room', YES, 'Room rent limit: Rs 5,000 per day', false, { askedMinor: 400000 }],
+  ['room', YES, 'Room rent limit: Rs 3,000 per day', true, { askedMinor: 400000 }],
+  ['room', YES, 'Room rent: 1% of sum insured per day', false, { askedMinor: 400000, sumInsuredMinor: 50000000 }],
+  ['room', YES, 'Room rent: 1% of sum insured per day', true, { askedMinor: 400000, sumInsuredMinor: 30000000 }],
+  ['icu', YES, 'ICU charges are capped at 2% of the sum insured.', true],
+  ['ambulance', YES, 'Air ambulance is not covered.', false, { askedMinor: 300000 }],
+  ['ambulance', YES, 'Road ambulance is covered up to Rs. 2,000 per hospitalisation.', true, { askedMinor: 300000 }],
+];
+test('a line of the own document disagrees only when it says the opposite on the same benefit', () => {
+  for (const [benefit, verdict, text, disagrees, known = {}] of OWN_LINES) {
+    const got = ownDisagreeingLine({ factKey: KEYS[benefit], verdict, clauses: [{ text, page: 9 }], ...known });
+    assert.equal(got !== null, disagrees, `${benefit} ${verdict}: ${text}`);
+  }
+});
+
+test('the answer shows both lines, each with its page, and names the own document', async () => {
+  const { verdict, text } = await askRow({ facts: [MATERNITY], own: [{ text: 'Maternity cover: Covered', page: 2 }, { text: 'Maternity expenses are not covered.', page: 9 }], ask: 'Is maternity covered?' });
+  assert.equal(verdict, 'depends');
+  assert.equal(text, 'Depends - check with your insurer. Your policy schedule prints "Maternity cover: Covered" (page 2), but your own document also prints "Maternity expenses are not covered." (page 9). The two do not agree, so please ask your insurer which one applies.');
+});
+
+test('the linked insurer wording alone never changes the verdict', async () => {
+  const got = await askRow({ facts: [MATERNITY], wording: ['Maternity expenses are not covered.'], ask: 'Is maternity covered?' });
+  assert.equal(got.verdict, 'covered');
+  assert.equal(got.text, 'Yes. Your policy schedule lists maternity as covered. As printed on your policy schedule, page 2.');
+});
+
+test('a search that fails turns a Yes into Depends and leaves a No', async () => {
+  const failing = { map() { throw new Error('search failed'); } };
+  const ask = async fact => {
+    const chat = createOfflineChat({ env: PROFILES['prod-2026-12-07'], ownFacts: [fact], ownClauses: failing, pack: null, linked: false, clock: '2026-12-20T10:00:00.000Z' });
+    return (await chat.ask('Is maternity covered?')).answer;
+  };
+  const yes = await ask(MATERNITY);
+  assert.equal(yes.card.verdict, 'depends');
+  assert.match(yes.answer, /we could not check the rest of your own document/);
+  assert.equal((await ask({ ...MATERNITY, value: { value: false }, quote: 'Maternity cover: Not covered' })).card.verdict, 'not_covered');
+});
+
+test('an own line decides nothing without a page the person can open', () => {
+  const fact = { factKey: 'maternity_covered', entry: { type: 'bool' }, status: 'user_confirmed', value: { value: true }, sourceIds: ['f1'], sourceTier: 'own_pdf', holdingId: 'h1' };
+  const decide = ownDocument => factVerdict({ question: 'Is maternity covered?', topicGroups: [{ keys: ['maternity_covered'] }], facts: [fact], ownDocument });
+  assert.equal(decide({ clauses: [] }).text, decide(undefined).text);
+  assert.equal(decide({ clauses: [{ text: 'Maternity is excluded.', page: 4 }] }).ruleResult.verdict, 'depends');
+  assert.equal(decide({ clauses: [{ text: 'Maternity is excluded.', page: null }] }).ruleResult.verdict, 'covered');
 });

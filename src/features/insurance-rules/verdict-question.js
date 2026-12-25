@@ -54,9 +54,10 @@ const START = String.raw`(?<![\p{L}\p{M}\p{N}])`;
 const END = String.raw`(?![\p{L}\p{M}\p{N}])`;
 const closedWords = parts => new RegExp(`${START}(?:${parts.join('|')})${END}`, 'iu');
 const MONEY_NOUN = String.raw`(?:expenses?|costs?|charges?|bills?|money|amounts?|fees?|payments?|kharch[aeo]?|paisa|paise|rupa?y[ae]|rupees?|hospital\s+bills?)`;
-const USE_NOUN = String.raw`(?:deliver(?:y|ies)|pregnanc(?:y|ies)|child\s?births?|births?|claims?|trips?|rides?|sessions?|visits?|admissions?|hospitali[sz]ations?|surger(?:y|ies)|procedures?|operations?|treatments?|restorations?|refills?|recharges?|reinstatements?|ambulances?)`;
+const USE_NOUN = String.raw`(?:deliver(?:y|ies)|pregnanc(?:y|ies)|child\s?births?|births?|claims?|trips?|rides?|sessions?|visits?|admissions?|hospitali[sz]ations?|surger(?:y|ies)|procedures?|operations?|treatments?|restorations?|refills?|recharges?|reinstatements?|ambulances?|c-?\s?sections?|ca?esareans?)`;
 const USE_KIND = String.raw`(?:(?:normal|c-?\s?section|caesarean|maternity|ambulance|day-?\s?care|hospital|separate|different)\s+)?`;
-const NUMBER = String.raw`(?:\d{1,3}|two|three|four|five|six|seven|eight|nine|ten|teen|ch?aar|paa?nch)`;
+// WHY two digits and no currency mark before them: "Rs 500 ambulance charges" and "Rs 4,000 ambulance" name an amount.
+const NUMBER = String.raw`(?:(?<!\d[,.]|(?:rs\.?|inr|₹)\s*)\d{1,2}|two|three|four|five|six|seven|eight|nine|ten|teen|ch?aar|paa?nch)`;
 const ORDINAL = String.raw`(?:second|third|fourth|fifth|2nd|3rd|\d{1,2}th|another|subsequent|repeat|d(?:oo|u)sr[aei]|t(?:ee|i)sr[aei])`;
 export const ASK_QUALIFIERS = Object.freeze({
   full: closedWords([
@@ -74,7 +75,7 @@ export const ASK_QUALIFIERS = Object.freeze({
   count: closedWords([
     // "once I am admitted" is "after", not a count.
     String.raw`(?<!at\s)once(?!\s+(?:i|we|he|she|it|they|you|my|our|his|her|the|this|that|its|their|admitted|discharged|approved|used|exhausted|over|done|completed)(?!\p{L}))`,
-    'twice', 'thrice', 'again', 'repeat(?:ed|edly|s)?', 'always', 'frequen(?:t|tly|cy)', 'often', 'times', String.raw`\d{1,3}\s?x`, String.raw`back\s+to\s+back`,
+    'twice', 'thrice', 'again', 'repeat(?:ed|edly|s)?', 'always', 'frequen(?:t|tly|cy)', 'often', 'times', String.raw`\d{1,2}\s?x`, String.raw`back\s+to\s+back`, String.raw`both\s+ways`, String.raw`to\s+and\s+fro`, String.raw`(?:round|return)\s+trips?`,
     String.raw`(?:each|every(?:\s+single)?|another|next|one|single|second|third|fourth|fifth|2nd|3rd|\d{1,2}th)\s+time`, String.raw`how\s+many`, String.raw`any\s+number\s+of`, String.raw`more\s+than\s+(?:one|two|three|\d{1,2}(?!\s*(?:%|years?|yrs?|months?|days?|hours?|hrs?|lakhs?|crores?|k)))`,
     String.raw`(?:per|each|every|har|prati|same|one\s+single)\s+(?:policy\s+)?(?:year|annum|month|week|saal|sal|varsh|mahin[ae]|haft[ae])`, String.raw`in\s+(?:a|one)\s+(?:policy\s+)?year`, String.raw`\d[\d,]*\s*(?:\/-)?\s*(?:a|an|\/)\s*(?:year|month|week)`,
     String.raw`(?:yearly|annually|monthly|weekly|salana)(?!\s+(?:premium|policy|plan|renewal|payment|income|check))`,
