@@ -2443,6 +2443,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               let usedChunks = [];
               // R6: a model text that opened with yes or no, or answered a yes/no ask, from an ended policy's facts or wording.
               let endedModelAsk = false;
+              let endedModelNo = false;
               // The ended holdings the model's cited facts or wording belong to; the notice names them even where no stored fact was cited.
               let modelEndedIds = [];
               assistantMeta = {};
@@ -2463,7 +2464,10 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const modelOnEnded = context.holdingIds.length > 0 && (context.holdingIds.every(id => ended.has(id)) || modelEndedIds.length > 0);
                 // WHY not limitYesNoAsk: it is also true for a plain value ask ("What is my room rent limit?"), which keeps its answer.
                 endedModelAsk = modelOnEnded && (verdictAsk || isLimitYesNoQuestion(asked) || isLimitYesNoQuestion(declineAsked) || YES_NO_OPENER.test(message) || stripLeadingYesNo(text) !== text);
-                if (verdictAsk || limitYesNoAsk || endedModelAsk) text = stripLeadingYesNo(text);
+                // Q6: an ended policy takes away only a leading Yes; a leading No stays exactly as it would on a running one.
+                // The same pattern that strips it, so "No waiting period applies" and "No-claim bonus" are not read as a No.
+                endedModelNo = endedModelAsk && /^(?:no|nahi|nahin)\b/i.test(LEADING_YES_NO.exec(text)?.[0] ?? '');
+                if (verdictAsk || limitYesNoAsk || (endedModelAsk && !endedModelNo)) text = stripLeadingYesNo(text);
                 // Code frames an answer that rests on the insurer's wording; the model never calls it the household's document.
                 if (citesInsurer) text = insurerModelAnswer(text, { withOwn: citesOwn || planKept });
                 assistantMeta = { ...model.meta, redactedPromptHash: model.redactedPromptHash };
@@ -2883,7 +2887,9 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   const { values, inputs } = endedEvidence(entries);
                   status = 'evidence_found';
                   // A plan from the running policies keeps its own verdict: nothing in it rests on an ended one.
-                  turnRules = planLeftOut.length > 0 || (saysListed && !memoryYesLowered) ? turnRules : decided
+                  // Q6: a printed No stays a No. Its rule is left as it is, because the card would read the added end date as one more, weaker, input of
+                  // the No and lower it to Depends.
+                  turnRules = planLeftOut.length > 0 || (saysListed && !memoryYesLowered) || decided?.verdict === 'not_covered' || (!decided && endedModelNo) ? turnRules : decided
                     ? turnRules.map(rule => (rule === decided ? { ...rule, values: [...(rule.values ?? []), ...values], inputs: [...(rule.inputs ?? []), ...inputs] } : rule))
                     : [...turnRules, { ruleResultId: `ended_policy:${noticed[0]}`, verdict: 'depends', values, inputs }];
                   const notice = noticed.map((id, index) => endedPolicySentence({ endIso: entries[index].endIso, policyName: turnPolicyCount > 1 ? (planNamesByHolding ?? holdingTags).get(id) ?? null : null })).join(' ');
@@ -2901,7 +2907,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   }
                 }
               }
-              const endedModelLead = endedNotice && endedModelAsk && answerSource === 'model';
+              const endedModelLead = endedNotice && endedModelAsk && !endedModelNo && answerSource === 'model';
               const originalVerdictLead = verdictAsk || Boolean(limitDepends) || Boolean(clauseRule) || Boolean(specLead) || endedModelLead;
               const guardTurn = { status, text, headline: pedLead || verdictAsk || limitDepends || clauseRule || endedNotice ? null : answerSource === 'model' && !memberPrefix && !citesInsurer ? (limitYesNoAsk && model?.headline ? stripLeadingYesNo(model.headline) : model?.headline) : null, verdictLead: !clarifications && originalVerdictLead, claimNote: (verdictAsk && isClaimShaped(asked)) || caseAnswer, caseQuestion: caseAnswer, wording: pedLead ? pedContext.evidence : [...(caseIrrelevant ? [] : wordingEvidence), ...(pedApplied ? pedContext.evidence : [])], facts: pedLead ? pedLeadFacts : caseIrrelevant ? [] : factEvidence, actions: memoryAnswer?.actions ?? [], codeRuleId: memoryAnswer?.codeRuleId ?? null, ruleResults: turnRules, conditions: [...(memoryAnswer?.conditions ?? []).map(condition => ({ ...condition, ref: memoryAnswer.lines.find(line => line.text.endsWith(` - ${condition.text}.`))?.id })), ...(pedApplied ? pedContext.conditions : [])], focus: insurerQuoteFocus(asked), choices: [...context.conflicts.filter(item => deterministicBase.shownConflictKeys.includes(item.factKey)).flatMap(item => item.choices), ...memoryChoices].slice(0, ANSWER_CARD_LIMITS.choices), ...(clarifications ? { clarifications } : {}) };
               // Every retry that can still show this turn's evidence keeps the same holding scope, so a retry never releases what the scope check dropped.
