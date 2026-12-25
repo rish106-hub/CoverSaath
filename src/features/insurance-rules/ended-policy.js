@@ -31,7 +31,8 @@ const isWholeTerm = (startIso, endIso) => [1, 2, 3].some(years => {
 });
 
 function trustedEnd(fact, places) {
-  if (fact.factKey === 'policy_period') return fact.value?.startIso <= fact.value?.endIso ? fact.value.endIso : null;
+  // A part-year "period" is an instalment, rider or short item, never the policy's own term (Q2).
+  if (fact.factKey === 'policy_period') return isWholeTerm(fact.value?.startIso, fact.value?.endIso) ? fact.value.endIso : null;
   if (fact.factKey !== 'end_date') return null;
   const quote = String(places.get(fact.sourceIds?.[0])?.quote ?? '').slice(0, QUOTE_READ_LIMIT).normalize('NFKC').replace(/\s+/g, ' ').trim();
   return END_DATE_LABEL_WORDS.opening.test(quote) && !END_DATE_LABEL_WORDS.never.test(quote) ? fact.value?.iso : null;
