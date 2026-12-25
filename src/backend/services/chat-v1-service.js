@@ -1623,23 +1623,16 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   })() : null;
                 // Only the covers in the route (its labels) can stop it: an ended policy the route left out says nothing about a running one.
                 const routeEnded = loaded ? endedPolicies({ facts: earlyContext.facts, holdingIds: [...loaded.labels.keys()], today: clock().toISOString().slice(0, 10), places: earlyContext.places, conflicts: earlyContext.conflicts }) : new Map();
-                if (routeEnded.size > 0) {
-                  // #844 E5: no route is computed and no card is built from a policy that has ended, so no amount and no claim order is shown.
-                  endedRoute = [...routeEnded];
-                  memoryAnswer = {
-                    intent: 'claim_route', actions: [], contacts: {}, conditions: [], wording: [], codeRuleId: null,
-                    lines: [...endedRoute.map(([holdingId, entry]) => ({ id: `ended_policy:${holdingId}`, text: endedPolicySentence({ endIso: entry.endIso, policyName: earlyContext.holdingIds.length > 1 ? loaded.labels.get(holdingId) ?? null : null }) })), { id: 'ended_policy:no_amount', text: ENDED_NO_AMOUNT_LINE }],
-                    ruleResults: [{ ruleResultId: 'claim_route:policy_ended', verdict: 'depends', ...endedEvidence(endedRoute.map(([, entry]) => entry)) }],
-                    trace: { holdingIds: earlyContext.holdingIds, factIds: [], chunkIds: [] },
-                  };
-                  try { onEvent?.({ event: 'chat_claim_route', state: 'none', count: endedRoute.length }); } catch { /* logging never breaks a turn */ }
-                } else if (loaded) {
+                if (loaded) {
                   let routeCard;
                   let outcome;
                   let routeState = 'none';
                   let routeCount;
                   let patientId = null;
+                  // The covers the card sends the claim to; empty for a questions card and for a cash or ask-first route.
+                  let claimedIds = [];
                   if (loaded.kind === 'single_cover') {
+                    claimedIds = [loaded.holdingId];
                     routeCard = buildSingleCoverCard({ labels: loaded.labels, holdingId: loaded.holdingId });
                     outcome = 'route'; routeState = 'single_cover'; routeCount = 1;
                   } else if (loaded.kind === 'needs_answers') {
@@ -1647,6 +1640,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                     outcome = 'needs_answers'; routeCount = loaded.missing.length;
                   } else {
                     const result = routeClaim(loaded.scenario, { asOf: loaded.asOf });
+                    claimedIds = result.route.coverIds;
                     routeCard = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead, hospital: loaded.hospital ?? null });
                     outcome = result.route.kind === 'ask_first' ? 'ask_first' : 'route'; routeState = result.route.kind; routeCount = result.reasons.length;
                     patientId = loaded.scenario.event?.memberId ?? null;
@@ -1654,8 +1648,18 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   const wordingShown = routeCard.wording ?? [];
                   // Fact ids whose quote is in the shown wording: a term ref is `<holdingId>.t<n>`, so the fact is found by its quote text on that holding.
                   const routeFactIds = [...new Set(earlyContext.facts.filter(fact => { const place = earlyContext.places.get(fact.sourceIds[0]); return place?.quote && wordingShown.some(item => item.holdingId === fact.holdingId && item.text === place.quote); }).map(fact => fact.sourceIds[0]))];
-                  memoryAnswer = {
-                    intent: 'claim_route', lines: routeCard.lines, actions: [], contacts: {}, conditions: [],
+                  // #844 R2: a running policy keeps its card, with a line for each ended one in front. A card that sends the claim to an ended policy, or a
+                  // household whose route holds only ended ones, is replaced: no claim is worked out from a period that is over.
+                  endedRoute = [...routeEnded];
+                  const endedLines = endedRoute.map(([holdingId, entry]) => ({ id: `ended_policy:${holdingId}`, text: endedPolicySentence({ endIso: entry.endIso, policyName: earlyContext.holdingIds.length > 1 ? loaded.labels.get(holdingId) ?? null : null }) }));
+                  const routeStopped = routeEnded.size > 0 && (routeEnded.size === loaded.labels.size || claimedIds.some(id => routeEnded.has(id)));
+                  memoryAnswer = routeStopped ? {
+                    intent: 'claim_route', actions: [], contacts: {}, conditions: [], wording: [], codeRuleId: null,
+                    lines: [...endedLines, { id: 'ended_policy:no_amount', text: ENDED_NO_AMOUNT_LINE }],
+                    ruleResults: [{ ruleResultId: 'claim_route:policy_ended', verdict: 'depends', ...endedEvidence(endedRoute.map(([, entry]) => entry)) }],
+                    trace: { holdingIds: earlyContext.holdingIds, factIds: [], chunkIds: [] },
+                  } : {
+                    intent: 'claim_route', lines: [...endedLines, ...routeCard.lines], actions: [], contacts: {}, conditions: [],
                     ruleResults: routeCard.ruleResult ? [routeCard.ruleResult] : [], wording: wordingShown, codeRuleId: routeCard.codeRuleId ?? null,
                     trace: { holdingIds: earlyContext.holdingIds, factIds: routeFactIds, chunkIds: [...new Set([patientId, ...(routeCard.memberIds ?? [])].filter(id => typeof id === 'string').map(id => `member:${id}`))] },
                   };
@@ -2524,7 +2528,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 text = `${copayAge.reason}\n\n${rest.charAt(0).toUpperCase()}${rest.slice(1)}`;
               } else if (limitDepends && !limitUnknown) text = `${limitDepends.reason}\n\n${text}`;
               if (endedPlan) usedFacts = [endedPlan.fact];
-              else if (endedRoute.length > 0 && memoryAnswer?.intent === 'claim_route') usedFacts = endedRoute.map(([, entry]) => entry.fact);
+              else if (endedRoute.length > 0 && memoryAnswer?.intent === 'claim_route') usedFacts = [...usedFacts, ...endedRoute.map(([, entry]) => entry.fact)];
               const shownOwnClauses = answerSource === 'deterministic' && !showInsurerDeterministic && !declinedAfterUnknown && !codeVerdict ? clauseHits : [];
 
               const citedPassages = modelPassages.filter(item => usedChunks.includes(item.id) && item.scope !== 'ida_wording');
@@ -2746,11 +2750,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               const pedLeadFacts = await Promise.all(pedLeadFactRows.map(fact => factEvidenceOf(fact)));
               // The saved facts_used must match the facts the card shows (#743); a guard drop below resets it with the card.
               if (pedLead) usedFacts = pedLeadFactRows;
-              // #844: a firm Yes never comes from an ended policy. A turn on one ended holding rests on it whatever the rule reads; with several,
-              // only a rule or an answer that reads an ended holding's fact does.
-              const singleEnded = context.holdingIds.length === 1 && ended.has(context.holdingIds[0]) ? context.holdingIds[0] : null;
+              // #844: a firm Yes never comes from an ended policy. When every holding of the turn has ended, the turn rests on them all whatever the
+              // rule reads; with a running one beside them, only a rule or an answer that reads an ended holding's fact does.
+              const allEnded = context.holdingIds.length > 0 && context.holdingIds.every(id => ended.has(id));
               const holdingOfFactId = new Map(context.facts.flatMap(fact => fact.sourceIds.map(id => [id, fact.holdingId])));
-              const restsOnEnded = rule => singleEnded !== null || (rule?.inputs ?? []).some(input => ended.has(holdingOfFactId.get(input.factId)));
+              const restsOnEnded = rule => allEnded || (rule?.inputs ?? []).some(input => ended.has(holdingOfFactId.get(input.factId)));
               let turnRules = [...(pedTurn ? [pedTurn] : []), ...(memoryAnswer?.ruleResults ?? []), ...verdictRules, ...(pedApplied ? pedContext.lineRules : [])]
                 .map(rule => gateFirmRule(rule, { askNegated, memberScopeLost, clauseRule, clauseKind, holdingCount: context.holdingIds.length, policyEnded: restsOnEnded(rule) }));
               let endedNotice = false;
@@ -2763,7 +2767,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 const printsYes = !decided && answerSource === 'deterministic' && memoryAnswer === null
                   && usedFacts.some(fact => Object.hasOwn(BOOL_COVER_STEMS, fact.factKey) && fact.value?.value === true && ended.has(fact.holdingId));
                 const restingOn = new Set([...usedFacts.map(fact => fact.holdingId), ...(decided?.inputs ?? []).map(input => holdingOfFactId.get(input.factId))]);
-                const noticed = decided?.verdict === 'depends' || printsYes ? (singleEnded !== null ? [singleEnded] : [...ended.keys()].filter(id => restingOn.has(id))) : [];
+                const noticed = decided?.verdict === 'depends' || printsYes ? (allEnded ? context.holdingIds : [...ended.keys()].filter(id => restingOn.has(id))) : [];
                 if (noticed.length > 0) {
                   endedNotice = true;
                   const entries = noticed.map(id => ended.get(id));
