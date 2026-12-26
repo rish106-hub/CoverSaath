@@ -7,7 +7,7 @@ import { TREATMENT_CATEGORY } from './treatment-category.js';
 import { extractNumbers } from '../chat-answer-guard/number-normaliser.js';
 import { FAMILY_RELATION_WORDS } from './chat-intent.js';
 import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
-import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES, routeClaim, waitBlock } from './claim-route.js';
+import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES, payoutOn, routeClaim, waitBlock } from './claim-route.js';
 import { termKeyFor } from '../../contracts/policy-terms.js';
 import { asksAboutIcu, readCaps } from './claim-route-caps.js';
 import { OPEN_WAIT_KEY, firstUnproven } from './claim-route-waits.js';
@@ -309,7 +309,8 @@ export function buildClaimRouteScenario({
     includedIds.push(holdingId);
     const kind = resolvedKind.kind ?? null;
     kindByHolding.set(holdingId, kind);
-    if (kind === null) need('cover_kind', holdingId);
+    // The stored waits and the stored answers are read together, so with more than one policy an unread wait is always behind this question.
+    if (kind === null || (waitsUnread && holdingIds.length > 1)) need('cover_kind', holdingId);
     if (typeof cover.cashlessHere !== 'boolean') need('cashless_here', holdingId);
   }
 
@@ -558,7 +559,6 @@ export function buildClaimRouteScenario({
     const relevant = guard(null);
     if (!relevant) return { state: 'clear' };
     if (relevant.key !== OPEN_WAIT_KEY) return { state: 'ask', item: relevant };
-    if (relevant.unread) return { state: 'open', item: relevant };
     const known = patientRows(cover.id).map((row) => row.insuredSince ?? null).filter((date) => date !== null);
     const dated = known.length > 0 || read(cover.id, 'continuous_coverage_since').usable;
     const dates = [...new Set([cover.coverStart, ...known])].sort();
@@ -572,6 +572,23 @@ export function buildClaimRouteScenario({
       ...late, disputed: late.waits.some(({ factKey }) => !early?.waits.some((wait) => wait.factKey === factKey)),
       waits: late.waits.map((wait) => ({ ...wait, endsOn: endOf(early, wait.factKey) === wait.endsOn ? wait.endsOn : null })),
     } };
+  }
+
+  // The claimed group cover whose own printed row says it has no wait of the kind that, counted from its start, still runs on a cover that is left out.
+  function groupWithoutWait(routeIds) {
+    const group = covers.find((cover) => cover.kind === 'group' && routeIds.includes(cover.id));
+    if (!group || coverWaits(group.id, { policyStart: group.coverStart }) !== null) return null;
+    const topics = new Map(TERM_TOPIC_BY_FACT_KEY);
+    for (const id of openIds) {
+      const cover = covers.find((item) => item.id === id);
+      const block = blockedFrom(cover, cover.coverStart);
+      if (!block) continue;
+      const { fact, usable } = read(group.id, factKeyOf(block));
+      const term = group.terms.find((item) => item.topic === topics.get(factKeyOf(block)));
+      const row = String(term?.text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+      if (usable && fact.value.days === 0 && (NIL_ROW.test(row) || WAIVED_ROW.test(row))) return { ref: null, groupNoWait: true, cite: term.ref, holdingId: group.id };
+    }
+    return null;
   }
 
   // The policy's start with its printed row: the answer guard lets a date through only beside its source.
@@ -640,11 +657,23 @@ export function buildClaimRouteScenario({
     // The left-out covers took their cited rows with them. The chosen cover's own sum insured row is the source of its amount, and the printed wait of
     // each left-out cover is the source of the line that names it.
     const cite = none.route.coverIds.map((id) => covers.find((cover) => cover.id === id).terms.find((term) => term.topic === 'sum_insured')?.ref).filter(Boolean);
+    const noWait = groupWithoutWait(none.route.coverIds);
+    const sumRows = new Map(openIds.map((id) => [id, wording.find((item) => item.ref === covers.find((cover) => cover.id === id).terms.find((term) => term.topic === 'sum_insured')?.ref)]));
     for (let i = wording.length - 1; i >= 0; i -= 1) if (openIds.includes(wording[i].holdingId)) wording.splice(i, 1);
     for (const holdingId of openIds) {
       const waitRows = (states.get(holdingId).item.waits ?? []).map((wait) => wait.quote).filter(Boolean);
-      wording.push(...waitRows, { ref: null, leftOut: true, unsettled, undated: stateIs(holdingId, 'undated'), cite: [...cite, ...waitRows.map((row) => row.ref)], holdingId });
+      const undated = stateIs(holdingId, 'undated');
+      // What this cover could pay with its waits over: the card states a shortfall only together with this cover's condition.
+      const cover = covers.find((item) => item.id === holdingId);
+      const { pays } = payoutOn(cover, billInr, null);
+      const start = undated ? startOf(cover) : null;
+      const sumRow = pays === cover.siLeftInr ? sumRows.get(holdingId) ?? null : null;
+      wording.push(...waitRows, ...[start?.quote, sumRow].filter(Boolean), {
+        ref: null, leftOut: true, unsettled, undated, cite: [...cite, ...waitRows.map((row) => row.ref)], holdingId,
+        could: { paysInr: cover.amountUnknown ? null : pays, sumRef: sumRow?.ref ?? null, since: start?.iso ?? null, sinceRef: start?.quote?.ref ?? null },
+      });
     }
+    if (noWait) wording.push(noWait);
   }
 
   return {

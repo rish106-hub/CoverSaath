@@ -213,7 +213,7 @@ function addCalendarMonths(iso, months) {
 
 // Header payout: bill x roomCap/roomRent (proportional deduction), less copay %, less deductible, capped at SI left.
 // ADDED R2: every multiply is floored to whole rupees (the payout never rounds up in the user's favour).
-function payoutOn(cover, billInr, roomRentInrPerDay) {
+export function payoutOn(cover, billInr, roomRentInrPerDay) {
   const uncapped = payoutBeforeCap(cover, billInr, roomRentInrPerDay);
   if (cover.treatmentCapInr == null || cover.treatmentCapInr >= billInr) return uncapped;
   // The co-pay share comes off the capped amount: the lower of the two possible orders, so the result is never above the cap.

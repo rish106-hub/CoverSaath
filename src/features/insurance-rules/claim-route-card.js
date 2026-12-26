@@ -15,6 +15,8 @@ const MAX_QUESTIONS = 5;
 // FOR LEGAL REVIEW: route lines. {A} and {B} are cover labels. `cash_forced` is used when no cover pays and the bill is above the comfort limit.
 export const ROUTE_LINES = Object.freeze({
   cover: 'Claim this on {A}.',
+  // One cover pays part of the bill and a policy that is not shown to pay may pay the rest.
+  cover_first: 'Claim on {A} first.',
   cover_then_balance: 'Claim on {A} first, then the balance on {B}.',
   cash: 'Pay this bill yourself and keep your covers unclaimed.',
   cash_forced: 'None of your covers pays for this treatment, so the bill is yours to pay.',
@@ -125,16 +127,22 @@ export const OPEN_WAIT_LINES = Object.freeze({
 });
 // FOR LEGAL REVIEW: the same answer where more than one policy is on file.
 export const OPEN_WAIT_ROUTE_LINES = Object.freeze({
-  unread: 'I could not check the waiting periods on {L} just now, so I cannot say where to claim.',
   dated: 'Which policy to claim on depends on the {W} on {L}, {P}: counted from the cover start I have, this wait ends on {V}.',
   undated: 'Which policy to claim on depends on the {W} on {L}, {P}: I could not confirm that this wait is over.',
   also_open: 'I could not confirm that the waiting periods on {L} are over either.',
   disputed: 'The policy start and the date this person was first insured lead to different answers, so ask the insurer to confirm in writing that the cover had no break.',
   left_out: '{L} may also pay if its waiting period is over; I could not confirm that.',
   left_out_undated: '{L} may also pay if the patient has been on it since it began; I could not see the joining date.',
+  // The same two lines where the claimed cover leaves part of the bill: the family's share is never stated without this condition. {R} from SHORTFALL_PARTS.
+  shortfall: '{L} may pay {R} if its waiting period is over; I could not confirm that, so check it before you pay that part yourself.',
+  shortfall_undated: '{L} may pay {R} if the patient has been on it since it began{S}; I could not see the joining date, so check that before you pay it yourself.',
   // The policy's wait is over counted from its start, and no joining date was read. {V} is the start date, shown only beside its printed row.
   joining: 'Start with {L} if the patient has been on it since it began: the {W}, {P}, is then over. I could not see the joining date, so check that first.',
   joining_dated: 'Start with {L} if the patient has been on it since it began on {V}: the {W}, {P}, is then over. I could not see the joining date, so check that first.',
+});
+// FOR LEGAL REVIEW: what the policy above could pay. {V} is the unpaid part of the bill, {P} the cover left on that policy.
+const SHORTFALL_PARTS = Object.freeze({
+  all: 'the remaining {V}', up_to: 'up to {P} of the remaining {V}', part: 'part of the remaining {V}', unclear: 'some or all of the remaining {V}', unsourced: 'the rest of the bill',
 });
 const OPEN_WAIT_TOPICS = Object.freeze({ waiting_ped: DOC_TOPICS.doc_ped_wait, waiting_maternity: DOC_TOPICS.doc_maternity_wait, waiting_initial: 'initial waiting period',
   waiting_specific: 'waiting period for specific illnesses and procedures' });
@@ -170,9 +178,9 @@ const upperFirst = (text) => (text ? text[0].toUpperCase() + text.slice(1) : tex
 const lowerFirst = (text) => (text ? text[0].toLowerCase() + text.slice(1) : text);
 const labelOf = (labels, coverId, fallback) => (labels instanceof Map ? labels.get(coverId) : labels?.[coverId]) ?? fallback;
 
-function routeLine(route, labels, { forced = false } = {}) {
+function routeLine(route, labels, { forced = false, short = false } = {}) {
   if (route.kind === 'cash') return forced ? ROUTE_LINES.cash_forced : ROUTE_LINES.cash;
-  const template = ROUTE_LINES[route.kind];
+  const template = ROUTE_LINES[short && route.kind === 'cover' ? 'cover_first' : route.kind];
   if (!template) return null;
   const [first, second] = route.coverIds;
   return template.replace('{A}', labelOf(labels, first, UNKNOWN_COVER_LABEL)).replace('{B}', labelOf(labels, second, UNKNOWN_COVER_LABEL));
@@ -234,10 +242,29 @@ function moneyLine(showValues, opener) {
   return phrases.length ? { text: `${opener}${phrases.join('; ')}.`, templateIds } : null;
 }
 
+const leftOutId = (index) => (index === 0 ? 'left_out' : `left_out_${index + 1}`);
+
+// The unpaid part of the bill beside one cover that is not shown to pay. `sourced` false: the card has no printed row for an amount, so it names none.
+function shortfallLine({ holdingId, undated, could }, unpaidInr, labels, sourced) {
+  const upTo = could.sumRef !== null && could.paysInr < unpaidInr;
+  const part = !sourced ? 'unsourced' : could.paysInr === null ? 'unclear' : could.paysInr >= unpaidInr ? 'all' : upTo ? 'up_to' : 'part';
+  const since = sourced && undated ? could.since : null;
+  const text = OPEN_WAIT_ROUTE_LINES[undated ? 'shortfall_undated' : 'shortfall'].replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))
+    .replace('{R}', SHORTFALL_PARTS[part]).replace('{V}', rupees(unpaidInr)).replace('{P}', rupees(could.paysInr ?? 0)).replace('{S}', since ? ` on ${longDate(since)}` : '');
+  return {
+    text: upperFirst(text),
+    refs: [since && could.sinceRef, part === 'up_to' && could.sumRef].filter(Boolean),
+    values: [
+      ...(since ? [{ value: { kind: 'date', iso: since }, trace: null }] : []),
+      ...(part === 'up_to' ? [{ value: { kind: 'money', amountMinor: could.paysInr * 100 }, trace: { key: 'leftOutPaysInr', rule: `${CLAIM_ROUTE_RULE_ID}.leftOutPaysInr`, computedFrom: ['event.billInr', `covers.${holdingId}.siLeftInr`] } }] : []),
+    ],
+  };
+}
+
 // The values the answer guard may ground the Money line on: money in paise, the wait end date. Nothing else carries a number.
-function ruleResultOf(result, caps = [], routed = result) {
-  const values = [];
-  const traces = [];
+function ruleResultOf(result, caps = [], routed = result, shortfallValues = []) {
+  const values = shortfallValues.map(({ value }) => value);
+  const traces = shortfallValues.map(({ trace }) => trace).filter(Boolean);
   const showInputs = showInputsOf(routed);
   for (const [key, value] of Object.entries(result.showValues ?? {})) {
     if (key === 'waitEndsOn') values.push({ kind: 'date', iso: value });
@@ -264,15 +291,20 @@ function ruleResultOf(result, caps = [], routed = result) {
 export function buildClaimRouteCard({ result: routed, labels, wording: entries = [], exclusionsRead = false, hospital = null }) {
   // Markers from claim-route-inputs.js: a cover left out because its wait is open, and a running wait whose end date is not sure.
   const leftOut = entries.filter((item) => item.leftOut);
-  const wording = entries.filter((item) => !item.leftOut && !item.waitEndUnsure);
-  const { waitEndsOn: _end, ...sureValues } = routed.showValues;
-  const result = entries.some((item) => item.waitEndUnsure) ? { ...routed, showValues: sureValues } : routed;
+  const groupNoWait = entries.find((item) => item.groupNoWait) ?? null;
+  const wording = entries.filter((item) => !item.leftOut && !item.waitEndUnsure && !item.groupNoWait);
+  const { waitEndsOn, copayInr, ...otherValues } = routed.showValues;
+  // Part of the bill is left and a left-out cover may pay it, so no amount is called the family's own share.
+  const short = leftOut.length > 0 && routed.route.coverIds.length > 0 && otherValues.outOfPocketInr > 0;
+  const dropEnd = waitEndsOn !== undefined && entries.some((item) => item.waitEndUnsure);
+  const dropCopay = copayInr !== undefined && short;
+  const result = dropEnd || dropCopay ? { ...routed, showValues: Object.fromEntries(Object.entries(routed.showValues).filter(([key]) => !(dropEnd && key === 'waitEndsOn') && !(dropCopay && key === 'copayInr'))) } : routed;
   const { route, runnerUp, reasons, showValues } = result;
   const reasonCodes = reasons.map((reason) => reason.code);
   // A forced cash route is the only cash route with no comfort-limit reason and no runner-up.
   const forced = route.kind === 'cash' && runnerUp === null && !reasonCodes.includes('UNDER_CASH_COMFORT');
 
-  const citedRefs = new Set([...reasons.flatMap((reason) => reason.refs), ...leftOut.flatMap((item) => item.cite)]);
+  const citedRefs = new Set([...reasons.flatMap((reason) => reason.refs), ...leftOut.flatMap((item) => item.cite), ...(groupNoWait ? [groupNoWait.cite] : [])]);
   // Unread entries are markers, not sources: they become lines here and never leave as wording.
   // A cap counts only on a cover the route claims: lowering any other cover cannot change the route or its amounts.
   const capEntries = wording.filter((item) => item.cap && route.coverIds.includes(item.holdingId));
@@ -282,7 +314,11 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   const capCuts = (id) => Object.values(showInputsOf(routed)).some((refs) => refs.includes(`covers.${id}.treatmentCapInr`));
   // A limit that was read, or read twice with different values, is not also listed as unread.
   const unreadEntries = wording.filter((item) => item.unread && !(amountUnknown && wording.some(({ cap, holdingId }) => cap && holdingId === item.holdingId && cap.kind === item.unread)));
-  const citedWording = wording.filter((item) => !item.unread && !item.cap && citedRefs.has(item.ref));
+  const cited = () => wording.filter((item) => !item.unread && !item.cap && citedRefs.has(item.ref));
+  const sourced = cited().length > 0;
+  const shortfalls = short ? leftOut.map((item) => shortfallLine(item, showValues.outOfPocketInr, labels, sourced)) : [];
+  for (const { refs } of shortfalls) for (const ref of refs) citedRefs.add(ref);
+  const citedWording = cited();
   // When no cover pays, the family pays the whole bill, so an unread limit cannot change the amount.
   const unread = forced ? [] : unreadLines(unreadEntries, labels);
   const memberIds = [...new Set(reasons.flatMap((reason) => reason.refs).map((ref) => /^members\.([^.]+)\./.exec(ref)?.[1]).filter(Boolean))];
@@ -292,12 +328,13 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
     const names = [...new Set(unknownCaps.map((item) => labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL)))];
     lines.push({ id: 'route', text: CAP_LINES[unknownCaps.some((item) => item.cap.state === 'stated' || item.cap.noDocument) ? 'depends_stated' : 'depends'].replace('{L}', names.join(' and ')), templateIds: ['route.depends'] }, ...capLines(unknownCaps, labels));
     lines.push({ id: 'route_aside', text: CAP_LINES.route_aside.replace('{R}', lowerFirst(routeLine(route, labels))), templateIds: [`route.${route.kind}`] });
-  } else lines.push({ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] });
+  } else lines.push({ id: 'route', text: routeLine(route, labels, { forced, short }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] });
   // FOR LEGAL REVIEW: names the hospital the stored cashless answers are for, so the user can see which hospital the route assumed.
   if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()), templateIds: ['hospital'] });
   // With no cited wording the card has no source for the numbers, so it shows none.
-  const money = citedWording.length > 0 ? moneyLine(showValues, unread.length > 0 ? MONEY_OPENER_UNREAD : MONEY_OPENER) : null;
+  const money = citedWording.length > 0 ? moneyLine(short ? { ...showValues, outOfPocketInr: null } : showValues, unread.length > 0 ? MONEY_OPENER_UNREAD : MONEY_OPENER) : null;
   if (money) lines.push({ id: 'money', ...money });
+  shortfalls.forEach(({ text }, index) => lines.push({ id: leftOutId(index), text, templateIds: ['left_out'] }));
   // The first cover's amount is the first "pays" value of the engine, the second cover's is the balance.
   const paidBy = (id) => (route.coverIds[0] === id ? Object.entries(showValues).find(([key]) => key.endsWith('PaysInr'))?.[1] : showValues.balanceInr);
   const usedCaps = money ? capEntries.filter((item) => item.cap.state === 'used' && capCuts(item.holdingId) && paidBy(item.holdingId) <= item.cap.amountInr) : [];
@@ -313,6 +350,9 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
     // The label may open the sentence ("your personal policy ..."), so the first character is upper-cased after it is filled in.
     return { text: upperFirst(template.replace('{X}', label)), templateId: `reason.${reason.code}` };
   }).filter(Boolean);
+  if (groupNoWait && !reasonCodes.includes('GROUP_FIRST_DAY_ONE')) {
+    sentences.unshift({ text: upperFirst(REASON_SENTENCES.GROUP_FIRST_DAY_ONE.replace('{X}', labelOf(labels, groupNoWait.holdingId, UNKNOWN_COVER_LABEL))), templateId: 'reason.GROUP_FIRST_DAY_ONE' });
+  }
   if (sentences.length) {
     lines.push({ id: 'why', text: `Why, for you: ${sentences.map((sentence) => sentence.text).join(' ')}`, templateIds: sentences.map((sentence) => sentence.templateId) });
   }
@@ -321,11 +361,11 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
     const other = routeLine(runnerUp, labels);
     if (other) lines.push({ id: 'other_option', text: `Other option: ${lowerFirst(other)}`, templateIds: [`other_option.${runnerUp.kind}`] });
   }
-  leftOut.forEach((item, index) => lines.push({ id: index === 0 ? 'left_out' : `left_out_${index + 1}`, text: upperFirst(OPEN_WAIT_ROUTE_LINES[item.undated ? 'left_out_undated' : 'left_out'].replace('{L}', labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL))), templateIds: ['left_out'] }));
+  if (!short) leftOut.forEach((item, index) => lines.push({ id: leftOutId(index), text: upperFirst(OPEN_WAIT_ROUTE_LINES[item.undated ? 'left_out_undated' : 'left_out'].replace('{L}', labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL))), templateIds: ['left_out'] }));
   if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED, templateIds: ['exclusions_not_checked'] });
   lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE, templateIds: ['final_decision'] });
 
-  return { lines, ruleResult: ruleResultOf(result, shownCaps, routed), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
+  return { lines, ruleResult: ruleResultOf(result, shownCaps, routed, shortfalls.flatMap(({ values }) => values)), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
 }
 
 /**
@@ -382,7 +422,7 @@ export function buildSingleCoverCard({ labels, holdingId }) { // eslint-disable-
 function buildOpenWaitCard({ item, labels }) {
   const base = buildSingleCoverCard({ labels, holdingId: item.coverId });
   const label = labelOf(labels, item.coverId, UNKNOWN_COVER_LABEL);
-  if (item.unread) return { ...base, lines: [{ id: 'route', text: item.only ? WAITS_UNREAD_LINE : OPEN_WAIT_ROUTE_LINES.unread.replace('{L}', label), templateIds: ['single_cover.waits_unread'] }, ...base.lines.slice(1)] };
+  if (item.unread) return { ...base, lines: [{ id: 'route', text: WAITS_UNREAD_LINE, templateIds: ['single_cover.waits_unread'] }, ...base.lines.slice(1)] };
   const joining = item.joiningUnread ?? null;
   const first = joining ? (joining.iso ? 'joining_dated' : 'joining') : null;
   const waitLines = item.waits.map((wait, index) => ({

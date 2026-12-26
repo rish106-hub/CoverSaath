@@ -25,14 +25,15 @@ const PED = wait('waiting_ped', 3, 'year', 'Pre-existing disease waiting period'
 const MATERNITY = wait('waiting_maternity', 3, 'year', 'Maternity waiting period');
 
 /** One policy. `since` is the date printed for each member; an object gives a date per member id. */
-const policy = ({ kind = 'retail_health', start = OLD, since = start, waits = [], listed = null, state = 'confirmed', continuous = null, conflict = [] } = {}) => ({ kind, start, since, waits, listed, state, continuous, conflict });
+const policy = ({ kind = 'retail_health', start = OLD, since = start, waits = [], listed = null, state = 'confirmed', continuous = null, sum = 500000, more = [], startQuote = true } = {}) => ({ kind, start, since, waits, listed, state, continuous, sum, more, startQuote });
 const pair = (shared, group = {}) => [policy(shared), policy({ ...shared, kind: 'group_health', ...group })];
 
-async function ask(policies, question) {
+async function ask(policies, question, { stored: failStored = false } = {}) {
   const idOf = (index) => `hold-${index}`;
   const factsOf = (p) => [
-    fact('sum_insured', { amountMinor: 50000000 }, 'Sum insured: Rs 5,00,000'), fact('start_date', { iso: p.start }, `Start date: ${p.start}`),
-    fact('copay_percent', { bp: 0 }, 'Co-payment: 0%'), fact('deductible', { amountMinor: 0 }, 'Deductible: Rs 0'),
+    fact('sum_insured', { amountMinor: p.sum * 100 }, `Sum insured: Rs ${p.sum.toLocaleString('en-IN')}`),
+    p.startQuote ? fact('start_date', { iso: p.start }, `Start date: ${p.start}`) : { factKey: 'start_date', value: { iso: p.start } },
+    ...[fact('copay_percent', { bp: 0 }, 'Co-payment: 0%'), fact('deductible', { amountMinor: 0 }, 'Deductible: Rs 0')].filter((item) => !p.more.some((other) => other.factKey === item.factKey)), ...p.more,
     ...(p.continuous ? [fact('continuous_coverage_since', { iso: p.continuous }, `Continuous coverage since: ${p.continuous}`)] : []),
     ...(p.waits.some((item) => item.factKey === 'waiting_ped') ? [] : [wait('waiting_ped', 1, 'day', 'Pre-existing disease waiting period')]),
     ...p.waits.filter((item) => item.scopeKey === ''),
@@ -53,6 +54,7 @@ async function ask(policies, question) {
     .map((item) => ({ ...item, holdingId: idOf(index), sourceIds: [`${idOf(index)}-${item.scopeKey}`], documentId: `doc-${index}`, status: 'extracted_unverified', sourceTier: 'own_pdf' })));
   const port = createClaimRoutePort({
     claimInputs: { async chatAnswersFor({ asOf }) {
+      if (failStored) throw new Error('stored answers not loaded');
       return { ...chatAnswersOf({ asOf, holdings: stored, household: { answers: { claim_priority: 'money', claim_cash_comfort: 'inr_50000' } } }), hospitalName: 'city care', scopedWaits };
     } },
     holdingMemberRepository: { async list({ holdingId }) { return { truncated: false, members: rowsByHolding[holdingId] ?? [] }; } },
@@ -115,8 +117,9 @@ const MUST_STAY = [
   ['every wait over', pair({ waits: [INITIAL, CATARACT, PED, MATERNITY] }), CATARACT_ASK, claimOn('group cover')],
   ['three policies, every wait over', [...pair({ waits: [CATARACT] }), policy({ waits: [CATARACT] })], CATARACT_ASK, claimOn('group cover')],
   ['maternity wait over by both dates', pair({ waits: [MATERNITY] }), DELIVERY_ASK, claimOn('group cover')],
-  // A missing date is not a disagreement (lead's pass bar), so the policy's own date decides.
-  ['old policy, no member date printed', pair({ start: OLD, since: null, waits: [MATERNITY, CATARACT] }), DELIVERY_ASK, claimOn('group cover')],
+  // Was: a firm "claim this on your group cover" (a missing date is not a disagreement). Now, lead ruling 2026-12-26: with no joining date on any policy
+  // the policy is named together with that condition.
+  ['old policy, no member date printed', pair({ start: OLD, since: null, waits: [MATERNITY, CATARACT] }), DELIVERY_ASK, (text) => { notFirm(text); assert.match(text, /^Start with your group cover if the patient has been on it since it began/m); assert.match(text, /I could not see the joining date/); }],
   ['maternity wait running by both dates', pair({ start: THIS_YEAR, since: '2025-06-01', waits: [MATERNITY] }), DELIVERY_ASK, (text) => { denied(text); assert.doesNotMatch(text, /2029/); }],
   ['maternity wait running from a printed continuous-cover date', pair({ start: THIS_YEAR, since: null, continuous: '2025-01-01', waits: [MATERNITY] }), DELIVERY_ASK, denied],
   ['only the mother joined late, the patient did not', pair({ since: { 'm-self': OLD, 'm-wife': OLD, 'm-mum': LAST_YEAR }, waits: [CATARACT] }), CATARACT_ASK, claimOn('group cover')],
@@ -127,7 +130,8 @@ const MUST_STAY = [
   ['two people named', pair({ start: THIS_YEAR, waits: [CATARACT] }), 'Office or personal policy, which should I claim from for my wife or my mother cataract surgery? Bill Rs 90,000', asksWho],
   ['the group cover has no wait, the renewed personal policy has no member date', pair({ start: LAST_YEAR, since: null, waits: [MATERNITY] }, { waits: [wait('waiting_maternity', 0, 'day', 'Maternity waiting period')] }), DELIVERY_ASK, (text) => {
     claimOn('group cover')(text);
-    assert.match(text, /I left out your personal policy: I could not confirm that its waiting periods are over\./);
+    // Was: "I left out your personal policy: ..." Now, lead ruling 2026-12-26: each unproven policy gets a "may also pay" line.
+    assert.match(text, /Your personal policy may also pay if its waiting period is over; I could not confirm that\./);
     assert.doesNotMatch(text, /keeps the most money/);
   }],
   ['the wait runs only on the policy that is not chosen', pair({ start: OLD, since: LAST_YEAR, waits: [CATARACT] }, { since: OLD }), CATARACT_ASK, (text) => {
@@ -146,7 +150,72 @@ const ONE_POLICY_CHANGES = [
   ['one policy, maternity: insured before the printed start', [policy({ start: THIS_YEAR, since: OLD, waits: [MATERNITY] })], DELIVERY_ASK, openWait(/maternity/)],
 ];
 
-for (const [group, rows] of Object.entries({ 'must change': MUST_CHANGE, renewed: RENEWED, 'renewed, date printed': RENEWED_DATED, 'must stay': MUST_STAY, 'one policy stays': ONE_POLICY, 'one policy changes': ONE_POLICY_CHANGES })) {
+// Lead ruling 2026-12-26: a shortfall beside a policy that is not shown to pay is never a firm "you pay". It is stated with that policy's condition.
+const BIG_ASK = 'Which policy should I claim on for my wife delivery, the bill is Rs 4,50,000?';
+const ZERO_MATERNITY = wait('waiting_maternity', 0, 'day', 'Maternity waiting period');
+const GROUP_3L = { kind: 'group_health', sum: 300000, waits: [ZERO_MATERNITY] };
+const NO_FIRM_SHARE = /you pay Rs [1-9]|co-pay share is|paying yourself costs/;
+const shortfall = (...parts) => (text) => {
+  assert.match(text, /^Claim on your group cover first\.$/m);
+  assert.doesNotMatch(text, NO_FIRM_SHARE);
+  for (const part of parts) assert.ok(text.includes(part), `${part}\n---\n${text}`);
+};
+const SHORTFALL = [
+  ['no joining date on the other policy', [policy({ start: OLD, since: null, waits: [MATERNITY] }), policy(GROUP_3L)], BIG_ASK, shortfall('the group cover pays Rs 3,00,000.',
+    'Your personal policy may pay the remaining Rs 1,50,000 if the patient has been on it since it began on 1 April 2015; I could not see the joining date, so check that before you pay it yourself.')],
+  ['no joining date, start date has no printed row: no date shown', [policy({ start: OLD, since: null, waits: [MATERNITY], startQuote: false }), policy(GROUP_3L)], BIG_ASK, (text) => {
+    shortfall('may pay the remaining Rs 1,50,000 if the patient has been on it since it began; I could not see')(text);
+    assert.doesNotMatch(text, /2015/);
+  }],
+  ['the dates disagree on the other policy', [policy({ start: OLD, since: LAST_YEAR, waits: [MATERNITY] }), policy(GROUP_3L)], BIG_ASK,
+    shortfall('Your personal policy may pay the remaining Rs 1,50,000 if its waiting period is over; I could not confirm that, so check it before you pay that part yourself.')],
+  ['the other policy has less cover left than the remainder', [policy({ start: OLD, since: null, waits: [MATERNITY], sum: 100000 }), policy(GROUP_3L)], BIG_ASK, shortfall('may pay up to Rs 1,00,000 of the remaining Rs 1,50,000 if')],
+  ['the other policy has a co-pay that leaves less than the remainder', [policy({ start: OLD, since: null, waits: [MATERNITY], more: [fact('copay_percent', { bp: 8000 }, 'Co-payment: 80%')] }), policy(GROUP_3L)], BIG_ASK, shortfall('may pay part of the remaining Rs 1,50,000 if')],
+  ['the shortfall is a co-pay on the group cover', [policy({ start: OLD, since: null, waits: [MATERNITY] }), policy({ ...GROUP_3L, sum: 500000, more: [fact('copay_percent', { bp: 1000 }, 'Co-payment: 10%')] })], DELIVERY_ASK, shortfall('may pay the remaining Rs 9,000 if')],
+  ['two other policies, each named with its own condition', [policy({ start: OLD, since: null, waits: [MATERNITY] }), policy(GROUP_3L), policy({ start: OLD, since: LAST_YEAR, waits: [MATERNITY] })], BIG_ASK, (text) => {
+    shortfall()(text);
+    assert.equal(text.split('\n').filter((line) => line.includes('may pay the remaining Rs 1,50,000 if')).length, 2, text);
+  }],
+  // The other way round: with nothing unproven the amount stays firm.
+  ['no other policy can pay: the firm amount stays', [policy({ start: THIS_YEAR, since: THIS_YEAR, waits: [MATERNITY] }), policy(GROUP_3L)], BIG_ASK, (text) => { claimOn('group cover')(text); assert.match(text, /you pay Rs 1,50,000 yourself/); }],
+  ['both policies pay: the balance stays firm', [policy({ waits: [MATERNITY] }), policy(GROUP_3L)], BIG_ASK, (text) => { assert.match(text, /^Claim on your group cover first, then the balance on your personal policy\.$/m); assert.match(text, /you pay Rs 0 yourself/); }],
+  ['no shortfall: the plain line and headline stay', [policy({ start: OLD, since: null, waits: [MATERNITY] }), policy(GROUP_3L)], DELIVERY_ASK, (text) => {
+    claimOn('group cover')(text);
+    assert.match(text, /the group cover pays Rs 90,000/); // S7: the amount shows when the sum insured row is printed.
+    assert.match(text, /Your personal policy may also pay if the patient has been on it since it began; I could not see the joining date\./);
+  }],
+];
+// S8: "no waiting period" is said of the group cover only from its own printed row.
+const NO_GROUP_WAIT = /Your group cover has no waiting period for this treatment\./;
+const GROUP_NO_WAIT = [
+  ['printed zero, the other wait is open', [policy({ start: LAST_YEAR, since: null, waits: [MATERNITY] }), policy({ kind: 'group_health', waits: [ZERO_MATERNITY] })], DELIVERY_ASK, (text) => { claimOn('group cover')(text); assert.match(text, NO_GROUP_WAIT); }],
+  ['zero with no printed row', [policy({ start: LAST_YEAR, since: null, waits: [MATERNITY] }), policy({ kind: 'group_health', waits: [{ factKey: 'waiting_maternity', scopeKey: '', value: { days: 0 } }] })], DELIVERY_ASK, (text) => { claimOn('group cover')(text); assert.doesNotMatch(text, NO_GROUP_WAIT); }],
+  ['the group cover has a wait that is over', [policy({ start: LAST_YEAR, since: null, waits: [MATERNITY] }), policy({ kind: 'group_health', waits: [MATERNITY] })], DELIVERY_ASK, (text) => { claimOn('group cover')(text); assert.doesNotMatch(text, NO_GROUP_WAIT); }],
+  ['printed zero for maternity, another group wait is over', [policy({ start: LAST_YEAR, since: null, waits: [MATERNITY] }), policy({ kind: 'group_health', waits: [ZERO_MATERNITY, INITIAL] })], DELIVERY_ASK, (text) => { claimOn('group cover')(text); assert.doesNotMatch(text, NO_GROUP_WAIT); }],
+];
+
+// The rest of the first review's findings, one row each.
+const TOP_UP = { kind: 'top_up', sum: 1000000, more: [fact('deductible', { amountMinor: 30000000 }, 'Deductible: Rs 3,00,000')] };
+const REVIEWED = [
+  ['a small bill, every wait open: not firm', pair({ start: THIS_YEAR, waits: [CATARACT] }), 'Which policy should I claim on for my wife cataract surgery, the bill is Rs 40,000?', openWait(/specific illnesses/)],
+  ['bonus on the policy that is not shown to pay is not called kept', [policy({ start: OLD, since: null, waits: [MATERNITY], more: [fact('ncb_current', { bp: 2000 }, 'No claim bonus: 20%'), fact('ncb_on_claim', { value: 'lost' }, 'The bonus is lost after a claim')] }), policy({ kind: 'group_health', waits: [ZERO_MATERNITY] })], DELIVERY_ASK, (text) => { claimOn('group cover')(text); assert.doesNotMatch(text, /bonus kept|keeps its no-claim bonus|keeps the most money/); }],
+  ['the patient joined one policy late, the other pays', [policy({ start: OLD, since: { 'm-self': OLD, 'm-wife': LAST_YEAR, 'm-mum': OLD }, waits: [CATARACT] }), policy({ kind: 'group_health', waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('group cover')(text); assert.match(text, /Your personal policy may also pay if its waiting period is over; I could not confirm that\./); }],
+  ['three policies, two not shown to pay: one line each', [policy({ start: OLD, since: LAST_YEAR, waits: [CATARACT] }), policy({ kind: 'group_health', waits: [CATARACT] }), policy({ start: OLD, since: LAST_YEAR, waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('group cover')(text); assert.equal(text.match(/may also pay if/g)?.length, 2, text); }],
+  ['a top-up below its deductible is not offered', [policy({ waits: [CATARACT] }), policy({ ...TOP_UP, start: OLD, since: LAST_YEAR, waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('personal policy')(text); assert.doesNotMatch(text, /top-up may/); }],
+  ['a top-up above its deductible is offered with its condition', [policy({ waits: [MATERNITY], sum: 300000 }), policy({ ...TOP_UP, start: OLD, since: LAST_YEAR, waits: [MATERNITY] })], BIG_ASK, (text) => { assert.match(text, /^Claim on your personal policy first\.$/m); assert.doesNotMatch(text, NO_FIRM_SHARE); assert.match(text, /Your top-up may pay the remaining Rs 1,50,000 if its waiting period is over/); }],
+  ['a printed waiver is no wait', pair({ start: THIS_YEAR, waits: [fact('waiting_maternity', { days: 0 }, 'Maternity waiting period: waived')] }), DELIVERY_ASK, claimOn('group cover')],
+  ['dates disagree: no end date is shown', pair({ start: THIS_YEAR, since: OLD, waits: [CATARACT] }), CATARACT_ASK, (text) => { openWait(/specific illnesses/)(text); assert.doesNotMatch(text, /this wait ends on/); assert.match(text, /lead to different answers/); }],
+  ['condition listed on one policy only: the other policy is not proven either', [policy({ start: THIS_YEAR, waits: [PED], listed: HYPERTENSION }), policy({ start: THIS_YEAR, kind: 'group_health', waits: [PED] })], 'Which policy should I claim on for my wife bypass surgery, the bill is Rs 90,000?', (text) => { assert.doesNotMatch(text, /^Claim/m); }],
+];
+
+// F12: when the stored waits cannot be loaded, the stored answers are gone too, so the kind of each policy is asked before any wait is checked.
+test('two policies, stored waits not loaded: asks, never firm', async () => {
+  const text = await ask(pair({ waits: [CATARACT] }), CATARACT_ASK, { stored: true });
+  notFirm(text);
+  assert.match(text, /Is Policy A from your employer, your own policy, a top-up or a government scheme\?/);
+});
+
+for (const [group, rows] of Object.entries({ shortfall: SHORTFALL, 'group cover without a wait': GROUP_NO_WAIT, reviewed: REVIEWED, 'must change': MUST_CHANGE, renewed: RENEWED, 'renewed, date printed': RENEWED_DATED, 'must stay': MUST_STAY, 'one policy stays': ONE_POLICY, 'one policy changes': ONE_POLICY_CHANGES })) {
   for (const [name, policies, question, check] of rows) test(`${group}: ${name}`, async () => check(await ask(policies, question)));
 }
 
