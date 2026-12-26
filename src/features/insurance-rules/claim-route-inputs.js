@@ -637,10 +637,14 @@ export function buildClaimRouteScenario({
     const shown = ({ route, showValues: { waitEndsOn: _end, cashCostInr: _cash, cbKeptInr: _kept, cbAtRiskInr: _risk, ...amounts } }) => JSON.stringify([route.kind, route.coverIds, amounts]);
     const unsettled = tried.some((result) => shown(result) !== shown(none));
     if (none.route.coverIds.length > 0 || none.runnerUp) routed = settled;
-    // The left-out covers took their cited rows with them, so the chosen cover's own sum insured row is the source of its amount.
+    // The left-out covers took their cited rows with them. The chosen cover's own sum insured row is the source of its amount, and the printed wait of
+    // each left-out cover is the source of the line that names it.
     const cite = none.route.coverIds.map((id) => covers.find((cover) => cover.id === id).terms.find((term) => term.topic === 'sum_insured')?.ref).filter(Boolean);
     for (let i = wording.length - 1; i >= 0; i -= 1) if (openIds.includes(wording[i].holdingId)) wording.splice(i, 1);
-    wording.push(...openIds.map((holdingId) => ({ ref: null, leftOut: true, unsettled, undated: stateIs(holdingId, 'undated'), cite, holdingId })));
+    for (const holdingId of openIds) {
+      const waitRows = (states.get(holdingId).item.waits ?? []).map((wait) => wait.quote).filter(Boolean);
+      wording.push(...waitRows, { ref: null, leftOut: true, unsettled, undated: stateIs(holdingId, 'undated'), cite: [...cite, ...waitRows.map((row) => row.ref)], holdingId });
+    }
   }
 
   return {
