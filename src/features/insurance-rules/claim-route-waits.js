@@ -156,7 +156,9 @@ export const namesSomeoneElse = ({ message, ...asked }) => personAsked({ ...aske
 /** Several members are asked about: a person word is still left after the words of every one of them are taken out. */
 export function namesSomeoneBeside({ memberIds, members, resolved, message }) {
   const hits = resolved?.hits ?? [];
-  const rest = members.filter((member) => memberIds.includes(member.id))
+  // In-laws go first: "mother" would otherwise be cut out of "mother-in-law" and leave "in-law" behind as another person.
+  const asked = members.filter((member) => memberIds.includes(member.id)).sort((a, b) => Number(b.relation === 'in_law') - Number(a.relation === 'in_law'));
+  const rest = asked
     .reduce((text, member) => withoutMemberWords(text, member, hits), normal(message).replace(NOT_A_PATIENT, ' '));
   return namesAnyPerson(rest);
 }

@@ -145,6 +145,7 @@ MUST_SOFTEN.push(
   ...['my Meera and my relative', 'my Meera and my brother-in-law', 'my Meera and my brother in-law', 'my Meera and my in-law',
     'my Kabir and my relative'].map((who) => [`a named relative and someone else: ${who}`, ONE_POLICY, about(who), asksWho, WITH_KIN]),
   ['a named relative and a brother-in-law who is on no policy', ONE_POLICY, about('my Kabir and my brother-in-law'), asksWho, { members: [...MEMBERS, KABIR] }],
+  ['my wife, a named in-law and a brother-in-law', ONE_POLICY, about('my wife and my Meera and my brother-in-law'), asksWho, WITH_KIN],
   ['my wife, my mother and a sibling who is on no policy', ONE_POLICY, about('my wife and my mother and my sibling'), asksWho],
   ["my spouse's parents, the wife is the only member", ONE_POLICY, about("my spouse's parents"), asksWho, { members: [WIFE] }],
   ["my spouse's mother, the wife is the only member", ONE_POLICY, about("my spouse's mother"), asksWho, { members: [WIFE] }],
@@ -152,6 +153,7 @@ MUST_SOFTEN.push(
 );
 MUST_STAY.push(
   ...['my Meera', "my Meera's", 'my Kabir', "my Kabir's"].map((who) => [`asked by name: ${who}`, ONE_POLICY, about(who), claimOn('personal policy'), WITH_KIN]),
+  ...['my mother and my mother-in-law', 'my mother-in-law and my mother'].map((who) => [`${who}, both on it`, ONE_POLICY, about(who), goesToIt, WITH_KIN]),
   ['my wife and a named in-law, both on it', ONE_POLICY, about('my wife and my Meera'), goesToIt, WITH_KIN],
   ['my wife and my mother, both on it, one-policy list', ONE_POLICY, about('my wife and my mother'), goesToIt],
   ['my spouse, the wife is the only member', ONE_POLICY, about('my spouse'), claimOn('personal policy'), { members: [WIFE] }],
