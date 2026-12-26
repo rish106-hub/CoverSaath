@@ -2,6 +2,8 @@
 // erasure path always has one. Rows are DELETED, never redacted (no key residue). Each function joins the caller's transaction,
 // deletes in foreign-key order and resolves counts only. Conflicts go first: they hold ids of facts and must never outlive them.
 
+import { ANALYTICS_PURPOSE } from '../../contracts/analytics-events.js';
+
 const count = result => result.changes;
 
 async function deleteConflictsOfFacts(db, householdId, factIds) {
@@ -31,6 +33,9 @@ export async function eraseDigestsForHoldings(db, { householdId, holdingIds }) {
 // Chat threads are derived from the facts, chunks and holdings an answer rested on (migration 054). A thread of an erased holding, or
 // any thread whose retrieval trace names an erased holding, fact or chunk, is deleted whole (turns and traces cascade). Called BEFORE
 // the facts and chunks are deleted so the traces can still be matched; resolves the number of threads removed.
+// A claim answer rests on more than it quotes, so its trace also names its linked documents (`doc:<id>`) and consents (`grant:<id>`) among the chunk ids.
+// PROFILE_SOURCE there means the answer read data that every profile consent of the household stands behind, so withdrawing any of them removes it.
+export const PROFILE_SOURCE = 'consent:profile_intake';
 export async function deleteChatDerivedFrom(db, { householdId = null, holdingIds = [], factIds = [], chunkIds = [] }) {
   if (holdingIds.length === 0 && factIds.length === 0 && chunkIds.length === 0) return 0;
   const scope = householdId ? ' AND household_id = ?' : '';
@@ -38,6 +43,14 @@ export async function deleteChatDerivedFrom(db, { householdId = null, holdingIds
   return count(await db.run(`DELETE FROM chat_threads WHERE (holding_id = ANY(CAST(? AS text[])) OR id IN (
       SELECT thread_id FROM retrieval_traces WHERE holding_ids && CAST(? AS text[]) OR fact_ids && CAST(? AS text[]) OR chunk_ids && CAST(? AS text[])))${scope}`,
   [holdingIds, holdingIds, factIds, chunkIds, ...extra]));
+}
+
+// A claim answer stored before its sources were recorded carries only `member-table`, with no consent (`grant:`) entry, and traces are append-only, so it
+// cannot be completed. Which documents, consents or conditions it used is unknown, so removing any of them removes it. An answer about who is covered carries
+// the same marker and goes too: losing that chat is the safe side. An answer stored since names its sources and is matched by them above.
+export async function deleteClaimChatsWithoutSources(db, { householdId }) {
+  return count(await db.run(`DELETE FROM chat_threads WHERE household_id = ? AND id IN (SELECT thread_id FROM retrieval_traces trace WHERE trace.household_id = ?
+      AND 'member-table' = ANY(trace.chunk_ids) AND NOT EXISTS (SELECT 1 FROM unnest(trace.chunk_ids) entry WHERE entry LIKE 'grant:%'))`, [householdId, householdId]));
 }
 
 // The refresh marker (migration 079) says "the members were read". Once rows of a holding are erased that is no longer true, so the marker is
@@ -92,7 +105,9 @@ export async function eraseMemoryForDocuments(db, { householdId = null, document
   const chunkRows = await db.many(`SELECT id FROM memory_chunks WHERE (source_document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]);
   // A digest is derived from the document (own_document_ids) or belongs to an erased holding: read its line ids, then erase the threads that cited them.
   const digests = await digestRows(db, `(own_document_ids && CAST(? AS text[]) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]);
-  counts.threads = await deleteChatDerivedFrom(db, { householdId, holdingIds: holdingIdList, factIds: [...byHousehold.values()].flatMap(ids => [...ids]), chunkIds: [...chunkRows.map(row => row.id), ...digestChunkIds(digests)] });
+  counts.threads = await deleteChatDerivedFrom(db, { householdId, holdingIds: holdingIdList, factIds: [...byHousehold.values()].flatMap(ids => [...ids]), chunkIds: [...chunkRows.map(row => row.id), ...digestChunkIds(digests), ...documentIds.map(id => `doc:${id}`)] });
+  const owners = householdId ? [householdId] : (await db.many('SELECT DISTINCT household_id FROM document_uploads WHERE id = ANY(CAST(? AS text[])) AND household_id IS NOT NULL', [documentIds])).map(row => row.household_id);
+  for (const owner of owners) counts.threads += await deleteClaimChatsWithoutSources(db, { householdId: owner });
   counts.digests = count(await db.run(`DELETE FROM policy_digests WHERE (own_document_ids && CAST(? AS text[]) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   counts.chunks = count(await db.run(`DELETE FROM memory_chunks WHERE (source_document_id = ANY(CAST(? AS text[])) OR holding_id = ANY(CAST(? AS text[])))${scope}`, [documentIds, holdingIdList, ...extra]));
   // Members read from the document (also when it is only linked to another holding) and every member row of an erased holding. Counted here, not left to the cascade.
@@ -127,10 +142,14 @@ export async function eraseMemoryForConsentGrant(db, { householdId, consentGrant
   const chunkIds = (await db.many('SELECT id FROM memory_chunks WHERE household_id = ? AND consent_grant_id = ?', [householdId, consentGrantId])).map(row => row.id);
   // A digest built under this grant (the chat grant, or a document_processing grant of an own document) goes with the threads that cited its lines.
   const digests = await digestRows(db, 'household_id = ? AND (model_consent_grant_id = ? OR ? = ANY(own_consent_grant_ids))', [householdId, consentGrantId, consentGrantId]);
+  const purpose = (await db.one('SELECT purpose FROM consent_grants WHERE household_id = ? AND id = ?', [householdId, consentGrantId]))?.purpose;
+  const profileSource = purpose === 'profile_intake' ? [PROFILE_SOURCE] : [];
   // A chat answer that quoted a declaration, payment or due written under this grant must not outlive it: their trace ids are `decl:`, `pay:`, `due:`.
   const citedRows = async (table, prefix) => (await db.many(`SELECT id FROM ${table} WHERE household_id = ? AND consent_grant_id = ?`, [householdId, consentGrantId])).map(row => `${prefix}${row.id}`);
   const rowChunkIds = [...await citedRows('member_declarations', 'decl:'), ...await citedRows('premium_payments', 'pay:'), ...await citedRows('premium_dues', 'due:')];
-  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [...chunkIds, ...digestChunkIds(digests), ...rowChunkIds] });
+  counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [...chunkIds, ...digestChunkIds(digests), ...rowChunkIds, `grant:${consentGrantId}`, ...profileSource] });
+  // No answer is derived from analytics consent.
+  if (purpose !== ANALYTICS_PURPOSE) counts.threads += await deleteClaimChatsWithoutSources(db, { householdId });
   counts.digests = count(await db.run('DELETE FROM policy_digests WHERE household_id = ? AND (model_consent_grant_id = ? OR ? = ANY(own_consent_grant_ids))', [householdId, consentGrantId, consentGrantId]));
   // A thread with a model-worded turn made under this grant (chat_turns.consent_grant_id, migration 058) goes whole (turns, traces cascade).
   counts.threads += count(await db.run('DELETE FROM chat_threads WHERE household_id = ? AND id IN (SELECT thread_id FROM chat_turns WHERE household_id = ? AND consent_grant_id = ?)', [householdId, householdId, consentGrantId]));
@@ -159,6 +178,7 @@ export async function eraseMemoryForMember(db, { householdId, memberId }) {
   // A chat answer that quoted this member (`member:`) or one of their declarations (`decl:`) must not outlive the member.
   const declarationIds = (await db.many('SELECT id FROM member_declarations WHERE household_id = ? AND member_id = ?', [householdId, memberId])).map(row => `decl:${row.id}`);
   counts.threads = await deleteChatDerivedFrom(db, { householdId, factIds: facts, chunkIds: [`member:${memberId}`, ...declarationIds] });
+  counts.threads += await deleteClaimChatsWithoutSources(db, { householdId });
   counts.facts = count(await db.run('DELETE FROM household_memory_facts WHERE household_id = ? AND subject_member_id = ?', [householdId, memberId]));
   counts.declarations = count(await db.run('DELETE FROM member_declarations WHERE household_id = ? AND member_id = ?', [householdId, memberId]));
   // member_ids holds the `member:<id>` members the answer cited (plain ids); a reply about an answer that cited the member goes with the member.
