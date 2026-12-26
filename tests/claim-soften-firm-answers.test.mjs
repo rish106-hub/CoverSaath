@@ -84,6 +84,20 @@ const MUST_SOFTEN = [
   }],
 ];
 
+// Second round, from the review of 12873ecc. Frozen before the second fix: firm on main and on 12873ecc.
+const ONLY_SELF = { members: [MEMBERS[0]] };
+const NOT_FOR_ASKER = (state) => people({ memberId: 'm-self', state }, { memberId: 'm-wife' }, { memberId: 'm-mum' });
+MUST_SOFTEN.push(
+  ...['parents', 'spouse', 'sister-in-law', 'siblings', 'sons'].map((who) => [`one-person household, my ${who}`, [policy({ waits: [NO_PED] })], CATARACT_ASK.replace('wife', who), asksWho, ONLY_SELF]),
+  ['one-person household, my parents, two policies', pair({ waits: [NO_PED] }), CATARACT_ASK.replace('wife', 'parents'), asksWho, ONLY_SELF],
+  ...["wife's sibling", 'wife and my sons', 'wife and my sibling'].flatMap((who) => [[policy({ waits: [NO_PED] })], pair({ waits: [NO_PED] })].map((list) => [`${list.length} policies, my ${who}`, list, CATARACT_ASK.replace('wife', who), asksWho])),
+  ['my wife and me, the asker is not on the policy', [policy({ waits: [NO_PED], people: NOT_FOR_ASKER('not_on_policy') })], 'Which policy should I claim on for cataract surgery of my wife and me, the bill is Rs 90,000?', asksWho],
+  ['my wife and me, two policies', pair({ waits: [NO_PED], people: NOT_FOR_ASKER('not_on_policy') }), 'Which policy should I claim on for cataract surgery of my wife and me, the bill is Rs 90,000?', asksWho],
+  ...['not_on_policy', 'read'].map((state) => [`my accident, the asker is ${state}`, [policy({ waits: [NO_PED], people: NOT_FOR_ASKER(state) })], 'Which policy should I claim on for my accident surgery?', open]),
+  ['a top-up the bill does not reach gives no false wait reason', [policy({ ...TOP_UP, start: THIS_YEAR, since: OLD, waits: [MATERNITY] })], DELIVERY_ASK, (text) => { assert.match(text, /None of your covers pays/); assert.doesNotMatch(text, /waiting period/); }],
+  ['a maternity row with no wait word', running('waiting_maternity', 'Maternity cover: 36 months'), DELIVERY_ASK, noEnd(/maternity/)],
+);
+
 // Ordinary printed rows, as insurers write them. A running wait on every policy keeps its firm No.
 const PLAIN_MATERNITY = ['Maternity waiting period: 3 years', 'Maternity Waiting Period | 36 months', 'Maternity Waiting Period | 3 years (36 months)', 'Maternity wait: 36 months', 'Waiting period for maternity benefits - 36 months',
   'Maternity expenses are payable after a waiting period of 36 months.', 'Claims for maternity shall be excluded until 36 months of continuous coverage have elapsed since inception of the first policy.', 'Maternity Waiting Period: 36 months from policy inception'];
@@ -108,6 +122,15 @@ const MUST_STAY = [
   ['one policy, wife and mother, both on it', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for my wife and my mother cataract surgery?', (text) => assert.match(text, /the claim goes to it/)],
   ['one policy, wife, no bill', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for my wife cataract surgery?', (text) => assert.match(text, /the claim goes to it/)],
 ];
+
+// Second round: ordinary wordings that 12873ecc softened by mistake, and people who are on the policy.
+MUST_STAY.push(
+  ...['Pre-existing diseases: Waiting period of 36 months', '36 months waiting period for pre-existing diseases', 'Pre-existing disease waiting period: 3 yrs', 'Waiting period for pre-existing disease(s): 36 months'].map((quote) => [`denied: ${quote}`, running('waiting_ped', quote), HEART_ASK, denied]),
+  ...['Maternity: 36 months waiting period', 'Waiting Period - Maternity: 36 months'].map((quote) => [`denied: ${quote}`, running('waiting_maternity', quote), DELIVERY_ASK, denied]),
+  ['one policy, my spouse, the wife is on it', [policy({ waits: [NO_PED] })], CATARACT_ASK.replace('wife', 'spouse'), (text) => assert.match(text, /the claim goes to it/)],
+  ['one policy, my wife and me, both on it', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for cataract surgery of my wife and me, the bill is Rs 90,000?', claimOn('personal policy')],
+  ['an accident of the asker, who is on the policy', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for my accident surgery?', (text) => assert.match(text, /the claim goes to it/)],
+);
 
 for (const [name, policies, question, check, options] of MUST_SOFTEN) test(`softened: ${name}`, async () => check(await ask(policies, question, options)));
 for (const [name, policies, question, check, options] of MUST_STAY) test(`stays firm: ${name}`, async () => check(await ask(policies, question, options)));
