@@ -29,7 +29,7 @@ const ZERO_ROW = Object.freeze({
 const ONES = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 });
 const TENS = Object.freeze({ twenty: 20, thirty: 30, forty: 40 });
 const NUMBER_WORDS = `(?:${Object.keys(TENS).join('|')})(?:[ -](?:six|eight|four))?|${Object.keys(ONES).join('|')}`;
-const LENGTH = `(\\d+)(?:[ -]?| ?\\((${NUMBER_WORDS})\\) ?)(day|month|year)s?`;
+const LENGTH = `(\\d+)(?:[ -]?| ?\\((${NUMBER_WORDS})\\) ?)(day|month|mth|year|yr)s?`;
 const LENGTHS = `${LENGTH}(?: ?\\(${LENGTH}\\))?`;
 const CODE = '(?:code[ -]*)?excl[ -]*0?1';
 const CODED = `(?:\\(${CODE}\\)|${CODE})`;
@@ -37,19 +37,24 @@ const SEPARATOR = '(?: ?[:=|\\-–—] ?| (?:is|of) | )';
 const WAIT_NAME = 'wait(?:ing)?(?: period)?';
 const TAIL = '(?: of continuous coverage)?(?: (?:from|since|after) (?:the )?(?:date of )?(?:first )?(?:policy )?(?:inception|commencement|start)(?: date)?'
   + `(?: of (?:the )?(?:first )?policy(?: with (?:us|(?:the )?(?:insurer|company)))?)?)?(?: ?\\(${CODE}\\)| ${CODE})? ?\\.?`;
-const plainRows = (subject) => [
-  `(?:${subject} ${WAIT_NAME}|${WAIT_NAME} (?:(?:for|of) )?(?:\\(${subject}\\)|${subject})|${subject})${SEPARATOR}(?:${CODED}${SEPARATOR})?${LENGTHS}${TAIL}`,
+// `bare`: the subject and a length with no wait word. "Maternity cover: 36 months" can be how long the cover lasts, so only pre-existing has it.
+const plainRows = (subject, { bare }) => [
+  `(?:${subject} ${WAIT_NAME}|${WAIT_NAME} (?:(?:for|of) )?(?:\\(${subject}\\)|${subject})${bare ? `|${subject}` : ''})${SEPARATOR}(?:${CODED}${SEPARATOR})?${LENGTHS}${TAIL}`,
+  `${subject}${SEPARATOR}waiting period(?: of | ?: ?| )${LENGTHS}${TAIL}`,
+  `${subject}${SEPARATOR}${LENGTHS} waiting period${TAIL}`,
+  `${LENGTHS} waiting period (?:for|of) ${subject}${TAIL}`,
+  `waiting period ?[:\\-–—] ?${subject}${SEPARATOR}${LENGTHS}${TAIL}`,
   `${subject} (?:are|is) (?:covered|payable) (?:only )?after (?:a waiting period of )?${LENGTHS}${TAIL}`,
   `(?:claims for |expenses related to (?:(?:the )?treatment of )?(?:(?:a|any) )?)?${subject}(?: declared in the proposal(?: form)?)?(?: and (?:its|their) direct complications)? (?:are|is|shall be) (?:excluded|not payable|not covered) until (?:the expiry of )?${LENGTHS} of continuous coverage(?: (?:have|has) elapsed)?${TAIL}`,
 ].map((shape) => new RegExp(`^${shape}$`, 'iu'));
 const PLAIN_ROWS = Object.freeze({
-  waiting_ped: plainRows('(?:pre[ -]existing (?:diseases?|conditions?|illness(?:es)?|ailments?)(?: ?\\(ped\\))?|ped)'),
-  waiting_maternity: plainRows('maternity(?: (?:benefits?|expenses|cover))?'),
+  waiting_ped: plainRows('(?:pre[ -]existing (?:(?:disease|condition)(?:s|\\(s\\))?|illness(?:es)?|ailments?)(?: ?\\(ped\\))?|ped)', { bare: true }),
+  waiting_maternity: plainRows('maternity(?: (?:benefits?|expenses|cover))?', { bare: false }),
 });
 const wordValue = (words) => words.toLowerCase().split(/[ -]/).reduce((sum, word) => sum + (ONES[word] ?? TENS[word]), 0);
 function printedDays(amount, unit) {
   if (unit === 'day') return amount;
-  if (unit === 'year') return amount * 365;
+  if (unit === 'year' || unit === 'yr') return amount * 365;
   return amount % 12 === 0 ? (amount / 12) * 365 : amount * 30;
 }
 

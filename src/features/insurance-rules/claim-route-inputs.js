@@ -244,6 +244,18 @@ function patientIdOf({ resolved, members, message }) {
   return null;
 }
 
+// "Spouse" and "parents" are not linked to a member by the resolver. They name nobody unknown when those members are confirmed on the policy.
+// "My spouse's parents" are the in-laws, so "spouse" stays there; so does the "parents" of "grand-parents".
+const SPOUSE_WORD = /(?<![\p{L}\p{N}])spouse(?!(?:['’]?s['’]?)?\s+parents?(?![\p{L}\p{N}]))(?:['’]?s['’]?)?(?![\p{L}\p{N}])/giu;
+const PARENT_WORD = /(?<![\p{L}\p{N}]|grand[\s-])parents?(?:['’]s?)?(?![\p{L}\p{N}])/giu;
+function withoutCoveredWords(message, members, coveredIds) {
+  const covered = (relation) => members.some((m) => m.relation === relation && coveredIds.includes(m.id));
+  let text = String(message ?? '').normalize('NFKC');
+  if (members.filter((m) => m.relation === 'spouse').length === 1 && covered('spouse')) text = text.replace(SPOUSE_WORD, ' ');
+  if (covered('mother') && covered('father')) text = text.replace(PARENT_WORD, ' ');
+  return text;
+}
+
 function conditionsOf({ memberId, holdingIds, memberRows, declarations }) {
   const out = [];
   const seen = new Set();
@@ -282,7 +294,14 @@ export function buildClaimRouteScenario({
   const need = (key, coverId = null) => missing.push({ key, coverId });
 
   // ---- the event: who, what, how much ----
-  const patientId = patientIdOf({ resolved, members, message });
+  const matchedId = patientIdOf({ resolved, members, message });
+  const selves = members.filter((m) => m.relation === 'self');
+  const selfConfirmedOn = (holdingId) => selves.length === 1 && rowsOf(memberRows, holdingId).some((row) => row.state === 'confirmed' && row.memberId === selves[0].id);
+  const selfToo = SELF_TOO.test(String(message ?? ''));
+  // WHY: one matched person does not settle the patient while the question also names somebody else, or the asker. Both on the only policy is fine.
+  const unclearPerson = matchedId !== null && (namesSomeoneElse({ patientId: matchedId, resolved, members, message, selfNamed: false })
+    || (resolved?.hits?.length > 0 && members.find((m) => m.id === matchedId).relation !== 'self' && selfToo && !(holdingIds.length === 1 && selfConfirmedOn(holdingIds[0]))));
+  const patientId = unclearPerson ? null : matchedId;
   if (patientId === null) need('member');
   const categories = categoriesInQuestion(message);
   const category = categories.length === 1 ? categories[0] : null;
@@ -462,7 +481,7 @@ export function buildClaimRouteScenario({
   // A choice of the owner that rests on no document row has only its own id as source.
   const waitSource = (fact) => (fact?.sourceTier === 'user_declaration' && (fact.sourceIds?.length ?? 0) < 2 ? 'stated' : fact?.sourceTier === 'ida_wording' ? 'wording' : 'schedule');
 
-  const selfNamed = SELF_PATIENT.test(String(message ?? '')) || (resolved?.hits?.length > 0 && SELF_TOO.test(String(message ?? '')));
+  const selfNamed = SELF_PATIENT.test(String(message ?? '')) || (resolved?.hits?.length > 0 && selfToo);
 
   // The waits of one policy that were read and are not shown to be over, as one item for the needs-answers card. For the only policy on file it comes
   // before every question and before the engine: the engine counts from the policy's start, never from the member's own date.
@@ -554,9 +573,11 @@ export function buildClaimRouteScenario({
       // cover-comparison questions (kind, cashless, bill) stay noise with one cover.
       const waits = ordered.filter((item) => item.key === 'doc_ped_wait' || item.key === 'doc_maternity_wait');
       if (waits.length > 0) return { kind: 'needs_answers', missing: waits, labels };
+      if (unclearPerson) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
       const named = [...new Set((resolved?.hits ?? []).map((hit) => hit?.memberId ?? null))];
       const allOnCover = named.length > 1 && resolved.ambiguous !== true && named.every((id) => covers[0].memberIds.includes(id));
-      if (patientId === null && !allOnCover && namesSomeoneElse({ patientId, resolved, members, message, selfNamed })) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
+      if (patientId === null && !allOnCover && namesSomeoneElse({ patientId, resolved, members, message: withoutCoveredWords(message, members, covers[0].memberIds), selfNamed })) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
+      if (patientId === null && selfToo && selves.length === 1 && !selfConfirmedOn(onlyId)) return { kind: 'needs_answers', missing: [{ key: 'member_on_cover', coverId: null }], labels };
       const disputed = disputedItem();
       if (disputed) return { kind: 'needs_answers', missing: [disputed], labels };
       return { kind: 'single_cover', holdingId: soleHoldingId, labels };
@@ -647,7 +668,8 @@ export function buildClaimRouteScenario({
         return { kind: 'scenario', scenario: scenarioOf([waitOver(cover)]), asOf: today, wording, labels, exclusionsRead: false };
       }
     }
-    return { kind: 'scenario', scenario: scenarioOf(covers), asOf: today, wording, labels, exclusionsRead: false };
+    // A disputed wait is not shown to run, so it is never the reason given.
+    return { kind: 'scenario', scenario: scenarioOf(item ? [waitOver(cover)] : covers), asOf: today, wording, labels, exclusionsRead: false };
   }
 
   // A policy that is not shown to hold the patient, nor shown not to, is tried as if it did and stays out of the firm answer like an open wait.
