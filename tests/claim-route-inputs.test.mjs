@@ -400,8 +400,10 @@ test('G2 F2: a first-person phrase never overrides an ambiguous name hit, a seco
   assert.ok(run(withMessage(message, { hits: [], ambiguous: true })).missing.some((item) => item.key === 'member'));
   const twoSelves = { ...withMessage(message), members: [...MEMBERS.map((m) => ({ ...m })), { id: 'm-other', relation: 'self', names: ['Other'] }] };
   assert.ok(run(twoSelves).missing.some((item) => item.key === 'member'));
+  // Was: the scenario of the named person. Now, lead ruling 2026-12-26 (#844): "my bypass" beside another person's name may mean either, so it is asked.
   const named = run(withMessage(message, structuredClone(ASHA)));
-  assert.equal(named.scenario.event.memberId, 'm-asha');
+  assert.equal(named.kind, 'needs_answers');
+  assert.deepEqual(named.missing.map((item) => item.key), ['member']);
 });
 
 // #769 review R2: any other-person word or possessive anywhere in the message cancels the self rule; maternity words never name the asker.

@@ -91,6 +91,40 @@ const KNOWN_GAPS = {
 // G2 branch passing rows per tier (reached and route and reasons); the base was A 27, B 9. The score test fails if a tier falls below it.
 const BASE_FLOOR = { A: 36, B: 24 };
 
+// Lead ruling 2026-12-26 (#844): the key was written as if every joining date were known. The stored facts of these four scenarios print none, so tier B
+// expects the answer below. The key itself (tests/fixtures/claims-expert/scenarios.mjs) and tier A keep the original label, repeated here in `original`.
+const UPDATED_ANSWERS = Object.freeze({
+  S2: {
+    original: 'cover_then_balance c1, c2; group pays Rs 3,00,000, balance Rs 1,50,000, you pay Rs 0',
+    why: 'no joining date is printed for the father, so the personal policy is not shown to pay the balance and no amount is called his own share',
+    route: { kind: 'cover', coverIds: ['c1'] }, runnerUp: null, reasons: ['CASHLESS_HERE', 'SI_LEFT_LOW'],
+    says: ['Claim on your group cover first.', 'the group cover pays Rs 3,00,000.', 'Your personal policy may pay the remaining Rs 1,50,000 if the patient has been on it since it began; I could not see the joining date, so check that before you pay it yourself.'],
+    never: /you pay Rs|keeps the most money/,
+  },
+  S3: {
+    original: 'ask_first; could you pay this bill yourself without strain?',
+    why: 'the personal policy started 2025-02 and may be a renewal, so its wait is not shown to run and no firm "none pays" is given',
+    needs: 'open_wait@c2',
+    says: ['Which policy to claim on depends on the waiting period for pre-existing diseases on your personal policy', '1 February 2028'],
+    never: /^(?:Claim|Pay)|None of your covers pays/m,
+  },
+  S7: {
+    original: 'cover c1, other option c2; pays Rs 2,50,000, bonus kept Rs 1,00,000',
+    why: 'no joining date is printed, so the personal policy is named with that condition and its bonus is not called kept; this data prints no row to cite for an amount',
+    // With no printed row to cite, the card is served with no amount and no rule result.
+    noSource: true, route: { kind: 'cover', coverIds: ['c1'] }, runnerUp: null, reasons: ['GROUP_ENDS_SOON'],
+    says: ['Claim this on your group cover.', 'Your personal policy may also pay if the patient has been on it since it began; I could not see the joining date.'],
+    never: /you pay Rs|bonus kept|Other option: claim this on your personal policy/,
+  },
+  S8: {
+    original: 'cover c1; the personal policy cannot pay yet, the group cover has no waiting period, wait end date shown',
+    why: 'the personal policy started 2025-04 and may be a renewal, so its wait is not shown to run; the zero wait of the group cover has no printed row in this data',
+    route: { kind: 'cover', coverIds: ['c1'] }, reasons: ['CASHLESS_HERE', 'PRIORITY_MONEY'],
+    says: ['Claim this on your group cover.', 'the group cover pays Rs 80,000', 'Your personal policy may also pay if its waiting period is over; I could not confirm that.'],
+    never: /you pay Rs|cannot pay yet/,
+  },
+});
+
 const VARIANTS = ['en', 'proc', 'hi', 'typo', 'body'];
 const TIERS = ['A', 'B'];
 const NAMES = ['Ravi', 'Asha', 'Kabir', 'Sunita', 'Ramesh', 'Meera'];
@@ -209,7 +243,8 @@ async function measure(sid, variant, tier) {
   const routeEvent = events.find(event => event.event === 'chat_claim_route') ?? null;
   // The served answer carries the public intent of the question (claim_process, coverage_question, ...), never 'claim_route': the card is identified by
   // card.ruleResultId (as in chat-claim-route-i503.test.mjs), together with the chat_claim_route event. The intent is recorded per row for the report.
-  const reached = turn.answer?.card?.ruleResultId === 'claim_route' && routeEvent !== null;
+  const noSource = tier === 'B' && UPDATED_ANSWERS[sid]?.noSource === true;
+  const reached = routeEvent !== null && turn.answer?.card?.ruleResultId === (noSource ? null : 'claim_route');
   const result = {
     id, scenario: sid, variant, tier, text, reached, error: turn.error ? (turn.error.code ?? 'error') : null, intent: turn.answer?.intent ?? null,
     eventOutcome: routeEvent?.outcome ?? null, eventState: routeEvent?.state ?? null, eventCount: routeEvent?.count ?? null,
@@ -237,6 +272,22 @@ async function measure(sid, variant, tier) {
       result.reasonsOk = JSON.stringify(result.engineReasons) === JSON.stringify(result.keyReasons);
     }
   }
+  const updated = tier === 'B' ? UPDATED_ANSWERS[sid] : undefined;
+  if (updated && port.loads.length > 0) {
+    const idOf = coverId => holdingId(row, row.covers.find(cover => cover.id === coverId));
+    const said = turn.answer?.answer ?? '';
+    const wordsOk = updated.says.every(part => said.includes(part)) && !updated.never.test(said);
+    if (updated.needs) {
+      const [key, coverId] = updated.needs.split('@');
+      result.routeOk = wordsOk && JSON.stringify(result.missing) === JSON.stringify([`${key}@${idOf(coverId)}`]);
+      result.reasonsOk = result.routeOk;
+    } else {
+      const runnerUp = updated.runnerUp === undefined ? row.expected.runnerUp : updated.runnerUp;
+      result.routeOk = wordsOk && sameRoute(result.engineRoute, updated.route, idOf) && sameRoute(result.engineRunnerUp, runnerUp, idOf);
+      result.reasonsOk = JSON.stringify(result.engineReasons) === JSON.stringify(updated.reasons);
+    }
+    if (!wordsOk) result.said = said;
+  }
   if (reached === false) { result.routeOk = false; result.reasonsOk = false; }
   resultCache.set(id, result);
   return result;
@@ -263,7 +314,7 @@ for (const row of SCENARIOS) {
       test(`${id}: reaches the claim-route card and routes like the key`, KNOWN_GAPS[id] ? { todo: KNOWN_GAPS[id] } : {}, async () => {
         const result = await measure(row.id, variant, tier);
         assert.equal(result.reached, true, `not reached (${result.attribution}): ${result.text}`);
-        assert.equal(result.routeOk, true, `route differs from the key: ${JSON.stringify({ key: result.keyRoute, runnerUp: result.keyRunnerUp, engine: result.engineRoute, event: result.eventState, loaded: result.loadedKind, missing: result.missing })}`);
+        assert.equal(result.routeOk, true, `route differs from the key: ${JSON.stringify({ key: result.keyRoute, runnerUp: result.keyRunnerUp, engine: result.engineRoute, event: result.eventState, loaded: result.loadedKind, missing: result.missing, said: result.said })}`);
         assert.equal(result.reasonsOk, true, `reasons differ from the key: ${JSON.stringify({ key: result.keyReasons, engine: result.engineReasons, eventCount: result.eventCount })}`);
       });
     }
