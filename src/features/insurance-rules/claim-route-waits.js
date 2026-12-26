@@ -25,6 +25,52 @@ const ZERO_ROW = Object.freeze({
   waiting_maternity: zeroRow('maternity\\s+waiting\\s+period|waiting\\s+period\\s+for\\s+maternity'),
 });
 
+// WHY whole-row shapes: any extra word ("waived for employees", "36 months*") may shorten or lift the wait, so a row with one proves no running wait.
+const ONES = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 });
+const TENS = Object.freeze({ twenty: 20, thirty: 30, forty: 40 });
+const NUMBER_WORDS = `(?:${Object.keys(TENS).join('|')})(?:[ -](?:six|eight|four))?|${Object.keys(ONES).join('|')}`;
+const LENGTH = `(\\d+)(?:[ -]?| ?\\((${NUMBER_WORDS})\\) ?)(day|month|mth|year|yr)s?`;
+const LENGTHS = `${LENGTH}(?: ?\\(${LENGTH}\\))?`;
+const CODE = '(?:code[ -]*)?excl[ -]*0?1';
+const CODED = `(?:\\(${CODE}\\)|${CODE})`;
+const SEPARATOR = '(?: ?[:=|\\-–—] ?| (?:is|of) | )';
+const WAIT_NAME = 'wait(?:ing)?(?: period)?';
+const TAIL = '(?: of continuous coverage)?(?: (?:from|since|after) (?:the )?(?:date of )?(?:first )?(?:policy )?(?:inception|commencement|start)(?: date)?'
+  + `(?: of (?:the )?(?:first )?policy(?: with (?:us|(?:the )?(?:insurer|company)))?)?)?(?: ?\\(${CODE}\\)| ${CODE})? ?\\.?`;
+// `bare`: the subject and a length with no wait word. "Maternity cover: 36 months" can be how long the cover lasts, so only pre-existing has it.
+const plainRows = (subject, { bare }) => [
+  `(?:${subject} ${WAIT_NAME}|${WAIT_NAME} (?:(?:for|of) )?(?:\\(${subject}\\)|${subject})${bare ? `|${subject}` : ''})${SEPARATOR}(?:${CODED}${SEPARATOR})?${LENGTHS}${TAIL}`,
+  `${subject}${SEPARATOR}waiting period(?: of | ?: ?| )${LENGTHS}${TAIL}`,
+  `${subject}${SEPARATOR}${LENGTHS} waiting period${TAIL}`,
+  `${LENGTHS} waiting period (?:for|of) ${subject}${TAIL}`,
+  `waiting period ?[:\\-–—] ?${subject}${SEPARATOR}${LENGTHS}${TAIL}`,
+  `${subject} (?:are|is) (?:covered|payable) (?:only )?after (?:a waiting period of )?${LENGTHS}${TAIL}`,
+  `(?:claims for |expenses related to (?:(?:the )?treatment of )?(?:(?:a|any) )?)?${subject}(?: declared in the proposal(?: form)?)?(?: and (?:its|their) direct complications)? (?:are|is|shall be) (?:excluded|not payable|not covered) until (?:the expiry of )?${LENGTHS} of continuous coverage(?: (?:have|has) elapsed)?${TAIL}`,
+].map((shape) => new RegExp(`^${shape}$`, 'iu'));
+const PLAIN_ROWS = Object.freeze({
+  waiting_ped: plainRows('(?:pre[ -]existing (?:(?:disease|condition)(?:s|\\(s\\))?|illness(?:es)?|ailments?)(?: ?\\(ped\\))?|ped)', { bare: true }),
+  waiting_maternity: plainRows('maternity(?: (?:benefits?|expenses|cover))?', { bare: false }),
+});
+const wordValue = (words) => words.toLowerCase().split(/[ -]/).reduce((sum, word) => sum + (ONES[word] ?? TENS[word]), 0);
+function printedDays(amount, unit) {
+  if (unit === 'day') return amount;
+  if (unit === 'year' || unit === 'yr') return amount * 365;
+  return amount % 12 === 0 ? (amount / 12) * 365 : amount * 30;
+}
+
+/** Does the whole printed row say only that this wait lasts `days`? Other wait keys are not judged here and pass. */
+export function plainWaitRow({ factKey, days, quote }) {
+  const shapes = PLAIN_ROWS[factKey];
+  if (!shapes) return true;
+  const row = String(quote ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const match = shapes.map((shape) => shape.exec(row)).find(Boolean);
+  if (!match) return false;
+  const [, amount, words, unit, amountAgain, wordsAgain, unitAgain] = match;
+  // A number in words that differs from its figure proves neither.
+  return [[amount, words, unit], [amountAgain, wordsAgain, unitAgain]].filter(([value]) => value !== undefined)
+    .every(([value, inWords, name]) => (inWords === undefined || wordValue(inWords) === Number(value)) && printedDays(Number(value), name.toLowerCase()) === days);
+}
+
 // The last day a wait can end on. A row stored without a trusted printed unit takes the unit of its quote; with neither, days and calendar months are
 // both possible, so the later one is used and no date is shown.
 function endOf(start, value, quote) {
@@ -67,18 +113,62 @@ const normal = (message) => String(message ?? '').normalize('NFKC').toLowerCase(
 const words = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.join('|')})(?:['’]?s['’]?)?(?![\\p{L}\\p{N}])`, 'giu');
 const ADDRESSED = words(ADDRESS_WORDS.flatMap((item) => item.words));
 // "Child delivery" is the treatment. A possessive left over after the known words is a person the household does not know.
-const ANY_PERSON = new RegExp(`${words([FAMILY_RELATION_WORDS, 'parent', 'child(?!\\s+(?:birth|delivery))', 'children', 'kid', 'grand\\p{L}+', 'uncle', 'aunt', 'nephew', 'niece', 'cousin', 'friend', 'nani', 'nana', 'dadi', 'dada']).source}|\\p{L}['’]s(?!\\p{L})`, 'iu');
+const PERSON_WORDS = [FAMILY_RELATION_WORDS, 'parent', 'child(?!\\s+(?:birth|delivery))', 'children', 'kid', 'grand\\p{L}+', 'uncle', 'aunt', 'nephew', 'niece', 'cousin', 'friend', 'nani', 'nana', 'dadi', 'dada'];
+const ANY_PERSON = new RegExp(`${words(PERSON_WORDS).source}|\\p{L}['’]s(?!\\p{L})`, 'iu');
+// One person's relative ("wife's mother", "wife ki mother", "mother of my wife") is a third person, not the two words' own members.
+const PERSON = `(?:${PERSON_WORDS.join('|')})`;
+const CHAINED_PEOPLE = new RegExp(`(?<![\\p{L}\\p{N}])${PERSON}(?:(?:['’]s|s['’]?)|(?:['’]?s['’]?)?\\s+(?:ki|ka|ke|of(?:\\s+my)?))\\s+(?:own\\s+)?${PERSON}(?![\\p{L}\\p{N}])`, 'iu');
+/** The message chains one person word onto another. */
+export const chainsPeople = (message) => CHAINED_PEOPLE.test(normal(message));
+
+// "Spouse" is not linked to a member by the resolver. "My spouse's parents" are the in-laws, so "spouse" stays there.
+export const SPOUSE_WORD = /(?<![\p{L}\p{N}])spouse(?!(?:['’]?s['’]?)?\s+parents?(?![\p{L}\p{N}]))(?:['’]?s['’]?)?(?![\p{L}\p{N}])/giu;
+
+// The word the chat service writes where an in-law or "other" member was asked for by name. No flag "g": one name accounts for one word.
+// The tail of "brother-in-law" or "brother in-law" is someone else, not the stand-in.
+const NAME_STAND_IN = {
+  in_law: /(?<![\p{L}\p{N}-]|(?:mother|father|son|daughter|brother|sister)[\s-]*)in-law(?:['’]s|s['’])?(?![\p{L}\p{N}-])/iu,
+  other: /(?<![\p{L}\p{N}-])relative(?:['’]s|s['’])?(?![\p{L}\p{N}-])/iu,
+};
+
+/** The message without the words that stand for this member. */
+function withoutMemberWords(text, member, hits) {
+  const stoodIn = Object.hasOwn(NAME_STAND_IN, member.relation) && hits.some((hit) => hit?.memberId === member.id && hit.matchedBy !== 'relation_word');
+  // Asked by name, an in-law's relation words ("brother-in-law") are a second person, so only the stand-in is taken out.
+  const relationWords = stoodIn ? [] : RELATION_WORDS.filter((item) => item.relation === member.relation).flatMap((item) => item.words);
+  const own = [...relationWords, ...(member.names ?? []).flatMap((name) => [name, name.split(/\s+/)[0]]).filter(Boolean).map((name) => name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '.'))];
+  let rest = own.length > 0 ? text.replace(words(own), ' ') : text;
+  if (stoodIn) rest = rest.replace(NAME_STAND_IN[member.relation], ' ');
+  return member.relation === 'spouse' ? rest.replace(SPOUSE_WORD, ' ') : rest;
+}
+
+const namesAnyPerson = (text) => ANY_PERSON.test(text.replace(ADDRESSED, ' '));
 
 /** Who the question is about: 'nobody' named, exactly 'one' person matched to the member `patientId`, or 'unclear' (several, or not matched). */
 function personAsked({ patientId, resolved, members, message, selfNamed }) {
   const hits = resolved?.hits ?? [];
   const member = members.find((item) => item.id === patientId);
+  // One person's relative is someone else, even when both words are a member's own ("mother's mother").
+  if (chainsPeople(message)) return 'unclear';
   // The words of the matched member are taken out; any person word that is left names someone else.
-  const own = !member ? [] : [...RELATION_WORDS.filter((item) => item.relation === member.relation).flatMap((item) => item.words), ...(member.names ?? []).flatMap((name) => [name, name.split(/\s+/)[0]]).filter(Boolean).map((name) => name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '.'))];
-  const rest = (own.length > 0 ? normal(message).replace(words(own), ' ') : normal(message)).replace(ADDRESSED, ' ');
-  if (ANY_PERSON.test(rest)) return 'unclear';
+  if (namesAnyPerson(member ? withoutMemberWords(normal(message), member, hits) : normal(message))) return 'unclear';
   if (hits.length === 0 && !selfNamed) return 'nobody';
   return member && (!selfNamed || member.relation === 'self') ? 'one' : 'unclear';
+}
+
+// "What's", "the doctor's", "today's": a possessive or contraction that names no patient.
+const NOT_A_PATIENT = /(?<![\p{L}\p{N}])(?:what|it|that|there|here|who|where|how|let|today|tomorrow|insurer|company|hospital|doctor|surgeon|policy|employer)['’]s(?!\p{L})/giu;
+/** The question is about a person who is not matched to one household member. */
+export const namesSomeoneElse = ({ message, ...asked }) => personAsked({ ...asked, message: normal(message).replace(NOT_A_PATIENT, ' ') }) === 'unclear';
+
+/** Several members are asked about: a person word is still left after the words of every one of them are taken out. */
+export function namesSomeoneBeside({ memberIds, members, resolved, message }) {
+  const hits = resolved?.hits ?? [];
+  // In-laws go first: "mother" would otherwise be cut out of "mother-in-law" and leave "in-law" behind as another person.
+  const asked = members.filter((member) => memberIds.includes(member.id)).sort((a, b) => Number(b.relation === 'in_law') - Number(a.relation === 'in_law'));
+  const rest = asked
+    .reduce((text, member) => withoutMemberWords(text, member, hits), normal(message).replace(NOT_A_PATIENT, ' '));
+  return namesAnyPerson(rest);
 }
 
 // Words that say how or where a person is treated, not for what.
