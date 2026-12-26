@@ -237,7 +237,7 @@ function patientIdOf({ resolved, members, message }) {
   const unresolvedHit = hits.some((hit) => hit?.memberId == null) || resolved?.ambiguous === true;
   if (ids.length === 1 && !unresolvedHit) return members.some((m) => m.id === ids[0]) ? ids[0] : null;
   // The only member is not the patient when the question names the asker and that member is somebody else.
-  if (hits.length === 0 && members.length === 1 && (members[0].relation === 'self' || !SELF_TOO.test(String(message ?? '')))) return members[0].id;
+  if (hits.length === 0 && members.length === 1 && (members[0].relation === 'self' || ![SELF_TOO, SELF_PATIENT].some((asker) => asker.test(String(message ?? ''))))) return members[0].id;
   if (hits.length === 0 && resolved?.ambiguous !== true && SELF_PATIENT.test(String(message ?? '')) && !OTHER_PERSON.test(String(message ?? ''))) {
     const selves = members.filter((m) => m.relation === 'self');
     if (selves.length === 1) return selves[0].id;
