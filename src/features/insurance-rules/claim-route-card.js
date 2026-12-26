@@ -135,6 +135,11 @@ export const OPEN_WAIT_ROUTE_LINES = Object.freeze({
   left_out_undated: '{L} may also pay if the patient has been on it since it began; I could not see the joining date.',
   // The line above where the claimed cover leaves part of the bill: the family's share is never stated without this condition. {R} from SHORTFALL_PARTS.
   shortfall_undated: '{L} may pay {R} if the patient has been on it since it began{S}; I could not see the joining date, so check that before you pay it yourself.',
+  // The patient is not shown to be on {L}, nor shown not to be.
+  left_out_unconfirmed: 'I could not confirm that the patient is on {L}, so check with the insurer before you count on it.',
+  left_out_unconfirmed_wait: 'I could not confirm that the patient is on {L}, or that its waiting period is over for this treatment, so check with the insurer before you count on it.',
+  shortfall_unconfirmed: '{L} may pay {R} if the patient is on it; I could not confirm that, so check that before you pay it yourself.',
+  also_unconfirmed: 'I could not confirm that the patient is on {L}.',
   // The policy's wait is over counted from its start, and no joining date was read. {V} is the start date, shown only beside its printed row.
   joining: 'Start with {L} if the patient has been on it since it began: the {W}, {P}, is then over. I could not see the joining date, so check that first.',
   joining_dated: 'Start with {L} if the patient has been on it since it began on {V}: the {W}, {P}, is then over. I could not see the joining date, so check that first.',
@@ -241,16 +246,18 @@ function moneyLine(showValues, opener) {
   return phrases.length ? { text: `${opener}${phrases.join('; ')}.`, templateIds } : null;
 }
 
+const leftOutLine = (item) => (item.unconfirmed ? (item.waitsOpen ? 'left_out_unconfirmed_wait' : 'left_out_unconfirmed') : item.undated ? 'left_out_undated' : 'left_out');
 const leftOutId = (index) => (index === 0 ? 'left_out' : `left_out_${index + 1}`);
 
 // The unpaid part of the bill beside one cover that is not shown to pay. `sourced` false: the card has no printed row for an amount, so it names none.
-function shortfallLine({ holdingId, undated, could }, unpaidInr, labels, sourced) {
-  // Only a policy whose read waits are all over from its own start is said to pay a part, with that condition.
-  if (!undated) return { text: upperFirst(OPEN_WAIT_ROUTE_LINES.left_out.replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))), refs: [], values: [] };
+function shortfallLine(item, unpaidInr, labels, sourced) {
+  const { holdingId, undated, unconfirmed, waitsOpen, could } = item;
+  // Only a policy whose read waits are all over, from its own start or for a patient not confirmed on it, is said to pay a part, with that condition.
+  if (!undated && !(unconfirmed && !waitsOpen)) return { text: upperFirst(OPEN_WAIT_ROUTE_LINES[leftOutLine(item)].replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))), refs: [], values: [] };
   const upTo = could.sumRef !== null && could.paysInr < unpaidInr;
   const part = !sourced ? 'unsourced' : could.paysInr === null ? 'unclear' : could.paysInr >= unpaidInr ? 'all' : upTo ? 'up_to' : 'part';
-  const since = sourced ? could.since : null;
-  const text = OPEN_WAIT_ROUTE_LINES.shortfall_undated.replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))
+  const since = sourced && !unconfirmed ? could.since : null;
+  const text = OPEN_WAIT_ROUTE_LINES[unconfirmed ? 'shortfall_unconfirmed' : 'shortfall_undated'].replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))
     .replace('{R}', SHORTFALL_PARTS[part]).replace('{V}', rupees(unpaidInr)).replace('{P}', rupees(could.paysInr ?? 0)).replace('{S}', since ? ` on ${longDate(since)}` : '');
   return {
     text: upperFirst(text),
@@ -290,10 +297,10 @@ function ruleResultOf(result, caps = [], routed = result, shortfallValues = []) 
  * @returns {{lines:{id:string,text:string,templateIds:string[]}[], ruleResult:object, wording:object[], codeRuleId:'claim_route', memberIds:string[]}}
  */
 export function buildClaimRouteCard({ result: routed, labels, wording: entries = [], exclusionsRead = false, hospital = null }) {
-  // Markers from claim-route-inputs.js: a cover left out because its wait is open, and a running wait whose end date is not sure.
+  // Markers from claim-route-inputs.js: a cover left out because its wait is open, a running wait whose end date is not sure, and a group cover's zero wait with no printed row.
   const leftOut = entries.filter((item) => item.leftOut);
   const groupNoWait = entries.find((item) => item.groupNoWait) ?? null;
-  const wording = entries.filter((item) => !item.leftOut && !item.waitEndUnsure && !item.groupNoWait);
+  const wording = entries.filter((item) => !item.leftOut && !item.waitEndUnsure && !item.groupNoWait && !item.zeroUnprinted);
   const { waitEndsOn, copayInr, ...otherValues } = routed.showValues;
   // Part of the bill is left and a left-out cover may pay it, so no amount is called the family's own share.
   const short = leftOut.length > 0 && routed.route.coverIds.length > 0 && otherValues.outOfPocketInr > 0;
@@ -344,7 +351,8 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   const shownWording = [...citedWording, ...shownCaps.filter((item) => item.ref !== null).map(({ cap: _cap, ...item }) => item)];
   lines.push(...unread);
   const unsettled = leftOut.some((item) => item.unsettled);
-  const sentences = reasons.filter((reason) => !(unsettled && reason.code.startsWith('PRIORITY_')) && (!amountUnknown || !AMOUNT_REASONS.includes(reason.code))).map((reason) => {
+  const noWaitUnprinted = (reason) => reason.code === 'GROUP_FIRST_DAY_ONE' && entries.some((item) => item.zeroUnprinted && item.holdingId === coverOfReason(reason));
+  const sentences = reasons.filter((reason) => !noWaitUnprinted(reason) && !(unsettled && reason.code.startsWith('PRIORITY_')) && (!amountUnknown || !AMOUNT_REASONS.includes(reason.code))).map((reason) => {
     const template = REASON_SENTENCES[reason.code];
     if (!template) return null;
     // The only policy keeps its present wording: with no printed row about leaving the job, its cover is not named.
@@ -364,7 +372,7 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
     const other = routeLine(runnerUp, labels);
     if (other) lines.push({ id: 'other_option', text: `Other option: ${lowerFirst(other)}`, templateIds: [`other_option.${runnerUp.kind}`] });
   }
-  if (!short) leftOut.forEach((item, index) => lines.push({ id: leftOutId(index), text: upperFirst(OPEN_WAIT_ROUTE_LINES[item.undated ? 'left_out_undated' : 'left_out'].replace('{L}', labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL))), templateIds: ['left_out'] }));
+  if (!short) leftOut.forEach((item, index) => lines.push({ id: leftOutId(index), text: upperFirst(OPEN_WAIT_ROUTE_LINES[leftOutLine(item)].replace('{L}', labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL))), templateIds: ['left_out'] }));
   if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED, templateIds: ['exclusions_not_checked'] });
   lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE, templateIds: ['final_decision'] });
 
@@ -438,6 +446,7 @@ function buildOpenWaitCard({ item, labels }) {
   if (joining) waitLines.splice(1);
   if (item.disputed) waitLines.push({ id: 'wait_disputed', text: OPEN_WAIT_ROUTE_LINES.disputed, templateIds: ['single_cover.wait_disputed'] });
   if (item.alsoOpen?.length > 0) waitLines.push({ id: 'wait_also_open', text: OPEN_WAIT_ROUTE_LINES.also_open.replace('{L}', item.alsoOpen.map((id) => labelOf(labels, id, UNKNOWN_COVER_LABEL)).join(' and ')), templateIds: ['single_cover.wait_also_open'] });
+  if (item.unconfirmedOn?.length > 0) waitLines.push({ id: 'wait_also_unconfirmed', text: OPEN_WAIT_ROUTE_LINES.also_unconfirmed.replace('{L}', item.unconfirmedOn.map((id) => labelOf(labels, id, UNKNOWN_COVER_LABEL)).join(' and ')), templateIds: ['single_cover.wait_also_unconfirmed'] });
   // Policies whose own printed member list does not hold the patient.
   (item.notListedOn ?? []).forEach((id, index) => waitLines.push({ id: index === 0 ? 'not_on_cover' : `not_on_cover_${index + 1}`, text: upperFirst(REASON_SENTENCES.MEMBER_NOT_COVERED.replace('{X}', labelOf(labels, id, UNKNOWN_COVER_LABEL))), templateIds: ['reason.MEMBER_NOT_COVERED'] }));
   const caps = item.caps.map((entry) => ({

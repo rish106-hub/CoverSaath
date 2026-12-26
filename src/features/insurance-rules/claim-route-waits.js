@@ -25,6 +25,47 @@ const ZERO_ROW = Object.freeze({
   waiting_maternity: zeroRow('maternity\\s+waiting\\s+period|waiting\\s+period\\s+for\\s+maternity'),
 });
 
+// WHY whole-row shapes: any extra word ("waived for employees", "36 months*") may shorten or lift the wait, so a row with one proves no running wait.
+const ONES = Object.freeze({ one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 });
+const TENS = Object.freeze({ twenty: 20, thirty: 30, forty: 40 });
+const NUMBER_WORDS = `(?:${Object.keys(TENS).join('|')})(?:[ -](?:six|eight|four))?|${Object.keys(ONES).join('|')}`;
+const LENGTH = `(\\d+)(?:[ -]?| ?\\((${NUMBER_WORDS})\\) ?)(day|month|year)s?`;
+const LENGTHS = `${LENGTH}(?: ?\\(${LENGTH}\\))?`;
+const CODE = '(?:code[ -]*)?excl[ -]*0?1';
+const CODED = `(?:\\(${CODE}\\)|${CODE})`;
+const SEPARATOR = '(?: ?[:=|\\-–—] ?| (?:is|of) | )';
+const WAIT_NAME = 'wait(?:ing)?(?: period)?';
+const TAIL = '(?: of continuous coverage)?(?: (?:from|since|after) (?:the )?(?:date of )?(?:first )?(?:policy )?(?:inception|commencement|start)(?: date)?'
+  + `(?: of (?:the )?(?:first )?policy(?: with (?:us|(?:the )?(?:insurer|company)))?)?)?(?: ?\\(${CODE}\\)| ${CODE})? ?\\.?`;
+const plainRows = (subject) => [
+  `(?:${subject} ${WAIT_NAME}|${WAIT_NAME} (?:(?:for|of) )?(?:\\(${subject}\\)|${subject})|${subject})${SEPARATOR}(?:${CODED}${SEPARATOR})?${LENGTHS}${TAIL}`,
+  `${subject} (?:are|is) (?:covered|payable) (?:only )?after (?:a waiting period of )?${LENGTHS}${TAIL}`,
+  `(?:claims for |expenses related to (?:(?:the )?treatment of )?(?:(?:a|any) )?)?${subject}(?: declared in the proposal(?: form)?)?(?: and (?:its|their) direct complications)? (?:are|is|shall be) (?:excluded|not payable|not covered) until (?:the expiry of )?${LENGTHS} of continuous coverage(?: (?:have|has) elapsed)?${TAIL}`,
+].map((shape) => new RegExp(`^${shape}$`, 'iu'));
+const PLAIN_ROWS = Object.freeze({
+  waiting_ped: plainRows('(?:pre[ -]existing (?:diseases?|conditions?|illness(?:es)?|ailments?)(?: ?\\(ped\\))?|ped)'),
+  waiting_maternity: plainRows('maternity(?: (?:benefits?|expenses|cover))?'),
+});
+const wordValue = (words) => words.toLowerCase().split(/[ -]/).reduce((sum, word) => sum + (ONES[word] ?? TENS[word]), 0);
+function printedDays(amount, unit) {
+  if (unit === 'day') return amount;
+  if (unit === 'year') return amount * 365;
+  return amount % 12 === 0 ? (amount / 12) * 365 : amount * 30;
+}
+
+/** Does the whole printed row say only that this wait lasts `days`? Other wait keys are not judged here and pass. */
+export function plainWaitRow({ factKey, days, quote }) {
+  const shapes = PLAIN_ROWS[factKey];
+  if (!shapes) return true;
+  const row = String(quote ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+  const match = shapes.map((shape) => shape.exec(row)).find(Boolean);
+  if (!match) return false;
+  const [, amount, words, unit, amountAgain, wordsAgain, unitAgain] = match;
+  // A number in words that differs from its figure proves neither.
+  return [[amount, words, unit], [amountAgain, wordsAgain, unitAgain]].filter(([value]) => value !== undefined)
+    .every(([value, inWords, name]) => (inWords === undefined || wordValue(inWords) === Number(value)) && printedDays(Number(value), name.toLowerCase()) === days);
+}
+
 // The last day a wait can end on. A row stored without a trusted printed unit takes the unit of its quote; with neither, days and calendar months are
 // both possible, so the later one is used and no date is shown.
 function endOf(start, value, quote) {
@@ -80,6 +121,11 @@ function personAsked({ patientId, resolved, members, message, selfNamed }) {
   if (hits.length === 0 && !selfNamed) return 'nobody';
   return member && (!selfNamed || member.relation === 'self') ? 'one' : 'unclear';
 }
+
+// "What's", "the doctor's", "today's": a possessive or contraction that names no patient.
+const NOT_A_PATIENT = /(?<![\p{L}\p{N}])(?:what|it|that|there|here|who|where|how|let|today|tomorrow|insurer|company|hospital|doctor|surgeon|policy|employer)['’]s(?!\p{L})/giu;
+/** The question is about a person who is not matched to one household member. */
+export const namesSomeoneElse = ({ message, ...asked }) => personAsked({ ...asked, message: normal(message).replace(NOT_A_PATIENT, ' ') }) === 'unclear';
 
 // Words that say how or where a person is treated, not for what.
 const CARE_WORD = /^(?:surgery|operation|procedure|admi\w*|hospitali\w*|room|accident)$/;

@@ -10,7 +10,7 @@ import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES, payoutOn, routeClaim, waitBlock } from './claim-route.js';
 import { termKeyFor } from '../../contracts/policy-terms.js';
 import { asksAboutIcu, readCaps } from './claim-route-caps.js';
-import { OPEN_WAIT_KEY, firstUnproven } from './claim-route-waits.js';
+import { OPEN_WAIT_KEY, firstUnproven, namesSomeoneElse, plainWaitRow } from './claim-route-waits.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
@@ -462,11 +462,15 @@ export function buildClaimRouteScenario({
   // A choice of the owner that rests on no document row has only its own id as source.
   const waitSource = (fact) => (fact?.sourceTier === 'user_declaration' && (fact.sourceIds?.length ?? 0) < 2 ? 'stated' : fact?.sourceTier === 'ida_wording' ? 'wording' : 'schedule');
 
+  const selfNamed = SELF_PATIENT.test(String(message ?? '')) || (resolved?.hits?.length > 0 && SELF_TOO.test(String(message ?? '')));
+
   // The waits of one policy that were read and are not shown to be over, as one item for the needs-answers card. For the only policy on file it comes
   // before every question and before the engine: the engine counts from the policy's start, never from the member's own date.
   // `patientSince` (two or more policies): the date the patient's rows are checked with, null for "no date"; people with no date take the policy's.
-  function coverWaits(holdingId, { policyStart = null, patientSince = null } = {}) {
+  // `notBefore` (one policy): no person's date counts as earlier than this one.
+  function coverWaits(holdingId, { policyStart = null, patientSince = null, notBefore = null } = {}) {
     const several = policyStart !== null;
+    const clamped = (row) => (notBefore !== null && row.insuredSince != null && row.insuredSince < notBefore ? { ...row, insuredSince: notBefore } : row);
     const onHolding = (entry, key) => entry?.factKey === key && (entry.holdingId == null || entry.holdingId === holdingId);
     const quotesOf = (fact) => (fact.quote !== undefined ? [fact.quote] : (fact.sourceIds ?? []).map((id) => places?.get?.(id)?.quote)).filter((quote) => typeof quote === 'string');
     const found = ['waiting_ped', 'waiting_maternity', 'waiting_specific', 'waiting_initial'].map((factKey) => ({
@@ -482,13 +486,18 @@ export function buildClaimRouteScenario({
     }
     // With more than one policy, a zero stored with no printed row is taken as the engine takes it: no wait.
     const nil = (wait) => !wait.conflicted && wait.readings.every((fact) => fact.value?.days === 0 && ((several && quotesOf(fact).length === 0) || quotesOf(fact).map((quote) => quote.normalize('NFKC').replace(/\s+/g, ' ').trim()).some((quote) => NIL_ROW.test(quote) || (several && WAIVED_ROW.test(quote)))));
+    // WHY: words beside the length may shorten or lift the wait, so only a plain row gives a firm "still running" or, beside another policy, an end date.
+    const plain = (factKey) => found.filter((wait) => wait.factKey === factKey).every(({ readings }) => readings.every((fact) => {
+      const quotes = quotesOf(fact);
+      return quotes.length === 0 ? fact.sourceTier === 'user_declaration' : quotes.every((quote) => plainWaitRow({ factKey, days: fact.value?.days, quote }));
+    }));
     // A wait that was not read, or reads "Nil", is still asked about first; a printed length the engine cannot turn into months is a read wait.
     const readLength = (factKey) => { const { fact, usable } = read(holdingId, factKey); return usable && fact.value.days > 0; };
     if (missing.some(({ key }) => (key === 'doc_ped_wait' && !readLength('waiting_ped')) || (key === 'doc_maternity_wait' && !readLength('waiting_maternity')))) return null;
     const open = firstUnproven({
       patientId, resolved, members, categories, message, today, unread: waitsUnread,
-      rows: rowsOf(memberRows, holdingId).map((row) => (!several ? row : { ...row, insuredSince: row.memberId === patientId ? patientSince : row.insuredSince ?? policyStart })),
-      selfNamed: SELF_PATIENT.test(String(message ?? '')) || (resolved?.hits?.length > 0 && SELF_TOO.test(String(message ?? ''))),
+      rows: rowsOf(memberRows, holdingId).map((row) => (!several ? clamped(row) : { ...row, insuredSince: row.memberId === patientId ? patientSince : row.insuredSince ?? policyStart })),
+      selfNamed,
       waits: found.map((wait) => ({ ...wait, nil: nil(wait) })), asked: categories.flatMap((name) => treatmentWordsInQuestion(message, name)),
       // The engine also counts a condition of this treatment that another policy lists, so the guard is told about it too.
       declarations: [...(Array.isArray(declarations) ? declarations : []).filter((item) => CONDITION_DECLARATION_KINDS.includes(item?.kind)), ...(several && patientConditions.length > 0 ? [{ memberId: patientId, label: category }] : [])],
@@ -502,14 +511,23 @@ export function buildClaimRouteScenario({
         // An owner's choice is the first source and has no printed row, so the row it confirms is used when it prints the same length.
         const place = fact?.quote !== undefined ? fact : (fact?.sourceIds ?? []).map((id) => places?.get?.(id)).find((item, at) => item?.quote && (at === 0 || quoteHoldsValue('duration', fact.value, item.quote)));
         const quote = typeof place?.quote === 'string' ? place.quote.trim() : '';
+        const end = !['waiting_ped', 'waiting_maternity'].includes(factKey) || plain(factKey) ? endsOn : null;
         return {
           factKey, source: waitSource(fact), unlisted,
           // A date is shown only next to its printed row: without that source the answer guard drops the card.
-          endsOn: quote ? endsOn : null, exact: endsOn !== null,
+          endsOn: quote ? (several ? end : endsOn) : null, exact: end !== null,
           quote: quote ? { ref: `${holdingId}.wait${index + 1}`, documentId: place.documentId ?? null, page: place.page ?? null, text: quote.slice(0, TERM_TEXT_MAX), tier: fact.sourceTier ?? 'own_pdf', holdingId } : null,
         };
       }),
     };
+  }
+
+  // The only policy, where the patient's own date shows every wait over: the item to ask about when the policy's later start does not show it too.
+  function disputedItem() {
+    const { coverStart } = covers[0];
+    const item = coverStart === null ? null : coverWaits(onlyId, { notBefore: coverStart });
+    if (item?.key !== OPEN_WAIT_KEY) return item;
+    return { ...item, disputed: true, waits: item.waits.map((wait) => ({ ...wait, endsOn: null })) };
   }
 
   const order = (key) => MISSING_KEYS.indexOf(key);
@@ -536,6 +554,11 @@ export function buildClaimRouteScenario({
       // cover-comparison questions (kind, cashless, bill) stay noise with one cover.
       const waits = ordered.filter((item) => item.key === 'doc_ped_wait' || item.key === 'doc_maternity_wait');
       if (waits.length > 0) return { kind: 'needs_answers', missing: waits, labels };
+      const named = [...new Set((resolved?.hits ?? []).map((hit) => hit?.memberId ?? null))];
+      const allOnCover = named.length > 1 && resolved.ambiguous !== true && named.every((id) => covers[0].memberIds.includes(id));
+      if (patientId === null && !allOnCover && namesSomeoneElse({ patientId, resolved, members, message, selfNamed })) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
+      const disputed = disputedItem();
+      if (disputed) return { kind: 'needs_answers', missing: [disputed], labels };
       return { kind: 'single_cover', holdingId: soleHoldingId, labels };
     }
     return { kind: 'needs_answers', missing: ordered, labels };
@@ -608,43 +631,52 @@ export function buildClaimRouteScenario({
     return { iso: quote ? cover.coverStart : null, quote: quote ? { ref: `${cover.id}.start`, documentId: place.documentId ?? null, page: place.page ?? null, text: quote.slice(0, TERM_TEXT_MAX), tier: fact.sourceTier ?? 'own_pdf', holdingId: cover.id } : null };
   }
 
-  // The only policy keeps its answer, but for one case: the engine counts a running wait from the policy's start while every date printed for the patient is
-  // earlier and shows it over.
+  const waitOver = (cover) => ({ ...cover, pedWaitMonths: 0, waits: [] });
+
+  // The only policy keeps its answer, but for one case: the patient's own date shows a wait over and the policy's later start does not.
   if (only) {
     const [cover] = covers;
-    const known = patientRows(cover.id).map((row) => row.insuredSince ?? null);
-    const block = known.length > 0 && known.every((date) => date !== null && date < cover.coverStart) ? blockedFrom(cover, cover.coverStart) : null;
-    const pays = block && routeClaim(scenarioOf([{ ...cover, pedWaitMonths: 0, waits: [] }]), { asOf: today }).route.coverIds.length > 0;
-    if (pays && !blockedFrom(cover, [...known].sort().at(-1))) return { kind: 'needs_answers', missing: [disputedWait(cover.id, factKeyOf(block))], labels };
+    const item = disputedItem();
+    if (item) {
+      const { route, runnerUp } = routeClaim(scenarioOf([waitOver(cover)]), { asOf: today });
+      if (route.coverIds.length > 0) return { kind: 'needs_answers', missing: [item], labels };
+      if (item.key === OPEN_WAIT_KEY && runnerUp?.coverIds.includes(cover.id)) {
+        // Paying yourself is first either way, so only the policy named as the other option carries the open wait.
+        const waitRows = item.waits.map((wait) => wait.quote).filter(Boolean);
+        wording.push(...waitRows, { ref: null, leftOut: true, unsettled: false, undated: false, cite: waitRows.map((row) => row.ref), holdingId: cover.id, could: { paysInr: null, sumRef: null, since: null, sinceRef: null } });
+        return { kind: 'scenario', scenario: scenarioOf([waitOver(cover)]), asOf: today, wording, labels, exclusionsRead: false };
+      }
+    }
     return { kind: 'scenario', scenario: scenarioOf(covers), asOf: today, wording, labels, exclusionsRead: false };
   }
 
-  // The guard finds nothing open by the patient's own date, so the item is built from the read wait itself.
-  function disputedWait(holdingId, factKey) {
-    const { fact } = read(holdingId, factKey);
-    const place = places?.get?.(fact?.sourceIds?.[0]);
-    const quote = typeof place?.quote === 'string' ? place.quote.trim() : '';
-    return {
-      key: OPEN_WAIT_KEY, coverId: holdingId, only, disputed: true, memberId: patientId, caps: wording.filter((item) => item.cap && item.holdingId === holdingId),
-      waits: [{
-        factKey, source: waitSource(fact), unlisted: false, endsOn: null, exact: false,
-        quote: quote ? { ref: `${holdingId}.wait1`, documentId: place.documentId ?? null, page: place.page ?? null, text: quote.slice(0, TERM_TEXT_MAX), tier: fact.sourceTier ?? 'own_pdf', holdingId } : null,
-      }],
-    };
+  // A policy that is not shown to hold the patient, nor shown not to, is tried as if it did and stays out of the firm answer like an open wait.
+  const withoutPatient = printedWithoutPatient();
+  function holdsOthersOnly(holdingId) {
+    const rows = rowsOf(memberRows, holdingId);
+    const own = rows.filter((row) => row.memberId === patientId);
+    if (own.length > 0 && own.every((row) => row.state === 'not_on_policy')) return true;
+    // A list the owner typed may be incomplete, so on its own it does not leave the patient out.
+    return rows.some((row) => row.source !== 'owner_added') && rows.every((row) => row.state === 'not_on_policy' || (row.memberId !== patientId && memberIds.includes(row.memberId)));
   }
-
-  const states = new Map(covers.filter((cover) => cover.memberIds.includes(patientId)).map((cover) => [cover.id, waitState(cover)]));
+  const unconfirmed = new Set(covers.filter((cover) => !cover.memberIds.includes(patientId) && !holdsOthersOnly(cover.id)).map((cover) => cover.id));
+  const joined = covers.map((cover) => (unconfirmed.has(cover.id) ? { ...cover, memberIds: [...cover.memberIds, patientId] } : cover));
+  function patientState(cover) {
+    const found = waitState(cover);
+    if (!unconfirmed.has(cover.id) || found.state === 'running') return found;
+    return { state: 'unconfirmed', item: found.item, waitsOpen: found.state !== 'clear' || (categories.includes('maternity') && cover.waits.length === 0) };
+  }
+  const states = new Map(joined.filter((cover) => cover.memberIds.includes(patientId)).map((cover) => [cover.id, patientState(cover)]));
   const ask = [...states.values()].find(({ state }) => state === 'ask');
   if (ask) return { kind: 'needs_answers', missing: [ask.item], labels };
   for (const [holdingId, { endUnsure }] of states) if (endUnsure) wording.push({ ref: null, waitEndUnsure: true, holdingId });
 
   const stateIs = (id, ...names) => names.includes(states.get(id)?.state);
-  const waitOver = (cover) => ({ ...cover, pedWaitMonths: 0, waits: [] });
   // A cover that pays nothing on this bill even with its waits over (a bill below a top-up's deductible) cannot change the answer. Its wait is taken as
   // over, so the reason given is the deductible and not a wait that was never shown to run.
   const canPay = (cover) => { const { route, runnerUp } = routeClaim(scenarioOf([waitOver(cover)]), { asOf: today }); return [route, runnerUp].some((item) => item?.coverIds.includes(cover.id)); };
-  const openIds = covers.filter((cover) => stateIs(cover.id, 'open', 'undated') && canPay(cover)).map((cover) => cover.id);
-  const base = covers.map((cover) => (stateIs(cover.id, 'open', 'undated') ? waitOver(cover) : cover));
+  const openIds = joined.filter((cover) => stateIs(cover.id, 'open', 'undated', 'unconfirmed') && canPay(cover)).map((cover) => cover.id);
+  const base = joined.map((cover) => (stateIs(cover.id, 'open', 'undated', 'unconfirmed') ? waitOver(cover) : cover));
   const settled = base.filter((cover) => !openIds.includes(cover.id));
   let routed = base;
   if (openIds.length > 0) {
@@ -654,10 +686,13 @@ export function buildClaimRouteScenario({
     const tried = [...openIds.map((id) => [id]), openIds].map(routeWith);
     const cash = [none, ...tried].every(({ route }) => route.kind === 'cash');
     if (none.route.coverIds.length === 0 && !cash) {
+      const unconfirmedOn = openIds.filter((id) => stateIs(id, 'unconfirmed'));
+      const waiting = openIds.filter((id) => !stateIs(id, 'unconfirmed'));
+      if (waiting.length === 0) return { kind: 'needs_answers', missing: unconfirmedOn.map((coverId) => ({ key: 'member_on_cover', coverId })), labels };
       // No cover is shown to pay. With only a joining date missing, a policy is named together with that condition; otherwise the wait is asked about.
       const byStart = routeWith(openIds.filter((id) => stateIs(id, 'undated'))).route.coverIds[0];
-      const lead = byStart ?? tried.at(-1).route.coverIds.find((id) => openIds.includes(id)) ?? openIds[0];
-      return { kind: 'needs_answers', missing: [{ ...states.get(lead).item, alsoOpen: openIds.filter((id) => id !== lead), notListedOn: printedWithoutPatient() }], labels };
+      const lead = byStart ?? routeWith(waiting).route.coverIds.find((id) => waiting.includes(id)) ?? waiting[0];
+      return { kind: 'needs_answers', missing: [{ ...states.get(lead).item, alsoOpen: waiting.filter((id) => id !== lead), unconfirmedOn, notListedOn: withoutPatient }], labels };
     }
     // The best cover that is shown to pay is named, or cash where it is first either way. Every open cover is named with its wait.
     const shown = ({ route, showValues: { waitEndsOn: _end, cashCostInr: _cash, cbKeptInr: _kept, cbAtRiskInr: _risk, ...amounts } }) => JSON.stringify([route.kind, route.coverIds, amounts]);
@@ -670,7 +705,9 @@ export function buildClaimRouteScenario({
     const sumRows = new Map(openIds.map((id) => [id, wording.find((item) => item.ref === covers.find((cover) => cover.id === id).terms.find((term) => term.topic === 'sum_insured')?.ref)]));
     for (let i = wording.length - 1; i >= 0; i -= 1) if (openIds.includes(wording[i].holdingId)) wording.splice(i, 1);
     for (const holdingId of openIds) {
-      const waitRows = (states.get(holdingId).item.waits ?? []).map((wait) => wait.quote).filter(Boolean);
+      const { item, waitsOpen = false } = states.get(holdingId);
+      const notConfirmed = stateIs(holdingId, 'unconfirmed');
+      const waitRows = notConfirmed && !waitsOpen ? [] : (item?.waits ?? []).map((wait) => wait.quote).filter(Boolean);
       const undated = stateIs(holdingId, 'undated');
       // What this cover could pay with its waits over: the card states a shortfall only together with this cover's condition.
       const cover = covers.find((item) => item.id === holdingId);
@@ -678,11 +715,18 @@ export function buildClaimRouteScenario({
       const start = undated ? startOf(cover) : null;
       const sumRow = pays === cover.siLeftInr ? sumRows.get(holdingId) ?? null : null;
       wording.push(...waitRows, ...[start?.quote, sumRow].filter(Boolean), {
-        ref: null, leftOut: true, unsettled, undated, cite: [...cite, ...waitRows.map((row) => row.ref)], holdingId,
+        ref: null, leftOut: true, unsettled, undated, unconfirmed: notConfirmed, waitsOpen, cite: [...cite, ...waitRows.map((row) => row.ref)], holdingId,
         could: { paysInr: cover.amountUnknown ? null : pays, sumRef: sumRow?.ref ?? null, since: start?.iso ?? null, sinceRef: start?.quote?.ref ?? null },
       });
     }
     if (noWait) wording.push(noWait);
+  }
+  // WHY: the engine calls a stored zero "no waiting period"; with no printed row the card must not say so.
+  const zeroKey = patientConditions.length > 0 ? 'waiting_ped' : 'waiting_maternity';
+  for (const { id, kind } of covers) {
+    const { fact, usable } = read(id, zeroKey);
+    if (kind !== 'group' || !usable || fact.value.days !== 0 || fact.sourceTier === 'user_declaration') continue;
+    if (!(fact.sourceIds ?? []).some((source) => places?.get?.(source)?.quote)) wording.push({ ref: null, zeroUnprinted: true, holdingId: id });
   }
 
   return {

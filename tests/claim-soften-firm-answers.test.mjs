@@ -2,6 +2,8 @@
 // on main (2a890c40), and every row in MUST_STAY pins a right firm answer that has to survive it. All people, policies and amounts are invented.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
+import { plainWaitRow } from '../src/features/insurance-rules/claim-route-waits.js';
 import { ask, CATARACT, fact, INITIAL, LAST_YEAR, MATERNITY, MEMBERS, OLD, pair, PED, policy, THIS_YEAR, wait } from './support/claim-waits-household.mjs';
 
 const CATARACT_ASK = 'Which policy should I claim on for my wife cataract surgery, the bill is Rs 90,000?';
@@ -23,7 +25,7 @@ const FIRM = /^(?:Claim this|Claim on|Pay this bill)|None of your covers pays|bi
 const open = (text) => assert.doesNotMatch(text, FIRM);
 const openWait = (topic) => (text) => { open(text); assert.match(text, /depends on the/); assert.match(text, topic); };
 /** An extra word on the row may shorten the wait, so the end date counted from the full length is not shown either. */
-const noEnd = (topic) => (text) => { openWait(topic)(text); assert.doesNotMatch(text, /ends on/); };
+const noEnd = (topic) => (text) => { openWait(topic)(text); assert.doesNotMatch(text, /(?<!dep)ends on/); };
 const disagree = (topic) => (text) => { openWait(topic)(text); assert.match(text, /lead to different answers/); };
 const asksWho = (text) => { open(text); assert.match(text, /Who is the treatment for\?/); };
 const asksOnCover = (label) => (text) => { open(text); assert.match(text, new RegExp(`Is the patient on your ${label}\\?`)); };
@@ -58,8 +60,9 @@ const MUST_SOFTEN = [
   ['patient read and that wait is open too', [policy({ state: 'read', start: THIS_YEAR, waits: [CATARACT] }), SMALL_GROUP], CATARACT_ASK, (text) => { groupFirst(text); assert.match(text, /waiting period is over/); assert.doesNotMatch(text, /may pay the remaining/); }],
 
   // A zero that was not printed.
-  ['zero maternity wait with no printed row', [policy({ start: LAST_YEAR, waits: [MATERNITY] }), policy({ kind: 'group_health', waits: [unprinted('waiting_maternity', 0)] })], DELIVERY_ASK, (text) => { openWait(/maternity/)(text); assert.doesNotMatch(text, /has no waiting period/); }],
-  ['zero pre-existing wait with no printed row', [policy({ start: LAST_YEAR, waits: [PED], listed: HYPERTENSION }), policy({ kind: 'group_health', waits: [unprinted('waiting_ped', 0)], listed: HYPERTENSION })], HEART_ASK, (text) => { openWait(/pre-existing/)(text); assert.doesNotMatch(text, /has no waiting period/); }],
+  // Changed after the freeze: an accepted row in claim-waits-every-policy keeps the group claim for this stored shape; only the sentence was wrong.
+  ['zero maternity wait with no printed row', [policy({ start: LAST_YEAR, waits: [MATERNITY] }), policy({ kind: 'group_health', waits: [unprinted('waiting_maternity', 0)] })], DELIVERY_ASK, (text) => { claimOn('group cover')(text); assert.doesNotMatch(text, /has no waiting period/); }],
+  ['zero pre-existing wait with no printed row', [policy({ start: LAST_YEAR, waits: [PED], listed: HYPERTENSION }), policy({ kind: 'group_health', waits: [unprinted('waiting_ped', 0)], listed: HYPERTENSION })], HEART_ASK, (text) => { claimOn('group cover')(text); assert.doesNotMatch(text, /has no waiting period/); }],
 
   // One policy: the policy start and the patient's own date disagree.
   ['one policy, specific wait', [policy({ start: THIS_YEAR, since: OLD, waits: [CATARACT] })], CATARACT_ASK, disagree(/specific illnesses/)],
@@ -73,6 +76,12 @@ const MUST_SOFTEN = [
   ['one policy, brother', [policy({ waits: [NO_PED] })], CATARACT_ASK.replace('wife', 'brother'), asksWho],
   ['one policy, brother, no bill', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for my brother cataract surgery?', asksWho],
   ['one policy, brother, one-person household', [policy({ waits: [NO_PED] })], CATARACT_ASK.replace('wife', 'brother'), asksWho, { members: [MEMBERS[0]] }],
+
+  // Added with the fix.
+  ['patient read, the other two policies in a running maternity wait', [policy({ state: 'read', waits: [MATERNITY] }), ...pair({ start: LAST_YEAR, waits: [MATERNITY] }, { kind: 'group_health' })], DELIVERY_ASK, open],
+  ['one policy, dates disagree, paying yourself is first', [policy({ start: THIS_YEAR, since: OLD, waits: [CATARACT], more: [fact('ncb_current', { bp: 5000 }, 'Cumulative bonus: 50%'), fact('ncb_on_claim', { value: 'lost' }, 'The cumulative bonus is lost after a claim')] })], CATARACT_ASK.replace('90,000', '40,000'), (text) => {
+    assert.match(text, /^Pay this bill yourself/m); assert.doesNotMatch(text, /Other option: claim this on your personal policy/); assert.match(text, /waiting period on your personal policy is over/);
+  }],
 ];
 
 // Ordinary printed rows, as insurers write them. A running wait on every policy keeps its firm No.
@@ -95,8 +104,18 @@ const MUST_STAY = [
   ['one policy, maternity wait on another treatment', [policy({ start: THIS_YEAR, since: OLD, waits: [MATERNITY] })], CATARACT_ASK, claimOn('personal policy')],
   ['one policy, own treatment, one-person household', [policy({ waits: [NO_PED] })], CATARACT_ASK.replace('my wife', 'my'), claimOn('personal policy'), { members: [MEMBERS[0]] }],
   ['one policy, nobody named, no wait', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for cataract surgery, the bill is Rs 90,000?', (text) => assert.match(text, /the claim goes to it/)],
+  // Added with the fix: both named people are on the policy.
+  ['one policy, wife and mother, both on it', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for my wife and my mother cataract surgery?', (text) => assert.match(text, /the claim goes to it/)],
   ['one policy, wife, no bill', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for my wife cataract surgery?', (text) => assert.match(text, /the claim goes to it/)],
 ];
 
 for (const [name, policies, question, check, options] of MUST_SOFTEN) test(`softened: ${name}`, async () => check(await ask(policies, question, options)));
 for (const [name, policies, question, check, options] of MUST_STAY) test(`stays firm: ${name}`, async () => check(await ask(policies, question, options)));
+
+test('a number in words must match its figure', () => assert.equal(plainWaitRow({ factKey: 'waiting_ped', days: 1095, quote: 'PED waiting period: 36 (Twenty four) months' }), false));
+// The checked quotes: a row whose length is not a stated wait is never plain, and a stated one is.
+const CHECKED = JSON.parse(readFileSync(new URL('./fixtures/checked-term-quotes.json', import.meta.url), 'utf8')).filter((row) => ['waiting_ped', 'waiting_maternity'].includes(row.factKey));
+test('the checked quotes hold both kinds of wait row', () => assert.deepEqual([...new Set(CHECKED.map((row) => row.stated))].sort(), [false, true]));
+for (const { id, factKey, value, quote, stated } of CHECKED) {
+  test(`plain wait row: ${id}`, () => assert.equal(plainWaitRow({ factKey, days: value.days, quote }), stated));
+}
