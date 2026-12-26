@@ -132,6 +132,32 @@ MUST_STAY.push(
   ['an accident of the asker, who is on the policy', [policy({ waits: [NO_PED] })], 'Which policy should I claim on for my accident surgery?', (text) => assert.match(text, /the claim goes to it/)],
 );
 
+// Third round: who the patient is. The service turns a matched name into "in-law", "relative" or "wife" before the claim route reads it.
+const member = (id, relationship, display_name) => ({ id, relationship, display_name });
+const [SELF, WIFE, MUM] = MEMBERS;
+const MEERA = member('m-inlaw', 'in_law', 'Meera Joshi');
+const KABIR = member('m-other', 'other', 'Kabir Joshi');
+const WITH_KIN = { members: [...MEMBERS, MEERA, KABIR] };
+const about = (who) => `Which policy should I claim on for ${who} cataract surgery, the bill is Rs 90,000?`;
+const ONE_POLICY = [policy({ waits: [NO_PED] })];
+const goesToIt = (text) => assert.match(text, /the claim goes to it/);
+MUST_SOFTEN.push(
+  ...['my Meera and my relative', 'my Meera and my brother-in-law', 'my Meera and my brother in-law', 'my Meera and my in-law',
+    'my Kabir and my relative'].map((who) => [`a named relative and someone else: ${who}`, ONE_POLICY, about(who), asksWho, WITH_KIN]),
+  ['a named relative and a brother-in-law who is on no policy', ONE_POLICY, about('my Kabir and my brother-in-law'), asksWho, { members: [...MEMBERS, KABIR] }],
+  ['my wife, my mother and a sibling who is on no policy', ONE_POLICY, about('my wife and my mother and my sibling'), asksWho],
+  ["my spouse's parents, the wife is the only member", ONE_POLICY, about("my spouse's parents"), asksWho, { members: [WIFE] }],
+  ["my spouse's mother, the wife is the only member", ONE_POLICY, about("my spouse's mother"), asksWho, { members: [WIFE] }],
+  ['my spouse, the only member is the mother', ONE_POLICY, about('my spouse'), asksWho, { members: [MUM] }],
+);
+MUST_STAY.push(
+  ...['my Meera', "my Meera's", 'my Kabir', "my Kabir's"].map((who) => [`asked by name: ${who}`, ONE_POLICY, about(who), claimOn('personal policy'), WITH_KIN]),
+  ['my wife and a named in-law, both on it', ONE_POLICY, about('my wife and my Meera'), goesToIt, WITH_KIN],
+  ['my wife and my mother, both on it, one-policy list', ONE_POLICY, about('my wife and my mother'), goesToIt],
+  ['my spouse, the wife is the only member', ONE_POLICY, about('my spouse'), claimOn('personal policy'), { members: [WIFE] }],
+  ["my spouse's surgery, the wife is the only member", ONE_POLICY, about("my spouse's"), claimOn('personal policy'), { members: [WIFE] }],
+);
+
 for (const [name, policies, question, check, options] of MUST_SOFTEN) test(`softened: ${name}`, async () => check(await ask(policies, question, options)));
 for (const [name, policies, question, check, options] of MUST_STAY) test(`stays firm: ${name}`, async () => check(await ask(policies, question, options)));
 
