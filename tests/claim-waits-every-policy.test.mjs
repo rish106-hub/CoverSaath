@@ -93,7 +93,6 @@ const MUST_CHANGE = [
   ['pre-existing wait running, condition printed on the schedule', pair({ start: LAST_YEAR, waits: [PED], listed: HYPERTENSION }), CATARACT_ASK, openWait(/pre-existing/)],
   ['maternity: the member joined after the policy started', pair({ start: OLD, since: LAST_YEAR, waits: [MATERNITY] }), DELIVERY_ASK, openWait(/maternity/)],
   ['maternity: insured before the printed start, wait over by that date only', pair({ start: THIS_YEAR, since: OLD, waits: [MATERNITY] }), DELIVERY_ASK, openWait(/maternity/)],
-  ['maternity: old policy, member date missing', pair({ start: OLD, since: null, waits: [MATERNITY] }), DELIVERY_ASK, openWait(/maternity/)],
   ['only the wife joined late: her date counts, not the longest one', pair({ start: OLD, since: { 'm-self': OLD, 'm-wife': LAST_YEAR, 'm-mum': OLD }, waits: [CATARACT] }), CATARACT_ASK, openWait(/specific illnesses/)],
   ['three policies, all with a running specific wait', [...pair({ start: THIS_YEAR, waits: [CATARACT] }), policy({ start: THIS_YEAR, waits: [CATARACT] })], CATARACT_ASK, openWait(/specific illnesses/)],
 ];
@@ -109,7 +108,9 @@ const MUST_STAY = [
   ['every wait over', pair({ waits: [INITIAL, CATARACT, PED, MATERNITY] }), CATARACT_ASK, claimOn('group cover')],
   ['three policies, every wait over', [...pair({ waits: [CATARACT] }), policy({ waits: [CATARACT] })], CATARACT_ASK, claimOn('group cover')],
   ['maternity wait over by both dates', pair({ waits: [MATERNITY] }), DELIVERY_ASK, claimOn('group cover')],
-  ['maternity wait running by both dates', pair({ start: THIS_YEAR, since: '2025-06-01', waits: [MATERNITY] }), DELIVERY_ASK, denied],
+  // A missing date is not a disagreement (lead's pass bar), so the policy's own date decides.
+  ['old policy, no member date printed', pair({ start: OLD, since: null, waits: [MATERNITY, CATARACT] }), DELIVERY_ASK, claimOn('group cover')],
+  ['maternity wait running by both dates', pair({ start: THIS_YEAR, since: '2025-06-01', waits: [MATERNITY] }), DELIVERY_ASK, (text) => { denied(text); assert.doesNotMatch(text, /2029/); }],
   ['maternity wait running from a printed continuous-cover date', pair({ start: THIS_YEAR, since: null, continuous: '2025-01-01', waits: [MATERNITY] }), DELIVERY_ASK, denied],
   ['only the mother joined late, the patient did not', pair({ since: { 'm-self': OLD, 'm-wife': OLD, 'm-mum': LAST_YEAR }, waits: [CATARACT] }), CATARACT_ASK, claimOn('group cover')],
   ['maternity wait does not touch a cataract', pair({ start: THIS_YEAR, since: THIS_YEAR, waits: [MATERNITY] }), CATARACT_ASK, claimOn('group cover')],
@@ -117,6 +118,11 @@ const MUST_STAY = [
   // The question matcher lets few relatives through; these two do reach the claim answer and must keep asking who the patient is.
   ['a relative who is not in the household', pair({ start: THIS_YEAR, waits: [CATARACT] }), 'Office or personal policy, which should I claim from for my brother cataract surgery? Bill Rs 90,000', asksWho],
   ['two people named', pair({ start: THIS_YEAR, waits: [CATARACT] }), 'Office or personal policy, which should I claim from for my wife or my mother cataract surgery? Bill Rs 90,000', asksWho],
+  ['the group cover has no wait, the renewed personal policy has no member date', pair({ start: LAST_YEAR, since: null, waits: [MATERNITY] }, { waits: [wait('waiting_maternity', 0, 'day', 'Maternity waiting period')] }), DELIVERY_ASK, (text) => {
+    claimOn('group cover')(text);
+    assert.match(text, /I left out your personal policy: I could not confirm that its waiting periods are over\./);
+    assert.doesNotMatch(text, /keeps the most money/);
+  }],
   ['the wait runs only on the policy that is not chosen', pair({ start: OLD, since: LAST_YEAR, waits: [CATARACT] }, { since: OLD }), CATARACT_ASK, (text) => {
     claimOn('group cover')(text);
     // The other policy may be named only together with its open wait.
