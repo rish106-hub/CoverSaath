@@ -24,6 +24,10 @@ const GENERIC = wait('waiting_specific', 2, 'year', 'Specified disease waiting p
 const PED = wait('waiting_ped', 3, 'year', 'Pre-existing disease waiting period');
 const MATERNITY = wait('waiting_maternity', 3, 'year', 'Maternity waiting period');
 
+/** The one line for a policy that is not shown to pay. */
+const neutral = (label) => `I could not confirm that the waiting period on your ${label} is over for this treatment, so check with the insurer before you count on it.`;
+const NEUTRAL = new RegExp(`^${neutral('personal policy').replace('.', '\\.')}$`, 'm');
+
 /** One policy. `since` is the date printed for each member; an object gives a date per member id. */
 const policy = ({ kind = 'retail_health', start = OLD, since = start, waits = [], listed = null, state = 'confirmed', continuous = null, sum = 500000, more = [], startQuote = true, people = null, answers = {} } = {}) => ({ people, answers, kind, start, since, waits, listed, state, continuous, sum, more, startQuote });
 const pair = (shared, group = {}) => [policy(shared), policy({ ...shared, kind: 'group_health', ...group })];
@@ -130,8 +134,8 @@ const MUST_STAY = [
   ['two people named', pair({ start: THIS_YEAR, waits: [CATARACT] }), 'Office or personal policy, which should I claim from for my wife or my mother cataract surgery? Bill Rs 90,000', asksWho],
   ['the group cover has no wait, the renewed personal policy has no member date', pair({ start: LAST_YEAR, since: null, waits: [MATERNITY] }, { waits: [wait('waiting_maternity', 0, 'day', 'Maternity waiting period')] }), DELIVERY_ASK, (text) => {
     claimOn('group cover')(text);
-    // Was: "I left out your personal policy: ..." Now, lead ruling 2026-12-26: each unproven policy gets a "may also pay" line.
-    assert.match(text, /Your personal policy may also pay if its waiting period is over; I could not confirm that\./);
+    // Was: "I left out your personal policy: ..." Now, lead ruling 2026-12-26: each unproven policy gets one line, and it claims nothing about that policy.
+    assert.match(text, NEUTRAL);
     assert.doesNotMatch(text, /keeps the most money/);
   }],
   ['the wait runs only on the policy that is not chosen', pair({ start: OLD, since: LAST_YEAR, waits: [CATARACT] }, { since: OLD }), CATARACT_ASK, (text) => {
@@ -168,13 +172,14 @@ const SHORTFALL = [
     assert.doesNotMatch(text, /2015/);
   }],
   ['the dates disagree on the other policy', [policy({ start: OLD, since: LAST_YEAR, waits: [MATERNITY] }), policy(GROUP_3L)], BIG_ASK,
-    shortfall('Your personal policy may pay the remaining Rs 1,50,000 if its waiting period is over; I could not confirm that, so check it before you pay that part yourself.')],
+    shortfall(neutral('personal policy'))],
   ['the other policy has less cover left than the remainder', [policy({ start: OLD, since: null, waits: [MATERNITY], sum: 100000 }), policy(GROUP_3L)], BIG_ASK, shortfall('may pay up to Rs 1,00,000 of the remaining Rs 1,50,000 if')],
   ['the other policy has a co-pay that leaves less than the remainder', [policy({ start: OLD, since: null, waits: [MATERNITY], more: [fact('copay_percent', { bp: 8000 }, 'Co-payment: 80%')] }), policy(GROUP_3L)], BIG_ASK, shortfall('may pay part of the remaining Rs 1,50,000 if')],
   ['the shortfall is a co-pay on the group cover', [policy({ start: OLD, since: null, waits: [MATERNITY] }), policy({ ...GROUP_3L, sum: 500000, more: [fact('copay_percent', { bp: 1000 }, 'Co-payment: 10%')] })], DELIVERY_ASK, shortfall('may pay the remaining Rs 9,000 if')],
   ['two other policies, each named with its own condition', [policy({ start: OLD, since: null, waits: [MATERNITY] }), policy(GROUP_3L), policy({ start: OLD, since: LAST_YEAR, waits: [MATERNITY] })], BIG_ASK, (text) => {
     shortfall()(text);
-    assert.equal(text.split('\n').filter((line) => line.includes('may pay the remaining Rs 1,50,000 if')).length, 2, text);
+    assert.equal(text.split('\n').filter((line) => line.includes('may pay the remaining Rs 1,50,000 if the patient has been on it since it began')).length, 1, text);
+    assert.match(text, /I could not confirm that the waiting period on your personal policy \(Policy C\) is over for this treatment/);
   }],
   // The other way round: with nothing unproven the amount stays firm.
   ['no other policy can pay: the firm amount stays', [policy({ start: THIS_YEAR, since: THIS_YEAR, waits: [MATERNITY] }), policy(GROUP_3L)], BIG_ASK, (text) => { claimOn('group cover')(text); assert.match(text, /you pay Rs 1,50,000 yourself/); }],
@@ -199,44 +204,45 @@ const TOP_UP = { kind: 'top_up', sum: 1000000, more: [fact('deductible', { amoun
 const REVIEWED = [
   ['a small bill, every wait open: not firm', pair({ start: THIS_YEAR, waits: [CATARACT] }), 'Which policy should I claim on for my wife cataract surgery, the bill is Rs 40,000?', openWait(/specific illnesses/)],
   ['bonus on the policy that is not shown to pay is not called kept', [policy({ start: OLD, since: null, waits: [MATERNITY], more: [fact('ncb_current', { bp: 2000 }, 'No claim bonus: 20%'), fact('ncb_on_claim', { value: 'lost' }, 'The bonus is lost after a claim')] }), policy({ kind: 'group_health', waits: [ZERO_MATERNITY] })], DELIVERY_ASK, (text) => { claimOn('group cover')(text); assert.doesNotMatch(text, /bonus kept|keeps its no-claim bonus|keeps the most money/); }],
-  ['the patient joined one policy late, the other pays', [policy({ start: OLD, since: { 'm-self': OLD, 'm-wife': LAST_YEAR, 'm-mum': OLD }, waits: [CATARACT] }), policy({ kind: 'group_health', waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('group cover')(text); assert.match(text, /Your personal policy may also pay if its waiting period is over; I could not confirm that\./); }],
-  ['three policies, two not shown to pay: one line each', [policy({ start: OLD, since: LAST_YEAR, waits: [CATARACT] }), policy({ kind: 'group_health', waits: [CATARACT] }), policy({ start: OLD, since: LAST_YEAR, waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('group cover')(text); assert.equal(text.match(/may also pay if/g)?.length, 2, text); }],
+  ['the patient joined one policy late, the other pays', [policy({ start: OLD, since: { 'm-self': OLD, 'm-wife': LAST_YEAR, 'm-mum': OLD }, waits: [CATARACT] }), policy({ kind: 'group_health', waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('group cover')(text); assert.match(text, NEUTRAL); }],
+  ['three policies, two not shown to pay: one line each', [policy({ start: OLD, since: LAST_YEAR, waits: [CATARACT] }), policy({ kind: 'group_health', waits: [CATARACT] }), policy({ start: OLD, since: LAST_YEAR, waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('group cover')(text); assert.equal(text.match(/I could not confirm that the waiting period on your personal policy \(Policy [AC]\) is over/g)?.length, 2, text); }],
   ['a top-up below its deductible is not offered', [policy({ waits: [CATARACT] }), policy({ ...TOP_UP, start: OLD, since: LAST_YEAR, waits: [CATARACT] })], CATARACT_ASK, (text) => { claimOn('personal policy')(text); assert.doesNotMatch(text, /top-up may/); }],
-  ['a top-up above its deductible is offered with its condition', [policy({ waits: [MATERNITY], sum: 300000 }), policy({ ...TOP_UP, start: OLD, since: LAST_YEAR, waits: [MATERNITY] })], BIG_ASK, (text) => { assert.match(text, /^Claim on your personal policy first\.$/m); assert.doesNotMatch(text, NO_FIRM_SHARE); assert.match(text, /Your top-up may pay the remaining Rs 1,50,000 if its waiting period is over/); }],
+  ['a top-up above its deductible is offered with its condition', [policy({ waits: [MATERNITY], sum: 300000 }), policy({ ...TOP_UP, start: OLD, since: LAST_YEAR, waits: [MATERNITY] })], BIG_ASK, (text) => { assert.match(text, /^Claim on your personal policy first\.$/m); assert.doesNotMatch(text, NO_FIRM_SHARE); assert.ok(text.includes(neutral('top-up')), text); }],
   ['a printed waiver is no wait', pair({ start: THIS_YEAR, waits: [fact('waiting_maternity', { days: 0 }, 'Maternity waiting period: waived')] }), DELIVERY_ASK, claimOn('group cover')],
   ['dates disagree: no end date is shown', pair({ start: THIS_YEAR, since: OLD, waits: [CATARACT] }), CATARACT_ASK, (text) => { openWait(/specific illnesses/)(text); assert.doesNotMatch(text, /this wait ends on/); assert.match(text, /lead to different answers/); }],
   ['condition listed on one policy only: the other policy is not proven either', [policy({ start: THIS_YEAR, waits: [PED], listed: HYPERTENSION }), policy({ start: THIS_YEAR, kind: 'group_health', waits: [PED] })], 'Which policy should I claim on for my wife bypass surgery, the bill is Rs 90,000?', (text) => { assert.doesNotMatch(text, /^Claim/m); }],
 ];
 
-// Lead ruling 2026-12-26: a wait that clearly applies and runs by every printed date shows that the policy does not pay today. No "may also pay", and the
-// family's share is firm. A wait whose match to the treatment, or whose dates, are unclear keeps the policy unproven.
-const RAN_OUT = { kind: 'group_health', sum: 300000, waits: [CATARACT] };
-const BIG_CATARACT = 'Which policy should I claim on for my wife cataract surgery, the bill is Rs 4,50,000?';
-const BIG_HERNIA = 'Which policy should I claim on for my wife hernia surgery, the bill is Rs 4,50,000?';
-const stillRunning = (end) => (text) => {
-  claimOn('group cover')(text);
-  assert.doesNotMatch(text, /personal policy may/);
-  assert.match(text, /you pay Rs 1,50,000 yourself/);
-  assert.match(text, /Your personal policy cannot pay yet: the waiting period for this treatment is not over\./);
-  assert.doesNotMatch(text, NO_GROUP_WAIT);
-  if (end) assert.ok(text.includes(`the waiting period ends on ${end}`), text); else assert.doesNotMatch(text, /waiting period ends on/);
+// Lead ruling 2026-12-26: a read wait never proves that a policy does not pay, however plainly it is printed. The policy stays unproven: the neutral line,
+// no "cannot pay yet" and no firm share for the family.
+const SHORT_GROUP = { kind: 'group_health', sum: 300000, waits: [CATARACT] };
+const bill = (treatment) => `Which policy should I claim on for my wife ${treatment}, the bill is Rs 4,50,000?`;
+const BIG_CATARACT = bill('cataract surgery');
+const unproven = (text) => {
+  assert.match(text, /^Claim on your group cover first\.$/m);
+  assert.match(text, NEUTRAL);
+  assert.doesNotMatch(text, NO_FIRM_SHARE);
+  assert.doesNotMatch(text, /cannot pay|personal policy may|waiting period ends on/);
 };
-const unproven = (text) => { assert.match(text, /^Claim on your group cover first\.$/m); assert.match(text, /Your personal policy may pay the remaining Rs 1,50,000 if/); assert.doesNotMatch(text, NO_FIRM_SHARE); };
-const RUNNING = [
-  ['cataract wait, one printed date', [policy({ start: THIS_YEAR, waits: [CATARACT] }), policy(RAN_OUT)], BIG_CATARACT, stillRunning('1 April 2028')],
-  ['cataract wait, two printed dates: no end date', [policy({ start: THIS_YEAR, since: LAST_YEAR, waits: [CATARACT] }), policy(RAN_OUT)], BIG_CATARACT, stillRunning(null)],
-  // 30 days are not one calendar month, and the engine counts in months, so no end date is shown.
-  ['initial wait', [policy({ start: '2026-12-10', waits: [INITIAL] }), policy(RAN_OUT)], BIG_CATARACT, stillRunning(null)],
-  ['the group cover prints that it has none', [policy({ start: '2026-12-10', waits: [INITIAL] }), policy({ ...RAN_OUT, waits: [wait('waiting_initial', 0, 'day', 'Initial waiting period')] })], BIG_CATARACT, (text) => { claimOn('group cover')(text); assert.match(text, NO_GROUP_WAIT); assert.doesNotMatch(text, /personal policy may/); }],
-  ['the other wait listed is maternity and is not cited', [policy({ start: THIS_YEAR, waits: [MATERNITY, CATARACT] }), policy(RAN_OUT)], BIG_CATARACT, stillRunning('1 April 2028')],
-  ['row does not name the treatment: unproven', [policy({ start: THIS_YEAR, waits: [GENERIC] }), policy(RAN_OUT)], BIG_CATARACT, unproven],
-  ['hernia under a generic row: unproven', [policy({ start: THIS_YEAR, waits: [GENERIC] }), policy(RAN_OUT)], BIG_HERNIA, unproven],
-  ['the row excepts the treatment: unproven', [policy({ start: THIS_YEAR, waits: [fact('waiting_specific', CATARACT.value, 'Specified disease waiting period: 2 years except cataract')] }), policy(RAN_OUT)], BIG_CATARACT, unproven],
-  ['over by one of two printed dates: unproven', [policy({ start: THIS_YEAR, since: OLD, waits: [CATARACT] }), policy(RAN_OUT)], BIG_CATARACT, unproven],
-  ['new start, no date for the patient: unproven', [policy({ start: THIS_YEAR, since: null, waits: [CATARACT] }), policy(RAN_OUT)], BIG_CATARACT, unproven],
-  ['the policy start is older than its continuous-cover date: unproven', [policy({ start: OLD, since: null, continuous: THIS_YEAR, waits: [CATARACT] }), policy(RAN_OUT)], BIG_CATARACT, unproven],
-  ['an injury may lift the initial wait: unproven', [policy({ start: '2026-12-10', waits: [INITIAL] }), policy({ kind: 'group_health', sum: 300000 })], 'Which policy should I claim on for my wife fracture surgery, the bill is Rs 4,50,000?', unproven],
-  ['none pays, one runs and one is unclear: only the unclear one is asked about', [policy({ start: THIS_YEAR, waits: [CATARACT] }), policy({ ...RAN_OUT, since: LAST_YEAR })], CATARACT_ASK, (text) => { openWait(/specific illnesses.*your group cover/)(text); assert.doesNotMatch(text, /personal policy/); }],
+const NEW_START = '2026-12-10';
+const initialRow = (quote) => fact('waiting_initial', INITIAL.value, quote);
+const specificRow = (quote, scopeKey = '') => ({ ...fact('waiting_specific', CATARACT.value, quote), scopeKey });
+const NOT_PROOF = [
+  ['cataract wait, one printed date', [policy({ start: THIS_YEAR, waits: [CATARACT] }), policy(SHORT_GROUP)], BIG_CATARACT, unproven],
+  ['cataract wait, two printed dates', [policy({ start: THIS_YEAR, since: LAST_YEAR, waits: [CATARACT] }), policy(SHORT_GROUP)], BIG_CATARACT, unproven],
+  ['initial wait', [policy({ start: NEW_START, waits: [INITIAL] }), policy(SHORT_GROUP)], BIG_CATARACT, unproven],
+  ['row does not name the treatment', [policy({ start: THIS_YEAR, waits: [GENERIC] }), policy(SHORT_GROUP)], bill('hernia surgery'), unproven],
+  ['new start, no date for the patient', [policy({ start: THIS_YEAR, since: null, waits: [CATARACT] }), policy(SHORT_GROUP)], BIG_CATARACT, unproven],
+  ['the policy start is older than its continuous-cover date', [policy({ start: OLD, since: null, continuous: THIS_YEAR, waits: [CATARACT] }), policy(SHORT_GROUP)], BIG_CATARACT, unproven],
+  // F1: words after an initial wait lift or limit it.
+  ...['Initial waiting period: 30 days, waived for this policy', 'Initial waiting period: 30 days, not applicable for members moving from a group policy', 'Initial waiting period: 30 days for hernia and piles only']
+    .map((quote) => [`F1 ${quote}`, [policy({ start: NEW_START, waits: [initialRow(quote)] }), policy(SHORT_GROUP)], BIG_CATARACT, unproven]),
+  // F2: a specific-illness row that holds the treatment word without making it wait that long.
+  ...[['Specified disease waiting period: 2 years. Cataract covered from day one', BIG_CATARACT], ['Waiting period: cataract 6 months, hernia 2 years', BIG_CATARACT], ['Specified disease waiting period (non-cancerous lumps, cysts): 2 years', bill('cancer treatment')]]
+    .map(([quote, question]) => [`F2 ${quote}`, [policy({ start: THIS_YEAR, waits: [specificRow(quote)] }), policy({ ...SHORT_GROUP, waits: [] })], question, unproven]),
+  // F3: the row names one of two treatments.
+  ...['hernia and appendix surgery', 'gallbladder and hernia surgery']
+    .map((treatment) => [`F3 ${treatment}`, [policy({ start: THIS_YEAR, waits: [specificRow('Waiting period for hernia: 2 years', 'hernia')] }), policy({ ...SHORT_GROUP, waits: [] })], bill(treatment), unproven]),
 ];
 
 // Lead ruling 2026-12-26: the line comes back only from that policy's own printed member list.
@@ -266,7 +272,7 @@ test('two policies, stored waits not loaded: asks, never firm', async () => {
   assert.match(text, /Is Policy A from your employer, your own policy, a top-up or a government scheme\?/);
 });
 
-for (const [group, rows] of Object.entries({ 'still running': RUNNING, 'member list': NOT_LISTED, shortfall: SHORTFALL, 'group cover without a wait': GROUP_NO_WAIT, reviewed: REVIEWED, 'must change': MUST_CHANGE, renewed: RENEWED, 'renewed, date printed': RENEWED_DATED, 'must stay': MUST_STAY, 'one policy stays': ONE_POLICY, 'one policy changes': ONE_POLICY_CHANGES })) {
+for (const [group, rows] of Object.entries({ 'a wait is not proof': NOT_PROOF, 'member list': NOT_LISTED, shortfall: SHORTFALL, 'group cover without a wait': GROUP_NO_WAIT, reviewed: REVIEWED, 'must change': MUST_CHANGE, renewed: RENEWED, 'renewed, date printed': RENEWED_DATED, 'must stay': MUST_STAY, 'one policy stays': ONE_POLICY, 'one policy changes': ONE_POLICY_CHANGES })) {
   for (const [name, policies, question, check] of rows) test(`${group}: ${name}`, async () => check(await ask(policies, question)));
 }
 

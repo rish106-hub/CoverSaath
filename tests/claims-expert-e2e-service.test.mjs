@@ -120,7 +120,7 @@ const UPDATED_ANSWERS = Object.freeze({
     original: 'cover c1; the personal policy cannot pay yet, the group cover has no waiting period, wait end date shown',
     why: 'the personal policy started 2025-04 and may be a renewal, so its wait is not shown to run; the zero wait of the group cover has no printed row in this data',
     route: { kind: 'cover', coverIds: ['c1'] }, reasons: ['CASHLESS_HERE', 'PRIORITY_MONEY'],
-    says: ['Claim this on your group cover.', 'the group cover pays Rs 80,000', 'Your personal policy may also pay if its waiting period is over; I could not confirm that.'],
+    says: ['Claim this on your group cover.', 'the group cover pays Rs 80,000', 'I could not confirm that the waiting period on your personal policy is over for this treatment, so check with the insurer before you count on it.'],
     never: /you pay Rs|cannot pay yet/,
   },
 });

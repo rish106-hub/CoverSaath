@@ -131,10 +131,9 @@ export const OPEN_WAIT_ROUTE_LINES = Object.freeze({
   undated: 'Which policy to claim on depends on the {W} on {L}, {P}: I could not confirm that this wait is over.',
   also_open: 'I could not confirm that the waiting periods on {L} are over either.',
   disputed: 'The policy start and the date this person was first insured lead to different answers, so ask the insurer to confirm in writing that the cover had no break.',
-  left_out: '{L} may also pay if its waiting period is over; I could not confirm that.',
+  left_out: 'I could not confirm that the waiting period on {L} is over for this treatment, so check with the insurer before you count on it.',
   left_out_undated: '{L} may also pay if the patient has been on it since it began; I could not see the joining date.',
-  // The same two lines where the claimed cover leaves part of the bill: the family's share is never stated without this condition. {R} from SHORTFALL_PARTS.
-  shortfall: '{L} may pay {R} if its waiting period is over; I could not confirm that, so check it before you pay that part yourself.',
+  // The line above where the claimed cover leaves part of the bill: the family's share is never stated without this condition. {R} from SHORTFALL_PARTS.
   shortfall_undated: '{L} may pay {R} if the patient has been on it since it began{S}; I could not see the joining date, so check that before you pay it yourself.',
   // The policy's wait is over counted from its start, and no joining date was read. {V} is the start date, shown only beside its printed row.
   joining: 'Start with {L} if the patient has been on it since it began: the {W}, {P}, is then over. I could not see the joining date, so check that first.',
@@ -246,10 +245,12 @@ const leftOutId = (index) => (index === 0 ? 'left_out' : `left_out_${index + 1}`
 
 // The unpaid part of the bill beside one cover that is not shown to pay. `sourced` false: the card has no printed row for an amount, so it names none.
 function shortfallLine({ holdingId, undated, could }, unpaidInr, labels, sourced) {
+  // Only a policy whose read waits are all over from its own start is said to pay a part, with that condition.
+  if (!undated) return { text: upperFirst(OPEN_WAIT_ROUTE_LINES.left_out.replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))), refs: [], values: [] };
   const upTo = could.sumRef !== null && could.paysInr < unpaidInr;
   const part = !sourced ? 'unsourced' : could.paysInr === null ? 'unclear' : could.paysInr >= unpaidInr ? 'all' : upTo ? 'up_to' : 'part';
-  const since = sourced && undated ? could.since : null;
-  const text = OPEN_WAIT_ROUTE_LINES[undated ? 'shortfall_undated' : 'shortfall'].replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))
+  const since = sourced ? could.since : null;
+  const text = OPEN_WAIT_ROUTE_LINES.shortfall_undated.replace('{L}', labelOf(labels, holdingId, UNKNOWN_COVER_LABEL))
     .replace('{R}', SHORTFALL_PARTS[part]).replace('{V}', rupees(unpaidInr)).replace('{P}', rupees(could.paysInr ?? 0)).replace('{S}', since ? ` on ${longDate(since)}` : '');
   return {
     text: upperFirst(text),

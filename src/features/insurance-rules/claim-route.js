@@ -176,8 +176,6 @@ function validate(scenario, asOf) {
       // A printed limit in rupees for this treatment, and a flag for a read limit that has no safe number (claim-route-caps.js).
       treatmentCapInr: optionalMoney(c.treatmentCapInr, `${p}.treatmentCapInr`),
       amountUnknown: requireBool(c.amountUnknown ?? false, `${p}.amountUnknown`),
-      // A wait that is not in `waits` was read on this cover, so it is never said to have none.
-      otherWaitRead: requireBool(c.otherWaitRead ?? false, `${p}.otherWaitRead`),
       terms,
     };
   });
@@ -439,7 +437,7 @@ export function routeClaim(scenario, { asOf } = {}) {
     const waitBlockedElsewhere = gates.some((g) => g.cover !== routeGroup && (
       (g.block?.code === 'WAIT_NOT_SERVED' && !groupHasCategoryWait)
       || (g.block?.code === 'PED_WAIT_NOT_SERVED' && routeGroup.pedWaitMonths === 0)));
-    if (waitBlockedElsewhere && !routeGroup.otherWaitRead) add('GROUP_FIRST_DAY_ONE', TIER.override, routeGroup.id, [termsOf(routeGroup.id, `covers.${routeGroup.id}.waits`)]);
+    if (waitBlockedElsewhere) add('GROUP_FIRST_DAY_ONE', TIER.override, routeGroup.id, [termsOf(routeGroup.id, `covers.${routeGroup.id}.waits`)]);
   }
 
   // Tier 2: what each cover can pay (gate failures, then payout cuts on covers in the route or runner-up).
