@@ -17,6 +17,16 @@ Work freely on reading, editing and testing inside the task. Get the owner's go-
 
 A go-ahead covers only what it names.
 
+## Work tracking (Linear)
+
+Linear team `KNO` is the board for every coding agent (Claude Code, Copilot, Antigravity, any other). Start at the Linear document "START HERE: CoverSaath control room".
+
+1. Before work, find the `KNO-N` issue. If there is none, open one with the matching issue template (no Linear access: open a GitHub issue; it syncs).
+2. Branch `<type>/kno-<N>-<slug>`. The PR body says `Closes KNO-N` (finishes it) or `Part of KNO-N` (does some of it). A bare `#123` does not link to Linear.
+3. Set the issue to In Progress when you start and In Review when the PR opens. The owner is the assignee; name the agent that did the work in the PR.
+4. Labels, priority and issue wording follow the Linear documents "PMO / 02" and "PMO / 03". Do not create new labels.
+5. **This repository is public and issues sync with GitHub.** Never put private notes, security detail, user data or owner tasks in an issue or its comments.
+
 ## Invariants
 
 Code and docs cite these by number. Never renumber them, and never weaken one to make a test pass.
@@ -78,24 +88,14 @@ npm run dev                    # http://127.0.0.1:8787
 
 ## How to work
 
-- Make the smallest reversible change that meets the acceptance criteria. For anything beyond a small fix, first state the outcome, the files you will touch and the check that proves it.
-- Before editing, find the callers, contracts and tests of what you change. Re-plan before going outside that area.
-- Test what can go wrong here: failure, retry, duplicate, permission, revocation, rollback.
-- Migration, consent, security, money and AI changes need an independent read-only review.
-- If two fixes for the same failure fail, stop. Write down the goal, what you tried, the exact failure, your best guess and the next step.
+- State the outcome, the files and the proving check before anything beyond a small fix. Find callers, contracts and tests first; re-plan before leaving that area.
+- Test what can go wrong here: failure, retry, duplicate, permission, revocation, rollback. Mocked tests do not prove a user journey.
+- Migration, consent, security, money and AI changes are high risk at any size and need an independent read-only review.
+- After two failed fixes for the same failure, stop and write down the goal, the attempts, the exact failure and the next step.
 - Search first, then read 60-100 lines around the match. Never read `node_modules/`, `package-lock.json`, generated files, `.env*` (except `.env.example`), `.local/` or anything gitignored. Search `tests/fixtures/`, `*.jsonl` and logs; don't open them whole.
-- Use lowercase kebab-case file names. Put categories in directories, not filename suffixes.
-- Disagree when the evidence does. Say what is wrong with a request, a plan or this file, and what you would do instead; then follow the owner's decision.
-
-## Reporting
-
-- Start with a sentence or two on what you plan to do. Give a short update when you begin a major part, change the plan or launch something slow.
-- Finish with what changed, the checks you ran and their results, what is still unverified, any security or data impact, and how to roll back. Mocked tests do not prove a user journey. Make no scale claims: no capacity numbers exist.
-- Work out every number step by step, in your thinking or with a tool, before you state it.
-- Research and document work, not coding: keep tool output small and use narrow searches. Put every finding that matters in the answer, because the reader does not see your research.
-- Reviews, audits and reference docs are the full record: keep each point tight, but do not drop points to save space.
-- For a strict word or character limit, aim for about 70% of it. When editing the owner's own text or filling in a form, stay just under it instead. Never cut safety information to fit.
-- Indent a quote or code block under the bullet it belongs to.
+- Lowercase kebab-case file names. Categories go in directories, not filename suffixes.
+- Say what is wrong with a request, a plan or this file when the evidence shows it; then follow the owner's decision.
+- Report what changed, check results, what is unverified, security or data impact, and how to roll back. Make no scale claims: no capacity numbers exist.
 
 ## Gotchas
 
