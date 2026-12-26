@@ -130,7 +130,11 @@ export const OPEN_WAIT_ROUTE_LINES = Object.freeze({
   undated: 'Which policy to claim on depends on the {W} on {L}, {P}: I could not confirm that this wait is over.',
   also_open: 'I could not confirm that the waiting periods on {L} are over either.',
   disputed: 'The policy start and the date this person was first insured lead to different answers, so ask the insurer to confirm in writing that the cover had no break.',
-  left_out: 'I left out {L}: I could not confirm that its waiting periods are over.',
+  left_out: '{L} may also pay if its waiting period is over; I could not confirm that.',
+  left_out_undated: '{L} may also pay if the patient has been on it since it began; I could not see the joining date.',
+  // The policy's wait is over counted from its start, and no joining date was read. {V} is the start date, shown only beside its printed row.
+  joining: 'Start with {L} if the patient has been on it since it began: the {W}, {P}, is then over. I could not see the joining date, so check that first.',
+  joining_dated: 'Start with {L} if the patient has been on it since it began on {V}: the {W}, {P}, is then over. I could not see the joining date, so check that first.',
 });
 const OPEN_WAIT_TOPICS = Object.freeze({ waiting_ped: DOC_TOPICS.doc_ped_wait, waiting_maternity: DOC_TOPICS.doc_maternity_wait, waiting_initial: 'initial waiting period',
   waiting_specific: 'waiting period for specific illnesses and procedures' });
@@ -231,10 +235,10 @@ function moneyLine(showValues, opener) {
 }
 
 // The values the answer guard may ground the Money line on: money in paise, the wait end date. Nothing else carries a number.
-function ruleResultOf(result, caps = []) {
+function ruleResultOf(result, caps = [], routed = result) {
   const values = [];
   const traces = [];
-  const showInputs = showInputsOf(result);
+  const showInputs = showInputsOf(routed);
   for (const [key, value] of Object.entries(result.showValues ?? {})) {
     if (key === 'waitEndsOn') values.push({ kind: 'date', iso: value });
     else if (Number.isInteger(value) && value >= 0) values.push({ kind: 'money', amountMinor: value * 100 });
@@ -268,14 +272,14 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   // A forced cash route is the only cash route with no comfort-limit reason and no runner-up.
   const forced = route.kind === 'cash' && runnerUp === null && !reasonCodes.includes('UNDER_CASH_COMFORT');
 
-  const citedRefs = new Set(reasons.flatMap((reason) => reason.refs));
+  const citedRefs = new Set([...reasons.flatMap((reason) => reason.refs), ...leftOut.flatMap((item) => item.cite)]);
   // Unread entries are markers, not sources: they become lines here and never leave as wording.
   // A cap counts only on a cover the route claims: lowering any other cover cannot change the route or its amounts.
   const capEntries = wording.filter((item) => item.cap && route.coverIds.includes(item.holdingId));
   const unknownCaps = capEntries.filter((item) => REMOVES_AMOUNT.has(item.cap.state));
   const notedCaps = capEntries.filter((item) => item.cap.state === 'noted');
   const amountUnknown = unknownCaps.length > 0;
-  const capCuts = (id) => Object.values(showInputsOf(result)).some((refs) => refs.includes(`covers.${id}.treatmentCapInr`));
+  const capCuts = (id) => Object.values(showInputsOf(routed)).some((refs) => refs.includes(`covers.${id}.treatmentCapInr`));
   // A limit that was read, or read twice with different values, is not also listed as unread.
   const unreadEntries = wording.filter((item) => item.unread && !(amountUnknown && wording.some(({ cap, holdingId }) => cap && holdingId === item.holdingId && cap.kind === item.unread)));
   const citedWording = wording.filter((item) => !item.unread && !item.cap && citedRefs.has(item.ref));
@@ -312,15 +316,16 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   if (sentences.length) {
     lines.push({ id: 'why', text: `Why, for you: ${sentences.map((sentence) => sentence.text).join(' ')}`, templateIds: sentences.map((sentence) => sentence.templateId) });
   }
-  if (runnerUp) {
+  // A left-out cover is named only with its wait, on its own line below.
+  if (runnerUp && !runnerUp.coverIds.some((id) => leftOut.some((item) => item.holdingId === id))) {
     const other = routeLine(runnerUp, labels);
     if (other) lines.push({ id: 'other_option', text: `Other option: ${lowerFirst(other)}`, templateIds: [`other_option.${runnerUp.kind}`] });
   }
-  if (leftOut.length > 0) lines.push({ id: 'left_out', text: OPEN_WAIT_ROUTE_LINES.left_out.replace('{L}', leftOut.map((item) => labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL)).join(' and ')), templateIds: ['left_out'] });
+  leftOut.forEach((item, index) => lines.push({ id: index === 0 ? 'left_out' : `left_out_${index + 1}`, text: upperFirst(OPEN_WAIT_ROUTE_LINES[item.undated ? 'left_out_undated' : 'left_out'].replace('{L}', labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL))), templateIds: ['left_out'] }));
   if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED, templateIds: ['exclusions_not_checked'] });
   lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE, templateIds: ['final_decision'] });
 
-  return { lines, ruleResult: ruleResultOf(result, shownCaps), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
+  return { lines, ruleResult: ruleResultOf(result, shownCaps, routed), wording: shownWording, codeRuleId: CLAIM_ROUTE_RULE_ID, memberIds };
 }
 
 /**
@@ -378,12 +383,16 @@ function buildOpenWaitCard({ item, labels }) {
   const base = buildSingleCoverCard({ labels, holdingId: item.coverId });
   const label = labelOf(labels, item.coverId, UNKNOWN_COVER_LABEL);
   if (item.unread) return { ...base, lines: [{ id: 'route', text: item.only ? WAITS_UNREAD_LINE : OPEN_WAIT_ROUTE_LINES.unread.replace('{L}', label), templateIds: ['single_cover.waits_unread'] }, ...base.lines.slice(1)] };
+  const joining = item.joiningUnread ?? null;
+  const first = joining ? (joining.iso ? 'joining_dated' : 'joining') : null;
   const waitLines = item.waits.map((wait, index) => ({
     id: index === 0 ? 'route' : `wait_${index + 1}`,
-    text: (index === 0 && !item.only ? OPEN_WAIT_ROUTE_LINES : OPEN_WAIT_LINES)[`${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`].replace('{L}', label).replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])
-      .replace('{V}', wait.endsOn ? longDate(wait.endsOn) : '') + (wait.unlisted ? OPEN_WAIT_LINES.unlisted : ''),
+    text: (index === 0 && !item.only ? OPEN_WAIT_ROUTE_LINES : OPEN_WAIT_LINES)[index === 0 && first ? first : `${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`].replace('{L}', label).replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])
+      .replace('{V}', longDate(index === 0 && first ? joining.iso : wait.endsOn) ?? '') + (wait.unlisted && !joining ? OPEN_WAIT_LINES.unlisted : ''),
     templateIds: [index === 0 ? 'single_cover.wait_depends' : 'single_cover.wait_also'],
   }));
+  // Every wait listed here is over on the one condition the first line states, so the other waits need no line of their own.
+  if (joining) waitLines.splice(1);
   if (item.disputed) waitLines.push({ id: 'wait_disputed', text: OPEN_WAIT_ROUTE_LINES.disputed, templateIds: ['single_cover.wait_disputed'] });
   if (item.alsoOpen?.length > 0) waitLines.push({ id: 'wait_also_open', text: OPEN_WAIT_ROUTE_LINES.also_open.replace('{L}', item.alsoOpen.map((id) => labelOf(labels, id, UNKNOWN_COVER_LABEL)).join(' and ')), templateIds: ['single_cover.wait_also_open'] });
   const caps = item.caps.map((entry) => ({
@@ -391,8 +400,9 @@ function buildOpenWaitCard({ item, labels }) {
     // A figure needs its printed row beside it, as for the date of a wait.
     cap: { ...entry.cap, state: entry.cap.state === 'used' ? 'unknown' : entry.cap.state, ...(entry.ref === null && { amountInr: null, printed: null }) },
   }));
-  const wording = [...item.waits.map((wait) => wait.quote), ...caps.filter((entry) => entry.ref !== null).map(({ cap: _cap, ...entry }) => entry)].filter(Boolean);
+  const wording = [joining?.quote, ...item.waits.map((wait) => wait.quote), ...caps.filter((entry) => entry.ref !== null).map(({ cap: _cap, ...entry }) => entry)].filter(Boolean);
   const values = [
+    ...(joining?.iso ? [{ kind: 'date', iso: joining.iso }] : []),
     ...item.waits.filter((wait) => wait.endsOn).map((wait) => ({ kind: 'date', iso: wait.endsOn })),
     ...caps.filter(({ cap }) => cap.amountInr !== null).map(({ cap }) => ({ kind: 'money', amountMinor: cap.amountInr * 100 })),
   ];
