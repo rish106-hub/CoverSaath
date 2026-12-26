@@ -66,6 +66,19 @@ export class HoldingPipelineRepository {
     return holdingShape(await this.database.one('SELECT * FROM policy_holdings WHERE id = ? AND household_id = ?', [holdingId, householdId]));
   }
 
+  /** Counts only, every policy on file read or not; no fact is loaded. */
+  async policiesOnFile({ householdId }) {
+    requireId(householdId, 'householdId');
+    const row = await this.database.one(`SELECT
+      (SELECT count(*) FROM policy_holdings WHERE household_id = ?) AS holdings,
+      (SELECT count(*) FROM policy_holdings WHERE household_id = ? AND status NOT IN ('parsed','conflicts','ready')) AS unread,
+      (SELECT count(*) FROM document_uploads document WHERE document.household_id = ? AND document.lifecycle_state IN ('active','quarantined')
+        AND document.malware_status <> 'blocked' AND document.document_kind IN ('policy_wording','policy_schedule')
+        AND NOT EXISTS (SELECT 1 FROM policy_holdings holding WHERE holding.household_id = document.household_id AND holding.document_id = document.id)
+        AND NOT EXISTS (SELECT 1 FROM holding_documents link WHERE link.household_id = document.household_id AND link.document_id = document.id)) AS documents`, [householdId, householdId, householdId]);
+    return Object.freeze({ holdings: Number(row.holdings), documents: Number(row.documents), unread: Number(row.unread) });
+  }
+
   /** The household of a holding id, or null. Used only to check the caller's role in that household before any read. */
   async householdOfHolding(holdingId) {
     requireId(holdingId, 'holdingId');

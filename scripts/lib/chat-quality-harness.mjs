@@ -136,7 +136,7 @@ export function stubHouseholdMemory() {
 
 const factRows = (ownFacts, idPrefix = 'fact-') => ownFacts.map((fact, index) => ({ id: `${idPrefix}${index}`, factKey: fact.factKey, tier: 'own_pdf', scopeKey: fact.scopeKey ?? '', status: 'extracted_unverified', value: fact.value, alternatives: [], captureMethod: 'document', resolvesFactIds: [] }));
 
-export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null } = {}) {
+export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownClauses = OWN_CLAUSES, ownFacts = OWN_FACTS, pack = buildPack(), agent = null, sent = [], onEvent = null, providerConsent = null, providerCalls = null, versionId = VERSION_ID, family = false, familyRowState = 'confirmed', householdMemory = null, taskAware = false, clock = null, mayReadFacts = true, holdingIds = null, pedFamily = false, pedDisputes = [], pedDropFacts = [], pedSetupOpen = false, insurerContactLookup = null, linkedPacks = null, confirmedNames = null, history = null, clauseDocumentByHolding = null, claimRouteInputs = null, recordInputs = null, cardInputs = null, exchanges = null, knownIdentifiers = [], unreadHoldings = 0, storedChunks = null, holdingDocument = null, factsByHolding = null, household = null, fssHandoff = null, threadHolding = null, onFile = null } = {}) {
   // A pre-marked list would be re-marked here with unreadHoldings 0 and silently lose its own count: pass the plain entries and the count instead.
   if (Object.getOwnPropertySymbols(knownIdentifiers).length > 0) throw new TypeError('knownIdentifiers must be a plain list; pass unreadHoldings separately.');
   const fullEnv = { ...MODEL_ENV, ...env };
@@ -170,6 +170,12 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     // Review round 2: the schedule-row No needs the row's document to be a policy schedule; an opt-in `holdingDocument` replaces this default (a wording booklet, a throw).
     holdingDocument: holdingDocument ?? (async ({ documentId }) => ({ id: documentId, documentKind: 'policy_schedule' })),
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
+    // #844: every policy on file, read or not. Default: exactly the holdings the thread can list. Opt-in `onFile` ({ holdings, documents, unread }) adds a
+    // policy still being read or a policy document with no holding; 'throw' plays a failed count; a function is called for each count.
+    async policiesOnFile() {
+      if (onFile === 'throw') throw new Error('count failed');
+      return { unread: 0, ...((typeof onFile === 'function' ? onFile() : onFile) ?? { holdings: (holdingIds ?? [HOLDING]).length, documents: 0 }) };
+    },
   };
   const fssHandoffs = { async linkFor(holdingId) {
     if (linkedPacks) return linkedPacks[holdingId] ? { householdId: HOUSEHOLD, versionId: linkedPacks[holdingId].version.versionId } : null;
@@ -198,8 +204,9 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
   }
   const service = createChatV1Service({
     chatRepository: {
-      // Opt-in `holdingIds` makes the thread household-wide over those holdings (each serves the same synthetic readings).
-      async getThread() { return { id: 'thread-quality', householdId: HOUSEHOLD, holdingId: holdingIds ? null : HOLDING }; },
+      // Opt-in `holdingIds` makes the thread household-wide over those holdings (each serves the same synthetic readings); with `threadHolding` too, the
+      // thread is tied to that one while the household still holds them all.
+      async getThread() { return { id: 'thread-quality', householdId: HOUSEHOLD, holdingId: threadHolding ?? (holdingIds ? null : HOLDING) }; },
       ...(familyOn ? { households: familyOn.households } : householdOn ? { households: householdOn.households } : {}),
       // Opt-in `mayReadFacts: false` plays a non-owner member (holding facts are owner-only).
       async mayReadHoldingFacts() { return mayReadFacts; },

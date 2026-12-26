@@ -1629,16 +1629,29 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               stage('member');
               try {
                 earlyContext = earlyContext ?? await gatherContext({ householdId, thread, mayReadFacts });
+                // A thread tied to one policy, or a policy still being read, must not read as the only one, so every policy on file is
+                // counted and the route covers each one that was read (#844).
+                let onFile = null;
+                if (earlyContext.holdingIds.length > 0) {
+                  try { onFile = await holdingRepository.policiesOnFile({ householdId }); } catch { onFile = null; }
+                }
+                let routeContext = earlyContext;
+                if (thread.holdingId && onFile?.holdings !== 1) {
+                  let household = null;
+                  try { household = await gatherContext({ householdId, thread: { ...thread, holdingId: null }, mayReadFacts }); } catch { household = null; }
+                  if (household !== null && household.holdingIds.length > 1 && household.holdingIds.includes(thread.holdingId)) routeContext = household;
+                }
+                const allRead = onFile !== null && onFile.unread === 0 && onFile.documents === 0 && onFile.holdings === routeContext.holdingIds.length;
                 // The composed service passes the claim-route port (claim-route-port.js), which feeds the owner's stored claim answers in. The built-in loader
                 // below (no port) passes no answers, so it always gives the needs-answers card.
                 // No holdings: nothing to route between, so the turn falls through to today's chain.
-                const loaded = earlyContext.holdingIds.length === 0 ? null : claimRouteInputs
-                  ? await claimRouteInputs.load({ householdId, adultId: principal.adultId, message: declineMessage, resolved, members, context: earlyContext })
+                const loaded = routeContext.holdingIds.length === 0 ? null : claimRouteInputs
+                  ? await claimRouteInputs.load({ householdId, adultId: principal.adultId, message: declineMessage, resolved, members, context: routeContext })
                   : holdingMemberRepository && getDeclarations ? await (async () => {
                     const memberRows = [];
-                    for (const holdingId of earlyContext.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) memberRows.push(row);
+                    for (const holdingId of routeContext.holdingIds) for (const row of (await holdingMemberRepository.list({ householdId, adultId: principal.adultId, holdingId })).members) memberRows.push(row);
                     const { declarations: declared } = await getDeclarations().list({ householdId, adultId: principal.adultId });
-                    return buildClaimRouteScenario({ holdingIds: earlyContext.holdingIds, facts: earlyContext.facts, places: earlyContext.places, conflicts: earlyContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
+                    return buildClaimRouteScenario({ holdingIds: routeContext.holdingIds, facts: routeContext.facts, places: routeContext.places, conflicts: routeContext.conflicts, memberRows, declarations: declared, members, resolved, message: declineMessage, answers: {}, today: clock().toISOString().slice(0, 10) });
                   })() : null;
                 if (loaded) {
                   let routeCard;
@@ -1647,24 +1660,24 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                   let routeCount;
                   let patientId = null;
                   if (loaded.kind === 'single_cover') {
-                    routeCard = buildSingleCoverCard({ labels: loaded.labels, holdingId: loaded.holdingId });
+                    routeCard = buildSingleCoverCard({ labels: loaded.labels, holdingId: loaded.holdingId, allRead });
                     outcome = 'route'; routeState = 'single_cover'; routeCount = 1;
                   } else if (loaded.kind === 'needs_answers') {
-                    routeCard = buildNeedsAnswersCard({ missing: loaded.missing, labels: loaded.labels });
+                    routeCard = buildNeedsAnswersCard({ missing: loaded.missing, labels: loaded.labels, allRead });
                     outcome = 'needs_answers'; routeCount = loaded.missing.length;
                   } else {
                     const result = routeClaim(loaded.scenario, { asOf: loaded.asOf });
-                    routeCard = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead, hospital: loaded.hospital ?? null });
+                    routeCard = buildClaimRouteCard({ result, labels: loaded.labels, wording: loaded.wording, exclusionsRead: loaded.exclusionsRead, hospital: loaded.hospital ?? null, allRead });
                     outcome = result.route.kind === 'ask_first' ? 'ask_first' : 'route'; routeState = result.route.kind; routeCount = result.reasons.length;
                     patientId = loaded.scenario.event?.memberId ?? null;
                   }
                   const wordingShown = routeCard.wording ?? [];
                   // Fact ids whose quote is in the shown wording: a term ref is `<holdingId>.t<n>`, so the fact is found by its quote text on that holding.
-                  const routeFactIds = [...new Set(earlyContext.facts.filter(fact => { const place = earlyContext.places.get(fact.sourceIds[0]); return place?.quote && wordingShown.some(item => item.holdingId === fact.holdingId && item.text === place.quote); }).map(fact => fact.sourceIds[0]))];
+                  const routeFactIds = [...new Set(routeContext.facts.filter(fact => { const place = routeContext.places.get(fact.sourceIds[0]); return place?.quote && wordingShown.some(item => item.holdingId === fact.holdingId && item.text === place.quote); }).map(fact => fact.sourceIds[0]))];
                   memoryAnswer = {
                     intent: 'claim_route', lines: routeCard.lines, actions: [], contacts: {}, conditions: [],
                     ruleResults: routeCard.ruleResult ? [routeCard.ruleResult] : [], wording: wordingShown, codeRuleId: routeCard.codeRuleId ?? null,
-                    trace: { holdingIds: earlyContext.holdingIds, factIds: routeFactIds, chunkIds: [...new Set([patientId, ...(routeCard.memberIds ?? [])].filter(id => typeof id === 'string').map(id => `member:${id}`))] },
+                    trace: { holdingIds: routeContext.holdingIds, factIds: routeFactIds, chunkIds: [...new Set([patientId, ...(routeCard.memberIds ?? [])].filter(id => typeof id === 'string').map(id => `member:${id}`))] },
                   };
                   try { onEvent?.({ event: 'chat_claim_route', outcome, state: routeState, count: routeCount }); } catch { /* logging never breaks a turn */ }
                 }
