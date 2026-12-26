@@ -1436,7 +1436,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
       if (!CHAT_INPUT_KINDS.includes(inputKind)) throw invalid('input_kind is invalid.');
       if (input.audio_document_id !== undefined && (inputKind !== 'voice' || typeof input.audio_document_id !== 'string' || !ID.test(input.audio_document_id))) throw invalid('audio_document_id belongs to a voice turn.');
       const procedure = validateProcedure(input.procedure);
-      const thread = await chatRepository.getThread({ threadId, adultId: principal.adultId, write: true });
+      const thread = await chatRepository.getThread({ threadId, adultId: principal.adultId, write: true, withSources: true });
       const householdId = thread.householdId;
       // A pasted identifier beside a real question: the question alone is classified, answered, sent to a model and stored; a fixed privacy line leads the reply.
       // An identifier with no question of its own keeps today's path (fixed line from the raw message).
@@ -2854,7 +2854,8 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 limitClass: ANSWER_CARD_LIMIT_VERDICT[guarded?.card?.limit] === cardVerdict ? guarded.card.limit : null,
               },
               consent: answerSource === 'model' ? { grantId: model.grantId, adultId: principal.adultId, provider: assistantMeta.provider } : null,
-              trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...context.holdingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : context.holdingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(['member', 'claim_route'].includes(memoryAnswer?.intent) ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id) },
+              trace: { mode, holdingIds: memoryAnswer || pedTraced ? [...new Set([...context.holdingIds, ...(memoryAnswer?.trace.holdingIds ?? []), ...(pedTraced ? pedContext.trace.holdingIds : [])])] : context.holdingIds, factIds: memoryAnswer || pedTraced ? [...new Set([...factIds, ...(memoryAnswer?.trace.factIds ?? []), ...(pedTraced ? pedContext.trace.factIds : [])])] : factIds, chunkIds: [...new Set([...passages.map(item => item.id), ...(model && !digestAnswer ? insurerPassages.map(item => item.id) : []), ...digestSent, ...(memoryAnswer?.trace.chunkIds ?? []), ...(pedTraced ? pedContext.trace.chunkIds : []), ...memberTraceIds, ...(['member', 'claim_route'].includes(memoryAnswer?.intent) ? [MEMBER_TABLE_TRACE_ID] : [])])], conflictIds: context.conflicts.map(item => item.id), claimAnswer: memoryAnswer?.intent === 'claim_route' },
+              sources: thread.sources ?? null,
             });
 
             // S5c: the once-per-adult NPS prompt. Only an owner's answered turn counts (not a decline, a not-found or a failed model turn), and only with the

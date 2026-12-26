@@ -51,7 +51,7 @@ export const CONDITION_CATEGORY = Object.freeze({
 });
 
 const EMERGENCY_WORDS = /\b(?:emergency|urgent|accident|turant)\b/i;
-const CONDITION_DECLARATION_KINDS = Object.freeze(['pre_existing_disease', 'prior_condition']);
+export const CONDITION_DECLARATION_KINDS = Object.freeze(['pre_existing_disease', 'prior_condition']);
 // Fact key to the engine term topic it can quote. One term per fact with a stored quote; the ref is `${holdingId}.t${n}`.
 const TERM_TOPIC_BY_FACT_KEY = Object.freeze([
   ['sum_insured', 'sum_insured'],

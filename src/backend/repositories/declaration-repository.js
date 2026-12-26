@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
-import { deleteChatDerivedFrom } from './memory-erasure.js';
+import { deleteChatDerivedFrom, deleteClaimChatsWithoutSources } from './memory-erasure.js';
+import { CONDITION_DECLARATION_KINDS } from '../../features/insurance-rules/claim-route-inputs.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
 import { LIST_LIMIT, fail, invalid, isDay, requireGrant, requirePerson, str } from './holdings-common.js';
 
@@ -105,6 +106,7 @@ export class DeclarationRepository {
         [this.crypto.sealJson(TABLE, 'label_enc', row.id, label), declaredOn, declaredToInsurer, this.clock().toISOString(), row.id]);
       // A chat answer that quoted the old declaration must not outlive it.
       await deleteChatDerivedFrom(db, { householdId, chunkIds: [`decl:${row.id}`] });
+      if (CONDITION_DECLARATION_KINDS.includes(row.kind)) await deleteClaimChatsWithoutSources(db, { householdId });
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'declaration.updated', resourceType: 'member_declaration', resourceId: row.id, payload: { kind: row.kind } });
       return this.#dto(await db.one(`SELECT * FROM ${TABLE} WHERE id = ?`, [row.id]));
     }, { locks: [householdLock(householdId)] });
@@ -139,6 +141,7 @@ export class DeclarationRepository {
       await db.run(`DELETE FROM ${TABLE} WHERE id = ?`, [row.id]);
       // A chat answer that quoted this declaration must not outlive it.
       await deleteChatDerivedFrom(db, { householdId, chunkIds: [`decl:${row.id}`] });
+      if (CONDITION_DECLARATION_KINDS.includes(row.kind)) await deleteClaimChatsWithoutSources(db, { householdId });
       await this.audit?.append({ householdId, actorType: 'adult_user', actorId: adultId, action: 'declaration.deleted', resourceType: 'member_declaration', resourceId: row.id, payload: { kind: row.kind } });
     }, { locks: [householdLock(householdId)] });
   }
