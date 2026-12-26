@@ -102,6 +102,13 @@ const RENEWED = [
   ['renewed this year', pair({ start: THIS_YEAR, since: null, waits: [MATERNITY] }), DELIVERY_ASK, openWait(/maternity/)],
   ['renewed last year', pair({ start: LAST_YEAR, since: null, waits: [MATERNITY] }), DELIVERY_ASK, openWait(/maternity/)],
 ];
+// Lead, 2026-12-26: with the patient's own date printed, a renewal alone softens nothing. The guard runs with both dates.
+const RENEWED_DATED = [
+  ['old printed date, wait over by both dates: firm', pair({ start: THIS_YEAR, since: OLD, waits: [INITIAL] }), CATARACT_ASK, claimOn('group cover')],
+  ['printed date, wait running by both dates: firm', pair({ start: THIS_YEAR, since: '2025-06-01', waits: [MATERNITY] }), DELIVERY_ASK, (text) => denied(text)],
+  ['no printed date, same short wait: not firm', pair({ start: '2026-12-10', since: null, waits: [INITIAL] }), CATARACT_ASK, openWait(/initial waiting period/)],
+  ['old printed date, the dates give different answers: not firm', pair({ start: THIS_YEAR, since: OLD, waits: [CATARACT] }), CATARACT_ASK, openWait(/specific illnesses/)],
+];
 
 // Right today and must stay right.
 const MUST_STAY = [
@@ -139,7 +146,7 @@ const ONE_POLICY_CHANGES = [
   ['one policy, maternity: insured before the printed start', [policy({ start: THIS_YEAR, since: OLD, waits: [MATERNITY] })], DELIVERY_ASK, openWait(/maternity/)],
 ];
 
-for (const [group, rows] of Object.entries({ 'must change': MUST_CHANGE, renewed: RENEWED, 'must stay': MUST_STAY, 'one policy stays': ONE_POLICY, 'one policy changes': ONE_POLICY_CHANGES })) {
+for (const [group, rows] of Object.entries({ 'must change': MUST_CHANGE, renewed: RENEWED, 'renewed, date printed': RENEWED_DATED, 'must stay': MUST_STAY, 'one policy stays': ONE_POLICY, 'one policy changes': ONE_POLICY_CHANGES })) {
   for (const [name, policies, question, check] of rows) test(`${group}: ${name}`, async () => check(await ask(policies, question)));
 }
 
