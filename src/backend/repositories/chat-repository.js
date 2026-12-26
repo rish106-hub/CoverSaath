@@ -2,10 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { householdLock } from '../database/postgres/locks.js';
 import { AnalyticsOutboxRepository } from './analytics-outbox-repository.js';
 import { resolveColumnCrypto } from '../security/column-crypto.js';
+import { PROFILE_SOURCE } from './memory-erasure.js';
 import { fail, requirePerson, requireScopedGrant, str } from './holdings-common.js';
 import { ANSWER_CARD_LIMIT_CLASSES, ANSWER_CARD_VERDICTS } from '../../contracts/answer-card.js';
 import { CHAT_ANSWER_FALLBACKS, CHAT_DECLINE_KINDS, CHAT_NPS_AFTER_ANSWERS } from '../../contracts/chat.js';
 import { CHAT_SCHEMA_FIELDS } from '../../features/ai-analysis/gateway-contract.js';
+import { CONDITION_DECLARATION_KINDS } from '../../features/insurance-rules/claim-route-inputs.js';
+import { ERASED_NAME } from '../../contracts/data-lifecycle.js';
+import { ANALYTICS_PURPOSE } from '../../contracts/analytics-events.js';
 import { CHAT_CONSENT_PURPOSE, chatScopeFor } from '../../contracts/data-purpose-registry.js';
 
 // Chat v1 storage (migration 054): threads, turns and retrieval traces.
@@ -17,10 +21,35 @@ import { CHAT_CONSENT_PURPOSE, chatScopeFor } from '../../contracts/data-purpose
 //   * The voice fields (transcript, audio document) belong to a user turn of input kind voice. The audio document id is stored only when
 //     the caller passes it, and the service passes it only under VOICE_AUDIO_RETAIN exactly "true".
 //   * Rows are deleted, never redacted, on erasure (memory-erasure.js).
+//   * An answer is stored only while everything it could have read still exists: the sources are listed before the turn reads anything
+//     (getThread withSources) and listed again under the household lock, which every erasure and consent withdrawal also takes.
 
 const TURNS = 'chat_turns';
 const HISTORY_LIMIT = 8;
 const ID_LIST = 200;
+// The rows an answer can rest on whose removal is an erasure or a withdrawal. Facts, passages, digests and printed members hang on one of these.
+// A declaration is listed with its revision: correcting one also removes the answers that used it.
+// Analytics consent is left out: no answer is derived from it. A premium due is only ever deleted with its policy or its consent, so it needs no entry.
+const SOURCES_SQL = `SELECT 'holding:' || id AS source FROM policy_holdings WHERE household_id = ?
+  UNION ALL SELECT 'doc:' || id FROM document_uploads WHERE household_id = ? AND lifecycle_state IN ('active', 'quarantined')
+  UNION ALL SELECT 'link:' || holding_id || ':' || document_id FROM holding_documents WHERE household_id = ?
+  UNION ALL SELECT 'grant:' || id FROM consent_grants WHERE household_id = ? AND revoked_at IS NULL AND purpose <> ?
+  UNION ALL SELECT 'member:' || id FROM household_members WHERE household_id = ? AND display_name <> ?
+  UNION ALL SELECT 'decl:' || id || ':' || revision FROM member_declarations WHERE household_id = ?
+  UNION ALL SELECT 'pay:' || id FROM premium_payments WHERE household_id = ?`;
+// What a claim answer was computed from. It weighs every fact of its policies, not only the quoted ones, the owner's stored claim answers of the whole
+// household, the people on the policies and every declared condition (the patient may be unknown, and another member's condition is a reason too). So its
+// trace names the documents (`doc:`, linked now or only cited by a fact), the consents (`grant:`), the members and the declarations behind those rows.
+// An owner-set cover kind has no consent column: PROFILE_SOURCE stands for every profile consent of the household, in one entry.
+const CLAIM_SOURCES_SQL = `SELECT 'doc:' || document_id AS source FROM holding_documents WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[]))
+  UNION SELECT 'doc:' || source_document_id FROM household_memory_facts WHERE household_id = ? AND superseded_at IS NULL AND source_document_id IS NOT NULL
+    AND (holding_id IS NULL OR holding_id = ANY(CAST(? AS text[])))
+  UNION SELECT 'grant:' || consent_grant_id FROM household_memory_facts WHERE household_id = ? AND superseded_at IS NULL
+    AND (holding_id IS NULL OR holding_id = ANY(CAST(? AS text[])) OR scope_key = 'claim')
+  UNION SELECT 'grant:' || consent_grant_id FROM holding_members WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[]))
+  UNION SELECT 'member:' || member_id FROM holding_members WHERE household_id = ? AND holding_id = ANY(CAST(? AS text[])) AND member_id IS NOT NULL
+  UNION SELECT '${PROFILE_SOURCE}' FROM policy_holdings WHERE household_id = ? AND id = ANY(CAST(? AS text[])) AND kind_source = 'owner'
+  UNION SELECT 'decl:' || id FROM member_declarations WHERE household_id = ? AND kind = ANY(CAST(? AS text[]))`;
 const notFound = () => fail('CHAT_THREAD_NOT_FOUND', 'The chat thread was not found.', 404);
 const ids = (list, name) => {
   if (!Array.isArray(list) || list.length > ID_LIST || list.some(item => typeof item !== 'string' || item.length === 0 || item.length > 100)) throw fail('INVALID_REQUEST', `${name} is invalid.`, 400);
@@ -73,13 +102,25 @@ export class ChatRepository {
     }, { locks: [householdLock(householdId)] });
   }
 
-  /** The thread when the adult may use it (member of its household), else the same 404 as a missing thread. */
-  async getThread({ threadId, adultId, write = false }) {
+  async #sources(householdId) {
+    const h = householdId;
+    return (await this.database.many(SOURCES_SQL, [h, h, h, h, ANALYTICS_PURPOSE, h, ERASED_NAME, h, h])).map(row => row.source);
+  }
+
+  /**
+   * The thread when the adult may use it (member of its household), else the same 404 as a missing thread. `withSources` adds `sources`, the
+   * household's sources as they are now, for appendExchange: ask for it before the turn reads anything.
+   */
+  async getThread({ threadId, adultId, write = false, withSources = false }) {
     str(threadId, 'threadId'); str(adultId, 'adultId');
     const row = await this.database.one('SELECT * FROM chat_threads WHERE id = ?', [threadId]);
     if (!row) throw notFound();
     try { await requirePerson(this.households, row.household_id, adultId, { write }); } catch { throw notFound(); }
-    return this.#thread(row);
+    if (!withSources) return this.#thread(row);
+    // Without this list the answer could outlive its source, so an unreadable source table refuses the turn before anything is read, shown or stored.
+    let sources;
+    try { sources = await this.#sources(row.household_id); } catch { fail('DATABASE_UNAVAILABLE', 'The database is temporarily unavailable. Try again later.', 503); }
+    return Object.freeze({ ...this.#thread(row), sources });
   }
 
   /**
@@ -129,8 +170,10 @@ export class ChatRepository {
    * A model-worded answer (answerSource 'model') needs `consent: { grantId, adultId }`: the chat grant (purpose, scope and recipient exact,
    * the adult's own) is re-checked FOR SHARE inside the transaction and stored on the assistant turn; a revoked grant writes nothing
    * (CONSENT_REQUIRED 403). Deterministic answers called no provider and need none.
+   * `sources` (from getThread): when any of them is gone the turn is refused with the retryable CHAT_TURN_FAILED and nothing is written.
+   * `trace.claimAnswer`: the answer was computed from the stored claim data, so its sources are added to the trace here, under the lock.
    */
-  async appendExchange({ householdId, threadId, user, assistant, trace, consent = null }) {
+  async appendExchange({ householdId, threadId, user, assistant, trace, consent = null, sources = null }) {
     str(householdId, 'householdId'); str(threadId, 'threadId');
     const db = this.database;
     const at = this.clock().toISOString();
@@ -139,8 +182,16 @@ export class ChatRepository {
     return db.transaction(async () => {
       const thread = await db.one('SELECT id FROM chat_threads WHERE id = ? AND household_id = ? FOR UPDATE', [threadId, householdId]);
       if (!thread) throw notFound();
+      const holdingIds = ids(trace.holdingIds ?? [], 'holdingIds');
+      const claimSources = trace.claimAnswer !== true ? [] : (await db.many(CLAIM_SOURCES_SQL, [...Array.from({ length: 6 }, () => [householdId, holdingIds]).flat(), householdId, CONDITION_DECLARATION_KINDS])).map(row => row.source);
+      const chunkIds = [...new Set([...(trace.chunkIds ?? []), ...claimSources])];
       const modelled = assistant.answerSource === 'model';
       if (modelled) await requireScopedGrant(db, { householdId, grantId: consent?.grantId, purpose: CHAT_CONSENT_PURPOSE, subjectAdultId: consent?.adultId ?? null, scope: chatScopeFor(consent?.provider ?? assistant.provider ?? 'anthropic'), now: at, lock: true });
+      // After the consent check, so a withdrawn chat consent keeps its own error.
+      if (sources !== null) {
+        const current = new Set(await this.#sources(householdId));
+        if (sources.some(source => !current.has(source))) fail('CHAT_TURN_FAILED', 'The information behind this answer changed. Ask again.', 409);
+      }
       const next = (await db.one('SELECT COALESCE(MAX(turn_index) + 1, 0)::int AS n FROM chat_turns WHERE household_id = ? AND thread_id = ?', [householdId, threadId])).n;
       const userId = `turn-${randomUUID()}`;
       const assistantId = `turn-${randomUUID()}`;
@@ -154,8 +205,8 @@ export class ChatRepository {
         assistant.intent ?? null, assistant.answerSource ?? null, assistant.provider ?? null, assistant.model ?? null, assistant.redactedPromptHash ?? null,
         assistant.tokensIn ?? 0, assistant.tokensOut ?? 0, assistant.costPaise ?? 0, assistant.latencyMs ?? 0, at, modelled ? consent.grantId : null, ...outcome]);
       await db.run(`INSERT INTO retrieval_traces (id, household_id, thread_id, turn_id, mode, holding_ids, fact_ids, chunk_ids, conflict_ids, created_at)
-        VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), ?)`, [traceId, householdId, threadId, assistantId, trace.mode, ids(trace.holdingIds ?? [], 'holdingIds'),
-        ids(trace.factIds ?? [], 'factIds'), ids(trace.chunkIds ?? [], 'chunkIds'), ids(trace.conflictIds ?? [], 'conflictIds'), at]);
+        VALUES (?, ?, ?, ?, ?, CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), CAST(? AS text[]), ?)`, [traceId, householdId, threadId, assistantId, trace.mode, holdingIds,
+        ids(trace.factIds ?? [], 'factIds'), ids(chunkIds, 'chunkIds'), ids(trace.conflictIds ?? [], 'conflictIds'), at]);
       await db.run('UPDATE chat_threads SET updated_at = ? WHERE id = ?', [at, threadId]);
       return Object.freeze({ userTurnId: userId, assistantTurnId: assistantId, traceId });
     }, { locks: [householdLock(householdId)] });
