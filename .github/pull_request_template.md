@@ -1,3 +1,4 @@
+<!-- Link the Linear issue on its own line: "Closes KNO-12" or "Part of KNO-12". -->
 ## What changed
 
 ## Change set
