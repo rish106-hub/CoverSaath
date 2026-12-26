@@ -213,7 +213,7 @@ function addCalendarMonths(iso, months) {
 
 // Header payout: bill x roomCap/roomRent (proportional deduction), less copay %, less deductible, capped at SI left.
 // ADDED R2: every multiply is floored to whole rupees (the payout never rounds up in the user's favour).
-function payoutOn(cover, billInr, roomRentInrPerDay) {
+export function payoutOn(cover, billInr, roomRentInrPerDay) {
   const uncapped = payoutBeforeCap(cover, billInr, roomRentInrPerDay);
   if (cover.treatmentCapInr == null || cover.treatmentCapInr >= billInr) return uncapped;
   // The co-pay share comes off the capped amount: the lower of the two possible orders, so the result is never above the cap.
@@ -243,9 +243,8 @@ function cbLostOnClaim(cover) {
 
 // ---------- eligibility gate ----------
 
-function gate(cover, member, event, asOf) {
-  if (!cover.memberIds.includes(member.id)) return { code: 'MEMBER_NOT_COVERED' };
-  if (cover.exclusions.includes(event.category)) return { code: 'EXCLUDED_ON_COVER' };
+/** The wait that blocks this cover for this event, counted from `cover.coverStart`, or null. Also read by claim-route-inputs.js. */
+export function waitBlock(cover, member, event, asOf) {
   const conditionIndex = member.conditions.findIndex((c) => c.category === event.category && c.declaredToInsurer === true);
   if (conditionIndex >= 0) {
     const waitEndsOn = addCalendarMonths(cover.coverStart, cover.pedWaitMonths);
@@ -257,6 +256,14 @@ function gate(cover, member, event, asOf) {
     const waitEndsOn = addCalendarMonths(cover.coverStart, wait.months);
     if (waitEndsOn > asOf) return { code: 'WAIT_NOT_SERVED', waitEndsOn };
   }
+  return null;
+}
+
+function gate(cover, member, event, asOf) {
+  if (!cover.memberIds.includes(member.id)) return { code: 'MEMBER_NOT_COVERED' };
+  if (cover.exclusions.includes(event.category)) return { code: 'EXCLUDED_ON_COVER' };
+  const waiting = waitBlock(cover, member, event, asOf);
+  if (waiting) return waiting;
   if (cover.siLeftInr <= 0) return { code: 'SI_EXHAUSTED' };
   if (payoutOn(cover, event.billInr, event.roomRentInrPerDay).pays <= 0) return { code: null, paysNothing: true };
   return null;
@@ -421,7 +428,7 @@ export function routeClaim(scenario, { asOf } = {}) {
   const routeGroup = route.legs.map((l) => l.cover).find((c) => c.kind === 'group') ?? null;
   // ADDED R13: GROUP_ENDS_SOON when the household gave a job-exit horizon and the route claims a group cover.
   if (routeGroup && household.groupExitWithinMonths != null) {
-    add('GROUP_ENDS_SOON', TIER.override, routeGroup.id, [field('household.groupExitWithinMonths'), termsOf(routeGroup.id)]);
+    add('GROUP_ENDS_SOON', TIER.override, routeGroup.id, [field('household.groupExitWithinMonths'), termsOf(routeGroup.id, `covers.${routeGroup.id}.kind`)]);
   }
   // ADDED R13: GROUP_FIRST_DAY_ONE when the route claims a group cover with no wait for this event while another
   // cover is blocked by a wait (category wait the group lacks, or a PED wait the group sets to 0).
