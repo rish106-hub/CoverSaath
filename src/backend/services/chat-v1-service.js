@@ -1637,10 +1637,11 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
                 }
                 let routeContext = earlyContext;
                 if (thread.holdingId && onFile?.holdings !== 1) {
-                  const household = await gatherContext({ householdId, thread: { ...thread, holdingId: null }, mayReadFacts });
-                  if (household.holdingIds.length > 1 && household.holdingIds.includes(thread.holdingId)) routeContext = household;
+                  let household = null;
+                  try { household = await gatherContext({ householdId, thread: { ...thread, holdingId: null }, mayReadFacts }); } catch { household = null; }
+                  if (household !== null && household.holdingIds.length > 1 && household.holdingIds.includes(thread.holdingId)) routeContext = household;
                 }
-                const allRead = onFile !== null && onFile.documents === 0 && onFile.holdings === routeContext.holdingIds.length;
+                const allRead = onFile !== null && onFile.unread === 0 && onFile.documents === 0 && onFile.holdings === routeContext.holdingIds.length;
                 // The composed service passes the claim-route port (claim-route-port.js), which feeds the owner's stored claim answers in. The built-in loader
                 // below (no port) passes no answers, so it always gives the needs-answers card.
                 // No holdings: nothing to route between, so the turn falls through to today's chain.

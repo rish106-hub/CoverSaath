@@ -383,6 +383,9 @@ export function chatAnswersOf({ asOf, holdings = [], household = {} } = {}) {
       // Only a govt scheme has a primary answer; a never-asked (null) answer is left out so the chat adapter keeps its default of not primary.
       if (ENGINE_KIND_OF[holding.kind] === 'govt' && typeof holding.claimPrimary === 'boolean') cover.primary = holding.claimPrimary;
     }
+    // A kind the owner set that is not an indemnity cover is passed on so the adapter leaves it out instead of asking again; with no ordinary
+    // policy beside it nothing changes.
+    else if (holding.kindSource !== 'default' && usable.length > 0) cover.kind = holding.kind;
     covers[holding.id] = cover;
   }
 

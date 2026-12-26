@@ -248,6 +248,10 @@ export const NOT_ALL_READ_LINES = Object.freeze({
   single: 'I could not check every policy on file, so I cannot say which one the claim goes to.',
   route: 'I could not check every policy on file, so this covers only what I could read.',
   wait: 'I could not check every policy on file. On the one I could read, whether it pays depends on',
+  route_part: 'Going only by what I could read: {R}',
+  none_pays: 'None of the policies I could read pays for this treatment.',
+  aside: 'Leaving that limit aside, and going only by what I could read: {R}',
+  excluded_all: 'Every policy I could read excludes this treatment.',
 });
 const ONLY_POLICY_WAIT_OPENER = 'This is the only policy on file, and whether it pays depends on';
 
@@ -282,8 +286,10 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   if (amountUnknown) {
     const names = [...new Set(unknownCaps.map((item) => labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL)))];
     lines.push({ id: 'route', text: CAP_LINES[unknownCaps.some((item) => item.cap.state === 'stated' || item.cap.noDocument) ? 'depends_stated' : 'depends'].replace('{L}', names.join(' and ')), templateIds: ['route.depends'] }, ...capLines(unknownCaps, labels));
-    lines.push({ id: 'route_aside', text: CAP_LINES.route_aside.replace('{R}', lowerFirst(routeLine(route, labels))), templateIds: [`route.${route.kind}`] });
-  } else lines.push({ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] });
+    lines.push({ id: 'route_aside', text: (allRead ? CAP_LINES.route_aside : NOT_ALL_READ_LINES.aside).replace('{R}', lowerFirst(routeLine(route, labels))), templateIds: [`route.${route.kind}`] });
+  } else if (!allRead && forced) lines.push({ id: 'route', text: NOT_ALL_READ_LINES.none_pays, templateIds: ['route.cash_forced_part'] });
+  else if (!allRead && route.kind !== 'ask_first') lines.push({ id: 'route', text: NOT_ALL_READ_LINES.route_part.replace('{R}', lowerFirst(routeLine(route, labels))), templateIds: [`route.${route.kind}_part`] });
+  else lines.push({ id: 'route', text: routeLine(route, labels, { forced }), templateIds: [`route.${forced ? 'cash_forced' : route.kind}`] });
   // FOR LEGAL REVIEW: names the hospital the stored cashless answers are for, so the user can see which hospital the route assumed.
   if (typeof hospital === 'string' && hospital.trim() !== '') lines.push({ id: 'hospital', text: HOSPITAL_LINE.replace('{H}', hospital.trim()), templateIds: ['hospital'] });
   // With no cited wording the card has no source for the numbers, so it shows none.
@@ -297,7 +303,7 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   const shownWording = [...citedWording, ...shownCaps.filter((item) => item.ref !== null).map(({ cap: _cap, ...item }) => item)];
   lines.push(...unread);
   const sentences = reasons.filter((reason) => !amountUnknown || !AMOUNT_REASONS.includes(reason.code)).map((reason) => {
-    const template = REASON_SENTENCES[reason.code];
+    const template = !allRead && reason.code === 'EXCLUDED_ALL' ? NOT_ALL_READ_LINES.excluded_all : REASON_SENTENCES[reason.code];
     if (!template) return null;
     const label = labelOf(labels, coverOfReason(reason), UNKNOWN_COVER_LABEL);
     // The label may open the sentence ("your personal policy ..."), so the first character is upper-cased after it is filled in.
