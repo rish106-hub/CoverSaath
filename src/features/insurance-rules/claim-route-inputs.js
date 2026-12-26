@@ -10,7 +10,7 @@ import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES, payoutOn, routeClaim, waitBlock } from './claim-route.js';
 import { termKeyFor } from '../../contracts/policy-terms.js';
 import { asksAboutIcu, readCaps } from './claim-route-caps.js';
-import { OPEN_WAIT_KEY, SPOUSE_WORD, firstUnproven, namesSomeoneBeside, namesSomeoneElse, plainWaitRow } from './claim-route-waits.js';
+import { OPEN_WAIT_KEY, SPOUSE_WORD, chainsPeople, firstUnproven, namesSomeoneBeside, namesSomeoneElse, plainWaitRow } from './claim-route-waits.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
@@ -236,7 +236,8 @@ function patientIdOf({ resolved, members, message }) {
   const ids = [...new Set(hits.map((hit) => hit?.memberId).filter((id) => typeof id === 'string'))];
   const unresolvedHit = hits.some((hit) => hit?.memberId == null) || resolved?.ambiguous === true;
   if (ids.length === 1 && !unresolvedHit) return members.some((m) => m.id === ids[0]) ? ids[0] : null;
-  if (hits.length === 0 && members.length === 1) return members[0].id;
+  // The only member is not the patient when the question names the asker and that member is somebody else.
+  if (hits.length === 0 && members.length === 1 && (members[0].relation === 'self' || !SELF_TOO.test(String(message ?? '')))) return members[0].id;
   if (hits.length === 0 && resolved?.ambiguous !== true && SELF_PATIENT.test(String(message ?? '')) && !OTHER_PERSON.test(String(message ?? ''))) {
     const selves = members.filter((m) => m.relation === 'self');
     if (selves.length === 1) return selves[0].id;
@@ -577,9 +578,9 @@ export function buildClaimRouteScenario({
       const allOnCover = named.length > 1 && resolved.ambiguous !== true && named.every((id) => covers[0].memberIds.includes(id));
       const uncovered = withoutCoveredWords(message, members, covers[0].memberIds);
       // Everyone resolved is on the policy, yet a word the resolver does not match ("sibling") may still name someone else.
-      if (patientId === null && (allOnCover ? namesSomeoneBeside({ memberIds: named, members, resolved, message: uncovered })
+      if (patientId === null && (allOnCover ? chainsPeople(message) || namesSomeoneBeside({ memberIds: named, members, resolved, message: uncovered })
         : namesSomeoneElse({ patientId, resolved, members, message: uncovered, selfNamed }))) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
-      if (patientId === null && selfToo && selves.length === 1 && !selfConfirmedOn(onlyId)) return { kind: 'needs_answers', missing: [{ key: 'member_on_cover', coverId: null }], labels };
+      if (patientId === null && selfToo && !selfConfirmedOn(onlyId)) return { kind: 'needs_answers', missing: [{ key: 'member_on_cover', coverId: null }], labels };
       const disputed = disputedItem();
       if (disputed) return { kind: 'needs_answers', missing: [disputed], labels };
       return { kind: 'single_cover', holdingId: soleHoldingId, labels };

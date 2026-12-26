@@ -113,7 +113,13 @@ const normal = (message) => String(message ?? '').normalize('NFKC').toLowerCase(
 const words = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list.join('|')})(?:['’]?s['’]?)?(?![\\p{L}\\p{N}])`, 'giu');
 const ADDRESSED = words(ADDRESS_WORDS.flatMap((item) => item.words));
 // "Child delivery" is the treatment. A possessive left over after the known words is a person the household does not know.
-const ANY_PERSON = new RegExp(`${words([FAMILY_RELATION_WORDS, 'parent', 'child(?!\\s+(?:birth|delivery))', 'children', 'kid', 'grand\\p{L}+', 'uncle', 'aunt', 'nephew', 'niece', 'cousin', 'friend', 'nani', 'nana', 'dadi', 'dada']).source}|\\p{L}['’]s(?!\\p{L})`, 'iu');
+const PERSON_WORDS = [FAMILY_RELATION_WORDS, 'parent', 'child(?!\\s+(?:birth|delivery))', 'children', 'kid', 'grand\\p{L}+', 'uncle', 'aunt', 'nephew', 'niece', 'cousin', 'friend', 'nani', 'nana', 'dadi', 'dada'];
+const ANY_PERSON = new RegExp(`${words(PERSON_WORDS).source}|\\p{L}['’]s(?!\\p{L})`, 'iu');
+// One person's relative ("wife's mother", "wife ki mother", "mother of my wife") is a third person, not the two words' own members.
+const PERSON = `(?:${PERSON_WORDS.join('|')})`;
+const CHAINED_PEOPLE = new RegExp(`(?<![\\p{L}\\p{N}])${PERSON}(?:(?:['’]s|s['’]?)|(?:['’]?s['’]?)?\\s+(?:ki|ka|ke|of(?:\\s+my)?))\\s+${PERSON}(?![\\p{L}\\p{N}])`, 'iu');
+/** The message chains one person word onto another. */
+export const chainsPeople = (message) => CHAINED_PEOPLE.test(normal(message));
 
 // "Spouse" is not linked to a member by the resolver. "My spouse's parents" are the in-laws, so "spouse" stays there.
 export const SPOUSE_WORD = /(?<![\p{L}\p{N}])spouse(?!(?:['’]?s['’]?)?\s+parents?(?![\p{L}\p{N}]))(?:['’]?s['’]?)?(?![\p{L}\p{N}])/giu;
