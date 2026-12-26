@@ -174,6 +174,13 @@ MUST_SOFTEN.push(
     .map((what) => [`the wife only, for ${what}`, ONE_POLICY, `Which policy should I claim on for ${what}`, open, { members: [WIFE] }]),
   ...["my wife's mothers", 'my wifes mothers'].map((who) => [`one person's relative: ${who}`, ONE_POLICY, about(who), asksWho]),
 );
+// The chain counts with one matched person too, and with "own" in between.
+MUST_SOFTEN.push(
+  ...["my mother's mother", "my wife's own mother"].map((who) => [`one person's relative: ${who}`, ONE_POLICY, about(who), asksWho]),
+);
+MUST_STAY.push(
+  ...['my mother', "my wife's", "my mother's own"].map((who) => [`one person: ${who}`, ONE_POLICY, about(who), claimOn('personal policy')]),
+);
 MUST_STAY.push(
   ["my wife's and my mother's, both on it", ONE_POLICY, about("my wife's and my mother's"), goesToIt],
 );
