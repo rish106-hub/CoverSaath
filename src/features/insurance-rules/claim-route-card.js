@@ -123,6 +123,15 @@ export const OPEN_WAIT_LINES = Object.freeze({
   // Added to the specific-illness wait when neither its printed row nor the code's list names the treatment.
   unlisted: ' I could not confirm whether this treatment is on the list this wait covers.',
 });
+// FOR LEGAL REVIEW: the same answer where more than one policy is on file.
+export const OPEN_WAIT_ROUTE_LINES = Object.freeze({
+  unread: 'I could not check the waiting periods on {L} just now, so I cannot say where to claim.',
+  dated: 'Which policy to claim on depends on the {W} on {L}, {P}: counted from the cover start I have, this wait ends on {V}.',
+  undated: 'Which policy to claim on depends on the {W} on {L}, {P}: I could not confirm that this wait is over.',
+  also_open: 'I could not confirm that the waiting periods on {L} are over either.',
+  disputed: 'The policy start and the date this person was first insured lead to different answers, so ask the insurer to confirm in writing that the cover had no break.',
+  left_out: 'I left out {L}: I could not confirm that its waiting periods are over.',
+});
 const OPEN_WAIT_TOPICS = Object.freeze({ waiting_ped: DOC_TOPICS.doc_ped_wait, waiting_maternity: DOC_TOPICS.doc_maternity_wait, waiting_initial: 'initial waiting period',
   waiting_specific: 'waiting period for specific illnesses and procedures' });
 const OPEN_WAIT_SOURCES = Object.freeze({ schedule: 'printed on your schedule', wording: 'printed in your policy wording', stated: 'you told me about' });
@@ -248,7 +257,12 @@ function ruleResultOf(result, caps = []) {
  *   hospital: the one hospital the cashless answers were taken for (#501/#503 R19, stored by the owner); the card names it under the route line.
  * @returns {{lines:{id:string,text:string,templateIds:string[]}[], ruleResult:object, wording:object[], codeRuleId:'claim_route', memberIds:string[]}}
  */
-export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRead = false, hospital = null }) {
+export function buildClaimRouteCard({ result: routed, labels, wording: entries = [], exclusionsRead = false, hospital = null }) {
+  // Markers from claim-route-inputs.js: a cover left out because its wait is open, and a running wait whose end date is not sure.
+  const leftOut = entries.filter((item) => item.leftOut);
+  const wording = entries.filter((item) => !item.leftOut && !item.waitEndUnsure);
+  const { waitEndsOn: _end, ...sureValues } = routed.showValues;
+  const result = entries.some((item) => item.waitEndUnsure) ? { ...routed, showValues: sureValues } : routed;
   const { route, runnerUp, reasons, showValues } = result;
   const reasonCodes = reasons.map((reason) => reason.code);
   // A forced cash route is the only cash route with no comfort-limit reason and no runner-up.
@@ -287,7 +301,8 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   const shownCaps = [...unknownCaps, ...usedCaps, ...notedCaps];
   const shownWording = [...citedWording, ...shownCaps.filter((item) => item.ref !== null).map(({ cap: _cap, ...item }) => item)];
   lines.push(...unread);
-  const sentences = reasons.filter((reason) => !amountUnknown || !AMOUNT_REASONS.includes(reason.code)).map((reason) => {
+  const unsettled = leftOut.some((item) => item.unsettled);
+  const sentences = reasons.filter((reason) => !(unsettled && reason.code.startsWith('PRIORITY_')) && (!amountUnknown || !AMOUNT_REASONS.includes(reason.code))).map((reason) => {
     const template = REASON_SENTENCES[reason.code];
     if (!template) return null;
     const label = labelOf(labels, coverOfReason(reason), UNKNOWN_COVER_LABEL);
@@ -301,6 +316,7 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
     const other = routeLine(runnerUp, labels);
     if (other) lines.push({ id: 'other_option', text: `Other option: ${lowerFirst(other)}`, templateIds: [`other_option.${runnerUp.kind}`] });
   }
+  if (leftOut.length > 0) lines.push({ id: 'left_out', text: OPEN_WAIT_ROUTE_LINES.left_out.replace('{L}', leftOut.map((item) => labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL)).join(' and ')), templateIds: ['left_out'] });
   if (exclusionsRead === false) lines.push({ id: 'exclusions_not_checked', text: EXCLUSIONS_NOT_CHECKED, templateIds: ['exclusions_not_checked'] });
   lines.push({ id: 'final_decision', text: FINAL_CLAIM_DECISION_LINE, templateIds: ['final_decision'] });
 
@@ -360,13 +376,16 @@ export function buildSingleCoverCard({ labels, holdingId }) { // eslint-disable-
 // is only named, never called applied.
 function buildOpenWaitCard({ item, labels }) {
   const base = buildSingleCoverCard({ labels, holdingId: item.coverId });
-  if (item.unread) return { ...base, lines: [{ id: 'route', text: WAITS_UNREAD_LINE, templateIds: ['single_cover.waits_unread'] }, ...base.lines.slice(1)] };
+  const label = labelOf(labels, item.coverId, UNKNOWN_COVER_LABEL);
+  if (item.unread) return { ...base, lines: [{ id: 'route', text: item.only ? WAITS_UNREAD_LINE : OPEN_WAIT_ROUTE_LINES.unread.replace('{L}', label), templateIds: ['single_cover.waits_unread'] }, ...base.lines.slice(1)] };
   const waitLines = item.waits.map((wait, index) => ({
     id: index === 0 ? 'route' : `wait_${index + 1}`,
-    text: OPEN_WAIT_LINES[`${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`].replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])
+    text: (index === 0 && !item.only ? OPEN_WAIT_ROUTE_LINES : OPEN_WAIT_LINES)[`${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`].replace('{L}', label).replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])
       .replace('{V}', wait.endsOn ? longDate(wait.endsOn) : '') + (wait.unlisted ? OPEN_WAIT_LINES.unlisted : ''),
     templateIds: [index === 0 ? 'single_cover.wait_depends' : 'single_cover.wait_also'],
   }));
+  if (item.disputed) waitLines.push({ id: 'wait_disputed', text: OPEN_WAIT_ROUTE_LINES.disputed, templateIds: ['single_cover.wait_disputed'] });
+  if (item.alsoOpen?.length > 0) waitLines.push({ id: 'wait_also_open', text: OPEN_WAIT_ROUTE_LINES.also_open.replace('{L}', item.alsoOpen.map((id) => labelOf(labels, id, UNKNOWN_COVER_LABEL)).join(' and ')), templateIds: ['single_cover.wait_also_open'] });
   const caps = item.caps.map((entry) => ({
     ...entry,
     // A figure needs its printed row beside it, as for the date of a wait.

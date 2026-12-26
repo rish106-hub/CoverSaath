@@ -243,9 +243,8 @@ function cbLostOnClaim(cover) {
 
 // ---------- eligibility gate ----------
 
-function gate(cover, member, event, asOf) {
-  if (!cover.memberIds.includes(member.id)) return { code: 'MEMBER_NOT_COVERED' };
-  if (cover.exclusions.includes(event.category)) return { code: 'EXCLUDED_ON_COVER' };
+/** The wait that blocks this cover for this event, counted from `cover.coverStart`, or null. Also read by claim-route-inputs.js. */
+export function waitBlock(cover, member, event, asOf) {
   const conditionIndex = member.conditions.findIndex((c) => c.category === event.category && c.declaredToInsurer === true);
   if (conditionIndex >= 0) {
     const waitEndsOn = addCalendarMonths(cover.coverStart, cover.pedWaitMonths);
@@ -257,6 +256,14 @@ function gate(cover, member, event, asOf) {
     const waitEndsOn = addCalendarMonths(cover.coverStart, wait.months);
     if (waitEndsOn > asOf) return { code: 'WAIT_NOT_SERVED', waitEndsOn };
   }
+  return null;
+}
+
+function gate(cover, member, event, asOf) {
+  if (!cover.memberIds.includes(member.id)) return { code: 'MEMBER_NOT_COVERED' };
+  if (cover.exclusions.includes(event.category)) return { code: 'EXCLUDED_ON_COVER' };
+  const waiting = waitBlock(cover, member, event, asOf);
+  if (waiting) return waiting;
   if (cover.siLeftInr <= 0) return { code: 'SI_EXHAUSTED' };
   if (payoutOn(cover, event.billInr, event.roomRentInrPerDay).pays <= 0) return { code: null, paysNothing: true };
   return null;
