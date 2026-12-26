@@ -117,7 +117,7 @@ const PERSON_WORDS = [FAMILY_RELATION_WORDS, 'parent', 'child(?!\\s+(?:birth|del
 const ANY_PERSON = new RegExp(`${words(PERSON_WORDS).source}|\\p{L}['’]s(?!\\p{L})`, 'iu');
 // One person's relative ("wife's mother", "wife ki mother", "mother of my wife") is a third person, not the two words' own members.
 const PERSON = `(?:${PERSON_WORDS.join('|')})`;
-const CHAINED_PEOPLE = new RegExp(`(?<![\\p{L}\\p{N}])${PERSON}(?:(?:['’]s|s['’]?)|(?:['’]?s['’]?)?\\s+(?:ki|ka|ke|of(?:\\s+my)?))\\s+${PERSON}(?![\\p{L}\\p{N}])`, 'iu');
+const CHAINED_PEOPLE = new RegExp(`(?<![\\p{L}\\p{N}])${PERSON}(?:(?:['’]s|s['’]?)|(?:['’]?s['’]?)?\\s+(?:ki|ka|ke|of(?:\\s+my)?))\\s+(?:own\\s+)?${PERSON}(?![\\p{L}\\p{N}])`, 'iu');
 /** The message chains one person word onto another. */
 export const chainsPeople = (message) => CHAINED_PEOPLE.test(normal(message));
 
@@ -148,6 +148,8 @@ const namesAnyPerson = (text) => ANY_PERSON.test(text.replace(ADDRESSED, ' '));
 function personAsked({ patientId, resolved, members, message, selfNamed }) {
   const hits = resolved?.hits ?? [];
   const member = members.find((item) => item.id === patientId);
+  // One person's relative is someone else, even when both words are a member's own ("mother's mother").
+  if (chainsPeople(message)) return 'unclear';
   // The words of the matched member are taken out; any person word that is left names someone else.
   if (namesAnyPerson(member ? withoutMemberWords(normal(message), member, hits) : normal(message))) return 'unclear';
   if (hits.length === 0 && !selfNamed) return 'nobody';
