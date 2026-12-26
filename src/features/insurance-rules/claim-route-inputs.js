@@ -10,7 +10,7 @@ import { CONDITION_LABELS } from '../../contracts/holding-setup.js';
 import { CB_ON_CLAIM, CLAIM_COVER_KINDS, CLAIM_PRIORITIES, payoutOn, routeClaim, waitBlock } from './claim-route.js';
 import { termKeyFor } from '../../contracts/policy-terms.js';
 import { asksAboutIcu, readCaps } from './claim-route-caps.js';
-import { OPEN_WAIT_KEY, firstUnproven, namesSomeoneElse, plainWaitRow } from './claim-route-waits.js';
+import { OPEN_WAIT_KEY, SPOUSE_WORD, firstUnproven, namesSomeoneBeside, namesSomeoneElse, plainWaitRow } from './claim-route-waits.js';
 import { quoteHoldsValue } from './quote-holds-value.js';
 
 // Closed, ordered list of the answers a route can be missing (design.md D3). Order inside one key follows the order of `holdingIds`.
@@ -245,8 +245,7 @@ function patientIdOf({ resolved, members, message }) {
 }
 
 // "Spouse" and "parents" are not linked to a member by the resolver. They name nobody unknown when those members are confirmed on the policy.
-// "My spouse's parents" are the in-laws, so "spouse" stays there; so does the "parents" of "grand-parents".
-const SPOUSE_WORD = /(?<![\p{L}\p{N}])spouse(?!(?:['’]?s['’]?)?\s+parents?(?![\p{L}\p{N}]))(?:['’]?s['’]?)?(?![\p{L}\p{N}])/giu;
+// The "parents" of "grand-parents" stays.
 const PARENT_WORD = /(?<![\p{L}\p{N}]|grand[\s-])parents?(?:['’]s?)?(?![\p{L}\p{N}])/giu;
 function withoutCoveredWords(message, members, coveredIds) {
   const covered = (relation) => members.some((m) => m.relation === relation && coveredIds.includes(m.id));
@@ -576,7 +575,10 @@ export function buildClaimRouteScenario({
       if (unclearPerson) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
       const named = [...new Set((resolved?.hits ?? []).map((hit) => hit?.memberId ?? null))];
       const allOnCover = named.length > 1 && resolved.ambiguous !== true && named.every((id) => covers[0].memberIds.includes(id));
-      if (patientId === null && !allOnCover && namesSomeoneElse({ patientId, resolved, members, message: withoutCoveredWords(message, members, covers[0].memberIds), selfNamed })) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
+      const uncovered = withoutCoveredWords(message, members, covers[0].memberIds);
+      // Everyone resolved is on the policy, yet a word the resolver does not match ("sibling") may still name someone else.
+      if (patientId === null && (allOnCover ? namesSomeoneBeside({ memberIds: named, members, resolved, message: uncovered })
+        : namesSomeoneElse({ patientId, resolved, members, message: uncovered, selfNamed }))) return { kind: 'needs_answers', missing: [{ key: 'member', coverId: null }], labels };
       if (patientId === null && selfToo && selves.length === 1 && !selfConfirmedOn(onlyId)) return { kind: 'needs_answers', missing: [{ key: 'member_on_cover', coverId: null }], labels };
       const disputed = disputedItem();
       if (disputed) return { kind: 'needs_answers', missing: [disputed], labels };

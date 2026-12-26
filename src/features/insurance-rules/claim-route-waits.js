@@ -115,14 +115,35 @@ const ADDRESSED = words(ADDRESS_WORDS.flatMap((item) => item.words));
 // "Child delivery" is the treatment. A possessive left over after the known words is a person the household does not know.
 const ANY_PERSON = new RegExp(`${words([FAMILY_RELATION_WORDS, 'parent', 'child(?!\\s+(?:birth|delivery))', 'children', 'kid', 'grand\\p{L}+', 'uncle', 'aunt', 'nephew', 'niece', 'cousin', 'friend', 'nani', 'nana', 'dadi', 'dada']).source}|\\p{L}['’]s(?!\\p{L})`, 'iu');
 
+// "Spouse" is not linked to a member by the resolver. "My spouse's parents" are the in-laws, so "spouse" stays there.
+export const SPOUSE_WORD = /(?<![\p{L}\p{N}])spouse(?!(?:['’]?s['’]?)?\s+parents?(?![\p{L}\p{N}]))(?:['’]?s['’]?)?(?![\p{L}\p{N}])/giu;
+
+// The word the chat service writes where an in-law or "other" member was asked for by name. No flag "g": one name accounts for one word.
+// The tail of "brother-in-law" or "brother in-law" is someone else, not the stand-in.
+const NAME_STAND_IN = {
+  in_law: /(?<![\p{L}\p{N}-]|(?:mother|father|son|daughter|brother|sister)[\s-]*)in-law(?:['’]s|s['’])?(?![\p{L}\p{N}-])/iu,
+  other: /(?<![\p{L}\p{N}-])relative(?:['’]s|s['’])?(?![\p{L}\p{N}-])/iu,
+};
+
+/** The message without the words that stand for this member. */
+function withoutMemberWords(text, member, hits) {
+  const stoodIn = Object.hasOwn(NAME_STAND_IN, member.relation) && hits.some((hit) => hit?.memberId === member.id && hit.matchedBy !== 'relation_word');
+  // Asked by name, an in-law's relation words ("brother-in-law") are a second person, so only the stand-in is taken out.
+  const relationWords = stoodIn ? [] : RELATION_WORDS.filter((item) => item.relation === member.relation).flatMap((item) => item.words);
+  const own = [...relationWords, ...(member.names ?? []).flatMap((name) => [name, name.split(/\s+/)[0]]).filter(Boolean).map((name) => name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '.'))];
+  let rest = own.length > 0 ? text.replace(words(own), ' ') : text;
+  if (stoodIn) rest = rest.replace(NAME_STAND_IN[member.relation], ' ');
+  return member.relation === 'spouse' ? rest.replace(SPOUSE_WORD, ' ') : rest;
+}
+
+const namesAnyPerson = (text) => ANY_PERSON.test(text.replace(ADDRESSED, ' '));
+
 /** Who the question is about: 'nobody' named, exactly 'one' person matched to the member `patientId`, or 'unclear' (several, or not matched). */
 function personAsked({ patientId, resolved, members, message, selfNamed }) {
   const hits = resolved?.hits ?? [];
   const member = members.find((item) => item.id === patientId);
   // The words of the matched member are taken out; any person word that is left names someone else.
-  const own = !member ? [] : [...RELATION_WORDS.filter((item) => item.relation === member.relation).flatMap((item) => item.words), ...(member.names ?? []).flatMap((name) => [name, name.split(/\s+/)[0]]).filter(Boolean).map((name) => name.toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, '.'))];
-  const rest = (own.length > 0 ? normal(message).replace(words(own), ' ') : normal(message)).replace(ADDRESSED, ' ');
-  if (ANY_PERSON.test(rest)) return 'unclear';
+  if (namesAnyPerson(member ? withoutMemberWords(normal(message), member, hits) : normal(message))) return 'unclear';
   if (hits.length === 0 && !selfNamed) return 'nobody';
   return member && (!selfNamed || member.relation === 'self') ? 'one' : 'unclear';
 }
@@ -131,6 +152,14 @@ function personAsked({ patientId, resolved, members, message, selfNamed }) {
 const NOT_A_PATIENT = /(?<![\p{L}\p{N}])(?:what|it|that|there|here|who|where|how|let|today|tomorrow|insurer|company|hospital|doctor|surgeon|policy|employer)['’]s(?!\p{L})/giu;
 /** The question is about a person who is not matched to one household member. */
 export const namesSomeoneElse = ({ message, ...asked }) => personAsked({ ...asked, message: normal(message).replace(NOT_A_PATIENT, ' ') }) === 'unclear';
+
+/** Several members are asked about: a person word is still left after the words of every one of them are taken out. */
+export function namesSomeoneBeside({ memberIds, members, resolved, message }) {
+  const hits = resolved?.hits ?? [];
+  const rest = members.filter((member) => memberIds.includes(member.id))
+    .reduce((text, member) => withoutMemberWords(text, member, hits), normal(message).replace(NOT_A_PATIENT, ' '));
+  return namesAnyPerson(rest);
+}
 
 // Words that say how or where a person is treated, not for what.
 const CARE_WORD = /^(?:surgery|operation|procedure|admi\w*|hospitali\w*|room|accident)$/;
