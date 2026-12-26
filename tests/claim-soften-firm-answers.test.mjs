@@ -169,6 +169,11 @@ MUST_SOFTEN.push(
   ...["my wife's mother", 'my wifes mother', 'my wife ki mother', 'my wife ka mother', 'my wife ke mother', 'mother of my wife', 'mother of wife', "my Asha's mother", "my spouse's mother and my wife"]
     .map((who) => [`one person's relative: ${who}`, ONE_POLICY, about(who), asksWho]),
 );
+MUST_SOFTEN.push(
+  ...['my emergency surgery?', 'my planned cataract surgery, the bill is Rs 90,000?', 'me for cataract surgery, the bill is Rs 90,000?']
+    .map((what) => [`the wife only, for ${what}`, ONE_POLICY, `Which policy should I claim on for ${what}`, open, { members: [WIFE] }]),
+  ...["my wife's mothers", 'my wifes mothers'].map((who) => [`one person's relative: ${who}`, ONE_POLICY, about(who), asksWho]),
+);
 MUST_STAY.push(
   ["my wife's and my mother's, both on it", ONE_POLICY, about("my wife's and my mother's"), goesToIt],
 );
