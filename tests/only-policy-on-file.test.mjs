@@ -38,7 +38,12 @@ const ASKS = {
   firm: { facts: PLAIN, q: ["Which policy should I claim from for my wife's cataract surgery?", 'Which cover do I claim first for my wife\'s knee surgery, company or family floater?', 'Should I claim on my office cover or my personal policy?'] },
   wait: { facts: WAIT, q: ["Which policy should I claim from for my wife's delivery?", "Which of my policies should I use for wife's delivery?"] },
   answered: { facts: PLAIN, port: true, q: ["Which policy should I claim from for my wife's cataract surgery, bill 2 lakh?"] },
+  // A top-up alone: the bill is below its deductible, so nothing read pays.
+  none_pays: { facts: [...PLAIN.slice(0, 3), fact('deductible', { amountMinor: 30000000 }, 'Deductible: Rs 3,00,000')], port: true, kindA: 'top_up', q: ["Which policy should I claim from for my wife's cataract surgery, bill 2 lakh?"] },
+  // The same top-up with a bill above its deductible: it pays the part above.
+  topup_pays: { port: true, kindA: 'top_up', q: ["Which policy should I claim from for my wife's cataract surgery, bill 5 lakh?"] },
 };
+ASKS.topup_pays.facts = ASKS.none_pays.facts;
 const WORLDS = {
   one: { holdingIds: [A] },
   one_thread: { holdingIds: [A], threadHolding: A },
@@ -49,15 +54,18 @@ const WORLDS = {
   document_only: { holdingIds: [A], onFile: { holdings: 1, documents: 1 } },
   count_fails: { holdingIds: [A], onFile: 'throw' },
   // The thread's own policy is not read yet, another one is: the answer must not be about the other one alone.
-  thread_unread_other_read: { holdingIds: [B], threadHolding: A, onFile: { holdings: 2, documents: 0 } },
+  thread_unread_other_read: { holdingIds: [B], threadHolding: A, onFile: { holdings: 2, documents: 0, unread: 1 } },
+  // The chat was opened from the household's one policy, and it is not read yet.
+  thread_sole_unread: { holdingIds: [], threadHolding: A, onFile: { holdings: 1, documents: 0, unread: 1 } },
 };
 async function ask(kind, world, q, extra = {}) {
   const { facts, port } = ASKS[kind];
+  const { kindA = ASKS[kind].kindA ?? 'retail_health', kindB = 'group_health' } = extra;
   const exchanges = [];
   const chat = createOfflineChat({
     mode: 'failure', taskAware: true, clock, env: { ...PROFILES['prod-2026-12-07'], CHAT_CLAIM_ROUTE_ENABLED: 'true', ...extra.env }, exchanges, factsByHolding: { [A]: facts, [B]: PLAIN },
     household: { members, rowsByHolding: { [A]: memberRows(A), [B]: memberRows(B) } }, ...WORLDS[world],
-    ...(port ? { claimRouteInputs: answeredPort([storedHolding(A, 'retail_health'), ...((WORLDS[world].holdingIds.includes(B)) ? [storedHolding(B, 'group_health')] : [])]) } : {}), ...extra.options,
+    ...(port ? { claimRouteInputs: answeredPort([storedHolding(A, kindA), ...((WORLDS[world].holdingIds.includes(B)) ? [storedHolding(B, kindB)] : [])]) } : {}), ...extra.options,
   });
   const { answer, error } = await chat.ask(q);
   assert.equal(error, null);
@@ -65,10 +73,12 @@ async function ask(kind, world, q, extra = {}) {
 }
 const shape = ({ answer }) => ({ text: answer.answer, status: answer.status, card: answer.card, sources: answer.sources });
 const each = async (kinds, run) => { for (const kind of kinds) for (const q of ASKS[kind].q) await run(kind, q); };
-const ALL = Object.keys(ASKS);
+const ALL = Object.keys(ASKS).filter(kind => kind !== 'none_pays' && kind !== 'topup_pays');
 
 const ONLY = 'This is the only policy on file';
 const NOT_ALL_READ = 'I could not check every policy on file, so I cannot say which one the claim goes to.';
+const OF_READ = 'Going only by what I could read: ';
+const ofRead = line => `${OF_READ}${line.charAt(0).toLowerCase()}${line.slice(1)}`;
 const PART_ROUTE = 'I could not check every policy on file, so this covers only what I could read.';
 
 // ---- must not change ----
@@ -107,7 +117,7 @@ test('a thread tied to policy A answers a route question as the household thread
 });
 
 for (const world of ['second_unread', 'thread_second_unread', 'document_only', 'count_fails']) {
-  test(`${world}: no "only policy", no policy named as the place to claim`, async () => {
+  test(`${world}: no "only policy", no policy named as the place to claim without "what I could read"`, async () => {
     await each(['firm'], async (kind, q) => {
       const got = await ask(kind, world, q);
       const base = await ask(kind, 'one', q);
@@ -124,7 +134,7 @@ for (const world of ['second_unread', 'thread_second_unread', 'document_only', '
     await each(['answered'], async (kind, q) => {
       const got = await ask(kind, world, q);
       const base = await ask(kind, 'one', q);
-      assert.deepEqual(got.lines, [PART_ROUTE, ...base.lines], q);
+      assert.deepEqual(got.lines, [PART_ROUTE, ofRead(base.lines[0]), ...base.lines.slice(1)], q);
       assert.equal(got.answer.card.verdict, base.answer.card.verdict, q);
     });
   });
@@ -139,8 +149,89 @@ test('the thread\'s own policy is unread and another is read: the other one is n
 });
 
 test('a member without fact access gets no route answer and the policies are not counted for them', async () => {
+  let counts = 0;
+  const onFile = () => { counts += 1; return { holdings: 2, documents: 0, unread: 1 }; };
   await each(ALL, async (kind, q) => {
-    const options = { mayReadFacts: false };
-    assert.deepEqual(shape(await ask(kind, 'second_unread', q, { options })), shape(await ask(kind, 'one', q, { options })), q);
+    const got = await ask(kind, 'one', q, { options: { mayReadFacts: false, onFile } });
+    assert.deepEqual(shape(got), shape(await ask(kind, 'one', q, { options: { mayReadFacts: false } })), q);
+  });
+  assert.equal(counts, 0);
+  await ask('firm', 'one', ASKS.firm.q[0], { options: { onFile } });
+  assert.equal(counts, 1, 'the owner is counted once');
+});
+
+// ---- "none of your covers pays" (lead ruling 2026-12-26): said only when every policy was read ----
+const NONE_PAYS = 'None of your covers pays for this treatment, so the bill is yours to pay.';
+const NONE_READ_PAYS = 'None of the policies I could read pays for this treatment.';
+
+test('every policy read and none pays: the answer of main, word for word', async () => {
+  for (const world of ['one', 'one_thread']) await each(['none_pays'], async (kind, q) => assert.equal((await ask(kind, world, q)).lines[0], NONE_PAYS, `${world}: ${q}`));
+});
+
+test('every policy read and another one pays: a thread on the policy that does not pay never says none pays', async () => {
+  await each(['none_pays'], async (kind, q) => {
+    const tied = await ask(kind, 'thread_a', q);
+    assert.equal(tied.text.includes('None of your covers pays'), false, q);
+    assert.deepEqual(shape(tied), shape(await ask(kind, 'both', q)), q);
+  });
+});
+
+for (const world of ['second_unread', 'thread_second_unread', 'document_only', 'count_fails']) {
+  test(`${world}: never says that none pays or that the bill is theirs`, async () => {
+    await each(['none_pays'], async (kind, q) => {
+      const got = await ask(kind, world, q);
+      const base = await ask(kind, 'one', q);
+      assert.deepEqual(got.lines, [PART_ROUTE, NONE_READ_PAYS, ...base.lines.slice(1)], q);
+      assert.equal(/none of your covers|yours to pay/i.test(got.text), false, q);
+      assert.equal(got.answer.card.verdict, base.answer.card.verdict, q);
+    });
+  });
+}
+
+test('a chat opened from a policy that is not read: never the only policy, never "none pays"', async () => {
+  for (const world of ['thread_sole_unread', 'thread_unread_other_read']) await each([...ALL, 'none_pays', 'topup_pays'], async (kind, q) => {
+    const { text } = await ask(kind, world, q);
+    assert.equal(text.includes(ONLY), false, `${world}: ${q}`);
+    assert.equal(/none of your covers|yours to pay/i.test(text), false, `${world}: ${q}`);
+    assert.ok(text.includes('could not check every policy on file') || text.startsWith('I need a few answers'), `${world}: ${text}`);
+  });
+});
+
+test('a top-up that pays above its deductible: kept when every policy is read, kept under the notice when one is not', async () => {
+  await each(['topup_pays'], async (kind, q) => {
+    const base = await ask(kind, 'one', q);
+    assert.equal(base.lines[0], 'Claim this on your top-up.', q);
+    assert.deepEqual(shape(await ask(kind, 'one_thread', q)), shape(base), q);
+    assert.deepEqual(shape(await ask(kind, 'thread_a', q)), shape(await ask(kind, 'both', q)), q);
+    for (const world of ['second_unread', 'thread_second_unread', 'document_only', 'count_fails']) {
+      const got = await ask(kind, world, q);
+      assert.deepEqual(got.lines, [PART_ROUTE, ofRead(base.lines[0]), ...base.lines.slice(1)], `${world}: ${q}`);
+    }
+    for (const world of Object.keys(WORLDS)) assert.equal((await ask(kind, world, q)).text.includes('None of your covers pays'), false, `${world}: ${q}`);
+  });
+});
+
+// ---- review round ----
+test('a critical-illness policy beside an ordinary one is left out, never asked about again', async () => {
+  await each(['answered'], async (kind, q) => {
+    const alone = await ask(kind, 'one', q);
+    for (const [world, extra] of [['both', {}], ['thread_a', {}], ['both', { options: { threadHolding: B } }]]) {
+      const got = await ask(kind, world, q, { kindB: 'critical_illness', ...extra });
+      assert.equal(got.lines[0], alone.lines[0], `${world}: ${q}`);
+      assert.equal(got.text.includes(ONLY), false, `${world}: ${q}`);
+    }
+  });
+});
+
+test('a critical-illness policy alone keeps the answer of main', async () => {
+  await each(['answered'], async (kind, q) => assert.equal((await ask(kind, 'one', q, { kindA: 'critical_illness' })).lines[0], `${ONLY}, so the claim goes to it.`, q));
+});
+
+test('the other policy cannot be read just now: the answer rests on the thread\'s policy and says so', async () => {
+  await each(['answered'], async (kind, q) => {
+    const factsByHolding = Object.defineProperty({ [A]: PLAIN }, B, { enumerable: false, get() { throw new Error('read failed'); } });
+    const got = await ask(kind, 'thread_a', q, { options: { factsByHolding } });
+    const base = await ask(kind, 'one', q);
+    assert.deepEqual(got.lines, [PART_ROUTE, ofRead(base.lines[0]), ...base.lines.slice(1)], q);
   });
 });

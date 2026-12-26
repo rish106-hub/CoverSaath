@@ -170,11 +170,11 @@ export function createOfflineChat({ mode = 'off', env = {}, linked = true, ownCl
     // Review round 2: the schedule-row No needs the row's document to be a policy schedule; an opt-in `holdingDocument` replaces this default (a wording booklet, a throw).
     holdingDocument: holdingDocument ?? (async ({ documentId }) => ({ id: documentId, documentKind: 'policy_schedule' })),
     async readableDocuments({ documentIds }) { return new Set(documentIds); },
-    // #844: every policy on file, read or not. Default: exactly the holdings the thread can list. Opt-in `onFile` ({ holdings, documents }) adds a
-    // policy still being read or a policy document with no holding; 'throw' plays a failed count.
+    // #844: every policy on file, read or not. Default: exactly the holdings the thread can list. Opt-in `onFile` ({ holdings, documents, unread }) adds a
+    // policy still being read or a policy document with no holding; 'throw' plays a failed count; a function is called for each count.
     async policiesOnFile() {
       if (onFile === 'throw') throw new Error('count failed');
-      return onFile ?? { holdings: (holdingIds ?? [HOLDING]).length, documents: 0 };
+      return { unread: 0, ...((typeof onFile === 'function' ? onFile() : onFile) ?? { holdings: (holdingIds ?? [HOLDING]).length, documents: 0 }) };
     },
   };
   const fssHandoffs = { async linkFor(holdingId) {

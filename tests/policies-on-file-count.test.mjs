@@ -19,9 +19,10 @@ async function world(t) {
   const s = await scenario(app, { name: 'Count' });
   const services = createBackendServices(app.database, { env: { ...app.env, ...ON } });
   const repository = new HoldingPipelineRepository(app.database, { columnCrypto: services.columnCrypto });
-  const count = (householdId = s.householdId) => repository.policiesOnFile({ householdId });
+  const count = async (householdId = s.householdId) => { const { holdings, documents } = await repository.policiesOnFile({ householdId }); return { holdings, documents }; };
+  const unread = async (householdId = s.householdId) => (await repository.policiesOnFile({ householdId })).unread;
   const holdings = async () => (await app.call(`/api/v1/households/${s.householdId}/holdings`, { token: s.token })).data.holdings;
-  return { app, s, count, holdings };
+  return { app, s, count, unread, holdings };
 }
 
 test('one policy, then a second document: uploaded, read, and linked as wording', opts, async t => {
@@ -37,11 +38,13 @@ test('one policy, then a second document: uploaded, read, and linked as wording'
   assert.deepEqual(await count(), { holdings: 1, documents: 0 }, 'linked as the wording of the first: one policy');
 });
 
-test('every holding state counts', opts, async t => {
-  const { app, s, count } = await world(t);
+test('every holding state counts, and only the read states count as read', opts, async t => {
+  const { app, s, count, unread } = await world(t);
   for (const status of ['uploaded', 'insurer_pending', 'product_reported', 'parsed', 'conflicts', 'ready']) {
     await app.database.run('UPDATE policy_holdings SET status = ? WHERE household_id = ?', [status, s.householdId]);
     assert.deepEqual(await count(), { holdings: 1, documents: 0 }, status);
+    assert.equal(await unread(), ['parsed', 'conflicts', 'ready'].includes(status) ? 0 : 1, status);
+    assert.equal(await unread('household-that-does-not-exist'), 0);
   }
 });
 
