@@ -243,12 +243,20 @@ function ruleResultOf(result, caps = []) {
   return { ruleResultId: CLAIM_ROUTE_RULE_ID, verdict: 'unknown', values, inputs: [], traces };
 }
 
+// FOR LEGAL REVIEW: said when a policy on file was not read or could not be counted, so no policy may be called the only one (#844).
+export const NOT_ALL_READ_LINES = Object.freeze({
+  single: 'I could not check every policy on file, so I cannot say which one the claim goes to.',
+  route: 'I could not check every policy on file, so this covers only what I could read.',
+  wait: 'I could not check every policy on file. On the one I could read, whether it pays depends on',
+});
+const ONLY_POLICY_WAIT_OPENER = 'This is the only policy on file, and whether it pays depends on';
+
 /**
- * @param {{result:object, labels:Map<string,string>|object, wording:object[], exclusionsRead:boolean, hospital?:string|null}} input
+ * @param {{result:object, labels:Map<string,string>|object, wording:object[], exclusionsRead:boolean, hospital?:string|null, allRead?:boolean}} input
  *   hospital: the one hospital the cashless answers were taken for (#501/#503 R19, stored by the owner); the card names it under the route line.
  * @returns {{lines:{id:string,text:string,templateIds:string[]}[], ruleResult:object, wording:object[], codeRuleId:'claim_route', memberIds:string[]}}
  */
-export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRead = false, hospital = null }) {
+export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRead = false, hospital = null, allRead = true }) {
   const { route, runnerUp, reasons, showValues } = result;
   const reasonCodes = reasons.map((reason) => reason.code);
   // A forced cash route is the only cash route with no comfort-limit reason and no runner-up.
@@ -270,6 +278,7 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
   const memberIds = [...new Set(reasons.flatMap((reason) => reason.refs).map((ref) => /^members\.([^.]+)\./.exec(ref)?.[1]).filter(Boolean))];
 
   const lines = [];
+  if (!allRead) lines.push({ id: 'not_all_read', text: NOT_ALL_READ_LINES.route, templateIds: ['route.not_all_read'] });
   if (amountUnknown) {
     const names = [...new Set(unknownCaps.map((item) => labelOf(labels, item.holdingId, UNKNOWN_COVER_LABEL)))];
     lines.push({ id: 'route', text: CAP_LINES[unknownCaps.some((item) => item.cap.state === 'stated' || item.cap.noDocument) ? 'depends_stated' : 'depends'].replace('{L}', names.join(' and ')), templateIds: ['route.depends'] }, ...capLines(unknownCaps, labels));
@@ -308,11 +317,11 @@ export function buildClaimRouteCard({ result, labels, wording = [], exclusionsRe
 }
 
 /**
- * @param {{missing:{key:string, coverId:string|null}[], labels:Map<string,string>|object}} input
+ * @param {{missing:{key:string, coverId:string|null}[], labels:Map<string,string>|object, allRead?:boolean}} input
  * @returns {{lines:{id:string,text:string,templateIds:string[]}[]}}
  */
-export function buildNeedsAnswersCard({ missing, labels }) {
-  if (missing[0]?.key === OPEN_WAIT_KEY) return buildOpenWaitCard({ item: missing[0], labels });
+export function buildNeedsAnswersCard({ missing, labels, allRead = true }) {
+  if (missing[0]?.key === OPEN_WAIT_KEY) return buildOpenWaitCard({ item: missing[0], labels, allRead });
   const ordered = missing
     .filter((item) => MISSING_KEYS.includes(item.key))
     .map((item, index) => ({ item, index }))
@@ -346,26 +355,32 @@ export const SINGLE_COVER_LINE_IDS = Object.freeze(['route', 'single_cover_plann
 const SINGLE_COVER_TEMPLATE_IDS = Object.freeze(['single_cover.only_policy', 'single_cover.planned_stay', 'single_cover.reimbursement', 'single_cover.other_cover']);
 
 /**
- * @param {{labels:Map<string,string>|object, holdingId:string}} input  labels and holdingId are kept for the caller's trace; the lines are fixed.
+ * @param {{labels:Map<string,string>|object, holdingId:string, allRead?:boolean}} input  labels and holdingId are kept for the caller's trace; the lines are fixed.
  * @returns {{lines:{id:string,text:string,templateIds:string[]}[], ruleResult:null, wording:object[], codeRuleId:null, memberIds:string[]}}
  */
-export function buildSingleCoverCard({ labels, holdingId }) { // eslint-disable-line no-unused-vars
+export function buildSingleCoverCard({ labels, holdingId, allRead = true }) { // eslint-disable-line no-unused-vars
+  const lines = SINGLE_COVER_LINES.map((text, index) => ({ id: SINGLE_COVER_LINE_IDS[index], text, templateIds: [SINGLE_COVER_TEMPLATE_IDS[index]] }));
+  if (!allRead) lines[0] = { id: 'route', text: NOT_ALL_READ_LINES.single, templateIds: ['single_cover.not_all_read'] };
   return {
-    lines: SINGLE_COVER_LINES.map((text, index) => ({ id: SINGLE_COVER_LINE_IDS[index], text, templateIds: [SINGLE_COVER_TEMPLATE_IDS[index]] })),
+    lines,
     ruleResult: null, wording: [], codeRuleId: null, memberIds: [],
   };
 }
 
 // Line order: the waits (does it pay at all), then the read caps (how much), then the fixed one-policy steps. No amount is worked out here, so a cap
 // is only named, never called applied.
-function buildOpenWaitCard({ item, labels }) {
+function buildOpenWaitCard({ item, labels, allRead }) {
   const base = buildSingleCoverCard({ labels, holdingId: item.coverId });
   if (item.unread) return { ...base, lines: [{ id: 'route', text: WAITS_UNREAD_LINE, templateIds: ['single_cover.waits_unread'] }, ...base.lines.slice(1)] };
+  const template = (wait, index) => {
+    const line = OPEN_WAIT_LINES[`${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`];
+    return index === 0 && !allRead ? line.replace(ONLY_POLICY_WAIT_OPENER, NOT_ALL_READ_LINES.wait) : line;
+  };
   const waitLines = item.waits.map((wait, index) => ({
     id: index === 0 ? 'route' : `wait_${index + 1}`,
-    text: OPEN_WAIT_LINES[`${index === 0 ? '' : 'also_'}${wait.endsOn ? 'dated' : 'undated'}`].replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])
+    text: template(wait, index).replace('{W}', OPEN_WAIT_TOPICS[wait.factKey]).replace('{P}', OPEN_WAIT_SOURCES[wait.source])
       .replace('{V}', wait.endsOn ? longDate(wait.endsOn) : '') + (wait.unlisted ? OPEN_WAIT_LINES.unlisted : ''),
-    templateIds: [index === 0 ? 'single_cover.wait_depends' : 'single_cover.wait_also'],
+    templateIds: [index > 0 ? 'single_cover.wait_also' : allRead ? 'single_cover.wait_depends' : 'single_cover.wait_not_all_read'],
   }));
   const caps = item.caps.map((entry) => ({
     ...entry,
