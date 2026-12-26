@@ -176,6 +176,8 @@ function validate(scenario, asOf) {
       // A printed limit in rupees for this treatment, and a flag for a read limit that has no safe number (claim-route-caps.js).
       treatmentCapInr: optionalMoney(c.treatmentCapInr, `${p}.treatmentCapInr`),
       amountUnknown: requireBool(c.amountUnknown ?? false, `${p}.amountUnknown`),
+      // A wait that is not in `waits` was read on this cover, so it is never said to have none.
+      otherWaitRead: requireBool(c.otherWaitRead ?? false, `${p}.otherWaitRead`),
       terms,
     };
   });
@@ -428,7 +430,7 @@ export function routeClaim(scenario, { asOf } = {}) {
   const routeGroup = route.legs.map((l) => l.cover).find((c) => c.kind === 'group') ?? null;
   // ADDED R13: GROUP_ENDS_SOON when the household gave a job-exit horizon and the route claims a group cover.
   if (routeGroup && household.groupExitWithinMonths != null) {
-    add('GROUP_ENDS_SOON', TIER.override, routeGroup.id, [field('household.groupExitWithinMonths'), termsOf(routeGroup.id)]);
+    add('GROUP_ENDS_SOON', TIER.override, routeGroup.id, [field('household.groupExitWithinMonths'), termsOf(routeGroup.id, `covers.${routeGroup.id}.kind`)]);
   }
   // ADDED R13: GROUP_FIRST_DAY_ONE when the route claims a group cover with no wait for this event while another
   // cover is blocked by a wait (category wait the group lacks, or a PED wait the group sets to 0).
@@ -437,7 +439,7 @@ export function routeClaim(scenario, { asOf } = {}) {
     const waitBlockedElsewhere = gates.some((g) => g.cover !== routeGroup && (
       (g.block?.code === 'WAIT_NOT_SERVED' && !groupHasCategoryWait)
       || (g.block?.code === 'PED_WAIT_NOT_SERVED' && routeGroup.pedWaitMonths === 0)));
-    if (waitBlockedElsewhere) add('GROUP_FIRST_DAY_ONE', TIER.override, routeGroup.id, [termsOf(routeGroup.id, `covers.${routeGroup.id}.waits`)]);
+    if (waitBlockedElsewhere && !routeGroup.otherWaitRead) add('GROUP_FIRST_DAY_ONE', TIER.override, routeGroup.id, [termsOf(routeGroup.id, `covers.${routeGroup.id}.waits`)]);
   }
 
   // Tier 2: what each cover can pay (gate failures, then payout cuts on covers in the route or runner-up).

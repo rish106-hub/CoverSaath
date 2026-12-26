@@ -111,6 +111,18 @@ function rowNames({ scopeKey, readings, quotesOf }, named) {
   return named.some((word) => printed.includes(word)) || (rowTerm === null || rowTerm === 'wait.specific' ? terms.length > 0 : terms.includes(rowTerm));
 }
 
+// Does this read wait clearly apply to the treatment asked about? A specific-illness row has to name it itself, with no exception beside it: the closed list
+// above is not this insurer's list. An initial wait is lifted by an injury, so it is clear only where no injury can be meant.
+const EXCEPTION = /except|exclud|other\s+than|unless|not\s+appl|waive|without|no\s+wait/iu;
+const INJURY = /accident|injur|fractur|burn|trauma|wound|bite|poison|\bfall\b|\bfell\b|sprain|dislocat|ligament/iu;
+function clearlyApplies({ factKey, scopeKey, readings, quotesOf }, { one, named }, { categories, message }) {
+  if (!one) return false;
+  const quote = readings.flatMap(quotesOf).join(' ').toLowerCase();
+  if (factKey === 'waiting_initial') return !categories.some((name) => name === 'orthopaedic' || name === 'maternity') && !INJURY.test(normal(message));
+  if (factKey !== 'waiting_specific' || EXCEPTION.test(quote) || INJURY.test(normal(message))) return false;
+  return named.some((word) => quote.includes(word) || (scopeKey !== '' && slug(word) === scopeKey));
+}
+
 /**
  * The one allow-list for the firm one-policy line: the first condition that is not proven, or null when all are. The conditions, in order:
  *   a  one matched person, or nobody named and everyone on the policy passes      b  one treatment (otherwise every read wait applies)
@@ -118,7 +130,7 @@ function rowNames({ scopeKey, readings, quotesOf }, named) {
  *   e  no condition declared for someone gone or not identified while the pre-existing wait is unproven     d  the stored waits were loaded
  * A wait that was not read is not checked here. A wait printed "Nil" or as a whole-row zero needs no proof, for that wait only.
  *   rows: every member row of the policy   waits: { factKey, scopeKey, readings, quotesOf, conflicted, rival, nil }
- * @returns {null | { fails: string, ask?: 'member', unread?: true, memberId?: string|null, waits?: { factKey, fact, endsOn, unlisted }[] }}
+ * @returns {null | { fails: string, ask?: 'member', unread?: true, memberId?: string|null, waits?: { factKey, fact, endsOn, unlisted, clear }[] }}
  */
 export function firstUnproven({ patientId, resolved, selfNamed, rows, members, declarations, waits, categories, asked, message, unread, today }) {
   const read = waits.filter((wait) => !wait.nil && stateOf(wait, null, today).open);
@@ -152,7 +164,7 @@ export function firstUnproven({ patientId, resolved, selfNamed, rows, members, d
     if (lifted && matched) return [];
     const states = own.map((row) => stateOf(wait, row.insuredSince ?? null, today)).filter((state) => state.open);
     if (states.length === 0) return [];
-    return [{ factKey, fact: wait.readings[0] ?? null, endsOn: new Set(states.map((state) => state.endsOn)).size === 1 ? states[0].endsOn : null, unlisted: factKey === 'waiting_specific' && !named, fails: lifted ? 'f' : treatment.one ? 'c' : 'b' }];
+    return [{ factKey, fact: wait.readings[0] ?? null, endsOn: new Set(states.map((state) => state.endsOn)).size === 1 ? states[0].endsOn : null, unlisted: factKey === 'waiting_specific' && !named, clear: matched && clearlyApplies(wait, treatment, { categories, message }), fails: lifted ? 'f' : treatment.one ? 'c' : 'b' }];
   });
   const open = people.map(openFor);
   if (people.length > 1 && open.some((list) => list.length > 0)) return { fails: 'a', ask: 'member' };

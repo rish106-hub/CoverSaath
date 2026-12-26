@@ -498,12 +498,12 @@ export function buildClaimRouteScenario({
     if (open.unread) return { key: OPEN_WAIT_KEY, coverId: holdingId, only, unread: true };
     return {
       key: OPEN_WAIT_KEY, coverId: holdingId, only, memberId: open.memberId, caps: wording.filter((item) => item.cap && item.holdingId === holdingId),
-      waits: open.waits.map(({ factKey, fact, endsOn, unlisted }, index) => {
+      waits: open.waits.map(({ factKey, fact, endsOn, unlisted, clear }, index) => {
         // An owner's choice is the first source and has no printed row, so the row it confirms is used when it prints the same length.
         const place = fact?.quote !== undefined ? fact : (fact?.sourceIds ?? []).map((id) => places?.get?.(id)).find((item, at) => item?.quote && (at === 0 || quoteHoldsValue('duration', fact.value, item.quote)));
         const quote = typeof place?.quote === 'string' ? place.quote.trim() : '';
         return {
-          factKey, source: waitSource(fact), unlisted,
+          factKey, source: waitSource(fact), unlisted, clear, days: fact?.value?.days ?? null,
           // A date is shown only next to its printed row: without that source the answer guard drops the card.
           endsOn: quote ? endsOn : null, exact: endsOn !== null,
           quote: quote ? { ref: `${holdingId}.wait${index + 1}`, documentId: place.documentId ?? null, page: place.page ?? null, text: quote.slice(0, TERM_TEXT_MAX), tier: fact.sourceTier ?? 'own_pdf', holdingId } : null,
@@ -551,7 +551,7 @@ export function buildClaimRouteScenario({
   /**
    * One cover's read waits for this patient, by one rule: the one-policy guard is run with the earliest and with the latest date printed for the patient
    * or the policy. 'clear': no wait applies, or each is over by the latest date. 'running': the wait for this very treatment still runs from the earliest
-   * date. 'undated': over by the policy's date, but no joining date was read. 'open': anything else, so the dates or the match to the treatment settle nothing.
+   * date (`wait`: one the engine does not know, an initial or specific-illness wait; with no policy shown to pay it is asked about like an open one). 'undated': over by the policy's date, but no joining date was read. 'open': anything else, so the dates or the match to the treatment settle nothing.
    */
   function waitState(cover) {
     const guard = (patientSince) => coverWaits(cover.id, { policyStart: cover.coverStart, patientSince });
@@ -562,33 +562,65 @@ export function buildClaimRouteScenario({
     const known = patientRows(cover.id).map((row) => row.insuredSince ?? null).filter((date) => date !== null);
     const dated = known.length > 0 || read(cover.id, 'continuous_coverage_since').usable;
     const dates = [...new Set([cover.coverStart, ...known])].sort();
-    const [early, late] = [guard(dates[0]), guard(dates.at(-1))];
+    // "Still running" has to hold by every printed date, so the policy's own start counts too where its continuous-cover date is later.
+    const started = read(cover.id, 'start_date');
+    const earliest = started.usable && String(started.fact.value.iso) < dates[0] ? started.fact.value.iso : dates[0];
+    const [early, late] = [guard(earliest), guard(dates.at(-1))];
     if (!late) return dated ? { state: 'clear' } : { state: 'undated', item: { ...relevant, joiningUnread: startOf(cover) } };
-    const block = blockedFrom(cover, dates[0]);
-    if (dated && block && early?.waits.find((wait) => wait.factKey === factKeyOf(block))?.exact) return { state: 'running', endUnsure: dates.length > 1 };
+    const block = blockedFrom(cover, earliest);
+    if (dated && block && early?.waits.find((wait) => wait.factKey === factKeyOf(block))?.exact) return { state: 'running', endUnsure: dates.length > 1 || earliest !== dates[0] };
     // An end date is shown only when every date gives the same one.
     const endOf = (item, factKey) => item?.waits.find((wait) => wait.factKey === factKey)?.endsOn ?? null;
-    return { state: 'open', item: {
+    const wait = dated ? early?.waits.find((entry) => entry.clear && entry.exact) ?? null : null;
+    const end = wait !== null && early.waits[0] === wait ? endOf(late, wait.factKey) : null;
+    return { state: wait ? 'running' : 'open', wait: wait && { ...wait, endsOn: end !== null && end === wait.endsOn ? end : null }, item: {
       ...late, disputed: late.waits.some(({ factKey }) => !early?.waits.some((wait) => wait.factKey === factKey)),
       waits: late.waits.map((wait) => ({ ...wait, endsOn: endOf(early, wait.factKey) === wait.endsOn ? wait.endsOn : null })),
     } };
   }
 
+  // No read wait could apply to this claim, and a printed row says so for each of these waits.
+  function printsNoWait(cover, factKeys) {
+    return coverWaits(cover.id, { policyStart: cover.coverStart }) === null && factKeys.every((factKey) => {
+      const { fact, usable } = read(cover.id, factKey);
+      const row = String(places?.get?.(fact?.sourceIds?.[0])?.quote ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
+      return usable && fact.value.days === 0 && (NIL_ROW.test(row) || WAIVED_ROW.test(row));
+    });
+  }
+
   // The claimed group cover whose own printed row says it has no wait of the kind that, counted from its start, still runs on a cover that is left out.
   function groupWithoutWait(routeIds) {
     const group = covers.find((cover) => cover.kind === 'group' && routeIds.includes(cover.id));
-    if (!group || coverWaits(group.id, { policyStart: group.coverStart }) !== null) return null;
+    if (!group) return null;
     const topics = new Map(TERM_TOPIC_BY_FACT_KEY);
     for (const id of openIds) {
       const cover = covers.find((item) => item.id === id);
       const block = blockedFrom(cover, cover.coverStart);
       if (!block) continue;
-      const { fact, usable } = read(group.id, factKeyOf(block));
       const term = group.terms.find((item) => item.topic === topics.get(factKeyOf(block)));
-      const row = String(term?.text ?? '').normalize('NFKC').replace(/\s+/g, ' ').trim();
-      if (usable && fact.value.days === 0 && (NIL_ROW.test(row) || WAIVED_ROW.test(row))) return { ref: null, groupNoWait: true, cite: term.ref, holdingId: group.id };
+      if (term && printsNoWait(group, [factKeyOf(block)])) return { ref: null, groupNoWait: true, cite: term.ref, holdingId: group.id };
     }
     return null;
+  }
+
+  // The cover with its running initial or specific-illness wait written as the engine reads one. The end date goes with its printed row, or not at all.
+  function withRunningWait(cover, { endsOn, days, quote }) {
+    const dated = (months) => ({ ...cover, pedWaitMonths: 0, waits: [{ category, months }], terms: cover.terms.filter((term) => term.topic !== 'category_wait') });
+    const months = daysToMonths(days);
+    const sure = quote !== null && endsOn !== null && months !== null && waitBlock(dated(months), engineMembers.find((m) => m.id === patientId), event, today)?.waitEndsOn === endsOn;
+    const row = quote && { ...quote, ref: `${cover.id}.t${cover.terms.length + 1}` };
+    const blocked = dated(sure ? months : NEVER_OVER_MONTHS);
+    if (row) blocked.terms = [...blocked.terms, { ref: row.ref, topic: 'category_wait', text: row.text }];
+    return { cover: blocked, rows: [row, !sure && { ref: null, waitEndUnsure: true, holdingId: cover.id }].filter(Boolean) };
+  }
+
+  // Policies whose own printed member list holds only other people. A printed person not matched to a member may be the patient, so nothing is said then.
+  function printedWithoutPatient() {
+    return includedIds.filter((holdingId) => {
+      const rows = rowsOf(memberRows, holdingId);
+      return rows.some((row) => row.source !== 'owner_added' && Number.isInteger(row.page))
+        && rows.every((row) => row.state === 'not_on_policy' || (row.memberId !== patientId && memberIds.includes(row.memberId)));
+    });
   }
 
   // The policy's start with its printed row: the answer guard lets a date through only beside its source.
@@ -634,8 +666,21 @@ export function buildClaimRouteScenario({
   // A cover that pays nothing on this bill even with its waits over (a bill below a top-up's deductible) cannot change the answer. Its wait is taken as
   // over, so the reason given is the deductible and not a wait that was never shown to run.
   const canPay = (cover) => { const { route, runnerUp } = routeClaim(scenarioOf([waitOver(cover)]), { asOf: today }); return [route, runnerUp].some((item) => item?.coverIds.includes(cover.id)); };
-  const openIds = covers.filter((cover) => stateIs(cover.id, 'open', 'undated') && canPay(cover)).map((cover) => cover.id);
-  const base = covers.map((cover) => (stateIs(cover.id, 'open', 'undated') ? waitOver(cover) : cover));
+  const idsOf = (test) => covers.filter((cover) => test(cover) && canPay(cover)).map((cover) => cover.id);
+  let openIds = idsOf((cover) => stateIs(cover.id, 'open', 'undated'));
+  let runningIds = idsOf((cover) => states.get(cover.id)?.wait);
+  // With no policy left that could pay, a running initial or specific-illness wait is asked about, as for the only policy.
+  if (openIds.length === 0 && !covers.some((cover) => stateIs(cover.id, 'clear') && canPay(cover))) [openIds, runningIds] = [runningIds, []];
+  const base = covers.map((cover) => {
+    if (runningIds.includes(cover.id)) {
+      const { cover: blocked, rows } = withRunningWait(cover, states.get(cover.id).wait);
+      wording.push(...rows);
+      return blocked;
+    }
+    if (stateIs(cover.id, 'open', 'undated') || states.get(cover.id)?.wait) return waitOver(cover);
+    // The engine knows only the maternity and pre-existing waits, so it is told of any other wait read on the group cover.
+    return runningIds.length > 0 && cover.kind === 'group' && !printsNoWait(cover, runningIds.map((id) => states.get(id).wait.factKey)) ? { ...cover, otherWaitRead: true } : cover;
+  });
   const settled = base.filter((cover) => !openIds.includes(cover.id));
   let routed = base;
   if (openIds.length > 0) {
@@ -648,7 +693,7 @@ export function buildClaimRouteScenario({
       // No cover is shown to pay. With only a joining date missing, a policy is named together with that condition; otherwise the wait is asked about.
       const byStart = routeWith(openIds.filter((id) => stateIs(id, 'undated'))).route.coverIds[0];
       const lead = byStart ?? tried.at(-1).route.coverIds.find((id) => openIds.includes(id)) ?? openIds[0];
-      return { kind: 'needs_answers', missing: [{ ...states.get(lead).item, alsoOpen: openIds.filter((id) => id !== lead) }], labels };
+      return { kind: 'needs_answers', missing: [{ ...states.get(lead).item, alsoOpen: openIds.filter((id) => id !== lead), notListedOn: printedWithoutPatient() }], labels };
     }
     // The best cover that is shown to pay is named, or cash where it is first either way. Every open cover is named with its wait.
     const shown = ({ route, showValues: { waitEndsOn: _end, cashCostInr: _cash, cbKeptInr: _kept, cbAtRiskInr: _risk, ...amounts } }) => JSON.stringify([route.kind, route.coverIds, amounts]);

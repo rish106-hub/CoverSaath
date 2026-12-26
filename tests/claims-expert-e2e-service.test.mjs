@@ -105,7 +105,7 @@ const UPDATED_ANSWERS = Object.freeze({
     original: 'ask_first; could you pay this bill yourself without strain?',
     why: 'the personal policy started 2025-02 and may be a renewal, so its wait is not shown to run and no firm "none pays" is given',
     needs: 'open_wait@c2',
-    says: ['Which policy to claim on depends on the waiting period for pre-existing diseases on your personal policy', '1 February 2028'],
+    says: ['Which policy to claim on depends on the waiting period for pre-existing diseases on your personal policy', '1 February 2028', 'Your group cover does not cover this family member.'],
     never: /^(?:Claim|Pay)|None of your covers pays/m,
   },
   S7: {
@@ -113,8 +113,8 @@ const UPDATED_ANSWERS = Object.freeze({
     why: 'no joining date is printed, so the personal policy is named with that condition and its bonus is not called kept; this data prints no row to cite for an amount',
     // With no printed row to cite, the card is served with no amount and no rule result.
     noSource: true, route: { kind: 'cover', coverIds: ['c1'] }, runnerUp: null, reasons: ['GROUP_ENDS_SOON'],
-    says: ['Claim this on your group cover.', 'Your personal policy may also pay if the patient has been on it since it began; I could not see the joining date.'],
-    never: /you pay Rs|bonus kept|Other option: claim this on your personal policy/,
+    says: ['Claim this on your group cover.', 'Your personal policy may also pay if the patient has been on it since it began; I could not see the joining date.', 'Your group cover ends when you leave your job'],
+    never: /you pay Rs|bonus kept|Any of your covers|Other option: claim this on your personal policy/,
   },
   S8: {
     original: 'cover c1; the personal policy cannot pay yet, the group cover has no waiting period, wait end date shown',

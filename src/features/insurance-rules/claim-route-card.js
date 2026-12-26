@@ -346,7 +346,9 @@ export function buildClaimRouteCard({ result: routed, labels, wording: entries =
   const sentences = reasons.filter((reason) => !(unsettled && reason.code.startsWith('PRIORITY_')) && (!amountUnknown || !AMOUNT_REASONS.includes(reason.code))).map((reason) => {
     const template = REASON_SENTENCES[reason.code];
     if (!template) return null;
-    const label = labelOf(labels, coverOfReason(reason), UNKNOWN_COVER_LABEL);
+    // The only policy keeps its present wording: with no printed row about leaving the job, its cover is not named.
+    const unnamed = reason.code === 'GROUP_ENDS_SOON' && (labels instanceof Map ? labels.size : Object.keys(labels).length) === 1 && reason.refs.at(-1).endsWith('.kind');
+    const label = labelOf(labels, unnamed ? null : coverOfReason(reason), UNKNOWN_COVER_LABEL);
     // The label may open the sentence ("your personal policy ..."), so the first character is upper-cased after it is filled in.
     return { text: upperFirst(template.replace('{X}', label)), templateId: `reason.${reason.code}` };
   }).filter(Boolean);
@@ -435,6 +437,8 @@ function buildOpenWaitCard({ item, labels }) {
   if (joining) waitLines.splice(1);
   if (item.disputed) waitLines.push({ id: 'wait_disputed', text: OPEN_WAIT_ROUTE_LINES.disputed, templateIds: ['single_cover.wait_disputed'] });
   if (item.alsoOpen?.length > 0) waitLines.push({ id: 'wait_also_open', text: OPEN_WAIT_ROUTE_LINES.also_open.replace('{L}', item.alsoOpen.map((id) => labelOf(labels, id, UNKNOWN_COVER_LABEL)).join(' and ')), templateIds: ['single_cover.wait_also_open'] });
+  // Policies whose own printed member list does not hold the patient.
+  (item.notListedOn ?? []).forEach((id, index) => waitLines.push({ id: index === 0 ? 'not_on_cover' : `not_on_cover_${index + 1}`, text: upperFirst(REASON_SENTENCES.MEMBER_NOT_COVERED.replace('{X}', labelOf(labels, id, UNKNOWN_COVER_LABEL))), templateIds: ['reason.MEMBER_NOT_COVERED'] }));
   const caps = item.caps.map((entry) => ({
     ...entry,
     // A figure needs its printed row beside it, as for the date of a wait.
