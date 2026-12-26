@@ -160,6 +160,19 @@ MUST_STAY.push(
   ["my spouse's surgery, the wife is the only member", ONE_POLICY, about("my spouse's"), claimOn('personal policy'), { members: [WIFE] }],
 );
 
+// The asker's own accident is firm only when the asker is confirmed on the policy.
+const ACCIDENT = 'Which policy should I claim on for my accident surgery?';
+MUST_SOFTEN.push(
+  ...[['no self', [WIFE, MUM]], ['two selves', [SELF, member('m-self2', 'self', 'Neel Verma'), WIFE]], ['the wife only', [WIFE]]]
+    .flatMap(([name, members]) => [ACCIDENT, ACCIDENT.replace('?', ', the bill is Rs 90,000?')].map((question, at) => [`my accident, ${name}${at ? ', with a bill' : ''}`, ONE_POLICY, question, open, { members }])),
+  // One person's relative, not two people who are both on the policy.
+  ...["my wife's mother", 'my wifes mother', 'my wife ki mother', 'my wife ka mother', 'my wife ke mother', 'mother of my wife', 'mother of wife', "my Asha's mother", "my spouse's mother and my wife"]
+    .map((who) => [`one person's relative: ${who}`, ONE_POLICY, about(who), asksWho]),
+);
+MUST_STAY.push(
+  ["my wife's and my mother's, both on it", ONE_POLICY, about("my wife's and my mother's"), goesToIt],
+);
+
 for (const [name, policies, question, check, options] of MUST_SOFTEN) test(`softened: ${name}`, async () => check(await ask(policies, question, options)));
 for (const [name, policies, question, check, options] of MUST_STAY) test(`stays firm: ${name}`, async () => check(await ask(policies, question, options)));
 
