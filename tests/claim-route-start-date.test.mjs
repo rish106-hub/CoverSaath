@@ -22,14 +22,15 @@ const factList = (c) => [
   ...(c.ped === undefined ? [] : [['waiting_ped', { days: (c.ped / 12) * 365 }, pedQuote(c.ped)]]),
   ...(c.ncb === undefined ? [] : [['ncb_current', { bp: c.ncb }, `${c.insurer} no claim bonus: ${c.ncb / 100}%`]]),
   ...(c.copay === undefined ? [] : [['copay_percent', { bp: c.copay }, `${c.insurer} co-payment: ${c.copay / 100}%`]]),
+  ...(c.room === undefined ? [] : [['room_rent_limit', { amountMinor: c.room * 100 }, `Room rent limit: Rs ${c.room} per day`]]),
 ];
 const coverAnswer = (c) => ({ kind: KINDS[c.id], cashlessHere: c.cashless ?? true, siLeftInr: 500000, cbOnClaim: c.cb ?? 'kept', ...(c.primary ? { primary: true } : {}), ...(c.id === 'topup' ? { deductibleInr: 0 } : {}) });
 const memberRow = (c) => ({ memberId: 'm-asha', state: c.state ?? 'confirmed', insuredSince: c.since ?? null });
 const DECLARED = [{ memberId: 'm-asha', kind: 'pre_existing_disease', label: 'Hypertension', declaredToInsurer: true }];
-const question = (bill) => `Which policy should I claim from for Asha's heart bypass, bill Rs ${bill}?`;
+const question = (bill, urgent = '') => `Which policy should I claim from for Asha's ${urgent}heart bypass, bill Rs ${bill}?`;
 
 /** covers: { id, insurer, start, since?, ped?, ncb?, copay?, cb?, cashless?, primary?, noRow?: factKey[] (the reading has no printed row) } */
-function run({ covers, bill = 90000, cash = 0, priority = 'money' }) {
+function run({ covers, bill = 90000, cash = 0, priority = 'money', urgent }) {
   const facts = [];
   const places = new Map();
   for (const c of covers) {
@@ -43,7 +44,7 @@ function run({ covers, bill = 90000, cash = 0, priority = 'money' }) {
     holdingIds: covers.map((c) => c.id), facts, places, conflicts: [], today: TODAY,
     memberRows: Object.fromEntries(covers.map((c) => [c.id, [memberRow(c)]])),
     declarations: DECLARED, members: [{ id: 'm-asha', relation: 'self', names: ['Asha'] }],
-    resolved: { hits: [{ memberId: 'm-asha' }], ambiguous: false }, message: question(bill),
+    resolved: { hits: [{ memberId: 'm-asha' }], ambiguous: false }, message: question(bill, urgent),
     answers: { household: { priority, cashComfortInr: cash, groupExitWithinMonths: null }, covers: Object.fromEntries(covers.map((c) => [c.id, coverAnswer(c)])) },
   });
   if (loaded.kind !== 'scenario') {
@@ -132,6 +133,42 @@ test('F2: nothing shown to pay and another policy leads on its own joining date'
   assert.equal(out.loaded.kind, 'needs_answers');
   assert.match(out.text[0], SCHEME_FIRST);
   assert.match(out.text[0], /your personal policy/);
+});
+
+// Review 1: everything the card says about today's answer is under the same condition.
+const ON_CONDITION = /^(If that wait is not over, |Why, for you, if that wait is not over: )/;
+const conditioned = (out) => {
+  for (const line of out.card.lines.slice(1)) if (['money', 'why', 'other_option', 'route_aside'].includes(line.id)) assert.match(line.text, ON_CONDITION, line.id);
+};
+
+test('F2: the unpaid part of the bill is still stated', () => {
+  for (const covers of [[GROUP, GOVT], [GROUP, { ...GOVT, start: '2025-04-01' }], [GROUP, GOVT, { id: 'second', insurer: 'Niva Bupa', start: '2025-04-01', ped: 36 }]]) {
+    const out = run({ covers, bill: 700000 });
+    assert.match(out.text[0], SCHEME_FIRST);
+    assert.ok(out.text.some((line) => line.includes('Rs 2,00,000')), out.text.join('\n'));
+    conditioned(out);
+  }
+});
+
+test("F2: no other policy's wait date is shown beside the scheme's condition", () => {
+  const out = run({ covers: [{ ...NEW_GROUP }, { id: 'retail', insurer: 'Care Health', start: OLD, since: OLD, ped: 36 }, GOVT] });
+  assert.match(out.text[0], SCHEME_FIRST);
+  assert.ok(!out.text.some((line) => /waiting period ends on/.test(line)), out.text.join('\n'));
+  conditioned(out);
+});
+
+test('F2: an emergency reason that names another policy first is under the condition', () => {
+  const out = run({ covers: [GROUP, GOVT], urgent: 'emergency ' });
+  assert.match(out.text[0], SCHEME_FIRST);
+  assert.ok(out.text.some((line) => /goes first\./.test(line) && line.startsWith('Why, for you, if that wait is not over: ')), out.text.join('\n'));
+  conditioned(out);
+});
+
+test('F2: the line that sets a limit aside is under the condition', () => {
+  const out = run({ covers: [{ ...GROUP, room: 5000 }, GOVT] });
+  assert.match(out.text[0], SCHEME_FIRST);
+  assert.ok(out.card.lines.some((line) => line.id === 'route_aside'));
+  conditioned(out);
 });
 
 // ---------- must not change ----------
