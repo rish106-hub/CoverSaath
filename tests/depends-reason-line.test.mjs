@@ -164,11 +164,21 @@ test('327-a the person\'s own schedule facts are never called the plan\'s genera
   assert.deepEqual(got, { tiers: ['own_pdf'], line: `${OWN_LINES} ${SETTLE}` });
 });
 
-test('327-b a line from the person\'s own policy document is not the plan\'s general text, with or without fact access', async () => {
-  for (const mayReadFacts of [true, false]) {
-    const got = await reasonOf({ env: WHY_OFF, linked: false, ownClauses: OWN_CLAUSE, ownFacts: [], mayReadFacts }, 'Is domiciliary treatment covered?');
-    assert.deepEqual(got, { tiers: ['own_pdf'], line: `${OWN_LINES} ${SETTLE}` }, String(mayReadFacts));
-  }
+test('327-b a line from the person\'s own policy document is not the plan\'s general text', async () => {
+  const got = await reasonOf({ env: WHY_OFF, linked: false, ownClauses: OWN_CLAUSE, ownFacts: [], mayReadFacts: true }, 'Is domiciliary treatment covered?');
+  assert.deepEqual(got, { tiers: ['own_pdf'], line: `${OWN_LINES} ${SETTLE}` });
+});
+
+test('327-b2 a member without fact access gets no line from the owner\'s policy document, so no Depends and no reason sentence', async () => {
+  const run = async flag => (await createOfflineChat({ mode: 'failure', taskAware: true, linked: false, ownClauses: OWN_CLAUSE, ownFacts: [], mayReadFacts: false,
+    env: { ...WHY_OFF, CHAT_DEPENDS_REASON_ENABLED: flag } }).ask('Is domiciliary treatment covered?')).answer;
+  const [off, on] = [await run('false'), await run('true')];
+  assert.equal(on.card.verdict, 'unknown');
+  assert.deepEqual(on.card.sources ?? [], []);
+  assert.deepEqual(on.sources ?? [], []);
+  assert.doesNotMatch(on.answer, /Why it depends:|What settles it:/);
+  assert.doesNotMatch(JSON.stringify(on), /40,000|prior approval/);
+  assert.equal(on.answer, off.answer);
 });
 
 test('327-c only what the person told us: no printed line is claimed, and none is denied', async () => {
