@@ -2780,7 +2780,7 @@ export function createChatV1Service({ chatRepository, holdingRepository, chunks,
               if (dependsReleased && (dependsReasonOn() || (dependsContactOn() && mayReadFacts && verdictAsk))) {
                 // A model answer, a member answer or a code rule already gives its own reason; only bare printed lines, or none, need the "why" sentence.
                 const ownReason = answerSource === 'model' || memoryAnswer !== null || Boolean(codeVerdict) || Boolean(clauseRule) || Boolean(specLead) || pedLead || Boolean(limitDepends);
-                const reasonBasis = !dependsReasonOn() ? null : ownReason ? 'rule' : dependsReasonBasis({ items: [...guardTurn.wording, ...guardTurn.facts], pedBlock: pedApplied, mayReadFacts,
+                const reasonBasis = !dependsReasonOn() ? null : ownReason ? 'rule' : dependsReasonBasis({ items: [...guardTurn.wording, ...guardTurn.facts], otherPrint: pedApplied || context.conflicts.length > 0, mayReadFacts,
                   wordingRead: insurerSearched && !wordingPending && !wordingUnavailable && !wordingNotRead });
                 // A dropped clarify step released a newer text than guardTurn holds, so the reason line is added to the released one.
                 const releasedTurn = reasonBasis === null ? guardTurn : { ...guardTurn, text, verdictLead: originalVerdictLead, clarifications: null };

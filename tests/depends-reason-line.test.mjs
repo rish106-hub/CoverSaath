@@ -131,7 +131,8 @@ test('p2-6 a waiting-period answer for a named member: the reply is the card tex
   }
 });
 
-// KNO-327: the "why" sentence follows the tier of the card's printed sources. A user_declaration source is not a printed line.
+// KNO-327: the "why" sentence follows everything the turn used, not the card's capped sources. A user_declaration source may restate a
+// printed line, so it never proves that none was found.
 const { wording: GENERAL, own: OWN_LINES, none: NO_LINE, settle: SETTLE } = DEPENDS_REASON_COPY;
 const WHY_OFF = { CHAT_VERDICT_ENABLED: 'true' };
 const OWN_CLAUSE = [{ clauseId: 'c-own-1', page: 3, kind: 'benefit', text: 'Domiciliary Treatment: Covered up to Rs 40,000, subject to prior approval by the Company' }];
@@ -185,9 +186,9 @@ test('327-e the basis per turn: general text only for insurer wording alone, no 
   assert.equal(basis(['ida_wording']), 'wording');
   assert.equal(basis(['ida_wording', 'own_pdf', 'user_declaration']), 'own');
   assert.equal(basis(['ida_wording', 'user_declaration']), 'own');
-  assert.equal(basis(['ida_wording'], { pedBlock: true }), 'own');
+  assert.equal(basis(['ida_wording'], { otherPrint: true }), 'own');
   assert.equal(basis([]), 'none');
-  for (const [tiers, extra] of [[['user_declaration'], {}], [['unheard_of'], {}], [[], { pedBlock: true }], [[], { wordingRead: false }], [[], { mayReadFacts: false }]]) {
+  for (const [tiers, extra] of [[['user_declaration'], {}], [['unheard_of'], {}], [[], { otherPrint: true }], [[], { wordingRead: false }], [[], { mayReadFacts: false }]]) {
     assert.equal(basis(tiers, extra), 'rule', JSON.stringify([tiers, extra]));
     assert.equal(dependsReasonLine({ basis: basis(tiers, extra) }), SETTLE);
   }
@@ -213,4 +214,11 @@ test('327-h an illness block that restates a printed wait claims no missing line
     const got = await reasonOf({ env: PED_ASK, pedFamily: true }, ask);
     assert.deepEqual(got, { tiers: ['user_declaration'], line: SETTLE }, ask);
   }
+});
+
+test('327-i two readings that openly conflict: insurer wording is not the only print', async () => {
+  const conflicting = (value) => ({ ...reading('maternity_covered', null, `Maternity: ${value ? 'Yes' : 'No'}`), status: 'conflicting', alternatives: [{ value }] });
+  const got = await reasonOf({ env: WHY_OFF, ownFacts: [conflicting(true), conflicting(false)], conflicts: [{ id: 'conflict-1', factKey: 'maternity_covered', candidateFactIds: ['fact-0', 'fact-1'] }] },
+    'Is maternity covered?');
+  assert.deepEqual(got, { tiers: ['ida_wording'], line: `${OWN_LINES} ${SETTLE}` });
 });

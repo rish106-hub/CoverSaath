@@ -160,14 +160,14 @@ export const DEPENDS_REASON_COPY = Object.freeze({
 /**
  * The reason line's `basis`, from everything the turn was built on (`items`: its wording lines and policy facts), never the card's capped
  * source list. `user_declaration` does not mean unprinted: a confirmed printed reading and the pre-existing disease block carry it. So
- * 'wording' (general text) needs insurer wording only and no such block; any other printed line is 'own'; 'none' (no printed line found)
+ * 'wording' (general text) needs insurer wording only, with no such block and no open conflict between readings (`otherPrint`); any other printed line is 'own'; 'none' (no printed line found)
  * needs nothing used at all, the insurer wording read and a caller who may read policy facts. Everything else is 'rule' (no reason claimed).
  */
-export function dependsReasonBasis({ items = [], pedBlock = false, wordingRead = false, mayReadFacts = false } = {}) {
+export function dependsReasonBasis({ items = [], otherPrint = false, wordingRead = false, mayReadFacts = false } = {}) {
   if (items.some(item => item.tier === 'own_pdf')) return 'own';
   const general = items.filter(item => item.tier === 'ida_wording').length;
-  if (general > 0) return general === items.length && !pedBlock ? 'wording' : 'own';
-  return items.length === 0 && !pedBlock && wordingRead === true && mayReadFacts === true ? 'none' : 'rule';
+  if (general > 0) return general === items.length && !otherPrint ? 'wording' : 'own';
+  return items.length === 0 && !otherPrint && wordingRead === true && mayReadFacts === true ? 'none' : 'rule';
 }
 
 /**
