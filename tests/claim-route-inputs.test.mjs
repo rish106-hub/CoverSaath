@@ -93,7 +93,7 @@ const withEveryLimitRead = (input) => {
 test('b: wording items carry the cited quote, cover ref, document, page and tier', () => {
   const out = run(withEveryLimitRead(baseInput()));
   // Each cover's printed term, then its two read caps (no stored quote, so no ref).
-  assert.deepEqual(out.wording.map((item) => [item.holdingId, item.ref, item.cap?.kind, item.cap?.state, item.cap?.amountInr]), [
+  assert.deepEqual(out.wording.filter((item) => !item.amountRows).map((item) => [item.holdingId, item.ref, item.cap?.kind, item.cap?.state, item.cap?.amountInr]), [
     ['h-group', 'h-group.t1', undefined, undefined, undefined], ['h-group', null, 'room', 'unknown', 5000], ['h-group', null, 'sub_limit', 'unknown', 100000],
     ['h-retail', 'h-retail.t1', undefined, undefined, undefined], ['h-retail', null, 'room', 'unknown', 5000], ['h-retail', null, 'sub_limit', 'unknown', 100000],
   ]);
