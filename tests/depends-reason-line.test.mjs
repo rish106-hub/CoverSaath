@@ -203,7 +203,7 @@ test('327-f two confirmed readings that disagree: they are printed, so no "no pr
 });
 
 test('327-g schedule facts pushed off the capped card by the illness block still count as printed', async () => {
-  const got = await reasonOf({ env: PED_ASK, pedFamily: true, linked: false, ownClauses: [], holdingIds: ['h1', 'h2'], factsByHolding: SCHEDULES },
+  const got = await reasonOf({ env: PED_ASK, pedFamily: true, linked: false, ownClauses: [], holdingIds: ['h1', 'h2'], factsByHolding: { ...SCHEDULES, h1: [...SCHEDULES.h1, reading('waiting_ped', { days: 1095 }, 'PED waiting period: 36 months')] } },
     'Is maternity covered for my wife with diabetes, cancer and asthma?');
   assert.deepEqual(got, { tiers: ['user_declaration'], line: `${OWN_LINES} ${SETTLE}` });
 });
