@@ -64,6 +64,13 @@ export class MemoryChunkRepository {
       if (!grant) fail('CONSENT_REQUIRED', 'Active consent is required before this information can be stored.', 403);
       // The embedding provider's own grant (audit F1): purpose, scope and recipient (voyage) must be exact and current at the write.
       await requireScopedGrant(db, { householdId, grantId: embedGrantId, purpose: CHAT_CONSENT_PURPOSE, scope: EMBED_SCOPE, now: at, lock: true });
+      // The passages come from the owner's documents, so the grant must also be a current owner's (the rule of provider-consent.js for a worker).
+      const owned = await db.one(`SELECT 1 FROM consent_grants AS grant_record
+        JOIN household_roles AS role ON role.household_id = grant_record.household_id AND role.adult_user_id = grant_record.subject_adult_id
+        WHERE grant_record.id = ? AND grant_record.household_id = ? AND role.role = 'owner' AND role.status = 'active'
+          AND (role.starts_at IS NULL OR julianday(role.starts_at) <= julianday(?))
+          AND (role.ends_at IS NULL OR julianday(role.ends_at) > julianday(?))`, [embedGrantId, householdId, at, at]);
+      if (!owned) fail('CONSENT_REQUIRED', 'Active consent is required before this information can be stored.', 403);
       const holding = await db.one('SELECT id FROM policy_holdings WHERE id = ? AND household_id = ?', [holdingId, householdId]);
       if (!holding) fail('HOLDING_NOT_FOUND', 'Holding not found.', 404);
       const existing = await db.many('SELECT id, scope, source_ref, content_sha256 FROM memory_chunks WHERE household_id = ? AND holding_id = ? AND scope = ANY(CAST(? AS text[]))', [householdId, holdingId, scopes]);

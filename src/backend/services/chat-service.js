@@ -201,7 +201,10 @@ export function createChatService({ services, getEvidenceService, getReferenceDa
         withRoute('documents'));
     }
 
-    const { usable, blocked } = await ownedCases({ principal, householdId, authorizeCase });
+    // Document text is for the household owner only, as on the PDF route. Anyone else has no case read at all.
+    const roles = await services.households.listActiveRoles(householdId, principal.adultId);
+    const { usable, blocked } = roles.some(item => item.role === 'owner')
+      ? await ownedCases({ principal, householdId, authorizeCase }) : { usable: [], blocked: 0 };
     const found = usable.length ? await fromDocuments({ cases: usable, classified }) : { sources: [], insurer: [], excluded: 0 };
     const unusable = found.excluded + blocked;
     const skipped = unusable ? ` ${unusable} document${unusable === 1 ? ' was' : 's were'} not used because reading permission is missing or the document is not read yet.` : '';

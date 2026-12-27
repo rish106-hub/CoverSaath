@@ -139,7 +139,7 @@ export function createMemoryService({ holdingRepository, chunks, clauses, ocr = 
       if (!holding) return result({ skipped: 'holding_not_found' });
       const document = await holdingRepository.holdingDocument({ householdId, documentId: holding.documentId });
       if (!document?.consentGrantId) return result({ skipped: 'document_not_available' });
-      // The embedding provider needs its own current, exact grant (audit F1). Worker path: no acting adult, any adult's grant of the household.
+      // The embedding provider needs its own current, exact grant (audit F1). Worker path: no acting adult, only a current owner's grant.
       const embedGrantId = await providerConsent.resolve({ householdId, kind: 'embed' });
       if (!embedGrantId) return result({ skipped: 'consent_required' });
 

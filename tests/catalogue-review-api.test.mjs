@@ -135,7 +135,7 @@ async function startApp(t, { env: extraEnv = {} } = {}) {
 }
 
 // Household, case, uploaded and OCR'd document, a fixture analysis run, and a document-specific Gemini grant.
-async function scenario(app, name = 'Structuring') {
+async function scenario(app, name = 'Structuring', { memberCase = false } = {}) {
   const { call } = app;
   const identity = await call('/api/v1/households', {
     method: 'POST', token: bootstrapToken, body: { displayName: `${name} household`, owner: { displayName: OWNER_NAME } },
@@ -144,9 +144,26 @@ async function scenario(app, name = 'Structuring') {
   const token = identity.data.session.token;
   const householdId = identity.data.household.id;
   const adultId = identity.data.owner.id;
-  const opened = await call('/api/v1/cases', { method: 'POST', token, body: { householdId, subjectMemberId: identity.data.ownerMember.id, triggerType: 'planned_care' } });
+  // With memberCase, a second adult of the household opens the case; the owner still uploads into it.
+  let member = null;
+  if (memberCase) {
+    const services = createBackendServices(app.database);
+    const adult = await services.households.createAdult({ displayName: 'Member synthetic adult' });
+    const row = await services.households.addMember({ householdId, adultUserId: adult.id, displayName: 'Member synthetic adult' });
+    await services.households.addRole({ householdId, adultUserId: adult.id, role: 'member' });
+    member = { adultId: adult.id, memberId: row.id, token: (await services.auth.issueSession({ adultUserId: adult.id })).token };
+  }
+  const opened = await call('/api/v1/cases', { method: 'POST', token: member?.token ?? token, body: { householdId, subjectMemberId: member?.memberId ?? identity.data.ownerMember.id, triggerType: 'planned_care' } });
   assert.equal(opened.status, 201);
   const caseId = opened.data.id;
+  if (member) {
+    const own = await call('/api/v1/consents', {
+      method: 'POST', token: member.token,
+      body: { householdId, subjectAdultId: member.adultId, purpose: 'document_processing',
+        scopes: [member.adultId, adultId].map(recipient => ({ resourceType: 'case', resourceId: caseId, action: 'read', dataCategory: 'source_pack_metadata', recipient })) },
+    });
+    assert.equal(own.status, 201, JSON.stringify(own.data));
+  }
   const processing = await call('/api/v1/consents', {
     method: 'POST', token,
     body: {
@@ -189,7 +206,7 @@ async function scenario(app, name = 'Structuring') {
   assert.equal(questionGrant.status, 201, JSON.stringify(questionGrant.data));
   const structuringGrant = await grant('insurance_document');
   assert.equal(structuringGrant.status, 201, JSON.stringify(structuringGrant.data));
-  return { token, householdId, adultId, caseId, documentId, questionGrantId: questionGrant.data.id, structuringGrantId: structuringGrant.data.id, ownerMemberId: identity.data.ownerMember.id };
+  return { token, householdId, adultId, caseId, documentId, questionGrantId: questionGrant.data.id, structuringGrantId: structuringGrant.data.id, ownerMemberId: identity.data.ownerMember.id, member };
 }
 
 const ask = (app, s, { grantId = s.questionGrantId, key = randomUUID(), question = 'What is the room rent limit?', token = s.token, caseId = s.caseId } = {}) => app.call(`/api/v1/cases/${caseId}/questions`, {
@@ -202,6 +219,7 @@ const catalogue = (app, s, answerId, query = '', { token = s.token, caseId = s.c
   app.call(`/api/v1/cases/${caseId}/decision-catalogue?answerId=${encodeURIComponent(answerId)}${query}`, { token });
 
 
+import { createBackendServices } from '../src/backend/services/index.js';
 import { CatalogueReviewRepository } from '../src/backend/repositories/index.js';
 
 const review = (app, s, body, { token = s.token, key = randomUUID(), caseId = s.caseId } = {}) => app.call(`/api/v1/cases/${caseId}/decision-catalogue/reviews`, {
@@ -327,7 +345,88 @@ test('Phase 4: only the household owner designates a confirmer, and only an adul
   assert.equal((await app.call(path, { method: 'POST', token: s.token, body: { adultUserId: s.adultId } })).status, 201);
 });
 
-test('Phase 4: erasure and revocation remove reviews and what they supported', postgresTestOptions(), async t => {
+test('Phase 4: a named confirmer reads the catalogue of their own case only; unnamed they read none', postgresTestOptions(), async t => {
+  const app = await startApp(t);
+  const s = await scenario(app, 'Mine', { memberCase: true });
+  const { answerId } = await answered(app, s);
+  const asMember = { token: s.member.token };
+  assert.equal((await catalogue(app, s, answerId, '', asMember)).status, 404, 'a member who is not named reads nothing');
+  const named = await app.call(`/api/v1/households/${s.householdId}/catalogue-reviewers`, { method: 'POST', token: s.token, body: { adultUserId: s.member.adultId } });
+  assert.equal(named.status, 201, JSON.stringify(named.data));
+  const read = await catalogue(app, s, answerId, '', asMember);
+  assert.equal(read.status, 200, JSON.stringify(read.data));
+  assert.ok(read.data.catalogue.facts.some(fact => fact.factType === 'room_rent_limit'));
+  const ownerCase = await app.call('/api/v1/cases', { method: 'POST', token: s.token, body: { householdId: s.householdId, subjectMemberId: s.ownerMemberId, triggerType: 'planned_care' } });
+  assert.equal(ownerCase.status, 201);
+  const other = await catalogue(app, s, answerId, '', { ...asMember, caseId: ownerCase.data.id });
+  assert.ok([403, 404].includes(other.status), `${other.status}: ${JSON.stringify(other.data)}`);
+});
+
+test('Phase 4: naming a confirmer needs roles that are current, not only marked active', postgresTestOptions(), async t => {
+  const app = await startApp(t);
+  const s = await scenario(app, 'Mine', { memberCase: true });
+  const past = '2020-01-01T00:00:00.000Z';
+  const future = '2999-01-01T00:00:00.000Z';
+  const name = (token, adultUserId) => app.call(`/api/v1/households/${s.householdId}/catalogue-reviewers`, { method: 'POST', token, body: { adultUserId } });
+  const setRole = (adultId, role, startsAt, endsAt) => app.database.run('UPDATE household_roles SET starts_at = ?, ends_at = ? WHERE household_id = ? AND adult_user_id = ? AND role = ?', [startsAt, endsAt, s.householdId, adultId, role]);
+  // The caller keeps a current member role, so only the owner role check can refuse them.
+  await createBackendServices(app.database).households.addRole({ householdId: s.householdId, adultUserId: s.member.adultId, role: 'owner' });
+  for (const [startsAt, endsAt] of [[past, past], [future, null]]) {
+    await setRole(s.member.adultId, 'owner', startsAt, endsAt);
+    const refused = await name(s.member.token, s.adultId);
+    assert.equal(refused.status, 403, JSON.stringify(refused.data));
+    assert.equal(refused.data.error.code, 'REVIEWER_NOT_AUTHORISED');
+  }
+  for (const [startsAt, endsAt] of [[past, past], [future, null]]) {
+    await setRole(s.member.adultId, 'member', startsAt, endsAt);
+    assert.equal((await name(s.token, s.member.adultId)).status, 400, 'the named adult has no current role');
+  }
+  assert.equal(await rows(app, 'catalogue_reviewer_grants'), 0);
+  await setRole(s.member.adultId, 'member', past, future);
+  assert.equal((await name(s.token, s.member.adultId)).status, 201);
+});
+
+test('Phase 4: the owner ends a confirmer grant; nobody else can, and no other grant is reachable', postgresTestOptions(), async t => {
+  const app = await startApp(t, { env: { CATALOGUE_INDEPENDENT_REVIEW_ENABLED: 'true' } });
+  const s = await scenario(app, 'Mine', { memberCase: true });
+  const other = await scenario(app, 'Other');
+  const { answerId } = await answered(app, s);
+  const name = (household, adultUserId) => app.call(`/api/v1/households/${household.householdId}/catalogue-reviewers`, { method: 'POST', token: household.token, body: { adultUserId } });
+  const end = (grantId, token = s.token, householdId = s.householdId) => app.call(`/api/v1/households/${householdId}/catalogue-reviewers/${grantId}/revoke`, { method: 'POST', token });
+  const statusOf = async grantId => (await app.database.one('SELECT status FROM catalogue_reviewer_grants WHERE id = ?', [grantId])).status;
+  const readAsMember = async () => (await catalogue(app, s, answerId, '', { token: s.member.token })).status;
+  const named = await name(s, s.member.adultId);
+  assert.equal(named.status, 201, JSON.stringify(named.data));
+  const grantId = named.data.grantId;
+  assert.equal(await readAsMember(), 200);
+
+  const missing = await end('crg-does-not-exist');
+  assert.equal(missing.status, 404, JSON.stringify(missing.data));
+  assert.equal(missing.data.error.code, 'CATALOGUE_REVIEWER_GRANT_NOT_FOUND');
+  // The named adult is not the owner, and learns nothing about whether a grant exists.
+  assert.deepEqual(await end(grantId, s.member.token), missing);
+  assert.deepEqual(await end('crg-does-not-exist', s.member.token), missing);
+  assert.equal((await end(grantId, other.token)).status, 404, 'another household');
+  assert.deepEqual(await end(grantId, other.token, other.householdId), missing, 'a grant of another household under the own one');
+  const independentGrant = await new CatalogueReviewRepository(app.database).grantIndependentReviewer({ householdId: s.householdId, adultUserId: other.adultId, operatorId: 'test-operator', caseId: s.caseId, expiresAt: soon() });
+  assert.deepEqual(await end(independentGrant.id), missing, 'an independent reviewer grant');
+  assert.equal(await statusOf(independentGrant.id), 'active');
+  assert.equal(await statusOf(grantId), 'active');
+  assert.equal(await readAsMember(), 200);
+
+  // Two requests at once: one ends the grant, the other finds none, and one event is written.
+  const both = await Promise.all([end(grantId), end(grantId)]);
+  assert.deepEqual(both.map(res => res.status).sort(), [200, 404]);
+  assert.deepEqual(both.find(res => res.status === 200).data, { grantId, status: 'revoked' });
+  assert.deepEqual(await end(grantId), missing, 'already revoked');
+  assert.equal(await statusOf(grantId), 'revoked');
+  assert.equal(await readAsMember(), 404, 'the named adult no longer reads the catalogue');
+  const events = await app.database.many("SELECT actor_type, actor_id, resource_id FROM audit_events WHERE household_id = ? AND action = 'catalogue_reviewer.revoked'", [s.householdId]);
+  assert.deepEqual(events.map(event => ({ ...event })), [{ actor_type: 'adult_user', actor_id: s.adultId, resource_id: grantId }]);
+  assert.equal((await name(s, s.member.adultId)).status, 201, 'the owner can name them again');
+});
+
+test('Phase 4: erasure and revocation remove reviews and what they supported',postgresTestOptions(), async t => {
   const app = await startApp(t);
   const s = await scenario(app, 'Mine');
   const { answerId, factId } = await answered(app, s);

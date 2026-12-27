@@ -1,6 +1,6 @@
 // Holdings routes. Off unless HOLDINGS_ENABLED is exactly "true" (the same answer as an unknown route while off). A stub
-// slice: read-only lists, enough to prove ownership at the server boundary. Ownership is checked inside the repository: a foreign or
-// missing household is the same 404. Bodies carry ids, closed enums and counts, never a sealed value.
+// slice: read-only lists, enough to prove ownership at the server boundary. Household owner only: a foreign or missing household and a
+// household adult who is not the owner get the same 404. Bodies carry ids, closed enums and counts, never a sealed value.
 //
 //   GET /api/v1/households/{id}/holdings   -> { holdings, creation_issues: [{ document_id, state: 'retrying' | 'failed', code: null | 'HOLDING_CREATE_FAILED' }] }
 //                                            (a document whose holding could not be created after OCR; retried by the worker, then failed)
@@ -26,6 +26,9 @@ export async function handleHoldingsRoute({ req, url, principal, services }) {
   const match = req.method === 'GET' ? HOLDINGS.exec(url.pathname) : null;
   if (!match || !services.holdingsEnabled()) return null;
   const [, householdId, holdingId] = match;
+  // A holding carries values read from the owner's documents, so another adult of the household gets what a foreign household gets.
+  const roles = await services.households.listActiveRoles(householdId, principal.adultId);
+  if (!roles.some(item => item.role === 'owner')) throw Object.assign(new Error('Household not found.'), { code: 'HOUSEHOLD_NOT_FOUND', statusCode: 404 });
   const withSummary = async list => {
     const summaries = await services.holdings.summaries({ householdId, holdings: list });
     return list.map(item => ({ ...item, summary: summaries.get(item.id) }));
