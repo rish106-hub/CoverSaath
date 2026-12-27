@@ -14,6 +14,7 @@ export const REVIEW_REASON_CODES = Object.freeze(['matches_clause', 'does_not_ma
 
 function coded(code, message, statusCode) { return Object.assign(new Error(message), { code, statusCode }); }
 const invalid = message => coded('CATALOGUE_REVIEW_INVALID', message, 400);
+const grantNotFound = () => coded('CATALOGUE_REVIEWER_GRANT_NOT_FOUND', 'Reviewer grant not found.', 404);
 const notAuthorised = () => coded('REVIEWER_NOT_AUTHORISED', 'The caller is not an active reviewer for this household.', 403);
 export const MAX_INDEPENDENT_GRANT_DAYS = 30;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$/;
@@ -64,17 +65,39 @@ export class CatalogueReviewRepository {
     return db.one('SELECT * FROM catalogue_reviewer_grants WHERE id = ?', [id]);
   }
 
+  // A role held now: active, started and not ended (the rule of HouseholdRepository.listActiveRoles). `role` null accepts any role.
+  async #holdsRole(householdId, adultUserId, role = null) {
+    const at = this.clock().toISOString();
+    return Boolean(await this.database.one(`SELECT 1 FROM household_roles WHERE household_id = ? AND adult_user_id = ? AND status = 'active'
+      AND (?::text IS NULL OR role = ?)
+      AND (starts_at IS NULL OR julianday(starts_at) <= julianday(?))
+      AND (ends_at IS NULL OR julianday(ends_at) > julianday(?)) LIMIT 1`, [householdId, adultUserId, role, role, at, at]));
+  }
+
   /** The household owner designates a household adult. Self confirmation: its reviews never reach `proven`. */
   async grantHouseholdConfirmer({ householdId, adultUserId, grantedByAdultId }) {
     str(householdId, 'householdId'); str(adultUserId, 'adultUserId'); str(grantedByAdultId, 'grantedByAdultId');
-    const db = this.database;
     // The owner and target roles are read inside the write transaction.
     return this.#atomic(householdId, async () => {
-      const owner = await db.one("SELECT 1 FROM household_roles WHERE household_id = ? AND adult_user_id = ? AND role = 'owner' AND status = 'active'", [householdId, grantedByAdultId]);
-      if (!owner) throw notAuthorised();
-      const target = await db.one("SELECT 1 FROM household_roles WHERE household_id = ? AND adult_user_id = ? AND status = 'active'", [householdId, adultUserId]);
-      if (!target) throw invalid('adultUserId holds no active role in this household.');
+      if (!await this.#holdsRole(householdId, grantedByAdultId, 'owner')) throw notAuthorised();
+      if (!await this.#holdsRole(householdId, adultUserId)) throw invalid('adultUserId holds no active role in this household.');
       return this.#grant(householdId, adultUserId, 'household_confirmer', grantedByAdultId, 'adult_user');
+    });
+  }
+
+  /**
+   * The household owner ends a confirmer grant. Anyone else, and a grant that is missing, of another household, independent or
+   * already revoked, gets the same 404. Independent grants are ended by operator tooling (revokeGrant).
+   */
+  async revokeHouseholdConfirmer({ householdId, grantId, revokedByAdultId }) {
+    str(householdId, 'householdId'); str(grantId, 'grantId'); str(revokedByAdultId, 'revokedByAdultId');
+    return this.#atomic(householdId, async () => {
+      if (!await this.#holdsRole(householdId, revokedByAdultId, 'owner')) throw grantNotFound();
+      const done = await this.database.run(`UPDATE catalogue_reviewer_grants SET status = 'revoked', revoked_at = ?
+        WHERE id = ? AND household_id = ? AND kind = 'household_confirmer' AND status = 'active'`, [this.clock().toISOString(), grantId, householdId]);
+      if (!(done.changes > 0)) throw grantNotFound();
+      await this.audit.append({ householdId, actorType: 'adult_user', actorId: revokedByAdultId, action: 'catalogue_reviewer.revoked', resourceType: 'catalogue_reviewer_grant', resourceId: grantId });
+      return { grantId, status: 'revoked' };
     });
   }
 

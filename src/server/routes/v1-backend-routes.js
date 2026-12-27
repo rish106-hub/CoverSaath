@@ -127,7 +127,7 @@ const CLIENT_MESSAGE_CODES = new Set([
   'ADJUDICATOR_AUTHORITY', 'ADJUDICATOR_CONSENT', 'ANALYTICS_DRAIN_FAILED', 'ANALYTICS_ERASURE_DRAIN_FAILED', 'ANALYTICS_EVENT_REJECTED',
   'ANALYTICS_HOUSEHOLD_REQUIRED', 'ANALYTICS_PROPERTY_REJECTED', 'ANALYTICS_SALT_MISSING', 'ANALYTICS_TRACK_FAILED', 'APPROVAL_PROBABILITY_PROHIBITED',
   'AUTHORIZED_SOURCES_INVALID', 'AUTH_SIGNING_KEY_CONFLICT', 'AUTH_SIGNING_KEY_INVALID', 'AUTH_SIGNING_KEY_NOT_FOUND', 'AUTH_SUBJECT_INVALID',
-  'BACKEND_UNAVAILABLE', 'BACKFILL_LEGACY_PLAINTEXT_REFUSED', 'BALANCE_ON_OTHER', 'CATALOGUE_REVIEW_INVALID', 'CHAT_NPS_CHECK_FAILED', 'CHAT_PROVIDER_UNKNOWN',
+  'BACKEND_UNAVAILABLE', 'BACKFILL_LEGACY_PLAINTEXT_REFUSED', 'BALANCE_ON_OTHER', 'CATALOGUE_REVIEWER_GRANT_NOT_FOUND', 'CATALOGUE_REVIEW_INVALID', 'CHAT_NPS_CHECK_FAILED', 'CHAT_PROVIDER_UNKNOWN',
   'CLAIM_INPUTS_TRUNCATED', 'CLARIFY_FAILED', 'CLARIFY_GUARD_DROPPED', 'CLARIFY_INVALID_SHAPE', 'CLARIFY_TIMEOUT', 'CLARIFY_UNKNOWN', 'PLACEHOLDER_UNRESOLVED',
   'CLAUSE_BUILD_INVALID', 'CLAUSE_DIGEST_CONFLICT', 'CLAUSE_INPUT_INVALID', 'COLUMN_DECRYPTION_FAILED',
   'COLUMN_ENCRYPTION_CONTEXT_INVALID', 'COLUMN_ENCRYPTION_NOT_CONFIGURED', 'COMMIT_RECHECK_ERROR', 'COVERAGE_CONSENT_NOT_CURRENT', 'CURATED_PRODUCT_INVALID',
@@ -293,6 +293,16 @@ async function requireDocumentCase(services, principal, caseId, options) {
     }
     throw error;
   }
+}
+
+// Text read from a case's documents is for the household owner only, as on the PDF route: the case field gate alone would
+// pass another adult for a case they opened, whoever uploaded the documents in it.
+async function isHouseholdOwner(services, principal, householdId) {
+  return (await services.households.listActiveRoles(householdId, principal.adultId)).some(item => item.role === 'owner');
+}
+
+async function requireCaseTextOwner(services, principal, caseRecord) {
+  if (!await isHouseholdOwner(services, principal, caseRecord.household_id)) throw Object.assign(new Error('Case not found.'), { code: 'CASE_NOT_FOUND', statusCode: 404 });
 }
 
 // DRAFT wording, needs legal review. The answers are the user's own statements, not evidence.
@@ -803,6 +813,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     if (questionsMatch) {
       const caseRecord = await requireDocumentCase(services, principal, questionsMatch[1], { write: req.method === 'POST' });
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
+      await requireCaseTextOwner(services, principal, caseRecord);
       if (req.method === 'POST' && !questionsMatch[2]) {
         const body = await readBody(req);
         const stored = await (await getEvidenceService()).ask({
@@ -827,6 +838,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     if (req.method === 'GET' && readFactsMatch) {
       const caseRecord = await requireDocumentCase(services, principal, readFactsMatch[1]);
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
+      await requireCaseTextOwner(services, principal, caseRecord);
       return { status: 200, body: await (await getEvidenceService()).readFacts({ caseRecord }) };
     }
     // Passages from the owner's own read documents: stored clauses matching a short query, as snippets with
@@ -836,6 +848,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     if (req.method === 'GET' && passagesMatch) {
       const caseRecord = await requireDocumentCase(services, principal, passagesMatch[1]);
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
+      await requireCaseTextOwner(services, principal, caseRecord);
       return { status: 200, body: await (await getEvidenceService()).searchPassages({ caseRecord, query: url.searchParams.get('q'), limit: url.searchParams.get('limit') }) };
     }
     // Stored user-stated profile answers (run E1a): GET lists, PUT sets or removes (null) answers and is idempotent,
@@ -883,6 +896,13 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       });
       return { status: 201, body: { grantId: grant.id, kind: grant.kind, status: grant.status } };
     }
+    const confirmerRevokeMatch = url.pathname.match(/^\/api\/v1\/households\/([^/]+)\/catalogue-reviewers\/([^/]+)\/revoke$/);
+    if (req.method === 'POST' && confirmerRevokeMatch) {
+      await services.access.requireHousehold(principal, confirmerRevokeMatch[1], { write: true });
+      return { status: 200, body: await services.catalogueReviews.revokeHouseholdConfirmer({
+        householdId: confirmerRevokeMatch[1], grantId: confirmerRevokeMatch[2], revokedByAdultId: principal.adultId,
+      }) };
+    }
     // Curated insurer wording (trusted-source workflow). Read only: the caller is identified by the session and the role comes
     // from a stored, expiring grant re-read on every request. Collection, check, publication and every role change are operator
     // tooling (scripts/curated-source.mjs): check and publish need an Ed25519 signature by the checker's registered
@@ -904,6 +924,10 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       if (!caseRecord) {
         caseRecord = await requireDocumentCase(services, principal, catalogueMatch[1], { write: false });
         await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
+        // The owner may name another adult as a confirmer of catalogue facts; that grant also lets them read the catalogue.
+        if ((await services.catalogueReviews.activeGrant(caseRecord.household_id, principal.adultId, caseRecord.id))?.kind !== 'household_confirmer') {
+          await requireCaseTextOwner(services, principal, caseRecord);
+        }
       }
       const built = await catalogue.build({
         caseRecord, answerId: url.searchParams.get('answerId'),
@@ -921,7 +945,10 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
         status: 200,
         body: await (await getHouseholdPreviewService()).preview({
           principal, householdId: previewMatch[1], body,
-          authorizeCase: caseRecord => responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack }),
+          authorizeCase: async caseRecord => {
+            await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.sourcePack });
+            await requireCaseTextOwner(services, principal, caseRecord);
+          },
         }),
       };
     }
@@ -1042,7 +1069,9 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const service = await getOcrService();
       const existing = await service.getJob(ocrRefreshMatch[1]);
       if (!existing) throw Object.assign(new Error('OCR job not found.'), { code: 'OCR_JOB_NOT_FOUND', statusCode: 404 });
-      await requireOwnedDocument({ services, documentUploads, principal, documentId: existing.documentUploadId, write: true });
+      const record = await requireOwnedDocument({ services, documentUploads, principal, documentId: existing.documentUploadId, write: true });
+      // The uploader continues a reading; the household owner may only see a finished job (the OCR service refuses any other adult).
+      if (record.uploadedByAdultId !== principal.adultId && !await isHouseholdOwner(services, principal, record.householdId)) throw documentNotFound();
       const body = await readBody(req);
       const job = await service.refresh(existing.id, { authorization: {
         authorized: true,
@@ -1058,6 +1087,8 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     const structuringMatch = url.pathname.match(/^\/api\/v1\/documents\/([^/]+)\/structuring-runs$/);
     if (req.method === 'POST' && structuringMatch) {
       const record = await requireOwnedDocument({ services, documentUploads, principal, documentId: structuringMatch[1], write: true });
+      // A run sends the document's text to the model provider and its result quotes it: household owner only.
+      if (!await isHouseholdOwner(services, principal, record.householdId)) throw documentNotFound();
       const body = await readBody(req);
       const started = await (await getStructuringService()).start({
         document: record,
@@ -1070,6 +1101,7 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     }
     if (req.method === 'GET' && structuringMatch) {
       const record = await requireOwnedDocument({ services, documentUploads, principal, documentId: structuringMatch[1] });
+      if (!await isHouseholdOwner(services, principal, record.householdId)) throw documentNotFound();
       // Readings quote the document, so the same field permission as reading the case's sources applies.
       await responses.requireCaseField({ principal, caseRecord: await services.access.requireCase(principal, record.caseId), field: READ_FIELDS.sourcePack });
       const workflowRunId = url.searchParams.get('workflowRunId');
@@ -1167,9 +1199,12 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     }
     const runMatch = url.pathname.match(/^\/api\/v1\/cases\/([^/]+)\/analysis-runs$/);
     if (req.method === 'POST' && runMatch) {
-      await services.access.requireCase(principal, runMatch[1], { write: true });
+      const caseRecord = await services.access.requireCase(principal, runMatch[1], { write: true });
+      const body = await readBody(req);
+      // A live run sends the case's document text to the model provider: household owner only.
+      if (body.executionMode === 'live') await requireCaseTextOwner(services, principal, caseRecord);
       // Awaited inside the try so asynchronous service errors map through errorResponse.
-      return await createAnalysisRun({ req, database, services, caseId: runMatch[1], body: await readBody(req), config, liveRegistryFactory });
+      return await createAnalysisRun({ req, database, services, caseId: runMatch[1], body, config, liveRegistryFactory });
     }
     const auditMatch = url.pathname.match(/^\/api\/v1\/cases\/([^/]+)\/audit-events$/);
     if (req.method === 'GET' && auditMatch) {
@@ -1181,6 +1216,8 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
     if (req.method === 'GET' && jobMatch) {
       const run = await services.access.requireRun(principal, jobMatch[1]);
       const caseRecord = await services.access.requireCase(principal, run.case_id);
+      // A live run read the case's document text: household owner only, as when it is started.
+      if (run.execution_mode === 'live') await requireCaseTextOwner(services, principal, caseRecord);
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.analysisSummary });
       return { status: 200, body: await job(services, jobMatch[1]) };
     }
@@ -1189,6 +1226,8 @@ export async function handleV1BackendRoute({ req, url, database, services, integ
       const task = await services.access.requireTask(principal, taskMatch[1]);
       const run = await services.access.requireRun(principal, task.workflow_run_id);
       const caseRecord = await services.access.requireCase(principal, run.case_id);
+      // A live run read the case's document text: household owner only, as when it is started.
+      if (run.execution_mode === 'live') await requireCaseTextOwner(services, principal, caseRecord);
       await responses.requireCaseField({ principal, caseRecord, field: READ_FIELDS.analysisSummary });
       return { status: 200, body: analysisTaskDto(task) };
     }
